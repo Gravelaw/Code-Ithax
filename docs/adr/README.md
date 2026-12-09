@@ -1,0 +1,22 @@
+# Architecture decision records
+
+ADR-1 to ADR-12 are in the Architecture doc. Decisions made from Phase 0 on live in this folder.
+A new decision gets the next number; a decision that replaces an earlier one says which, and the
+earlier one gets a "Replaced by" line. Changes here are approved by the principal solutions
+architect role review (ADR-25).
+
+| ADR | Decision | File |
+|---|---|---|
+| 13 | Two stores: disposable index, durable state | [0013](0013-phase-0-foundation-decisions.md#adr-13-two-stores-disposable-index-durable-state) |
+| 14 | Edge evidence, not one resolver per edge | [0013](0013-phase-0-foundation-decisions.md#adr-14-edge-evidence-not-one-resolver-per-edge) |
+| 15 | One server per user, workspaces routed by ID (with owner-process addendum) | [0013](0013-phase-0-foundation-decisions.md#adr-15-one-server-per-user-workspaces-routed-by-id) |
+| 16 | Symbol ID collisions and transport | [0013](0013-phase-0-foundation-decisions.md#adr-16-symbol-id-collisions-and-transport) |
+| 17 | Dependency licence policy | [0013](0013-phase-0-foundation-decisions.md#adr-17-dependency-license-policy) |
+| 18 | Trusted workspaces and the threat model | [0013](0013-phase-0-foundation-decisions.md#adr-18-trusted-workspaces-and-the-threat-model) |
+| 19 | Two-way messages on the WebSocket | [0013](0013-phase-0-foundation-decisions.md#adr-19-two-way-messages-on-the-websocket) |
+| 20 | Parser packages: official per-language grammar wheels | [0013](0013-phase-0-foundation-decisions.md#adr-20-parser-packages-official-per-language-grammar-wheels) |
+| 21 | Test harness runs inside the user's environment without installing into it | [0013](0013-phase-0-foundation-decisions.md#adr-21-test-harness-runs-inside-the-users-environment-without-installing-into-it) |
+| 22 | References are stored; edges are derived from them | [0013](0013-phase-0-foundation-decisions.md#adr-22-references-are-stored-edges-are-derived-from-them) |
+| 23 | Logging and error codes | [0013](0013-phase-0-foundation-decisions.md#adr-23-logging-and-error-codes) |
+| 24 | Resource limits, not a sandbox | [0013](0013-phase-0-foundation-decisions.md#adr-24-resource-limits-not-a-sandbox) |
+| 25 | Role-review agents approve protected files | [0013](0013-phase-0-foundation-decisions.md#adr-25-role-review-agents-approve-protected-files) |
