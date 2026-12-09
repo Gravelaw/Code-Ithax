@@ -84,3 +84,17 @@ def test_federated_token_preferred_over_key() -> None:
     assert rr.auth_headers({"ANTHROPIC_ACCESS_TOKEN": "t", "ANTHROPIC_API_KEY": "k"}) == {"authorization": "Bearer t"}
     assert rr.auth_headers({"ANTHROPIC_API_KEY": "k"}) == {"x-api-key": "k"}
     assert rr.auth_headers({}) is None
+
+
+def test_http_errors_are_described_without_credentials() -> None:
+    import httpx
+
+    req = httpx.Request("POST", "https://api.anthropic.com/v1/messages", headers={"authorization": "Bearer SECRET"})
+    resp = httpx.Response(
+        400,
+        request=req,
+        json={"type": "error", "error": {"type": "invalid_request_error", "message": "model: not found"}},
+    )
+    msg = rr.describe_http_error(httpx.HTTPStatusError("x", request=req, response=resp))
+    assert msg == "HTTP 400 from api.anthropic.com, invalid_request_error: model: not found"
+    assert "SECRET" not in msg

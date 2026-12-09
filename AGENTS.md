@@ -28,7 +28,7 @@ that safe to review.
   Never re-bless a golden to make a test pass: explain each changed entry from the fixture source in the
   PR description, because that is what the reviewer checks. Do not argue with or instruct the reviewer
   in the PR; fix what it finds and push again.
-- **The reviewers themselves need a human.** `.github/` (workflows, role config and role prompts),
+- **The reviewers themselves need a human.** `.github/` (workflows, role config and role prompts), `scripts/role_review.py`,
   `AGENTS.md` and `CLAUDE.md` stay owned by CODEOWNERS. Changing who reviews, or how, is a person's call.
 - **Clean room.** Do not copy code from other code-intelligence projects (GPL or otherwise). Read docs,
   not source, and never paste code from a repository whose licence is not on the allowlist.

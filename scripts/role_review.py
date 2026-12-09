@@ -225,6 +225,19 @@ def auth_headers(env: dict[str, str]) -> dict[str, str] | None:
     return None
 
 
+def describe_http_error(e: httpx.HTTPError) -> str:
+    """Status and the API's own error type and message. Never includes request headers (credentials)."""
+    if isinstance(e, httpx.HTTPStatusError):
+        r = e.response
+        try:
+            err = r.json().get("error") or {}
+            detail = f"{err.get('type', '')}: {err.get('message', '')}".strip(": ")
+        except ValueError:
+            detail = r.text[:300]
+        return f"HTTP {r.status_code} from {r.request.url.host}" + (f", {detail}" if detail else "")
+    return type(e).__name__
+
+
 def ask_claude(auth: dict[str, str], model: str, system: str, user: str) -> dict[str, Any]:
     r = httpx.post(
         "https://api.anthropic.com/v1/messages",
@@ -281,8 +294,10 @@ def main() -> int:
         try:
             verdict = parse_verdict(role, ask_claude(auth, model, system, user), files)
         except httpx.HTTPError as e:
+            reason = describe_http_error(e)
+            print(f"{role.title}: review call failed: {reason}", file=sys.stderr)
             verdict = Verdict(
-                role, "request_changes", f"The review could not run ({type(e).__name__}); failing closed.", [], files
+                role, "request_changes", f"The review could not run ({reason}); failing closed.", [], files
             )
         gh.upsert_comment(n, f"<!-- role-review:{role.id} -->", render_comment(verdict, head))
         print(f"{role.title}: {'approved' if verdict.approved else 'changes requested'}")
