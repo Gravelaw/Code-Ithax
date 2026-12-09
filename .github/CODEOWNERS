@@ -1,5 +1,6 @@
 # Protected code paths are approved by role-review agents (.github/review-roles.json; AGENTS.md).
 # What stays with a person: the reviewers themselves and the rules they enforce.
 /.github/   @Gravelaw
+/scripts/role_review.py  @Gravelaw
 /AGENTS.md  @Gravelaw
 /CLAUDE.md  @Gravelaw
