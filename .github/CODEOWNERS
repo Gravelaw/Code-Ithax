@@ -1,0 +1,6 @@
+# Goldens and fixtures need a human reviewer (AGENTS.md, "Hard rules").
+/tests/fixtures/            @Gravelaw
+*.expected.json             @Gravelaw
+/src/codeithax/store/*.sql  @Gravelaw
+/src/codeithax/core/ids.py  @Gravelaw
+/docs/adr/                  @Gravelaw
