@@ -9,7 +9,8 @@ For each role whose paths the PR touches, it asks for a structured verdict, post
 (updated in place on re-runs) and exits non-zero unless every touched role approves. It fails closed:
 a missing API key, an API error or an unreadable answer is a failure, never an approval.
 
-Environment: GITHUB_REPOSITORY, PR_NUMBER, GITHUB_TOKEN, ANTHROPIC_API_KEY.
+Environment: GITHUB_REPOSITORY, PR_NUMBER, GITHUB_TOKEN, and either ANTHROPIC_ACCESS_TOKEN (short-lived,
+from workload identity federation; preferred) or ANTHROPIC_API_KEY.
 """
 
 from __future__ import annotations
@@ -212,10 +213,22 @@ class GitHub:
             self.c.post(f"/repos/{self.repo}/issues/{n}/comments", json={"body": body}).raise_for_status()
 
 
-def ask_claude(api_key: str, model: str, system: str, user: str) -> dict[str, Any]:
+ANTHROPIC_VERSION = "2026-10-21"
+
+
+def auth_headers(env: dict[str, str]) -> dict[str, str] | None:
+    """Federated access token first (short-lived, no stored secret), then an API key."""
+    if token := env.get("ANTHROPIC_ACCESS_TOKEN"):
+        return {"authorization": f"Bearer {token}"}
+    if key := env.get("ANTHROPIC_API_KEY"):
+        return {"x-api-key": key}
+    return None
+
+
+def ask_claude(auth: dict[str, str], model: str, system: str, user: str) -> dict[str, Any]:
     r = httpx.post(
         "https://api.anthropic.com/v1/messages",
-        headers={"x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
+        headers={**auth, "anthropic-version": ANTHROPIC_VERSION, "content-type": "application/json"},
         json={
             "model": model,
             "max_tokens": 8000,
@@ -241,10 +254,10 @@ def main() -> int:
     if not touched:
         print("No protected files changed; no role review needed.")
         return 0
-    api_key = os.environ.get("ANTHROPIC_API_KEY", "")
-    if not api_key:
+    auth = auth_headers(dict(os.environ))
+    if auth is None:
         print(
-            "ANTHROPIC_API_KEY is not set: protected files cannot be reviewed, so this fails closed.", file=sys.stderr
+            "No Anthropic credentials (ANTHROPIC_ACCESS_TOKEN or ANTHROPIC_API_KEY): failing closed.", file=sys.stderr
         )
         return 1
 
@@ -266,7 +279,7 @@ def main() -> int:
             common, (ROOT / role.prompt).read_text("utf-8"), pr, {f: patches[f] for f in files}, contents
         )
         try:
-            verdict = parse_verdict(role, ask_claude(api_key, model, system, user), files)
+            verdict = parse_verdict(role, ask_claude(auth, model, system, user), files)
         except httpx.HTTPError as e:
             verdict = Verdict(
                 role, "request_changes", f"The review could not run ({type(e).__name__}); failing closed.", [], files

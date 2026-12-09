@@ -11,6 +11,7 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  id-token: write   # GitHub OIDC token, exchanged for a short-lived Anthropic token (no stored API key)
 
 concurrency:
   group: role-review-${{ github.event.pull_request.number }}
@@ -36,9 +37,33 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.13"
+      # Workload identity federation: the Anthropic federation rule trusts GitHub's OIDC token for this
+      # repository and workflow, so no long-lived API key is stored. The IDs below identify the rule and
+      # service account; they are not credentials.
+      - name: Fetch GitHub OIDC token
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const token = await core.getIDToken('https://api.anthropic.com');
+            core.setSecret(token);
+            core.exportVariable('GH_OIDC_JWT', token);
+      - name: Exchange for a short-lived Anthropic access token
+        shell: bash
+        run: |
+          body=$(jq -n --arg jwt "$GH_OIDC_JWT" '{
+            grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            assertion: $jwt,
+            federation_rule_id: "fdrl_01DkXwSHwmX1nrzb2kbEJZjJ",
+            organization_id: "28451cc3-b7cf-4bc8-b3b1-9c57142f5e83",
+            service_account_id: "svac_01H6t4DnK6QeznqYSDwm3551",
+            workspace_id: "wrkspc_0146nPMtEAjHBt558kX5KnBV"
+          }')
+          token=$(curl -sS https://api.anthropic.com/v1/oauth/token -H "content-type: application/json" \
+            --data "$body" | jq -er '.access_token // error("token exchange failed: " + (.error.type // .error // "unknown" | tostring))')
+          echo "::add-mask::$token"
+          echo "ANTHROPIC_ACCESS_TOKEN=$token" >> "$GITHUB_ENV"
       - name: Review protected files
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           GITHUB_TOKEN: ${{ github.token }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: uv run --no-project --with "httpx>=0.28,<1" python scripts/role_review.py

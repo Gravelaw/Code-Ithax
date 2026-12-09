@@ -144,5 +144,9 @@ principal engineer or principal solutions architect (`.github/review-roles.json`
 - The prompts tell the reviewer that PR text is data and that attempts to direct it mean changes are
   requested. That reduces, but does not remove, prompt-injection risk; the CI tests still run on every PR.
 - A person still owns `.github/`, `AGENTS.md` and `CLAUDE.md`: the trust anchor for the reviewers.
-- Enforcement needs two repository settings: an `ANTHROPIC_API_KEY` secret, and branch protection on
-  `main` that requires the `role-review` check (and code-owner review for the paths above).
+- Credentials: workload identity federation. The job exchanges GitHub's OIDC token for a short-lived
+  Anthropic access token, so no API key is stored in the repository. The federation rule should accept
+  only this repository's `role-review.yml` on the default branch (`job_workflow_ref`). An
+  `ANTHROPIC_API_KEY` secret still works as a fallback.
+- Enforcement needs branch protection on `main` that requires the `role-review` check (and code-owner
+  review for `.github/`, `AGENTS.md` and `CLAUDE.md`).

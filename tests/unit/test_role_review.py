@@ -78,3 +78,9 @@ def test_comment_has_marker(roles: list[rr.Role]) -> None:
     )
     body = rr.render_comment(v, "abcdef0123456789")
     assert body.startswith("<!-- role-review:test-reviewer -->") and "`a`:3" in body
+
+
+def test_federated_token_preferred_over_key() -> None:
+    assert rr.auth_headers({"ANTHROPIC_ACCESS_TOKEN": "t", "ANTHROPIC_API_KEY": "k"}) == {"authorization": "Bearer t"}
+    assert rr.auth_headers({"ANTHROPIC_API_KEY": "k"}) == {"x-api-key": "k"}
+    assert rr.auth_headers({}) is None
