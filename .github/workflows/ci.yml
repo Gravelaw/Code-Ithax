@@ -43,10 +43,40 @@ jobs:
           - { os: ubuntu-latest, python: "3.12" }
           - { os: ubuntu-latest, python: "3.13" }
           - { os: ubuntu-latest, python: "3.14" }
-          - { os: macos-latest, python: "3.12" }
-          - { os: macos-latest, python: "3.14" }
           - { os: windows-latest, python: "3.12" }
           - { os: windows-latest, python: "3.14" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      # This repository uses SHA-256 object IDs. actions/checkout creates a SHA-1 repository and then
+      # cannot fetch a 64-character commit ID ("couldn't find remote ref"), so check out by hand.
+      - name: Checkout (SHA-256 repository)
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch -q --no-tags --depth=1 origin "$GITHUB_REF"
+          git checkout -q --detach FETCH_HEAD
+          git log --oneline -1
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv sync --locked
+      - run: uv run codeithax doctor
+      - run: uv run pytest -q
+
+  # macOS jobs run one after the other: this account only gets one macOS runner at a time,
+  # and a second parallel macOS job waited until GitHub cancelled it.
+  test-macos:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - { os: macos-latest, python: "3.12" }
+          - { os: macos-latest, python: "3.14" }
     runs-on: ${{ matrix.os }}
     steps:
       # This repository uses SHA-256 object IDs. actions/checkout creates a SHA-1 repository and then
