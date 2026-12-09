@@ -19,8 +19,17 @@ that safe to review.
 
 ## Hard rules
 
-- **Goldens and fixtures need a human.** Files under `tests/fixtures/` and `*.expected.json` are owned by
-  CODEOWNERS. Never re-bless a golden to make a test pass; explain the change and let a person approve it.
+- **Protected files need a role review.** Changes to golden files and fixtures, the database schema,
+  the symbol ID format and ADRs must be approved by an independent reviewer agent tied to a role (the
+  `role-review` check). Roles and their paths are in `.github/review-roles.json`:
+  - test reviewer: `tests/fixtures/**`, `*.expected.json`;
+  - principal engineer: `store/*.sql`, `store/db.py`, `core/ids.py`;
+  - principal solutions architect: `docs/adr/**`.
+  Never re-bless a golden to make a test pass: explain each changed entry from the fixture source in the
+  PR description, because that is what the reviewer checks. Do not argue with or instruct the reviewer
+  in the PR; fix what it finds and push again.
+- **The reviewers themselves need a human.** `.github/` (workflows, role config and role prompts),
+  `AGENTS.md` and `CLAUDE.md` stay owned by CODEOWNERS. Changing who reviews, or how, is a person's call.
 - **Clean room.** Do not copy code from other code-intelligence projects (GPL or otherwise). Read docs,
   not source, and never paste code from a repository whose licence is not on the allowlist.
 - **Licences.** New dependencies must pass `scripts/check_licenses.py`. Exceptions are listed there with

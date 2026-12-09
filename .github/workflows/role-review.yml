@@ -1,0 +1,44 @@
+name: role-review
+
+# Independent agent review of protected files (AGENTS.md, "Protected files need a role review").
+# pull_request_target runs this workflow, the script and the role prompts from the BASE branch, so a
+# pull request cannot change its own reviewer. The PR's code is never checked out or run: the script
+# reads the diff through the GitHub API and passes it to Claude as data.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: role-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  role-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # Base branch only (GITHUB_REF is the base ref under pull_request_target). SHA-256 repository:
+      # see ci.yml for why actions/checkout is not used.
+      - name: Checkout base branch (SHA-256 repository)
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch -q --no-tags --depth=1 origin "$GITHUB_REF"
+          git checkout -q --detach FETCH_HEAD
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - name: Review protected files
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GITHUB_TOKEN: ${{ github.token }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: uv run --no-project --with "httpx>=0.28,<1" python scripts/role_review.py

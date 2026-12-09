@@ -1,0 +1,281 @@
+"""Role review: an independent agent approves changes to protected files.
+
+Runs in CI on ``pull_request_target``, so the workflow, this script, the role config and the role
+prompts all come from the *base* branch: a pull request cannot change who reviews it or how. The
+script never checks out or runs the pull request's code; it reads the diff and files through the
+GitHub API and sends them to Claude as data.
+
+For each role whose paths the PR touches, it asks for a structured verdict, posts one comment per role
+(updated in place on re-runs) and exits non-zero unless every touched role approves. It fails closed:
+a missing API key, an API error or an unreadable answer is a failure, never an approval.
+
+Environment: GITHUB_REPOSITORY, PR_NUMBER, GITHUB_TOKEN, ANTHROPIC_API_KEY.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import json
+import os
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+ROOT = Path(__file__).resolve().parents[1]
+GITHUB = "https://api.github.com"
+MAX_FILE_CHARS = 60_000
+MAX_TOTAL_CHARS = 400_000
+VERDICT_TOOL = {
+    "name": "submit_review",
+    "description": "Submit the review verdict for the protected files in this pull request.",
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "verdict": {"type": "string", "enum": ["approve", "request_changes"]},
+            "summary": {"type": "string", "description": "Two or three sentences."},
+            "findings": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "file": {"type": "string"},
+                        "line": {"type": "integer"},
+                        "severity": {"type": "string", "enum": ["blocking", "minor"]},
+                        "message": {"type": "string"},
+                    },
+                    "required": ["file", "severity", "message"],
+                },
+            },
+        },
+        "required": ["verdict", "summary", "findings"],
+    },
+}
+
+
+@dataclass
+class Role:
+    id: str
+    title: str
+    prompt: str
+    paths: list[str]
+
+
+@dataclass
+class Verdict:
+    role: Role
+    verdict: str
+    summary: str
+    findings: list[dict[str, Any]] = field(default_factory=list)
+    files: list[str] = field(default_factory=list)
+
+    @property
+    def approved(self) -> bool:
+        return self.verdict == "approve" and not any(f.get("severity") == "blocking" for f in self.findings)
+
+
+def matches(path: str, pattern: str) -> bool:
+    """Glob match where ``**/`` may also match nothing (``**/*.json`` matches ``a.json``)."""
+    if fnmatch.fnmatchcase(path, pattern):
+        return True
+    return pattern.startswith("**/") and fnmatch.fnmatchcase(path, pattern[3:])
+
+
+def load_roles(config: Path) -> tuple[str, list[Role]]:
+    data = json.loads(config.read_text("utf-8"))
+    return data["model"], [Role(**r) for r in data["roles"]]
+
+
+def roles_for(files: list[str], roles: list[Role]) -> dict[str, list[str]]:
+    """Role id -> changed files it must review."""
+    out: dict[str, list[str]] = {}
+    for f in files:
+        for r in roles:
+            if any(matches(f, p) for p in r.paths):
+                out.setdefault(r.id, []).append(f)
+    return out
+
+
+def fixture_dirs(files: list[str]) -> set[str]:
+    """Fixture folders a golden reviewer needs: ``tests/fixtures/x.expected.json`` -> ``tests/fixtures/x/``."""
+    dirs = set()
+    for f in files:
+        if f.endswith(".expected.json"):
+            dirs.add(f[: -len(".expected.json")] + "/")
+        elif f.startswith("tests/fixtures/"):
+            parts = f.split("/")
+            if len(parts) > 3:
+                dirs.add("/".join(parts[:3]) + "/")
+    return dirs
+
+
+def build_prompt(
+    common: str, role_text: str, pr: dict[str, Any], diffs: dict[str, str], contents: dict[str, str]
+) -> tuple[str, str]:
+    system = f"{common.strip()}\n\n{role_text.strip()}"
+    parts = ["PULL REQUEST DATA", f"Title: {pr.get('title', '')}", "Description:", pr.get("body") or "(none)", ""]
+    parts.append("Changed protected files (unified diff):")
+    for path, patch in diffs.items():
+        parts.append(f"=== {path} ===\n{patch[:MAX_FILE_CHARS]}")
+    parts.append("\nFull contents at the PR head (protected files and the fixture sources they describe):")
+    total = sum(len(p) for p in parts)
+    for path, text in contents.items():
+        if total > MAX_TOTAL_CHARS:
+            parts.append(f"=== {path} === (omitted: review too large; request changes if you need it)")
+            continue
+        chunk = f"=== {path} ===\n{text[:MAX_FILE_CHARS]}"
+        parts.append(chunk)
+        total += len(chunk)
+    return system, "\n".join(parts)
+
+
+def parse_verdict(role: Role, response: dict[str, Any], files: list[str]) -> Verdict:
+    for block in response.get("content", []):
+        if block.get("type") == "tool_use" and block.get("name") == "submit_review":
+            inp = block.get("input") or {}
+            if inp.get("verdict") in {"approve", "request_changes"}:
+                return Verdict(
+                    role, inp["verdict"], str(inp.get("summary", "")), list(inp.get("findings") or []), files
+                )
+    return Verdict(role, "request_changes", "The reviewer gave no readable verdict, so this fails closed.", [], files)
+
+
+def render_comment(v: Verdict, head_sha: str) -> str:
+    mark = "✅ Approved" if v.approved else "❌ Changes requested"
+    lines = [
+        f"<!-- role-review:{v.role.id} -->",
+        f"### {v.role.title} review: {mark}",
+        f"Commit `{head_sha[:12]}` · files: " + ", ".join(f"`{f}`" for f in v.files),
+        "",
+        v.summary,
+    ]
+    if v.findings:
+        lines.append("")
+        for f in v.findings:
+            where = f"`{f.get('file', '?')}`" + (f":{f['line']}" if f.get("line") else "")
+            lines.append(f"- **{f.get('severity', 'minor')}** {where}: {f.get('message', '')}")
+    lines.append("\n<sub>Independent role-review agent. Config: `.github/review-roles.json` (base branch).</sub>")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------------------------- I/O
+class GitHub:
+    def __init__(self, repo: str, token: str) -> None:
+        self.repo = repo
+        self.c = httpx.Client(
+            base_url=GITHUB,
+            timeout=60,
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
+        )
+
+    def get(self, path: str, **params: Any) -> Any:
+        r = self.c.get(path, params=params)
+        r.raise_for_status()
+        return r.json()
+
+    def pr(self, n: int) -> dict[str, Any]:
+        return dict(self.get(f"/repos/{self.repo}/pulls/{n}"))
+
+    def files(self, n: int) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        page = 1
+        while True:
+            batch = self.get(f"/repos/{self.repo}/pulls/{n}/files", per_page=100, page=page)
+            out += batch
+            if len(batch) < 100:
+                return out
+            page += 1
+
+    def tree(self, sha: str) -> list[str]:
+        t = self.get(f"/repos/{self.repo}/git/trees/{sha}", recursive=1)
+        return [e["path"] for e in t["tree"] if e["type"] == "blob"]
+
+    def text(self, path: str, ref: str) -> str:
+        r = self.c.get(
+            f"/repos/{self.repo}/contents/{path}",
+            params={"ref": ref},
+            headers={"Accept": "application/vnd.github.raw+json"},
+        )
+        if r.status_code == 404:
+            return "(deleted in this PR)"
+        r.raise_for_status()
+        return r.text
+
+    def upsert_comment(self, n: int, marker: str, body: str) -> None:
+        comments = self.get(f"/repos/{self.repo}/issues/{n}/comments", per_page=100)
+        mine = [c for c in comments if marker in (c.get("body") or "")]
+        if mine:
+            self.c.patch(f"/repos/{self.repo}/issues/comments/{mine[-1]['id']}", json={"body": body}).raise_for_status()
+        else:
+            self.c.post(f"/repos/{self.repo}/issues/{n}/comments", json={"body": body}).raise_for_status()
+
+
+def ask_claude(api_key: str, model: str, system: str, user: str) -> dict[str, Any]:
+    r = httpx.post(
+        "https://api.anthropic.com/v1/messages",
+        headers={"x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
+        json={
+            "model": model,
+            "max_tokens": 8000,
+            "system": system,
+            "tools": [VERDICT_TOOL],
+            "tool_choice": {"type": "tool", "name": "submit_review"},
+            "messages": [{"role": "user", "content": user}],
+        },
+        timeout=600,
+    )
+    r.raise_for_status()
+    return dict(r.json())
+
+
+def main() -> int:
+    repo, n = os.environ["GITHUB_REPOSITORY"], int(os.environ["PR_NUMBER"])
+    gh = GitHub(repo, os.environ["GITHUB_TOKEN"])
+    model, roles = load_roles(ROOT / ".github" / "review-roles.json")
+    pr = gh.pr(n)
+    head = pr["head"]["sha"]
+    changed = gh.files(n)
+    touched = roles_for([f["filename"] for f in changed], roles)
+    if not touched:
+        print("No protected files changed; no role review needed.")
+        return 0
+    api_key = os.environ.get("ANTHROPIC_API_KEY", "")
+    if not api_key:
+        print(
+            "ANTHROPIC_API_KEY is not set: protected files cannot be reviewed, so this fails closed.", file=sys.stderr
+        )
+        return 1
+
+    common = (ROOT / ".github" / "review-roles" / "_common.md").read_text("utf-8")
+    patches = {f["filename"]: f.get("patch") or f"(no text diff: {f.get('status')})" for f in changed}
+    all_paths: list[str] | None = None
+    failed = False
+    for role in roles:
+        files = touched.get(role.id)
+        if not files:
+            continue
+        wanted = list(files)
+        dirs = fixture_dirs(files) if role.id == "test-reviewer" else set()
+        if dirs:
+            all_paths = all_paths if all_paths is not None else gh.tree(head)
+            wanted += sorted(p for p in all_paths if any(p.startswith(d) for d in dirs) and p not in wanted)
+        contents = {p: gh.text(p, head) for p in wanted}
+        system, user = build_prompt(
+            common, (ROOT / role.prompt).read_text("utf-8"), pr, {f: patches[f] for f in files}, contents
+        )
+        try:
+            verdict = parse_verdict(role, ask_claude(api_key, model, system, user), files)
+        except httpx.HTTPError as e:
+            verdict = Verdict(
+                role, "request_changes", f"The review could not run ({type(e).__name__}); failing closed.", [], files
+            )
+        gh.upsert_comment(n, f"<!-- role-review:{role.id} -->", render_comment(verdict, head))
+        print(f"{role.title}: {'approved' if verdict.approved else 'changes requested'}")
+        failed |= not verdict.approved
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

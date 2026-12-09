@@ -1,6 +1,5 @@
-# Goldens and fixtures need a human reviewer (AGENTS.md, "Hard rules").
-/tests/fixtures/            @Gravelaw
-*.expected.json             @Gravelaw
-/src/codeithax/store/*.sql  @Gravelaw
-/src/codeithax/core/ids.py  @Gravelaw
-/docs/adr/                  @Gravelaw
+# Protected code paths are approved by role-review agents (.github/review-roles.json; AGENTS.md).
+# What stays with a person: the reviewers themselves and the rules they enforce.
+/.github/   @Gravelaw
+/AGENTS.md  @Gravelaw
+/CLAUDE.md  @Gravelaw
