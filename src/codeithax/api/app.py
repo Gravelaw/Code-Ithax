@@ -1,0 +1,255 @@
+"""HTTP API (REST + WebSocket) and the mounted MCP endpoint.
+
+Security baseline (ADR-18): bind 127.0.0.1 only; every request needs the session token
+(Bearer header, or the HttpOnly cookie set by /launch); Host must be a loopback name with our
+port; a browser Origin must be our own. The SDK's own rebinding check is off because this
+middleware does the same job for every route, /mcp included.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hmac
+import json
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable
+from pathlib import Path
+from typing import Any, TypeVar
+
+import anyio
+from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse, RedirectResponse, Response
+from mcp.server.transport_security import TransportSecuritySettings
+from pydantic import BaseModel
+
+from codeithax.core import logging as clog
+from codeithax.core.errors import CodeIthaxError
+from codeithax.mcp.server import LocalBackend, build_mcp
+from codeithax.services.core import Services
+
+T = TypeVar("T")
+COOKIE = "codeithax_token"
+LOOPBACK = {"127.0.0.1", "localhost", "[::1]"}
+log = clog.get_logger("api")
+
+
+class OpenWorkspace(BaseModel):
+    root: str
+
+
+def _host_ok(host: str | None, port: int) -> bool:
+    if not host:
+        return False
+    if host.startswith("["):
+        name, _, rest = host.partition("]")
+        name += "]"
+        p = rest[1:] if rest.startswith(":") else ""
+    else:
+        name, _, p = host.partition(":")
+    return name in LOOPBACK and p in ("", str(port))
+
+
+def _origin_ok(origin: str | None, port: int) -> bool:
+    if origin is None:
+        return True  # non-browser clients (CLI, extension host, agents) send no Origin
+    return origin in {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+
+
+def create_app(services: Services, token: str, port: int) -> FastAPI:
+    mcp = build_mcp(LocalBackend(services))
+    mcp_app = mcp.streamable_http_app(
+        streamable_http_path="/",
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+    )
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        async with mcp.session_manager.run():
+            yield
+
+    app = FastAPI(title="Code-Ithax", version="1", lifespan=lifespan, docs_url=None, redoc_url=None)
+
+    def token_ok(given: str | None) -> bool:
+        return given is not None and hmac.compare_digest(given.encode(), token.encode())
+
+    def request_token(headers: Any, cookies: dict[str, str]) -> str | None:
+        auth = headers.get("authorization", "")
+        if auth.lower().startswith("bearer "):
+            return str(auth[7:].strip())
+        return cookies.get(COOKIE)
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+        rid = request.headers.get("x-request-id") or uuid.uuid4().hex[:12]
+        tok = clog.request_id.set(rid)
+        try:
+            if not _host_ok(request.headers.get("host"), port):
+                return JSONResponse(CodeIthaxError("forbidden_origin", "bad Host header").problem(), 403)
+            if not _origin_ok(request.headers.get("origin"), port):
+                return JSONResponse(CodeIthaxError("forbidden_origin", "bad Origin").problem(), 403)
+            if request.url.path == "/launch":
+                return await call_next(request)
+            if not token_ok(request_token(request.headers, request.cookies)):
+                return JSONResponse(CodeIthaxError("unauthorized").problem(), 401)
+            resp = await call_next(request)
+            resp.headers["x-request-id"] = rid
+            return resp
+        finally:
+            clog.request_id.reset(tok)
+
+    @app.exception_handler(CodeIthaxError)
+    async def on_error(request: Request, exc: CodeIthaxError) -> JSONResponse:
+        return JSONResponse(exc.problem(str(request.url.path)), exc.status, media_type="application/problem+json")
+
+    async def call(fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
+        return await anyio.to_thread.run_sync(lambda: fn(*args, **kwargs))
+
+    @app.get("/launch")
+    async def launch(token_param: str = Query(alias="token")) -> Response:
+        """The UI is opened with ?token=…; move it into a cookie and drop it from the URL."""
+        if not token_ok(token_param):
+            return JSONResponse(CodeIthaxError("unauthorized").problem(), 401)
+        resp = RedirectResponse("/", status_code=303)
+        resp.set_cookie(COOKIE, token, httponly=True, samesite="strict", secure=False, path="/")
+        return resp
+
+    @app.get("/api/v1/hello")
+    async def hello() -> dict[str, Any]:
+        return services.hello()
+
+    @app.get("/api/v1/ws")
+    async def list_ws() -> list[dict[str, Any]]:
+        return await call(services.list_workspaces)
+
+    @app.post("/api/v1/ws")
+    async def open_ws(body: OpenWorkspace) -> dict[str, Any]:
+        return await call(services.open_workspace, Path(body.root).expanduser())
+
+    @app.get("/api/v1/ws/{ws}")
+    async def get_ws(ws: str) -> dict[str, Any]:
+        return await call(services.workspace, ws)
+
+    @app.post("/api/v1/ws/{ws}/index")
+    async def index(ws: str, started_by: str = "user") -> dict[str, Any]:
+        if started_by not in {"user", "agent"}:
+            raise CodeIthaxError("bad_request", "started_by must be user or agent")
+        return await call(services.start_index, ws, started_by)
+
+    @app.get("/api/v1/ws/{ws}/jobs")
+    async def jobs(ws: str) -> list[dict[str, Any]]:
+        return await call(services.list_jobs, ws)
+
+    @app.get("/api/v1/ws/{ws}/jobs/{job_id}")
+    async def job(ws: str, job_id: str) -> dict[str, Any]:
+        return await call(services.job_status, ws, job_id)
+
+    @app.post("/api/v1/ws/{ws}/jobs/{job_id}/cancel")
+    async def cancel(ws: str, job_id: str) -> dict[str, Any]:
+        return await call(services.cancel_job, ws, job_id)
+
+    @app.get("/api/v1/ws/{ws}/symbols")
+    async def search(ws: str, q: str, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+        return await call(services.search_symbols, ws, q, limit, offset)
+
+    @app.get("/api/v1/ws/{ws}/symbol")
+    async def symbol(ws: str, id: str) -> dict[str, Any]:
+        return await call(services.get_symbol, ws, id)
+
+    @app.get("/api/v1/ws/{ws}/symbol/edges")
+    async def edges(ws: str, id: str, dir: str = "out", kinds: str = "calls") -> dict[str, Any]:
+        return await call(services.symbol_edges, ws, id, dir, [k for k in kinds.split(",") if k])
+
+    @app.get("/api/v1/ws/{ws}/outline")
+    async def outline(ws: str, path: str) -> dict[str, Any]:
+        return await call(services.file_outline, ws, path)
+
+    # -- WebSocket (ADR-19): hello/capabilities, request/response, events with seq/since ----------
+    RPC: dict[str, Callable[..., Any]] = {
+        "list_workspaces": services.list_workspaces,
+        "search_symbols": services.search_symbols,
+        "get_symbol": services.get_symbol,
+        "symbol_edges": services.symbol_edges,
+        "file_outline": services.file_outline,
+        "start_index": services.start_index,
+        "job_status": services.job_status,
+    }
+
+    @app.websocket("/api/v1/events")
+    async def events(ws: WebSocket) -> None:
+        if not (_host_ok(ws.headers.get("host"), port) and _origin_ok(ws.headers.get("origin"), port)):
+            await ws.close(code=4403)
+            return
+        if not token_ok(request_token(ws.headers, ws.cookies)):
+            await ws.close(code=4401)
+            return
+        await ws.accept()
+        try:
+            first = json.loads(await asyncio.wait_for(ws.receive_text(), timeout=10))
+        except (TimeoutError, ValueError, WebSocketDisconnect):
+            await ws.close(code=4400)
+            return
+        if first.get("type") != "hello":
+            await ws.close(code=4400)
+            return
+        queue = services.bus.subscribe()
+        try:
+            await ws.send_json({"type": "hello", **services.hello()})
+            since = first.get("since")
+            if isinstance(since, int):
+                missed = services.bus.since(since)
+                if missed is None:
+                    await ws.send_json({"type": "resync", "seq": services.bus.seq})
+                else:
+                    for ev in missed:
+                        await ws.send_json({"type": "event", **ev.to_json()})
+
+            async def pump() -> None:
+                while True:
+                    ev = await queue.get()
+                    await ws.send_json({"type": "event", **ev.to_json()})
+
+            async def serve_requests() -> None:
+                while True:
+                    msg = json.loads(await ws.receive_text())
+                    if msg.get("type") != "request":
+                        continue
+                    rid, method, params = msg.get("id"), msg.get("method"), msg.get("params") or {}
+                    fn = RPC.get(str(method))
+                    if fn is None:
+                        await ws.send_json(
+                            {
+                                "type": "response",
+                                "id": rid,
+                                "error": CodeIthaxError("bad_request", f"no method {method}").problem(),
+                            }
+                        )
+                        continue
+                    try:
+                        result = await call(fn, **params)
+                        await ws.send_json({"type": "response", "id": rid, "result": result})
+                    except CodeIthaxError as e:
+                        await ws.send_json({"type": "response", "id": rid, "error": e.problem()})
+                    except TypeError as e:
+                        await ws.send_json(
+                            {
+                                "type": "response",
+                                "id": rid,
+                                "error": CodeIthaxError("bad_request", str(e)).problem(),
+                            }
+                        )
+
+            async with anyio.create_task_group() as tg:
+
+                async def run_and_cancel(f: Callable[[], Awaitable[None]]) -> None:
+                    with contextlib.suppress(WebSocketDisconnect, ValueError):
+                        await f()
+                    tg.cancel_scope.cancel()
+
+                tg.start_soon(run_and_cancel, pump)
+                tg.start_soon(run_and_cancel, serve_requests)
+        finally:
+            services.bus.unsubscribe(queue)
+
+    app.mount("/mcp", mcp_app)
+    return app

@@ -1,0 +1,149 @@
+"""MCP tools (ADR-15). Tools are defined once against a ``Backend``:
+
+- ``LocalBackend`` calls the service layer directly (HTTP MCP mounted in the server);
+- ``RemoteBackend`` calls the owner server's REST API (``codeithax mcp`` stdio proxy),
+  so a stdio client never opens the databases itself.
+
+Every tool takes ``workspace``: a workspace id, or an absolute folder path to open.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, ClassVar, Protocol
+
+import anyio
+import httpx
+from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+
+from codeithax import __version__
+from codeithax.core.errors import CodeIthaxError
+from codeithax.services.core import Services
+
+INSTRUCTIONS = """Code-Ithax answers questions about a codebase from a local index.
+Call list_workspaces first, or pass an absolute folder path as `workspace`.
+Symbol IDs look like `py:pkg/app.py:Circle.area`. Edges carry a confidence
+(high, medium, low): treat low-confidence edges as hints, not facts."""
+
+
+class Backend(Protocol):
+    async def call(self, method: str, **params: Any) -> Any: ...
+
+
+class LocalBackend:
+    def __init__(self, services: Services) -> None:
+        self.s = services
+
+    def _ws(self, workspace: str) -> str:
+        if workspace.startswith(("/", "~")) or (len(workspace) > 2 and workspace[1] == ":"):
+            return str(self.s.open_workspace(Path(workspace).expanduser())["id"])
+        return workspace
+
+    async def call(self, method: str, **params: Any) -> Any:
+        def run() -> Any:
+            if method == "list_workspaces":
+                return self.s.list_workspaces()
+            wid = self._ws(params.pop("workspace"))
+            fn = getattr(self.s, method)
+            return fn(wid, **params)
+
+        try:
+            return await anyio.to_thread.run_sync(run)
+        except CodeIthaxError as e:
+            raise ToolError(f"{e.code}: {e.detail}") from e
+
+
+class RemoteBackend:
+    """Thin proxy to the owner server's REST API."""
+
+    ROUTES: ClassVar[dict[str, tuple[str, str]]] = {
+        "list_workspaces": ("GET", "/api/v1/ws"),
+        "search_symbols": ("GET", "/api/v1/ws/{workspace}/symbols"),
+        "get_symbol": ("GET", "/api/v1/ws/{workspace}/symbol"),
+        "symbol_edges": ("GET", "/api/v1/ws/{workspace}/symbol/edges"),
+        "file_outline": ("GET", "/api/v1/ws/{workspace}/outline"),
+        "start_index": ("POST", "/api/v1/ws/{workspace}/index"),
+        "job_status": ("GET", "/api/v1/ws/{workspace}/jobs/{job_id}"),
+    }
+    QUERY_NAMES: ClassVar[dict[str, str]] = {"query": "q", "symbol_id": "id", "direction": "dir"}
+
+    def __init__(self, base_url: str, token: str) -> None:
+        self.client = httpx.AsyncClient(base_url=base_url, headers={"Authorization": f"Bearer {token}"}, timeout=60.0)
+        self._ids: dict[str, str] = {}
+
+    async def _workspace_id(self, workspace: str) -> str:
+        if workspace in self._ids:
+            return self._ids[workspace]
+        if workspace.startswith(("/", "~")) or (len(workspace) > 2 and workspace[1] == ":"):
+            r = await self.client.post("/api/v1/ws", json={"root": str(Path(workspace).expanduser())})
+            self._raise(r)
+            self._ids[workspace] = str(r.json()["id"])
+            return self._ids[workspace]
+        return workspace
+
+    @staticmethod
+    def _raise(r: httpx.Response) -> None:
+        if r.status_code >= 400:
+            try:
+                body = r.json()
+                raise ToolError(f"{body.get('code', 'error')}: {body.get('detail', '')}")
+            except ValueError:
+                raise ToolError(f"http {r.status_code}") from None
+
+    async def call(self, method: str, **params: Any) -> Any:
+        verb, path = self.ROUTES[method]
+        if "workspace" in params:
+            params["workspace"] = await self._workspace_id(params["workspace"])
+        path = path.format(**params)
+        query = {
+            self.QUERY_NAMES.get(k, k): v
+            for k, v in params.items()
+            if k not in {"workspace", "job_id"} and v is not None
+        }
+        if isinstance(query.get("kinds"), list):
+            query["kinds"] = ",".join(query["kinds"])
+        r = await self.client.request(verb, path, params=query)
+        self._raise(r)
+        return r.json()
+
+
+def build_mcp(backend: Backend) -> MCPServer:
+    mcp = MCPServer(name="code-ithax", version=__version__, instructions=INSTRUCTIONS)
+
+    @mcp.tool(description="List open workspaces with their ids, roots and index counts.")
+    async def list_workspaces() -> Any:
+        return await backend.call("list_workspaces")
+
+    @mcp.tool(description="Find functions, classes, methods and variables by name or words in their docstring.")
+    async def search_symbols(workspace: str, query: str, limit: int = 20) -> Any:
+        return await backend.call("search_symbols", workspace=workspace, query=query, limit=limit)
+
+    @mcp.tool(description="One symbol: location, signature, docstring, children, callers and callees.")
+    async def get_symbol(workspace: str, symbol_id: str) -> Any:
+        return await backend.call("get_symbol", workspace=workspace, symbol_id=symbol_id)
+
+    @mcp.tool(
+        description="Edges of a symbol. direction 'in' (who uses it) or 'out' (what it uses); "
+        "kinds from calls, inherits, imports, contains."
+    )
+    async def symbol_edges(
+        workspace: str, symbol_id: str, direction: str = "out", kinds: list[str] | None = None
+    ) -> Any:
+        return await backend.call(
+            "symbol_edges", workspace=workspace, symbol_id=symbol_id, direction=direction, kinds=kinds
+        )
+
+    @mcp.tool(description="Outline of one file: its top-level symbols and their members.")
+    async def file_outline(workspace: str, path: str) -> Any:
+        return await backend.call("file_outline", workspace=workspace, path=path)
+
+    @mcp.tool(description="Start (re)indexing a workspace. Returns a job id; poll job_status.")
+    async def index_workspace(workspace: str) -> Any:
+        return await backend.call("start_index", workspace=workspace, started_by="agent")
+
+    @mcp.tool(description="State and progress of a background job.")
+    async def job_status(workspace: str, job_id: str) -> Any:
+        return await backend.call("job_status", workspace=workspace, job_id=job_id)
+
+    return mcp

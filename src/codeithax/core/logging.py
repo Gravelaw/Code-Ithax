@@ -1,0 +1,68 @@
+"""Logging: JSON lines to a rotating file; stderr only. Nothing ever goes to stdout,
+because stdout carries the MCP protocol in stdio mode (principal-engineer review, gap 7)."""
+
+from __future__ import annotations
+
+import contextvars
+import json
+import logging
+import logging.handlers
+import re
+import sys
+from pathlib import Path
+
+request_id: contextvars.ContextVar[str | None] = contextvars.ContextVar("request_id", default=None)
+job_id: contextvars.ContextVar[str | None] = contextvars.ContextVar("job_id", default=None)
+
+# Secrets that must never reach a log file. The same patterns redact LLM payloads (Phase 5).
+_SECRET_PATTERNS = [
+    re.compile(r"(?i)(api[_-]?key|token|secret|password|authorization)(\s*[=:]\s*|\"\s*:\s*\")([^\s\"',;]{6,})"),
+    re.compile(r"\b(sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})\b"),
+]
+
+
+def redact(text: str) -> str:
+    for pat in _SECRET_PATTERNS:
+        text = pat.sub(
+            lambda m: (m.group(1) + m.group(2) + "[redacted]") if m.lastindex and m.lastindex >= 3 else "[redacted]",
+            text,
+        )
+    return text
+
+
+class _JsonFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        out = {
+            "t": self.formatTime(record, "%Y-%m-%dT%H:%M:%S"),
+            "level": record.levelname.lower(),
+            "logger": record.name,
+            "msg": redact(record.getMessage()),
+        }
+        if (rid := request_id.get()) is not None:
+            out["request_id"] = rid
+        if (jid := job_id.get()) is not None:
+            out["job_id"] = jid
+        if record.exc_info:
+            out["exc"] = redact(self.formatException(record.exc_info))
+        return json.dumps(out, ensure_ascii=False)
+
+
+def setup_logging(log_dir: Path, level: str = "INFO", to_stderr: bool = True) -> None:
+    root = logging.getLogger("codeithax")
+    root.setLevel(level)
+    root.handlers.clear()
+    root.propagate = False
+    log_dir.mkdir(parents=True, exist_ok=True)
+    fh = logging.handlers.RotatingFileHandler(
+        log_dir / "codeithax.log", maxBytes=5_000_000, backupCount=5, encoding="utf-8"
+    )
+    fh.setFormatter(_JsonFormatter())
+    root.addHandler(fh)
+    if to_stderr:
+        sh = logging.StreamHandler(sys.stderr)
+        sh.setFormatter(_JsonFormatter())
+        root.addHandler(sh)
+
+
+def get_logger(name: str) -> logging.Logger:
+    return logging.getLogger(f"codeithax.{name}")

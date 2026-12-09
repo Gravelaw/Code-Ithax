@@ -1,0 +1,111 @@
+"""Workspaces and the owner lock (ADR-15). One server process owns a workspace's databases;
+it holds ``owner.lock`` in the data folder for as long as it runs."""
+
+from __future__ import annotations
+
+import os
+import sys
+import threading
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import IO
+
+from codeithax.core.errors import CodeIthaxError
+from codeithax.core.paths import workspace_data_dir, workspace_key
+from codeithax.core.trust import is_trusted
+from codeithax.store.repo import Store
+
+
+class OwnerLock:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._fh: IO[str] | None = None
+
+    def acquire(self) -> bool:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        fh = open(self.path, "a+", encoding="utf-8")  # noqa: SIM115 - held for the process lifetime
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            fh.close()
+            return False
+        fh.seek(0)
+        fh.truncate()
+        fh.write(str(os.getpid()))
+        fh.flush()
+        self._fh = fh
+        return True
+
+    def release(self) -> None:
+        if self._fh is not None:
+            self._fh.close()
+            self._fh = None
+
+
+@dataclass
+class Workspace:
+    id: str
+    root: Path
+    data_dir: Path
+    store: Store
+    lock: OwnerLock
+
+    @property
+    def trusted(self) -> bool:
+        return is_trusted(self.root)
+
+    def require_trust(self, action: str) -> None:
+        if not self.trusted:
+            raise CodeIthaxError(
+                "untrusted_workspace",
+                f"{action} runs project code; trust this workspace first",
+                {"action": action},
+            )
+
+
+@dataclass
+class WorkspaceRegistry:
+    _by_id: dict[str, Workspace] = field(default_factory=dict)
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def open(self, root: Path) -> Workspace:
+        root = root.resolve()
+        if not root.is_dir():
+            raise CodeIthaxError("not_found", f"no folder at {root}")
+        wid = workspace_key(root)
+        with self._lock:
+            if wid in self._by_id:
+                return self._by_id[wid]
+            data = workspace_data_dir(root)
+            lock = OwnerLock(data / "owner.lock")
+            if not lock.acquire():
+                raise CodeIthaxError(
+                    "conflict", "another Code-Ithax server owns this workspace", {"data_dir": str(data)}
+                )
+            ws = Workspace(wid, root, data, Store(data), lock)
+            self._by_id[wid] = ws
+            return ws
+
+    def get(self, wid: str) -> Workspace:
+        ws = self._by_id.get(wid)
+        if ws is None:
+            raise CodeIthaxError("not_found", f"no open workspace {wid!r}")
+        return ws
+
+    def all(self) -> list[Workspace]:
+        return list(self._by_id.values())
+
+    def close_all(self) -> None:
+        with self._lock:
+            for ws in self._by_id.values():
+                ws.store.close()
+                ws.lock.release()
+            self._by_id.clear()

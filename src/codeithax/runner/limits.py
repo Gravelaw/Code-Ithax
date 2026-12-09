@@ -1,0 +1,145 @@
+"""Run a child process with resource limits. This is NOT a sandbox (principal-engineer review, gap 6):
+
+- the whole process tree is killed on timeout (process group on POSIX, a new group on Windows);
+- memory is capped by polling the RSS of the whole tree, not RLIMIT_AS (which breaks V8 and is
+  ignored on macOS);
+- the environment is an explicit allowlist, so tokens and keys in the server's env don't leak;
+- scratch files go to a temp folder outside the repo.
+
+There is no file-system or network isolation. Only trusted workspaces may run project code.
+"""
+
+from __future__ import annotations
+
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import psutil
+
+ENV_ALLOW = {
+    "PATH",
+    "HOME",
+    "USERPROFILE",
+    "SYSTEMROOT",
+    "COMSPEC",
+    "PATHEXT",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TERM",
+    "VIRTUAL_ENV",
+    "CONDA_PREFIX",
+    "PYTHONPATH",
+    "NODE_PATH",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "SHELL",
+    "USER",
+    "LOGNAME",
+}
+
+
+@dataclass
+class Limits:
+    timeout_s: float = 300.0
+    max_rss_mb: int = 2048
+    max_output_bytes: int = 5_000_000
+
+
+@dataclass
+class RunResult:
+    returncode: int | None
+    stdout: bytes
+    stderr: bytes
+    timed_out: bool = False
+    killed_for_memory: bool = False
+    duration_s: float = 0.0
+
+
+def safe_env(extra: dict[str, str] | None = None) -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if k in ENV_ALLOW}
+    env.update(extra or {})
+    return env
+
+
+def _kill_tree(proc: subprocess.Popen[bytes]) -> None:
+    try:
+        parent = psutil.Process(proc.pid)
+        kids = parent.children(recursive=True)
+    except psutil.Error:
+        kids = []
+    if sys.platform != "win32":
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    for k in kids:
+        try:
+            k.kill()
+        except psutil.Error:
+            pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+
+
+def _tree_rss(pid: int) -> int:
+    try:
+        p = psutil.Process(pid)
+        procs = [p, *p.children(recursive=True)]
+    except psutil.Error:
+        return 0
+    total = 0
+    for q in procs:
+        try:
+            total += q.memory_info().rss
+        except psutil.Error:
+            pass
+    return total
+
+
+def run_limited(
+    cmd: list[str], cwd: Path, limits: Limits | None = None, env: dict[str, str] | None = None
+) -> RunResult:
+    limits = limits or Limits()
+    scratch = tempfile.mkdtemp(prefix="codeithax-run-")
+    full_env = safe_env({"TMPDIR": scratch, "TEMP": scratch, "TMP": scratch, **(env or {})})
+    kwargs: dict[str, object] = {}
+    if sys.platform == "win32":
+        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
+    else:
+        kwargs["start_new_session"] = True
+    start = time.monotonic()
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        proc = subprocess.Popen(cmd, cwd=cwd, env=full_env, stdout=out, stderr=err, stdin=subprocess.DEVNULL, **kwargs)  # type: ignore[call-overload]
+        timed_out = mem = False
+        while proc.poll() is None:
+            if time.monotonic() - start > limits.timeout_s:
+                timed_out = True
+            elif _tree_rss(proc.pid) > limits.max_rss_mb * 1024 * 1024:
+                mem = True
+            if timed_out or mem:
+                _kill_tree(proc)
+                break
+            time.sleep(0.1)
+        proc.wait()
+        out.seek(0)
+        err.seek(0)
+        return RunResult(
+            proc.returncode,
+            out.read(limits.max_output_bytes),
+            err.read(limits.max_output_bytes),
+            timed_out,
+            mem,
+            time.monotonic() - start,
+        )

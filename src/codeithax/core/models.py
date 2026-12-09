@@ -1,0 +1,117 @@
+"""Shared data types: code enums stored as small integers, and the facts adapters return."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import IntEnum
+
+
+class SymbolKind(IntEnum):
+    MODULE = 1
+    CLASS = 2
+    STRUCT = 3
+    FUNCTION = 4
+    METHOD = 5
+    VARIABLE = 6
+    CONSTANT = 7
+    IMPORT = 8
+    TEST = 9
+    BLOCK = 10
+    CELL = 11
+    ATTRIBUTE = 12
+
+
+class EdgeKind(IntEnum):
+    CONTAINS = 1
+    IMPORTS = 2
+    CALLS = 3
+    REFERENCES = 4
+    READS = 5
+    WRITES = 6
+    INHERITS = 7
+    OVERRIDES = 8
+    TESTS = 9
+    COVERS = 10
+
+
+class Confidence(IntEnum):
+    """Ordered: a higher value always wins."""
+
+    LOW = 1
+    MEDIUM = 2
+    HIGH = 3
+
+
+class Resolver(IntEnum):
+    """Evidence sources, ordered by tier (System Architecture, "Symbol resolution tiers")."""
+
+    NAMING = 0
+    TREESITTER = 1
+    JEDI = 2
+    SCIP = 3
+    LSP = 4
+    COVERAGE = 5
+    RUNTIME = 6
+
+
+CODE_TABLES: dict[str, type[IntEnum]] = {
+    "symbol_kind": SymbolKind,
+    "edge_kind": EdgeKind,
+    "confidence": Confidence,
+    "resolver": Resolver,
+}
+
+
+@dataclass(slots=True)
+class Definition:
+    """One symbol defined in a file."""
+
+    qualname: str
+    name: str
+    kind: SymbolKind
+    start_line: int
+    end_line: int
+    start_col: int = 0
+    end_col: int = 0
+    parent_qualname: str | None = None
+    signature: str | None = None
+    docstring: str | None = None
+    body_hash: bytes | None = None
+    is_test: bool = False
+    overload: str | None = None
+
+
+@dataclass(slots=True)
+class Reference:
+    """A name used inside a definition that still has to be resolved to a symbol."""
+
+    src_qualname: str
+    name: str
+    kind: EdgeKind
+    line: int
+    col: int = 0
+    args: str | None = None
+    local_target: str | None = None  # qualname in the same file, when local resolution found one
+
+
+@dataclass(slots=True)
+class ImportFact:
+    module: str
+    names: list[str] = field(default_factory=list)
+    alias: str | None = None
+    line: int = 0
+
+
+@dataclass(slots=True)
+class FileFacts:
+    """Everything an adapter extracts from one file. Holds no database code."""
+
+    path: str
+    lang: str
+    definitions: list[Definition] = field(default_factory=list)
+    references: list[Reference] = field(default_factory=list)
+    imports: list[ImportFact] = field(default_factory=list)
+    parse_errors: int = 0
+    loc_code: int = 0
+    loc_comment: int = 0
+    loc_blank: int = 0

@@ -1,0 +1,115 @@
+-- state.db: durable user data (ADR-13). Never deleted by the tool; backed up
+-- before every migration. Rows refer to symbols by their text symbol ID, so an
+-- index rebuild cannot orphan them.
+
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS notes (
+  id TEXT PRIMARY KEY,
+  body TEXT NOT NULL,
+  tags TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'open',            -- open|resolved
+  visibility TEXT NOT NULL DEFAULT 'shared',      -- shared|private
+  author TEXT, author_kind TEXT NOT NULL DEFAULT 'human',  -- human|agent
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  anchor_symbol TEXT, anchor_fingerprint TEXT, anchor_block_path TEXT,
+  anchor_prefix TEXT, anchor_text TEXT, anchor_suffix TEXT,
+  anchor_state TEXT NOT NULL DEFAULT 'attached', -- attached|moved|needs_review
+  format_version INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS note_replies (
+  id TEXT PRIMARY KEY, note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+  body TEXT NOT NULL, author TEXT, author_kind TEXT NOT NULL DEFAULT 'human', created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS bookmarks (
+  id TEXT PRIMARY KEY, symbol_id TEXT NOT NULL, category TEXT, comment TEXT,
+  anchor_fingerprint TEXT, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS node_styles (symbol_id TEXT PRIMARY KEY, label TEXT, color TEXT, tooltip TEXT);
+CREATE TABLE IF NOT EXISTS saved_views (id TEXT PRIMARY KEY, name TEXT NOT NULL, spec TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS cluster_pins (cluster_key TEXT PRIMARY KEY, name TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS block_cases (
+  id TEXT PRIMARY KEY, symbol_id TEXT NOT NULL, name TEXT NOT NULL, inputs TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tests (
+  id TEXT PRIMARY KEY, symbol_id TEXT, framework TEXT NOT NULL, runner_id TEXT NOT NULL,
+  file TEXT, line INTEGER, params TEXT, subproject TEXT,
+  state TEXT NOT NULL DEFAULT 'discovered',      -- discovered|runnable|broken
+  collect_error TEXT
+);
+CREATE TABLE IF NOT EXISTS test_runs (
+  run_id TEXT NOT NULL, test_id TEXT NOT NULL, status TEXT NOT NULL, duration_ms INTEGER,
+  message TEXT, stack BLOB, started_at TEXT NOT NULL, code_rev TEXT,
+  PRIMARY KEY (run_id, test_id)
+);
+-- Covered lines per (test, symbol) as a Roaring bitmap blob.
+CREATE TABLE IF NOT EXISTS coverage_links (
+  test_id TEXT NOT NULL, symbol_id TEXT NOT NULL, lines BLOB NOT NULL, line_ratio REAL,
+  run_id TEXT NOT NULL, file_hash BLOB,
+  PRIMARY KEY (test_id, symbol_id)
+);
+
+CREATE TABLE IF NOT EXISTS symbol_history (
+  symbol_id TEXT NOT NULL, rev TEXT NOT NULL, rev_time TEXT, author TEXT, message TEXT,
+  change TEXT NOT NULL,                          -- added|modified|moved|renamed|deleted
+  old_symbol_id TEXT, body_hash BLOB, lines_added INTEGER, lines_removed INTEGER,
+  PRIMARY KEY (symbol_id, rev)
+);
+CREATE TABLE IF NOT EXISTS bodies (body_hash BLOB PRIMARY KEY, body BLOB NOT NULL) WITHOUT ROWID;  -- zstd
+
+CREATE TABLE IF NOT EXISTS jobs (
+  id TEXT PRIMARY KEY, type TEXT NOT NULL, state TEXT NOT NULL, progress REAL NOT NULL DEFAULT 0,
+  detail TEXT, created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT,
+  params TEXT NOT NULL DEFAULT '{}', result TEXT, log BLOB,
+  started_by TEXT NOT NULL DEFAULT 'user',       -- user|agent:<client name>|system
+  attempt INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS approvals (
+  id TEXT PRIMARY KEY, client TEXT NOT NULL, tool TEXT NOT NULL, arguments TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'pending',         -- pending|allowed|denied|expired
+  created_at TEXT NOT NULL, decided_at TEXT, decided_by TEXT
+);
+CREATE TABLE IF NOT EXISTS agent_activity (
+  id INTEGER PRIMARY KEY, client TEXT NOT NULL, tool TEXT NOT NULL, arguments TEXT,
+  outcome TEXT NOT NULL, at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS errors (
+  id TEXT PRIMARY KEY, source TEXT NOT NULL,     -- test|block|paste|mcp
+  message TEXT, raw_trace BLOB, path_fingerprint TEXT,
+  first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS error_frames (
+  error_id TEXT NOT NULL REFERENCES errors(id) ON DELETE CASCADE, idx INTEGER NOT NULL,
+  symbol_id TEXT, file TEXT, line INTEGER, is_library INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (error_id, idx)
+);
+CREATE TABLE IF NOT EXISTS suspects (
+  error_id TEXT NOT NULL REFERENCES errors(id) ON DELETE CASCADE, symbol_id TEXT NOT NULL,
+  score REAL NOT NULL, reasons TEXT NOT NULL,
+  PRIMARY KEY (error_id, symbol_id)
+);
+CREATE TABLE IF NOT EXISTS hypotheses (
+  id TEXT PRIMARY KEY, error_id TEXT NOT NULL REFERENCES errors(id) ON DELETE CASCADE,
+  text TEXT NOT NULL, check_spec TEXT, check_job_id TEXT,
+  status TEXT NOT NULL DEFAULT 'pending'          -- pending|confirmed|ruled_out
+);
+
+CREATE TABLE IF NOT EXISTS summaries (
+  id TEXT PRIMARY KEY, target TEXT NOT NULL, kind TEXT NOT NULL,   -- symbol|module|readme
+  draft TEXT, status TEXT NOT NULL DEFAULT 'draft',                -- draft|accepted|discarded
+  source_hash TEXT, route TEXT, created_at TEXT NOT NULL, decided_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS stats_snapshots (
+  rev TEXT NOT NULL, taken_at TEXT NOT NULL, scope TEXT NOT NULL, scope_key TEXT NOT NULL,
+  metrics BLOB NOT NULL,                         -- zstd JSON
+  PRIMARY KEY (rev, scope, scope_key)
+);

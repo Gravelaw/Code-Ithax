@@ -1,0 +1,129 @@
+# ADR-13 to ADR-21: Phase 0 foundation decisions
+
+Status: accepted for Phase 0 (gate G0). These close the blockers raised in the pre-development
+architecture review. ADR-01 to ADR-12 live in the System Architecture document.
+
+## ADR-13 Two stores: disposable index, durable state
+
+The index must be rebuildable from source at any time (NFR-07), but notes, bookmarks, test runs,
+errors and settings are user data. So the workspace folder `.codeithax/` holds two SQLite files:
+
+| File | Holds | Rebuild |
+| --- | --- | --- |
+| `index.db` | files, strings, symbols, edges, edge evidence, aggregates, FTS, clusters, flows, caches | Safe to delete; `codeithax index --rebuild` recreates it |
+| `state.db` | notes, bookmarks, node styles, saved views, block cases, test runs, coverage, errors, suspects, hypotheses, summaries, stats snapshots, jobs, approvals, settings | Never deleted by the tool; backed up before every migration |
+
+`state.db` is opened with `index.db` ATTACHed, so joins still work. Durable rows refer to symbols by
+their text symbol ID, never by an index integer, so a rebuild cannot orphan them.
+
+## ADR-14 Edge evidence, not one resolver per edge
+
+`edges(src, dst, kind)` is one row per logical edge with its effective confidence. Every piece of
+evidence is a row in `edge_evidence(edge, resolver, confidence, file, line, col, args, file_hash)`.
+Re-indexing a file deletes only the evidence that file's structural pass produced; evidence from
+precise indexers, coverage and runtime traces stays until its own source is re-run or the file hash
+it was recorded against no longer matches. Effective confidence is the highest evidence tier; a
+precise indexer can mark an edge `disputed`. Call sites keep their line, column and argument text, so
+the Function zoom can show "line 121 · (invoice, subtotal)". LLM suggestions live in a separate
+`edge_suggestions` table and never change an edge's confidence (ADR-12).
+
+## ADR-15 One server per user, workspaces routed by ID
+
+One `codeithax serve` process per user holds every open workspace. It is the only writer of each
+workspace's stores, enforced with a lock file next to the stores. REST routes are
+`/api/v1/ws/{ws}/...`; MCP is mounted at `/mcp` and every tool takes an optional `workspace`
+argument (default: the only open workspace, else an error that lists them). `codeithax mcp` (stdio)
+is a proxy: it connects to the running server through the discovery file and starts a headless one
+if none is running. It never opens the stores for writing itself.
+
+## ADR-16 Symbol ID collisions and transport
+
+* Second and later definitions with the same qualified name in one file get `~N`
+  (`render~2`), counted in source order.
+* Anonymous functions and lambdas are named `<anon>~N`, counted in source order within their parent
+  (`Cart.addItem.<anon>~1`). Arrow functions assigned to a name take that name.
+* Reserved characters are percent-encoded inside the ID (see `core/ids.py`).
+* In REST, symbol IDs are always passed URL-encoded, as a path segment encoded with
+  `encodeURIComponent` or as the `id` query parameter. Never raw.
+
+## ADR-17 Dependency license policy
+
+Allowed without review: MIT, BSD-2/3-Clause, Apache-2.0, ISC, PSF, Python-2.0, Zlib, Unlicense,
+0BSD, CC0-1.0, MPL-2.0 (file-level copyleft, unmodified use only).
+Allowed by named exception: `pygit2` (GPL-2.0 with linking exception), `elkjs` (EPL-2.0, used
+unmodified as a library).
+Blocked: GPL and AGPL without an exception, SSPL, PolyForm Noncommercial and other
+non-commercial licenses. CI runs `scripts/check_licenses.py` on every pull request.
+
+## ADR-18 Trusted workspaces and the threat model
+
+Opening a folder runs nothing from it. A new workspace is untrusted: only structural indexing
+(parsing with tree-sitter, reading git metadata) is allowed. Test discovery, test runs, builds,
+block runs, precise indexers that execute build steps and LLM calls need the user to mark the
+workspace as trusted, in the UI or with `codeithax trust <path>`. Agents cannot grant trust. Every
+subprocess runs through `runner.sandbox` with a clean environment, wall-time and memory limits, and
+its working directory inside the workspace. The full threat model is in `docs/security/threat-model.md`.
+
+## ADR-19 Two-way messages on the WebSocket
+
+The `/api/v1/events` WebSocket carries server events and server-to-client requests. On connect, a
+client sends `hello` with its API version and capabilities (for example `llm.vscode`,
+`mcp.sampling`, `approvals.ui`). The server can then send `request` messages (an LLM completion
+through the VS Code Language Model API, or an approval prompt) and match the client's `response` by
+ID. Every event carries a sequence number; a client that reconnects sends `since` to get missed
+events or a `resync` instruction.
+
+## ADR-20 Parser packages: official per-language grammar wheels
+
+`tree-sitter-language-pack` 2.x downloads grammars at run time, which breaks offline, local-first
+use. We pin `tree-sitter==0.27.0` and the official grammar wheels instead:
+`tree-sitter-python==0.25.0`, `tree-sitter-javascript==0.25.0`, `tree-sitter-typescript==0.23.2`
+(TypeScript and TSX) and `tree-sitter-cpp==0.23.4`. All are MIT. Upgrades go through the golden
+graph tests.
+
+## ADR-21 Test harness runs inside the user's environment without installing into it
+
+Code-Ithax is installed with `uv tool` or `pipx`, separate from the project. Test and block harnesses
+are pure-Python files shipped in the wheel and put on `PYTHONPATH` of the subprocess; nothing is
+installed into the user's environment without consent. Target projects need Python 3.8 or later
+for Python test runs and block runs; structural indexing works on any Python source.
+
+## ADR-22 References are stored; edges are derived from them
+
+Principal-engineer review, gap 1. Storing only unresolved references meant inbound edges could not be
+re-resolved when a target was renamed or deleted, or when a new definition made a unique-name match
+ambiguous.
+
+- `refs` keeps every reference (source symbol, name, qualifier, kind, site, resolved `dst` or NULL, and
+  `how` it was resolved: local, import, name or precise). Evidence rows point back with `ref_id`.
+- Re-indexing a file keeps the integer key of every symbol whose text ID survives (the key is the
+  `strs` id of the text ID). Refs elsewhere that pointed at symbols that are gone go back to unresolved.
+- A new definition re-opens refs that were bound by the unique-name fallback to the same name.
+- Test: after any edit, rename, delete or duplicate-name change, the incremental index equals a full
+  re-index (`tests/unit/test_store.py::test_incremental_equals_full`).
+
+## ADR-23 Logging and error codes
+
+Principal-engineer review, gap 7.
+
+- Logs are JSON lines in `~/.codeithax/logs/codeithax.log` (rotating, 5 x 5 MB) and on stderr.
+  Nothing is ever written to stdout, which carries MCP in stdio mode.
+- `request_id` and `job_id` come from context variables. Every handler runs the secret redaction filter.
+- Errors use stable codes (`core/errors.py`) shared by REST (RFC 9457 problem details) and MCP tool
+  errors. Job failures carry `cause`: `user_code`, `environment` or `internal`.
+
+## ADR-24 Resource limits, not a sandbox
+
+Principal-engineer review, gap 6. `runner/limits.py` kills the whole process tree on timeout, caps memory
+by polling the tree's RSS (RLIMIT_AS breaks V8 and is ignored on macOS), passes an explicit environment
+allowlist and points temp folders outside the repo. It gives no file-system or network isolation, so it
+is called "limits" everywhere, and only trusted workspaces (ADR-18) run project code.
+
+## ADR-15 addendum: the owner process
+
+The server that opens a workspace holds `owner.lock` in its data folder (flock, or msvcrt on Windows).
+A second server is refused with `conflict`. `codeithax mcp` never opens a database: it proxies to the
+owner over REST and starts `serve --headless` when none is running. Indexes live under
+`~/.codeithax/workspaces/<key>/`, outside the repo, so network and WSL `/mnt/c` folders never hold a
+WAL file. The store uses one writer lock, `BEGIN IMMEDIATE`, `busy_timeout` and a
+`wal_checkpoint(TRUNCATE)` after each index job.
