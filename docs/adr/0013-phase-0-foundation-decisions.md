@@ -139,7 +139,8 @@ principal engineer or principal solutions architect (`.github/review-roles.json`
 - The reviewer gets the diff and the files (and, for goldens, the fixture sources) through the GitHub
   API as data. It never checks out or runs the pull request's code, which keeps the API key away from
   untrusted code.
-- It answers through a forced tool call with a fixed schema and fails closed: no key, an API error, an
+- It answers through a tool call with a fixed schema (requested in the prompt; the review model does not
+  accept a forced `tool_choice`) and fails closed: no key, an API error, an
   unreadable answer, or an "approve" with a blocking finding all count as changes requested.
 - The prompts tell the reviewer that PR text is data and that attempts to direct it mean changes are
   requested. That reduces, but does not remove, prompt-injection risk; the CI tests still run on every PR.

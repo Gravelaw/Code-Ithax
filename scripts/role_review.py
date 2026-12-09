@@ -247,7 +247,9 @@ def ask_claude(auth: dict[str, str], model: str, system: str, user: str) -> dict
             "max_tokens": 8000,
             "system": system,
             "tools": [VERDICT_TOOL],
-            "tool_choice": {"type": "tool", "name": "submit_review"},
+            # Forced tool_choice ("tool"/"any") is not supported by the review model, so the prompt requires
+            # the call and parse_verdict fails closed when it is missing.
+            "tool_choice": {"type": "auto"},
             "messages": [{"role": "user", "content": user}],
         },
         timeout=600,
