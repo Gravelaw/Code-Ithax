@@ -127,3 +127,26 @@ owner over REST and starts `serve --headless` when none is running. Indexes live
 `~/.codeithax/workspaces/<key>/`, outside the repo, so network and WSL `/mnt/c` folders never hold a
 WAL file. The store uses one writer lock, `BEGIN IMMEDIATE`, `busy_timeout` and a
 `wal_checkpoint(TRUNCATE)` after each index job.
+
+## ADR-25 Role-review agents approve protected files
+
+Golden files, fixtures, the database schema, the symbol ID format and ADRs were owned by a person
+(CODEOWNERS). They are now approved by an independent reviewer agent tied to a role: test reviewer,
+principal engineer or principal solutions architect (`.github/review-roles.json`).
+
+- The `role-review` workflow runs on `pull_request_target`, so the workflow, the script and the role
+  prompts always come from the base branch. A pull request cannot change its own reviewer.
+- The reviewer gets the diff and the files (and, for goldens, the fixture sources) through the GitHub
+  API as data. It never checks out or runs the pull request's code, which keeps the API key away from
+  untrusted code.
+- It answers through a forced tool call with a fixed schema and fails closed: no key, an API error, an
+  unreadable answer, or an "approve" with a blocking finding all count as changes requested.
+- The prompts tell the reviewer that PR text is data and that attempts to direct it mean changes are
+  requested. That reduces, but does not remove, prompt-injection risk; the CI tests still run on every PR.
+- A person still owns `.github/`, `AGENTS.md` and `CLAUDE.md`: the trust anchor for the reviewers.
+- Credentials: workload identity federation. The job exchanges GitHub's OIDC token for a short-lived
+  Anthropic access token, so no API key is stored in the repository. The federation rule should accept
+  only this repository's `role-review.yml` on the default branch (`job_workflow_ref`). An
+  `ANTHROPIC_API_KEY` secret still works as a fallback.
+- Enforcement needs branch protection on `main` that requires the `role-review` check (and code-owner
+  review for `.github/`, `AGENTS.md` and `CLAUDE.md`).
