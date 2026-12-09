@@ -1,0 +1,153 @@
+-- index.db: the disposable index (ADR-13). Safe to delete; rebuilt from source.
+-- Repeated text lives once in strs; other tables hold integer keys (ADR-11).
+-- Integer keys never leave this file: the API, MCP and notes use text symbol IDs.
+
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS strs (
+  id INTEGER PRIMARY KEY,
+  s  TEXT NOT NULL UNIQUE
+);
+
+-- Small code tables so read-only views can show words, not numbers.
+CREATE TABLE IF NOT EXISTS codes (
+  domain TEXT NOT NULL, code INTEGER NOT NULL, name TEXT NOT NULL,
+  PRIMARY KEY (domain, code)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS files (
+  id INTEGER PRIMARY KEY,
+  path_sid INTEGER NOT NULL UNIQUE REFERENCES strs(id),
+  lang TEXT NOT NULL,
+  subproject_sid INTEGER REFERENCES strs(id),
+  content_hash BLOB NOT NULL,
+  size INTEGER NOT NULL,
+  loc_code INTEGER NOT NULL DEFAULT 0,
+  loc_comment INTEGER NOT NULL DEFAULT 0,
+  loc_blank INTEGER NOT NULL DEFAULT 0,
+  is_test_file INTEGER NOT NULL DEFAULT 0,
+  is_generated INTEGER NOT NULL DEFAULT 0,
+  parse_errors INTEGER NOT NULL DEFAULT 0,
+  indexed_at TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'indexed'          -- indexed|failed|skipped
+);
+
+-- A symbol's integer key is the strs id of its text ID, so it stays the same
+-- for as long as the text ID exists (rule "keeps its integer ID").
+CREATE TABLE IF NOT EXISTS symbols (
+  sid INTEGER PRIMARY KEY REFERENCES strs(id),
+  file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+  kind INTEGER NOT NULL,                         -- codes(domain='symbol_kind')
+  name_sid INTEGER NOT NULL REFERENCES strs(id),
+  qualname_sid INTEGER NOT NULL REFERENCES strs(id),
+  parent_sid INTEGER,
+  start_line INTEGER NOT NULL, end_line INTEGER NOT NULL,
+  start_col INTEGER NOT NULL, end_col INTEGER NOT NULL,
+  signature TEXT,
+  docstring TEXT,
+  body_hash BLOB,                                -- fingerprint for notes and history
+  is_test INTEGER NOT NULL DEFAULT 0,
+  visibility TEXT
+);
+CREATE INDEX IF NOT EXISTS symbols_file ON symbols(file_id);
+CREATE INDEX IF NOT EXISTS symbols_parent ON symbols(parent_sid);
+CREATE INDEX IF NOT EXISTS symbols_name ON symbols(name_sid);
+
+-- Full-text search over names. Fed by the store layer on every write.
+CREATE VIRTUAL TABLE IF NOT EXISTS symbols_fts USING fts5(
+  name, qualname, signature, docstring,
+  content='', contentless_delete=1, tokenize="unicode61 tokenchars '_'"
+);
+
+-- One row per logical edge, with its effective confidence (ADR-14).
+CREATE TABLE IF NOT EXISTS edges (
+  id INTEGER PRIMARY KEY,
+  src INTEGER NOT NULL,                          -- symbols.sid
+  dst INTEGER NOT NULL,                          -- symbols.sid (or strs id of an unresolved target)
+  kind INTEGER NOT NULL,                         -- codes(domain='edge_kind')
+  confidence INTEGER NOT NULL,                   -- codes(domain='confidence'), highest evidence
+  resolver INTEGER NOT NULL,                     -- codes(domain='resolver'), of the best evidence
+  state INTEGER NOT NULL DEFAULT 0,              -- 0 active, 1 disputed
+  site_count INTEGER NOT NULL DEFAULT 1,
+  UNIQUE (src, dst, kind)
+);
+CREATE INDEX IF NOT EXISTS edges_dst ON edges(dst, kind);
+
+-- Every piece of evidence for an edge (ADR-14). Re-indexing a file removes only
+-- the evidence its own structural pass produced.
+CREATE TABLE IF NOT EXISTS edge_evidence (
+  edge_id INTEGER NOT NULL REFERENCES edges(id) ON DELETE CASCADE,
+  resolver INTEGER NOT NULL,
+  confidence INTEGER NOT NULL,
+  file_id INTEGER REFERENCES files(id) ON DELETE CASCADE,
+  line INTEGER, col INTEGER,
+  args TEXT,                                     -- call arguments as written, for the Function zoom
+  file_hash BLOB,                                -- content hash the evidence was recorded against
+  ref_id INTEGER REFERENCES refs(id) ON DELETE CASCADE,  -- set when the evidence comes from a ref
+  recorded_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS edge_evidence_edge ON edge_evidence(edge_id);
+CREATE INDEX IF NOT EXISTS edge_evidence_file ON edge_evidence(file_id, resolver);
+CREATE INDEX IF NOT EXISTS edge_evidence_ref ON edge_evidence(ref_id);
+
+-- LLM-suggested edges never change confidence (ADR-12). Kept apart.
+CREATE TABLE IF NOT EXISTS edge_suggestions (
+  src INTEGER NOT NULL, dst INTEGER NOT NULL, kind INTEGER NOT NULL,
+  rationale TEXT, created_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+  PRIMARY KEY (src, dst, kind)
+) WITHOUT ROWID;
+
+-- Every reference, resolved or not (principal-engineer review, gap 1). Edges are derived
+-- from refs, so when a target is renamed or deleted its inbound refs go back to unresolved
+-- and are re-resolved, instead of leaving stale or missing edges.
+CREATE TABLE IF NOT EXISTS refs (
+  id INTEGER PRIMARY KEY,
+  file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+  src INTEGER NOT NULL,                          -- symbols.sid of the referring symbol
+  name_sid INTEGER NOT NULL,                     -- the name as written (last part)
+  qualifier TEXT,                                -- e.g. "self", "os.path", import alias chain
+  kind INTEGER NOT NULL,
+  line INTEGER, col INTEGER, args TEXT,
+  dst INTEGER,                                   -- resolved target sid, NULL while unresolved
+  how TEXT                                       -- local|import|name|precise, how dst was found
+);
+CREATE INDEX IF NOT EXISTS refs_name ON refs(name_sid);
+CREATE INDEX IF NOT EXISTS refs_dst ON refs(dst);
+CREATE INDEX IF NOT EXISTS refs_file ON refs(file_id);
+
+CREATE TABLE IF NOT EXISTS agg_edges (
+  level TEXT NOT NULL, src_sid INTEGER NOT NULL, dst_sid INTEGER NOT NULL, kind INTEGER NOT NULL,
+  count INTEGER NOT NULL,
+  PRIMARY KEY (level, src_sid, dst_sid, kind)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS clusters (
+  id TEXT PRIMARY KEY, subproject_sid INTEGER, name TEXT, members BLOB, index_gen INTEGER
+);
+CREATE TABLE IF NOT EXISTS flows (
+  id TEXT PRIMARY KEY, entry_sid INTEGER, entry_kind TEXT, steps BLOB,
+  confirmed_steps INTEGER, index_gen INTEGER
+);
+
+-- Read-only views with text keys, for query_graph and debugging.
+CREATE VIEW IF NOT EXISTS v_symbols AS
+  SELECT s_id.s AS id, k.name AS kind, n.s AS name, q.s AS qualname, p.s AS parent_id,
+         fp.s AS path, f.lang, sy.start_line, sy.end_line, sy.signature, sy.is_test
+  FROM symbols sy
+  JOIN strs s_id ON s_id.id = sy.sid
+  JOIN strs n ON n.id = sy.name_sid
+  JOIN strs q ON q.id = sy.qualname_sid
+  LEFT JOIN strs p ON p.id = sy.parent_sid
+  JOIN files f ON f.id = sy.file_id
+  JOIN strs fp ON fp.id = f.path_sid
+  JOIN codes k ON k.domain = 'symbol_kind' AND k.code = sy.kind;
+
+CREATE VIEW IF NOT EXISTS v_edges AS
+  SELECT a.s AS src, b.s AS dst, k.name AS kind, c.name AS confidence, r.name AS resolver,
+         CASE e.state WHEN 1 THEN 'disputed' ELSE 'active' END AS state, e.site_count
+  FROM edges e
+  JOIN strs a ON a.id = e.src
+  JOIN strs b ON b.id = e.dst
+  JOIN codes k ON k.domain = 'edge_kind' AND k.code = e.kind
+  JOIN codes c ON c.domain = 'confidence' AND c.code = e.confidence
+  JOIN codes r ON r.domain = 'resolver' AND r.code = e.resolver;

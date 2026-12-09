@@ -1,0 +1,167 @@
+from __future__ import annotations
+
+import hashlib
+import shutil
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from codeithax.index.indexer import index_workspace
+from codeithax.store import db
+from codeithax.store.db import StoreError, open_workspace_db
+from codeithax.store.repo import Store
+
+
+def _index(root: Path, data: Path) -> Store:
+    store = Store(data)
+    index_workspace(root, store)
+    return store
+
+
+def test_search_get_and_edges(py_small: Path, tmp_path: Path) -> None:
+    st = _index(py_small, tmp_path / "data")
+    hits = st.search_symbols("area")
+    assert hits[0].id == "py:pkg/geometry.py:Circle.area"
+    sym = st.get_symbol("py:pkg/geometry.py:Circle.area")
+    assert sym is not None and sym.kind == "method" and sym.parent_id == "py:pkg/geometry.py:Circle"
+    callees = {e.other_id: e.confidence for e in st.edges(sym.id, "out")}
+    assert callees == {"py:pkg/geometry.py:square": "medium"}
+    callers = {e.other_id for e in st.edges(sym.id, "in")}
+    assert callers == {"py:pkg/geometry.py:Circle.describe", "py:pkg/app.py:total_area"}
+    st.close()
+
+
+def test_docstring_search(py_small: Path, tmp_path: Path) -> None:
+    st = _index(py_small, tmp_path / "data")
+    assert next(s.id for s in st.search_symbols("circle")) == "py:pkg/geometry.py:Circle"
+    assert st.search_symbols("!!!") == []
+    st.close()
+
+
+def _full_snapshot(root: Path, data: Path) -> set[tuple[str, str, str, str]]:
+    st = _index(root, data)
+    snap = st.edge_snapshot()
+    st.close()
+    return snap
+
+
+@pytest.mark.parametrize("change", ["edit", "rename_target", "delete_file", "add_duplicate_name"])
+def test_incremental_equals_full(py_small: Path, tmp_path: Path, change: str) -> None:
+    """The index after an incremental update equals a fresh index of the same files."""
+    inc = Store(tmp_path / "inc")
+    index_workspace(py_small, inc)
+
+    geo = py_small / "pkg" / "geometry.py"
+    if change == "edit":
+        geo.write_text(geo.read_text() + "\n\ndef cube(x):\n    return x * square(x)\n")
+    elif change == "rename_target":
+        geo.write_text(
+            geo.read_text().replace("def square", "def squared").replace("square(self.r)", "squared(self.r)")
+        )
+    elif change == "delete_file":
+        geo.unlink()
+    elif change == "add_duplicate_name":
+        (py_small / "pkg" / "other.py").write_text("def square(v):\n    return v\n")
+    else:  # pragma: no cover
+        raise AssertionError(change)
+
+    index_workspace(py_small, inc)
+    assert inc.edge_snapshot() == _full_snapshot(py_small, tmp_path / "full")
+    inc.close()
+
+
+def test_rename_unbinds_inbound_ref(py_small: Path, tmp_path: Path) -> None:
+    st = _index(py_small, tmp_path / "data")
+    assert any(e.other_id.endswith(":square") for e in st.edges("py:pkg/app.py:main", "out"))
+    geo = py_small / "pkg" / "geometry.py"
+    geo.write_text(geo.read_text().replace("def square", "def squared").replace("square(self.r)", "squared(self.r)"))
+    index_workspace(py_small, st)
+    assert not any(e.other_id.endswith(":square") for e in st.edges("py:pkg/app.py:main", "out"))
+    st.close()
+
+
+def test_unchanged_files_are_skipped(py_small: Path, tmp_path: Path) -> None:
+    st = Store(tmp_path / "data")
+    first = index_workspace(py_small, st)
+    second = index_workspace(py_small, st)
+    assert first.changed == 3 and second.changed == 0
+    st.close()
+
+
+def test_integer_key_survives_reindex(py_small: Path, tmp_path: Path) -> None:
+    st = _index(py_small, tmp_path / "data")
+    conn = st._conn
+
+    def sid() -> int:
+        return int(conn.execute("SELECT id FROM idx.strs WHERE s='py:pkg/geometry.py:Circle.area'").fetchone()[0])
+
+    before = sid()
+    geo = py_small / "pkg" / "geometry.py"
+    geo.write_text("# header\n" + geo.read_text())
+    index_workspace(py_small, st)
+    assert sid() == before
+    st.close()
+
+
+def test_index_rebuilt_on_schema_bump_state_kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    data = tmp_path / "data"
+    st = Store(data)
+    st.set_setting("theme", "dark")
+    st.close()
+    monkeypatch.setattr(db, "INDEX_SCHEMA_VERSION", db.INDEX_SCHEMA_VERSION + 1)
+    st = Store(data)
+    assert st.get_setting("theme") == "dark"
+    st.close()
+
+
+def test_state_migration_backs_up_first(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    data = tmp_path / "data"
+    open_workspace_db(data).close()
+    calls: list[int] = []
+
+    def migrate(conn: sqlite3.Connection) -> None:
+        calls.append(1)
+        conn.execute("CREATE TABLE extra(x)")
+
+    monkeypatch.setattr(db, "STATE_SCHEMA_VERSION", db.STATE_SCHEMA_VERSION + 1)
+    monkeypatch.setitem(db.STATE_MIGRATIONS, db.STATE_SCHEMA_VERSION, migrate)
+    open_workspace_db(data).close()
+    assert calls == [1]
+    assert list(data.glob("state.v1.*.bak"))
+
+
+def test_newer_state_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    data = tmp_path / "data"
+    open_workspace_db(data).close()
+    monkeypatch.setattr(db, "STATE_SCHEMA_VERSION", 0)
+    with pytest.raises(StoreError, match="newer"):
+        open_workspace_db(data)
+
+
+def test_jobs_roundtrip(tmp_path: Path) -> None:
+    st = Store(tmp_path / "data")
+    st.create_job("j1", "index", {"a": 1}, "agent")
+    st.update_job("j1", state="done", progress=1.0, result={"ok": True})
+    job = st.get_job("j1")
+    assert job is not None and job.state == "done" and job.result == {"ok": True} and job.started_by == "agent"
+    with pytest.raises(ValueError):
+        st.update_job("j1", bogus=1)
+    st.close()
+
+
+def test_hash_matches_indexer(py_small: Path, tmp_path: Path) -> None:
+    st = _index(py_small, tmp_path / "data")
+    src = (py_small / "pkg" / "app.py").read_bytes()
+    assert st.file_hash("pkg/app.py") == hashlib.blake2b(src, digest_size=16).digest()
+    st.close()
+
+
+def test_gitignore_respected(py_small: Path, tmp_path: Path) -> None:
+    (py_small / "generated").mkdir()
+    (py_small / "generated" / "big.py").write_text("def gen():\n    pass\n")
+    (py_small / ".gitignore").write_text("generated/\n")
+    st = _index(py_small, tmp_path / "data")
+    assert "generated/big.py" not in st.indexed_paths()
+    shutil.rmtree(py_small / "generated")
+    st.close()

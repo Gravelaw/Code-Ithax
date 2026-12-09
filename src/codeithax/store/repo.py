@@ -1,0 +1,537 @@
+"""The store layer: every read and write of the workspace databases goes through here."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from codeithax.core.ids import make_id
+from codeithax.core.models import Confidence, EdgeKind, FileFacts, Resolver, SymbolKind
+from codeithax.store.db import open_workspace_db
+
+
+def now() -> str:
+    return datetime.now(UTC).isoformat(timespec="milliseconds")
+
+
+@dataclass(frozen=True, slots=True)
+class SymbolRow:
+    id: str
+    kind: str
+    name: str
+    qualname: str
+    path: str
+    lang: str
+    start_line: int
+    end_line: int
+    signature: str | None
+    docstring: str | None
+    parent_id: str | None
+    is_test: bool
+
+
+@dataclass(frozen=True, slots=True)
+class EdgeRow:
+    other_id: str
+    other_name: str
+    other_path: str
+    kind: str
+    confidence: str
+    resolver: str
+    line: int | None
+    args: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class JobRow:
+    id: str
+    type: str
+    state: str
+    progress: float
+    detail: str | None
+    started_by: str
+    created_at: str
+    finished_at: str | None
+    result: dict[str, Any] | None
+    attempt: int
+
+
+class Store:
+    """One workspace's stores. Thread-safe: writes are serialised with a lock."""
+
+    def __init__(self, data_dir: Path) -> None:
+        self.data_dir = data_dir
+        self._conn = open_workspace_db(data_dir)
+        self._lock = threading.RLock()
+        self._str_cache: dict[str, int] = {}
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+    @contextmanager
+    def tx(self) -> Iterator[sqlite3.Connection]:
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield self._conn
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+            else:
+                self._conn.execute("COMMIT")
+
+    # ------------------------------------------------------------------ strings
+    def _intern(self, conn: sqlite3.Connection, s: str) -> int:
+        hit = self._str_cache.get(s)
+        if hit is not None:
+            return hit
+        conn.execute("INSERT OR IGNORE INTO idx.strs(s) VALUES (?)", (s,))
+        sid = int(conn.execute("SELECT id FROM idx.strs WHERE s=?", (s,)).fetchone()[0])
+        if len(self._str_cache) < 200_000:
+            self._str_cache[s] = sid
+        return sid
+
+    def _sid(self, s: str) -> int | None:
+        row = self._conn.execute("SELECT id FROM idx.strs WHERE s=?", (s,)).fetchone()
+        return int(row[0]) if row else None
+
+    # ------------------------------------------------------------------ files and facts
+    def file_hash(self, path: str) -> bytes | None:
+        row = self._conn.execute(
+            "SELECT f.content_hash FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid WHERE p.s=?", (path,)
+        ).fetchone()
+        return bytes(row[0]) if row else None
+
+    def indexed_paths(self) -> set[str]:
+        rows = self._conn.execute("SELECT p.s FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid")
+        return {r[0] for r in rows}
+
+    def remove_file(self, path: str) -> None:
+        with self.tx() as c:
+            psid = self._sid(path)
+            if psid is None:
+                return
+            row = c.execute("SELECT id FROM idx.files WHERE path_sid=?", (psid,)).fetchone()
+            if row:
+                self._delete_file_facts(c, int(row[0]), keep=set())
+                c.execute("DELETE FROM idx.files WHERE id=?", (row[0],))
+                self._refresh_edges(c)
+
+    def _unresolve(self, c: sqlite3.Connection, where: str, params: tuple[Any, ...]) -> None:
+        """Turn matching refs back into unresolved refs and drop the evidence they produced."""
+        c.execute(f"DELETE FROM idx.edge_evidence WHERE ref_id IN (SELECT id FROM idx.refs WHERE {where})", params)
+        c.execute(f"UPDATE idx.refs SET dst=NULL, how=NULL WHERE {where}", params)
+
+    def _delete_file_facts(self, c: sqlite3.Connection, file_id: int, keep: set[int]) -> None:
+        """Remove one file's symbols, refs and structural evidence.
+
+        Symbols whose text ID survives (``keep``) keep their integer key, because the key is the
+        strs id of the text ID. Refs elsewhere that pointed at symbols that are really gone go back
+        to unresolved, so the next resolve pass can rebind them (incremental = full re-index).
+        """
+        old = [int(r[0]) for r in c.execute("SELECT sid FROM idx.symbols WHERE file_id=?", (file_id,))]
+        c.executemany("DELETE FROM idx.symbols_fts WHERE rowid=?", [(s,) for s in old])
+        gone = [s for s in old if s not in keep]
+        for i in range(0, len(gone), 500):
+            chunk = gone[i : i + 500]
+            marks = ",".join("?" * len(chunk))
+            self._unresolve(c, f"dst IN ({marks}) AND file_id<>?", (*chunk, file_id))
+            # Precise, coverage and runtime evidence about a symbol that no longer exists is void.
+            c.execute(
+                "DELETE FROM idx.edge_evidence WHERE edge_id IN "
+                f"(SELECT id FROM idx.edges WHERE src IN ({marks}) OR dst IN ({marks}))",
+                (*chunk, *chunk),
+            )
+        # This file's own structural evidence and refs are rebuilt from scratch.
+        c.execute(
+            "DELETE FROM idx.edge_evidence WHERE file_id=? AND resolver IN (?, ?)",
+            (file_id, int(Resolver.NAMING), int(Resolver.TREESITTER)),
+        )
+        c.execute("DELETE FROM idx.refs WHERE file_id=?", (file_id,))
+        c.execute("DELETE FROM idx.symbols WHERE file_id=?", (file_id,))
+
+    def _refresh_edges(self, c: sqlite3.Connection) -> None:
+        """Drop edges with no evidence left and recompute effective confidence from evidence."""
+        c.execute("DELETE FROM idx.edges WHERE id NOT IN (SELECT DISTINCT edge_id FROM idx.edge_evidence)")
+        c.execute(
+            """UPDATE idx.edges SET
+                 confidence=(SELECT MAX(confidence) FROM idx.edge_evidence ev WHERE ev.edge_id=edges.id),
+                 resolver=(SELECT resolver FROM idx.edge_evidence ev WHERE ev.edge_id=edges.id
+                           ORDER BY confidence DESC, resolver DESC LIMIT 1),
+                 site_count=(SELECT COUNT(*) FROM idx.edge_evidence ev WHERE ev.edge_id=edges.id)"""
+        )
+
+    def write_file_facts(self, facts: FileFacts, content_hash: bytes, size: int, subproject: str | None = None) -> None:
+        """Replace one file's symbols, local edges and refs in one transaction."""
+        with self.tx() as c:
+            psid = self._intern(c, facts.path)
+            sub = self._intern(c, subproject) if subproject else None
+            new_sids = {
+                d.qualname: self._intern(c, make_id(facts.lang, facts.path, d.qualname, d.overload))
+                for d in facts.definitions
+            }
+            old = c.execute("SELECT id FROM idx.files WHERE path_sid=?", (psid,)).fetchone()
+            if old:
+                file_id = int(old[0])
+                self._delete_file_facts(c, file_id, keep=set(new_sids.values()))
+                c.execute(
+                    """UPDATE idx.files SET lang=?, subproject_sid=?, content_hash=?, size=?, loc_code=?,
+                       loc_comment=?, loc_blank=?, parse_errors=?, indexed_at=?, state='indexed' WHERE id=?""",
+                    (
+                        facts.lang,
+                        sub,
+                        content_hash,
+                        size,
+                        facts.loc_code,
+                        facts.loc_comment,
+                        facts.loc_blank,
+                        facts.parse_errors,
+                        now(),
+                        file_id,
+                    ),
+                )
+            else:
+                cur = c.execute(
+                    """INSERT INTO idx.files(path_sid, lang, subproject_sid, content_hash, size, loc_code,
+                       loc_comment, loc_blank, parse_errors, indexed_at) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        psid,
+                        facts.lang,
+                        sub,
+                        content_hash,
+                        size,
+                        facts.loc_code,
+                        facts.loc_comment,
+                        facts.loc_blank,
+                        facts.parse_errors,
+                        now(),
+                    ),
+                )
+                file_id = int(cur.lastrowid or 0)
+
+            new_names: set[int] = set()
+            for d in facts.definitions:
+                sid = new_sids[d.qualname]
+                parent = new_sids.get(d.parent_qualname) if d.parent_qualname else None
+                name_sid = self._intern(c, d.name)
+                new_names.add(name_sid)
+                c.execute(
+                    """INSERT OR REPLACE INTO idx.symbols(sid, file_id, kind, name_sid, qualname_sid, parent_sid,
+                       start_line, end_line, start_col, end_col, signature, docstring, body_hash, is_test)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        sid,
+                        file_id,
+                        int(d.kind),
+                        name_sid,
+                        self._intern(c, d.qualname),
+                        parent,
+                        d.start_line,
+                        d.end_line,
+                        d.start_col,
+                        d.end_col,
+                        d.signature,
+                        d.docstring,
+                        d.body_hash,
+                        int(d.is_test),
+                    ),
+                )
+                c.execute(
+                    "INSERT INTO idx.symbols_fts(rowid, name, qualname, signature, docstring) VALUES (?,?,?,?,?)",
+                    (sid, d.name, d.qualname, d.signature or "", d.docstring or ""),
+                )
+                if parent is not None:
+                    self._add_evidence(
+                        c,
+                        parent,
+                        sid,
+                        EdgeKind.CONTAINS,
+                        Resolver.TREESITTER,
+                        Confidence.HIGH,
+                        file_id,
+                        d.start_line,
+                        None,
+                        content_hash,
+                    )
+
+            # A new definition can make a unique-name match ambiguous: re-check those refs.
+            names = sorted(new_names)
+            for i in range(0, len(names), 500):
+                chunk = names[i : i + 500]
+                marks = ",".join("?" * len(chunk))
+                self._unresolve(c, f"how='name' AND name_sid IN ({marks})", tuple(chunk))
+
+            for r in facts.references:
+                src = new_sids.get(r.src_qualname)
+                if src is None:
+                    continue
+                target = new_sids.get(r.local_target) if r.local_target else None
+                cur = c.execute(
+                    """INSERT INTO idx.refs(file_id, src, name_sid, qualifier, kind, line, col, args, dst, how)
+                       VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        file_id,
+                        src,
+                        self._intern(c, r.name),
+                        None,
+                        int(r.kind),
+                        r.line,
+                        r.col,
+                        r.args,
+                        target,
+                        "local" if target is not None else None,
+                    ),
+                )
+                if target is not None:
+                    self._add_evidence(
+                        c,
+                        src,
+                        target,
+                        r.kind,
+                        Resolver.TREESITTER,
+                        Confidence.MEDIUM,
+                        file_id,
+                        r.line,
+                        r.args,
+                        content_hash,
+                        ref_id=int(cur.lastrowid or 0),
+                    )
+            self._refresh_edges(c)
+
+    def _add_evidence(
+        self,
+        c: sqlite3.Connection,
+        src: int,
+        dst: int,
+        kind: EdgeKind,
+        resolver: Resolver,
+        confidence: Confidence,
+        file_id: int | None,
+        line: int | None,
+        args: str | None,
+        file_hash: bytes | None,
+        ref_id: int | None = None,
+    ) -> None:
+        c.execute(
+            """INSERT INTO idx.edges(src, dst, kind, confidence, resolver) VALUES (?,?,?,?,?)
+               ON CONFLICT(src, dst, kind) DO NOTHING""",
+            (src, dst, int(kind), int(confidence), int(resolver)),
+        )
+        edge_id = c.execute(
+            "SELECT id FROM idx.edges WHERE src=? AND dst=? AND kind=?", (src, dst, int(kind))
+        ).fetchone()[0]
+        c.execute(
+            """INSERT INTO idx.edge_evidence(edge_id, resolver, confidence, file_id, line, args, file_hash, ref_id,
+               recorded_at) VALUES (?,?,?,?,?,?,?,?,?)""",
+            (edge_id, int(resolver), int(confidence), file_id, line, args, file_hash, ref_id, now()),
+        )
+
+    def resolve_pending(self) -> int:
+        """Bind unresolved refs to a unique symbol with the same name (low confidence).
+
+        Phase 1 adds import-table resolution before this; the name fallback stays as the last tier.
+        """
+        resolved = 0
+        with self.tx() as c:
+            rows = c.execute(
+                """SELECT r.id, r.file_id, r.src, r.kind, r.line, r.args, f.content_hash,
+                          (SELECT MIN(s.sid) FROM idx.symbols s WHERE s.name_sid=r.name_sid) AS target,
+                          (SELECT COUNT(*) FROM idx.symbols s WHERE s.name_sid=r.name_sid) AS n
+                   FROM idx.refs r JOIN idx.files f ON f.id=r.file_id WHERE r.dst IS NULL"""
+            ).fetchall()
+            for ref_id, file_id, src, kind, line, args, fhash, target, n in rows:
+                if n == 1 and target != src:
+                    c.execute("UPDATE idx.refs SET dst=?, how='name' WHERE id=?", (target, ref_id))
+                    self._add_evidence(
+                        c,
+                        src,
+                        target,
+                        EdgeKind(kind),
+                        Resolver.TREESITTER,
+                        Confidence.LOW,
+                        file_id,
+                        line,
+                        args,
+                        fhash,
+                        ref_id=ref_id,
+                    )
+                    resolved += 1
+            self._refresh_edges(c)
+            c.execute("UPDATE idx.meta SET value=CAST(value AS INTEGER)+1 WHERE key='index_gen'")
+        return resolved
+
+    def edge_snapshot(self) -> set[tuple[str, str, str, str]]:
+        """All active edges as text tuples, for tests that compare incremental and full indexing."""
+        rows = self._conn.execute("SELECT src, dst, kind, confidence FROM idx.v_edges WHERE state='active'")
+        return {(r[0], r[1], r[2], r[3]) for r in rows}
+
+    # ------------------------------------------------------------------ queries
+    _SYMBOL_SELECT = """
+        SELECT si.s AS id, sy.kind, n.s AS name, q.s AS qualname, fp.s AS path, f.lang, sy.start_line,
+               sy.end_line, sy.signature, sy.docstring, ps.s AS parent_id, sy.is_test
+        FROM idx.symbols sy
+        JOIN idx.strs si ON si.id=sy.sid
+        JOIN idx.strs n ON n.id=sy.name_sid
+        JOIN idx.strs q ON q.id=sy.qualname_sid
+        JOIN idx.files f ON f.id=sy.file_id
+        JOIN idx.strs fp ON fp.id=f.path_sid
+        LEFT JOIN idx.strs ps ON ps.id=sy.parent_sid"""
+
+    @staticmethod
+    def _symbol(row: sqlite3.Row) -> SymbolRow:
+        return SymbolRow(
+            id=row["id"],
+            kind=SymbolKind(row["kind"]).name.lower(),
+            name=row["name"],
+            qualname=row["qualname"],
+            path=row["path"],
+            lang=row["lang"],
+            start_line=row["start_line"],
+            end_line=row["end_line"],
+            signature=row["signature"],
+            docstring=row["docstring"],
+            parent_id=row["parent_id"],
+            is_test=bool(row["is_test"]),
+        )
+
+    def get_symbol(self, symbol_id: str) -> SymbolRow | None:
+        row = self._conn.execute(self._SYMBOL_SELECT + " WHERE si.s=?", (symbol_id,)).fetchone()
+        return self._symbol(row) if row else None
+
+    def search_symbols(self, query: str, limit: int = 50, offset: int = 0) -> list[SymbolRow]:
+        terms = [t for t in "".join(ch if ch.isalnum() or ch == "_" else " " for ch in query).split() if t]
+        if not terms:
+            return []
+        match = " ".join(f'"{t}"*' for t in terms)
+        rows = self._conn.execute(
+            self._SYMBOL_SELECT
+            + " JOIN idx.symbols_fts fts ON fts.rowid=sy.sid WHERE symbols_fts MATCH ? ORDER BY rank LIMIT ? OFFSET ?",
+            (match, limit, offset),
+        ).fetchall()
+        return [self._symbol(r) for r in rows]
+
+    def children(self, symbol_id: str) -> list[SymbolRow]:
+        sid = self._sid(symbol_id)
+        if sid is None:
+            return []
+        rows = self._conn.execute(self._SYMBOL_SELECT + " WHERE sy.parent_sid=? ORDER BY sy.start_line", (sid,))
+        return [self._symbol(r) for r in rows]
+
+    def file_symbols(self, path: str) -> list[SymbolRow]:
+        rows = self._conn.execute(
+            self._SYMBOL_SELECT + " WHERE fp.s=? AND sy.parent_sid IS NULL ORDER BY sy.start_line", (path,)
+        )
+        return [self._symbol(r) for r in rows]
+
+    def edges(self, symbol_id: str, direction: str, kinds: Iterable[EdgeKind] = (EdgeKind.CALLS,)) -> list[EdgeRow]:
+        sid = self._sid(symbol_id)
+        if sid is None:
+            return []
+        mine, other = ("src", "dst") if direction == "out" else ("dst", "src")
+        kind_list = [int(k) for k in kinds]
+        marks = ",".join("?" * len(kind_list))
+        rows = self._conn.execute(
+            f"""SELECT os.s AS other_id, n.s AS other_name, fp.s AS other_path, e.kind, e.confidence, e.resolver,
+                       (SELECT ev.line FROM idx.edge_evidence ev WHERE ev.edge_id=e.id
+                        ORDER BY ev.line LIMIT 1) AS line,
+                       (SELECT ev.args FROM idx.edge_evidence ev WHERE ev.edge_id=e.id
+                        ORDER BY ev.line LIMIT 1) AS args
+                FROM idx.edges e
+                JOIN idx.strs os ON os.id=e.{other}
+                JOIN idx.symbols sy ON sy.sid=e.{other}
+                JOIN idx.strs n ON n.id=sy.name_sid
+                JOIN idx.files f ON f.id=sy.file_id
+                JOIN idx.strs fp ON fp.id=f.path_sid
+                WHERE e.{mine}=? AND e.kind IN ({marks}) AND e.state=0
+                ORDER BY line""",
+            (sid, *kind_list),
+        ).fetchall()
+        return [
+            EdgeRow(
+                r["other_id"],
+                r["other_name"],
+                r["other_path"],
+                EdgeKind(r["kind"]).name.lower(),
+                Confidence(r["confidence"]).name.lower(),
+                Resolver(r["resolver"]).name.lower(),
+                r["line"],
+                r["args"],
+            )
+            for r in rows
+        ]
+
+    def counts(self) -> dict[str, int]:
+        c = self._conn
+        return {
+            "files": int(c.execute("SELECT COUNT(*) FROM idx.files").fetchone()[0]),
+            "symbols": int(c.execute("SELECT COUNT(*) FROM idx.symbols").fetchone()[0]),
+            "edges": int(c.execute("SELECT COUNT(*) FROM idx.edges").fetchone()[0]),
+            "refs": int(c.execute("SELECT COUNT(*) FROM idx.refs").fetchone()[0]),
+            "unresolved": int(c.execute("SELECT COUNT(*) FROM idx.refs WHERE dst IS NULL").fetchone()[0]),
+        }
+
+    # ------------------------------------------------------------------ jobs (state.db)
+    def create_job(self, job_id: str, job_type: str, params: dict[str, Any], started_by: str) -> None:
+        with self.tx() as c:
+            c.execute(
+                "INSERT INTO jobs(id, type, state, params, created_at, started_by) VALUES (?,?,?,?,?,?)",
+                (job_id, job_type, "queued", json.dumps(params), now(), started_by),
+            )
+
+    def update_job(self, job_id: str, **fields: Any) -> None:
+        allowed = {"state", "progress", "detail", "started_at", "finished_at", "result", "attempt"}
+        bad = set(fields) - allowed
+        if bad:
+            raise ValueError(f"unknown job fields {bad}")
+        if "result" in fields and fields["result"] is not None:
+            fields["result"] = json.dumps(fields["result"])
+        sets = ", ".join(f"{k}=?" for k in fields)
+        with self.tx() as c:
+            c.execute(f"UPDATE jobs SET {sets} WHERE id=?", (*fields.values(), job_id))
+
+    def get_job(self, job_id: str) -> JobRow | None:
+        row = self._conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if not row:
+            return None
+        return JobRow(
+            row["id"],
+            row["type"],
+            row["state"],
+            row["progress"],
+            row["detail"],
+            row["started_by"],
+            row["created_at"],
+            row["finished_at"],
+            json.loads(row["result"]) if row["result"] else None,
+            row["attempt"],
+        )
+
+    def list_jobs(self, limit: int = 50) -> list[JobRow]:
+        ids = [r[0] for r in self._conn.execute("SELECT id FROM jobs ORDER BY created_at DESC LIMIT ?", (limit,))]
+        return [j for j in (self.get_job(i) for i in ids) if j]
+
+    def checkpoint(self) -> None:
+        """Fold the WAL back into the database files so they don't grow without limit."""
+        with self._lock:
+            self._conn.execute("PRAGMA idx.wal_checkpoint(TRUNCATE)")
+            self._conn.execute("PRAGMA main.wal_checkpoint(TRUNCATE)")
+
+    # ------------------------------------------------------------------ settings (state.db)
+    def get_setting(self, key: str, default: str | None = None) -> str | None:
+        row = self._conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return str(row[0]) if row else default
+
+    def set_setting(self, key: str, value: str) -> None:
+        with self.tx() as c:
+            c.execute(
+                "INSERT INTO settings(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (key, value),
+            )

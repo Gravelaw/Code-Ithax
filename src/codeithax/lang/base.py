@@ -1,0 +1,93 @@
+"""Adapter interfaces (Build Plan, Phase 0). Adapters never import from api/, mcp/ or store/."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Protocol, runtime_checkable
+
+from codeithax.core.models import FileFacts
+
+
+@dataclass(frozen=True, slots=True)
+class SubProject:
+    root: Path
+    name: str
+    kind: str  # "python", "node", "cmake", ...
+
+
+@runtime_checkable
+class LanguageAdapter(Protocol):
+    lang_id: str
+    file_globs: tuple[str, ...]
+
+    def detect_projects(self, root: Path) -> list[SubProject]: ...
+
+    def extract(self, path: str, src: bytes) -> FileFacts:
+        """Parse one file and return its facts. Must never raise on broken source."""
+        ...
+
+
+@dataclass(slots=True)
+class TestCase:
+    id: str
+    framework: str
+    file: str
+    line: int | None = None
+    name: str = ""
+    params: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(slots=True)
+class TestResult:
+    test_id: str
+    status: str  # passed|failed|skipped|error
+    duration_ms: int = 0
+    message: str | None = None
+    stack: str | None = None
+
+
+@dataclass(slots=True)
+class RunOptions:
+    timeout_s: float = 300.0
+    with_coverage: bool = False
+
+
+CoverageData = dict[str, list[int]]
+
+
+@runtime_checkable
+class TestAdapter(Protocol):
+    framework: str
+
+    def detect(self, project: SubProject) -> bool: ...
+    def discover(self, project: SubProject) -> list[TestCase]: ...
+    def run(self, tests: list[TestCase], opts: RunOptions) -> AsyncIterator[TestResult]: ...
+    def run_with_coverage(self, test: TestCase) -> CoverageData: ...
+    def batch_coverage(self, tests: list[TestCase]) -> dict[str, CoverageData] | None: ...
+
+
+@dataclass(slots=True)
+class PreciseEdge:
+    src: str
+    dst: str
+    kind: str
+    line: int | None = None
+
+
+@runtime_checkable
+class PreciseIndexer(Protocol):
+    name: str  # "jedi", "scip-python", "clangd", ...
+    needs_trust: bool  # True when it runs project code (build steps, env probing)
+
+    def available(self) -> bool: ...
+    def index(self, root: Path, files: list[str]) -> list[PreciseEdge]: ...
+
+
+@runtime_checkable
+class EditorOpener(Protocol):
+    name: str  # "vscode", "jetbrains", "custom"
+
+    def available(self) -> bool: ...
+    def open(self, path: Path, line: int, col: int = 0) -> None: ...
