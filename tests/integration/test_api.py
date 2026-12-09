@@ -1,0 +1,155 @@
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from mcp.server.mcpserver.exceptions import ToolError
+
+from codeithax.api.app import create_app
+from codeithax.mcp.server import LocalBackend, build_mcp
+from codeithax.services.core import Services
+
+PORT = 47123
+TOKEN = "t" * 40
+BASE = f"http://127.0.0.1:{PORT}"
+
+
+@pytest.fixture
+def services() -> Iterator[Services]:
+    s = Services(workers=1)
+    yield s
+    s.close()
+
+
+@pytest.fixture
+def client(services: Services) -> Iterator[TestClient]:
+    with TestClient(create_app(services, TOKEN, PORT), base_url=BASE) as c:
+        c.headers["Authorization"] = f"Bearer {TOKEN}"
+        yield c
+
+
+def _open_and_index(client: TestClient, services: Services, root: Path) -> str:
+    ws = client.post("/api/v1/ws", json={"root": str(root)}).json()
+    job = client.post(f"/api/v1/ws/{ws['id']}/index").json()["job_id"]
+    services.jobs.wait(job, timeout=30)
+    assert client.get(f"/api/v1/ws/{ws['id']}/jobs/{job}").json()["state"] == "done"
+    return str(ws["id"])
+
+
+def test_token_required(services: Services) -> None:
+    with TestClient(create_app(services, TOKEN, PORT), base_url=BASE) as c:
+        assert c.get("/api/v1/hello").status_code == 401
+        assert c.get("/api/v1/hello", headers={"Authorization": "Bearer wrong"}).status_code == 401
+        r = c.get("/api/v1/hello", headers={"Authorization": f"Bearer {TOKEN}"})
+        assert r.status_code == 200 and r.json()["api_version"] == "1.0"
+
+
+def test_launch_moves_token_into_cookie(services: Services) -> None:
+    with TestClient(create_app(services, TOKEN, PORT), base_url=BASE, follow_redirects=False) as c:
+        r = c.get(f"/launch?token={TOKEN}")
+        assert r.status_code == 303 and "httponly" in r.headers["set-cookie"].lower()
+        assert c.get("/api/v1/hello").status_code == 200  # cookie now carries the token
+
+
+@pytest.mark.parametrize("host", ["evil.example", f"127.0.0.1:{PORT + 1}", "127.0.0.1.nip.io"])
+def test_bad_host_rejected(client: TestClient, host: str) -> None:
+    assert client.get("/api/v1/hello", headers={"Host": host}).status_code == 403
+
+
+def test_foreign_origin_rejected(client: TestClient) -> None:
+    assert client.get("/api/v1/hello", headers={"Origin": "https://evil.example"}).status_code == 403
+    assert client.get("/api/v1/hello", headers={"Origin": f"http://localhost:{PORT}"}).status_code == 200
+
+
+def test_search_symbol_and_edges(client: TestClient, services: Services, py_small: Path) -> None:
+    wid = _open_and_index(client, services, py_small)
+    hits = client.get(f"/api/v1/ws/{wid}/symbols", params={"q": "area"}).json()["items"]
+    assert hits[0]["id"] == "py:pkg/geometry.py:Circle.area"
+    sym = client.get(f"/api/v1/ws/{wid}/symbol", params={"id": "py:pkg/geometry.py:Circle.area"}).json()
+    assert {c["other_id"] for c in sym["callers"]} == {
+        "py:pkg/geometry.py:Circle.describe",
+        "py:pkg/app.py:total_area",
+    }
+    edges = client.get(
+        f"/api/v1/ws/{wid}/symbol/edges",
+        params={"id": "py:pkg/geometry.py:Circle", "dir": "out", "kinds": "contains"},
+    ).json()
+    assert len(edges["items"]) == 3
+    outline = client.get(f"/api/v1/ws/{wid}/outline", params={"path": "pkg/geometry.py"}).json()
+    assert [i["name"] for i in outline["items"]] == ["geometry"]
+
+
+def test_errors_are_problem_details(client: TestClient, services: Services, py_small: Path) -> None:
+    wid = _open_and_index(client, services, py_small)
+    r = client.get(f"/api/v1/ws/{wid}/symbol", params={"id": "not-an-id"})
+    assert r.status_code == 400 and r.json()["code"] == "bad_symbol_id"
+    assert r.headers["content-type"].startswith("application/problem+json")
+    r = client.get(f"/api/v1/ws/{wid}/symbol", params={"id": "py:pkg/nope.py:x"})
+    assert r.status_code == 404 and r.json()["code"] == "not_found"
+    assert client.get("/api/v1/ws/nope").json()["code"] == "not_found"
+
+
+def test_websocket_hello_request_and_events(client: TestClient, services: Services, py_small: Path) -> None:
+    wid = _open_and_index(client, services, py_small)
+    with client.websocket_connect(f"ws://127.0.0.1:{PORT}/api/v1/events") as ws:
+        ws.send_text(json.dumps({"type": "hello", "since": 0}))
+        hello = ws.receive_json()
+        assert hello["type"] == "hello" and "symbols.search" in hello["capabilities"]
+        replay = [ws.receive_json() for _ in range(hello["seq"])]
+        assert [e["seq"] for e in replay] == list(range(1, hello["seq"] + 1))
+        assert any(e["type"] == "index.updated" for e in replay)
+        ws.send_text(
+            json.dumps(
+                {
+                    "type": "request",
+                    "id": 7,
+                    "method": "search_symbols",
+                    "params": {"wid": wid, "query": "square"},
+                }
+            )
+        )
+        resp = ws.receive_json()
+        assert resp["id"] == 7 and resp["result"]["items"][0]["name"] == "square"
+        ws.send_text(json.dumps({"type": "request", "id": 8, "method": "nope", "params": {}}))
+        assert ws.receive_json()["error"]["code"] == "bad_request"
+
+
+def test_websocket_needs_token(services: Services) -> None:
+    from starlette.websockets import WebSocketDisconnect
+
+    with (
+        TestClient(create_app(services, TOKEN, PORT), base_url=BASE) as c,
+        pytest.raises(WebSocketDisconnect),
+        c.websocket_connect(f"ws://127.0.0.1:{PORT}/api/v1/events") as ws,
+    ):
+        ws.receive_json()
+
+
+async def test_mcp_tools_local(services: Services, py_small: Path) -> None:
+    mcp = build_mcp(LocalBackend(services))
+    names = {t.name for t in await mcp.list_tools()}
+    assert {"search_symbols", "get_symbol", "symbol_edges", "job_status", "index_workspace"} <= names
+
+    started = await _tool(mcp, "index_workspace", {"workspace": str(py_small)})
+    wid = services.list_workspaces()[0]["id"]
+    services.jobs.wait(started["job_id"], timeout=30)
+    status = await _tool(mcp, "job_status", {"workspace": wid, "job_id": started["job_id"]})
+    assert status["state"] == "done" and status["started_by"] == "agent"
+    found = await _tool(mcp, "search_symbols", {"workspace": wid, "query": "total"})
+    assert found["items"][0]["id"] == "py:pkg/app.py:total_area"
+    # Called directly the SDK raises; over the protocol it becomes an isError result.
+    with pytest.raises(ToolError, match="bad_symbol_id"):
+        await mcp.call_tool("get_symbol", {"workspace": wid, "symbol_id": "bad"})
+
+
+async def _tool(mcp: Any, name: str, args: dict[str, Any]) -> Any:
+    res = await mcp.call_tool(name, args)
+    assert not getattr(res, "isError", getattr(res, "is_error", False)), res
+    if getattr(res, "structuredContent", None):
+        sc = res.structuredContent
+        return sc.get("result", sc)
+    return json.loads(res.content[0].text)

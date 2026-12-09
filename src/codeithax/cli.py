@@ -1,0 +1,242 @@
+"""Command line: serve, mcp, index, doctor, trust."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import secrets
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+from codeithax import API_VERSION, __version__
+from codeithax.core.paths import home, logs_dir, runtime_dir
+from codeithax.store.db import MIN_SQLITE, sqlite_capabilities
+
+
+def _discovery_file() -> Path:
+    return runtime_dir() / "server.json"
+
+
+def _read_discovery() -> dict[str, Any] | None:
+    try:
+        info = json.loads(_discovery_file().read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+    try:
+        import httpx
+
+        r = httpx.get(
+            f"http://127.0.0.1:{info['port']}/api/v1/hello",
+            headers={"Authorization": f"Bearer {info['token']}"},
+            timeout=2,
+        )
+        return info if r.status_code == 200 else None
+    except Exception:
+        return None
+
+
+def _write_discovery(port: int, token: str) -> None:
+    f = _discovery_file()
+    tmp = f.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump({"pid": os.getpid(), "port": port, "token": token, "version": __version__}, fh)
+    tmp.replace(f)
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+# ------------------------------------------------------------------------------ commands
+def cmd_serve(args: argparse.Namespace) -> int:
+    import uvicorn
+
+    from codeithax.api.app import create_app
+    from codeithax.core.logging import get_logger, setup_logging
+    from codeithax.services.core import Services
+
+    setup_logging(logs_dir(), args.log_level, to_stderr=not args.quiet)
+    log = get_logger("cli")
+    if (existing := _read_discovery()) is not None:
+        print(f"Code-Ithax is already running on port {existing['port']}", file=sys.stderr)
+        return 1
+    port = args.port or _free_port()
+    token = secrets.token_urlsafe(32)
+    services = Services()
+    for folder in args.open or []:
+        ws = services.open_workspace(Path(folder))
+        if not args.no_index:
+            services.start_index(ws["id"])
+    app = create_app(services, token, port)
+    _write_discovery(port, token)
+    log.info("serving on 127.0.0.1:%s", port)
+    if not args.headless:
+        print(f"Open http://127.0.0.1:{port}/launch?token={token}", file=sys.stderr)
+    try:
+        uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning", log_config=None)
+    finally:
+        services.close()
+        try:
+            if json.loads(_discovery_file().read_text("utf-8")).get("pid") == os.getpid():
+                _discovery_file().unlink()
+        except (OSError, ValueError):
+            pass
+    return 0
+
+
+def _ensure_server() -> dict[str, Any]:
+    info = _read_discovery()
+    if info is not None:
+        return info
+    # Start a headless owner server; never write to our stdout (it carries MCP).
+    subprocess.Popen(
+        [sys.executable, "-m", "codeithax", "serve", "--headless", "--quiet"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=(sys.platform != "win32"),
+    )
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        time.sleep(0.25)
+        if (info := _read_discovery()) is not None:
+            return info
+    raise SystemExit("could not start the Code-Ithax server (see ~/.codeithax/logs)")
+
+
+def cmd_mcp(args: argparse.Namespace) -> int:
+    import logging
+
+    from codeithax.core.logging import setup_logging
+    from codeithax.mcp.server import RemoteBackend, build_mcp
+
+    setup_logging(logs_dir(), "INFO", to_stderr=True)  # stderr only: stdout is the protocol
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    info = _ensure_server()
+    mcp = build_mcp(RemoteBackend(f"http://127.0.0.1:{info['port']}", info["token"]))
+    mcp.run("stdio")
+    return 0
+
+
+def cmd_index(args: argparse.Namespace) -> int:
+    from dataclasses import asdict
+
+    from codeithax.core.logging import setup_logging
+    from codeithax.index.indexer import index_workspace
+    from codeithax.services.workspaces import WorkspaceRegistry
+
+    setup_logging(logs_dir(), "WARNING", to_stderr=True)
+    reg = WorkspaceRegistry()
+    try:
+        ws = reg.open(Path(args.folder))
+        start = time.monotonic()
+        rep = index_workspace(ws.root, ws.store)
+        out = {**asdict(rep), "counts": ws.store.counts(), "seconds": round(time.monotonic() - start, 2)}
+        print(json.dumps(out, indent=2))
+    finally:
+        reg.close_all()
+    return 0
+
+
+def doctor_checks() -> list[dict[str, Any]]:
+    checks: list[dict[str, Any]] = []
+    py_ok = sys.version_info >= (3, 12)
+    checks.append({"check": "python", "ok": py_ok, "value": sys.version.split()[0], "need": ">=3.12"})
+    cap = sqlite_capabilities()
+    checks.append(
+        {
+            "check": "sqlite",
+            "ok": cap["version_ok"],
+            "value": cap["version"],
+            "need": ".".join(map(str, MIN_SQLITE)),
+            "fix": None if cap["version_ok"] else "use a uv-managed Python (uv python install 3.13)",
+        }
+    )
+    fts = bool(cap["fts5"])
+    checks.append({"check": "fts5", "ok": fts})
+    try:
+        from codeithax.lang.python.adapter import PythonAdapter
+
+        PythonAdapter().extract("x.py", b"def f():\n    pass\n")
+        ts = True
+    except Exception:
+        ts = False
+    checks.append({"check": "tree-sitter python grammar", "ok": ts})
+    checks.append({"check": "home", "ok": True, "value": str(home())})
+    checks.append({"check": "server", "ok": True, "value": "running" if _read_discovery() else "not running"})
+    return checks
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    checks = doctor_checks()
+    if args.json:
+        print(json.dumps({"version": __version__, "api_version": API_VERSION, "checks": checks}, indent=2))
+    else:
+        for c in checks:
+            mark = "ok " if c["ok"] else "FAIL"
+            print(
+                f"[{mark}] {c['check']}"
+                + (f": {c['value']}" if c.get("value") else "")
+                + (f"  (fix: {c['fix']})" if c.get("fix") else "")
+            )
+    return 0 if all(c["ok"] for c in checks) else 1
+
+
+def cmd_trust(args: argparse.Namespace) -> int:
+    from codeithax.core.trust import is_trusted, set_trusted
+
+    folder = Path(args.folder)
+    if args.revoke:
+        set_trusted(folder, False)
+    elif not args.status:
+        set_trusted(folder, True)
+    print(json.dumps({"folder": str(folder.resolve()), "trusted": is_trusted(folder)}))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="codeithax", description="Local-first codebase understanding.")
+    p.add_argument("--version", action="version", version=f"codeithax {__version__}")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("serve", help="run the local server (UI, REST, WebSocket, MCP over HTTP)")
+    s.add_argument("--port", type=int, default=0)
+    s.add_argument("--open", action="append", metavar="FOLDER", help="open a workspace (repeatable)")
+    s.add_argument("--no-index", action="store_true")
+    s.add_argument("--headless", action="store_true")
+    s.add_argument("--quiet", action="store_true")
+    s.add_argument("--log-level", default="INFO")
+    s.set_defaults(fn=cmd_serve)
+
+    m = sub.add_parser("mcp", help="MCP over stdio (proxies to the server, starting it if needed)")
+    m.set_defaults(fn=cmd_mcp)
+
+    i = sub.add_parser("index", help="index a folder once and print counts")
+    i.add_argument("folder")
+    i.set_defaults(fn=cmd_index)
+
+    d = sub.add_parser("doctor", help="check Python, SQLite, FTS5 and grammars")
+    d.add_argument("--json", action="store_true")
+    d.set_defaults(fn=cmd_doctor)
+
+    t = sub.add_parser("trust", help="trust a folder so tests and builds may run its code")
+    t.add_argument("folder")
+    g = t.add_mutually_exclusive_group()
+    g.add_argument("--revoke", action="store_true")
+    g.add_argument("--status", action="store_true")
+    t.set_defaults(fn=cmd_trust)
+
+    args = p.parse_args(argv)
+    return int(args.fn(args))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

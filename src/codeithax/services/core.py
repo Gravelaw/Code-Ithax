@@ -1,0 +1,135 @@
+"""The service layer: the only thing api/ and mcp/ call. Plain synchronous functions returning
+JSON-ready dicts; async callers wrap them with ``anyio.to_thread``."""
+
+from __future__ import annotations
+
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+from codeithax import API_VERSION, __version__
+from codeithax.core.errors import CodeIthaxError
+from codeithax.core.events import EventBus
+from codeithax.core.ids import SymbolId, SymbolIdError
+from codeithax.core.models import EdgeKind
+from codeithax.index.indexer import index_workspace
+from codeithax.runner.jobs import JobContext, JobManager
+from codeithax.services.workspaces import Workspace, WorkspaceRegistry
+
+CAPABILITIES = ["symbols.search", "symbols.get", "symbols.edges", "jobs", "events.seq"]
+
+
+class Services:
+    def __init__(self, workers: int = 2) -> None:
+        self.bus = EventBus()
+        self.workspaces = WorkspaceRegistry()
+        self.jobs = JobManager(self.bus, workers=workers)
+
+    def close(self) -> None:
+        self.jobs.shutdown()
+        self.workspaces.close_all()
+
+    # -- server ------------------------------------------------------------------
+    def hello(self) -> dict[str, Any]:
+        return {
+            "version": __version__,
+            "api_version": API_VERSION,
+            "capabilities": CAPABILITIES,
+            "seq": self.bus.seq,
+        }
+
+    def open_workspace(self, root: Path) -> dict[str, Any]:
+        ws = self.workspaces.open(root)
+        return self._ws_info(ws)
+
+    def list_workspaces(self) -> list[dict[str, Any]]:
+        return [self._ws_info(w) for w in self.workspaces.all()]
+
+    def workspace(self, wid: str) -> dict[str, Any]:
+        return self._ws_info(self.workspaces.get(wid))
+
+    def _ws_info(self, ws: Workspace) -> dict[str, Any]:
+        return {
+            "id": ws.id,
+            "root": str(ws.root),
+            "name": ws.root.name,
+            "trusted": ws.trusted,
+            "counts": ws.store.counts(),
+        }
+
+    # -- indexing ------------------------------------------------------------------
+    def start_index(self, wid: str, started_by: str = "user") -> dict[str, Any]:
+        ws = self.workspaces.get(wid)
+
+        def run(ctx: JobContext) -> dict[str, Any]:
+            rep = index_workspace(ws.root, ws.store, progress=ctx.progress, cancelled=ctx.cancelled)
+            self.bus.publish("index.updated", ws.id, counts=ws.store.counts())
+            return asdict(rep)
+
+        job_id = self.jobs.submit(ws.id, ws.store, "index", run, {}, started_by)
+        return {"job_id": job_id}
+
+    # -- jobs --------------------------------------------------------------------
+    def job_status(self, wid: str, job_id: str) -> dict[str, Any]:
+        job = self.workspaces.get(wid).store.get_job(job_id)
+        if job is None:
+            raise CodeIthaxError("not_found", f"no job {job_id!r}")
+        return asdict(job)
+
+    def list_jobs(self, wid: str) -> list[dict[str, Any]]:
+        return [asdict(j) for j in self.workspaces.get(wid).store.list_jobs()]
+
+    def cancel_job(self, wid: str, job_id: str) -> dict[str, Any]:
+        self.workspaces.get(wid)
+        return {"cancelled": self.jobs.cancel(job_id)}
+
+    # -- symbols -------------------------------------------------------------------
+    @staticmethod
+    def _check_id(symbol_id: str) -> None:
+        try:
+            SymbolId.parse(symbol_id)
+        except SymbolIdError as e:
+            raise CodeIthaxError("bad_symbol_id", str(e)) from e
+
+    def search_symbols(self, wid: str, query: str, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+        if not query.strip():
+            raise CodeIthaxError("bad_request", "query is empty")
+        limit = max(1, min(limit, 200))
+        rows = self.workspaces.get(wid).store.search_symbols(query, limit=limit, offset=offset)
+        return {"items": [asdict(r) for r in rows], "limit": limit, "offset": offset}
+
+    def get_symbol(self, wid: str, symbol_id: str) -> dict[str, Any]:
+        self._check_id(symbol_id)
+        store = self.workspaces.get(wid).store
+        sym = store.get_symbol(symbol_id)
+        if sym is None:
+            raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
+        return {
+            **asdict(sym),
+            "children": [asdict(c) for c in store.children(symbol_id)],
+            "callers": [asdict(e) for e in store.edges(symbol_id, "in")],
+            "callees": [asdict(e) for e in store.edges(symbol_id, "out")],
+        }
+
+    def symbol_edges(
+        self, wid: str, symbol_id: str, direction: str = "out", kinds: list[str] | None = None
+    ) -> dict[str, Any]:
+        self._check_id(symbol_id)
+        if direction not in {"in", "out"}:
+            raise CodeIthaxError("bad_request", "direction must be 'in' or 'out'")
+        try:
+            ks = [EdgeKind[k.upper()] for k in (kinds or ["calls"])]
+        except KeyError as e:
+            raise CodeIthaxError("bad_request", f"unknown edge kind {e.args[0]!r}") from e
+        rows = self.workspaces.get(wid).store.edges(symbol_id, direction, ks)
+        return {"items": [asdict(r) for r in rows]}
+
+    def file_outline(self, wid: str, path: str) -> dict[str, Any]:
+        store = self.workspaces.get(wid).store
+        top = store.file_symbols(path)
+        if not top:
+            raise CodeIthaxError("not_found", f"no indexed file {path}")
+        return {
+            "path": path,
+            "items": [{**asdict(s), "children": [asdict(c) for c in store.children(s.id)]} for s in top],
+        }
