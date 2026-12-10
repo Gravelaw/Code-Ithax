@@ -11,7 +11,14 @@ const home = createRoute({
     throw redirect({ to: "/explorer" });
   },
 });
-const explorer = createRoute({ getParentRoute: () => root, path: "/explorer", component: ExplorerScreen });
+const explorer = createRoute({
+  getParentRoute: () => root,
+  path: "/explorer",
+  component: ExplorerScreen,
+  // ?symbol=<id> is the selected symbol, so a selection is a deep link.
+  validateSearch: (s: Record<string, unknown>): { symbol?: string } =>
+    typeof s.symbol === "string" ? { symbol: s.symbol } : {},
+});
 const indexStatus = createRoute({ getParentRoute: () => root, path: "/index-status", component: IndexStatusScreen });
 
 export const routeTree = root.addChildren([home, explorer, indexStatus]);

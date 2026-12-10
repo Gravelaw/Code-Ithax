@@ -1,4 +1,6 @@
-/* Shell layout (design/system/Screens.md). Every value is a token. */
+/* Shell layout (design/system/Screens.md). Colours, type, spacing and shell sizes are tokens; the
+   palette and search-trigger sizes are the fixed measures from the CommandPalette and SearchTrigger
+   components (design/system/components). */
 .cx-shell {
   display: grid;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--inspector-width);

@@ -29,7 +29,7 @@ const SERVER: Routes = {
 
 afterEach(() => {
   cleanup();
-  applyTheme("system");
+  useTheme.getState().setChoice("system");
   localStorage.clear();
 });
 
@@ -47,6 +47,11 @@ describe("shell", () => {
   it("serves deep links", async () => {
     renderApp(SERVER, "/index-status");
     expect(await screen.findByRole("heading", { name: "Index status" })).toBeTruthy();
+  });
+
+  it("says how to open a workspace when none is open", async () => {
+    renderApp({ ...SERVER, "/api/v1/ws": [200, []] });
+    expect(await screen.findByText(/No workspace open\. Run/)).toBeTruthy();
   });
 
   it("explains how to sign in on 401", async () => {
