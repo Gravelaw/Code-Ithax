@@ -1,3 +1,4 @@
+import { useHello } from "../../api.tsx";
 import type { Edge } from "../../model.ts";
 
 type Confidence = Edge["confidence"];
@@ -19,16 +20,24 @@ export const RESOLVER_WORDS: Record<string, string> = {
 
 const MEANS: Record<Confidence, string> = {
   high: "High confidence: a precise tool or a test run confirmed the target.",
-  medium: "Medium confidence: bound through scopes and imports in the parse tree.",
+  medium: "Medium confidence: bound through scopes, self. and imports in the parse tree.",
   low: "Low confidence: matched by name only.",
 };
+
+/** What a confidence level means for this edge: high edges from the parse tree are its structure
+ * (a module or class containing what it defines), not a confirmed guess. */
+export function means(confidence: Confidence, resolver: string): string {
+  if (confidence === "high" && resolver === "treesitter")
+    return "High confidence: read from the structure of the parse tree.";
+  return MEANS[confidence];
+}
 
 /** How sure the index is about one edge, and which resolver found it (ADR-04). */
 export function Evidence({ confidence, resolver, kind }: { confidence: Confidence; resolver: string; kind?: string }) {
   const mark = CONFIDENCE_MARK[confidence];
   const by = RESOLVER_WORDS[resolver] ?? resolver;
   return (
-    <span className="cx-faint cx-evidence" title={`${MEANS[confidence]} Found by: ${by}.`}>
+    <span className="cx-faint cx-evidence" title={`${means(confidence, resolver)} Found by: ${by}.`}>
       {mark && (
         <span className="cx-conf-mark" aria-hidden="true">
           {mark}
@@ -42,11 +51,12 @@ export function Evidence({ confidence, resolver, kind }: { confidence: Confidenc
 
 /** One line under a list that holds guesses: what the marks mean and how to firm them up. */
 export function ConfidenceLegend({ items }: { items: { confidence: Confidence }[] }) {
+  const hello = useHello();
   if (!items.some((e) => e.confidence !== "high")) return null;
   return (
     <p className="cx-faint cx-legend">
-      ~ medium: bound through imports. ? low: matched by name only. The Jedi check on Index status confirms Python
-      calls.
+      ~ medium: bound through scopes and imports. ? low: matched by name only.
+      {hello.data?.capabilities?.includes("index.precise") && " The Jedi check on Index status confirms Python calls."}
     </p>
   );
 }

@@ -272,8 +272,8 @@ the Codex code review that the owner's other projects already use.
   security, layering, test and dependency rules (as P1 classes), and the test reviewer's, principal
   engineer's and solutions architect's checks for goldens and fixtures, the schema and symbol IDs, and
   ADRs.
-- Merge readiness (AGENTS.md, "The loop", step 7): CI passes on the head; Codex's last review refers to
-  the head, or to an earlier commit the head differs from only by merges of `main` with the same
+- Merge readiness (AGENTS.md, "The loop", step 7): CI passes on the head; the last review (Codex's, or
+  a Claude review standing in for it, addendum below) refers to the head, or to an earlier commit the head differs from only by merges of `main` with the same
   `git patch-id`; and no review thread is unresolved. P0 and P1 findings are fixed with a test or
   answered as not a defect; P2 findings are carried over like minors.
 - Removed: `.github/workflows/role-review.yml`, `.github/review-roles.json`, `.github/review-roles/`,
@@ -287,14 +287,27 @@ the Codex code review that the owner's other projects already use.
   that edits `AGENTS.md` could change the rules it is reviewed by. CODEOWNERS and the owner's approval
   for changes to `AGENTS.md` (step 7) are what guard that now.
 - Codex's review is not a status check. Nothing blocks a merge mechanically; agents check readiness by
-  the rule above before merging. When Codex is unavailable (its own usage limits), pull requests wait,
-  and only the owner merges one without a review.
+  the rule above before merging. When Codex is unavailable (its own usage limits), a Claude review
+  stands in (addendum below); without either, pull requests wait and only the owner merges one.
 - The per-role fail-closed behaviour, the random data markers and the size caps of ADR-25 go with it.
   Prompt injection through pull request text remains a risk for any LLM reviewer; CI still runs every
   test on every pull request.
 - Enabling Codex review for this repository is a manual step in Codex's settings; nothing in this
   repository can switch it on or off.
 
+**Addendum (2026-12-10, by the repository owner): Claude review while Codex is at its usage limit.**
+Codex reached its usage limit on the day ADR-26 was adopted, which left every pull request waiting.
+The owner decided that a Claude review stands in for Codex while its limit holds, or when Codex has not
+answered a `@codex review` request within about 15 minutes (AGENTS.md, "The loop", step 6). The owner
+also turned Codex's automatic reviews off: the author requests one with `@codex review` after each
+push. It runs in a new agent that did not write the change and sees only the diff and the
+repository's rules, so it is not the author grading its own work; it uses the author's Claude session,
+not an API key or workflow, so no credential returns to this repository. Each head gets one review, posted
+word for word with its prompt as a PR review whose inline comments are threads; they are handled and
+resolved like Codex's, so an open P1 still blocks the merge. The author still starts the reviewer and
+posts its result: the prompt in the review and the owner's ability to re-review are the check on that. What it gives up: the reviewer and the
+author share a model family, so their blind spots overlap more than with Codex; the owner can still
+review any PR, and Codex resumes once its limit resets.
 
 ## ADR-27 Overview and call tree draw SVG from server-aggregated graphs; graph libraries wait for the focus graph
 
@@ -321,8 +334,9 @@ shipped as plain DOM.
 **Consequences.**
 - No WebGL, worker or library bundle for the first two graph views; nodes are real DOM elements, so they
   are keyboard-focusable and testable with Testing Library.
-- The scale target moves to the server: a large project is read by narrowing the prefix or the
-  confidence filter, and the truncation note says so. Drawing thousands of nodes at once is ruled out for
+- The scale target moves to the server: a large project is read by narrowing the prefix (a folder in
+  the path, a folder box or a typed path), and the truncation note says so. The confidence filter
+  thins edges only; it does not lift the node cap. Drawing thousands of nodes at once is ruled out for
   these views.
 - NFR-04 is amended to match (owner's decision, 2026-12-10). It asked for an Overview above 30 frames per
   second at 20,000 visible nodes; it now asks for that frame rate at the server's cap of 2,000 nodes (200

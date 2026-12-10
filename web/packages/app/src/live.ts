@@ -66,6 +66,7 @@ async function loadJobs(api: ApiClient, workspace: string, seen: string[] = []):
   const res = await api
     .GET("/api/v1/ws/{ws}/jobs", { params: { path: { ws: workspace } } })
     .finally(() => touchedSince.delete(touched));
+  if (!res.data) throw new Error("could not load the job list");
   const rows = (res.data ?? []) as {
     id: string;
     type: string;
@@ -96,6 +97,15 @@ async function loadJobs(api: ApiClient, workspace: string, seen: string[] = []):
     return {
       jobs: { ...Object.fromEntries(Object.entries(s.jobs).filter(([, j]) => j.workspace !== workspace)), ...jobs },
     };
+  });
+}
+
+/** After a failed reload, drops a job still known only by its id, so the next event for it asks again. */
+export function forgetUntyped(id: string): void {
+  useLive.setState((s) => {
+    if (s.jobs[id]?.type !== "") return s;
+    const { [id]: _gone, ...jobs } = s.jobs;
+    return { jobs };
   });
 }
 
@@ -176,7 +186,7 @@ export function useLiveEvents(
     };
     const stream = openEventStream({
       ...(connect ? { connect } : {}),
-      onEvent: (ev) => applyEvent(client, ev, (w, id) => void loadJobs(api, w, [id]).catch(() => undefined)),
+      onEvent: (ev) => applyEvent(client, ev, (w, id) => void loadJobs(api, w, [id]).catch(() => forgetUntyped(id))),
       onResync: () => {
         refresh();
         void client.invalidateQueries();

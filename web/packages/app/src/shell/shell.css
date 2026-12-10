@@ -103,6 +103,10 @@
   overflow: auto;
   padding: var(--space-6) var(--space-7);
 }
+/* A screen with no inspector (Project stats) gives its column to the main pane. */
+.cx-main-wide {
+  grid-column: main-start / inspector-end;
+}
 .cx-inspector {
   grid-area: inspector;
   overflow: auto;

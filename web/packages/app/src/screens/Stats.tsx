@@ -95,6 +95,11 @@ function LanguageShare({ langs }: { langs: Language[] }) {
   );
 }
 
+/** The server's group key is empty for files outside any sub-project or folder. */
+export function blankKey(groupBy: GroupBy) {
+  return groupBy === "subproject" ? "(no sub-project)" : groupBy === "folder" ? "(project root)" : "(none)";
+}
+
 /** Project stats: lines, languages, symbols and the largest files and functions (STATS-01, 02, 03, 06). */
 export function StatsScreen() {
   const api = useApi();
@@ -122,15 +127,7 @@ export function StatsScreen() {
   const s = stats.data;
   const symbols = s ? Object.values(s.symbol_kinds).reduce((a, b) => a + b, 0) : 0;
   return (
-    <Panes
-      title="Project stats"
-      meta={s ? `${fmt.format(s.app.files + s.tests.files)} files counted` : undefined}
-      inspector={
-        <p className="cx-empty">
-          Lines are counted from the parse tree. Generated code is left out unless you include it.
-        </p>
-      }
-    >
+    <Panes title="Project stats" meta={s ? `${fmt.format(s.app.files + s.tests.files)} files counted` : undefined}>
       <div className="cx-stats-options">
         <label className="cx-check">
           <input type="checkbox" checked={includeTests} onChange={(e) => setIncludeTests(e.target.checked)} />
@@ -140,6 +137,7 @@ export function StatsScreen() {
           <input type="checkbox" checked={includeGenerated} onChange={(e) => setIncludeGenerated(e.target.checked)} />
           Include generated code
         </label>
+        <span className="cx-faint">Lines are counted from the parse tree.</span>
       </div>
       {stats.isError && <p className="cx-empty">Could not load the stats. {stats.error.message}</p>}
       {s && (
@@ -148,7 +146,7 @@ export function StatsScreen() {
             <Tile label="Code lines" value={s.app.code} sub={`${fmt.format(s.app.files)} files`} />
             <Tile label="Comment lines" value={s.app.comment} />
             <Tile label="Test code lines" value={s.tests.code} sub={`${fmt.format(s.tests.files)} files`} />
-            <Tile label="Symbols" value={symbols} />
+            <Tile label="Symbols" value={symbols} sub={s.include_tests ? "in app and tests" : "in app code"} />
             {s.generated_files > 0 && (
               <Tile
                 label="Generated files"
@@ -185,7 +183,7 @@ export function StatsScreen() {
               <tbody>
                 {s.groups.map((g) => (
                   <tr key={g.key}>
-                    <td className="cx-mono">{g.key}</td>
+                    <td className="cx-mono">{g.key || blankKey(groupBy)}</td>
                     <td className="cx-num">{fmt.format(g.files)}</td>
                     <td className="cx-num">{fmt.format(g.code)}</td>
                     <td className="cx-num">{fmt.format(g.comment)}</td>

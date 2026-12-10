@@ -278,6 +278,8 @@ describe("explorer", () => {
     expect(within(within(inspector).getByRole("region", { name: "Calls" })).getByText(/high · Jedi/)).toBeTruthy();
     // A low-confidence edge brings the legend, and each edge says what its confidence means.
     expect(within(inspector).getByText(/\? low: matched by name only/)).toBeTruthy();
+    // This server does not list index.precise, so the legend does not point to the Jedi check.
+    expect(within(inspector).getByText(/\? low: matched by name only/).textContent).not.toContain("Jedi");
     expect(
       within(calledBy)
         .getByText(/low · parse tree/)

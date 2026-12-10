@@ -20,6 +20,15 @@
   outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
 }
+.cx-overview-path {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+.cx-overview-path .cx-input {
+  width: 16rem;
+}
 .cx-overview-controls {
   display: flex;
   flex-wrap: wrap;

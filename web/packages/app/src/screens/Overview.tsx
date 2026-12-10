@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
@@ -10,6 +10,8 @@ import { Panes } from "./Panes.tsx";
 type Level = "folder" | "file";
 type Confidence = "low" | "medium" | "high";
 const PAD = 24;
+/** A folder opened from its box lists its own files: up to the server cap, then filtered to direct children. */
+const DIRECT_LIMIT = 2000;
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -53,21 +55,37 @@ export function OverviewScreen() {
   const ws = workspace?.id ?? "";
   const [prefix, setPrefix] = useState("");
   const [level, setLevel] = useState<Level>("folder");
+  // True when a folder box was opened: the view shows that folder's own files, as its box counts them.
+  const [direct, setDirect] = useState(false);
   const [minConfidence, setMinConfidence] = useState<Confidence>("low");
   const [asTable, setAsTable] = useState(false);
   const [selected, setSelected] = useState<string>();
+  const [pathInput, setPathInput] = useState("");
   const graph = useQuery({
-    queryKey: ["modules", ws, prefix, level, minConfidence],
+    queryKey: ["modules", ws, prefix, level, direct, minConfidence],
     enabled: Boolean(ws),
-    placeholderData: keepPreviousData,
-    queryFn: async () =>
-      must(
+    // Keep the old graph on screen only while the confidence filter changes: after a drill-down the old
+    // nodes would be drawn with the new level and prefix.
+    placeholderData: (previous, query) =>
+      query?.queryKey[2] === prefix && query.queryKey[3] === level && query.queryKey[4] === direct
+        ? previous
+        : undefined,
+    queryFn: async () => {
+      const data = must(
         (
           await api.GET("/api/v1/ws/{ws}/graph/modules", {
-            params: { path: { ws }, query: { prefix, level, min_confidence: minConfidence } },
+            params: {
+              path: { ws },
+              query: { prefix, level, min_confidence: minConfidence, ...(direct ? { limit: DIRECT_LIMIT } : {}) },
+            },
           })
         ).data,
-      ),
+      );
+      if (!direct) return data;
+      const own = (id: string) =>
+        prefix ? id.startsWith(`${prefix}/`) && !id.slice(prefix.length + 1).includes("/") : !id.includes("/");
+      return { ...data, nodes: data.nodes.filter((n) => own(n.id)) };
+    },
   });
   const drawn = graph.data ? layout(graph.data.nodes, graph.data.edges) : undefined;
   const at = new Map((drawn?.placed ?? []).map((p) => [p.id, p]));
@@ -75,20 +93,24 @@ export function OverviewScreen() {
     if (level === "folder") {
       setPrefix(n.id === "." ? "" : n.id);
       setLevel("file");
+      setDirect(true);
       setSelected(undefined);
     } else setSelected(n.id === selected ? undefined : n.id);
   };
-  // Stepping back: the project root shows folders, a folder shows its files.
+  // Stepping back to a path shows the folders under it.
   const goTo = (p: string) => {
     setPrefix(p);
-    setLevel(p ? "file" : "folder");
+    setLevel("folder");
+    setDirect(false);
     setSelected(undefined);
   };
   const switchLevel = (l: Level) => {
     setLevel(l);
+    setDirect(false);
     setSelected(undefined);
   };
   const noun = level === "folder" ? "folders" : "files";
+  const rootFiles = direct && prefix === "";
   const crumbs = prefix ? prefix.split("/") : [];
   return (
     <Panes
@@ -104,6 +126,7 @@ export function OverviewScreen() {
         <button type="button" className="cx-link" onClick={() => goTo("")}>
           Project
         </button>
+        {rootFiles && <span> / files in the root</span>}
         {crumbs.map((c, i) => (
           <span key={crumbs.slice(0, i + 1).join("/")}>
             {" / "}
@@ -113,6 +136,26 @@ export function OverviewScreen() {
           </span>
         ))}
       </nav>
+      <form
+        className="cx-overview-path"
+        onSubmit={(e) => {
+          e.preventDefault();
+          goTo(pathInput.trim().replace(/^\/+|\/+$/g, ""));
+        }}
+      >
+        <label>
+          Folder path{" "}
+          <input
+            className="cx-input"
+            value={pathInput}
+            onChange={(e) => setPathInput(e.target.value)}
+            placeholder="for example src/app"
+          />
+        </label>{" "}
+        <button type="submit" className="cx-button">
+          Show
+        </button>
+      </form>
       <div className="cx-overview-controls">
         <Segmented<Level>
           label="Level"
@@ -141,7 +184,11 @@ export function OverviewScreen() {
       {drawn && drawn.placed.length === 0 && <p className="cx-empty">Nothing indexed under this path.</p>}
       {graph.data?.truncated && (
         <p className="cx-empty">
-          Only the largest {graph.data.nodes.length} {noun} are shown. Open a folder to see the rest.
+          {direct
+            ? `This folder has more than ${DIRECT_LIMIT} files below it, so some of its own files may be missing. Type a deeper path above to see them.`
+            : level === "folder"
+              ? `Only the ${graph.data.nodes.length} folders with the most symbols are shown. Open a folder in the path, or type a path above, to see the rest.`
+              : `Only the ${graph.data.nodes.length} files with the most symbols are shown. Open a folder box, or type a deeper path above, to see the rest.`}
         </p>
       )}
       {drawn && drawn.placed.length > 0 && !asTable && (
