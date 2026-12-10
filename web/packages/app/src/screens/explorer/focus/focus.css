@@ -114,3 +114,27 @@
   padding: var(--space-3);
   outline: none;
 }
+.cx-popover-body .cx-check {
+  display: flex;
+  min-width: 200px;
+}
+.cx-check-label {
+  flex: 1;
+}
+/* The line sample of each edge kind in the Edges popover, drawn like the graph's edges. */
+.cx-line-sample {
+  flex: none;
+  overflow: visible;
+}
+.cx-line-sample path,
+.cx-line-sample circle {
+  fill: none;
+  stroke: var(--edge);
+  stroke-width: 1.4;
+}
+.cx-line-sample .cx-fill {
+  fill: var(--edge);
+}
+.cx-line-sample .cx-hollow {
+  fill: var(--surface);
+}

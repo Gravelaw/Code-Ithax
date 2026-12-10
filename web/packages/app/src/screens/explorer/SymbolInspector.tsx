@@ -6,6 +6,7 @@ import { must, useApi } from "../../api.tsx";
 import { type Edge, KIND_TAG, RELATIONS, type SymbolDetail } from "../../model.ts";
 import { CallTree } from "./CallTree.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
+import { type Filters, isNarrowed, passes } from "./FocusFilters.tsx";
 import { References } from "./References.tsx";
 
 function EdgeRow({ edge, showKind, onSelect }: { edge: Edge; showKind: boolean; onSelect: (id: string) => void }) {
@@ -23,19 +24,37 @@ function EdgeRow({ edge, showKind, onSelect }: { edge: Edge; showKind: boolean; 
   );
 }
 
-function Relations({ detail, onSelect }: { detail: SymbolDetail; onSelect: (id: string) => void }) {
+function Relations({
+  detail,
+  filters,
+  onSelect,
+}: {
+  detail: SymbolDetail;
+  filters: Filters;
+  onSelect: (id: string) => void;
+}) {
+  const shown = (e: Edge) => passes(filters, e.kind, e.confidence);
+  const callers = detail.callers.filter(shown);
+  const callees = detail.callees.filter(shown);
   const grouped = RELATIONS.map((g) => ({
     ...g,
-    edges: (g.dir === "in" ? detail.callers : detail.callees).filter((e) => g.kinds.includes(e.kind)),
+    edges: (g.dir === "in" ? callers : callees).filter((e) => g.kinds.includes(e.kind)),
   }));
   // Kinds no group names (contains is shown by nesting, not listed) still appear, under Other.
   const known = new Set(RELATIONS.flatMap((g) => g.kinds).concat("contains"));
   const other = [
-    ...detail.callers.filter((e) => !known.has(e.kind)).map((e) => ({ ...e, kind: `${e.kind} (in)` })),
-    ...detail.callees.filter((e) => !known.has(e.kind)).map((e) => ({ ...e, kind: `${e.kind} (out)` })),
+    ...callers.filter((e) => !known.has(e.kind)).map((e) => ({ ...e, kind: `${e.kind} (in)` })),
+    ...callees.filter((e) => !known.has(e.kind)).map((e) => ({ ...e, kind: `${e.kind} (out)` })),
   ];
   const groups = [...grouped, { label: "Other", edges: other }].filter((g) => g.edges.length > 0);
-  if (groups.length === 0) return <p className="cx-empty">No relations found by the index yet.</p>;
+  if (groups.length === 0)
+    return (
+      <p className="cx-empty">
+        {isNarrowed(filters)
+          ? "No relations match these filters. Clear filters to see them all."
+          : "No relations found by the index yet."}
+      </p>
+    );
   return (
     <>
       {groups.map((g) => (
@@ -176,7 +195,17 @@ function SourceView({ ws, symbol, onSelect }: { ws: string; symbol: SymbolDetail
 }
 
 /** The selected symbol: name, then Code and Relations tabs (spec: Inspector tabs; NAV-02). */
-export function SymbolInspector({ ws, id, onSelect }: { ws: string; id?: string; onSelect: (id: string) => void }) {
+export function SymbolInspector({
+  ws,
+  id,
+  filters,
+  onSelect,
+}: {
+  ws: string;
+  id?: string;
+  filters: Filters;
+  onSelect: (id: string) => void;
+}) {
   const api = useApi();
   const detail = useQuery({
     queryKey: ["symbol", ws, id],
@@ -223,13 +252,13 @@ export function SymbolInspector({ ws, id, onSelect }: { ws: string; id?: string;
           <SourceView key={s.id} ws={ws} symbol={s} onSelect={onSelect} />
         </TabPanel>
         <TabPanel id="references">
-          <References ws={ws} id={s.id} onSelect={onSelect} />
+          <References ws={ws} id={s.id} filters={filters} onSelect={onSelect} />
         </TabPanel>
         <TabPanel id="calls">
-          <CallTree ws={ws} id={s.id} onSelect={onSelect} />
+          <CallTree ws={ws} id={s.id} filters={filters} onSelect={onSelect} />
         </TabPanel>
         <TabPanel id="relations">
-          <Relations detail={s} onSelect={onSelect} />
+          <Relations detail={s} filters={filters} onSelect={onSelect} />
         </TabPanel>
       </Tabs>
     </div>
