@@ -179,7 +179,8 @@ def sqlite_capabilities() -> dict[str, object]:
 
 
 def rebuild_index(data_dir: Path) -> None:
-    """Delete and recreate index.db. state.db is untouched."""
+    """Delete and recreate index.db. state.db is untouched. Close any `Store` on this folder first:
+    it holds index.db open on two connections."""
     _create_index(data_dir / "index.db")
 
 

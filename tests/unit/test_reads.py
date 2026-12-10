@@ -47,6 +47,7 @@ def test_reads_during_a_file_write_see_the_last_commit(
     finally:
         release.set()
         job.join(10)
+    assert not job.is_alive()
 
     assert not _names(store, "square")
     assert "cube" in _names(store, "cube")
@@ -83,4 +84,5 @@ def test_reads_from_many_threads(py_small: Path, tmp_path: Path) -> None:
     index_workspace(py_small, store)  # a no-op pass writing alongside the readers
     for t in threads:
         t.join(10)
+    assert not any(t.is_alive() for t in threads)
     assert not errors
