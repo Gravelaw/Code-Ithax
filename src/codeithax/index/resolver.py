@@ -34,7 +34,9 @@ SOURCE_ROOTS = {"src", "lib", "source", "python"}
 
 def _source_rank(path: str) -> int:
     """TypeScript source, then JavaScript, then declarations (``.d.ts``)."""
-    return 2 if path.endswith(".d.ts") else 0 if path.endswith((".ts", ".tsx", ".mts", ".cts")) else 1
+    if path.endswith((".d.ts", ".d.mts", ".d.cts")):
+        return 2
+    return 0 if path.endswith((".ts", ".tsx", ".mts", ".cts")) else 1
 
 
 class ModuleIndex:
@@ -130,6 +132,8 @@ def _target(
                 return _target(symbol, modules, bindings, mod, tail, read, depth + 1)
             return modules.find(mod), True
         return None, True
+    if not module and not modules.python and name in modules.by_name and modules.find(name) is None:
+        return None, True  # `import * as b from "./bar"` with two files named /bar: left to the name fallback
     sub = modules.find(name) if not module else modules.find(f"{module}.{name}") if modules.python else None
     if sub is not None:
         return sub, True
