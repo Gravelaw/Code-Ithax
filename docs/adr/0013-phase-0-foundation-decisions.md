@@ -359,8 +359,11 @@ level 3) puts callers on the left, callees on the right and each symbol inside i
 - The Focus graph is drawn as SVG by a layout of our own
   (`web/packages/app/src/screens/explorer/focus/layout.ts`): a symbol's column is its signed distance
   from the focus (negative for what reaches it, positive for what it reaches, the nearer side and then
-  the callee side on a tie), and inside a column symbols sit in file boxes sorted by path and name. One
-  breadth-first walk each way: linear in nodes and edges.
+  the callee side on a tie), and inside a column symbols sit in file boxes sorted by path and name. The
+  server walks edges both ways at every step, so it also returns symbols with no directed path to or
+  from the focus (another caller of a callee, another callee of a caller): each goes one column beside
+  the nearest placed symbol it is linked to, left of it if it calls that symbol, right if it is called.
+  Every symbol the server returns is drawn. Breadth-first walks: linear in nodes and edges.
 - Edges follow the one edge table (`design/system/components/GraphEdge/README.md`): line style for the
   kind, `~` and `?` at the midpoint for confidence, words on hover. A table view lists the same edges.
 - Clicking a symbol focuses it (the Explorer's `?symbol=` selection), so the graph never needs

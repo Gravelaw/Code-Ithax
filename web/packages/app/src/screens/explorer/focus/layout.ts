@@ -11,9 +11,12 @@ export type PlacedNode = FocusNode & { column: number; x: number; y: number };
 
 export const SIZE = { colW: 220, colGap: 72, head: 28, row: 32, boxGap: 16, pad: 8 };
 
-/** Signed distance from the focus: negative for symbols that reach it, positive for those it reaches.
- * A symbol on both sides goes to the nearer one, and to the right on a tie. Unreached symbols are
- * left out (the server only sends what lies within its hops). */
+/** Signed column of each symbol: negative for symbols that reach the focus, positive for those it
+ * reaches, by distance (the nearer side, and the callee side on a tie). The server walks edges both
+ * ways at every step, so it also sends symbols with no directed path to or from the focus, such as
+ * another caller of a callee: each of those goes one column beside the placed symbol it is linked to,
+ * left of it if it calls that symbol and right if it is called (breadth first, so the nearest link
+ * decides). Symbols linked to nothing placed are left out. */
 export function columns(focus: string, edges: FocusEdge[]): Map<string, number> {
   const out = new Map<string, string[]>();
   const into = new Map<string, string[]>();
@@ -45,6 +48,25 @@ export function columns(focus: string, edges: FocusEdge[]): Map<string, number> 
     const a = ahead.get(id);
     const b = behind.get(id);
     col.set(id, a !== undefined && (b === undefined || a <= b) ? a : -(b as number));
+  }
+  // The rest, outward from what is placed, in order of distance from the focus.
+  let frontier = [...col.keys()].sort((x, y) => Math.abs(col.get(x) ?? 0) - Math.abs(col.get(y) ?? 0));
+  while (frontier.length > 0) {
+    const after: string[] = [];
+    for (const id of frontier) {
+      const c = col.get(id) ?? 0;
+      for (const n of [...(out.get(id) ?? [])].sort())
+        if (!col.has(n)) {
+          col.set(n, c + 1);
+          after.push(n);
+        }
+      for (const n of [...(into.get(id) ?? [])].sort())
+        if (!col.has(n)) {
+          col.set(n, c - 1);
+          after.push(n);
+        }
+    }
+    frontier = after;
   }
   return col;
 }

@@ -23,6 +23,13 @@ describe("focus graph layout", () => {
     expect([col.get("x"), col.get("y")]).toEqual([1, -1]);
   });
 
+  it("places symbols the server reaches both ways: a co-caller and a sibling callee", () => {
+    // At 2 steps the server also sends x (another caller of the callee c) and y (another callee of
+    // the caller a). Neither has a directed path to or from f, and both must still be drawn.
+    const col = columns("f", [e("f", "c"), e("x", "c"), e("a", "f"), e("a", "y")]);
+    expect(Object.fromEntries(col)).toEqual({ f: 0, c: 1, a: -1, x: 0, y: 0 });
+  });
+
   it("groups each column's symbols in file boxes, sorted, and leaves unreached nodes out", () => {
     const { boxes, placed, width } = layout(
       "f",

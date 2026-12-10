@@ -90,7 +90,9 @@ export function FocusGraph({ ws, id, onSelect }: { ws: string; id: string; onSel
       {focus.isError && <p className="cx-empty">Could not load the focus graph. {focus.error.message}</p>}
       {f?.truncated && (
         <p className="cx-empty">
-          Only the {f.nodes.length} nearest symbols are shown. Choose fewer steps to see all of the nearest ones.
+          {hops === "1"
+            ? `This symbol has more than ${f.nodes.length} direct links; only the first ${f.nodes.length} symbols are shown.`
+            : `Only the ${f.nodes.length} nearest symbols are shown. Choose fewer steps to see all of the nearest ones.`}
         </p>
       )}
       {drawn && drawnEdges.length === 0 && <p className="cx-empty">Nothing calls, reads or tests this symbol.</p>}

@@ -132,7 +132,7 @@ function setup(path = "/explorer", opts: Options = {}) {
                 line: 2,
               },
             ],
-            truncated: false,
+            truncated: (url.searchParams.get("hops") ?? "1") === "1",
           };
         }
         case "/api/v1/ws/w1/source":
@@ -468,6 +468,8 @@ describe("focus graph", () => {
     expect(within(graph).getAllByText("tests/test_area.py").length).toBeGreaterThan(0); // a file box header
     // Every edge is named in words on hover, with its line, resolver and confidence.
     expect(within(graph).getByText("run calls total_area at line 4 · name match · low")).toBeTruthy();
+    // At 1 step there are no fewer steps to choose, so the cap note says so plainly.
+    expect(screen.getByText(/This symbol has more than 4 direct links/)).toBeTruthy();
 
     await user.click(screen.getByRole("radio", { name: "2 steps" }));
     await waitFor(() =>
