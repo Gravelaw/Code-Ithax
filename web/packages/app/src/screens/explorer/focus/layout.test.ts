@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fitPath, foldLines } from "../FocusGraph.tsx";
-import { collapse, columns, type FocusEdge, type FocusNode, layout, SIZE } from "./layout.ts";
+import { collapse, columns, type FocusEdge, type FocusNode, layout, parentLabel, SIZE } from "./layout.ts";
 
 const e = (src: string, dst: string): FocusEdge => ({
   src,
@@ -90,5 +90,72 @@ describe("folding file boxes", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]?.count).toBe(2);
     expect(lines[0]?.edge.confidence).toBe("low");
+  });
+});
+
+describe("class boxes", () => {
+  // In x.py, top-level t and class K's members k1 and k2; then y.py below in the same column. f is the
+  // focus in m.py; k1 calls k2 inside K.
+  const K = "py:x.py:K";
+  const m = (id: string, parent: string | null): FocusNode => ({ ...n(id, "x.py", 1), parent });
+  const nodes = [n("f", "m.py", 0), m("t", null), m("k2", K), m("k1", K), n("c", "y.py", 1)];
+  const edges = [e("f", "t"), e("f", "k1"), e("f", "k2"), e("f", "c"), e("k1", "k2")];
+
+  it("puts a parent's members in a box under its name, after the file's top-level symbols", () => {
+    const drawn = layout("f", nodes, edges);
+    expect(drawn.classes).toHaveLength(1);
+    const k = drawn.classes[0];
+    expect([k?.label, k?.path, k?.column, k?.nodes]).toEqual(["K", "x.py", 1, ["k1", "k2"]]);
+    const at = (id: string) => drawn.placed.find((p) => p.id === id);
+    expect(at("t")?.y).toBeLessThan(k?.y ?? 0);
+    expect(at("k1")?.y).toBe((k?.y ?? 0) + SIZE.sub);
+    expect(at("k2")?.y).toBe((k?.y ?? 0) + SIZE.sub + SIZE.row);
+    expect(at("k1")?.x).toBeGreaterThan(at("t")?.x ?? 0); // indented inside the class box
+    expect(at("k1")?.w).toBeLessThan(at("t")?.w ?? 0);
+    const box = drawn.boxes.find((b) => b.path === "x.py");
+    expect((k?.y ?? 0) + (k?.h ?? 0)).toBeLessThanOrEqual((box?.y ?? 0) + (box?.h ?? 0));
+  });
+
+  it("folds a class box to its name, moving what is below up, and anchors its members there", () => {
+    const drawn = layout("f", nodes, edges);
+    const open = collapse("f", drawn, new Set());
+    const shut = collapse("f", drawn, new Set(["1:x.py#py:x.py:K"]));
+    const k = shut.classes[0];
+    expect(k?.folded).toBe(true);
+    expect(k?.h).toBe(SIZE.sub);
+    const gone = (open.classes[0]?.h ?? 0) - SIZE.sub;
+    const file = (r: typeof open, path: string) => r.boxes.find((b) => b.path === path);
+    expect(file(shut, "x.py")?.h).toBe((file(open, "x.py")?.h ?? 0) - gone);
+    expect(file(shut, "y.py")?.y).toBe((file(open, "y.py")?.y ?? 0) - gone);
+    expect(shut.placed.map((p) => p.id).sort()).toEqual(["c", "f", "t"]);
+    expect(shut.anchors.get("k1")?.box).toBe("1:x.py#py:x.py:K");
+    expect(shut.anchors.get("t")?.box).toBeUndefined();
+    // k1 -> k2 is inside the folded class, f -> k1 and f -> k2 become one line.
+    const lines = foldLines(
+      edges.map((x) => ({ ...x, confidence: "medium" as const, line: null })),
+      shut.anchors,
+    );
+    expect(lines.map((l) => [l.edge.dst, l.count]).sort()).toEqual([
+      ["c", 1],
+      ["k1", 2],
+      ["t", 1],
+    ]);
+  });
+
+  it("folds class members with their file, and never folds a class that holds the focus", () => {
+    const drawn = layout("f", nodes, edges);
+    const file = collapse("f", drawn, new Set(["1:x.py"]));
+    expect(file.anchors.get("k2")?.box).toBe("1:x.py");
+    expect(file.placed.some((p) => p.id === "k1")).toBe(false);
+    const own = layout("k1", nodes, edges);
+    const kept = collapse("k1", own, new Set([`${own.classes[0]?.column}:x.py#py:x.py:K`]));
+    expect(kept.classes[0]?.folded).toBe(false);
+    expect(kept.placed.some((p) => p.id === "k1")).toBe(true);
+  });
+
+  it("names a parent by its id without the language and file", () => {
+    expect(parentLabel("py:app/area.py:Shape.Inner", "app/area.py")).toBe("Shape.Inner");
+    expect(parentLabel("cpp:src/a.cpp:ns::Widget", "src/a.cpp")).toBe("ns::Widget");
+    expect(parentLabel("odd", "a.py")).toBe("odd");
   });
 });

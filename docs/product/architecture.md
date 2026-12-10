@@ -43,7 +43,7 @@ The backend is Python 3.12+ and the frontend is TypeScript with React. Versions 
 | Python coverage | coverage.py + pytest-cov | latest | Per-test contexts in one run |
 | Frontend | React + TypeScript + Vite | latest | Standard, fast build |
 | Overview graph | none: SVG with our own layered layout (ADR-27) | n/a | The server aggregates and caps the graph |
-| Focus graph | none: SVG columns with file boxes that fold in place (ADR-28, ADR-31) | n/a | Callers left, callees right; the call tree is a DOM tree |
+| Focus graph | none: SVG columns with file boxes, and class boxes inside them, that fold in place (ADR-28, ADR-31) | n/a | Callers left, callees right; the call tree is a DOM tree |
 | Layout | our own: layered for the Overview (ADR-27), columns by distance for the Focus graph (ADR-28) | n/a | No layout engine or worker |
 | Code view | CodeMirror 6 | latest | Gutters for notes and coverage, read-only by default |
 | State and data | TanStack Query + Zustand | latest | Server cache plus small client state |
