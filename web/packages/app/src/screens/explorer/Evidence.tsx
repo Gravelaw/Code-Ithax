@@ -1,0 +1,52 @@
+import type { Edge } from "../../model.ts";
+
+type Confidence = Edge["confidence"];
+
+/** Confidence marker from the edge table: none for high, ~ for medium, ? for low. */
+export const CONFIDENCE_MARK: Record<Confidence, string> = { high: "", medium: "~", low: "?" };
+
+/** Resolver names as people read them (architecture.md, "Edges"). Unknown names show as sent. */
+export const RESOLVER_WORDS: Record<string, string> = {
+  naming: "name match",
+  treesitter: "parse tree",
+  jedi: "Jedi",
+  scip: "SCIP",
+  lsp: "language server",
+  coverage: "coverage",
+  runtime: "stack trace",
+  llm: "suggestion",
+};
+
+const MEANS: Record<Confidence, string> = {
+  high: "High confidence: a precise tool or a test run confirmed the target.",
+  medium: "Medium confidence: bound through scopes and imports in the parse tree.",
+  low: "Low confidence: matched by name only.",
+};
+
+/** How sure the index is about one edge, and which resolver found it (ADR-04). */
+export function Evidence({ confidence, resolver, kind }: { confidence: Confidence; resolver: string; kind?: string }) {
+  const mark = CONFIDENCE_MARK[confidence];
+  const by = RESOLVER_WORDS[resolver] ?? resolver;
+  return (
+    <span className="cx-faint cx-evidence" title={`${MEANS[confidence]} Found by: ${by}.`}>
+      {mark && (
+        <span className="cx-conf-mark" aria-hidden="true">
+          {mark}
+        </span>
+      )}
+      {kind && `${kind} · `}
+      {confidence} · {by}
+    </span>
+  );
+}
+
+/** One line under a list that holds guesses: what the marks mean and how to firm them up. */
+export function ConfidenceLegend({ items }: { items: { confidence: Confidence }[] }) {
+  if (!items.some((e) => e.confidence !== "high")) return null;
+  return (
+    <p className="cx-faint cx-legend">
+      ~ medium: bound through imports. ? low: matched by name only. The Jedi check on Index status confirms Python
+      calls.
+    </p>
+  );
+}

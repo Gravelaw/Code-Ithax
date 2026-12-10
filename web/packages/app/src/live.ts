@@ -41,9 +41,31 @@ export function useWorkspaceLive(workspace?: { id: string; watch: WatchState }) 
   };
 }
 
-/** Replaces the job list with what the server says is queued or running (on connect and resync). */
-async function loadJobs(api: ApiClient, workspace: string): Promise<void> {
-  const res = await api.GET("/api/v1/ws/{ws}/jobs", { params: { path: { ws: workspace } } });
+/** The running job of one type in a workspace, from the event stream. */
+export function useLiveJob(workspace: string, type: string): Job | undefined {
+  return useLive((s) => Object.values(s.jobs).find((j) => j.workspace === workspace && j.type === type));
+}
+
+const VERB: Record<string, string> = { index: "Indexing", precise: "Checking calls with Jedi" };
+
+/** One phrase for a running job: what it does, how far it is, and why it started. */
+export function jobWords(job: Job): string {
+  const verb = VERB[job.type] ?? (job.type ? `Running ${job.type}` : "Running a job");
+  const pct = typeof job.progress === "number" ? ` ${Math.round(job.progress * 100)}%` : "";
+  return `${verb}${pct}${job.startedBy === "system" ? " because files changed" : ""}`;
+}
+
+// Job ids with events since each job-list request went out: those events are newer than its answer.
+const touchedSince = new Set<Set<string>>();
+
+/** Replaces the job list with what the server says is queued or running (on connect, on resync, and
+ * when an event names a job the list does not know). */
+async function loadJobs(api: ApiClient, workspace: string, seen: string[] = []): Promise<void> {
+  const touched = new Set(seen);
+  touchedSince.add(touched);
+  const res = await api
+    .GET("/api/v1/ws/{ws}/jobs", { params: { path: { ws: workspace } } })
+    .finally(() => touchedSince.delete(touched));
   const rows = (res.data ?? []) as {
     id: string;
     type: string;
@@ -63,15 +85,29 @@ async function loadJobs(api: ApiClient, workspace: string): Promise<void> {
       ...(r.detail ? { detail: r.detail } : {}),
     };
   }
-  useLive.setState((s) => ({
-    jobs: { ...Object.fromEntries(Object.entries(s.jobs).filter(([, j]) => j.workspace !== workspace)), ...jobs },
-  }));
+  useLive.setState((s) => {
+    // A job with events since the request keeps what the events said (it may have ended meanwhile);
+    // the list only fills in what the events left out, such as the type of a job first seen mid-run.
+    for (const id of touched) {
+      const seen = s.jobs[id];
+      if (seen) jobs[id] = { ...jobs[id], ...seen, type: seen.type || jobs[id]?.type || "" };
+      else delete jobs[id];
+    }
+    return {
+      jobs: { ...Object.fromEntries(Object.entries(s.jobs).filter(([, j]) => j.workspace !== workspace)), ...jobs },
+    };
+  });
 }
 
 const ENDED = new Set(["job.done", "job.failed", "job.cancelled"]);
 
-/** What each server event means for cached data and the live store. */
-export function applyEvent(client: QueryClient, ev: ServerEvent): void {
+/** What each server event means for cached data and the live store. `unknownJob` is told when an
+ * event names a job the store has not seen and does not say its type. */
+export function applyEvent(
+  client: QueryClient,
+  ev: ServerEvent,
+  unknownJob?: (workspace: string, id: string) => void,
+): void {
   const ws = ev.workspace ?? undefined;
   const d = ev.data;
   if (ev.type === "index.updated") {
@@ -94,11 +130,13 @@ export function applyEvent(client: QueryClient, ev: ServerEvent): void {
   } else if (ev.type.startsWith("job.")) {
     const id = String(d.id ?? "");
     if (!id || !ws) return;
+    for (const t of touchedSince) t.add(id);
+    const unknown = !ENDED.has(ev.type) && !d.type && !useLive.getState().jobs[id];
     useLive.setState((s) => {
       const jobs = { ...s.jobs };
       if (ENDED.has(ev.type)) delete jobs[id];
       else {
-        const prev = jobs[id] ?? { id, workspace: ws, type: String(d.type ?? "job") };
+        const prev = jobs[id] ?? { id, workspace: ws, type: "" };
         jobs[id] = {
           ...prev,
           ...(d.type ? { type: String(d.type) } : {}),
@@ -109,6 +147,7 @@ export function applyEvent(client: QueryClient, ev: ServerEvent): void {
       }
       return { jobs };
     });
+    if (unknown) unknownJob?.(ws, id);
     if (ENDED.has(ev.type)) void client.invalidateQueries({ queryKey: ["files"] });
   }
 }
@@ -137,7 +176,7 @@ export function useLiveEvents(
     };
     const stream = openEventStream({
       ...(connect ? { connect } : {}),
-      onEvent: (ev) => applyEvent(client, ev),
+      onEvent: (ev) => applyEvent(client, ev, (w, id) => void loadJobs(api, w, [id]).catch(() => undefined)),
       onResync: () => {
         refresh();
         void client.invalidateQueries();

@@ -20,12 +20,13 @@ class FakeSocket implements SocketLike {
   }
 }
 
-function setup(jobs: unknown[] = []) {
+function setup(jobs: unknown[] = [], gate?: () => Promise<void>) {
   const requests: URL[] = [];
   const sockets: FakeSocket[] = [];
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
     requests.push(url);
+    if (url.pathname === "/api/v1/ws/w1/jobs" && gate) await gate();
     const body = (() => {
       switch (url.pathname) {
         case "/api/v1/hello":
@@ -133,5 +134,40 @@ describe("live updates", () => {
     expect(footer.textContent).toContain("Checking for changes every second");
     s.emit({ type: "resync", seq: 90 });
     await waitFor(() => expect(footer.textContent).toContain("Watching for changes"));
+  });
+
+  it("asks for the job list when an event names a job it does not know, keeping the event's progress", async () => {
+    const jobs: unknown[] = [];
+    const { sockets, requests } = setup(jobs);
+    const footer = (await screen.findByText("Server 0.1.0")).closest("footer") as HTMLElement;
+    await waitFor(() => expect(requests.some((u) => u.pathname.endsWith("/jobs"))).toBe(true));
+    jobs.push({ id: "p7", type: "precise", state: "running", progress: 0.2, detail: null, started_by: "system" });
+    (sockets[0] as FakeSocket).emit({
+      seq: 2,
+      type: "job.progress",
+      workspace: "w1",
+      data: { id: "p7", progress: 0.3 },
+    });
+    await waitFor(() => expect(footer.textContent).toContain("Checking calls with Jedi 30% because files changed"));
+  });
+
+  it("does not bring back a job that ended while the job list was loading", async () => {
+    let release = () => {};
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    const { sockets, requests } = setup(
+      [{ id: "j1", type: "index", state: "running", progress: 0.1, detail: null, started_by: "user" }],
+      () => held,
+    );
+    const footer = (await screen.findByText("Server 0.1.0")).closest("footer") as HTMLElement;
+    await waitFor(() => expect(requests.some((u) => u.pathname.endsWith("/jobs"))).toBe(true));
+    (sockets[0] as FakeSocket).emit({ seq: 2, type: "job.done", workspace: "w1", data: { id: "j1", type: "index" } });
+    await act(async () => {
+      release();
+      await held;
+    });
+    await waitFor(() => expect(requests.some((u) => u.pathname.endsWith("/files"))).toBe(true));
+    expect(footer.textContent).not.toContain("Indexing");
   });
 });

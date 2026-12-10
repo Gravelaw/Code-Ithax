@@ -3,12 +3,12 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
 import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
-import { CONFIDENCE_MARK, type Edge, KIND_TAG, RELATIONS, type SymbolDetail } from "../../model.ts";
+import { type Edge, KIND_TAG, RELATIONS, type SymbolDetail } from "../../model.ts";
 import { CallTree } from "./CallTree.tsx";
+import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
 import { References } from "./References.tsx";
 
 function EdgeRow({ edge, showKind, onSelect }: { edge: Edge; showKind: boolean; onSelect: (id: string) => void }) {
-  const mark = CONFIDENCE_MARK[edge.confidence];
   return (
     <li>
       <button type="button" className="cx-edge-row" onClick={() => onSelect(edge.other_id)}>
@@ -17,15 +17,7 @@ function EdgeRow({ edge, showKind, onSelect }: { edge: Edge; showKind: boolean; 
           {edge.other_path}
           {edge.line ? `:${edge.line}` : ""}
         </span>
-        <span className="cx-faint cx-evidence">
-          {mark && (
-            <span className="cx-conf-mark" aria-hidden="true">
-              {mark}
-            </span>
-          )}
-          {showKind && `${edge.kind} · `}
-          {edge.confidence} · {edge.resolver}
-        </span>
+        <Evidence confidence={edge.confidence} resolver={edge.resolver} {...(showKind ? { kind: edge.kind } : {})} />
       </button>
     </li>
   );
@@ -63,6 +55,7 @@ function Relations({ detail, onSelect }: { detail: SymbolDetail; onSelect: (id: 
           </ul>
         </section>
       ))}
+      <ConfidenceLegend items={groups.flatMap((g) => g.edges)} />
     </>
   );
 }

@@ -12,8 +12,8 @@ import {
   ToggleButton,
   ToggleButtonGroup,
 } from "react-aria-components";
-import { must, useApi } from "../api.tsx";
-import { useWorkspaceLive, watchWords } from "../live.ts";
+import { must, useApi, useHello } from "../api.tsx";
+import { jobWords, useLiveJob, useWorkspaceLive, watchWords } from "../live.ts";
 import type { FileItem, FileStatus } from "../model.ts";
 import { useWorkspace } from "../workspace.ts";
 import "./index-status.css";
@@ -52,14 +52,16 @@ function StatusText({ file }: { file: FileItem }) {
 }
 
 const ENDED = ["done", "failed", "cancelled"];
+type JobState = { state: string; progress?: number; detail?: string | null; result?: Record<string, unknown> | null };
 
-function useReindex(ws: string) {
+/** Starts a workspace job and follows it by polling, so it works without the event stream too. */
+function useJobRun(ws: string, start: () => Promise<unknown>, what: string) {
   const api = useApi();
   const client = useQueryClient();
   // Each start gets its own run number, so a reused job id never reads an old cached state.
   const [run, setRun] = useState<{ job: string; n: number }>();
-  const start = useMutation({
-    mutationFn: async () => must((await api.POST("/api/v1/ws/{ws}/index", { params: { path: { ws } } })).data),
+  const begin = useMutation({
+    mutationFn: start,
     onSuccess: (data) => setRun((r) => ({ job: (data as { job_id: string }).job_id, n: (r?.n ?? 0) + 1 })),
   });
   const state = useQuery({
@@ -68,27 +70,91 @@ function useReindex(ws: string) {
     refetchInterval: (q) => (q.state.status === "error" || ENDED.includes(String(q.state.data?.state)) ? false : 500),
     queryFn: async () => {
       const res = await api.GET("/api/v1/ws/{ws}/jobs/{job_id}", { params: { path: { ws, job_id: run?.job ?? "" } } });
-      const data = must(res.data) as { state: string };
+      const data = must(res.data) as JobState;
       if (ENDED.includes(data.state)) await client.invalidateQueries({ queryKey: ["files"] });
       return data;
     },
   });
-  const running = start.isPending || (Boolean(run) && !state.isError && !ENDED.includes(String(state.data?.state)));
-  const error = start.isError
-    ? `Could not start the re-index. ${start.error.message}`
+  const running = begin.isPending || (Boolean(run) && !state.isError && !ENDED.includes(String(state.data?.state)));
+  const failed = state.data?.state === "failed" ? state.data.result?.error : undefined;
+  const error = begin.isError
+    ? `Could not start the ${what}. ${begin.error.message}`
     : state.isError
-      ? `Lost track of the re-index job. ${state.error.message} Reload to see the latest status.`
+      ? `Lost track of the ${what} job. ${state.error.message} Reload to see the latest status.`
       : state.data?.state === "failed"
-        ? "The index job failed. See Jobs for its log."
+        ? `The ${what} failed${failed ? `: ${String(failed)}` : ""}. See Jobs for its log.`
         : undefined;
-  return { run: () => start.mutate(), running, error };
+  return { run: () => begin.mutate(), running, error, job: running ? undefined : state.data };
 }
 
+function percent(p: number | undefined): string {
+  return typeof p === "number" ? ` ${Math.round(p * 100)}%` : "";
+}
+
+/** Re-index, and the Jedi check of Python calls where the server offers it (IDX-07). */
+function WorkspaceActions({ ws }: { ws: string }) {
+  const api = useApi();
+  const hello = useHello();
+  const reindex = useJobRun(
+    ws,
+    async () => must((await api.POST("/api/v1/ws/{ws}/index", { params: { path: { ws } } })).data),
+    "re-index",
+  );
+  const precise = useJobRun(
+    ws,
+    async () => must((await api.POST("/api/v1/ws/{ws}/precise", { params: { path: { ws } } })).data),
+    "Jedi check",
+  );
+  const preciseJob = useLiveJob(ws, "precise");
+  const done = precise.job?.state === "done" ? (precise.job.result as Record<string, number> | null) : undefined;
+  return (
+    <div className="cx-actions">
+      <Button className="cx-button" onPress={reindex.run} isDisabled={reindex.running}>
+        {reindex.running ? "Re-indexing the workspace" : "Re-index the workspace"}
+      </Button>
+      {reindex.error && (
+        <p className="cx-empty" role="alert">
+          {reindex.error}
+        </p>
+      )}
+      {hello.data?.capabilities?.includes("index.precise") && (
+        <>
+          <p className="cx-reading">Jedi checks each Python call and marks the ones it confirms as high confidence.</p>
+          <Button className="cx-button" onPress={precise.run} isDisabled={precise.running || Boolean(preciseJob)}>
+            {precise.running || preciseJob
+              ? `Checking calls with Jedi${percent(preciseJob?.progress)}`
+              : "Check Python calls with Jedi"}
+          </Button>
+          {preciseJob?.detail && <p className="cx-faint">{preciseJob.detail}</p>}
+          {done && (
+            <p className="cx-faint" role="status">
+              {`Jedi confirmed ${done.confirmed ?? 0} of ${done.calls ?? 0} calls in ${done.files ?? 0} files.`}
+            </p>
+          )}
+          {precise.error && (
+            <p className="cx-empty" role="alert">
+              {precise.error}
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+// The actions stay mounted while the selection changes, so a running job is not lost.
 function Inspector({ ws, file }: { ws: string; file?: FileItem }) {
-  const reindex = useReindex(ws);
-  if (!file) return <p className="cx-empty">Select a file to see why it has its status.</p>;
   return (
     <div>
+      {file ? <FileDetails file={file} /> : <p className="cx-empty">Select a file to see why it has its status.</p>}
+      <WorkspaceActions ws={ws} />
+    </div>
+  );
+}
+
+function FileDetails({ file }: { file: FileItem }) {
+  return (
+    <>
       <h2 className="cx-file-name">{file.path}</h2>
       <p>
         <StatusText file={file} />
@@ -111,15 +177,7 @@ function Inspector({ ws, file }: { ws: string; file?: FileItem }) {
         <dt>Indexed</dt>
         <dd>{file.indexed_at}</dd>
       </dl>
-      <Button className="cx-button" onPress={reindex.run} isDisabled={reindex.running}>
-        {reindex.running ? "Re-indexing the workspace" : "Re-index the workspace"}
-      </Button>
-      {reindex.error && (
-        <p className="cx-empty" role="alert">
-          {reindex.error}
-        </p>
-      )}
-    </div>
+    </>
   );
 }
 
@@ -129,7 +187,7 @@ export function IndexStatusScreen() {
   const { workspace } = useWorkspace();
   const live = useWorkspaceLive(workspace);
   const watch = live.watch;
-  const indexJob = live.jobs.find((j) => j.type === "index");
+  const job = live.jobs[0];
   const ws = workspace?.id ?? "";
   const [filter, setFilter] = useState<FileStatus | "all">("all");
   const [selected, setSelected] = useState<string>();
@@ -156,12 +214,7 @@ export function IndexStatusScreen() {
           <>
             {`${total} files · ${counts.fresh} fresh`}
             {watch && ` · ${watchWords(watch.state, watch.reason)}`}
-            {indexJob && (
-              <span role="status">
-                {` · Indexing${typeof indexJob.progress === "number" ? ` ${Math.round(indexJob.progress * 100)}%` : ""}`}
-                {indexJob.startedBy === "system" ? " because files changed" : ""}
-              </span>
-            )}
+            {job && <span role="status">{` · ${jobWords(job)}`}</span>}
           </>
         ) : undefined
       }

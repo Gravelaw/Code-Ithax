@@ -34,7 +34,7 @@ const FILES = [
   },
 ];
 
-function setup(opts: { startStatus?: number; jobStatus?: number } = {}) {
+function setup(opts: { startStatus?: number; jobStatus?: number; precise?: boolean; preciseStatus?: number } = {}) {
   const requests: Request[] = [];
   let jobPolls = 0;
   const fetch = (async (req: Request) => {
@@ -42,7 +42,8 @@ function setup(opts: { startStatus?: number; jobStatus?: number } = {}) {
     const url = new URL(req.url);
     const status = url.searchParams.get("status");
     const body = (() => {
-      if (url.pathname === "/api/v1/hello") return { version: "0.1.0" };
+      if (url.pathname === "/api/v1/hello")
+        return { version: "0.1.0", capabilities: opts.precise ? ["index.run", "index.precise"] : ["index.run"] };
       if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/src/shapes" }];
       if (url.pathname === "/api/v1/ws/w1/files")
         return {
@@ -51,13 +52,20 @@ function setup(opts: { startStatus?: number; jobStatus?: number } = {}) {
         };
       if (url.pathname === "/api/v1/ws/w1/index") return { job_id: "j1" };
       if (url.pathname === "/api/v1/ws/w1/jobs/j1") return { state: ++jobPolls > 1 ? "done" : "running" };
+      if (url.pathname === "/api/v1/ws/w1/precise") return { job_id: "p1" };
+      if (url.pathname === "/api/v1/ws/w1/jobs/p1")
+        return ++jobPolls > 1
+          ? { state: "done", result: { files: 3, calls: 40, confirmed: 31 } }
+          : { state: "running", progress: 0.5 };
       return { status: 404 };
     })();
     const status_ = url.pathname.endsWith("/index")
       ? (opts.startStatus ?? 200)
-      : url.pathname.includes("/jobs/")
-        ? (opts.jobStatus ?? 200)
-        : 200;
+      : url.pathname.endsWith("/precise")
+        ? (opts.preciseStatus ?? 200)
+        : url.pathname.includes("/jobs/")
+          ? (opts.jobStatus ?? 200)
+          : 200;
     return new Response(JSON.stringify(status_ === 200 ? body : { status: status_, detail: "boom" }), {
       status: status_,
       headers: { "content-type": "application/json" },
@@ -133,5 +141,32 @@ describe("index status", () => {
     await user.click(within(inspector).getByRole("button", { name: "Re-index the workspace" }));
     expect((await within(inspector).findByRole("alert")).textContent).toMatch(/Lost track of the re-index job/);
     expect(within(inspector).getByRole("button", { name: "Re-index the workspace" })).toBeTruthy();
+  });
+
+  it("offers the Jedi check only when the server can run it", async () => {
+    setup();
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    expect(await within(inspector).findByRole("button", { name: "Re-index the workspace" })).toBeTruthy();
+    expect(within(inspector).queryByRole("button", { name: "Check Python calls with Jedi" })).toBeNull();
+  });
+
+  it("runs the Jedi check and reports what it confirmed", async () => {
+    const user = userEvent.setup();
+    const requests = setup({ precise: true });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("button", { name: "Check Python calls with Jedi" }));
+    expect(requests.some((r) => r.method === "POST" && r.url.endsWith("/ws/w1/precise"))).toBe(true);
+    expect((await within(inspector).findByRole("status", {}, { timeout: 3000 })).textContent).toBe(
+      "Jedi confirmed 31 of 40 calls in 3 files.",
+    );
+    expect(within(inspector).getByRole("button", { name: "Check Python calls with Jedi" })).toBeTruthy();
+  });
+
+  it("says why the Jedi check could not start", async () => {
+    const user = userEvent.setup();
+    setup({ precise: true, preciseStatus: 403 });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("button", { name: "Check Python calls with Jedi" }));
+    expect((await within(inspector).findByRole("alert")).textContent).toMatch(/Could not start the Jedi check/);
   });
 });
