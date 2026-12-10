@@ -14,7 +14,7 @@ from pathlib import Path
 
 from codeithax.core.models import CODE_TABLES
 
-INDEX_SCHEMA_VERSION = 7
+INDEX_SCHEMA_VERSION = 8
 # 2: imports table (Python import resolution); 3: files.mtime_ns, files.error;
 # 4: files.content_hash is the hash of the facts held, even for failed and skipped files; imports.id
 # 5: no table change. Since #16 the Python adapter extracts definitions and calls inside
@@ -26,6 +26,7 @@ INDEX_SCHEMA_VERSION = 7
 #    the submodule a.b, not a name `b` in a/__init__.py; unchanged files must be extracted again.
 # 7: no table change. files.loc_* now come from the parse tree (docstrings are comment lines, lines
 #    inside other strings are code), and files.is_test_file and files.is_generated are filled in.
+# 8: ref_deps table (which files each import-tier answer was read from).
 STATE_SCHEMA_VERSION = 1
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete
 
