@@ -621,6 +621,20 @@ class Store:
             )
         return [dict(r) for r in self._own(sql, params)]
 
+    def facts_unresolved(self) -> bool:
+        """Whether an index pass changed facts and stopped before resolving them."""
+        row = _first(self._own("SELECT value FROM idx.meta WHERE key='facts_unresolved'"))
+        return bool(row and row[0] == "1")
+
+    def set_facts_unresolved(self, value: bool) -> None:
+        """Set before a pass first changes facts and cleared once it has resolved them, so a pass that
+        was killed in between is repaired by the next one (see ``index_workspace``)."""
+        with self.tx() as c:
+            if value:
+                c.execute("INSERT OR REPLACE INTO idx.meta(key, value) VALUES ('facts_unresolved', '1')")
+            else:
+                c.execute("DELETE FROM idx.meta WHERE key='facts_unresolved'")
+
     def import_bindings(self) -> dict[int, dict[str, tuple[str, str | None]]]:
         """file_id -> {alias: (module, name)}; the last binding of an alias in a file wins."""
         out: dict[int, dict[str, tuple[str, str | None]]] = {}

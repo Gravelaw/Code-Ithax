@@ -127,7 +127,9 @@ CREATE INDEX IF NOT EXISTS refs_how ON refs(how);   -- the import tier reads ref
 -- those files and refs that depend on them are decided again (NFR-01). A full pass rewrites them all.
 CREATE TABLE IF NOT EXISTS ref_deps (
   ref_id INTEGER NOT NULL REFERENCES refs(id) ON DELETE CASCADE,
-  file_id INTEGER NOT NULL,
+  file_id INTEGER NOT NULL,                       -- no foreign key, on purpose: a pass that removes a file
+                                                 -- decides every import again and rewrites all rows, so
+                                                 -- a reused files.id never meets a stale row
   PRIMARY KEY (ref_id, file_id)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS ref_deps_file ON ref_deps(file_id);

@@ -107,6 +107,17 @@ def index_workspace(
     total = max(len(files), 1)
     written: set[str] = set()
     new_module = False  # a file gained facts it did not have, so module names may have changed
+    # A pass that changed facts and stopped before resolving them (a crash or a kill) leaves this set;
+    # its files now look unchanged, so only deciding every import again repairs their dependents.
+    interrupted = store.facts_unresolved()
+    marked = interrupted
+
+    def changing() -> None:
+        nonlocal marked
+        if not marked:
+            store.set_facts_unresolved(True)
+            marked = True
+
     for i, (rel, path, ad) in enumerate(files):
         if cancelled and cancelled():
             report.cancelled = True
@@ -143,6 +154,7 @@ def index_workspace(
             store.mark_file(rel, ad.lang_id, "failed", reason, len(src), st.st_mtime_ns)
             report.failed += 1
             continue
+        changing()
         store.write_file_facts(facts, digest, len(src), mtime_ns=st.st_mtime_ns)
         written.add(rel)
         new_module = new_module or not (stamp and stamp.state == "indexed")
@@ -153,15 +165,18 @@ def index_workspace(
     # not reached yet are still in ``known`` but may well exist, so nothing is removed.
     if not report.cancelled:
         for gone in known:
+            changing()
             store.remove_file(gone)
             report.removed += 1
-    if paths is not None and not (report.changed or report.removed):
+    if paths is not None and not (report.changed or report.removed or interrupted):
         return report  # no facts changed, so no reference can resolve differently
     if progress:
         progress(0.95, "Resolving references")
     # Added or removed files change module names and packages, which any import may depend on.
-    layout = new_module or report.removed > 0 or len(written) > MAX_CHANGED_FOR_PARTIAL
+    layout = new_module or interrupted or report.removed > 0 or len(written) > MAX_CHANGED_FOR_PARTIAL
     report.resolved = resolve_imports(store, None if layout else written) + store.resolve_pending()
+    if marked:
+        store.set_facts_unresolved(False)
     store.checkpoint()
     if progress:
         progress(1.0, "Done")

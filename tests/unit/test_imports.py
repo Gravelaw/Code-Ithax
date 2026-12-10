@@ -325,3 +325,35 @@ def test_a_sibling_in_a_plain_folder_keeps_its_low_confidence_edge(tmp_path: Pat
     )
     edges = _edges(root, tmp_path / "d")
     assert ("py:scripts/main.py:run", "py:scripts/helper.py:make_report", "calls", "low") in edges
+
+
+def test_a_pass_killed_before_resolving_is_repaired_by_the_next(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Files written by a pass that died before resolving look unchanged afterwards; the next pass must
+    still re-decide the imports that depend on them."""
+    from codeithax.index import indexer
+
+    start = {
+        "pkg/__init__.py": "from ._impl import helper\n",
+        "pkg/_impl.py": "",
+        "other.py": "def helper():\n    pass\n",
+        "app.py": "from pkg import helper\n\ndef run():\n    helper()\n",
+    }
+    root = _project(tmp_path / "p", start)
+    st = Store(tmp_path / "inc")
+    index_workspace(root, st)
+    _project(root, {"pkg/_impl.py": "def helper():\n    pass\n"})
+
+    def killed(*args: object) -> int:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(indexer, "resolve_imports", killed)
+    with pytest.raises(KeyboardInterrupt):
+        index_workspace(root, st)
+    monkeypatch.undo()
+    assert st.facts_unresolved()
+    index_workspace(root, st)  # nothing changed on disk since
+    assert not st.facts_unresolved()
+    assert st.edge_snapshot() == _edges(root, tmp_path / "full")
+    st.close()
