@@ -1,5 +1,5 @@
-"""Golden graph for the small TypeScript and JavaScript fixture. Changing the expected file needs a
-role review: agents must not re-bless a golden to make a test pass."""
+"""Golden graph for the small TypeScript and JavaScript fixture. Changing the expected file gets the
+protected-file review (AGENTS.md): agents must not re-bless a golden to make a test pass."""
 
 from __future__ import annotations
 
