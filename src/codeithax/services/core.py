@@ -15,8 +15,8 @@ from codeithax.core.ids import SymbolId, SymbolIdError
 from codeithax.core.models import Confidence, EdgeKind, SymbolKind
 from codeithax.index.indexer import IndexReport, default_adapters, index_workspace
 from codeithax.index.upgrade import UpgradeReport, upgrade_calls
-from codeithax.precise.jedi_upgrade import compiled_extensions
 from codeithax.index.watcher import Watcher
+from codeithax.precise.jedi_upgrade import compiled_extensions
 from codeithax.runner.jobs import JobContext, JobFailed, JobManager
 from codeithax.services import stats
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
