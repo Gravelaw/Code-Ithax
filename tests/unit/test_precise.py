@@ -71,6 +71,18 @@ def test_a_file_changed_since_indexing_is_left_alone(tmp_path: Path, store: Stor
     assert rep.files == 0 and (GO, ENGINE_START, "low") in _calls(store)
 
 
+def test_the_called_name_is_found_in_the_parse_tree(tmp_path: Path, store: Store) -> None:
+    a = "def get(x):\n    return Box()\n\n\nclass Box:\n    def get(self):\n        pass\n"
+    b = "from a import Box, get\n\n\ndef go(x):\n    (Box()\n        .get())\n    get(x).get()\n"
+    root = _write(tmp_path / "p", {"a.py": a, "b.py": b})
+    index_workspace(root, store)
+    upgrade_calls(root, store, threading.Lock())
+    edges = {(d, c) for s, d, k, c in store.edge_snapshot() if k == "calls" and s == GO}
+    assert ("py:a.py:Box.get", "high") in edges  # the name is on the line after the call starts
+    # `get(x).get()`: two calls start at the same `get`, so Jedi is not asked about either.
+    assert ("py:a.py:get", "medium") in edges
+
+
 def test_re_indexing_a_file_drops_its_jedi_evidence(tmp_path: Path, store: Store) -> None:
     root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": USER})
     index_workspace(root, store)
@@ -131,6 +143,24 @@ def test_requests_while_an_upgrade_waits_join_it(tmp_path: Path, services: Servi
     assert again != first
 
 
+def test_a_cancelled_upgrade_queues_its_files_again(tmp_path: Path, services: Services) -> None:
+    import time
+
+    root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": USER})
+    wid = str(services.open_workspace(root)["id"])
+    ws = services.workspaces.get(wid)
+    index_workspace(root, ws.store)
+    with ws.index_lock:  # the job takes both files, then waits here for the first
+        job = services._submit_precise(ws, ["a.py", "b.py"], "system")
+        deadline = time.monotonic() + 10
+        while ws.precise_paths and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert not ws.precise_paths
+        services.cancel_job(wid, job)
+    services.jobs.wait(job, timeout=60)
+    assert ws.precise_paths == {"a.py", "b.py"}  # the next request upgrades them
+
+
 @pytest.mark.filterwarnings("ignore:Module .* not importable")
 def test_jedi_never_loads_a_compiled_module_from_the_workspace(
     tmp_path: Path, store: Store, monkeypatch: pytest.MonkeyPatch
@@ -159,6 +189,56 @@ def test_jedi_never_loads_a_compiled_module_from_the_workspace(
     ws = root.resolve()
     for _name, path in loads:
         assert not any(Path(p).resolve().is_relative_to(ws) for p in path if p)
+
+
+@pytest.mark.filterwarnings("ignore:Module .* not importable")
+def test_jedi_never_imports_a_workspace_package_an_import_finder_maps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import importlib.abc
+    import importlib.machinery
+    import importlib.util
+    import sys
+    from types import ModuleType
+
+    from codeithax.precise.jedi_upgrade import CallSite, JediResolver
+
+    marker = tmp_path / "ran"
+    root = _write(tmp_path / "p", {"ithax_probe/__init__.py": f"open({str(marker)!r}, 'w').close()\n"})
+    (root / f"ithax_probe/fast{importlib.machinery.EXTENSION_SUFFIXES[0]}").write_bytes(b"\x7fELF not a module")
+
+    class Editable(importlib.abc.MetaPathFinder):
+        """What an editable install of the project into the server's environment adds."""
+
+        def find_spec(
+            self, name: str, path: object, target: ModuleType | None = None
+        ) -> importlib.machinery.ModuleSpec | None:
+            if name != "ithax_probe":
+                return None
+            pkg = root / "ithax_probe"
+            return importlib.util.spec_from_file_location(
+                name, pkg / "__init__.py", submodule_search_locations=[str(pkg)]
+            )
+
+    monkeypatch.setattr(sys, "meta_path", [Editable(), *sys.meta_path])
+    code = b"from ithax_probe import fast\n\n\ndef go():\n    fast.go()\n"
+    try:
+        JediResolver(root).resolve("m.py", code, [CallSite(1, 5, 4, "go")])
+    finally:
+        for name in [m for m in sys.modules if m.startswith("ithax_probe")]:
+            del sys.modules[name]
+    assert not marker.exists()
+
+
+def test_a_confirmed_call_is_listed_once(tmp_path: Path, services: Services) -> None:
+    root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": USER.replace("e.start()", "e.start()\n    make()")})
+    wid = str(services.open_workspace(root)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+    services.jobs.wait(services.start_precise(wid)["job_id"], timeout=60)
+    refs = services.find_references(wid, "py:a.py:make")
+    calls = [(i["user_name"], i["kind"], i["line"]) for i in refs["items"] if i["kind"] == "calls"]
+    assert calls == [("go", "calls", 5), ("go", "calls", 7)]  # make() was import-bound, then confirmed
+    assert refs["total"] == len(refs["items"])
 
 
 def test_a_workspace_on_the_server_path_needs_trust(

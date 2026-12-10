@@ -756,9 +756,10 @@ class Store:
         """Record a precise indexer's answers for calls in one file: (ref id, target path, target line,
         target name), the target being the innermost symbol with that name around that line.
 
-        Each answer becomes high-confidence JEDI evidence; a ref bound to another target is rebound,
-        because a higher tier proves a lower one wrong (System Architecture, "Upgrade rules"). Nothing is
-        written if the file's facts no longer match ``content_hash``. Returns the refs it confirmed.
+        Each answer becomes the ref's only evidence, JEDI at high confidence; a ref bound to another
+        target is rebound, because a higher tier proves a lower one wrong (System Architecture, "Upgrade
+        rules"). Nothing is written if the file's facts no longer match ``content_hash``. Returns the refs
+        it confirmed.
         """
         done = 0
         with self.tx() as c:
@@ -782,9 +783,9 @@ class Store:
                 if hit is None or ref is None:
                     continue
                 target = int(hit[0])
-                if ref[1] != target:
-                    self._unresolve(c, "id=?", (ref_id,))
-                c.execute("DELETE FROM idx.edge_evidence WHERE ref_id=? AND resolver=?", (ref_id, int(Resolver.JEDI)))
+                # The answer replaces what the ref had (lower-tier or earlier Jedi evidence), so a
+                # confirmed call is still one site: references list one row per evidence row.
+                self._unresolve(c, "id=?", (ref_id,))
                 c.execute("UPDATE idx.refs SET dst=?, how='precise' WHERE id=?", (target, ref_id))
                 self._add_evidence(
                     c, ref[0], target, EdgeKind(ref[2]), Resolver.JEDI, Confidence.HIGH, f[0], ref[3], ref[4],

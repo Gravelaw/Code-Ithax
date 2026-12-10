@@ -197,6 +197,10 @@ class Services:
                 total.files, total.calls = total.files + rep.files, total.calls + rep.calls
                 total.confirmed += rep.confirmed
                 total.cancelled = rep.cancelled
+                if rep.cancelled:  # what this pass took goes back in the queue for the next request
+                    with ws.precise_lock:
+                        ws.precise_all = ws.precise_all or take_all
+                        ws.precise_paths |= take
             if total.confirmed:
                 self.bus.publish("index.updated", ws.id, counts=ws.store.counts())
             return asdict(total)
