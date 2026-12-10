@@ -21,8 +21,8 @@ from codeithax.lang.base import LanguageAdapter
 
 log = get_logger("watch")
 
-# Called with the changed workspace-relative paths, or None when only a full pass can tell what changed:
-# an ignore file changed, a folder was added, moved or deleted, or too many files changed at once.
+# Called with the changed workspace-relative paths (files, or folders added or deleted), or None when a
+# full pass is needed: an ignore file changed, or too many paths changed at once.
 OnChange = Callable[[set[str] | None], None]
 
 
@@ -69,14 +69,13 @@ class Watcher:
         if name in IGNORE_FILES:
             return True
         if adapter_for(name, self.adapters) is not None:
-            return not self.ignored(rel)
-        # Not a source file: it matters only if it is (or was) a folder holding some.
-        if change == watchfiles.Change.modified or Path(path).is_file():
+            return not self.rules.ignored(rel)
+        # Anything else matters only if it is a folder that appeared, or a path that went away and may
+        # have been a folder of source files. Editors' temporary files are dropped here or cost a
+        # lookup in the index; they never cause a full pass.
+        if change == watchfiles.Change.modified or (change == watchfiles.Change.added and not Path(path).is_dir()):
             return False
-        return not self.ignored(rel)
-
-    def ignored(self, rel: str) -> bool:
-        return self.rules.ignored(rel)
+        return not self.rules.ignored(rel, is_dir=True)
 
     def _batch(self, changes: set[tuple[watchfiles.Change, str]]) -> set[str] | None:
         paths: set[str] = set()
@@ -89,8 +88,6 @@ class Watcher:
             if name in IGNORE_FILES:
                 self.rules = IgnoreRules(self.root)
                 full = True
-            elif adapter_for(name, self.adapters) is None:
-                full = True  # a folder appeared, moved or went away
             else:
                 paths.add(rel)
         return None if full or len(paths) > self.BATCH_LIMIT else paths

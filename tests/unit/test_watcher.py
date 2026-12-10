@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import shutil
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
+import watchfiles
 
+from codeithax.index import indexer
 from codeithax.index.ignore import IgnoreRules
 from codeithax.index.indexer import index_workspace, iter_source_files
+from codeithax.index.watcher import Watcher
 from codeithax.lang.python.adapter import PythonAdapter
 from codeithax.services.core import Services
 from codeithax.store.repo import Store
@@ -102,6 +106,45 @@ def test_a_named_file_that_is_now_ignored_is_removed(tmp_path: Path) -> None:
     assert store.file_row("gen.py") is None
 
 
+def test_named_folders_are_walked_and_removed(tmp_path: Path) -> None:
+    root = tmp_path / "p"
+    _write(root, "keep.py")
+    _write(root, "old/a.py")
+    _write(root, "old/deep/b.py")
+    store = Store(tmp_path / "data")
+    index_workspace(root, store)
+    _write(root, "new/c.py")
+    _write(root, "new/node_modules/d.py")
+    shutil.rmtree(root / "old")
+    rep = index_workspace(root, store, paths={"old", "new"})
+    assert (rep.changed, rep.removed) == (1, 2)
+    assert sorted(r.path for r in store.file_rows()) == ["keep.py", "new/c.py"]
+
+
+def test_a_pass_that_changes_nothing_skips_resolution(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "p"
+    _write(root, "a.py")
+    store = Store(tmp_path / "data")
+    index_workspace(root, store)
+    monkeypatch.setattr(indexer, "resolve_imports", lambda _store: pytest.fail("resolved again"))
+    rep = index_workspace(root, store, paths={"4913", "a.py~"})  # an editor's probe and backup files
+    assert (rep.seen, rep.changed, rep.removed) == (0, 0, 0)
+
+
+def test_temporary_files_never_force_a_full_pass(tmp_path: Path) -> None:
+    root = tmp_path / "p"
+    _write(root, "a.py")
+    w = Watcher(root, lambda _paths: None)
+    probe = root / "4913"
+    probe.write_text("")
+    assert not w._wanted(watchfiles.Change.added, str(probe))  # a new file that is not source
+    assert not w._wanted(watchfiles.Change.modified, str(probe))
+    probe.unlink()
+    assert w._wanted(watchfiles.Change.deleted, str(probe))  # it might have been a folder
+    assert w._batch({(watchfiles.Change.deleted, str(probe))}) == {"4913"}
+    assert w._batch({(watchfiles.Change.modified, str(root / ".gitignore"))}) is None
+
+
 # ---------------------------------------------------------------- the watcher
 
 
@@ -145,6 +188,8 @@ def test_deleted_and_new_files_and_folders(watching: tuple[Services, str, Path])
     _until(lambda: services.workspaces.get(wid).store.file_row("pkg/shapes.py") is None)
     _write(root, "extra/more/tools.py", "def hammer():\n    return 1\n")  # a new folder tree
     _until(lambda: "hammer" in _names(services, wid, "hammer"))
+    shutil.rmtree(root / "extra")
+    _until(lambda: not _names(services, wid, "hammer"))
 
 
 def test_a_changed_gitignore_takes_effect(watching: tuple[Services, str, Path]) -> None:

@@ -71,10 +71,10 @@ class IgnoreRules:
                 result = hit
         return result
 
-    def ignored(self, rel: str) -> bool:
-        """Whether a file is left out, its enclosing folders included (for watcher events)."""
+    def ignored(self, rel: str, is_dir: bool = False) -> bool:
+        """Whether a path is left out, its enclosing folders included (for watcher events)."""
         parts = rel.split("/")
         for i in range(1, len(parts)):
             if self.match("/".join(parts[:i]), is_dir=True):
                 return True
-        return self.match(rel, is_dir=False)
+        return self.match(rel, is_dir)

@@ -46,10 +46,11 @@ def adapter_for(name: str, adapters: list[LanguageAdapter]) -> LanguageAdapter |
 
 
 def iter_source_files(
-    root: Path, adapters: list[LanguageAdapter], rules: IgnoreRules | None = None
+    root: Path, adapters: list[LanguageAdapter], rules: IgnoreRules | None = None, under: str = ""
 ) -> Iterator[tuple[str, Path, LanguageAdapter]]:
+    """Source files the index reads, in the whole workspace or in the folder ``under``."""
     rules = rules or IgnoreRules(root)
-    for dirpath, dirnames, filenames in os.walk(root):
+    for dirpath, dirnames, filenames in os.walk(root / under):
         rel_dir = Path(dirpath).relative_to(root).as_posix()
         rel_dir = "" if rel_dir == "." else rel_dir + "/"
         dirnames[:] = sorted(d for d in dirnames if not rules.match(rel_dir + d, is_dir=True))
@@ -63,15 +64,23 @@ def iter_source_files(
 def _listed_files(
     root: Path, paths: Collection[str], adapters: list[LanguageAdapter]
 ) -> list[tuple[str, Path, LanguageAdapter]]:
-    """The named files that exist and would be indexed by a full walk; the rest count as gone."""
+    """What a full walk would index among the named paths: a file, or every file in a folder."""
     rules = IgnoreRules(root)
-    out = []
+    out: dict[str, tuple[str, Path, LanguageAdapter]] = {}
     for rel in sorted(set(paths)):
         full = root / rel
-        ad = adapter_for(full.name, adapters)
-        if ad is not None and full.is_file() and not rules.ignored(rel):
-            out.append((normalize_path(rel), full, ad))
-    return out
+        if full.is_dir() and not full.is_symlink():  # os.walk does not follow folder links either
+            if not rules.ignored(rel, is_dir=True):
+                out.update((f[0], f) for f in iter_source_files(root, adapters, rules, under=rel))
+        elif (ad := adapter_for(full.name, adapters)) is not None and full.is_file() and not rules.ignored(rel):
+            out[normalize_path(rel)] = (normalize_path(rel), full, ad)
+    return sorted(out.values())
+
+
+def _under(indexed: set[str], paths: Collection[str]) -> set[str]:
+    """Indexed files named in ``paths`` or inside a folder named there."""
+    named = {normalize_path(p) for p in paths}
+    return {f for f in indexed if f in named or any(f.startswith(p + "/") for p in named)}
 
 
 def index_workspace(
@@ -82,8 +91,8 @@ def index_workspace(
     cancelled: Callable[[], bool] | None = None,
     paths: Collection[str] | None = None,
 ) -> IndexReport:
-    """Index the workspace, or with ``paths`` only those files (workspace-relative): each is
-    re-indexed if it changed, or removed from the index if it is gone or now ignored."""
+    """Index the workspace, or with ``paths`` only those files and folders (workspace-relative):
+    each file is re-indexed if it changed, or removed from the index if it is gone or now ignored."""
     adapters = adapters or default_adapters()
     report = IndexReport()
     if paths is None:
@@ -91,7 +100,7 @@ def index_workspace(
         known = store.indexed_paths()
     else:
         files = _listed_files(root, paths, adapters)
-        known = store.indexed_paths() & {normalize_path(p) for p in paths}
+        known = _under(store.indexed_paths(), paths)
     total = max(len(files), 1)
     for i, (rel, path, ad) in enumerate(files):
         if cancelled and cancelled():
@@ -139,6 +148,8 @@ def index_workspace(
         for gone in known:
             store.remove_file(gone)
             report.removed += 1
+    if paths is not None and not (report.changed or report.removed):
+        return report  # no facts changed, so no reference can resolve differently
     if progress:
         progress(0.95, "Resolving references")
     report.resolved = resolve_imports(store) + store.resolve_pending()
