@@ -1,0 +1,117 @@
+/* Project stats (design/system/Screens.md: KpiTile row, share bars, tables). Every colour is a token. */
+.cx-stats-options {
+  display: flex;
+  gap: var(--space-5);
+  margin: var(--space-4) 0;
+}
+.cx-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+.cx-check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.cx-kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-bottom: var(--space-6);
+}
+.cx-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 160px;
+  padding: var(--space-4) 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+}
+.cx-kpi-label {
+  color: var(--text-muted);
+  font-size: var(--type-label-size);
+}
+.cx-kpi-value {
+  font-size: var(--type-kpi-size);
+  line-height: var(--type-kpi-line);
+  font-weight: var(--type-kpi-weight);
+  letter-spacing: var(--type-kpi-tracking);
+  font-variant-numeric: tabular-nums;
+}
+.cx-stats-block {
+  margin-bottom: var(--space-6);
+}
+.cx-block-title {
+  margin: 0 0 var(--space-3);
+  font-size: var(--type-title-size);
+  line-height: var(--type-title-line);
+  font-weight: var(--type-title-weight);
+}
+.cx-stats-block .cx-segmented {
+  margin: 0 0 var(--space-3);
+}
+.cx-share-bar {
+  display: flex;
+  height: 12px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--soft);
+}
+.cx-share-bar span + span {
+  border-left: 2px solid var(--ground);
+}
+.cx-share-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin: var(--space-2) 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+.cx-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 2px;
+}
+.cx-stats-block .cx-input {
+  height: 26px;
+  margin: 0 0 var(--space-3) var(--space-1);
+}
+.cx-stats-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--space-6);
+}
+.cx-kinds div {
+  display: flex;
+  justify-content: space-between;
+  height: 30px;
+  align-items: center;
+  border-top: 1px solid var(--soft);
+}
+.cx-kinds dt {
+  color: var(--text-muted);
+}
+.cx-kinds dd {
+  margin: 0;
+}
+.cx-largest {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 0;
+  border-top: 1px solid var(--soft);
+}
+.cx-largest a {
+  color: var(--accent);
+  text-decoration: none;
+}
+.cx-largest a:hover {
+  text-decoration: underline;
+}
