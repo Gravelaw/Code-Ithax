@@ -141,10 +141,10 @@ def build_mcp(backend: Backend) -> MCPServer:
 
     @mcp.tool(
         description="Index status of files: fresh, stale (changed since indexed), failed or skipped, with the "
-        "parser error. Pass status to list only one kind, e.g. 'failed'."
+        "parser error. Pass status to list only one kind, e.g. 'failed'; page with offset."
     )
-    async def index_status(workspace: str, status: str | None = None, limit: int = 50) -> Any:
-        return await backend.call("file_status", workspace=workspace, status=status, limit=limit)
+    async def index_status(workspace: str, status: str | None = None, limit: int = 50, offset: int = 0) -> Any:
+        return await backend.call("file_status", workspace=workspace, status=status, limit=limit, offset=offset)
 
     @mcp.tool(description="Start (re)indexing a workspace. Returns a job id; poll job_status.")
     async def index_workspace(workspace: str) -> Any:

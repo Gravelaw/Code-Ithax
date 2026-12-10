@@ -51,7 +51,12 @@ class EdgeRow:
 
 @dataclass(frozen=True, slots=True)
 class FileRow:
-    """One file as the index last saw it. ``state`` is indexed, failed or skipped."""
+    """One file as the index last saw it. ``state`` is indexed, failed or skipped.
+
+    ``error`` is the first parser error of an indexed file, or why it failed or was skipped.
+    ``parse_errors`` always counts the syntax errors in the facts the index holds, which for a failed
+    or skipped file are the facts from its last good index.
+    """
 
     path: str
     lang: str
@@ -124,13 +129,14 @@ class Store:
         ).fetchone()
         return bytes(row[0]) if row else None
 
-    def file_stamp(self, path: str) -> tuple[bytes, int] | None:
-        """The content hash and modification time recorded for a file, if the index has it."""
+    def file_stamp(self, path: str) -> tuple[bytes, int, str] | None:
+        """The content hash, modification time and state recorded for a file, if the index has it."""
         row = self._conn.execute(
-            "SELECT f.content_hash, f.mtime_ns FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid WHERE p.s=?",
+            """SELECT f.content_hash, f.mtime_ns, f.state FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid
+               WHERE p.s=?""",
             (path,),
         ).fetchone()
-        return (bytes(row[0]), int(row[1])) if row else None
+        return (bytes(row[0]), int(row[1]), str(row[2])) if row else None
 
     def set_file_mtime(self, path: str, mtime_ns: int) -> None:
         """Record a new modification time for a file whose content did not change."""
@@ -139,29 +145,29 @@ class Store:
                 "UPDATE idx.files SET mtime_ns=? WHERE path_sid=(SELECT id FROM idx.strs WHERE s=?)", (mtime_ns, path)
             )
 
-    def mark_file(
-        self, path: str, lang: str, state: str, error: str, content_hash: bytes, size: int, mtime_ns: int
-    ) -> None:
+    def mark_file(self, path: str, lang: str, state: str, error: str, size: int, mtime_ns: int) -> None:
         """Record that a file failed or was skipped, and why.
 
         Facts from the file's last successful index are kept, so its symbols stay visible with a
-        failed or skipped status instead of vanishing. An empty ``content_hash`` matches no content,
-        so the file is tried again on the next index.
+        failed or skipped status instead of vanishing. ``content_hash`` keeps describing those facts
+        (edge evidence is stamped with it); a file the index never read gets the empty hash. Either
+        way the file is tried again on the next index, because only an indexed file is ever skipped
+        as unchanged.
         """
         if state not in {"failed", "skipped"}:
             raise ValueError(f"bad file state {state!r}")
         with self.tx() as c:
             psid = self._intern(c, path)
             done = c.execute(
-                """UPDATE idx.files SET lang=?, state=?, error=?, content_hash=?, size=?, mtime_ns=?, indexed_at=?
+                """UPDATE idx.files SET lang=?, state=?, error=?, size=?, mtime_ns=?, indexed_at=?
                    WHERE path_sid=?""",
-                (lang, state, error, content_hash, size, mtime_ns, now(), psid),
+                (lang, state, error, size, mtime_ns, now(), psid),
             )
             if done.rowcount == 0:
                 c.execute(
                     """INSERT INTO idx.files(path_sid, lang, content_hash, size, mtime_ns, indexed_at, state, error)
                        VALUES (?,?,?,?,?,?,?,?)""",
-                    (psid, lang, content_hash, size, mtime_ns, now(), state, error),
+                    (psid, lang, b"", size, mtime_ns, now(), state, error),
                 )
 
     def file_rows(self) -> list[FileRow]:
@@ -233,7 +239,7 @@ class Store:
         )
 
     def write_file_facts(
-        self, facts: FileFacts, content_hash: bytes, size: int, subproject: str | None = None, mtime_ns: int = 0
+        self, facts: FileFacts, content_hash: bytes, size: int, subproject: str | None = None, *, mtime_ns: int
     ) -> None:
         """Replace one file's symbols, local edges and refs in one transaction."""
         with self.tx() as c:
@@ -431,7 +437,7 @@ class Store:
         """file_id -> {alias: (module, name)}; the last binding of an alias in a file wins."""
         out: dict[int, dict[str, tuple[str, str | None]]] = {}
         for fid, alias, module, name in self._conn.execute(
-            "SELECT file_id, alias, module, name FROM idx.imports ORDER BY file_id, line, rowid"
+            "SELECT file_id, alias, module, name FROM idx.imports ORDER BY file_id, line, id"
         ):
             out.setdefault(int(fid), {})[alias] = (module, name)
         return out

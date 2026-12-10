@@ -115,8 +115,9 @@ def test_adapter_failure_keeps_last_facts_and_recovers(tmp_path: Path, services:
     assert services.get_symbol(wid, "py:a.py:f")["name"] == "f"  # last good facts stay visible
     assert services.file_status(wid, status="failed")["items"][0]["path"] == "a.py"
 
-    # The same content is not retried; new content is.
-    assert index_workspace(ws.root, ws.store, adapters=[_Breaks()]).failed == 0
+    # A failed file is tried again on every index, and stays failed while its content does not change.
+    assert index_workspace(ws.root, ws.store, adapters=[_Breaks()]).failed == 1
+    assert _status(services, wid)["a.py"]["status"] == "failed"
     (root / "a.py").write_text("def g():\n    pass\n")
     index_workspace(ws.root, ws.store, adapters=[_Breaks()])
     item = _status(services, wid)["a.py"]
@@ -130,6 +131,14 @@ def test_large_file_is_skipped_until_it_shrinks(tmp_path: Path, services: Servic
     item = _status(services, wid)["big.py"]
     assert item["status"] == "skipped" and item["error"] == "larger than 2 MB"
 
+    (root / "big.py").write_text("x = 1\n")
+    _index(services, wid)
+    assert _status(services, wid)["big.py"]["status"] == "fresh"
+
+    # Grows past the limit, then goes back to the exact content indexed before: indexed again.
+    (root / "big.py").write_text("x = 1\n" + "#" * indexer.MAX_FILE_BYTES + "\n")
+    _index(services, wid)
+    assert _status(services, wid)["big.py"]["status"] == "skipped"
     (root / "big.py").write_text("x = 1\n")
     _index(services, wid)
     assert _status(services, wid)["big.py"]["status"] == "fresh"

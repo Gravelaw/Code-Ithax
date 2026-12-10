@@ -88,6 +88,8 @@ def test_file_status(client: TestClient, services: Services, py_small: Path) -> 
     out = client.get(f"/api/v1/ws/{wid}/files").json()
     assert out["counts"]["fresh"] == len(out["items"]) > 0 and out["counts"]["failed"] == 0
     assert all(i["status"] == "fresh" and i["error"] is None for i in out["items"])
+    page = client.get(f"/api/v1/ws/{wid}/files", params={"limit": 1, "offset": 1}).json()
+    assert page["offset"] == 1 and page["items"] == out["items"][1:2]
     r = client.get(f"/api/v1/ws/{wid}/files", params={"status": "nope"})
     assert r.status_code == 400 and r.json()["code"] == "bad_request"
 
@@ -157,6 +159,8 @@ async def test_mcp_tools_local(services: Services, py_small: Path) -> None:
     assert status["state"] == "done" and status["started_by"] == "agent"
     files = await _tool(mcp, "index_status", {"workspace": wid, "status": "failed"})
     assert files["items"] == [] and files["counts"]["fresh"] > 0
+    page = await _tool(mcp, "index_status", {"workspace": wid, "limit": 1, "offset": 1})
+    assert page["offset"] == 1 and len(page["items"]) == 1
     found = await _tool(mcp, "search_symbols", {"workspace": wid, "query": "total"})
     assert found["items"][0]["id"] == "py:pkg/app.py:total_area"
     # Called directly the SDK raises; over the protocol it becomes an isError result.
