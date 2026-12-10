@@ -1,0 +1,265 @@
+"""Reads and writes of names become references, so navigation works on variables and constants (IDX-03)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from codeithax.core.models import EdgeKind
+from codeithax.lang.python.adapter import PythonAdapter
+from codeithax.services.core import Services
+
+
+def uses(src: str) -> set[tuple[str, str, str, str | None, str | None]]:
+    """(owner, kind, name, qualifier, local target) of every read and write in a file."""
+    facts = PythonAdapter().extract("m.py", src.encode())
+    return {
+        (r.src_qualname, r.kind.name.lower(), r.name, r.qualifier, r.local_target)
+        for r in facts.references
+        if r.kind in (EdgeKind.READS, EdgeKind.WRITES)
+    }
+
+
+def test_reads_of_module_names() -> None:
+    src = "PI = 3.14\ndef area(r):\n    return PI * r * r\ndef half():\n    return area(1) / 2, area\nTAU = PI * 2\n"
+    assert uses(src) == {
+        ("area", "reads", "PI", None, "PI"),
+        ("half", "reads", "area", None, "area"),  # the function as a value; area(1) is a call
+        ("<module>", "reads", "PI", None, "PI"),
+    }
+
+
+def test_local_names_hide_module_names() -> None:
+    src = (
+        "PI = 3.14\n"
+        "def param(PI):\n    return PI\n"
+        "def assigned():\n    PI = 3\n    return PI\n"
+        "def looped(xs):\n    return [PI for PI in xs]\n"
+        "def outer():\n    PI = 1\n    def inner():\n        return PI\n    return inner\n"
+        "def walrus(x):\n    if (PI := x):\n        return PI\n"
+        "def keyword():\n    return dict(PI=1)\n"
+        "class Shape:\n    PI = 3\n    double = PI * 2\n    def area(self):\n        return PI\n"
+        "for PI in range(3):\n    pass\n"  # a loop target binds PI; it does not read it
+    )
+    # Only the method sees the module PI: a class body's names are not visible inside its methods.
+    assert uses(src) == {("Shape.area", "reads", "PI", None, "PI")}
+
+
+def test_except_aliases_match_patterns_and_nested_classes() -> None:
+    src = (
+        "import colors\n"
+        "ERR = 1\n"
+        "NAME = 2\n"
+        "class Point:\n    pass\n"
+        "def handle():\n"
+        "    try:\n        pass\n    except ValueError as ERR:\n        return ERR\n"
+        "match NAME:\n"
+        "    case NAME:\n        pass\n"  # a capture binds NAME; it does not read it
+        "    case colors.RED:\n        pass\n"  # a value pattern reads colors.RED
+        "    case Point(x=ERR, y=[*rest]):\n        pass\n"  # reads Point; ERR and rest are captures
+        "def factory(NAME):\n"
+        "    class Local:\n"
+        "        size = NAME\n"  # the class body sees the function's NAME
+        "        def get(self):\n            return NAME\n"  # and so do its methods
+        "    return Local\n"
+    )
+    assert uses(src) == {
+        ("<module>", "reads", "NAME", None, "NAME"),  # the match subject
+        ("<module>", "reads", "RED", "colors", None),
+        ("<module>", "reads", "Point", None, "Point"),
+    }
+
+
+def test_writes() -> None:
+    src = (
+        "import pkg.config as config\n"
+        "COUNT = 0\n"
+        "def bump():\n    global COUNT\n    COUNT += 1\n    COUNT = COUNT + 1\n"
+        "def configure():\n    config.DEBUG = True\n"
+        "COUNT += 1\n"
+        "def local_only():\n    COUNT = 5\n    return COUNT\n"
+    )
+    assert uses(src) == {
+        ("bump", "writes", "COUNT", None, "COUNT"),
+        ("bump", "reads", "COUNT", None, "COUNT"),
+        ("configure", "writes", "DEBUG", "config", None),
+        ("<module>", "writes", "COUNT", None, "COUNT"),
+    }
+
+
+def test_only_names_that_can_resolve_are_kept() -> None:
+    src = (
+        "import os\n"
+        "from pkg.consts import LIMIT\n"
+        "class Box:\n"
+        "    def size(self, other):\n"
+        "        return self.width, other.height, os.sep, LIMIT, len, undefined_name\n"
+    )
+    # self.width and other.height have no import behind them; len and undefined_name are not
+    # defined in the file. Keeping them would let the name fallback bind them to anything.
+    assert uses(src) == {("Box.size", "reads", "sep", "os", None), ("Box.size", "reads", "LIMIT", None, None)}
+
+
+def test_more_binding_forms() -> None:
+    src = (
+        "from __future__ import annotations\n"
+        "annotations = 1\n"
+        "ARGS = 1\n"
+        "KW = 2\n"
+        "P = 3\n"
+        "xs = [4]\n"
+        "def typed(*ARGS: int, **KW: str):\n    return ARGS, KW\n"  # typed splats are parameters
+        "def captured(v):\n    match v:\n        case [1] as P:\n            return P\n"
+        "def same_name():\n    return [xs for xs in xs]\n"  # the first iterable is the outer xs
+        "def keyed(items):\n    return sorted(items, key=lambda P: P + KW)\n"
+    )
+    assert uses(src) == {
+        ("same_name", "reads", "xs", None, "xs"),
+        ("keyed", "reads", "KW", None, "KW"),  # in a lambda body; the lambda's P hides the module P
+    }
+
+
+def test_tuple_writes_to_globals() -> None:
+    src = (
+        "import cfg\n"
+        "A = 0\nB = 0\n"
+        "def swap():\n    global A, B\n    A, B = B, A\n"
+        "def unpack(pair):\n    cfg.LOW, *rest = pair\n"
+    )
+    assert uses(src) == {
+        ("swap", "writes", "A", None, "A"),
+        ("swap", "writes", "B", None, "B"),
+        ("swap", "reads", "A", None, "A"),
+        ("swap", "reads", "B", None, "B"),
+        ("unpack", "writes", "LOW", "cfg", None),
+    }
+
+
+def test_a_function_import_is_read_through_the_import() -> None:
+    src = (
+        "LIMIT = 1\n"
+        "def check(n):\n"
+        "    from pkg.consts import LIMIT\n"
+        "    import json\n"
+        "    return n < LIMIT, json.JSONDecodeError\n"
+    )
+    # Neither name is a local that hides a read, and LIMIT is the imported one, not this file's.
+    assert uses(src) == {("check", "reads", "LIMIT", None, None), ("check", "reads", "JSONDecodeError", "json", None)}
+
+
+def test_nested_and_enclosing_imports_are_read_through_the_import() -> None:
+    src = (
+        "LIMIT = 1\n"
+        "def guarded():\n"
+        "    try:\n        from pkg import LIMIT\n    except ImportError:\n        pass\n"
+        "    if LIMIT:\n        import pkg.rates as RATE\n"
+        "    def inner():\n        return LIMIT, RATE.daily\n"  # a closure reads its enclosing imports
+        "    return LIMIT\n"
+        "TAX = 2\n"
+        "class Box:\n"
+        "    from pkg import TAX\n"
+        "    def get(self):\n        return TAX\n"  # a class body's import is not visible in methods
+    )
+    facts = PythonAdapter().extract("m.py", src.encode())
+    # The nested imports are recorded, so the import tier can bind what reads them.
+    assert {(i.alias, i.module, i.name) for i in facts.imports} == {
+        ("LIMIT", "pkg", "LIMIT"),
+        ("RATE", "pkg.rates", None),
+        ("TAX", "pkg", "TAX"),
+    }
+    imports = {(r.src_qualname, r.name) for r in facts.references if r.kind == EdgeKind.IMPORTS}
+    assert {("guarded", "LIMIT"), ("guarded", "pkg.rates")} <= imports
+    assert uses(src) == {
+        ("guarded", "reads", "LIMIT", None, None),  # not this file's LIMIT: the import's
+        ("guarded.inner", "reads", "LIMIT", None, None),
+        ("guarded.inner", "reads", "daily", "RATE", None),
+        ("Box.get", "reads", "TAX", None, "TAX"),
+    }
+
+
+def test_a_base_class_is_not_read_through_the_class_body_import() -> None:
+    src = "class Base:\n    pass\nclass C(Base):\n    from x import Base\n"
+    facts = PythonAdapter().extract("m.py", src.encode())
+    bases = [r.local_target for r in facts.references if r.kind == EdgeKind.INHERITS]
+    assert bases == ["Base"]  # the base is evaluated before the body's import runs
+
+
+def test_a_lambda_body_calls() -> None:
+    facts = PythonAdapter().extract(
+        "m.py", b"def score(x):\n    return x\ndef rank(xs):\n    return sorted(xs, key=lambda x: score(x))\n"
+    )
+    calls = {(r.src_qualname, r.name, r.local_target) for r in facts.references if r.kind == EdgeKind.CALLS}
+    assert ("rank", "score", "score") in calls
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Iterator[tuple[Services, str]]:
+    root = tmp_path / "p"
+    files = {
+        "pkg/__init__.py": "",
+        "pkg/consts.py": "LIMIT = 10\nRATE = 0.5\n",
+        "pkg/use.py": (
+            "from pkg.consts import LIMIT\n"
+            "import pkg.consts as c\n"
+            "\n"
+            "def check(n):\n"
+            "    return n < LIMIT and n * c.RATE\n"
+        ),
+    }
+    for rel, text in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    services = Services(workers=1)
+    wid = str(services.open_workspace(root)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+    yield services, wid
+    services.close()
+
+
+def test_go_to_definition_on_a_constant(project: tuple[Services, str]) -> None:
+    services, wid = project
+    line = "    return n < LIMIT and n * c.RATE"
+    on_limit = services.go_to_definition(wid, "pkg/use.py", 5, line.index("LIMIT") + 1)
+    assert on_limit["match"] == "reference" and on_limit["kind"] == "reads"
+    assert on_limit["symbol"]["id"] == "py:pkg/consts.py:LIMIT" and on_limit["how"] == "import"
+    on_rate = services.go_to_definition(wid, "pkg/use.py", 5, line.index("RATE") + 1)
+    assert on_rate["symbol"]["id"] == "py:pkg/consts.py:RATE"
+
+
+def test_find_references_lists_reads(project: tuple[Services, str]) -> None:
+    services, wid = project
+    refs = services.find_references(wid, "py:pkg/consts.py:LIMIT")
+    assert [(i["user_name"], i["kind"], i["line"]) for i in refs["items"]] == [
+        ("use", "imports", 1),  # a module symbol is named after its file
+        ("check", "reads", 5),
+    ]
+
+
+def test_a_read_of_a_nested_import_resolves_to_the_imported_name(tmp_path: Path) -> None:
+    root = tmp_path / "p"
+    files = {
+        "pkg/__init__.py": "",
+        "pkg/consts.py": "LIMIT = 10\n",
+        "pkg/use.py": (
+            "LIMIT = 1\n"
+            "def check(n):\n"
+            "    try:\n"
+            "        from pkg.consts import LIMIT\n"
+            "    except ImportError:\n"
+            "        raise\n"
+            "    return n < LIMIT\n"
+        ),
+    }
+    for rel, text in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    services = Services(workers=1)
+    try:
+        wid = str(services.open_workspace(root)["id"])
+        services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+        hit = services.go_to_definition(wid, "pkg/use.py", 7, "    return n < LIMIT".index("LIMIT") + 1)
+        assert hit["symbol"]["id"] == "py:pkg/consts.py:LIMIT" and hit["how"] == "import"
+    finally:
+        services.close()

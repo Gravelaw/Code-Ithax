@@ -117,6 +117,9 @@ Edges come from five static resolvers of rising precision, plus three other kind
 
 ### Upgrade rules
 
+The Jedi tier runs as a `precise` job after each index pass, for the files the pass wrote. Each file is analysed outside the index lock and its answers are written under it, only if the file still has the content analysed. Jedi runs in the server process against the server's own interpreter and reads Python files as text. It imports compiled extension modules only from the server's own import path, never from the workspace. So the server never has the workspace on that path: it starts with `python -P`, and `__main__` drops a leading current-folder entry. A workspace that still overlaps the path (an entry inside it, or it inside an entry) is upgraded only once trusted (ADR-18). Jedi's one import function is also wrapped: it refuses any module that an import finder would load from the workspace (an editable install of the project into the server's environment, say), trusted or not. A precise answer replaces the ref's lower-tier evidence, so a confirmed call is still one site.
+
+
 - Edge key is (source ID, target ID, kind). A new result with the same key updates resolver and confidence only if its tier is higher.
 - When a precise indexer finishes for a file, low-confidence call edges from that file that it did not confirm are marked "disputed" and hidden by default.
 - Coverage edges never delete static edges. They add runtime evidence: a call that ran is shown as confirmed.
@@ -529,20 +532,20 @@ The hardest part of incremental indexing is inbound edges: when file A changes, 
 
 ### Incremental update flow
 
-1. watchfiles reports changes (`index/watcher.py`, on by default in `codeithax serve`, off with `--no-watch`). A batch is reported once no change arrived for 150 ms, and at most 800 ms after its first change. Paths ignored by `.gitignore` at any depth or `.codeithaxignore` are dropped. A folder that appears is walked and the indexed files under one that goes away are removed; editors' temporary files cost one index lookup. A changed ignore file or more than 500 paths fall back to a full pass, which still reads only files whose size or modification time changed. Watching and parsing run no project code, so untrusted workspaces are watched too (ADR-18).
+1. watchfiles reports changes (`index/watcher.py`, on by default in `codeithax serve`, off with `--no-watch`). A batch is reported once no change arrived for 150 ms, and at most 800 ms after its first change. Paths ignored by `.gitignore` at any depth or `.codeithaxignore` are dropped. A folder that appears is walked and the indexed files under one that goes away are removed; editors' temporary files cost one index lookup. A changed ignore file or more than 500 paths fall back to a full pass, which still reads only files whose size or modification time changed. That pass runs as an index job (started by `system`), so it shows progress and can be cancelled; requests that arrive while one waits to start join it. If the OS refuses more watches (Linux's inotify limit), the workspace is scanned every second instead; the workspace's `watch` field and a `watch.state` event say so, and say so too if watching stops. Watching and parsing run no project code, so untrusted workspaces are watched too (ADR-18).
 2. Files whose content hash did not change are dropped.
 3. Changed files are parsed and extracted in the process pool.
 4. In one write transaction: replace the files' symbols and outgoing edges; compute the set of names added and removed.
-5. Look up references in other files that point to those names (via unresolved\_refs and edges.dst). Re-resolve only those.
+5. Look up references in other files that point to those names (via unresolved\_refs and edges.dst). Re-resolve only those. The import tier records, per reference, the files its answer was read from (`ref_deps`: the module the reference goes through and any module that re-exports the name on the way). After edits to existing files it re-decides only references in those files and references that depend on them. A file added or removed can change module names and packages, so then every import is decided again.
 6. Update agg\_edges for touched files and modules, re-anchor notes on touched symbols, mark linked coverage as stale.
 7. Emit events. The UI refreshes only visible parts.
 
-A branch switch or a large pull can change thousands of files at once. Above 500 changed files, the flow switches to a full pass; showing it as a job with a progress bar is still to do.
+A branch switch or a large pull can change thousands of files at once. Above 500 changed files, the flow switches to a full pass, run as a job with progress.
 
 ### Performance tactics
 
-- Parse in a process pool sized to CPU cores minus one. Send file paths, not trees, between processes; return plain FileFacts.
-- Batch inserts with executemany inside one transaction per 500 files.
+- Parse in a process pool sized to CPU cores minus one (at most 8), started with spawn once more than 64 files need parsing in one pass, so a save never pays for it. Send file bytes, not trees, between processes; return plain FileFacts. If the pool breaks, parsing continues in the indexing process.
+- Write 200 files per transaction: one commit per file was a third of the full-index time.
 - Keep hot queries on indexed columns: edges(src, kind), edges(dst, kind), symbols(file\_id), symbols(parent\_id).
 - Overview never touches raw edges. Focus queries use recursive CTEs with a depth cap, or the cached in-memory graph.
 - The UI never renders more than the limit for a view. Above it, the server returns clusters (by folder or by graph community) instead.

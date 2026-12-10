@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import threading
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -15,6 +16,18 @@ from typing import Any, ClassVar
 from codeithax.core.ids import make_id
 from codeithax.core.models import Confidence, EdgeKind, FileFacts, Resolver, SymbolKind
 from codeithax.store.db import open_reader, open_workspace_db
+
+_WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
+
+
+def words(*names: str) -> str:
+    """Identifier parts for search: "HTTPServer.total_area2" -> "http server total area 2"."""
+    out: dict[str, None] = {}
+    for name in names:
+        for part in re.split(r"[^0-9A-Za-z]+", name):
+            for w in _WORD.findall(part):
+                out[w.lower()] = None
+    return " ".join(out)
 
 
 def _first(rows: list[sqlite3.Row]) -> sqlite3.Row | None:
@@ -51,6 +64,32 @@ class EdgeRow:
     resolver: str
     line: int | None
     args: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class RefRow:
+    """A name used on one line, and what the index resolved it to."""
+
+    name: str
+    qualifier: str | None
+    kind: str
+    col: int  # 0-based byte column where the call or import starts
+    target_id: str | None  # None while unresolved, or for a library name
+    how: str | None  # local, import, name or precise; external for a library name
+    confidence: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class SiteRow:
+    """One place that uses a symbol: the user, and the file and line of the use."""
+
+    user_id: str
+    user_name: str
+    path: str
+    line: int | None
+    kind: str
+    confidence: str
+    resolver: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +135,21 @@ class FileStamp:
 
 
 @dataclass(frozen=True, slots=True)
+class FileStatRow:
+    """Line counts and symbol counts of one file, for project stats (STATS-01..03)."""
+
+    path: str
+    lang: str
+    subproject: str | None
+    code: int
+    comment: int
+    blank: int
+    is_test: bool
+    is_generated: bool
+    kinds: dict[str, int]  # symbol kind -> count
+
+
+@dataclass(frozen=True, slots=True)
 class JobRow:
     id: str
     type: str
@@ -121,6 +175,7 @@ class Store:
         self.data_dir = data_dir
         self._conn = open_workspace_db(data_dir)
         self._lock = threading.RLock()
+        self._in_tx = False
         self._reader = open_reader(data_dir)
         self._rlock = threading.RLock()
         self._rdepth = 0
@@ -166,8 +221,15 @@ class Store:
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
+        """One write transaction. A nested call joins the open one, so a batch commits once; an error
+        anywhere inside rolls back the whole batch. A nested block is not a savepoint: catching its error
+        inside the outer block keeps whatever it wrote before failing."""
         with self._lock:
+            if self._in_tx:
+                yield self._conn
+                return
             self._conn.execute("BEGIN IMMEDIATE")
+            self._in_tx = True
             try:
                 yield self._conn
             except BaseException:
@@ -177,6 +239,8 @@ class Store:
                 raise
             else:
                 self._conn.execute("COMMIT")
+            finally:
+                self._in_tx = False
 
     # ------------------------------------------------------------------ strings
     def _intern(self, conn: sqlite3.Connection, s: str) -> int:
@@ -353,6 +417,13 @@ class Store:
         c.execute("DELETE FROM temp.dirty_edges")
         return n
 
+    def write_files(self, batch: Sequence[tuple[FileFacts, bytes, int, int]]) -> None:
+        """Write several files' facts, (facts, content hash, size, mtime_ns) each, in one transaction.
+        Committing once per batch instead of once per file is most of the write cost of a full index."""
+        with self.tx():
+            for facts, content_hash, size, mtime_ns in batch:
+                self.write_file_facts(facts, content_hash, size, mtime_ns=mtime_ns)
+
     def write_file_facts(
         self, facts: FileFacts, content_hash: bytes, size: int, subproject: str | None = None, *, mtime_ns: int
     ) -> None:
@@ -370,8 +441,8 @@ class Store:
                 self._delete_file_facts(c, file_id, keep=set(new_sids.values()))
                 c.execute(
                     """UPDATE idx.files SET lang=?, subproject_sid=?, content_hash=?, size=?, loc_code=?,
-                       loc_comment=?, loc_blank=?, parse_errors=?, mtime_ns=?, indexed_at=?, state='indexed',
-                       error=? WHERE id=?""",
+                       loc_comment=?, loc_blank=?, is_test_file=?, is_generated=?, parse_errors=?, mtime_ns=?,
+                       indexed_at=?, state='indexed', error=? WHERE id=?""",
                     (
                         facts.lang,
                         sub,
@@ -380,6 +451,8 @@ class Store:
                         facts.loc_code,
                         facts.loc_comment,
                         facts.loc_blank,
+                        int(facts.is_test_file),
+                        int(facts.is_generated),
                         facts.parse_errors,
                         mtime_ns,
                         now(),
@@ -390,8 +463,8 @@ class Store:
             else:
                 cur = c.execute(
                     """INSERT INTO idx.files(path_sid, lang, subproject_sid, content_hash, size, loc_code,
-                       loc_comment, loc_blank, parse_errors, mtime_ns, indexed_at, error)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       loc_comment, loc_blank, is_test_file, is_generated, parse_errors, mtime_ns, indexed_at, error)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (
                         psid,
                         facts.lang,
@@ -401,6 +474,8 @@ class Store:
                         facts.loc_code,
                         facts.loc_comment,
                         facts.loc_blank,
+                        int(facts.is_test_file),
+                        int(facts.is_generated),
                         facts.parse_errors,
                         mtime_ns,
                         now(),
@@ -437,8 +512,9 @@ class Store:
                     ),
                 )
                 c.execute(
-                    "INSERT INTO idx.symbols_fts(rowid, name, qualname, signature, docstring) VALUES (?,?,?,?,?)",
-                    (sid, d.name, d.qualname, d.signature or "", d.docstring or ""),
+                    """INSERT INTO idx.symbols_fts(rowid, name, qualname, signature, docstring, words)
+                       VALUES (?,?,?,?,?,?)""",
+                    (sid, d.name, d.qualname, d.signature or "", d.docstring or "", words(d.name)),
                 )
                 if parent is not None:
                     self._add_evidence(
@@ -455,7 +531,8 @@ class Store:
                     )
 
             # A new definition can make a unique-name match ambiguous: re-check those refs. (The import
-            # tier re-checks every import-bound ref on each pass, so it needs nothing here.)
+            # tier re-decides every import-bound ref whose answer was read from this file, so it needs
+            # nothing here; see ref_deps.)
             names = sorted(new_names)
             for i in range(0, len(names), 500):
                 chunk = names[i : i + 500]
@@ -532,21 +609,48 @@ class Store:
         )
 
     # ------------------------------------------------------------------ resolution inputs and outputs
-    def import_candidates(self) -> list[dict[str, Any]]:
-        """Every ref the import tier decides: unresolved, external, import-bound and name-bound ones.
+    def import_candidates(self, changed: Collection[str] | None = None) -> list[dict[str, Any]]:
+        """The refs the import tier decides: unresolved, external, import-bound and name-bound ones.
 
         Name-bound refs are included because a re-export added later can give them an import binding.
 
-        Import results depend on other files (their names, re-exports, which folders are packages), so
-        the tier re-decides all of them on every pass and only changed answers are written. That keeps
-        an incremental index equal to a full one without tracking which file each answer came from.
+        Import results depend on other files (their names, re-exports, which folders are packages).
+        Without ``changed`` every such ref is returned, so a full pass re-decides all of them. With
+        ``changed`` (paths whose facts were rewritten, when no file was added or removed, so module
+        names and packages are the same) only refs in those files and refs whose answer was read from
+        one of them (``ref_deps``) are returned. Either way only changed answers are written, which
+        keeps an incremental index equal to a full one.
         """
-        rows = self._own(
-            """SELECT r.id, r.file_id, r.src, f.lang, n.s AS name, r.qualifier, r.kind, r.dst, r.how
+        sql = """SELECT r.id, r.file_id, r.src, f.lang, n.s AS name, r.qualifier, r.kind, r.dst, r.how
                FROM idx.refs r JOIN idx.files f ON f.id=r.file_id JOIN idx.strs n ON n.id=r.name_sid
-               WHERE (r.dst IS NULL AND (r.how IS NULL OR r.how='external')) OR r.how IN ('import', 'name')"""
-        )
-        return [dict(r) for r in rows]
+               WHERE ((r.dst IS NULL AND (r.how IS NULL OR r.how='external')) OR r.how IN ('import', 'name'))"""
+        params: list[str] = []
+        if changed is not None:
+            params = list(changed)
+            marks = ",".join("?" * len(params))
+            sql = (
+                f"""WITH ch(id) AS (SELECT f.id FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid
+                                    WHERE p.s IN ({marks}))
+                """
+                + sql
+                + """ AND (r.file_id IN (SELECT id FROM ch)
+                           OR r.id IN (SELECT d.ref_id FROM idx.ref_deps d WHERE d.file_id IN (SELECT id FROM ch)))"""
+            )
+        return [dict(r) for r in self._own(sql, params)]
+
+    def facts_unresolved(self) -> bool:
+        """Whether an index pass changed facts and stopped before resolving them."""
+        row = _first(self._own("SELECT value FROM idx.meta WHERE key='facts_unresolved'"))
+        return bool(row and row[0] == "1")
+
+    def set_facts_unresolved(self, value: bool) -> None:
+        """Set before a pass first changes facts and cleared once it has resolved them, so a pass that
+        was killed in between is repaired by the next one (see ``index_workspace``)."""
+        with self.tx() as c:
+            if value:
+                c.execute("INSERT OR REPLACE INTO idx.meta(key, value) VALUES ('facts_unresolved', '1')")
+            else:
+                c.execute("DELETE FROM idx.meta WHERE key='facts_unresolved'")
 
     def import_bindings(self) -> dict[int, dict[str, tuple[str, str | None]]]:
         """file_id -> {alias: (module, name)}; the last binding of an alias in a file wins."""
@@ -577,13 +681,29 @@ class Store:
         )
         return int(row[0]) if row else None
 
-    def bind_refs(self, bound: list[tuple[int, int]], external: list[int], release: list[int] | None = None) -> None:
+    def bind_refs(
+        self,
+        bound: list[tuple[int, int]],
+        external: list[int],
+        release: list[int] | None = None,
+        deps: list[tuple[int, int]] | None = None,
+        decided: list[int] | None = None,
+    ) -> None:
         """Apply import-tier answers: bind (medium confidence), mark external, or release to other tiers.
 
         External refs name an import binding whose target is not in the index (a library, or a module
         not written yet); the name fallback skips them. Refs that change answer are unbound first.
+        ``deps`` are (ref id, file id) pairs: the files each decided ref's answer was read from. They
+        replace the stored ones of the refs in ``decided``, or of every ref when ``decided`` is None.
         """
         with self.tx() as c:
+            if decided is None:
+                c.execute("DELETE FROM idx.ref_deps")
+            else:
+                for i in range(0, len(decided), 500):
+                    chunk = decided[i : i + 500]
+                    c.execute(f"DELETE FROM idx.ref_deps WHERE ref_id IN ({','.join('?' * len(chunk))})", chunk)
+            c.executemany("INSERT OR IGNORE INTO idx.ref_deps(ref_id, file_id) VALUES (?,?)", deps or [])
             changed = [ref_id for ref_id, _ in bound] + list(external) + list(release or [])
             for i in range(0, len(changed), 500):
                 chunk = changed[i : i + 500]
@@ -613,6 +733,67 @@ class Store:
                 )
             c.executemany("UPDATE idx.refs SET how='external' WHERE id=? AND dst IS NULL", [(i,) for i in external])
             self._refresh_edges(c)
+
+    def call_sites(self, path: str) -> tuple[bytes, list[tuple[int, int, int, str]]] | None:
+        """The content hash an indexed file's facts describe, and its calls as (ref id, line, byte column,
+        name). None for a file that is not indexed."""
+        rows = self._own(
+            """SELECT f.content_hash FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid
+               WHERE p.s=? AND f.state='indexed'""",
+            (path,),
+        )
+        if not rows:
+            return None
+        calls = self._own(
+            """SELECT r.id, r.line, r.col, n.s FROM idx.refs r JOIN idx.files f ON f.id=r.file_id
+               JOIN idx.strs p ON p.id=f.path_sid JOIN idx.strs n ON n.id=r.name_sid
+               WHERE p.s=? AND r.kind=? ORDER BY r.id""",
+            (path, int(EdgeKind.CALLS)),
+        )
+        return bytes(rows[0][0]), [(int(r[0]), int(r[1]), int(r[2] or 0), str(r[3])) for r in calls]
+
+    def apply_precise(self, path: str, content_hash: bytes, targets: list[tuple[int, str, int, str]]) -> int:
+        """Record a precise indexer's answers for calls in one file: (ref id, target path, target line,
+        target name), the target being the innermost symbol with that name around that line.
+
+        Each answer becomes the ref's only evidence, JEDI at high confidence; a ref bound to another
+        target is rebound, because a higher tier proves a lower one wrong (System Architecture, "Upgrade
+        rules"). Nothing is written if the file's facts no longer match ``content_hash``. Returns the refs
+        it confirmed.
+        """
+        done = 0
+        with self.tx() as c:
+            f = c.execute(
+                "SELECT f.id FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid WHERE p.s=? AND f.content_hash=?",
+                (path, content_hash),
+            ).fetchone()
+            if f is None:
+                return 0
+            for ref_id, target_path, line, name in targets:
+                hit = c.execute(
+                    """SELECT sy.sid FROM idx.symbols sy JOIN idx.files tf ON tf.id=sy.file_id
+                       JOIN idx.strs tp ON tp.id=tf.path_sid JOIN idx.strs n ON n.id=sy.name_sid
+                       WHERE tp.s=? AND n.s=? AND sy.start_line<=? AND sy.end_line>=?
+                       ORDER BY sy.end_line - sy.start_line LIMIT 1""",
+                    (target_path, name, line, line),
+                ).fetchone()
+                ref = c.execute(
+                    "SELECT src, dst, kind, line, args FROM idx.refs WHERE id=? AND file_id=?", (ref_id, f[0])
+                ).fetchone()
+                if hit is None or ref is None:
+                    continue
+                target = int(hit[0])
+                # The answer replaces what the ref had (lower-tier or earlier Jedi evidence), so a
+                # confirmed call is still one site: references list one row per evidence row.
+                self._unresolve(c, "id=?", (ref_id,))
+                c.execute("UPDATE idx.refs SET dst=?, how='precise' WHERE id=?", (target, ref_id))
+                self._add_evidence(
+                    c, ref[0], target, EdgeKind(ref[2]), Resolver.JEDI, Confidence.HIGH, f[0], ref[3], ref[4],
+                    content_hash, ref_id=ref_id,
+                )  # fmt: skip
+                done += 1
+            self._refresh_edges(c)
+        return done
 
     def resolve_pending(self) -> int:
         """Bind unresolved refs to a unique symbol with the same name (low confidence).
@@ -696,7 +877,8 @@ class Store:
         kinds: Sequence[SymbolKind] = (),
         langs: Sequence[str] = (),
     ) -> list[SymbolRow]:
-        """Full-text search over names, qualified names, signatures and docstrings.
+        """Full-text search over names, qualified names, signatures, docstrings and identifier parts.
+        A hit on the name ranks above one on a part of it, which ranks above the signature or docstring.
 
         ``kinds`` and ``langs`` narrow the hits; an empty sequence means no filter. The filters are
         applied before LIMIT/OFFSET, so a page is always full when enough symbols match.
@@ -717,10 +899,82 @@ class Store:
             self._SYMBOL_SELECT
             + " JOIN idx.symbols_fts fts ON fts.rowid=sy.sid"
             + where
-            + " ORDER BY rank LIMIT ? OFFSET ?",
+            + " ORDER BY bm25(symbols_fts, 10.0, 5.0, 1.0, 1.0, 3.0) LIMIT ? OFFSET ?",
             (*params, limit, offset),
         )
         return [self._symbol(r) for r in rows]
+
+    def symbols_around(self, path: str, line: int) -> list[SymbolRow]:
+        """Symbols of a file whose span holds ``line``, outermost first."""
+        rows = self._read(
+            self._SYMBOL_SELECT + " WHERE fp.s=? AND sy.start_line<=? AND sy.end_line>=? ORDER BY sy.start_line, "
+            "sy.end_line DESC",
+            (path, line, line),
+        )
+        return [self._symbol(r) for r in rows]
+
+    def refs_on_line(self, path: str, line: int) -> list[RefRow]:
+        """Names used on one line of a file, with what each resolved to."""
+        rows = self._read(
+            """SELECT n.s AS name, r.qualifier, r.kind, r.col, ds.s AS target, r.how,
+                      (SELECT MAX(ev.confidence) FROM idx.edge_evidence ev WHERE ev.ref_id=r.id) AS confidence
+               FROM idx.refs r JOIN idx.files f ON f.id=r.file_id JOIN idx.strs p ON p.id=f.path_sid
+               JOIN idx.strs n ON n.id=r.name_sid LEFT JOIN idx.strs ds ON ds.id=r.dst
+               WHERE p.s=? AND r.line=? ORDER BY r.col""",
+            (path, line),
+        )
+        return [
+            RefRow(
+                r["name"],
+                r["qualifier"],
+                EdgeKind(r["kind"]).name.lower(),
+                int(r["col"] or 0),
+                r["target"],
+                r["how"],
+                Confidence(r["confidence"]).name.lower() if r["confidence"] else None,
+            )
+            for r in rows
+        ]
+
+    def references(self, symbol_id: str, limit: int, offset: int) -> tuple[int, list[SiteRow]]:
+        """Every place that uses a symbol (calls, imports, inherits; not containment), by file and
+        line, and how many there are in all."""
+        target = "e.dst=(SELECT id FROM idx.strs WHERE s=?) AND e.kind<>? AND e.state=0"
+        params = (symbol_id, int(EdgeKind.CONTAINS))
+        with self.snapshot():
+            total = int(
+                self._read(
+                    "SELECT COUNT(*) FROM idx.edges e JOIN idx.edge_evidence ev ON ev.edge_id=e.id "
+                    f"JOIN idx.files f ON f.id=ev.file_id WHERE {target}",
+                    params,
+                )[0][0]
+            )
+            rows = self._read(
+                f"""SELECT us.s AS user_id, un.s AS user_name, fp.s AS path, ev.line, e.kind, ev.confidence,
+                           ev.resolver
+                    FROM idx.edges e
+                    JOIN idx.edge_evidence ev ON ev.edge_id=e.id
+                    JOIN idx.strs us ON us.id=e.src
+                    JOIN idx.symbols u ON u.sid=e.src
+                    JOIN idx.strs un ON un.id=u.name_sid
+                    JOIN idx.files f ON f.id=ev.file_id
+                    JOIN idx.strs fp ON fp.id=f.path_sid
+                    WHERE {target}
+                    ORDER BY fp.s, ev.line LIMIT ? OFFSET ?""",
+                (*params, limit, offset),
+            )
+        return total, [
+            SiteRow(
+                r["user_id"],
+                r["user_name"],
+                r["path"],
+                r["line"],
+                EdgeKind(r["kind"]).name.lower(),
+                Confidence(r["confidence"]).name.lower(),
+                Resolver(r["resolver"]).name.lower(),
+            )
+            for r in rows
+        ]
 
     def children(self, symbol_id: str) -> list[SymbolRow]:
         rows = self._read(self._SYMBOL_SELECT + " WHERE ps.s=? ORDER BY sy.start_line", (symbol_id,))
@@ -766,6 +1020,30 @@ class Store:
             for r in rows
         ]
 
+    def file_links(self, kinds: Sequence[EdgeKind], min_confidence: Confidence) -> list[tuple[str, str, str, int]]:
+        """Edges between symbols in different files, counted per (source file, target file, kind)."""
+        marks = ",".join("?" * len(kinds))
+        rows = self._read(
+            f"""SELECT sp.s, dp.s, e.kind, COUNT(*)
+                FROM idx.edges e
+                JOIN idx.symbols s ON s.sid=e.src JOIN idx.files sf ON sf.id=s.file_id
+                JOIN idx.strs sp ON sp.id=sf.path_sid
+                JOIN idx.symbols d ON d.sid=e.dst JOIN idx.files df ON df.id=d.file_id
+                JOIN idx.strs dp ON dp.id=df.path_sid
+                WHERE e.state=0 AND e.kind IN ({marks}) AND e.confidence>=? AND sf.id<>df.id
+                GROUP BY sp.s, dp.s, e.kind""",
+            (*[int(k) for k in kinds], int(min_confidence)),
+        )
+        return [(str(r[0]), str(r[1]), EdgeKind(r[2]).name.lower(), int(r[3])) for r in rows]
+
+    def symbol_counts(self) -> dict[str, int]:
+        """Path -> number of symbols in the file (its module symbol included)."""
+        rows = self._read(
+            """SELECT p.s, COUNT(sy.sid) FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid
+               LEFT JOIN idx.symbols sy ON sy.file_id=f.id GROUP BY f.id"""
+        )
+        return {str(r[0]): int(r[1]) for r in rows}
+
     def counts(self) -> dict[str, int]:
         row = self._read(
             """SELECT (SELECT COUNT(*) FROM idx.files) AS files, (SELECT COUNT(*) FROM idx.symbols) AS symbols,
@@ -773,6 +1051,38 @@ class Store:
                       (SELECT COUNT(*) FROM idx.refs WHERE dst IS NULL) AS unresolved"""
         )[0]
         return {k: int(v) for k, v in dict(row).items()}
+
+    def file_stats(self) -> list[FileStatRow]:
+        """Line and symbol counts of every file the index holds facts for (not one that failed before
+        it was ever read), sorted by path. Read inside ``snapshot()`` so the two queries see the same index."""
+        kinds: dict[int, dict[str, int]] = {}
+        for r in self._read("SELECT file_id, kind, COUNT(*) FROM idx.symbols GROUP BY file_id, kind"):
+            kinds.setdefault(int(r[0]), {})[SymbolKind(r[1]).name.lower()] = int(r[2])
+        rows = self._read(
+            """SELECT f.id, p.s, f.lang, sp.s, f.loc_code, f.loc_comment, f.loc_blank, f.is_test_file, f.is_generated
+               FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid LEFT JOIN idx.strs sp ON sp.id=f.subproject_sid
+               WHERE length(f.content_hash) > 0 ORDER BY p.s"""
+        )
+        return [
+            FileStatRow(r[1], r[2], r[3], int(r[4]), int(r[5]), int(r[6]), bool(r[7]), bool(r[8]), kinds.get(r[0], {}))
+            for r in rows
+        ]
+
+    def largest_symbols(
+        self, kinds: Iterable[SymbolKind], prefix: str, include_tests: bool, include_generated: bool, limit: int
+    ) -> list[SymbolRow]:
+        """The symbols of the given kinds that span the most lines, in files under ``prefix`` (a
+        folder or file path; empty for all). Test code and generated files are left out unless asked."""
+        codes = [int(k) for k in kinds]
+        rows = self._read(
+            self._SYMBOL_SELECT
+            + f""" WHERE sy.kind IN ({",".join("?" * len(codes))})
+                   AND (? = '' OR fp.s = ? OR substr(fp.s, 1, length(?) + 1) = ? || '/')
+                   AND (? OR f.is_test_file = 0) AND (? OR f.is_generated = 0)
+                   ORDER BY sy.end_line - sy.start_line DESC, si.s LIMIT ?""",
+            (*codes, prefix, prefix, prefix, prefix, include_tests, include_generated, limit),
+        )
+        return [self._symbol(r) for r in rows]
 
     # ------------------------------------------------------------------ jobs (state.db)
     def create_job(self, job_id: str, job_type: str, params: dict[str, Any], started_by: str) -> None:

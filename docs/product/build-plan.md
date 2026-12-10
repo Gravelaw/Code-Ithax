@@ -177,13 +177,13 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] C++ adapter: includes, namespaces, classes, overload tags; compile_commands.json detection
 
-- [ ] Jedi upgrade for Python edges; edge confidence filters in UI and MCP
+- [ ] Jedi upgrade for Python edges (calls done: background job after each index pass; reads and disputed edges not yet); edge confidence filters in UI and MCP
 
 - [ ] MCP tools: search_symbols, get_symbol, file_outline, module_graph, go_to_definition, find_references, get_callers, get_callees
 
 - [ ] Open in editor (VS Code, JetBrains, custom command)
 
-- [ ] Line counts per file (code, comment, blank); Project Stats screen with language share, size by folder and symbol counts
+- [ ] Line counts per file (code, comment, blank); Project Stats screen with language share, size by folder and symbol counts (counts, REST and MCP `get_project_stats` done; screen not yet)
 
 - [ ] Adopted features, part 1 (clean-room): combined graph and code view, module clusters for the overview, bookmarks, custom node labels, colours and tooltips
 

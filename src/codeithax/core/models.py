@@ -124,3 +124,5 @@ class FileFacts:
     loc_code: int = 0
     loc_comment: int = 0
     loc_blank: int = 0
+    is_test_file: bool = False  # a file of tests, reported apart from application code (STATS-06)
+    is_generated: bool = False  # written by a tool; left out of stats by default (STATS-06)

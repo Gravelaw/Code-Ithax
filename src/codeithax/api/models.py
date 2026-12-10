@@ -14,6 +14,9 @@ class WorkspaceOut(BaseModel):
     name: str
     trusted: bool
     counts: dict[str, int]
+    # off: not watched (serve --no-watch); polling: the OS refused more watches, so the folder is
+    # scanned every second instead; stopped: watching failed, so saved files are not re-indexed.
+    watch: Literal["off", "watching", "polling", "stopped"]
 
 
 class SymbolOut(BaseModel):
@@ -88,6 +91,83 @@ class FileStatusOut(BaseModel):
     offset: int
 
 
+class DefinitionOut(BaseModel):
+    path: str
+    line: int
+    column: int
+    name: str | None
+    match: Literal["reference", "definition", "enclosing", "none"]
+    symbol: SymbolOut | None
+    kind: str | None = None
+    confidence: Literal["high", "medium", "low"] | None = None
+    how: str | None = None
+
+
+class SiteOut(BaseModel):
+    user_id: str
+    user_name: str
+    path: str
+    line: int | None
+    kind: str
+    confidence: Literal["high", "medium", "low"]
+    resolver: str
+
+
+class ReferencesOut(BaseModel):
+    symbol_id: str
+    total: int
+    limit: int
+    offset: int
+    items: list[SiteOut]
+
+
+class CallNodeOut(BaseModel):
+    id: str
+    name: str
+    path: str
+    depth: int
+
+
+class CallEdgeOut(BaseModel):
+    src: str
+    dst: str
+    confidence: Literal["high", "medium", "low"]
+    resolver: str
+    line: int | None
+
+
+class CallHierarchyOut(BaseModel):
+    root: str
+    direction: Literal["in", "out"]
+    depth: int
+    nodes: list[CallNodeOut]
+    edges: list[CallEdgeOut]
+    truncated: bool
+
+
+class ModuleNodeOut(BaseModel):
+    id: str
+    files: int
+    symbols: int
+    external_out: int
+    external_in: int
+
+
+class ModuleEdgeOut(BaseModel):
+    src: str
+    dst: str
+    kind: str
+    count: int
+
+
+class ModuleGraphOut(BaseModel):
+    path_prefix: str
+    level: Literal["file", "folder"]
+    nodes: list[ModuleNodeOut]
+    edges: list[ModuleEdgeOut]
+    truncated: bool
+
+
 class SourceOut(BaseModel):
     path: str
     lang: str
@@ -96,3 +176,57 @@ class SourceOut(BaseModel):
     total_lines: int
     lines: list[str]
     stale: bool
+
+
+class LineTotalsOut(BaseModel):
+    files: int
+    code: int
+    comment: int
+    blank: int
+
+
+class LanguageShareOut(BaseModel):
+    lang: str
+    files: int
+    code: int
+    file_share: float
+    code_share: float
+
+
+class StatsGroupOut(LineTotalsOut):
+    key: str
+    symbols: int
+    languages: dict[str, int]
+
+
+class LargestFileOut(BaseModel):
+    path: str
+    lang: str
+    code: int
+
+
+class LargestFunctionOut(BaseModel):
+    id: str
+    name: str
+    qualname: str
+    kind: str
+    path: str
+    start_line: int
+    end_line: int
+    lines: int
+
+
+class ProjectStatsOut(BaseModel):
+    path_prefix: str
+    group_by: Literal["language", "subproject", "folder", "file"]
+    include_tests: bool
+    include_generated: bool
+    app: LineTotalsOut
+    tests: LineTotalsOut
+    generated_files: int
+    languages: list[LanguageShareOut]
+    groups: list[StatsGroupOut]
+    truncated: bool
+    symbol_kinds: dict[str, int]
+    largest_files: list[LargestFileOut]
+    largest_functions: list[LargestFunctionOut]

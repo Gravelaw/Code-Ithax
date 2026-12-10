@@ -55,9 +55,12 @@ CREATE INDEX IF NOT EXISTS symbols_file ON symbols(file_id);
 CREATE INDEX IF NOT EXISTS symbols_parent ON symbols(parent_sid);
 CREATE INDEX IF NOT EXISTS symbols_name ON symbols(name_sid);
 
--- Full-text search over names. Fed by the store layer on every write.
+-- Full-text search over names. Fed by the store layer on every write. `words` holds the parts of the name
+-- split at underscores and case changes (total_area, TotalArea -> "total area"), so a search for one
+-- part finds the whole identifier. The column order is tied to the bm25() weights in
+-- Store.search_symbols: reordering the columns changes the ranking.
 CREATE VIRTUAL TABLE IF NOT EXISTS symbols_fts USING fts5(
-  name, qualname, signature, docstring,
+  name, qualname, signature, docstring, words,
   content='', contentless_delete=1, tokenize="unicode61 tokenchars '_'"
 );
 
@@ -118,6 +121,18 @@ CREATE INDEX IF NOT EXISTS refs_name ON refs(name_sid);
 CREATE INDEX IF NOT EXISTS refs_dst ON refs(dst);
 CREATE INDEX IF NOT EXISTS refs_file ON refs(file_id);
 CREATE INDEX IF NOT EXISTS refs_how ON refs(how);   -- the import tier reads refs by how on every pass
+
+-- The files an import-tier answer was read from: the module a reference goes through, and each module
+-- that re-exports the name on the way. When files change but none is added or removed, only refs in
+-- those files and refs that depend on them are decided again (NFR-01). A full pass rewrites them all.
+CREATE TABLE IF NOT EXISTS ref_deps (
+  ref_id INTEGER NOT NULL REFERENCES refs(id) ON DELETE CASCADE,
+  file_id INTEGER NOT NULL,                       -- no foreign key, on purpose: a pass that removes a file
+                                                 -- decides every import again and rewrites all rows, so
+                                                 -- a reused files.id never meets a stale row
+  PRIMARY KEY (ref_id, file_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ref_deps_file ON ref_deps(file_id);
 
 -- Names a file's import statements bind (file scope). Read by the import resolution tier.
 CREATE TABLE IF NOT EXISTS imports (

@@ -143,6 +143,11 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
     async def index(ws: str, started_by: str = "user") -> dict[str, Any]:
         return await call(services.start_index, ws, started_by)
 
+    @app.post("/api/v1/ws/{ws}/precise")
+    async def precise(ws: str, started_by: str = "user") -> dict[str, Any]:
+        """Upgrade Python call edges with Jedi (high confidence) as a background job."""
+        return await call(services.start_precise, ws, started_by)
+
     @app.get("/api/v1/ws/{ws}/files", response_model=m.FileStatusOut)
     async def file_status(ws: str, status: str | None = None, limit: int = 100, offset: int = 0) -> dict[str, Any]:
         return await call(services.file_status, ws, status, limit, offset)
@@ -190,6 +195,42 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         """Lines of an indexed file; start and end are 1-based and inclusive."""
         return await call(services.file_source, ws, path, start, end)
 
+    @app.get("/api/v1/ws/{ws}/stats", response_model=m.ProjectStatsOut)
+    async def stats(
+        ws: str,
+        group_by: str = "language",
+        prefix: str = "",
+        include_tests: bool = True,
+        include_generated: bool = False,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        """Line counts, language share, symbol counts by kind, and the largest files and functions."""
+        return await call(services.project_stats, ws, group_by, prefix, include_tests, include_generated, limit)
+
+    @app.get("/api/v1/ws/{ws}/definition", response_model=m.DefinitionOut)
+    async def definition(ws: str, path: str, line: int, column: int) -> dict[str, Any]:
+        """What the name at a 1-based line and column refers to."""
+        return await call(services.go_to_definition, ws, path, line, column)
+
+    @app.get("/api/v1/ws/{ws}/references", response_model=m.ReferencesOut)
+    async def references(ws: str, id: str, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+        """Every place that uses a symbol."""
+        return await call(services.find_references, ws, id, limit, offset)
+
+    @app.get("/api/v1/ws/{ws}/symbol/calls", response_model=m.CallHierarchyOut)
+    async def calls(
+        ws: str, id: str, dir: str = "in", depth: int = 1, min_confidence: str = "low", limit: int = 200
+    ) -> dict[str, Any]:
+        """Callers (dir=in) or callees (dir=out) of a symbol, to a depth of at most 5."""
+        return await call(services.call_hierarchy, ws, id, dir, depth, min_confidence, limit)
+
+    @app.get("/api/v1/ws/{ws}/graph/modules", response_model=m.ModuleGraphOut)
+    async def module_graph(
+        ws: str, prefix: str = "", level: str = "folder", min_confidence: str = "low", limit: int = 200
+    ) -> dict[str, Any]:
+        """Folders or files under a path prefix and the dependencies between them."""
+        return await call(services.module_graph, ws, prefix, level, min_confidence, limit)
+
     # -- WebSocket (ADR-19): hello/capabilities, request/response, events with seq/since ----------
     RPC: dict[str, Callable[..., Any]] = {
         "list_workspaces": services.list_workspaces,
@@ -198,8 +239,14 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         "symbol_edges": services.symbol_edges,
         "file_outline": services.file_outline,
         "file_source": services.file_source,
+        "project_stats": services.project_stats,
+        "go_to_definition": services.go_to_definition,
+        "find_references": services.find_references,
+        "call_hierarchy": services.call_hierarchy,
+        "module_graph": services.module_graph,
         "file_status": services.file_status,
         "start_index": services.start_index,
+        "start_precise": services.start_precise,
         "job_status": services.job_status,
     }
 

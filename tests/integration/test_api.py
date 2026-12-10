@@ -113,6 +113,32 @@ def test_source_and_typed_schema(client: TestClient, services: Services, py_smal
     assert search["schema"]["$ref"].endswith("/SymbolSearchOut")
 
 
+def test_definition_and_references(client: TestClient, services: Services, py_small: Path) -> None:
+    wid = _open_and_index(client, services, py_small)
+    out = client.get(f"/api/v1/ws/{wid}/definition", params={"path": "pkg/app.py", "line": 10, "column": 12}).json()
+    assert out["match"] == "reference" and out["symbol"]["id"] == "py:pkg/geometry.py:square"
+    assert out["confidence"] == "medium" and out["kind"] == "calls"
+    refs = client.get(f"/api/v1/ws/{wid}/references", params={"id": "py:pkg/geometry.py:square", "limit": 2}).json()
+    assert refs["total"] == 3 and len(refs["items"]) == 2 and refs["items"][0]["path"] == "pkg/app.py"
+    r = client.get(f"/api/v1/ws/{wid}/definition", params={"path": "pkg/app.py", "line": 0, "column": 1})
+    assert r.status_code == 400
+    names = set(client.get("/openapi.json").json()["components"]["schemas"])
+    assert {"DefinitionOut", "ReferencesOut", "SiteOut"} <= names
+
+
+def test_call_hierarchy_and_module_graph(client: TestClient, services: Services, py_small: Path) -> None:
+    wid = _open_and_index(client, services, py_small)
+    params = {"id": "py:pkg/geometry.py:square", "dir": "in", "depth": 2}
+    calls = client.get(f"/api/v1/ws/{wid}/symbol/calls", params=params).json()
+    assert {n["id"] for n in calls["nodes"] if n["depth"] == 1} == {
+        "py:pkg/app.py:main",
+        "py:pkg/geometry.py:Circle.area",
+    }
+    graph = client.get(f"/api/v1/ws/{wid}/graph/modules", params={"level": "file"}).json()
+    assert ("pkg/app.py", "pkg/geometry.py", "calls") in {(e["src"], e["dst"], e["kind"]) for e in graph["edges"]}
+    assert client.get(f"/api/v1/ws/{wid}/symbol/calls", params={**params, "depth": 9}).status_code == 400
+
+
 def test_file_status(client: TestClient, services: Services, py_small: Path) -> None:
     wid = _open_and_index(client, services, py_small)
     out = client.get(f"/api/v1/ws/{wid}/files").json()
@@ -140,7 +166,7 @@ def test_websocket_hello_request_and_events(client: TestClient, services: Servic
         ws.send_text(json.dumps({"type": "hello", "since": 0}))
         hello = ws.receive_json()
         assert hello["type"] == "hello"
-        assert {"symbols.search", "symbols.search.filters", "files.status", "files.source"} <= set(
+        assert {"symbols.search", "symbols.search.filters", "files.status", "files.source", "nav.definition"} <= set(
             hello["capabilities"]
         )
         replay = [ws.receive_json() for _ in range(hello["seq"])]
@@ -250,6 +276,34 @@ async def _tool(mcp: Any, name: str, args: dict[str, Any]) -> Any:
         sc = res.structuredContent
         return sc.get("result", sc)
     return json.loads(res.content[0].text)
+
+
+async def test_project_stats_over_rest_and_mcp(services: Services, py_small: Path) -> None:
+    """The REST route and both MCP backends give the same stats; path_prefix travels as ?prefix=."""
+    import httpx
+
+    from codeithax.mcp.server import RemoteBackend
+
+    app = create_app(services, TOKEN, PORT)
+    wid = services.open_workspace(py_small)["id"]
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+    local = await _tool(
+        build_mcp(LocalBackend(services)), "get_project_stats", {"workspace": wid, "path_prefix": "pkg"}
+    )
+    remote = RemoteBackend(BASE, TOKEN)
+    await remote.client.aclose()
+    remote.client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url=BASE, headers={"Authorization": f"Bearer {TOKEN}"}
+    )
+    over_rest = await remote.call(
+        "project_stats", workspace=wid, group_by="file", path_prefix="pkg", include_tests=False, limit=2
+    )
+    await remote.client.aclose()
+    assert local["path_prefix"] == "pkg" and local["app"]["files"] == 3 and local["tests"]["files"] == 0
+    assert local["languages"][0]["lang"] == "py" and local["symbol_kinds"]["class"] >= 1
+    assert over_rest["group_by"] == "file" and over_rest["include_tests"] is False
+    assert len(over_rest["groups"]) == 2 and over_rest["truncated"] is True
+    assert over_rest["app"] == local["app"]
 
 
 def test_serves_web_app_with_deep_links(services: Services, tmp_path: Path) -> None:
