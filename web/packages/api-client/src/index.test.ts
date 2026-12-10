@@ -15,11 +15,13 @@ describe("api client", () => {
     const f = fakeFetch(200, { items: [] });
     const api = createApiClient({ baseUrl: "http://127.0.0.1:1", fetch: f.fn });
     await api.GET("/api/v1/ws/{ws}/symbols", {
-      params: { path: { ws: "w1" }, query: { q: "area", kind: "function,method", lang: "py" } },
+      params: { path: { ws: "w1" }, query: { q: "area", kind: ["function", "method"], lang: ["py"] } },
     });
     const url = new URL(f.calls[0]?.url ?? "");
     expect(url.pathname).toBe("/api/v1/ws/w1/symbols");
-    expect(url.searchParams.get("kind")).toBe("function,method");
+    // Arrays go out as repeated parameters, which the server combines (comma lists work too).
+    expect(url.searchParams.getAll("kind")).toEqual(["function", "method"]);
+    expect(url.searchParams.getAll("lang")).toEqual(["py"]);
     expect(f.calls[0]?.credentials).toBe("same-origin");
   });
 
