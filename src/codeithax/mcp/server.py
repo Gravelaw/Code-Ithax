@@ -63,6 +63,7 @@ class RemoteBackend:
         "get_symbol": ("GET", "/api/v1/ws/{workspace}/symbol"),
         "symbol_edges": ("GET", "/api/v1/ws/{workspace}/symbol/edges"),
         "file_outline": ("GET", "/api/v1/ws/{workspace}/outline"),
+        "file_status": ("GET", "/api/v1/ws/{workspace}/files"),
         "start_index": ("POST", "/api/v1/ws/{workspace}/index"),
         "job_status": ("GET", "/api/v1/ws/{workspace}/jobs/{job_id}"),
     }
@@ -137,6 +138,13 @@ def build_mcp(backend: Backend) -> MCPServer:
     @mcp.tool(description="Outline of one file: its top-level symbols and their members.")
     async def file_outline(workspace: str, path: str) -> Any:
         return await backend.call("file_outline", workspace=workspace, path=path)
+
+    @mcp.tool(
+        description="Index status of files: fresh, stale (changed since indexed), failed or skipped, with the "
+        "parser error. Pass status to list only one kind, e.g. 'failed'."
+    )
+    async def index_status(workspace: str, status: str | None = None, limit: int = 50) -> Any:
+        return await backend.call("file_status", workspace=workspace, status=status, limit=limit)
 
     @mcp.tool(description="Start (re)indexing a workspace. Returns a job id; poll job_status.")
     async def index_workspace(workspace: str) -> Any:

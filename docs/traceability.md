@@ -13,6 +13,7 @@ no code yet.
 | IDX-06 Re-index changed files by content hash (no watcher yet) | partial | `index/indexer.py` | `tests/unit/test_store.py::test_unchanged_files_are_skipped` |
 | IDX-05 Resolver and confidence on every edge | done | `store/repo.py` | `tests/unit/test_store.py::test_search_get_and_edges` |
 | IDX-03 Edges (contains, calls, inherits, imports) resolved through imports, correct after incremental updates | partial | `store/repo.py`, `index/resolver.py` | `tests/unit/test_store.py::test_incremental_equals_full`, `tests/unit/test_imports.py::test_every_import_form_resolves` |
+| IDX-09 Index status per file: fresh, stale, failed or skipped, with the parser error | done | `index/indexer.py`, `services/core.py`, `api/app.py`, `mcp/server.py` | `tests/unit/test_file_status.py`, `tests/integration/test_api.py::test_file_status` |
 | IDX-01 Index a folder, respecting .gitignore and skipping build folders | partial | `index/indexer.py` | `tests/unit/test_store.py::test_gitignore_respected` |
 | IDX-04 Stable symbol IDs | done | `core/ids.py` | `tests/unit/test_ids.py` |
 | NAV-01 Symbol search (name, qualified name; kind and language filters to come) | partial | `store/repo.py` | `tests/unit/test_store.py::test_docstring_search` |

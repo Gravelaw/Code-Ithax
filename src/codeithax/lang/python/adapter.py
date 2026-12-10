@@ -83,6 +83,27 @@ def _count_errors(node: Node) -> int:
     return total
 
 
+def _first_error(node: Node) -> str | None:
+    """Describe the first syntax error in source order, with a 1-based line and column.
+
+    An ERROR node can wrap a large region, so the innermost error inside it is reported when there
+    is one. Tree-sitter's positions are where it recovered, so the message says "near".
+    """
+    if node.is_missing:
+        line, col = node.start_point
+        return f"missing {node.type!r} near line {line + 1}, column {col + 1}"
+    if not node.has_error:
+        return None
+    for ch in node.children:
+        found = _first_error(ch)
+        if found:
+            return found
+    if node.type == "ERROR":
+        line, col = node.start_point
+        return f"syntax error near line {line + 1}, column {col + 1}"
+    return None
+
+
 class _Extractor:
     def __init__(self, path: str, src: bytes) -> None:
         self.path = path
@@ -113,6 +134,7 @@ class _Extractor:
         self._scan_block(root, parent_q=None, class_q=None, owner_q=module_q)
         self._resolve_locals()
         self.facts.parse_errors = _count_errors(root)
+        self.facts.parse_error = _first_error(root)
         self.facts.loc_code, self.facts.loc_comment, self.facts.loc_blank = _count_lines(self.src)
         return self.facts
 

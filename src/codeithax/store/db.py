@@ -14,7 +14,7 @@ from pathlib import Path
 
 from codeithax.core.models import CODE_TABLES
 
-INDEX_SCHEMA_VERSION = 2  # 2: imports table (Python import resolution)
+INDEX_SCHEMA_VERSION = 3  # 2: imports table (Python import resolution); 3: files.mtime_ns, files.error
 STATE_SCHEMA_VERSION = 1
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete
 

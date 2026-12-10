@@ -136,6 +136,10 @@ def create_app(services: Services, token: str, port: int) -> FastAPI:
             raise CodeIthaxError("bad_request", "started_by must be user or agent")
         return await call(services.start_index, ws, started_by)
 
+    @app.get("/api/v1/ws/{ws}/files")
+    async def file_status(ws: str, status: str | None = None, limit: int = 100, offset: int = 0) -> dict[str, Any]:
+        return await call(services.file_status, ws, status, limit, offset)
+
     @app.get("/api/v1/ws/{ws}/jobs")
     async def jobs(ws: str) -> list[dict[str, Any]]:
         return await call(services.list_jobs, ws)
@@ -171,6 +175,7 @@ def create_app(services: Services, token: str, port: int) -> FastAPI:
         "get_symbol": services.get_symbol,
         "symbol_edges": services.symbol_edges,
         "file_outline": services.file_outline,
+        "file_status": services.file_status,
         "start_index": services.start_index,
         "job_status": services.job_status,
     }

@@ -120,6 +120,7 @@ class FileFacts:
     references: list[Reference] = field(default_factory=list)
     imports: list[ImportFact] = field(default_factory=list)
     parse_errors: int = 0
+    parse_error: str | None = None  # the first syntax error, e.g. "syntax error near line 3, column 5"
     loc_code: int = 0
     loc_comment: int = 0
     loc_blank: int = 0
