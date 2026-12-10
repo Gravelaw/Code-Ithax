@@ -238,7 +238,7 @@ def build_mcp(backend: Backend) -> MCPServer:
             limit=limit,
             offset=offset,
             min_confidence=min_confidence,
-            kinds=kinds or None,
+            kinds=kinds,
         )
 
     calls_help = (

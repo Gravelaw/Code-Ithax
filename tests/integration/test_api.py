@@ -287,6 +287,9 @@ async def test_mcp_tools_local(services: Services, py_small: Path) -> None:
     assert [i["id"] for i in classes["items"]] == ["py:pkg/geometry.py:Circle"]
     src = await _tool(mcp, "file_source", {"workspace": wid, "path": "pkg/app.py", "start": 1, "end": 1})
     assert src["lines"] == ["from pkg.geometry import Circle, square"]
+    sq = {"workspace": wid, "symbol_id": "py:pkg/geometry.py:square"}
+    assert (await _tool(mcp, "find_references", sq))["total"] == 3  # no kinds: every use
+    assert (await _tool(mcp, "find_references", {**sq, "kinds": "imports"}))["total"] == 1
     one = await _tool(mcp, "search_symbols", {"workspace": wid, "query": "circle", "kind": "class"})
     assert [i["id"] for i in one["items"]] == ["py:pkg/geometry.py:Circle"]
     with pytest.raises(ToolError, match="unknown kind"):
