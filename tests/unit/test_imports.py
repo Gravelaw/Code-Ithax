@@ -158,15 +158,15 @@ def test_reexports_are_followed(tmp_path: Path) -> None:
 
 
 def test_ambiguous_module_is_not_guessed(tmp_path: Path) -> None:
-    root = _project(
-        tmp_path / "p",
-        {
-            "a/util.py": "def f():\n    pass\n",
-            "b/util.py": "def f():\n    pass\n",
-            "app.py": "from util import f\n\ndef run():\n    f()\n",
-        },
-    )
-    assert not any(e[0] == "py:app.py:run" for e in _edges(root, tmp_path / "d"))
+    # src/ and lib/ are both source roots, so each gives its util.py the bare name "util"
+    files = {
+        "src/util.py": "def f():\n    pass\n",
+        "app.py": "from util import f\n\ndef run():\n    f()\n",
+    }
+    one = _project(tmp_path / "one", files)
+    assert ("py:app.py:run", "py:src/util.py:f", "calls", "medium") in _edges(one, tmp_path / "d1")
+    two = _project(tmp_path / "two", {**files, "lib/util.py": "def f():\n    pass\n"})
+    assert not any(e[0] == "py:app.py:run" for e in _edges(two, tmp_path / "d2"))
 
 
 def test_module_added_later_resolves_on_next_index(tmp_path: Path) -> None:
@@ -185,8 +185,8 @@ def test_module_added_later_resolves_on_next_index(tmp_path: Path) -> None:
     [
         # a module name becomes ambiguous when a second source root has a module with that name
         (
-            {"a/util.py": "def f():\n    pass\n", "app.py": "from util import f\n\ndef run():\n    f()\n"},
-            {"b/util.py": "def f():\n    pass\n"},
+            {"src/util.py": "def f():\n    pass\n", "app.py": "from util import f\n\ndef run():\n    f()\n"},
+            {"lib/util.py": "def f():\n    pass\n"},
         ),
         # a package under src/ gains a twin at the repository root, so lib.core becomes ambiguous
         (
