@@ -162,6 +162,19 @@ def test_websocket_hello_request_and_events(client: TestClient, services: Servic
         assert ws.receive_json()["id"] == 13
 
 
+@pytest.mark.parametrize("first", ["[]", "not json", json.dumps({"type": "request"})])
+def test_websocket_first_message_must_be_hello(client: TestClient, first: str) -> None:
+    from starlette.websockets import WebSocketDisconnect
+
+    with (
+        pytest.raises(WebSocketDisconnect) as e,
+        client.websocket_connect(f"ws://127.0.0.1:{PORT}/api/v1/events") as ws,
+    ):
+        ws.send_text(first)
+        ws.receive_json()
+    assert e.value.code == 4400
+
+
 def test_websocket_needs_token(services: Services) -> None:
     from starlette.websockets import WebSocketDisconnect
 

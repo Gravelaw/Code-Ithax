@@ -111,6 +111,9 @@ def index_workspace(
                 store.mark_file(rel, ad.lang_id, "skipped", limit, st.st_size, st.st_mtime_ns)
                 report.skipped_large += 1
                 continue
+            stamp = store.file_stamp(rel)
+            if stamp and stamp.unchanged(st.st_size, st.st_mtime_ns):
+                continue  # same size and modification time as when indexed: not read or hashed again
             src = path.read_bytes()
         except OSError as e:
             log.warning("cannot read %s: %s", rel, e)
@@ -118,9 +121,8 @@ def index_workspace(
             report.failed += 1
             continue
         digest = hashlib.blake2b(src, digest_size=16).digest()
-        stamp = store.file_stamp(rel)
-        if stamp and stamp[2] == "indexed" and stamp[0] == digest:
-            if stamp[1] != st.st_mtime_ns:  # touched but not changed: still fresh
+        if stamp and stamp.state == "indexed" and stamp.content_hash == digest:
+            if stamp.mtime_ns != st.st_mtime_ns:  # touched but not changed: still fresh
                 store.set_file_mtime(rel, st.st_mtime_ns)
             continue
         try:

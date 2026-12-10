@@ -1,4 +1,4 @@
-"""Index integrity: cancel, rollback, nested definitions and interrupted jobs (IDX-03, IDX-06, IDX-09)."""
+"""Index integrity: cancel, rollback, nested definitions and interrupted jobs (IDX-02, IDX-06)."""
 
 from __future__ import annotations
 
@@ -110,7 +110,8 @@ def test_definitions_in_every_clause_are_extracted() -> None:
 
 def test_shutdown_records_jobs_that_never_started(tmp_path: Path) -> None:
     store = Store(tmp_path / "data")
-    jobs = JobManager(EventBus(), workers=1)
+    bus = EventBus()
+    jobs = JobManager(bus, workers=1)
     started, release = threading.Event(), threading.Event()
 
     def blocker(ctx: JobContext) -> None:
@@ -125,6 +126,8 @@ def test_shutdown_records_jobs_that_never_started(tmp_path: Path) -> None:
     first_job, queued_job = store.get_job(first), store.get_job(queued)
     assert first_job is not None and first_job.state == "cancelled"
     assert queued_job is not None and queued_job.state == "cancelled"
+    events = bus.since(0) or []
+    assert any(e.type == "job.cancelled" and e.data.get("id") == queued for e in events)
     store.close()
 
 
