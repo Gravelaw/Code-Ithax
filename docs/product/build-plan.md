@@ -58,9 +58,9 @@ check (#50), review minors (#56).
 **Frontend lane** (restarted by the owner)
 
 1. Filter bar, rest of VIEW-05: the Tests filter (passing, failing, not run, untested), which needs
-   test status per symbol from the Tests work (TEST-*); Symbols and Language over the file tree and
-   the inspector lists (the inspector rows carry no symbol kind yet). Everything else in the bar is
-   built.
+   test status per symbol from the Tests work (TEST-*); Symbols and Language over the inspector lists
+   (the inspector rows carry no symbol kind yet). Everything else in the bar is built, the file tree
+   included.
 
 ## Repository layout
 

@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../../App.tsx";
 import type { FileItem } from "../../model.ts";
 import { buildCallTree } from "./CallTree.tsx";
-import { buildTree } from "./FileTree.tsx";
+import { buildTree, filterOutline } from "./FileTree.tsx";
+import { NO_FILTERS } from "./FocusFilters.tsx";
 import { IDENT } from "./SymbolInspector.tsx";
 
 const sym = (name: string, kind = "function") => ({
@@ -553,7 +554,7 @@ describe("filter bar: symbols, language and the F key", () => {
     expect(screen.getByText("1 linked symbol is hidden by the Symbols or Language filter.")).toBeTruthy();
     // The inspector lists are not narrowed by Symbols or Language, and say so.
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
-    expect(within(inspector).getByText(/narrow the focus graph only/)).toBeTruthy();
+    expect(within(inspector).getByText(/narrow the focus graph and the file tree, not these lists/)).toBeTruthy();
     // Language lists only the languages present, with file counts; hiding py leaves only the focus.
     await user.click(screen.getByRole("button", { name: /^Language/ }));
     expect(screen.getByRole("checkbox", { name: "ts · 2 files" })).toBeTruthy();
@@ -561,6 +562,11 @@ describe("filter bar: symbols, language and the F key", () => {
     await user.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: /Language · 1 of 2/ })).toBeTruthy();
     expect(screen.getByText(/No links match these filters/)).toBeTruthy();
+    // The file tree hides the py file and its now empty folder, and says how many files it hid.
+    const tree = screen.getByRole("treegrid", { name: "Files" });
+    expect(screen.getByText("1 file is hidden by the Language filter.")).toBeTruthy();
+    expect(within(tree).queryByText("app/")).toBeNull();
+    expect(within(tree).getByText("web/")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(await screen.findByRole("figure", { name: /Focus graph/ })).toBeTruthy();
   });
@@ -630,6 +636,48 @@ describe("focus graph", () => {
           ?.searchParams.get("id"),
       ).toBe("py:main.py:run"),
     );
+  });
+});
+
+describe("file tree under the Symbols filter", () => {
+  it("hides outline rows by kind and lifts shown members of a hidden class to the file", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    await screen.findByRole("figure", { name: /Focus graph/ });
+    await user.click(screen.getByRole("button", { name: /^Symbols/ }));
+    await user.click(screen.getByRole("checkbox", { name: "Classes and types" }));
+    await user.keyboard("{Escape}");
+    const tree = screen.getByRole("treegrid", { name: "Files" });
+    await user.click(within(tree).getByText("app/"));
+    await user.keyboard("{ArrowRight}");
+    await user.click(await within(tree).findByText("area.py"));
+    await user.keyboard("{ArrowRight}");
+    expect(await within(tree).findByText("area")).toBeTruthy();
+    expect(within(tree).queryByText("Shape")).toBeNull();
+    // With functions, methods and classes all off, the file says why it shows nothing.
+    await user.click(screen.getByRole("button", { name: /^Symbols/ }));
+    for (const name of ["Functions", "Methods"]) await user.click(screen.getByRole("checkbox", { name }));
+    await user.keyboard("{Escape}");
+    expect(await within(tree).findByText("No symbols match the Symbols filter.")).toBeTruthy();
+  });
+});
+
+describe("filterOutline", () => {
+  const item = (name: string, kind: string, children: ReturnType<typeof sym>[] = []) => ({
+    ...sym(name, kind),
+    children,
+  });
+  it("keeps everything with no filter and drops a hidden language", () => {
+    const items = [item("Shape", "class", [sym("area", "method")]), item("total_area", "function")];
+    expect(filterOutline(items, NO_FILTERS)).toEqual(items);
+    expect(filterOutline(items, { ...NO_FILTERS, hideLangs: ["py"] })).toEqual([]);
+  });
+  it("drops hidden kinds and lifts shown children of a hidden parent", () => {
+    const items = [item("Shape", "class", [sym("area", "method"), sym("side", "attribute")])];
+    const out = filterOutline(items, { ...NO_FILTERS, symbols: ["method"] });
+    expect(out.map((s) => [s.name, s.children.length])).toEqual([["area", 0]]);
+    const kept = filterOutline(items, { ...NO_FILTERS, symbols: ["class", "method"] });
+    expect(kept.map((s) => [s.name, s.children.map((c) => c.name)])).toEqual([["Shape", ["area"]]]);
   });
 });
 

@@ -42,7 +42,7 @@ export function ExplorerScreen() {
   const { workspace, isSuccess: loaded, isError: failed } = useWorkspace();
   const files = useFiles(workspace?.id);
   const [expanded, setExpanded] = useState(new Set<string>());
-  // One set of filters for the focus graph and the inspector lists (Screens.md "Filter bar").
+  // One set of filters for the focus graph, the file tree and the inspector lists (Screens.md "Filter bar").
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const select = (id: string) => navigate({ to: "/explorer", search: { symbol: id } });
   const ws = workspace?.id;
@@ -72,6 +72,7 @@ export function ExplorerScreen() {
           <FileTree
             ws={ws}
             files={files.data}
+            filters={filters}
             expanded={expanded}
             onExpandedChange={setExpanded}
             selected={symbol}
