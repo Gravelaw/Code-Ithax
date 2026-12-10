@@ -129,6 +129,22 @@ def test_relative_import_beyond_top_level_is_dropped() -> None:
     assert [(i.alias, i.module) for i in imports] == [("ok", "pkg")]
 
 
+def test_calls_through_an_imported_class_resolve(tmp_path: Path) -> None:
+    root = _project(
+        tmp_path / "p",
+        {
+            "pkg/__init__.py": "",
+            "pkg/geometry.py": "class Circle:\n    @classmethod\n    def create(cls):\n        return cls()\n",
+            "app.py": (
+                "from pkg.geometry import Circle\nimport pkg.geometry as g\n\n"
+                "def run():\n    Circle.create()\n    g.Circle.create()\n"
+            ),
+        },
+    )
+    edges = _edges(root, tmp_path / "d")
+    assert ("py:app.py:run", "py:pkg/geometry.py:Circle.create", "calls", "medium") in edges
+
+
 def test_reexports_are_followed(tmp_path: Path) -> None:
     root = _project(
         tmp_path / "p",

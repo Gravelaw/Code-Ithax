@@ -61,7 +61,7 @@ class ModuleIndex:
 
 
 def _target(
-    store: Store,
+    symbol: Callable[[int, str], int | None],
     modules: ModuleIndex,
     bindings: dict[int, dict[str, tuple[str, str | None]]],
     module: str,
@@ -75,7 +75,7 @@ def _target(
     """
     msid = modules.find(module) if module else None
     if msid is not None:
-        sid = store.symbol_in_module(msid, name)
+        sid = symbol(msid, name)
         if sid is not None:
             return sid, True
         sub = modules.find(f"{module}.{name}")
@@ -85,11 +85,19 @@ def _target(
         if reexport is not None and depth < 5:
             mod, imported = reexport
             if imported:
-                return _target(store, modules, bindings, mod, imported, depth + 1)
+                return _target(symbol, modules, bindings, mod, imported, depth + 1)
             return modules.find(mod), True
         return None, True
     sub = modules.find(f"{module}.{name}" if module else name)
-    return sub, sub is not None
+    if sub is not None:
+        return sub, True
+    # The dotted path may run through a class: `from m import C; C.make()` gives module "m.C".
+    parts = module.split(".") if module else []
+    for i in range(len(parts) - 1, 0, -1):
+        msid = modules.find(".".join(parts[:i]))
+        if msid is not None:
+            return symbol(msid, ".".join([*parts[i:], name])), True
+    return None, False
 
 
 def resolve_imports(store: Store) -> int:
@@ -97,6 +105,15 @@ def resolve_imports(store: Store) -> int:
     pending = store.import_candidates()
     if not pending:
         return 0
+    lookup = store.symbol_in_module
+    cache: dict[tuple[int, str], int | None] = {}
+
+    def cached(msid: int, qualname: str) -> int | None:
+        key = (msid, qualname)
+        if key not in cache:
+            cache[key] = lookup(msid, qualname)
+        return cache[key]
+
     bindings = store.import_bindings()
     indexes: dict[str, ModuleIndex] = {}
     bound: list[tuple[int, int]] = []
@@ -114,7 +131,7 @@ def resolve_imports(store: Store) -> int:
         target: int | None
         local: bool
         if ref["kind"] == int(EdgeKind.IMPORTS):
-            target, local = _target(store, modules, bindings, qualifier or "", name)
+            target, local = _target(cached, modules, bindings, qualifier or "", name)
         elif qualifier:
             head, _, rest = qualifier.partition(".")
             if head not in file_bindings:
@@ -123,11 +140,11 @@ def resolve_imports(store: Store) -> int:
                 mod, imported = file_bindings[head]
                 base = f"{mod}.{imported}" if imported else mod
                 module = f"{base}.{rest}" if rest else base
-                target, local = _target(store, modules, bindings, module, name)
+                target, local = _target(cached, modules, bindings, module, name)
         elif name in file_bindings:
             mod, imported = file_bindings[name]
             if imported:
-                target, local = _target(store, modules, bindings, mod, imported)
+                target, local = _target(cached, modules, bindings, mod, imported)
             else:
                 target = modules.find(mod)
                 local = target is not None
