@@ -190,6 +190,16 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         """Lines of an indexed file; start and end are 1-based and inclusive."""
         return await call(services.file_source, ws, path, start, end)
 
+    @app.get("/api/v1/ws/{ws}/definition", response_model=m.DefinitionOut)
+    async def definition(ws: str, path: str, line: int, column: int) -> dict[str, Any]:
+        """What the name at a 1-based line and column refers to."""
+        return await call(services.go_to_definition, ws, path, line, column)
+
+    @app.get("/api/v1/ws/{ws}/references", response_model=m.ReferencesOut)
+    async def references(ws: str, id: str, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+        """Every place that uses a symbol."""
+        return await call(services.find_references, ws, id, limit, offset)
+
     # -- WebSocket (ADR-19): hello/capabilities, request/response, events with seq/since ----------
     RPC: dict[str, Callable[..., Any]] = {
         "list_workspaces": services.list_workspaces,
@@ -198,6 +208,8 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         "symbol_edges": services.symbol_edges,
         "file_outline": services.file_outline,
         "file_source": services.file_source,
+        "go_to_definition": services.go_to_definition,
+        "find_references": services.find_references,
         "file_status": services.file_status,
         "start_index": services.start_index,
         "job_status": services.job_status,
