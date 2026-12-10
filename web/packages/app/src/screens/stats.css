@@ -115,10 +115,3 @@
 .cx-largest a:hover {
   text-decoration: underline;
 }
-.cx-table th.cx-num {
-  text-align: right;
-}
-.cx-table caption {
-  padding-bottom: var(--space-2);
-  text-align: left;
-}

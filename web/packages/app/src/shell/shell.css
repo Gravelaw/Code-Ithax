@@ -231,6 +231,84 @@
   line-height: var(--type-reading-sm-line);
   white-space: pre-wrap;
 }
+.cx-button {
+  height: var(--control-height);
+  margin-top: var(--space-3);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--type-label-size);
+  font-weight: 500;
+  cursor: pointer;
+}
+.cx-button[data-hovered] {
+  background: var(--hover);
+}
+.cx-button[data-disabled] {
+  opacity: 0.6;
+  cursor: default;
+}
+.cx-button[data-focus-visible] {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+.cx-segmented {
+  display: inline-flex;
+  gap: 2px;
+  margin: var(--space-5) 0 var(--space-4);
+  padding: 3px;
+  border-radius: var(--radius-lg);
+  background: var(--soft);
+}
+.cx-seg-item {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--type-label-size);
+  cursor: pointer;
+}
+.cx-seg-item[data-selected] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-segment);
+  font-weight: 500;
+}
+.cx-seg-item[data-focus-visible] {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
 .cx-status-warn {
   color: var(--warn);
+}
+
+/* Tables shared by Index status, Overview and Project stats. */
+.cx-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.cx-table th {
+  padding: 0 12px 8px;
+  color: var(--text-faint);
+  font-size: var(--type-meta-size);
+  font-weight: 400;
+  text-align: left;
+}
+.cx-table td {
+  height: var(--row-height);
+  padding: 0 12px;
+  border-top: 1px solid var(--soft);
+}
+.cx-table th.cx-num {
+  text-align: right;
+}
+.cx-table caption {
+  padding-bottom: var(--space-2);
+  text-align: left;
 }

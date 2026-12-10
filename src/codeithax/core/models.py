@@ -19,6 +19,10 @@ class SymbolKind(IntEnum):
     BLOCK = 10
     CELL = 11
     ATTRIBUTE = 12
+    INTERFACE = 13  # TypeScript
+    ENUM = 14
+    TYPE_ALIAS = 15
+    NAMESPACE = 16  # TypeScript namespaces, C++ namespaces
 
 
 class EdgeKind(IntEnum):

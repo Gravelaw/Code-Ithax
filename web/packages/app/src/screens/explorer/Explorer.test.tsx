@@ -6,7 +6,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../../App.tsx";
 import type { FileItem } from "../../model.ts";
+import { buildCallTree } from "./CallTree.tsx";
 import { buildTree } from "./FileTree.tsx";
+import { IDENT } from "./SymbolInspector.tsx";
 
 const sym = (name: string, kind = "function") => ({
   id: `py:app/area.py:${name}`,
@@ -23,7 +25,13 @@ const sym = (name: string, kind = "function") => ({
   is_test: false,
 });
 
-type Options = { stale?: boolean; symbolStatus?: number; extraEdge?: boolean; outline?: "empty" | 404 | 500 };
+type Options = {
+  definition?: Record<string, unknown>;
+  stale?: boolean;
+  symbolStatus?: number;
+  extraEdge?: boolean;
+  outline?: "empty" | 404 | 500;
+};
 
 function setup(path = "/explorer", opts: Options = {}) {
   const requests: URL[] = [];
@@ -113,6 +121,51 @@ function setup(path = "/explorer", opts: Options = {}) {
               { ...sym("total_area"), children: [] },
             ],
           };
+        case "/api/v1/ws/w1/definition":
+          return {
+            path: "app/area.py",
+            line: Number(url.searchParams.get("line")),
+            column: Number(url.searchParams.get("column")),
+            name: "area",
+            match: "reference",
+            symbol: { ...sym("area"), id: "py:app/area.py:area" },
+            ...opts.definition,
+          };
+        case "/api/v1/ws/w1/references": {
+          const offset = Number(url.searchParams.get("offset") ?? 0);
+          const site = (user: string, kind: string, line: number) => ({
+            user_id: `py:main.py:${user}`,
+            user_name: user,
+            path: "main.py",
+            line,
+            kind,
+            confidence: "high",
+            resolver: "jedi",
+          });
+          const all = [site("run", "calls", 4), site("report", "reads", 9), site("setup", "writes", 2)];
+          return { symbol_id: "x", total: 3, limit: 2, offset, items: offset === 0 ? all.slice(0, 2) : all.slice(2) };
+        }
+        case "/api/v1/ws/w1/symbol/calls": {
+          const dir = url.searchParams.get("dir");
+          const node = (name: string, depth: number) => ({ id: `py:m.py:${name}`, name, path: "m.py", depth });
+          const edge = (src: string, dst: string, confidence: string) => ({
+            src: `py:m.py:${src}`,
+            dst: `py:m.py:${dst}`,
+            confidence,
+            resolver: "jedi",
+            line: 3,
+          });
+          return dir === "in"
+            ? {
+                root: "py:m.py:total_area",
+                direction: "in",
+                depth: 2,
+                nodes: [node("total_area", 0), node("report", 1), node("main", 2)],
+                edges: [edge("report", "total_area", "high"), edge("main", "report", "low")],
+                truncated: true,
+              }
+            : { root: "py:m.py:total_area", direction: "out", depth: 1, nodes: [], edges: [], truncated: false };
+        }
         default:
           return { status: 404 };
       }
@@ -261,6 +314,104 @@ describe("explorer", () => {
   });
 });
 
+describe("code navigation", () => {
+  it("goes to the definition of a clicked name", async () => {
+    const user = userEvent.setup();
+    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const code = await within(inspector).findByLabelText(/app\/area\.py, lines 3/);
+    await user.click(within(code).getAllByText("w")[1] as HTMLElement); // "return w * h", line 4
+    await waitFor(() => {
+      const d = requests.find((u) => u.pathname.endsWith("/definition"));
+      expect([d?.searchParams.get("line"), d?.searchParams.get("column")]).toEqual(["4", "12"]);
+    });
+    await waitFor(() =>
+      expect(
+        requests
+          .filter((u) => u.pathname.endsWith("/symbol"))
+          .at(-1)
+          ?.searchParams.get("id"),
+      ).toBe("py:app/area.py:area"),
+    );
+  });
+
+  it("explains a name from a library instead of navigating", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", {
+      definition: { name: "math", symbol: null, how: "external" },
+    });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const code = await within(inspector).findByLabelText(/app\/area\.py, lines 3/);
+    await user.click(within(code).getByText("return"));
+    expect(await within(inspector).findByText("math is from a library.")).toBeTruthy();
+  });
+
+  it("says a name is defined here when it is the symbol itself", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", {
+      definition: { name: "total_area", match: "definition", symbol: { ...sym("total_area") } },
+    });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const code = await within(inspector).findByLabelText(/app\/area\.py, lines 3/);
+    await user.click(within(code).getByText("total_area"));
+    expect(await within(inspector).findByText("total_area is defined here.")).toBeTruthy();
+  });
+
+  it("says a recursive call refers to this symbol, not that it is unresolved", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", {
+      definition: { name: "total_area", match: "reference", symbol: { ...sym("total_area") } },
+    });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const code = await within(inspector).findByLabelText(/app\/area\.py, lines 3/);
+    await user.click(within(code).getByText("total_area"));
+    expect(await within(inspector).findByText("total_area calls this symbol itself.")).toBeTruthy();
+  });
+
+  it("does not make digits inside numbers clickable", () => {
+    expect([..."x = 0x1f + 1e10 + café_ok".matchAll(IDENT)].map((m) => m[0])).toEqual(["x", "café_ok"]);
+  });
+
+  it("lists references grouped by kind, page by page", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "References" }));
+    expect(await within(inspector).findByText("3 uses")).toBeTruthy();
+    expect(within(within(inspector).getByRole("region", { name: "Calls" })).getByText("run")).toBeTruthy();
+    expect(within(within(inspector).getByRole("region", { name: "Reads" })).getByText(/high · jedi/)).toBeTruthy();
+    await user.click(within(inspector).getByRole("button", { name: "Show more of 3" }));
+    const writes = await within(inspector).findByRole("region", { name: "Writes" });
+    expect(within(writes).getByText("setup")).toBeTruthy();
+  });
+});
+
+describe("call tree", () => {
+  it("shows callers as a tree, and sends direction, depth and confidence", async () => {
+    const user = userEvent.setup();
+    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "Call tree" }));
+    const report = await within(inspector).findByText("report");
+    // main calls report, so it sits in report's nested list
+    expect(within(report.closest("li") as HTMLElement).getByText("main")).toBeTruthy();
+    expect(within(inspector).getByText(/low · jedi/)).toBeTruthy();
+    expect(within(inspector).getByText(/cut off here/)).toBeTruthy();
+    await user.selectOptions(within(inspector).getByLabelText("Depth"), "4");
+    await user.click(within(inspector).getByRole("radio", { name: "high" }));
+    await user.click(within(inspector).getByRole("radio", { name: "Callees" }));
+    await waitFor(() => {
+      const last = requests.filter((u) => u.pathname.endsWith("/symbol/calls")).at(-1);
+      expect([
+        last?.searchParams.get("dir"),
+        last?.searchParams.get("depth"),
+        last?.searchParams.get("min_confidence"),
+      ]).toEqual(["out", "4", "high"]);
+    });
+    expect(await within(inspector).findByText(/calls nothing the index resolved with high confidence/)).toBeTruthy();
+  });
+});
+
 describe("tree outline states", () => {
   it.each([
     ["empty", "No symbols."],
@@ -286,5 +437,24 @@ describe("buildTree", () => {
     const a = root.folders.get("a");
     expect(a?.files.map((x) => x.path)).toEqual(["a/d.py"]);
     expect(a?.folders.get("b")?.files.map((x) => x.path)).toEqual(["a/b/c.py"]);
+  });
+});
+
+describe("buildCallTree", () => {
+  it("stops at a symbol it already expanded, so recursion ends", () => {
+    const n = (id: string) => ({ id, name: id, path: "m.py", depth: 0 });
+    const e = (src: string, dst: string) => ({ src, dst, confidence: "high" as const, resolver: "jedi", line: 1 });
+    const tree = buildCallTree({
+      root: "a",
+      direction: "out",
+      depth: 3,
+      nodes: [n("a"), n("b")],
+      edges: [e("a", "b"), e("b", "a")],
+      truncated: false,
+    });
+    expect(tree[0]?.node.id).toBe("b");
+    expect(tree[0]?.children[0]?.node.id).toBe("a");
+    expect(tree[0]?.children[0]?.seen).toBe(true);
+    expect(tree[0]?.children[0]?.children).toEqual([]);
   });
 });

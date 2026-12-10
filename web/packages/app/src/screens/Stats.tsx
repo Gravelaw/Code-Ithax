@@ -124,7 +124,7 @@ export function StatsScreen() {
   return (
     <Panes
       title="Project stats"
-      meta={s ? `${fmt.format(s.app.files + s.tests.files)} files indexed` : undefined}
+      meta={s ? `${fmt.format(s.app.files + s.tests.files)} files counted` : undefined}
       inspector={
         <p className="cx-empty">
           Lines are counted from the parse tree. Generated code is left out unless you include it.
@@ -153,7 +153,7 @@ export function StatsScreen() {
               <Tile
                 label="Generated files"
                 value={s.generated_files}
-                sub={includeGenerated ? "included" : "left out"}
+                sub={s.include_generated ? "included" : "left out"}
               />
             )}
           </div>
