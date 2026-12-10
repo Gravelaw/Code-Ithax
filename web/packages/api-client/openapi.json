@@ -1,6 +1,127 @@
 {
   "components": {
     "schemas": {
+      "CallEdgeOut": {
+        "properties": {
+          "confidence": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Confidence",
+            "type": "string"
+          },
+          "dst": {
+            "title": "Dst",
+            "type": "string"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "resolver": {
+            "title": "Resolver",
+            "type": "string"
+          },
+          "src": {
+            "title": "Src",
+            "type": "string"
+          }
+        },
+        "required": [
+          "src",
+          "dst",
+          "confidence",
+          "resolver",
+          "line"
+        ],
+        "title": "CallEdgeOut",
+        "type": "object"
+      },
+      "CallHierarchyOut": {
+        "properties": {
+          "depth": {
+            "title": "Depth",
+            "type": "integer"
+          },
+          "direction": {
+            "enum": [
+              "in",
+              "out"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/CallEdgeOut"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/CallNodeOut"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "root": {
+            "title": "Root",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "root",
+          "direction",
+          "depth",
+          "nodes",
+          "edges",
+          "truncated"
+        ],
+        "title": "CallHierarchyOut",
+        "type": "object"
+      },
+      "CallNodeOut": {
+        "properties": {
+          "depth": {
+            "title": "Depth",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "path",
+          "depth"
+        ],
+        "title": "CallNodeOut",
+        "type": "object"
+      },
       "DefinitionOut": {
         "properties": {
           "column": {
@@ -290,6 +411,110 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "ModuleEdgeOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "dst": {
+            "title": "Dst",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "src": {
+            "title": "Src",
+            "type": "string"
+          }
+        },
+        "required": [
+          "src",
+          "dst",
+          "kind",
+          "count"
+        ],
+        "title": "ModuleEdgeOut",
+        "type": "object"
+      },
+      "ModuleGraphOut": {
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/ModuleEdgeOut"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "level": {
+            "enum": [
+              "file",
+              "folder"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/ModuleNodeOut"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "path_prefix": {
+            "title": "Path Prefix",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path_prefix",
+          "level",
+          "nodes",
+          "edges",
+          "truncated"
+        ],
+        "title": "ModuleGraphOut",
+        "type": "object"
+      },
+      "ModuleNodeOut": {
+        "properties": {
+          "external_in": {
+            "title": "External In",
+            "type": "integer"
+          },
+          "external_out": {
+            "title": "External Out",
+            "type": "integer"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "symbols": {
+            "title": "Symbols",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "files",
+          "symbols",
+          "external_out",
+          "external_in"
+        ],
+        "title": "ModuleNodeOut",
         "type": "object"
       },
       "OpenWorkspace": {
@@ -1158,6 +1383,86 @@
         "summary": "File Status"
       }
     },
+    "/api/v1/ws/{ws}/graph/modules": {
+      "get": {
+        "description": "Folders or files under a path prefix and the dependencies between them.",
+        "operationId": "module_graph_api_v1_ws__ws__graph_modules_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prefix",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Prefix",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "level",
+            "required": false,
+            "schema": {
+              "default": "folder",
+              "title": "Level",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_confidence",
+            "required": false,
+            "schema": {
+              "default": "low",
+              "title": "Min Confidence",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModuleGraphOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Module Graph"
+      }
+    },
     "/api/v1/ws/{ws}/index": {
       "post": {
         "operationId": "index_api_v1_ws__ws__index_post",
@@ -1597,6 +1902,95 @@
           }
         },
         "summary": "Symbol"
+      }
+    },
+    "/api/v1/ws/{ws}/symbol/calls": {
+      "get": {
+        "description": "Callers (dir=in) or callees (dir=out) of a symbol, to a depth of at most 5.",
+        "operationId": "calls_api_v1_ws__ws__symbol_calls_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dir",
+            "required": false,
+            "schema": {
+              "default": "in",
+              "title": "Dir",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "depth",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "title": "Depth",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_confidence",
+            "required": false,
+            "schema": {
+              "default": "low",
+              "title": "Min Confidence",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallHierarchyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Calls"
       }
     },
     "/api/v1/ws/{ws}/symbol/edges": {
