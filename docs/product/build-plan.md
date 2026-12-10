@@ -32,7 +32,7 @@ watcher with nested `.gitignore` (#25); index accuracy (#26); go to definition a
 (#28); project stats (#30); watcher jobs and polling fallback (#31); call hierarchy and module graph
 (#32); incremental import tier (#33); parse pool and batch writes (#34); reads and writes (#35, #39);
 Jedi upgrade of Python calls (#38); JS and TS adapters (#40, #49); Jedi helper process (#41);
-`tsconfig.json` paths and workspace packages (#53); focus graph endpoint (#57); JS/TS follow-ups (#58). Frontend: design fixes (#17), web workspace and shell (#18, #19),
+`tsconfig.json` paths and workspace packages (#53); focus graph endpoint (#57); JS/TS follow-ups (#58, #61). Frontend: design fixes (#17), web workspace and shell (#18, #19),
 Explorer search (#22), inspector Code and Relations tabs (#27), file tree (#29), Index status screen
 (#36), re-index error handling (#37), live index and WebSocket (#44), go to definition and references
 (#45), call tree (#46), Overview graph (#47), Project stats screen (#48), edge confidence and the Jedi
@@ -40,9 +40,9 @@ check (#50), review minors (#56).
 
 **Backend lane**
 
-1. In review: JS/TS minors (IDX-03, IDX-06): the watcher notices a base config extended under another
-   name; a `.d.mts`/`.d.cts` ranking test. Still open after it: `_jsdoc` and `**bold**`, a test reading
-   `store._own`, an incremental-equals-full test for JS and TS, project references.
+1. JS/TS minors (IDX-03, IDX-06): `_jsdoc` and `**bold**`, a test reading `store._own`, an
+   incremental-equals-full test for JS and TS, project references, and the two #61 review minors
+   (a missing extended config created later; computing the extended-config set off the watcher thread).
 2. In review: C++ adapter (IDX-02, IDX-03; ADR-29; #55): includes, namespaces, classes, overload tags;
    `compile_commands.json` detection. The last language for G1. Follow-ups: the #55 review minors (name
    fallback compares overload tags; local names hide namespace functions; out-of-line free functions of
@@ -51,7 +51,8 @@ check (#50), review minors (#56).
    declarations and directives; C++ in the dogfood and benchmark scripts.
 3. Owner-approved CI changes: a CI job on the minimum SQLite version (3.43); a timed check of the 1 s
    re-index budget. (The role-review follow-ups are dropped: Codex replaced it, ADR-26.)
-4. Edge confidence filters in MCP and REST (IDX-05); open in editor (VS Code, JetBrains, custom).
+4. In review: edge confidence filters on `symbol/edges` and `references` in MCP and REST (IDX-05). Next:
+   open in editor (VS Code, JetBrains, custom).
 5. A timed check of NFR-03 (focus graph, 2 hops in under 200 ms) once the benchmark workspace lands.
 
 **Frontend lane** (restarted by the owner)

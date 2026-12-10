@@ -341,16 +341,23 @@ class Services:
             }
 
     def symbol_edges(
-        self, wid: str, symbol_id: str, direction: str = "out", kinds: list[str] | None = None
+        self,
+        wid: str,
+        symbol_id: str,
+        direction: str = "out",
+        kinds: list[str] | None = None,
+        min_confidence: str = "low",
     ) -> dict[str, Any]:
+        """A symbol's edges of these kinds, one way, at ``min_confidence`` or above (IDX-05)."""
         self._check_id(symbol_id)
+        floor = self._confidence(min_confidence)
         if direction not in {"in", "out"}:
             raise CodeIthaxError("bad_request", "direction must be 'in' or 'out'")
         try:
             ks = [EdgeKind[k.upper()] for k in (kinds or ["calls"])]
         except KeyError as e:
             raise CodeIthaxError("bad_request", f"unknown edge kind {e.args[0]!r}") from e
-        rows = self.workspaces.get(wid).store.edges(symbol_id, direction, ks)
+        rows = self.workspaces.get(wid).store.edges(symbol_id, direction, ks, floor)
         return {"items": [asdict(r) for r in rows]}
 
     SOURCE_MAX_LINES = 5000
@@ -445,15 +452,19 @@ class Services:
                 return {**out, "match": "enclosing", "symbol": asdict(around[-1])}
             return {**out, "match": "none", "symbol": None}
 
-    def find_references(self, wid: str, symbol_id: str, limit: int = 50, offset: int = 0) -> dict[str, Any]:
-        """Every place that uses a symbol, by file and line, with how sure each one is (NAV-02)."""
+    def find_references(
+        self, wid: str, symbol_id: str, limit: int = 50, offset: int = 0, min_confidence: str = "low"
+    ) -> dict[str, Any]:
+        """Every place that uses a symbol, by file and line, with how sure each one is (NAV-02), at
+        ``min_confidence`` or above (IDX-05)."""
         self._check_id(symbol_id)
+        floor = self._confidence(min_confidence)
         limit, offset = max(1, min(limit, 500)), max(0, offset)
         store = self.workspaces.get(wid).store
         with store.snapshot():
             if store.get_symbol(symbol_id) is None:
                 raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
-            total, rows = store.references(symbol_id, limit, offset)
+            total, rows = store.references(symbol_id, limit, offset, floor)
         return {
             "symbol_id": symbol_id,
             "total": total,

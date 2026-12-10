@@ -120,6 +120,13 @@ def test_definition_and_references(client: TestClient, services: Services, py_sm
     assert out["confidence"] == "medium" and out["kind"] == "calls"
     refs = client.get(f"/api/v1/ws/{wid}/references", params={"id": "py:pkg/geometry.py:square", "limit": 2}).json()
     assert refs["total"] == 3 and len(refs["items"]) == 2 and refs["items"][0]["path"] == "pkg/app.py"
+    area = {"id": "py:pkg/geometry.py:Circle.area", "min_confidence": "medium"}
+    sites = client.get(f"/api/v1/ws/{wid}/references", params=area).json()["items"]
+    assert all(i["confidence"] != "low" for i in sites)
+    out = {"id": "py:pkg/app.py:total_area", "min_confidence": "medium"}
+    kept = client.get(f"/api/v1/ws/{wid}/symbol/edges", params=out).json()["items"]
+    assert kept and all(e["confidence"] != "low" for e in kept)
+    assert client.get(f"/api/v1/ws/{wid}/symbol/edges", params={**out, "min_confidence": "x"}).status_code == 400
     r = client.get(f"/api/v1/ws/{wid}/definition", params={"path": "pkg/app.py", "line": 0, "column": 1})
     assert r.status_code == 400
     names = set(client.get("/openapi.json").json()["components"]["schemas"])

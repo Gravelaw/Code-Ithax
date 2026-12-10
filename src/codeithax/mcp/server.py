@@ -152,13 +152,23 @@ def build_mcp(backend: Backend) -> MCPServer:
 
     @mcp.tool(
         description="Edges of a symbol. direction 'in' (who uses it) or 'out' (what it uses); "
-        "kinds from calls, reads, writes, inherits, imports, contains."
+        "kinds from calls, reads, writes, inherits, imports, contains. min_confidence (low, medium or "
+        "high) drops less certain edges."
     )
     async def symbol_edges(
-        workspace: str, symbol_id: str, direction: str = "out", kinds: list[str] | None = None
+        workspace: str,
+        symbol_id: str,
+        direction: str = "out",
+        kinds: list[str] | None = None,
+        min_confidence: str = "low",
     ) -> Any:
         return await backend.call(
-            "symbol_edges", workspace=workspace, symbol_id=symbol_id, direction=direction, kinds=kinds
+            "symbol_edges",
+            workspace=workspace,
+            symbol_id=symbol_id,
+            direction=direction,
+            kinds=kinds,
+            min_confidence=min_confidence,
         )
 
     @mcp.tool(description="Outline of one file: its top-level symbols and their members.")
@@ -209,11 +219,19 @@ def build_mcp(backend: Backend) -> MCPServer:
 
     @mcp.tool(
         description="Every place that uses a symbol (calls, reads, writes, imports, subclasses), by file and line, "
-        "with confidence and resolver. total counts them all; page with offset."
+        "with confidence and resolver. min_confidence (low, medium or high) drops less certain uses. "
+        "total counts them all; page with offset."
     )
-    async def find_references(workspace: str, symbol_id: str, limit: int = 50, offset: int = 0) -> Any:
+    async def find_references(
+        workspace: str, symbol_id: str, limit: int = 50, offset: int = 0, min_confidence: str = "low"
+    ) -> Any:
         return await backend.call(
-            "find_references", workspace=workspace, symbol_id=symbol_id, limit=limit, offset=offset
+            "find_references",
+            workspace=workspace,
+            symbol_id=symbol_id,
+            limit=limit,
+            offset=offset,
+            min_confidence=min_confidence,
         )
 
     calls_help = (

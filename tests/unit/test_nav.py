@@ -115,6 +115,28 @@ def test_find_references(nav: tuple[Services, str, Path]) -> None:
     assert e.value.code == "not_found"
 
 
+def test_references_and_edges_filtered_by_confidence(nav: tuple[Services, str, Path]) -> None:
+    services, wid, _ = nav
+    area, total = "py:pkg/geometry.py:Circle.area", "py:pkg/app.py:total_area"
+    low = services.find_references(wid, area)
+    assert ("pkg/app.py", 5, "low") in {(i["path"], i["line"], i["confidence"]) for i in low["items"]}
+    sure = services.find_references(wid, area, min_confidence="medium")
+    assert all(i["confidence"] != "low" for i in sure["items"])
+    assert sure["total"] == len(sure["items"]) == low["total"] - 1  # total counts only what passes
+    callees = {(e["other_id"], e["confidence"]) for e in services.symbol_edges(wid, total, "out")["items"]}
+    assert (area, "low") in callees and ("py:pkg/geometry.py:Circle", "medium") in callees
+    kept = services.symbol_edges(wid, total, "out", min_confidence="medium")["items"]
+    assert {(e["other_id"], e["confidence"]) for e in kept} == {c for c in callees if c[1] != "low"}
+    assert services.symbol_edges(wid, total, "out", min_confidence="high")["items"] == []
+    for call in (
+        lambda: services.find_references(wid, area, min_confidence="sure"),
+        lambda: services.symbol_edges(wid, total, min_confidence="sure"),
+    ):
+        with pytest.raises(CodeIthaxError) as e:
+            call()
+        assert e.value.code == "bad_request"
+
+
 async def test_remote_backend_routes() -> None:
     seen: list[httpx.URL] = []
 
@@ -125,7 +147,8 @@ async def test_remote_backend_routes() -> None:
     backend = RemoteBackend("http://127.0.0.1:1", "tok")
     backend.client = httpx.AsyncClient(base_url="http://127.0.0.1:1", transport=httpx.MockTransport(handler))
     await backend.call("go_to_definition", workspace="w1", path="a.py", line=3, column=7)
-    await backend.call("find_references", workspace="w1", symbol_id=SQUARE, limit=5, offset=0)
+    await backend.call("find_references", workspace="w1", symbol_id=SQUARE, limit=5, offset=0, min_confidence="high")
     await backend.client.aclose()
     assert seen[0].path == "/api/v1/ws/w1/definition" and seen[0].params["column"] == "7"
     assert seen[1].path == "/api/v1/ws/w1/references" and seen[1].params["id"] == SQUARE
+    assert seen[1].params["min_confidence"] == "high"
