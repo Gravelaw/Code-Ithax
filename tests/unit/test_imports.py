@@ -86,15 +86,45 @@ def test_library_import_never_binds_by_name(tmp_path: Path) -> None:
     assert not any(e[0] == "py:app.py:run" and e[1] == "py:util.py:join" for e in edges)
 
 
-def test_src_layout_resolves_by_suffix(tmp_path: Path) -> None:
+def test_src_layout_resolves_from_the_source_root(tmp_path: Path) -> None:
     root = _project(
         tmp_path / "p",
         {
+            "src/lib/__init__.py": "",
             "src/lib/core.py": "def go():\n    pass\n",
             "src/lib/cli.py": "from lib.core import go\n\ndef main():\n    go()\n",
         },
     )
     assert ("py:src/lib/cli.py:main", "py:src/lib/core.py:go", "calls", "medium") in _edges(root, tmp_path / "d")
+
+
+def test_stdlib_names_do_not_bind_to_nested_project_modules(tmp_path: Path) -> None:
+    """``import logging`` is the library, not ``src/app/core/logging.py`` (module ``app.core.logging``)."""
+    root = _project(
+        tmp_path / "p",
+        {
+            "src/app/__init__.py": "",
+            "src/app/core/__init__.py": "",
+            "src/app/core/logging.py": "def getLogger(n):\n    pass\n",
+            "src/app/main.py": "import logging\nfrom json import dumps\n\ndef run():\n    logging.getLogger('x')\n",
+        },
+    )
+    edges = _edges(root, tmp_path / "d")
+    assert not any(
+        e[1].startswith("py:src/app/core/logging.py") for e in edges if e[0].startswith("py:src/app/main.py")
+    )
+
+
+def test_reexports_are_followed(tmp_path: Path) -> None:
+    root = _project(
+        tmp_path / "p",
+        {
+            "pkg/__init__.py": "from ._impl import Thing\n",
+            "pkg/_impl.py": "class Thing:\n    pass\n",
+            "app.py": "from pkg import Thing\n\ndef run():\n    Thing()\n",
+        },
+    )
+    assert ("py:app.py:run", "py:pkg/_impl.py:Thing", "calls", "medium") in _edges(root, tmp_path / "d")
 
 
 def test_ambiguous_module_is_not_guessed(tmp_path: Path) -> None:
@@ -123,15 +153,19 @@ def test_module_added_later_resolves_on_next_index(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("start", "added"),
     [
-        # a suffix match becomes ambiguous when a second module with the same suffix appears
+        # a module name becomes ambiguous when a second source root has a module with that name
         (
             {"a/util.py": "def f():\n    pass\n", "app.py": "from util import f\n\ndef run():\n    f()\n"},
             {"b/util.py": "def f():\n    pass\n"},
         ),
-        # a suffix match is replaced by an exact one
+        # a package under src/ gains a twin at the repository root, so lib.core becomes ambiguous
         (
-            {"src/lib/core.py": "def go():\n    pass\n", "app.py": "from lib.core import go\n\ndef run():\n    go()\n"},
-            {"lib/core.py": "def go():\n    pass\n"},
+            {
+                "src/lib/__init__.py": "",
+                "src/lib/core.py": "def go():\n    pass\n",
+                "app.py": "from lib.core import go\n\ndef run():\n    go()\n",
+            },
+            {"lib/__init__.py": "", "lib/core.py": "def go():\n    pass\n"},
         ),
         # a submodule binding is replaced by a name the package itself defines
         (
@@ -139,7 +173,7 @@ def test_module_added_later_resolves_on_next_index(tmp_path: Path) -> None:
             {"pkg/__init__.py": "def x():\n    pass\n"},
         ),
     ],
-    ids=["add_ambiguous_module", "add_exact_module", "package_name_shadows_submodule"],
+    ids=["add_ambiguous_module", "add_twin_package", "package_name_shadows_submodule"],
 )
 def test_incremental_equals_full_when_modules_change(
     tmp_path: Path, start: dict[str, str], added: dict[str, str]

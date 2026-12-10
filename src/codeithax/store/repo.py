@@ -364,14 +364,14 @@ class Store:
             out.setdefault(int(fid), {})[alias] = (module, name)
         return out
 
-    def module_symbols(self, lang: str) -> list[tuple[str, int]]:
-        """(file path, sid of its module symbol) for every indexed file of a language."""
+    def module_symbols(self, lang: str) -> list[tuple[str, int, int]]:
+        """(file path, sid of its module symbol, file id) for every indexed file of a language."""
         rows = self._conn.execute(
-            """SELECT p.s, sy.sid FROM idx.symbols sy JOIN idx.files f ON f.id=sy.file_id
+            """SELECT p.s, sy.sid, f.id FROM idx.symbols sy JOIN idx.files f ON f.id=sy.file_id
                JOIN idx.strs p ON p.id=f.path_sid WHERE f.lang=? AND sy.kind=?""",
             (lang, int(SymbolKind.MODULE)),
         )
-        return [(str(r[0]), int(r[1])) for r in rows]
+        return [(str(r[0]), int(r[1]), int(r[2])) for r in rows]
 
     def symbol_in_module(self, module_sid: int, qualname: str) -> int | None:
         """sid of a top-level-or-nested symbol by qualname in the same file as a module symbol."""
