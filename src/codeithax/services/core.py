@@ -41,8 +41,10 @@ class Services:
         self.langs = sorted({a.lang_id for a in default_adapters()})
         self.watch = watch  # re-index saved files in every open workspace (IDX-06)
         self._watchers: dict[str, Watcher] = {}
+        self._closing = False
 
     def close(self) -> None:
+        self._closing = True  # a watcher pass still waiting for the index lock then does nothing
         for w in self._watchers.values():
             w.stop()
         self._watchers.clear()
@@ -71,6 +73,8 @@ class Services:
         full pass still reads only files whose size or time changed). It waits for a running index
         job rather than joining it, because that job's walk may already be past the changed files."""
         with ws.index_lock:
+            if self._closing:
+                return
             rep = index_workspace(ws.root, ws.store, paths=paths)
         if rep.changed or rep.removed or rep.failed or rep.skipped_large:
             extra = {} if paths is None else {"paths": sorted(paths)}

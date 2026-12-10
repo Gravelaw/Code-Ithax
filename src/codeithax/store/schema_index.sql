@@ -57,7 +57,8 @@ CREATE INDEX IF NOT EXISTS symbols_name ON symbols(name_sid);
 
 -- Full-text search over names. Fed by the store layer on every write. `words` holds the parts of the name
 -- split at underscores and case changes (total_area, TotalArea -> "total area"), so a search for one
--- part finds the whole identifier.
+-- part finds the whole identifier. The column order is tied to the bm25() weights in
+-- Store.search_symbols: reordering the columns changes the ranking.
 CREATE VIRTUAL TABLE IF NOT EXISTS symbols_fts USING fts5(
   name, qualname, signature, docstring, words,
   content='', contentless_delete=1, tokenize="unicode61 tokenchars '_'"

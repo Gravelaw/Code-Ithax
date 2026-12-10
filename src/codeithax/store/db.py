@@ -21,9 +21,9 @@ INDEX_SCHEMA_VERSION = 6
 #    except/elif/else/finally/case clauses; an older index lacks them for every file that has not
 #    changed since, because unchanged files are never parsed again. Since #21 edges are recomputed
 #    only where their evidence changes, so an older index would also keep any edge it got wrong.
-# 6: no table change. The IMPORTS reference of `import a.b` names the whole dotted module, so it binds
+# 6: symbols_fts gains a `words` column (identifier parts, so `area` finds total_area); no regular
+#    table changes. The IMPORTS reference of `import a.b` now names the whole dotted module, so it binds
 #    the submodule a.b, not a name `b` in a/__init__.py; unchanged files must be extracted again.
-#    symbols_fts.words: identifier parts, so `area` finds total_area.
 STATE_SCHEMA_VERSION = 1
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete
 

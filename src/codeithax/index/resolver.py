@@ -74,7 +74,7 @@ class ModuleIndex:
             return False
         folder = path.rsplit("/", 1)[0]
         top = module.split(".")[0]
-        if f"{folder}/__init__.py" in self.paths:
+        if f"{folder}/__init__.py" in self.paths or f"{folder}/__init__.pyi" in self.paths:
             return False
         return any(f"{folder}/{top}{end}" in self.paths for end in (".py", ".pyi", "/__init__.py"))
 

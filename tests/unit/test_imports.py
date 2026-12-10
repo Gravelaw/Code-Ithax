@@ -230,6 +230,19 @@ def test_module_added_later_resolves_on_next_index(tmp_path: Path) -> None:
             {"pkg/__init__.py": "", "pkg/x.py": "", "app.py": "from pkg import x\n"},
             {"pkg/__init__.py": "def x():\n    pass\n"},
         ),
+        # a plain folder's sibling module appears after the script that imports it
+        (
+            {"scripts/main.py": "import helper\n\ndef run():\n    helper.make_report()\n"},
+            {"scripts/helper.py": "def make_report():\n    pass\n"},
+        ),
+        # the plain folder becomes a package, so a bare `import helper` is a library again
+        (
+            {
+                "scripts/helper.py": "def make_report():\n    pass\n",
+                "scripts/main.py": "import helper\n\ndef run():\n    helper.make_report()\n",
+            },
+            {"scripts/__init__.py": ""},
+        ),
     ],
     ids=[
         "add_ambiguous_module",
@@ -238,6 +251,8 @@ def test_module_added_later_resolves_on_next_index(tmp_path: Path) -> None:
         "package_marker_removed",
         "reexport_added_later",
         "package_name_shadows_submodule",
+        "plain_folder_sibling_added_later",
+        "plain_folder_becomes_a_package",
     ],
 )
 def test_incremental_equals_full_when_modules_change(
