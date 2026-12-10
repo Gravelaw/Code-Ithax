@@ -67,6 +67,8 @@ class RemoteBackend:
         "project_stats": ("GET", "/api/v1/ws/{workspace}/stats"),
         "go_to_definition": ("GET", "/api/v1/ws/{workspace}/definition"),
         "find_references": ("GET", "/api/v1/ws/{workspace}/references"),
+        "call_hierarchy": ("GET", "/api/v1/ws/{workspace}/symbol/calls"),
+        "module_graph": ("GET", "/api/v1/ws/{workspace}/graph/modules"),
         "file_status": ("GET", "/api/v1/ws/{workspace}/files"),
         "start_index": ("POST", "/api/v1/ws/{workspace}/index"),
         "job_status": ("GET", "/api/v1/ws/{workspace}/jobs/{job_id}"),
@@ -211,6 +213,57 @@ def build_mcp(backend: Backend) -> MCPServer:
     async def find_references(workspace: str, symbol_id: str, limit: int = 50, offset: int = 0) -> Any:
         return await backend.call(
             "find_references", workspace=workspace, symbol_id=symbol_id, limit=limit, offset=offset
+        )
+
+    calls_help = (
+        " depth is 1 to 5 levels; min_confidence (low, medium or high) drops less certain edges. Each node "
+        "is listed once with the level it was first reached at; truncated means limit nodes cut the walk."
+    )
+
+    @mcp.tool(description="Who calls a symbol, and who calls those, as a graph of nodes and edges." + calls_help)
+    async def get_callers(
+        workspace: str, symbol_id: str, depth: int = 1, min_confidence: str = "low", limit: int = 100
+    ) -> Any:
+        return await backend.call(
+            "call_hierarchy",
+            workspace=workspace,
+            symbol_id=symbol_id,
+            direction="in",
+            depth=depth,
+            min_confidence=min_confidence,
+            limit=limit,
+        )
+
+    @mcp.tool(description="What a symbol calls, and what those call, as a graph of nodes and edges." + calls_help)
+    async def get_callees(
+        workspace: str, symbol_id: str, depth: int = 1, min_confidence: str = "low", limit: int = 100
+    ) -> Any:
+        return await backend.call(
+            "call_hierarchy",
+            workspace=workspace,
+            symbol_id=symbol_id,
+            direction="out",
+            depth=depth,
+            min_confidence=min_confidence,
+            limit=limit,
+        )
+
+    @mcp.tool(
+        description="The project's structure as a dependency graph: folders (level 'folder') or files "
+        "(level 'file') under path_prefix, with links counting the calls, imports and subclassing between "
+        "them. external_out/external_in count links that leave the prefix. Start at the top, then narrow "
+        "path_prefix to the folder you care about."
+    )
+    async def module_graph(
+        workspace: str, path_prefix: str = "", level: str = "folder", min_confidence: str = "low", limit: int = 200
+    ) -> Any:
+        return await backend.call(
+            "module_graph",
+            workspace=workspace,
+            path_prefix=path_prefix,
+            level=level,
+            min_confidence=min_confidence,
+            limit=limit,
         )
 
     @mcp.tool(

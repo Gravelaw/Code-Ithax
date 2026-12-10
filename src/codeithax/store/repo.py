@@ -898,6 +898,30 @@ class Store:
             for r in rows
         ]
 
+    def file_links(self, kinds: Sequence[EdgeKind], min_confidence: Confidence) -> list[tuple[str, str, str, int]]:
+        """Edges between symbols in different files, counted per (source file, target file, kind)."""
+        marks = ",".join("?" * len(kinds))
+        rows = self._read(
+            f"""SELECT sp.s, dp.s, e.kind, COUNT(*)
+                FROM idx.edges e
+                JOIN idx.symbols s ON s.sid=e.src JOIN idx.files sf ON sf.id=s.file_id
+                JOIN idx.strs sp ON sp.id=sf.path_sid
+                JOIN idx.symbols d ON d.sid=e.dst JOIN idx.files df ON df.id=d.file_id
+                JOIN idx.strs dp ON dp.id=df.path_sid
+                WHERE e.state=0 AND e.kind IN ({marks}) AND e.confidence>=? AND sf.id<>df.id
+                GROUP BY sp.s, dp.s, e.kind""",
+            (*[int(k) for k in kinds], int(min_confidence)),
+        )
+        return [(str(r[0]), str(r[1]), EdgeKind(r[2]).name.lower(), int(r[3])) for r in rows]
+
+    def symbol_counts(self) -> dict[str, int]:
+        """Path -> number of symbols in the file (its module symbol included)."""
+        rows = self._read(
+            """SELECT p.s, COUNT(sy.sid) FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid
+               LEFT JOIN idx.symbols sy ON sy.file_id=f.id GROUP BY f.id"""
+        )
+        return {str(r[0]): int(r[1]) for r in rows}
+
     def counts(self) -> dict[str, int]:
         row = self._read(
             """SELECT (SELECT COUNT(*) FROM idx.files) AS files, (SELECT COUNT(*) FROM idx.symbols) AS symbols,
@@ -907,15 +931,15 @@ class Store:
         return {k: int(v) for k, v in dict(row).items()}
 
     def file_stats(self) -> list[FileStatRow]:
-        """Line and symbol counts of every file, sorted by path. Read inside ``snapshot()`` so the two
-        queries see the same index."""
+        """Line and symbol counts of every file the index holds facts for (not one that failed before
+        it was ever read), sorted by path. Read inside ``snapshot()`` so the two queries see the same index."""
         kinds: dict[int, dict[str, int]] = {}
         for r in self._read("SELECT file_id, kind, COUNT(*) FROM idx.symbols GROUP BY file_id, kind"):
             kinds.setdefault(int(r[0]), {})[SymbolKind(r[1]).name.lower()] = int(r[2])
         rows = self._read(
             """SELECT f.id, p.s, f.lang, sp.s, f.loc_code, f.loc_comment, f.loc_blank, f.is_test_file, f.is_generated
                FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid LEFT JOIN idx.strs sp ON sp.id=f.subproject_sid
-               ORDER BY p.s"""
+               WHERE length(f.content_hash) > 0 ORDER BY p.s"""
         )
         return [
             FileStatRow(r[1], r[2], r[3], int(r[4]), int(r[5]), int(r[6]), bool(r[7]), bool(r[8]), kinds.get(r[0], {}))
@@ -932,7 +956,7 @@ class Store:
             self._SYMBOL_SELECT
             + f""" WHERE sy.kind IN ({",".join("?" * len(codes))})
                    AND (? = '' OR fp.s = ? OR substr(fp.s, 1, length(?) + 1) = ? || '/')
-                   AND (? OR (f.is_test_file = 0 AND sy.is_test = 0)) AND (? OR f.is_generated = 0)
+                   AND (? OR f.is_test_file = 0) AND (? OR f.is_generated = 0)
                    ORDER BY sy.end_line - sy.start_line DESC, si.s LIMIT ?""",
             (*codes, prefix, prefix, prefix, prefix, include_tests, include_generated, limit),
         )

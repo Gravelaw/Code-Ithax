@@ -118,6 +118,53 @@ class ReferencesOut(BaseModel):
     items: list[SiteOut]
 
 
+class CallNodeOut(BaseModel):
+    id: str
+    name: str
+    path: str
+    depth: int
+
+
+class CallEdgeOut(BaseModel):
+    src: str
+    dst: str
+    confidence: Literal["high", "medium", "low"]
+    resolver: str
+    line: int | None
+
+
+class CallHierarchyOut(BaseModel):
+    root: str
+    direction: Literal["in", "out"]
+    depth: int
+    nodes: list[CallNodeOut]
+    edges: list[CallEdgeOut]
+    truncated: bool
+
+
+class ModuleNodeOut(BaseModel):
+    id: str
+    files: int
+    symbols: int
+    external_out: int
+    external_in: int
+
+
+class ModuleEdgeOut(BaseModel):
+    src: str
+    dst: str
+    kind: str
+    count: int
+
+
+class ModuleGraphOut(BaseModel):
+    path_prefix: str
+    level: Literal["file", "folder"]
+    nodes: list[ModuleNodeOut]
+    edges: list[ModuleEdgeOut]
+    truncated: bool
+
+
 class SourceOut(BaseModel):
     path: str
     lang: str
