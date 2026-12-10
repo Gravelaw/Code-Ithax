@@ -163,6 +163,13 @@ class JobRow:
     attempt: int
 
 
+# Symbols a name fallback may bind to: the same name in the same language (JavaScript and TypeScript are
+# one, since each imports the other). A TypeScript call never lands on a Python function.
+_SAME_LANGUAGE = """FROM idx.symbols s JOIN idx.files sf ON sf.id=s.file_id
+                    WHERE s.name_sid=r.name_sid
+                      AND (sf.lang=f.lang OR (sf.lang IN ('js', 'ts') AND f.lang IN ('js', 'ts')))"""
+
+
 class Store:
     """One workspace's stores. Thread-safe.
 
@@ -803,9 +810,9 @@ class Store:
         resolved = 0
         with self.tx() as c:
             rows = c.execute(
-                """SELECT r.id, r.file_id, r.src, r.kind, r.line, r.args, f.content_hash,
-                          (SELECT MIN(s.sid) FROM idx.symbols s WHERE s.name_sid=r.name_sid) AS target,
-                          (SELECT COUNT(*) FROM idx.symbols s WHERE s.name_sid=r.name_sid) AS n
+                f"""SELECT r.id, r.file_id, r.src, r.kind, r.line, r.args, f.content_hash,
+                          (SELECT MIN(s.sid) {_SAME_LANGUAGE}) AS target,
+                          (SELECT COUNT(*) {_SAME_LANGUAGE}) AS n
                    FROM idx.refs r JOIN idx.files f ON f.id=r.file_id
                    WHERE r.dst IS NULL AND r.how IS NULL AND r.kind<>?""",
                 (int(EdgeKind.IMPORTS),),
