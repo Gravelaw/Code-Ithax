@@ -1,0 +1,109 @@
+import { createApiClient, type SocketLike } from "@codeithax/api-client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { App } from "./App.tsx";
+import { useLive } from "./live.ts";
+
+class FakeSocket implements SocketLike {
+  sent: string[] = [];
+  onopen: (() => void) | null = null;
+  onmessage: ((ev: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  send(data: string) {
+    this.sent.push(data);
+  }
+  close() {}
+  emit(msg: unknown) {
+    act(() => this.onmessage?.({ data: JSON.stringify(msg) }));
+  }
+}
+
+function setup() {
+  const requests: URL[] = [];
+  const sockets: FakeSocket[] = [];
+  const fetch = (async (req: Request) => {
+    const url = new URL(req.url);
+    requests.push(url);
+    const body = (() => {
+      switch (url.pathname) {
+        case "/api/v1/hello":
+          return { version: "0.1.0" };
+        case "/api/v1/ws":
+          return [{ id: "w1", name: "shapes", root: "/src/shapes", watch: "watching" }];
+        case "/api/v1/ws/w1/files":
+          return { counts: { fresh: 1, stale: 0, failed: 0, skipped: 0 }, items: [] };
+        default:
+          return { items: [] };
+      }
+    })();
+    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  }) as unknown as typeof globalThis.fetch;
+  const connect = () => {
+    const s = new FakeSocket();
+    sockets.push(s);
+    queueMicrotask(() => {
+      s.onopen?.();
+      s.emit({ type: "hello", seq: 1 });
+    });
+    return s;
+  };
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <App
+        api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })}
+        history={createMemoryHistory({ initialEntries: ["/index-status"] })}
+        events={connect}
+      />
+    </QueryClientProvider>,
+  );
+  return { requests, sockets };
+}
+
+afterEach(() => {
+  cleanup();
+  useLive.setState({ status: "connecting", watch: undefined, jobs: {} }, false);
+});
+
+describe("live updates", () => {
+  it("shows the watcher state from the workspace, then from watch.state events", async () => {
+    const { sockets } = setup();
+    const footer = (await screen.findByText("Server 0.1.0")).closest("footer") as HTMLElement;
+    await waitFor(() => expect(footer.textContent).toContain("Watching for changes"));
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    sockets[0]?.emit({
+      seq: 2,
+      type: "watch.state",
+      workspace: "w1",
+      data: { state: "stopped", reason: "too many files" },
+    });
+    expect(footer.textContent).toContain("Not watching: saved files are not re-indexed (too many files)");
+  });
+
+  it("shows a system index job's progress until it ends, then refreshes the files", async () => {
+    const { sockets, requests } = setup();
+    await screen.findByText("Server 0.1.0");
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    const s = sockets[0] as FakeSocket;
+    s.emit({ seq: 2, type: "job.created", workspace: "w1", data: { id: "j1", type: "index", started_by: "system" } });
+    s.emit({ seq: 3, type: "job.progress", workspace: "w1", data: { id: "j1", progress: 0.42 } });
+    expect(screen.getAllByText(/Indexing 42%/).length).toBeGreaterThan(0);
+    const before = requests.filter((u) => u.pathname.endsWith("/files")).length;
+    s.emit({ seq: 4, type: "job.done", workspace: "w1", data: { id: "j1", type: "index" } });
+    expect(screen.queryByText(/Indexing 42%/)).toBeNull();
+    await waitFor(() => expect(requests.filter((u) => u.pathname.endsWith("/files")).length).toBeGreaterThan(before));
+  });
+
+  it("refetches what an index.updated event touched, and says when the stream drops", async () => {
+    const { sockets, requests } = setup();
+    await screen.findByText("Server 0.1.0");
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    const s = sockets[0] as FakeSocket;
+    const before = requests.filter((u) => u.pathname.endsWith("/files")).length;
+    s.emit({ seq: 2, type: "index.updated", workspace: "w1", data: { paths: ["app/area.py"] } });
+    await waitFor(() => expect(requests.filter((u) => u.pathname.endsWith("/files")).length).toBeGreaterThan(before));
+    act(() => s.onclose?.());
+    expect(await screen.findByText("Reconnecting to the server")).toBeTruthy();
+  });
+});
