@@ -20,6 +20,48 @@ We build the full product from the ground up in seven phases, with AI coding age
 
 6.  **Pin and verify.** Exact versions for tree-sitter, grammars and the MCP SDK. Upgrades go through golden-file tests.
 
+## Work queue
+
+The ordered list agents work from (AGENTS.md, "The loop"). The top item is next. Each line is one pull
+request; update this list in the PR that changes it. Reproduced correctness bugs come before features,
+because the file watcher and every later phase build on the index being right.
+
+**Done so far:** NAV-01 filters (#14); index integrity (#16); incremental edge refresh and the
+unchanged-file skip (#21); Explorer API, typed REST and `/source` (#23); consistent reads (#24); file
+watcher with nested `.gitignore` (#25); index accuracy (#26); go to definition and find references
+(#28); project stats (#30); watcher jobs and polling fallback (#31); call hierarchy and module graph
+(#32); incremental import tier (#33); parse pool and batch writes (#34); reads and writes (#35, #39);
+Jedi upgrade of Python calls (#38). Frontend: design fixes (#17), web workspace and shell (#18, #19),
+Explorer search (#22), inspector Code and Relations tabs (#27), file tree (#29), Index status screen
+(#36), re-index error handling (#37).
+
+**Backend lane**
+
+1. In review: JavaScript and TypeScript adapters with relative imports (IDX-02, IDX-03; #40); Jedi
+   finds and loads modules in a helper process (IDX-07; #41).
+2. `tsconfig.json` paths and workspace packages (IDX-03), with #40's follow-ups: the name fallback
+   stays within one language, ambiguous module names, `require` edge cases, an incremental-equals-full
+   test for JS and TS.
+3. C++ adapter (IDX-02, IDX-03): includes, namespaces, classes, overload tags; `compile_commands.json`
+   detection. The last language for G1.
+4. Owner-approved CI and review changes:
+   - role review: `openapi.json` reviewed by its diff, empty new files counted as shown;
+   - a CI job on the minimum SQLite version (3.43);
+   - a timed check of the 1 s re-index budget;
+   - the review-system tidy-ups (ADR-25): a dedicated exception in `review()`, `httpx.Response`
+     typing in the test fake, a renamed protected file reviewed under its old path too, and
+     "usually" wording in ADR-25.
+5. Edge confidence filters in MCP and REST (IDX-05); open in editor (VS Code, JetBrains, custom).
+
+**Frontend lane** (restarted by the owner)
+
+1. Watcher state in the status line and Index status; live refresh from `index.updated` paths (IDX-06).
+2. Code tab: definition and references (NAV-02, #28), including reads and writes.
+3. Call tree view (VIEW-08) and overview graph (VIEW-01), on `/symbol/calls` and `/graph/modules`.
+4. Project Stats screen (STATS-01 to STATS-03, #30).
+5. Edge confidence and the precise job's progress (IDX-07).
+6. Focus graph (VIEW-02): the N-hop neighbourhood of a symbol.
+
 ## Repository layout
 
 One monorepo holds the Python engine, the frontend, the adapters and the test fixtures. Each adapter is its own package folder so it can be tested alone.

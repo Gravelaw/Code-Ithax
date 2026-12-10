@@ -34,7 +34,7 @@ const FILES = [
   },
 ];
 
-function setup() {
+function setup(opts: { startStatus?: number; jobStatus?: number } = {}) {
   const requests: Request[] = [];
   let jobPolls = 0;
   const fetch = (async (req: Request) => {
@@ -53,7 +53,15 @@ function setup() {
       if (url.pathname === "/api/v1/ws/w1/jobs/j1") return { state: ++jobPolls > 1 ? "done" : "running" };
       return { status: 404 };
     })();
-    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    const status_ = url.pathname.endsWith("/index")
+      ? (opts.startStatus ?? 200)
+      : url.pathname.includes("/jobs/")
+        ? (opts.jobStatus ?? 200)
+        : 200;
+    return new Response(JSON.stringify(status_ === 200 ? body : { status: status_, detail: "boom" }), {
+      status: status_,
+      headers: { "content-type": "application/json" },
+    });
   }) as unknown as typeof globalThis.fetch;
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -100,11 +108,30 @@ describe("index status", () => {
     expect(within(inspector).getByText(/Fixed it\? Re-index to check/)).toBeTruthy();
     await user.click(within(inspector).getByRole("button", { name: "Re-index the workspace" }));
     expect(requests.some((r) => r.method === "POST" && r.url.endsWith("/api/v1/ws/w1/index"))).toBe(true);
-    await waitFor(
-      () => expect(within(inspector).getByRole("button", { name: "Re-index the workspace" })).toBeTruthy(),
-      {
-        timeout: 3000,
-      },
-    );
+    const busy = await within(inspector).findByRole("button", { name: "Re-indexing the workspace" });
+    expect(busy.hasAttribute("disabled") || busy.getAttribute("aria-disabled") === "true").toBe(true);
+    const filesBefore = requests.filter((r) => r.url.includes("/files")).length;
+    await within(inspector).findByRole("button", { name: "Re-index the workspace" }, { timeout: 3000 });
+    await waitFor(() => expect(requests.filter((r) => r.url.includes("/files")).length).toBeGreaterThan(filesBefore));
+  });
+
+  it("says so when the re-index cannot start, and keeps the button usable", async () => {
+    const user = userEvent.setup();
+    setup({ startStatus: 500 });
+    await user.click(await screen.findByText("app/bad.py"));
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    await user.click(within(inspector).getByRole("button", { name: "Re-index the workspace" }));
+    expect((await within(inspector).findByRole("alert")).textContent).toMatch(/Could not start the re-index/);
+    expect(within(inspector).getByRole("button", { name: "Re-index the workspace" })).toBeTruthy();
+  });
+
+  it("frees the button when the job can no longer be read", async () => {
+    const user = userEvent.setup();
+    setup({ jobStatus: 404 });
+    await user.click(await screen.findByText("app/bad.py"));
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    await user.click(within(inspector).getByRole("button", { name: "Re-index the workspace" }));
+    expect((await within(inspector).findByRole("alert")).textContent).toMatch(/Lost track of the re-index job/);
+    expect(within(inspector).getByRole("button", { name: "Re-index the workspace" })).toBeTruthy();
   });
 });
