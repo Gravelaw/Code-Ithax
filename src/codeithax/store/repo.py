@@ -263,12 +263,17 @@ class Store:
                         content_hash,
                     )
 
-            # A new definition can make a unique-name match ambiguous: re-check those refs.
+            # A new definition can make a unique-name match ambiguous, or shadow a submodule that an
+            # import bound to: re-check those refs.
             names = sorted(new_names)
             for i in range(0, len(names), 500):
                 chunk = names[i : i + 500]
                 marks = ",".join("?" * len(chunk))
-                self._unresolve(c, f"how='name' AND name_sid IN ({marks})", tuple(chunk))
+                self._unresolve(c, f"how IN ('name', 'import') AND name_sid IN ({marks})", tuple(chunk))
+            if not old:
+                # A new file changes the module set: an import bound by suffix may now have an exact match
+                # or be ambiguous. Re-run the import tier for every import-bound ref (incremental == full).
+                self._unresolve(c, "how='import'", ())
 
             for r in facts.references:
                 src = new_sids.get(r.src_qualname)
@@ -390,7 +395,10 @@ class Store:
                        FROM idx.refs r JOIN idx.files f ON f.id=r.file_id WHERE r.id=?""",
                     (ref_id,),
                 ).fetchone()
-                if row is None or row[1] == dst:
+                if row is None:
+                    continue
+                if row[1] == dst:  # an import that names the referring symbol itself: nothing to bind
+                    c.execute("UPDATE idx.refs SET how='external' WHERE id=?", (ref_id,))
                     continue
                 c.execute("UPDATE idx.refs SET dst=?, how='import' WHERE id=?", (dst, ref_id))
                 self._add_evidence(

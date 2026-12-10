@@ -109,7 +109,8 @@ CREATE TABLE IF NOT EXISTS refs (
   kind INTEGER NOT NULL,
   line INTEGER, col INTEGER, args TEXT,
   dst INTEGER,                                   -- resolved target sid, NULL while unresolved
-  how TEXT                                       -- local|import|name|precise, how dst was found
+  how TEXT                                       -- local|import|name|precise: how dst was found;
+                                                 -- external: names an import whose target is not indexed
 );
 CREATE INDEX IF NOT EXISTS refs_name ON refs(name_sid);
 CREATE INDEX IF NOT EXISTS refs_dst ON refs(dst);

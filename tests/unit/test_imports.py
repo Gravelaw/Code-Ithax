@@ -118,3 +118,36 @@ def test_module_added_later_resolves_on_next_index(tmp_path: Path) -> None:
     index_workspace(root, st)
     assert ("py:app.py:run", "py:shapes.py:area", "calls", "medium") in st.edge_snapshot()
     st.close()
+
+
+@pytest.mark.parametrize(
+    ("start", "added"),
+    [
+        # a suffix match becomes ambiguous when a second module with the same suffix appears
+        (
+            {"a/util.py": "def f():\n    pass\n", "app.py": "from util import f\n\ndef run():\n    f()\n"},
+            {"b/util.py": "def f():\n    pass\n"},
+        ),
+        # a suffix match is replaced by an exact one
+        (
+            {"src/lib/core.py": "def go():\n    pass\n", "app.py": "from lib.core import go\n\ndef run():\n    go()\n"},
+            {"lib/core.py": "def go():\n    pass\n"},
+        ),
+        # a submodule binding is replaced by a name the package itself defines
+        (
+            {"pkg/__init__.py": "", "pkg/x.py": "", "app.py": "from pkg import x\n"},
+            {"pkg/__init__.py": "def x():\n    pass\n"},
+        ),
+    ],
+    ids=["add_ambiguous_module", "add_exact_module", "package_name_shadows_submodule"],
+)
+def test_incremental_equals_full_when_modules_change(
+    tmp_path: Path, start: dict[str, str], added: dict[str, str]
+) -> None:
+    root = _project(tmp_path / "p", start)
+    st = Store(tmp_path / "inc")
+    index_workspace(root, st)
+    _project(root, added)
+    index_workspace(root, st)
+    assert st.edge_snapshot() == _edges(root, tmp_path / "full")
+    st.close()
