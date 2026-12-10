@@ -38,6 +38,7 @@ def test_config_prompts_exist(roles: list[rr.Role]) -> None:
         ("pyproject.toml", "code-reviewer"),
         ("uv.lock", "code-reviewer"),
         ("web/pnpm-lock.yaml", "code-reviewer"),
+        ("web/package.json", "code-reviewer"),
     ],
 )
 def test_paths_map_to_roles(roles: list[rr.Role], path: str, role: str) -> None:
@@ -117,3 +118,10 @@ def test_http_errors_are_described_without_credentials() -> None:
 def test_lockfiles_are_reviewed_from_the_diff_only() -> None:
     assert rr.is_lockfile("uv.lock") and rr.is_lockfile("web/pnpm-lock.yaml")
     assert not rr.is_lockfile("src/codeithax/store/repo.py")
+
+
+def test_cut_diffs_are_marked() -> None:
+    _, user = rr.build_prompt("C", "R", {"title": "t"}, {"uv.lock": "+" * (rr.MAX_FILE_CHARS + 10)}, {})
+    assert "DIFF CUT" in user
+    _, user = rr.build_prompt("C", "R", {"title": "t"}, {"uv.lock": "+small"}, {})
+    assert "DIFF CUT" not in user

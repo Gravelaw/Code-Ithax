@@ -158,12 +158,15 @@ The three protected-file roles left ordinary code changes with only CI and an ex
 which was often unavailable because of its usage limits. A fourth role, the code reviewer, now reviews
 changes to code.
 
-- **Scope.** `src/**`, `scripts/**`, `tests/**`, `pyproject.toml` and lockfiles (`uv.lock`,
-  `pnpm-lock.yaml`, `package-lock.json`). Lockfiles are reviewed from their diff only, against the
-  manifest change in the same PR, so a dependency change never goes unreviewed. Not covered:
-  `.github/`, `AGENTS.md` and `CLAUDE.md` (owned by a person, CODEOWNERS), docs other than ADRs, and
-  any future source tree outside these paths (for example `web/`), which must be added to
-  `.github/review-roles.json` when it appears.
+- **Scope.** `src/**`, `scripts/**`, `tests/**`, the manifests `pyproject.toml` and `package.json`,
+  and the lockfiles `uv.lock`, `pnpm-lock.yaml` and `package-lock.json`. Lockfiles are reviewed from
+  their diff only, against any manifest change in the same PR. A diff longer than 60,000 characters is
+  cut, and GitHub returns no diff at all for very large changes; the prompt marks both, and the reviewer
+  must then request changes and ask for a smaller update, so a dependency change is never approved
+  unseen. The code reviewer does not cover: `.github/`, `AGENTS.md` and `CLAUDE.md` (owned by a person,
+  CODEOWNERS); ADRs (the principal solutions architect role); other docs; and any future source tree
+  outside these paths (for example `web/src`), which must be added to `.github/review-roles.json` when
+  it appears.
 - **Rules it applies.** Each role in `.github/review-roles.json` may list `context` files. The code
   reviewer lists `AGENTS.md`. Like the role prompts, context files are read from the base branch
   checkout, never from the pull request head, so a pull request cannot change the rules it is judged by.

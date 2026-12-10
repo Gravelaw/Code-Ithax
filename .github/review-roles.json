@@ -38,6 +38,7 @@
         "tests/**",
         "pyproject.toml",
         "uv.lock",
+        "**/package.json",
         "**/pnpm-lock.yaml",
         "**/package-lock.json"
       ],

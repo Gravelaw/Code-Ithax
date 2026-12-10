@@ -135,7 +135,9 @@ def build_prompt(
     parts = ["PULL REQUEST DATA", f"Title: {pr.get('title', '')}", "Description:", pr.get("body") or "(none)", ""]
     parts.append("Changed protected files (unified diff):")
     for path, patch in diffs.items():
-        parts.append(f"=== {path} ===\n{patch[:MAX_FILE_CHARS]}")
+        cut = len(patch) > MAX_FILE_CHARS
+        note = " (DIFF CUT: only the first 60,000 characters are shown)" if cut else ""
+        parts.append(f"=== {path} ==={note}\n{patch[:MAX_FILE_CHARS]}")
     parts.append("\nFull contents at the PR head (protected files and the fixture sources they describe):")
     total = sum(len(p) for p in parts)
     for path, text in contents.items():
@@ -293,7 +295,12 @@ def main() -> int:
         return 1
 
     common = (ROOT / ".github" / "review-roles" / "_common.md").read_text("utf-8")
-    patches = {f["filename"]: f.get("patch") or f"(no text diff: {f.get('status')})" for f in changed}
+    # GitHub omits the patch for very large diffs; the reviewer is told and must not approve blind.
+    patches = {
+        f["filename"]: f.get("patch")
+        or f"(NO DIFF AVAILABLE: GitHub did not return a text diff; status {f.get('status')})"
+        for f in changed
+    }
     all_paths: list[str] | None = None
     failed = False
     for role in roles:
