@@ -45,19 +45,26 @@ export function layout(
   };
   for (const id of [...ids].sort()) if (!state.has(id)) visit(id);
 
-  // Longest path from a source over the forward edges gives each node its column.
+  // Longest path from a source over the forward edges gives each node its column. The forward edges
+  // form a DAG, so one pass in topological order (Kahn) is enough: linear in nodes and edges.
   const rank = new Map<string, number>([...ids].map((id) => [id, 0]));
   const forward = merged.filter((l) => !back.has(`${l.src}\u0000${l.dst}`));
-  for (let pass = 0; pass < ids.size; pass++) {
-    let changed = false;
-    for (const l of forward) {
-      const r = (rank.get(l.src) ?? 0) + 1;
-      if (r > (rank.get(l.dst) ?? 0)) {
-        rank.set(l.dst, r);
-        changed = true;
-      }
+  const next = new Map<string, string[]>();
+  const indegree = new Map<string, number>([...ids].map((id) => [id, 0]));
+  for (const l of forward) {
+    next.set(l.src, [...(next.get(l.src) ?? []), l.dst]);
+    indegree.set(l.dst, (indegree.get(l.dst) ?? 0) + 1);
+  }
+  const ready = [...ids].filter((id) => indegree.get(id) === 0);
+  while (ready.length > 0) {
+    const id = ready.pop() as string;
+    const r = (rank.get(id) ?? 0) + 1;
+    for (const dst of next.get(id) ?? []) {
+      if (r > (rank.get(dst) ?? 0)) rank.set(dst, r);
+      const left = (indegree.get(dst) ?? 0) - 1;
+      indegree.set(dst, left);
+      if (left === 0) ready.push(dst);
     }
-    if (!changed) break;
   }
 
   const columns = new Map<number, ModNode[]>();

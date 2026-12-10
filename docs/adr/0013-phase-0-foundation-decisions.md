@@ -311,8 +311,8 @@ shipped as plain DOM.
 **Decision.**
 - The Overview draws the capped module graph as SVG with a small layered layout of our own
   (`web/packages/app/src/screens/overview/layout.ts`): dependencies point left to right, cycles are drawn
-  as back edges, and a folder drills down to its files. The layout runs on the main thread; it is linear
-  in nodes and edges.
+  as back edges, and a folder drills down to its files. The layout runs on the main thread; it ranks
+  nodes in one topological pass, linear in nodes and edges.
 - The call tree stays a DOM tree.
 - No graph library is added for these views. A view that needs compound nodes, free layout or more than
   about 500 nodes on screen (the Focus graph, VIEW-02, is the first candidate) picks its library in its
@@ -324,5 +324,9 @@ shipped as plain DOM.
 - The scale target moves to the server: a large project is read by narrowing the prefix or the
   confidence filter, and the truncation note says so. Drawing thousands of nodes at once is ruled out for
   these views.
-- `docs/product/architecture.md` (the Graph pane and the libraries table) is superseded on this point by
-  this ADR until the next export of the Architecture doc.
+- NFR-04 is amended to match (owner's decision, 2026-12-10). It asked for an Overview above 30 frames per
+  second at 20,000 visible nodes; it now asks for that frame rate at the server's cap of 2,000 nodes (200
+  by default), and a larger project is read by drilling down. This gives up seeing a whole large
+  project as one picture of individual files.
+- `docs/product/architecture.md` (the Graph pane, the libraries table and ADR-05's row) and
+  `docs/product/spec.md` (NFR-04) are updated in the same change.

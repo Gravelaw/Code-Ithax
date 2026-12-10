@@ -18,6 +18,13 @@ describe("module graph layout", () => {
     expect(rank).toEqual({ api: 0, services: 1, store: 2, core: 2 });
   });
 
+  it("ranks a long chain whose edges arrive in reverse order", () => {
+    const ids = Array.from({ length: 40 }, (_, i) => `m${String(i).padStart(2, "0")}`);
+    const edges = ids.slice(1).map((dst, i) => ({ src: ids[i] as string, dst, kind: "imports", count: 1 }));
+    const { placed } = layout(ids.map(node), edges.reverse());
+    expect(placed.find((p) => p.id === "m39")?.rank).toBe(39);
+  });
+
   it("breaks a cycle at the edge that closes it and draws that edge backwards", () => {
     const { links, placed } = layout(
       [node("a"), node("b")],
