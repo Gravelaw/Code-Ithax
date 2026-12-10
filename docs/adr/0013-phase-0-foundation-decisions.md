@@ -298,10 +298,12 @@ the Codex code review that the owner's other projects already use.
 **Addendum (2026-12-10, by the repository owner): Claude review while Codex is at its usage limit.**
 Codex reached its usage limit on the day ADR-26 was adopted, which left every pull request waiting.
 The owner decided that a Claude review stands in for Codex while its limit holds (AGENTS.md, "The loop",
-step 6). It runs in a fresh agent that did not write the change and sees only the diff and the
+step 6). It runs in a new agent that did not write the change and sees only the diff and the
 repository's rules, so it is not the author grading its own work; it uses the author's Claude session,
-not an API key or workflow, so no credential returns to this repository. Its findings are posted as one
-PR comment naming the head SHA and are handled like Codex's. What it gives up: the reviewer and the
+not an API key or workflow, so no credential returns to this repository. Each head gets one review, posted
+word for word with its prompt as a PR review whose inline comments are threads; they are handled and
+resolved like Codex's, so an open P1 still blocks the merge. The author still starts the reviewer and
+posts its result: the prompt in the review and the owner's ability to re-review are the check on that. What it gives up: the reviewer and the
 author share a model family, so their blind spots overlap more than with Codex; the owner can still
 review any PR, and Codex resumes once its limit resets.
 

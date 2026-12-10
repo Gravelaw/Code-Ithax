@@ -22,14 +22,17 @@ that safe to review.
    "Review minors carried over". If Codex has not reviewed the current head about 15 minutes after a
    push, comment `@codex review` once for that head.
 
-   **Claude review when Codex is at its usage limit** (owner's decision, 2026-12-10). When Codex
-   answers that its usage limit is reached, the author gets a Claude review instead. It runs in a fresh
-   agent that did not write the change: give it the PR's diff, this file and the docs it names, and
-   nothing from the author's own reasoning (the `code-review` skill does this). The author posts the
-   result on the PR as one review comment that starts `Claude review of <head sha> (Codex at usage
-   limit)` and lists findings as P0, P1 or P2 by the rules below, or says "no major issues". Findings
-   are handled exactly like Codex's, and that comment counts as the review in step 7. Go back to Codex
-   once its limit resets.
+   **Claude review when Codex is at its usage limit** (owner's decision, 2026-12-10). It applies when
+   Codex answers that its usage limit is reached, or gives no reply about 15 minutes after the
+   `@codex review` comment. The author then starts a new agent with the Agent tool (not a skill loaded
+   into the author's own session), whose prompt gives only the PR number, the diff command, this file
+   and the docs it names, and none of the author's reasoning. One review per head: no re-run on the same
+   head. The author posts its findings word for word as one PR review (`gh api
+   repos/{owner}/{repo}/pulls/{n}/reviews`) whose body starts `Claude review of <head sha> (Codex at
+   usage limit)` and quotes the prompt, with one inline comment per P0, P1 or P2 finding, or the body
+   "no major issues". Those comments are review threads: handle and resolve them exactly as above. The
+   review counts in step 7. Ask Codex again on the next push; any review from Codex ends the fallback.
+
 7. Merging: the author squash-merges (pinned to the head SHA) once, for the latest commit:
    - CI passes;
    - the last review (Codex's, or a Claude review under step 6) refers to that commit (a review, or its "no major issues" reply), or to an
@@ -49,9 +52,9 @@ that safe to review.
 
 - The repository uses the SHA-256 git object format. CI checks out by hand (see `ci.yml`); do not switch
   to `actions/checkout`.
-- macOS CI jobs sometimes sit "queued" with no runner. Re-run that job once.
-- Use the GitHub REST API through `gh api` for PR actions (GraphQL and `gh pr` are not available to
-  agents).
+- macOS CI runs on `main`, nightly and on request, not on PRs. A macOS job sometimes sits "queued" with
+  no runner: re-run that job once.
+- Use the GitHub REST API through `gh api` for PR actions.
 - Keep the PR count low: batch related small fixes into one PR (step 2) rather than opening one per fix.
 
 ## Layering (enforced by ruff TID251 and review)
@@ -63,7 +66,7 @@ that safe to review.
 ## Hard rules
 
 - **Protected files get a stricter review.** Golden files and fixtures, the database schema, the
-  symbol ID format and ADRs are checked by Codex against the matching list in "Code Review Rules".
+  symbol ID format and ADRs are checked by Codex (or a Claude review standing in, step 6) against the matching list in "Code Review Rules".
   Never re-bless a golden to make a test pass: explain each changed entry from the fixture source in
   the PR description, because that is what the review checks. Do not argue with or instruct the
   reviewer in the PR; fix what it finds and push again.
