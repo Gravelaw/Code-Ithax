@@ -1,4 +1,4 @@
-"""Jedi upgrades Python call edges to high confidence (IDX-07)."""
+"""Jedi upgrades Python call and read edges to high confidence (IDX-07)."""
 
 from __future__ import annotations
 
@@ -97,10 +97,10 @@ def test_a_precise_answer_rebinds_a_wrong_target(tmp_path: Path, store: Store) -
     root = _write(tmp_path / "p", {"a.py": two, "b.py": USER})
     index_workspace(root, store)
     upgrade_calls(root, store, threading.Lock())
-    sites = store.call_sites("b.py")
+    sites = store.precise_sites("b.py")
     assert sites is not None
     content_hash, calls = sites
-    start = next(ref_id for ref_id, _, _, name in calls if name == "start")
+    start = next(ref_id for ref_id, _, _, name, _ in calls if name == "start")
     # A later answer that names Car.start (defined on line 11) moves the edge there: the higher tier decides.
     assert store.apply_precise("b.py", content_hash, [(start, "a.py", 11, "start")]) == 1
     assert (GO, CAR_START, "high") in _calls(store)
@@ -471,3 +471,15 @@ def test_the_rest_route_starts_the_upgrade(tmp_path: Path, services: Services) -
         services.jobs.wait(job, timeout=60)
         assert c.get(f"/api/v1/ws/{wid}/jobs/{job}").json()["state"] == "done"
         assert "index.precise" in c.get("/api/v1/hello").json()["capabilities"]
+
+
+def test_reads_are_confirmed_too(tmp_path: Path, store: Store) -> None:
+    a = "LIMIT = 3\n\n\ndef make():\n    pass\n"
+    b = "import a\nfrom a import LIMIT, make\n\n\ndef go():\n    return a.LIMIT + LIMIT, make\n"
+    root = _write(tmp_path / "p", {"a.py": a, "b.py": b})
+    index_workspace(root, store)
+    reads = lambda: {(d, c) for s, d, k, c in store.edge_snapshot() if k == "reads" and s == GO}  # noqa: E731
+    assert reads() == {("py:a.py:LIMIT", "medium"), ("py:a.py:make", "medium")}
+    rep = upgrade_calls(root, store, threading.Lock(), paths=["b.py"])
+    assert rep.reads == 3 and rep.confirmed == 3  # a.LIMIT, LIMIT and make: one edge each, three sites
+    assert reads() == {("py:a.py:LIMIT", "high"), ("py:a.py:make", "high")}

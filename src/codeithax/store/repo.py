@@ -770,9 +770,9 @@ class Store:
             c.executemany("UPDATE idx.refs SET how='external' WHERE id=? AND dst IS NULL", [(i,) for i in external])
             self._refresh_edges(c)
 
-    def call_sites(self, path: str) -> tuple[bytes, list[tuple[int, int, int, str]]] | None:
-        """The content hash an indexed file's facts describe, and its calls as (ref id, line, byte column,
-        name). None for a file that is not indexed."""
+    def precise_sites(self, path: str) -> tuple[bytes, list[tuple[int, int, int, str, EdgeKind]]] | None:
+        """The content hash an indexed file's facts describe, and its calls and reads as (ref id, line,
+        byte column, name, kind). None for a file that is not indexed."""
         rows = self._own(
             """SELECT f.content_hash FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid
                WHERE p.s=? AND f.state='indexed'""",
@@ -781,15 +781,15 @@ class Store:
         if not rows:
             return None
         calls = self._own(
-            """SELECT r.id, r.line, r.col, n.s FROM idx.refs r JOIN idx.files f ON f.id=r.file_id
+            """SELECT r.id, r.line, r.col, n.s, r.kind FROM idx.refs r JOIN idx.files f ON f.id=r.file_id
                JOIN idx.strs p ON p.id=f.path_sid JOIN idx.strs n ON n.id=r.name_sid
-               WHERE p.s=? AND r.kind=? ORDER BY r.id""",
-            (path, int(EdgeKind.CALLS)),
+               WHERE p.s=? AND r.kind IN (?, ?) ORDER BY r.id""",
+            (path, int(EdgeKind.CALLS), int(EdgeKind.READS)),
         )
-        return bytes(rows[0][0]), [(int(r[0]), int(r[1]), int(r[2] or 0), str(r[3])) for r in calls]
+        return bytes(rows[0][0]), [(int(r[0]), int(r[1]), int(r[2] or 0), str(r[3]), EdgeKind(r[4])) for r in calls]
 
     def apply_precise(self, path: str, content_hash: bytes, targets: list[tuple[int, str, int, str]]) -> int:
-        """Record a precise indexer's answers for calls in one file: (ref id, target path, target line,
+        """Record a precise indexer's answers for calls and reads in one file: (ref id, target path, target line,
         target name), the target being the innermost symbol with that name around that line.
 
         Each answer becomes the ref's only evidence, JEDI at high confidence; a ref bound to another

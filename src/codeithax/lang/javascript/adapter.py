@@ -358,6 +358,8 @@ class _Extractor:
             self._define(decl, outer, name, kind, parent_q, _text(decl)[:200])
         if value is not None:
             self._calls(value, owner_q, class_q)
+        for default in _defaults(target, []):  # const { a = make() } = p
+            self._calls(default, owner_q, class_q)
 
     def _function(
         self, fn: Node, outer: Node, name: str, parent_q: str | None, class_q: str | None, kind: SymbolKind

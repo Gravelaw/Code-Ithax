@@ -602,3 +602,11 @@ def test_a_lowercase_jsx_tag_is_an_element_not_a_name() -> None:
     src = "const div = 1;\nconst Div = 2;\nfunction f() { return <div><Div /></div>; }\n"
     facts = TypeScriptAdapter().extract("src/m.tsx", src.encode())
     assert _uses(facts) == {("READS", "f", "Div", None, "Div")}
+
+
+def test_destructuring_defaults_in_a_body_are_walked() -> None:
+    facts = js(
+        "const T = 1;\nfunction make() {}\nfunction f(p) { const { a = T, b = make() } = p; }\nconst [c = T] = [];\n"
+    )
+    got = {(r.kind.name, r.src_qualname, r.name) for r in facts.references if r.kind != EdgeKind.IMPORTS}
+    assert got == {("READS", "f", "T"), ("CALLS", "f", "make"), ("READS", "<module>", "T")}
