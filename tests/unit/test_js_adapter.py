@@ -1,0 +1,307 @@
+"""JavaScript and TypeScript extraction and import resolution (Build Plan Phase 1, IDX-02, IDX-03)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from codeithax.core.models import EdgeKind, FileFacts, SymbolKind
+from codeithax.index.indexer import index_workspace
+from codeithax.lang.javascript.adapter import (
+    JavaScriptAdapter,
+    TypeScriptAdapter,
+    is_test_path,
+    module_name,
+    specifier_module,
+)
+from codeithax.store.repo import Store
+
+
+def ts(src: str, path: str = "src/m.ts") -> FileFacts:
+    return TypeScriptAdapter().extract(path, src.encode())
+
+
+def js(src: str, path: str = "src/m.js") -> FileFacts:
+    return JavaScriptAdapter().extract(path, src.encode())
+
+
+def kinds(facts: FileFacts) -> dict[str, str]:
+    return {d.qualname: d.kind.name.lower() for d in facts.definitions}
+
+
+def test_module_names_and_specifiers() -> None:
+    assert module_name("src/geometry.ts") == "/src/geometry"
+    assert module_name("src/types.d.ts") == "/src/types"
+    assert module_name("src/ui/index.tsx") == "/src/ui"
+    assert module_name("index.js") == "/"
+    assert specifier_module("src/app.ts", "./geometry.js") == "/src/geometry"
+    assert specifier_module("src/app/main.ts", "../ui") == "/src/ui"
+    assert specifier_module("src/app.ts", "react") == "react"  # a package, never a workspace path
+    assert specifier_module("src/app.ts", "@scope/pkg/sub") == "@scope/pkg/sub"
+
+
+def test_test_paths() -> None:
+    assert is_test_path("src/cart.test.ts") and is_test_path("src/cart.spec.jsx")
+    assert is_test_path("src/__tests__/cart.ts") and is_test_path("test/cart.js")
+    assert not is_test_path("src/testing.ts") and not is_test_path("src/spec.ts")
+
+
+def test_typescript_definitions() -> None:
+    src = (
+        "export interface Shape extends Base { area(): number; }\n"
+        "export type Id = string;\n"
+        "export enum Color { Red }\n"
+        "export const LIMIT = 3, ratio = 0.5;\n"
+        "export function over(a: string): void;\n"
+        "export function over(a: any) {}\n"
+        "export function declared(x: number): number;\n"
+        "export const make = (x: number) => new Box(x);\n"
+        "namespace NS { export function inner() {} }\n"
+        "export abstract class Box {\n"
+        "  static create = () => new Box(1);\n"
+        "  size = 3;\n"
+        "  constructor(n: number) {}\n"
+        "  abstract draw(): void;\n"
+        "}\n"
+        "function outer() { function nested() {} const arrow = () => 1; const local = 2; }\n"
+    )
+    assert kinds(ts(src)) == {
+        "<module>": "module",
+        "Shape": "interface",
+        "Id": "type_alias",
+        "Color": "enum",
+        "LIMIT": "constant",
+        "ratio": "variable",
+        "over": "function",  # the overload signature is not a second symbol
+        "declared": "function",  # a signature with no body is the only definition
+        "make": "function",
+        "NS": "namespace",
+        "NS.inner": "function",
+        "Box": "class",
+        "Box.create": "method",
+        "Box.constructor": "method",
+        "Box.draw": "method",
+        "outer": "function",
+        "outer.nested": "function",
+        "outer.arrow": "function",
+    }
+    inherits = [(r.src_qualname, r.name) for r in ts(src).references if r.kind == EdgeKind.INHERITS]
+    assert inherits == [("Shape", "Base")]
+
+
+def test_class_overloads_and_declarations() -> None:
+    src = (
+        "class C {\n  f(a: string): void;\n  f(a: any) {}\n  g() { this.f(1); }\n}\n"
+        "declare class D { m(): void; }\n"
+        "declare function h(x: number): void;\n"
+        "export declare const K: number;\n"
+    )
+    facts = ts(src, path="src/m.d.ts")
+    assert kinds(facts) == {
+        "<module>": "module",
+        "C": "class",
+        "C.f": "method",  # the overload signature is not a second symbol
+        "C.g": "method",
+        "D": "class",
+        "D.m": "method",  # a signature with no implementation is the definition
+        "h": "function",
+        "K": "constant",  # an upper-case const
+    }
+    method = next(d for d in facts.definitions if d.qualname == "C.f")
+    assert method.start_line == 3  # the implementation, not the signature
+    assert [r.local_target for r in facts.references if r.name == "f"] == ["C.f"]
+
+
+def test_member_names_make_valid_ids() -> None:
+    from codeithax.core.ids import SymbolId, make_id
+
+    src = (
+        "class C {\n"
+        "  #secret() { helper(); }\n"
+        "  'a-b'() {}\n"
+        "  'x.y'() {}\n"
+        "  0() {}\n"
+        "  [Symbol.iterator]() { helper(); }\n"
+        "}\n"
+        "function helper() {}\n"
+    )
+    facts = js(src)
+    assert [d.qualname for d in facts.definitions if d.parent_qualname == "C"] == ["C.#secret", "C.a-b", "C.0"]
+    # The computed member is no symbol; its call belongs to the class.
+    assert ("C", "helper") in {(r.src_qualname, r.name) for r in facts.references if r.kind == EdgeKind.CALLS}
+    for d in facts.definitions:  # every ID, built as the store builds it, parses back to its parts
+        assert SymbolId.parse(make_id("js", "src/m.js", d.qualname)).qualname == d.qualname
+
+
+def test_default_exports_and_docs() -> None:
+    facts = ts("/** Makes boxes. */\nexport default function () {}\n")
+    assert [(d.qualname, d.docstring) for d in facts.definitions][1:] == [("default", "Makes boxes.")]
+    named = ts("export default class Box {}\n")
+    assert [(i.alias, i.module, i.name) for i in named.imports] == [("default", "/src/m", "Box")]
+    late = ts("function area() {}\nexport { area as default };\n")
+    assert [(i.alias, i.module, i.name) for i in late.imports] == [("default", "/src/m", "area")]
+
+
+def test_imports_and_reexports() -> None:
+    facts = ts(
+        'import D, { a as b, c } from "./x.js";\n'
+        'import * as ns from "../y";\n'
+        'import "./polyfill";\n'
+        'export { e, f as g } from "./z";\n'
+        'export * from "./all";\n',
+        path="src/app/m.ts",
+    )
+    assert [(i.alias, i.module, i.name) for i in facts.imports] == [
+        ("D", "/src/app/x", "default"),
+        ("b", "/src/app/x", "a"),
+        ("c", "/src/app/x", "c"),
+        ("ns", "/src/y", None),
+        ("e", "/src/app/z", "e"),
+        ("g", "/src/app/z", "f"),
+    ]
+    imports = [(r.name, r.qualifier) for r in facts.references if r.kind == EdgeKind.IMPORTS]
+    assert ("/src/app/polyfill", None) in imports and ("/src/app/all", None) in imports
+    assert ("default", "/src/app/x") in imports and ("/src/y", None) in imports
+
+
+def test_require() -> None:
+    facts = js('const fs = require("fs");\nconst { a, b: c } = require("./lib");\nrequire("./side");\n')
+    assert [(i.alias, i.module, i.name) for i in facts.imports] == [
+        ("fs", "fs", None),
+        ("a", "/src/lib", "a"),
+        ("c", "/src/lib", "b"),
+    ]
+    assert ("/src/side", EdgeKind.IMPORTS) in {(r.name, r.kind) for r in facts.references}
+    assert not [r for r in facts.references if r.kind == EdgeKind.CALLS]  # require is not a call edge
+
+
+def test_calls() -> None:
+    src = (
+        'import * as geo from "./geo";\n'
+        "class A extends B.C {\n"
+        "  m() { this.n(); super.m(); geo.area(1).toFixed(); make().run(); }\n"
+        "  n() {}\n"
+        "}\n"
+        "function make() { return [1].map((x) => helper(x)); }\n"
+        "function helper(x) { return new A(); }\n"
+    )
+    facts = js(src)
+    calls = {
+        (r.src_qualname, r.name, r.qualifier, r.local_target) for r in facts.references if r.kind == EdgeKind.CALLS
+    }
+    assert calls == {
+        ("A.m", "n", None, "A.n"),  # this.n(): the class's own method
+        ("A.m", "m", None, None),  # super.m(): left to the name fallback
+        ("A.m", "area", "geo", None),
+        ("A.m", "toFixed", None, None),
+        ("A.m", "make", None, "make"),
+        ("A.m", "run", None, None),
+        ("make", "map", None, None),
+        ("make", "helper", None, "helper"),  # a callback's calls belong to the enclosing function
+        ("helper", "A", None, "A"),  # new A()
+    }
+    inherits = [(r.name, r.qualifier) for r in facts.references if r.kind == EdgeKind.INHERITS]
+    assert inherits == [("C", "B")]
+
+
+def test_line_counts_tsx_and_errors() -> None:
+    src = (
+        "// a comment\n"
+        "/* block\n"
+        "   comment */\n"
+        "\n"
+        "const t = `line\n"
+        "\n"
+        "`; // trailing\n"
+        "export const App = () => <div>{t}</div>;\n"
+    )
+    facts = TypeScriptAdapter().extract("src/App.tsx", src.encode())
+    assert (facts.loc_code, facts.loc_comment, facts.loc_blank) == (4, 3, 1)
+    assert facts.parse_errors == 0 and "App" in kinds(facts)
+    assert ts("/* x */ const a = 1;\n").loc_code == 1  # code after a one-line comment
+    assert ts("// Code generated by protoc. DO NOT EDIT.\nexport const A = 1;\n").is_generated
+    assert not ts("// Generated by hand.\n").is_generated
+    assert js("var a=1;", path="vendor/lib.min.js").is_generated
+    assert js("var a=1;" * 1000, path="assets/index-C8zI61lK.js").is_generated  # one long line: minified
+    assert not js("var a = 1;\n" * 1000).is_generated
+    broken = ts("export function (\n")
+    assert broken.parse_errors > 0 and broken.parse_error is not None
+
+
+def _index(tmp_path: Path, files: dict[str, str]) -> Store:
+    for rel, text in files.items():
+        (tmp_path / "p" / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "p" / rel).write_text(text)
+    store = Store(tmp_path / "data")
+    index_workspace(tmp_path / "p", store)
+    return store
+
+
+@pytest.fixture
+def edges(tmp_path: Path) -> set[tuple[str, str, str, str]]:
+    store = _index(
+        tmp_path,
+        {
+            "src/geometry.ts": "export function square() {}\nexport function area() {}\n",
+            "src/user.test.ts": "export function check() {}\n",
+            "src/shapes/index.ts": 'export { square as sq } from "../geometry";\nexport default function make() {}\n',
+            "lodash.js": "export function chunk() {}\n",
+            "src/app.ts": (
+                'import { chunk } from "lodash";\n'  # a package, though a root file is named lodash.js
+                'import { square } from "geometry";\n'  # a package: not src/geometry.ts
+                'import { test } from "./user";\n'  # no ./user, and never the module ./user.test
+                'import make, { sq } from "./shapes";\n'  # a folder's index, a re-export, a default
+                "export function run() { chunk(); square(); test(); sq(); make(); }\n"
+            ),
+        },
+    )
+    try:
+        return {e for e in store.edge_snapshot() if e[0] == "ts:src/app.ts:run"}
+    finally:
+        store.close()
+
+
+def test_resolution_through_imports(edges: set[tuple[str, str, str, str]]) -> None:
+    assert edges == {
+        ("ts:src/app.ts:run", "ts:src/geometry.ts:square", "calls", "medium"),  # sq, re-exported by ./shapes
+        ("ts:src/app.ts:run", "ts:src/shapes/index.ts:make", "calls", "medium"),
+    }  # chunk and square are packages and test is missing: none of them falls back to a name match
+
+
+def test_a_module_name_two_files_share(tmp_path: Path) -> None:
+    store = _index(
+        tmp_path,
+        {
+            "src/foo.ts": "export function x() {}\n",
+            "src/foo.js": "export function x() {}\n",  # built output next to the source
+            "src/foo.d.ts": "export declare function x(): void;\n",
+            "src/bar.ts": "export function y() {}\n",
+            "src/bar/index.ts": "export function z() {}\n",  # also the module /src/bar
+            "src/app.ts": (
+                'import { x } from "./foo";\nimport { z } from "./bar";\nexport function run() { x(); z(); }\n'
+            ),
+        },
+    )
+    try:
+        got = {(d, c) for s, d, k, c in store.edge_snapshot() if s == "ts:src/app.ts:run" and k == "calls"}
+    finally:
+        store.close()
+    # The TypeScript source wins over the built and declaration files. Two sources for /src/bar cannot be
+    # told apart, so z is left to the name fallback (one symbol z) rather than called a package.
+    assert got == {("ts:src/foo.ts:x", "medium"), ("ts:src/bar/index.ts:z", "low")}
+
+
+def test_services_list_the_languages() -> None:
+    from codeithax.services.core import Services
+
+    services = Services(workers=1)
+    try:
+        assert {"js", "ts", "py"} <= set(services.langs)
+        assert "interface" in services.SYMBOL_KINDS
+    finally:
+        services.close()
+
+
+def test_symbol_kinds_are_stable() -> None:
+    assert (SymbolKind.INTERFACE, SymbolKind.ENUM, SymbolKind.TYPE_ALIAS, SymbolKind.NAMESPACE) == (13, 14, 15, 16)
