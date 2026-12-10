@@ -121,3 +121,84 @@
   line-height: var(--type-reading-sm-line);
   white-space: pre-wrap;
 }
+.cx-tablist {
+  display: flex;
+  gap: var(--space-4);
+  border-bottom: 1px solid var(--soft);
+  margin-bottom: var(--space-4);
+}
+.cx-tab {
+  padding: var(--space-2) 0;
+  color: var(--text-muted);
+  cursor: pointer;
+  outline: none;
+}
+.cx-tab[data-selected] {
+  color: var(--text);
+  font-weight: 500;
+  box-shadow: inset 0 calc(-1 * var(--selection-bar)) 0 var(--accent);
+}
+.cx-tab[data-focus-visible] {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+}
+.cx-rel {
+  margin-bottom: var(--space-4);
+}
+.cx-rel-head {
+  margin: 0 0 var(--space-1);
+  font-size: var(--type-body-size);
+  font-weight: 500;
+}
+.cx-rel-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cx-edge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--space-2);
+  width: 100%;
+  padding: 6px var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cx-edge-row:hover {
+  background: var(--hover);
+}
+.cx-evidence {
+  margin-left: auto;
+}
+.cx-conf-mark {
+  margin-right: 4px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.cx-figure {
+  margin: 0;
+}
+.cx-source {
+  overflow-x: auto;
+  white-space: pre;
+  line-height: var(--type-code-sm-line);
+}
+.cx-source-n {
+  display: inline-block;
+  width: 4ch;
+  margin-right: var(--space-3);
+  color: var(--text-faint);
+  text-align: right;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.cx-banner {
+  padding: 10px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--soft);
+}
