@@ -34,7 +34,15 @@ const FILES = [
   },
 ];
 
-function setup(opts: { startStatus?: number; jobStatus?: number; precise?: boolean; preciseStatus?: number } = {}) {
+function setup(
+  opts: {
+    startStatus?: number;
+    jobStatus?: number;
+    precise?: boolean;
+    preciseStatus?: number;
+    preciseFails?: boolean;
+  } = {},
+) {
   const requests: Request[] = [];
   let jobPolls = 0;
   const fetch = (async (req: Request) => {
@@ -55,7 +63,9 @@ function setup(opts: { startStatus?: number; jobStatus?: number; precise?: boole
       if (url.pathname === "/api/v1/ws/w1/precise") return { job_id: "p1" };
       if (url.pathname === "/api/v1/ws/w1/jobs/p1")
         return ++jobPolls > 1
-          ? { state: "done", result: { files: 3, calls: 40, confirmed: 31 } }
+          ? opts.preciseFails
+            ? { state: "failed", result: { error: "the workspace is no longer trusted" } }
+            : { state: "done", result: { files: 3, calls: 40, confirmed: 31 } }
           : { state: "running", progress: 0.5 };
       return { status: 404 };
     })();
@@ -168,5 +178,15 @@ describe("index status", () => {
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await user.click(await within(inspector).findByRole("button", { name: "Check Python calls with Jedi" }));
     expect((await within(inspector).findByRole("alert")).textContent).toMatch(/Could not start the Jedi check/);
+  });
+
+  it("says why the Jedi check failed, in the job's own words", async () => {
+    const user = userEvent.setup();
+    setup({ precise: true, preciseFails: true });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("button", { name: "Check Python calls with Jedi" }));
+    expect((await within(inspector).findByRole("alert", {}, { timeout: 3000 })).textContent).toBe(
+      "The Jedi check failed: the workspace is no longer trusted. See Jobs for its log.",
+    );
   });
 });

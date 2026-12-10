@@ -33,7 +33,9 @@ watcher with nested `.gitignore` (#25); index accuracy (#26); go to definition a
 (#32); incremental import tier (#33); parse pool and batch writes (#34); reads and writes (#35, #39);
 Jedi upgrade of Python calls (#38). Frontend: design fixes (#17), web workspace and shell (#18, #19),
 Explorer search (#22), inspector Code and Relations tabs (#27), file tree (#29), Index status screen
-(#36), re-index error handling (#37).
+(#36), re-index error handling (#37), live index and WebSocket (#44), go to definition and references
+(#45), call tree (#46), Overview graph (#47), Project stats screen (#48), edge confidence and the Jedi
+check (#50).
 
 **Backend lane**
 
@@ -50,12 +52,12 @@ Explorer search (#22), inspector Code and Relations tabs (#27), file tree (#29),
 
 **Frontend lane** (restarted by the owner)
 
-1. Watcher state in the status line and Index status; live refresh from `index.updated` paths (IDX-06).
-2. Code tab: definition and references (NAV-02, #28), including reads and writes.
-3. Call tree view (VIEW-08) and overview graph (VIEW-01), on `/symbol/calls` and `/graph/modules`.
-4. Project Stats screen (STATS-01 to STATS-03, #30).
-5. Edge confidence and the precise job's progress (IDX-07).
-6. Focus graph (VIEW-02): the N-hop neighbourhood of a symbol.
+1. Review minors carried over from #47, #48 and #50: Overview drill-down to a folder's own files, a
+   typed folder path, truncation notes per view; Stats labels, no inspector; legend wording; job list
+   retry.
+2. Focus graph (VIEW-02): the N-hop neighbourhood of a symbol, on `/graph/focus` (backend lane), with
+   its graph library chosen in an ADR (ADR-27).
+3. Design System and UI Mockups artifacts brought in line with the shipped screens.
 
 ## Repository layout
 
@@ -176,7 +178,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] Open in editor (VS Code, JetBrains, custom command)
 
-- [ ] Line counts per file (code, comment, blank); Project Stats screen with language share, size by folder and symbol counts (counts, REST and MCP `get_project_stats` done; screen not yet)
+- [ ] Line counts per file (code, comment, blank); Project Stats screen with language share, size by folder and symbol counts (counts, REST, MCP `get_project_stats` and the screen done, #48)
 
 - [ ] Adopted features, part 1 (clean-room): combined graph and code view, module clusters for the overview, bookmarks, custom node labels, colours and tooltips
 
