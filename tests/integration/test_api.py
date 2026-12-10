@@ -91,6 +91,54 @@ def test_search_symbol_and_edges(client: TestClient, services: Services, py_smal
     assert [i["name"] for i in outline["items"]] == ["geometry"]
 
 
+def test_source_and_typed_schema(client: TestClient, services: Services, py_small: Path) -> None:
+    wid = _open_and_index(client, services, py_small)
+    out = client.get(f"/api/v1/ws/{wid}/source", params={"path": "pkg/geometry.py", "start": 1, "end": 1}).json()
+    assert out == {
+        "path": "pkg/geometry.py",
+        "lang": "py",
+        "start_line": 1,
+        "end_line": 1,
+        "total_lines": out["total_lines"],
+        "lines": ['"""Shapes."""'],
+        "stale": False,
+    }
+    r = client.get(f"/api/v1/ws/{wid}/source", params={"path": "../x.py"})
+    assert r.status_code == 400 and r.json()["code"] == "bad_request"
+    # Every route the UI reads has a named response schema, so the generated client is typed.
+    schema = client.get("/openapi.json").json()
+    names = set(schema["components"]["schemas"])
+    assert {"WorkspaceOut", "SymbolSearchOut", "SymbolDetailOut", "EdgesOut", "FileStatusOut", "SourceOut"} <= names
+    search = schema["paths"]["/api/v1/ws/{ws}/symbols"]["get"]["responses"]["200"]["content"]["application/json"]
+    assert search["schema"]["$ref"].endswith("/SymbolSearchOut")
+
+
+def test_definition_and_references(client: TestClient, services: Services, py_small: Path) -> None:
+    wid = _open_and_index(client, services, py_small)
+    out = client.get(f"/api/v1/ws/{wid}/definition", params={"path": "pkg/app.py", "line": 10, "column": 12}).json()
+    assert out["match"] == "reference" and out["symbol"]["id"] == "py:pkg/geometry.py:square"
+    assert out["confidence"] == "medium" and out["kind"] == "calls"
+    refs = client.get(f"/api/v1/ws/{wid}/references", params={"id": "py:pkg/geometry.py:square", "limit": 2}).json()
+    assert refs["total"] == 3 and len(refs["items"]) == 2 and refs["items"][0]["path"] == "pkg/app.py"
+    r = client.get(f"/api/v1/ws/{wid}/definition", params={"path": "pkg/app.py", "line": 0, "column": 1})
+    assert r.status_code == 400
+    names = set(client.get("/openapi.json").json()["components"]["schemas"])
+    assert {"DefinitionOut", "ReferencesOut", "SiteOut"} <= names
+
+
+def test_call_hierarchy_and_module_graph(client: TestClient, services: Services, py_small: Path) -> None:
+    wid = _open_and_index(client, services, py_small)
+    params = {"id": "py:pkg/geometry.py:square", "dir": "in", "depth": 2}
+    calls = client.get(f"/api/v1/ws/{wid}/symbol/calls", params=params).json()
+    assert {n["id"] for n in calls["nodes"] if n["depth"] == 1} == {
+        "py:pkg/app.py:main",
+        "py:pkg/geometry.py:Circle.area",
+    }
+    graph = client.get(f"/api/v1/ws/{wid}/graph/modules", params={"level": "file"}).json()
+    assert ("pkg/app.py", "pkg/geometry.py", "calls") in {(e["src"], e["dst"], e["kind"]) for e in graph["edges"]}
+    assert client.get(f"/api/v1/ws/{wid}/symbol/calls", params={**params, "depth": 9}).status_code == 400
+
+
 def test_file_status(client: TestClient, services: Services, py_small: Path) -> None:
     wid = _open_and_index(client, services, py_small)
     out = client.get(f"/api/v1/ws/{wid}/files").json()
@@ -118,7 +166,9 @@ def test_websocket_hello_request_and_events(client: TestClient, services: Servic
         ws.send_text(json.dumps({"type": "hello", "since": 0}))
         hello = ws.receive_json()
         assert hello["type"] == "hello"
-        assert {"symbols.search", "symbols.search.filters", "files.status"} <= set(hello["capabilities"])
+        assert {"symbols.search", "symbols.search.filters", "files.status", "files.source", "nav.definition"} <= set(
+            hello["capabilities"]
+        )
         replay = [ws.receive_json() for _ in range(hello["seq"])]
         assert [e["seq"] for e in replay] == list(range(1, hello["seq"] + 1))
         assert any(e["type"] == "index.updated" for e in replay)
@@ -158,8 +208,24 @@ def test_websocket_hello_request_and_events(client: TestClient, services: Servic
         params = {"wid": wid, "started_by": "robot"}
         ws.send_text(json.dumps({"type": "request", "id": 12, "method": "start_index", "params": params}))
         assert ws.receive_json()["error"]["detail"] == "started_by must be user or agent"
+        params = {"wid": wid, "path": "pkg/app.py", "start": 1, "end": 1}
+        ws.send_text(json.dumps({"type": "request", "id": 14, "method": "file_source", "params": params}))
+        assert ws.receive_json()["result"]["lines"] == ["from pkg.geometry import Circle, square"]
         ws.send_text(json.dumps({"type": "request", "id": 13, "method": "list_workspaces", "params": {}}))
         assert ws.receive_json()["id"] == 13
+
+
+@pytest.mark.parametrize("first", ["[]", "not json", json.dumps({"type": "request"})])
+def test_websocket_first_message_must_be_hello(client: TestClient, first: str) -> None:
+    from starlette.websockets import WebSocketDisconnect
+
+    with (
+        pytest.raises(WebSocketDisconnect) as e,
+        client.websocket_connect(f"ws://127.0.0.1:{PORT}/api/v1/events") as ws,
+    ):
+        ws.send_text(first)
+        ws.receive_json()
+    assert e.value.code == 4400
 
 
 def test_websocket_needs_token(services: Services) -> None:
@@ -192,6 +258,8 @@ async def test_mcp_tools_local(services: Services, py_small: Path) -> None:
     args = {"workspace": wid, "query": "circle", "kind": ["class"], "lang": ["py"]}
     classes = await _tool(mcp, "search_symbols", args)
     assert [i["id"] for i in classes["items"]] == ["py:pkg/geometry.py:Circle"]
+    src = await _tool(mcp, "file_source", {"workspace": wid, "path": "pkg/app.py", "start": 1, "end": 1})
+    assert src["lines"] == ["from pkg.geometry import Circle, square"]
     one = await _tool(mcp, "search_symbols", {"workspace": wid, "query": "circle", "kind": "class"})
     assert [i["id"] for i in one["items"]] == ["py:pkg/geometry.py:Circle"]
     with pytest.raises(ToolError, match="unknown kind"):
@@ -208,6 +276,34 @@ async def _tool(mcp: Any, name: str, args: dict[str, Any]) -> Any:
         sc = res.structuredContent
         return sc.get("result", sc)
     return json.loads(res.content[0].text)
+
+
+async def test_project_stats_over_rest_and_mcp(services: Services, py_small: Path) -> None:
+    """The REST route and both MCP backends give the same stats; path_prefix travels as ?prefix=."""
+    import httpx
+
+    from codeithax.mcp.server import RemoteBackend
+
+    app = create_app(services, TOKEN, PORT)
+    wid = services.open_workspace(py_small)["id"]
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+    local = await _tool(
+        build_mcp(LocalBackend(services)), "get_project_stats", {"workspace": wid, "path_prefix": "pkg"}
+    )
+    remote = RemoteBackend(BASE, TOKEN)
+    await remote.client.aclose()
+    remote.client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url=BASE, headers={"Authorization": f"Bearer {TOKEN}"}
+    )
+    over_rest = await remote.call(
+        "project_stats", workspace=wid, group_by="file", path_prefix="pkg", include_tests=False, limit=2
+    )
+    await remote.client.aclose()
+    assert local["path_prefix"] == "pkg" and local["app"]["files"] == 3 and local["tests"]["files"] == 0
+    assert local["languages"][0]["lang"] == "py" and local["symbol_kinds"]["class"] >= 1
+    assert over_rest["group_by"] == "file" and over_rest["include_tests"] is False
+    assert len(over_rest["groups"]) == 2 and over_rest["truncated"] is True
+    assert over_rest["app"] == local["app"]
 
 
 def test_serves_web_app_with_deep_links(services: Services, tmp_path: Path) -> None:
@@ -235,3 +331,13 @@ def test_explains_when_web_app_is_not_built(services: Services, tmp_path: Path) 
         c.headers["Authorization"] = f"Bearer {TOKEN}"
         r = c.get("/")
         assert r.status_code == 503 and "not built" in r.text
+
+
+def test_response_literals_match_the_enums() -> None:
+    """REST validates responses against the models, so a value outside a Literal would be a 500."""
+    from typing import get_args
+
+    from codeithax.api.models import EdgeOut
+    from codeithax.core.models import Confidence
+
+    assert set(get_args(EdgeOut.model_fields["confidence"].annotation)) == {c.name.lower() for c in Confidence}

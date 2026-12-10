@@ -63,11 +63,22 @@ class RemoteBackend:
         "get_symbol": ("GET", "/api/v1/ws/{workspace}/symbol"),
         "symbol_edges": ("GET", "/api/v1/ws/{workspace}/symbol/edges"),
         "file_outline": ("GET", "/api/v1/ws/{workspace}/outline"),
+        "file_source": ("GET", "/api/v1/ws/{workspace}/source"),
+        "project_stats": ("GET", "/api/v1/ws/{workspace}/stats"),
+        "go_to_definition": ("GET", "/api/v1/ws/{workspace}/definition"),
+        "find_references": ("GET", "/api/v1/ws/{workspace}/references"),
+        "call_hierarchy": ("GET", "/api/v1/ws/{workspace}/symbol/calls"),
+        "module_graph": ("GET", "/api/v1/ws/{workspace}/graph/modules"),
         "file_status": ("GET", "/api/v1/ws/{workspace}/files"),
         "start_index": ("POST", "/api/v1/ws/{workspace}/index"),
         "job_status": ("GET", "/api/v1/ws/{workspace}/jobs/{job_id}"),
     }
-    QUERY_NAMES: ClassVar[dict[str, str]] = {"query": "q", "symbol_id": "id", "direction": "dir"}
+    QUERY_NAMES: ClassVar[dict[str, str]] = {
+        "query": "q",
+        "symbol_id": "id",
+        "direction": "dir",
+        "path_prefix": "prefix",
+    }
 
     def __init__(self, base_url: str, token: str) -> None:
         self.client = httpx.AsyncClient(base_url=base_url, headers={"Authorization": f"Bearer {token}"}, timeout=60.0)
@@ -140,7 +151,7 @@ def build_mcp(backend: Backend) -> MCPServer:
 
     @mcp.tool(
         description="Edges of a symbol. direction 'in' (who uses it) or 'out' (what it uses); "
-        "kinds from calls, inherits, imports, contains."
+        "kinds from calls, reads, writes, inherits, imports, contains."
     )
     async def symbol_edges(
         workspace: str, symbol_id: str, direction: str = "out", kinds: list[str] | None = None
@@ -152,6 +163,108 @@ def build_mcp(backend: Backend) -> MCPServer:
     @mcp.tool(description="Outline of one file: its top-level symbols and their members.")
     async def file_outline(workspace: str, path: str) -> Any:
         return await backend.call("file_outline", workspace=workspace, path=path)
+
+    @mcp.tool(
+        description="Lines of an indexed file, e.g. a symbol's start_line to end_line from get_symbol. "
+        "start and end are 1-based and inclusive; at most 5000 lines per call. stale means the file "
+        "changed since it was indexed, so line numbers may be off."
+    )
+    async def file_source(workspace: str, path: str, start: int | None = None, end: int | None = None) -> Any:
+        return await backend.call("file_source", workspace=workspace, path=path, start=start, end=end)
+
+    @mcp.tool(
+        description="Size of a project: code, comment and blank lines, application and test code apart; "
+        "share per language; symbols by kind; the largest files and functions. group_by is language, "
+        "subproject, folder (one level below path_prefix) or file. Generated files are left out unless "
+        "include_generated."
+    )
+    async def get_project_stats(
+        workspace: str,
+        group_by: str = "language",
+        path_prefix: str = "",
+        include_tests: bool = True,
+        include_generated: bool = False,
+        limit: int = 100,
+    ) -> Any:
+        return await backend.call(
+            "project_stats",
+            workspace=workspace,
+            group_by=group_by,
+            path_prefix=path_prefix,
+            include_tests=include_tests,
+            include_generated=include_generated,
+            limit=limit,
+        )
+
+    @mcp.tool(
+        description="What the name at a line and column of a file refers to: its definition, with how "
+        "sure the index is (confidence) and how it was found. line and column are 1-based. match is "
+        "'reference', 'definition' (you are on the symbol's own name), 'enclosing' (no name there: the "
+        "symbol around the line) or 'none'. A reference with no symbol is unresolved, or a library "
+        "when how is 'external'."
+    )
+    async def go_to_definition(workspace: str, path: str, line: int, column: int) -> Any:
+        return await backend.call("go_to_definition", workspace=workspace, path=path, line=line, column=column)
+
+    @mcp.tool(
+        description="Every place that uses a symbol (calls, reads, writes, imports, subclasses), by file and line, "
+        "with confidence and resolver. total counts them all; page with offset."
+    )
+    async def find_references(workspace: str, symbol_id: str, limit: int = 50, offset: int = 0) -> Any:
+        return await backend.call(
+            "find_references", workspace=workspace, symbol_id=symbol_id, limit=limit, offset=offset
+        )
+
+    calls_help = (
+        " depth is 1 to 5 levels; min_confidence (low, medium or high) drops less certain edges. Each node "
+        "is listed once with the level it was first reached at; truncated means limit nodes cut the walk."
+    )
+
+    @mcp.tool(description="Who calls a symbol, and who calls those, as a graph of nodes and edges." + calls_help)
+    async def get_callers(
+        workspace: str, symbol_id: str, depth: int = 1, min_confidence: str = "low", limit: int = 100
+    ) -> Any:
+        return await backend.call(
+            "call_hierarchy",
+            workspace=workspace,
+            symbol_id=symbol_id,
+            direction="in",
+            depth=depth,
+            min_confidence=min_confidence,
+            limit=limit,
+        )
+
+    @mcp.tool(description="What a symbol calls, and what those call, as a graph of nodes and edges." + calls_help)
+    async def get_callees(
+        workspace: str, symbol_id: str, depth: int = 1, min_confidence: str = "low", limit: int = 100
+    ) -> Any:
+        return await backend.call(
+            "call_hierarchy",
+            workspace=workspace,
+            symbol_id=symbol_id,
+            direction="out",
+            depth=depth,
+            min_confidence=min_confidence,
+            limit=limit,
+        )
+
+    @mcp.tool(
+        description="The project's structure as a dependency graph: folders (level 'folder') or files "
+        "(level 'file') under path_prefix, with links counting the calls, imports and subclassing between "
+        "them. external_out/external_in count links that leave the prefix. Start at the top, then narrow "
+        "path_prefix to the folder you care about."
+    )
+    async def module_graph(
+        workspace: str, path_prefix: str = "", level: str = "folder", min_confidence: str = "low", limit: int = 200
+    ) -> Any:
+        return await backend.call(
+            "module_graph",
+            workspace=workspace,
+            path_prefix=path_prefix,
+            level=level,
+            min_confidence=min_confidence,
+            limit=limit,
+        )
 
     @mcp.tool(
         description="Index status of files: fresh, stale (changed since indexed), failed or skipped, with the "

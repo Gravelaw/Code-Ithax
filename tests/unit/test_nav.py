@@ -1,0 +1,131 @@
+"""Go to definition and find references, for code views and agents (NAV-02)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from codeithax.core.errors import CodeIthaxError
+from codeithax.index.indexer import index_workspace
+from codeithax.mcp.server import RemoteBackend
+from codeithax.services.core import Services
+
+SQUARE = "py:pkg/geometry.py:square"
+
+
+@pytest.fixture
+def nav(py_small: Path) -> Iterator[tuple[Services, str, Path]]:
+    services = Services(workers=1)
+    wid = str(services.open_workspace(py_small)["id"])
+    ws = services.workspaces.get(wid)
+    index_workspace(ws.root, ws.store)
+    yield services, wid, py_small
+    services.close()
+
+
+def _at(nav: tuple[Services, str, Path], path: str, line: int, token: str, offset: int = 0) -> dict[str, Any]:
+    """go_to_definition with the cursor ``offset`` characters into ``token`` on ``line``."""
+    services, wid, root = nav
+    text = (root / path).read_text().splitlines()[line - 1]
+    return services.go_to_definition(wid, path, line, text.index(token) + 1 + offset)
+
+
+@pytest.mark.parametrize(
+    ("path", "line", "token", "match", "target", "kind", "confidence"),
+    [
+        ("pkg/app.py", 10, "square", "reference", SQUARE, "calls", "medium"),  # through the import
+        ("pkg/app.py", 1, "square", "reference", SQUARE, "imports", "medium"),
+        ("pkg/app.py", 5, "Circle", "reference", "py:pkg/geometry.py:Circle", "calls", "medium"),
+        ("pkg/app.py", 5, "area", "reference", "py:pkg/geometry.py:Circle.area", "calls", "low"),  # by name
+        ("pkg/geometry.py", 17, "square", "reference", SQUARE, "calls", "medium"),  # same file
+        ("pkg/app.py", 4, "total_area", "definition", "py:pkg/app.py:total_area", None, None),
+        ("pkg/app.py", 5, "radii", "enclosing", "py:pkg/app.py:total_area", None, None),  # not a reference
+    ],
+)
+def test_go_to_definition(
+    nav: tuple[Services, str, Path],
+    path: str,
+    line: int,
+    token: str,
+    match: str,
+    target: str,
+    kind: str | None,
+    confidence: str | None,
+) -> None:
+    for offset in (0, len(token) // 2, len(token)):  # start, middle and just after the name
+        out = _at(nav, path, line, token, offset)
+        assert (out["match"], out["symbol"]["id"], out.get("kind"), out.get("confidence")) == (
+            match,
+            target,
+            kind,
+            confidence,
+        )
+        assert out["name"] == token
+
+
+def test_go_to_definition_of_a_library_name(tmp_path: Path) -> None:
+    root = tmp_path / "p"
+    root.mkdir()
+    (root / "m.py").write_text("import os.path\n\ndef run():\n    os.path.join('a')\n")
+    services = Services(workers=1)
+    try:
+        wid = str(services.open_workspace(root)["id"])
+        ws = services.workspaces.get(wid)
+        index_workspace(ws.root, ws.store)
+        out = services.go_to_definition(wid, "m.py", 4, 13)  # on "join"
+        assert (out["match"], out["symbol"], out["how"]) == ("reference", None, "external")
+    finally:
+        services.close()
+
+
+def test_go_to_definition_bad_requests(nav: tuple[Services, str, Path]) -> None:
+    services, wid, _ = nav
+    for args, code in [
+        (("pkg/app.py", 0, 1), "bad_request"),
+        (("pkg/app.py", 1, 0), "bad_request"),
+        (("pkg/app.py", 999, 1), "bad_request"),
+        (("../x.py", 1, 1), "bad_request"),
+        (("pkg/nope.py", 1, 1), "not_found"),
+    ]:
+        with pytest.raises(CodeIthaxError) as e:
+            services.go_to_definition(wid, *args)
+        assert e.value.code == code, args
+
+
+def test_find_references(nav: tuple[Services, str, Path]) -> None:
+    services, wid, _ = nav
+    out = services.find_references(wid, SQUARE)
+    sites = [(i["path"], i["line"], i["kind"], i["user_id"]) for i in out["items"]]
+    assert sites == [
+        ("pkg/app.py", 1, "imports", "py:pkg/app.py:<module>"),
+        ("pkg/app.py", 10, "calls", "py:pkg/app.py:main"),
+        ("pkg/geometry.py", 17, "calls", "py:pkg/geometry.py:Circle.area"),
+    ]
+    assert out["total"] == 3
+    page = services.find_references(wid, SQUARE, limit=1, offset=1)
+    assert page["total"] == 3 and [i["line"] for i in page["items"]] == [10]
+    # Containment is structure, not a use: a class's methods do not reference it.
+    assert services.find_references(wid, "py:pkg/geometry.py:Circle.describe")["total"] == 0
+    with pytest.raises(CodeIthaxError) as e:
+        services.find_references(wid, "py:pkg/geometry.py:nope")
+    assert e.value.code == "not_found"
+
+
+async def test_remote_backend_routes() -> None:
+    seen: list[httpx.URL] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url)
+        return httpx.Response(200, json={})
+
+    backend = RemoteBackend("http://127.0.0.1:1", "tok")
+    backend.client = httpx.AsyncClient(base_url="http://127.0.0.1:1", transport=httpx.MockTransport(handler))
+    await backend.call("go_to_definition", workspace="w1", path="a.py", line=3, column=7)
+    await backend.call("find_references", workspace="w1", symbol_id=SQUARE, limit=5, offset=0)
+    await backend.client.aclose()
+    assert seen[0].path == "/api/v1/ws/w1/definition" and seen[0].params["column"] == "7"
+    assert seen[1].path == "/api/v1/ws/w1/references" and seen[1].params["id"] == SQUARE

@@ -94,6 +94,12 @@
   ],
   [
    "py:pkg/geometry.py:Circle.area",
+   "py:pkg/geometry.py:PI",
+   "reads",
+   "medium"
+  ],
+  [
+   "py:pkg/geometry.py:Circle.area",
    "py:pkg/geometry.py:square",
    "calls",
    "medium"

@@ -1,41 +1,1118 @@
 {
   "components": {
     "schemas": {
+      "CallEdgeOut": {
+        "properties": {
+          "confidence": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "type": "string"
+          },
+          "dst": {
+            "type": "string"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resolver": {
+            "type": "string"
+          },
+          "src": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "src",
+          "dst",
+          "confidence",
+          "resolver",
+          "line"
+        ],
+        "type": "object"
+      },
+      "CallHierarchyOut": {
+        "properties": {
+          "depth": {
+            "type": "integer"
+          },
+          "direction": {
+            "enum": [
+              "in",
+              "out"
+            ],
+            "type": "string"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/CallEdgeOut"
+            },
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/CallNodeOut"
+            },
+            "type": "array"
+          },
+          "root": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "root",
+          "direction",
+          "depth",
+          "nodes",
+          "edges",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "CallNodeOut": {
+        "properties": {
+          "depth": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "path",
+          "depth"
+        ],
+        "type": "object"
+      },
+      "DefinitionOut": {
+        "properties": {
+          "column": {
+            "type": "integer"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "how": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "line": {
+            "type": "integer"
+          },
+          "match": {
+            "enum": [
+              "reference",
+              "definition",
+              "enclosing",
+              "none"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SymbolOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "line",
+          "column",
+          "name",
+          "match",
+          "symbol"
+        ],
+        "type": "object"
+      },
+      "EdgeOut": {
+        "properties": {
+          "args": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confidence": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "other_id": {
+            "type": "string"
+          },
+          "other_name": {
+            "type": "string"
+          },
+          "other_path": {
+            "type": "string"
+          },
+          "resolver": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "other_id",
+          "other_name",
+          "other_path",
+          "kind",
+          "confidence",
+          "resolver",
+          "line",
+          "args"
+        ],
+        "type": "object"
+      },
+      "EdgesOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EdgeOut"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "FileStatusItemOut": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "indexed_at": {
+            "type": "string"
+          },
+          "lang": {
+            "type": "string"
+          },
+          "mtime_ns": {
+            "type": "integer"
+          },
+          "parse_errors": {
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "fresh",
+              "stale",
+              "failed",
+              "skipped"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "lang",
+          "status",
+          "state",
+          "size",
+          "mtime_ns",
+          "parse_errors",
+          "error",
+          "indexed_at"
+        ],
+        "type": "object"
+      },
+      "FileStatusOut": {
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FileStatusItemOut"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "offset": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "counts",
+          "items",
+          "limit",
+          "offset"
+        ],
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
             "items": {
               "$ref": "#/components/schemas/ValidationError"
             },
-            "title": "Detail",
             "type": "array"
           }
         },
-        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "LanguageShareOut": {
+        "properties": {
+          "code": {
+            "type": "integer"
+          },
+          "code_share": {
+            "type": "number"
+          },
+          "file_share": {
+            "type": "number"
+          },
+          "files": {
+            "type": "integer"
+          },
+          "lang": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "lang",
+          "files",
+          "code",
+          "file_share",
+          "code_share"
+        ],
+        "type": "object"
+      },
+      "LargestFileOut": {
+        "properties": {
+          "code": {
+            "type": "integer"
+          },
+          "lang": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "lang",
+          "code"
+        ],
+        "type": "object"
+      },
+      "LargestFunctionOut": {
+        "properties": {
+          "end_line": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "qualname": {
+            "type": "string"
+          },
+          "start_line": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "qualname",
+          "kind",
+          "path",
+          "start_line",
+          "end_line",
+          "lines"
+        ],
+        "type": "object"
+      },
+      "LineTotalsOut": {
+        "properties": {
+          "blank": {
+            "type": "integer"
+          },
+          "code": {
+            "type": "integer"
+          },
+          "comment": {
+            "type": "integer"
+          },
+          "files": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "files",
+          "code",
+          "comment",
+          "blank"
+        ],
+        "type": "object"
+      },
+      "ModuleEdgeOut": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "dst": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "src": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "src",
+          "dst",
+          "kind",
+          "count"
+        ],
+        "type": "object"
+      },
+      "ModuleGraphOut": {
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/ModuleEdgeOut"
+            },
+            "type": "array"
+          },
+          "level": {
+            "enum": [
+              "file",
+              "folder"
+            ],
+            "type": "string"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/ModuleNodeOut"
+            },
+            "type": "array"
+          },
+          "path_prefix": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path_prefix",
+          "level",
+          "nodes",
+          "edges",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "ModuleNodeOut": {
+        "properties": {
+          "external_in": {
+            "type": "integer"
+          },
+          "external_out": {
+            "type": "integer"
+          },
+          "files": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "symbols": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "files",
+          "symbols",
+          "external_out",
+          "external_in"
+        ],
         "type": "object"
       },
       "OpenWorkspace": {
         "properties": {
           "root": {
-            "title": "Root",
             "type": "string"
           }
         },
         "required": [
           "root"
         ],
-        "title": "OpenWorkspace",
+        "type": "object"
+      },
+      "OutlineItemOut": {
+        "properties": {
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/SymbolOut"
+            },
+            "type": "array"
+          },
+          "docstring": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "end_line": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "is_test": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "lang": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "qualname": {
+            "type": "string"
+          },
+          "signature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start_line": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "qualname",
+          "path",
+          "lang",
+          "start_line",
+          "end_line",
+          "signature",
+          "docstring",
+          "parent_id",
+          "is_test",
+          "children"
+        ],
+        "type": "object"
+      },
+      "OutlineOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OutlineItemOut"
+            },
+            "type": "array"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "items"
+        ],
+        "type": "object"
+      },
+      "ProjectStatsOut": {
+        "properties": {
+          "app": {
+            "$ref": "#/components/schemas/LineTotalsOut"
+          },
+          "generated_files": {
+            "type": "integer"
+          },
+          "group_by": {
+            "enum": [
+              "language",
+              "subproject",
+              "folder",
+              "file"
+            ],
+            "type": "string"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/StatsGroupOut"
+            },
+            "type": "array"
+          },
+          "include_generated": {
+            "type": "boolean"
+          },
+          "include_tests": {
+            "type": "boolean"
+          },
+          "languages": {
+            "items": {
+              "$ref": "#/components/schemas/LanguageShareOut"
+            },
+            "type": "array"
+          },
+          "largest_files": {
+            "items": {
+              "$ref": "#/components/schemas/LargestFileOut"
+            },
+            "type": "array"
+          },
+          "largest_functions": {
+            "items": {
+              "$ref": "#/components/schemas/LargestFunctionOut"
+            },
+            "type": "array"
+          },
+          "path_prefix": {
+            "type": "string"
+          },
+          "symbol_kinds": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "tests": {
+            "$ref": "#/components/schemas/LineTotalsOut"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path_prefix",
+          "group_by",
+          "include_tests",
+          "include_generated",
+          "app",
+          "tests",
+          "generated_files",
+          "languages",
+          "groups",
+          "truncated",
+          "symbol_kinds",
+          "largest_files",
+          "largest_functions"
+        ],
+        "type": "object"
+      },
+      "ReferencesOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SiteOut"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "symbol_id": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "symbol_id",
+          "total",
+          "limit",
+          "offset",
+          "items"
+        ],
+        "type": "object"
+      },
+      "SiteOut": {
+        "properties": {
+          "confidence": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "resolver": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "user_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "user_name",
+          "path",
+          "line",
+          "kind",
+          "confidence",
+          "resolver"
+        ],
+        "type": "object"
+      },
+      "SourceOut": {
+        "properties": {
+          "end_line": {
+            "type": "integer"
+          },
+          "lang": {
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "path": {
+            "type": "string"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "start_line": {
+            "type": "integer"
+          },
+          "total_lines": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "lang",
+          "start_line",
+          "end_line",
+          "total_lines",
+          "lines",
+          "stale"
+        ],
+        "type": "object"
+      },
+      "StatsGroupOut": {
+        "properties": {
+          "blank": {
+            "type": "integer"
+          },
+          "code": {
+            "type": "integer"
+          },
+          "comment": {
+            "type": "integer"
+          },
+          "files": {
+            "type": "integer"
+          },
+          "key": {
+            "type": "string"
+          },
+          "languages": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "symbols": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "files",
+          "code",
+          "comment",
+          "blank",
+          "key",
+          "symbols",
+          "languages"
+        ],
+        "type": "object"
+      },
+      "SymbolDetailOut": {
+        "properties": {
+          "callees": {
+            "items": {
+              "$ref": "#/components/schemas/EdgeOut"
+            },
+            "type": "array"
+          },
+          "callers": {
+            "items": {
+              "$ref": "#/components/schemas/EdgeOut"
+            },
+            "type": "array"
+          },
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/SymbolOut"
+            },
+            "type": "array"
+          },
+          "docstring": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "end_line": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "is_test": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "lang": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "qualname": {
+            "type": "string"
+          },
+          "signature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start_line": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "qualname",
+          "path",
+          "lang",
+          "start_line",
+          "end_line",
+          "signature",
+          "docstring",
+          "parent_id",
+          "is_test",
+          "children",
+          "callers",
+          "callees"
+        ],
+        "type": "object"
+      },
+      "SymbolOut": {
+        "properties": {
+          "docstring": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "end_line": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "is_test": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "lang": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "qualname": {
+            "type": "string"
+          },
+          "signature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start_line": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "qualname",
+          "path",
+          "lang",
+          "start_line",
+          "end_line",
+          "signature",
+          "docstring",
+          "parent_id",
+          "is_test"
+        ],
+        "type": "object"
+      },
+      "SymbolSearchOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SymbolOut"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "lang": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "offset": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "limit",
+          "offset",
+          "kind",
+          "lang"
+        ],
         "type": "object"
       },
       "ValidationError": {
         "properties": {
           "ctx": {
-            "title": "Context",
             "type": "object"
           },
-          "input": {
-            "title": "Input"
-          },
+          "input": {},
           "loc": {
             "items": {
               "anyOf": [
@@ -47,15 +1124,12 @@
                 }
               ]
             },
-            "title": "Location",
             "type": "array"
           },
           "msg": {
-            "title": "Message",
             "type": "string"
           },
           "type": {
-            "title": "Error Type",
             "type": "string"
           }
         },
@@ -64,7 +1138,46 @@
           "msg",
           "type"
         ],
-        "title": "ValidationError",
+        "type": "object"
+      },
+      "WorkspaceOut": {
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "root": {
+            "type": "string"
+          },
+          "trusted": {
+            "type": "boolean"
+          },
+          "watch": {
+            "enum": [
+              "off",
+              "watching",
+              "polling",
+              "stopped"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "root",
+          "name",
+          "trusted",
+          "counts",
+          "watch"
+        ],
         "type": "object"
       }
     }
@@ -84,7 +1197,6 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
-                  "title": "Response Hello Api V1 Hello Get",
                   "type": "object"
                 }
               }
@@ -104,10 +1216,8 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/WorkspaceOut"
                   },
-                  "title": "Response List Ws Api V1 Ws Get",
                   "type": "array"
                 }
               }
@@ -134,9 +1244,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Open Ws Api V1 Ws Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkspaceOut"
                 }
               }
             },
@@ -165,7 +1273,6 @@
             "name": "ws",
             "required": true,
             "schema": {
-              "title": "Ws",
               "type": "string"
             }
           }
@@ -175,9 +1282,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Ws Api V1 Ws  Ws  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/WorkspaceOut"
                 }
               }
             },
@@ -197,6 +1302,69 @@
         "summary": "Get Ws"
       }
     },
+    "/api/v1/ws/{ws}/definition": {
+      "get": {
+        "description": "What the name at a 1-based line and column refers to.",
+        "operationId": "definition_api_v1_ws__ws__definition_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "line",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "column",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefinitionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Definition"
+      }
+    },
     "/api/v1/ws/{ws}/files": {
       "get": {
         "operationId": "file_status_api_v1_ws__ws__files_get",
@@ -206,7 +1374,6 @@
             "name": "ws",
             "required": true,
             "schema": {
-              "title": "Ws",
               "type": "string"
             }
           },
@@ -222,8 +1389,7 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Status"
+              ]
             }
           },
           {
@@ -232,7 +1398,6 @@
             "required": false,
             "schema": {
               "default": 100,
-              "title": "Limit",
               "type": "integer"
             }
           },
@@ -242,7 +1407,6 @@
             "required": false,
             "schema": {
               "default": 0,
-              "title": "Offset",
               "type": "integer"
             }
           }
@@ -252,9 +1416,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response File Status Api V1 Ws  Ws  Files Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/FileStatusOut"
                 }
               }
             },
@@ -274,6 +1436,81 @@
         "summary": "File Status"
       }
     },
+    "/api/v1/ws/{ws}/graph/modules": {
+      "get": {
+        "description": "Folders or files under a path prefix and the dependencies between them.",
+        "operationId": "module_graph_api_v1_ws__ws__graph_modules_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prefix",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "level",
+            "required": false,
+            "schema": {
+              "default": "folder",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_confidence",
+            "required": false,
+            "schema": {
+              "default": "low",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModuleGraphOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Module Graph"
+      }
+    },
     "/api/v1/ws/{ws}/index": {
       "post": {
         "operationId": "index_api_v1_ws__ws__index_post",
@@ -283,7 +1520,6 @@
             "name": "ws",
             "required": true,
             "schema": {
-              "title": "Ws",
               "type": "string"
             }
           },
@@ -293,7 +1529,6 @@
             "required": false,
             "schema": {
               "default": "user",
-              "title": "Started By",
               "type": "string"
             }
           }
@@ -304,7 +1539,6 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
-                  "title": "Response Index Api V1 Ws  Ws  Index Post",
                   "type": "object"
                 }
               }
@@ -334,7 +1568,6 @@
             "name": "ws",
             "required": true,
             "schema": {
-              "title": "Ws",
               "type": "string"
             }
           }
@@ -348,7 +1581,6 @@
                     "additionalProperties": true,
                     "type": "object"
                   },
-                  "title": "Response Jobs Api V1 Ws  Ws  Jobs Get",
                   "type": "array"
                 }
               }
@@ -378,7 +1610,6 @@
             "name": "ws",
             "required": true,
             "schema": {
-              "title": "Ws",
               "type": "string"
             }
           },
@@ -387,7 +1618,6 @@
             "name": "job_id",
             "required": true,
             "schema": {
-              "title": "Job Id",
               "type": "string"
             }
           }
@@ -398,7 +1628,6 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
-                  "title": "Response Job Api V1 Ws  Ws  Jobs  Job Id  Get",
                   "type": "object"
                 }
               }
@@ -428,7 +1657,6 @@
             "name": "ws",
             "required": true,
             "schema": {
-              "title": "Ws",
               "type": "string"
             }
           },
@@ -437,7 +1665,6 @@
             "name": "job_id",
             "required": true,
             "schema": {
-              "title": "Job Id",
               "type": "string"
             }
           }
@@ -448,7 +1675,6 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
-                  "title": "Response Cancel Api V1 Ws  Ws  Jobs  Job Id  Cancel Post",
                   "type": "object"
                 }
               }
@@ -478,7 +1704,6 @@
             "name": "ws",
             "required": true,
             "schema": {
-              "title": "Ws",
               "type": "string"
             }
           },
@@ -487,7 +1712,6 @@
             "name": "path",
             "required": true,
             "schema": {
-              "title": "Path",
               "type": "string"
             }
           }
@@ -497,9 +1721,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Outline Api V1 Ws  Ws  Outline Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/OutlineOut"
                 }
               }
             },
@@ -519,25 +1741,25 @@
         "summary": "Outline"
       }
     },
-    "/api/v1/ws/{ws}/symbol": {
-      "get": {
-        "operationId": "symbol_api_v1_ws__ws__symbol_get",
+    "/api/v1/ws/{ws}/precise": {
+      "post": {
+        "description": "Upgrade Python call edges with Jedi (high confidence) as a background job.",
+        "operationId": "precise_api_v1_ws__ws__precise_post",
         "parameters": [
           {
             "in": "path",
             "name": "ws",
             "required": true,
             "schema": {
-              "title": "Ws",
               "type": "string"
             }
           },
           {
             "in": "query",
-            "name": "id",
-            "required": true,
+            "name": "started_by",
+            "required": false,
             "schema": {
-              "title": "Id",
+              "default": "user",
               "type": "string"
             }
           }
@@ -548,8 +1770,279 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
-                  "title": "Response Symbol Api V1 Ws  Ws  Symbol Get",
                   "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Precise"
+      }
+    },
+    "/api/v1/ws/{ws}/references": {
+      "get": {
+        "description": "Every place that uses a symbol.",
+        "operationId": "references_api_v1_ws__ws__references_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferencesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "References"
+      }
+    },
+    "/api/v1/ws/{ws}/source": {
+      "get": {
+        "description": "Lines of an indexed file; start and end are 1-based and inclusive.",
+        "operationId": "source_api_v1_ws__ws__source_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Source"
+      }
+    },
+    "/api/v1/ws/{ws}/stats": {
+      "get": {
+        "description": "Line counts, language share, symbol counts by kind, and the largest files and functions.",
+        "operationId": "stats_api_v1_ws__ws__stats_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_by",
+            "required": false,
+            "schema": {
+              "default": "language",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prefix",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_tests",
+            "required": false,
+            "schema": {
+              "default": true,
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_generated",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectStatsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stats"
+      }
+    },
+    "/api/v1/ws/{ws}/symbol": {
+      "get": {
+        "operationId": "symbol_api_v1_ws__ws__symbol_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SymbolDetailOut"
                 }
               }
             },
@@ -569,6 +2062,89 @@
         "summary": "Symbol"
       }
     },
+    "/api/v1/ws/{ws}/symbol/calls": {
+      "get": {
+        "description": "Callers (dir=in) or callees (dir=out) of a symbol, to a depth of at most 5.",
+        "operationId": "calls_api_v1_ws__ws__symbol_calls_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dir",
+            "required": false,
+            "schema": {
+              "default": "in",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "depth",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_confidence",
+            "required": false,
+            "schema": {
+              "default": "low",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallHierarchyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Calls"
+      }
+    },
     "/api/v1/ws/{ws}/symbol/edges": {
       "get": {
         "operationId": "edges_api_v1_ws__ws__symbol_edges_get",
@@ -578,7 +2154,6 @@
             "name": "ws",
             "required": true,
             "schema": {
-              "title": "Ws",
               "type": "string"
             }
           },
@@ -587,7 +2162,6 @@
             "name": "id",
             "required": true,
             "schema": {
-              "title": "Id",
               "type": "string"
             }
           },
@@ -597,7 +2171,6 @@
             "required": false,
             "schema": {
               "default": "out",
-              "title": "Dir",
               "type": "string"
             }
           },
@@ -607,7 +2180,6 @@
             "required": false,
             "schema": {
               "default": "calls",
-              "title": "Kinds",
               "type": "string"
             }
           }
@@ -617,9 +2189,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Edges Api V1 Ws  Ws  Symbol Edges Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/EdgesOut"
                 }
               }
             },
@@ -649,7 +2219,6 @@
             "name": "ws",
             "required": true,
             "schema": {
-              "title": "Ws",
               "type": "string"
             }
           },
@@ -658,7 +2227,6 @@
             "name": "q",
             "required": true,
             "schema": {
-              "title": "Q",
               "type": "string"
             }
           },
@@ -668,7 +2236,6 @@
             "required": false,
             "schema": {
               "default": 50,
-              "title": "Limit",
               "type": "integer"
             }
           },
@@ -678,7 +2245,6 @@
             "required": false,
             "schema": {
               "default": 0,
-              "title": "Offset",
               "type": "integer"
             }
           },
@@ -697,8 +2263,7 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Kind"
+              ]
             }
           },
           {
@@ -716,8 +2281,7 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Lang"
+              ]
             }
           }
         ],
@@ -726,9 +2290,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Search Api V1 Ws  Ws  Symbols Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SymbolSearchOut"
                 }
               }
             },
@@ -758,7 +2320,6 @@
             "name": "token",
             "required": true,
             "schema": {
-              "title": "Token",
               "type": "string"
             }
           }

@@ -3,19 +3,27 @@ JSON-ready dicts; async callers wrap them with ``anyio.to_thread``."""
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, ClassVar
 
 from codeithax import API_VERSION, __version__
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.events import EventBus
 from codeithax.core.ids import SymbolId, SymbolIdError
-from codeithax.core.models import EdgeKind, SymbolKind
-from codeithax.index.indexer import default_adapters, index_workspace
-from codeithax.runner.jobs import JobContext, JobManager
+from codeithax.core.models import Confidence, EdgeKind, SymbolKind
+from codeithax.index.indexer import IndexReport, default_adapters, index_workspace
+from codeithax.index.upgrade import UpgradeReport, upgrade_calls
+from codeithax.index.watcher import Watcher
+from codeithax.precise.jedi_upgrade import safe_for
+from codeithax.runner.jobs import JobContext, JobFailed, JobManager
+from codeithax.services import stats
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
 from codeithax.store.repo import FileRow
+
+_DRIVE = re.compile(r"[A-Za-z]:")
+_NAME = re.compile(r"[^\W\d]\w*")  # an identifier  # a Windows drive letter; other colons are legal in POSIX names
 
 CAPABILITIES = [
     "symbols.search",
@@ -23,19 +31,34 @@ CAPABILITIES = [
     "symbols.get",
     "symbols.edges",
     "files.status",
+    "files.source",
+    "stats.project",
+    "nav.definition",
+    "nav.references",
+    "graph.calls",
+    "graph.modules",
     "jobs",
+    "index.precise",
     "events.seq",
 ]
 
 
 class Services:
-    def __init__(self, workers: int = 2) -> None:
+    def __init__(self, workers: int = 2, watch: bool = False, precise: bool = False) -> None:
         self.bus = EventBus()
         self.workspaces = WorkspaceRegistry()
         self.jobs = JobManager(self.bus, workers=workers)
         self.langs = sorted({a.lang_id for a in default_adapters()})
+        self.watch = watch  # re-index saved files in every open workspace (IDX-06)
+        self.precise = precise  # after each index pass, upgrade changed files' Python calls with Jedi (IDX-07)
+        self._watchers: dict[str, Watcher] = {}
+        self._closing = False
 
     def close(self) -> None:
+        self._closing = True  # a watcher pass still waiting for the index lock then does nothing
+        for w in self._watchers.values():
+            w.stop()
+        self._watchers.clear()
         self.jobs.shutdown()
         self.workspaces.close_all()
 
@@ -44,13 +67,62 @@ class Services:
         return {
             "version": __version__,
             "api_version": API_VERSION,
-            "capabilities": CAPABILITIES,
+            "capabilities": [*CAPABILITIES, *(["index.watch"] if self.watch else [])],
             "seq": self.bus.seq,
         }
 
     def open_workspace(self, root: Path) -> dict[str, Any]:
         ws = self.workspaces.open(root)
+        if self.watch and ws.id not in self._watchers:
+            watcher = Watcher(
+                ws.root,
+                lambda paths: self._on_files_changed(ws, paths),
+                on_state=lambda state, reason: self.bus.publish("watch.state", ws.id, state=state, reason=reason),
+            )
+            self._watchers[ws.id] = watcher
+            watcher.start()
         return self._ws_info(ws)
+
+    def _on_files_changed(self, ws: Workspace, paths: set[str] | None) -> None:
+        """Called on the watcher's thread. Changed files are re-indexed right here. A full pass (an
+        ignore file changed, or a branch switch changed hundreds of files) runs as an index job, so it
+        shows progress and can be cancelled; it still reads only files whose size or time changed.
+        Both wait for a running index rather than join it: its walk may be past the changed files."""
+        if paths is None:
+            self._submit_full_pass(ws)
+            return
+        with ws.index_lock:
+            if self._closing:
+                return
+            rep = index_workspace(ws.root, ws.store, paths=paths)
+        if rep.changed or rep.removed or rep.failed or rep.skipped_large:
+            self.bus.publish("index.updated", ws.id, counts=ws.store.counts(), paths=sorted(paths))
+        self._after_index(ws, rep)
+
+    def _submit_full_pass(self, ws: Workspace) -> None:
+        def run(ctx: JobContext) -> dict[str, Any]:
+            with ws.index_lock:
+                with ws.full_pass_lock:
+                    if ws.full_pass_job == ctx.job_id:
+                        ws.full_pass_job = None  # the walk starts now: later changes need a new pass
+                if self._closing:
+                    return {}
+                rep = index_workspace(ws.root, ws.store, progress=ctx.progress, cancelled=ctx.cancelled)
+            if rep.changed or rep.removed or rep.failed or rep.skipped_large:
+                self.bus.publish("index.updated", ws.id, counts=ws.store.counts())
+            return self._after_index(ws, rep)
+
+        with ws.full_pass_lock:
+            if self._closing:
+                return
+            if ws.full_pass_job is not None:
+                waiting = ws.store.get_job(ws.full_pass_job)
+                if waiting is not None and waiting.state in ("queued", "running"):
+                    return  # that pass has not started its walk, so it will see this change too
+            # Submitted under the lock, so the job cannot look for its id before it is recorded.
+            ws.full_pass_job = self.jobs.submit(
+                ws.id, ws.store, "index", run, {"reason": "files changed"}, "system", exclusive=False
+            )
 
     def list_workspaces(self) -> list[dict[str, Any]]:
         return [self._ws_info(w) for w in self.workspaces.all()]
@@ -65,21 +137,85 @@ class Services:
             "name": ws.root.name,
             "trusted": ws.trusted,
             "counts": ws.store.counts(),
+            "watch": watcher.state if (watcher := self._watchers.get(ws.id)) else "off",
         }
 
     # -- indexing ------------------------------------------------------------------
     def start_index(self, wid: str, started_by: str = "user") -> dict[str, Any]:
         if started_by not in {"user", "agent"}:
             raise CodeIthaxError("bad_request", "started_by must be user or agent")
-        ws = self.workspaces.get(wid)
+        return {"job_id": self._submit_index(self.workspaces.get(wid), started_by)}
 
+    def _submit_index(self, ws: Workspace, started_by: str) -> str:
         def run(ctx: JobContext) -> dict[str, Any]:
-            rep = index_workspace(ws.root, ws.store, progress=ctx.progress, cancelled=ctx.cancelled)
+            with ws.index_lock:
+                rep = index_workspace(ws.root, ws.store, progress=ctx.progress, cancelled=ctx.cancelled)
             self.bus.publish("index.updated", ws.id, counts=ws.store.counts())
-            return asdict(rep)
+            return self._after_index(ws, rep)
 
-        job_id = self.jobs.submit(ws.id, ws.store, "index", run, {}, started_by)
-        return {"job_id": job_id}
+        return self.jobs.submit(ws.id, ws.store, "index", run, {}, started_by)
+
+    def _after_index(self, ws: Workspace, rep: IndexReport) -> dict[str, Any]:
+        """Queue the precise upgrade for the files a pass wrote; the pass's report as a job result."""
+        if self.precise and rep.written and not self._closing and self._precise_allowed(ws):
+            self._submit_precise(ws, rep.written, "system")
+        return {k: v for k, v in asdict(rep).items() if k != "written"}
+
+    def start_precise(self, wid: str, started_by: str = "user") -> dict[str, Any]:
+        """Upgrade every Python file's call edges with Jedi, as a background job (IDX-07)."""
+        if started_by not in {"user", "agent"}:
+            raise CodeIthaxError("bad_request", "started_by must be user or agent")
+        ws = self.workspaces.get(wid)
+        if not self._precise_allowed(ws):
+            ws.require_trust("The Jedi upgrade (this workspace overlaps the server's own import path)")
+        return {"job_id": self._submit_precise(ws, None, started_by)}
+
+    @staticmethod
+    def _precise_allowed(ws: Workspace) -> bool:
+        """Jedi imports compiled modules from the server's own import path, so a workspace that overlaps
+        that path needs trust first (ADR-18); any other workspace is only read."""
+        return ws.trusted or safe_for(ws.root)
+
+    def _submit_precise(self, ws: Workspace, paths: list[str] | None, started_by: str) -> str:
+        def run(ctx: JobContext) -> dict[str, Any]:
+            total = UpgradeReport()
+            while not ctx.cancelled():
+                if not self._precise_allowed(ws):  # trust may have been withdrawn since it was queued
+                    with ws.precise_lock:
+                        ws.precise_all, ws.precise_paths, ws.precise_job = False, set(), None
+                    raise JobFailed("the workspace is no longer trusted", "untrusted")
+                with ws.precise_lock:
+                    take_all, take = ws.precise_all, ws.precise_paths
+                    ws.precise_all, ws.precise_paths = False, set()
+                    if not take_all and not take:
+                        if ws.precise_job == ctx.job_id:
+                            ws.precise_job = None
+                        break
+                rep = upgrade_calls(
+                    ws.root, ws.store, ws.index_lock, None if take_all else take, ctx.progress, ctx.cancelled
+                )
+                total.files, total.calls = total.files + rep.files, total.calls + rep.calls
+                total.confirmed += rep.confirmed
+                total.cancelled = rep.cancelled
+                if rep.cancelled:  # what this pass took goes back in the queue for the next request
+                    with ws.precise_lock:
+                        ws.precise_all = ws.precise_all or take_all
+                        ws.precise_paths |= take
+            if total.confirmed:
+                self.bus.publish("index.updated", ws.id, counts=ws.store.counts())
+            return asdict(total)
+
+        with ws.precise_lock:
+            if paths is None:
+                ws.precise_all = True
+            else:
+                ws.precise_paths.update(paths)
+            if ws.precise_job is not None:
+                running = ws.store.get_job(ws.precise_job)
+                if running is not None and running.state in ("queued", "running"):
+                    return ws.precise_job  # it takes these paths before it finishes
+            ws.precise_job = self.jobs.submit(ws.id, ws.store, "precise", run, {}, started_by, exclusive=False)
+            return ws.precise_job
 
     FILE_STATUSES = ("fresh", "stale", "failed", "skipped")
 
@@ -192,15 +328,16 @@ class Services:
     def get_symbol(self, wid: str, symbol_id: str) -> dict[str, Any]:
         self._check_id(symbol_id)
         store = self.workspaces.get(wid).store
-        sym = store.get_symbol(symbol_id)
-        if sym is None:
-            raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
-        return {
-            **asdict(sym),
-            "children": [asdict(c) for c in store.children(symbol_id)],
-            "callers": [asdict(e) for e in store.edges(symbol_id, "in")],
-            "callees": [asdict(e) for e in store.edges(symbol_id, "out")],
-        }
+        with store.snapshot():  # the symbol and its relations from one committed index
+            sym = store.get_symbol(symbol_id)
+            if sym is None:
+                raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
+            return {
+                **asdict(sym),
+                "children": [asdict(c) for c in store.children(symbol_id)],
+                "callers": [asdict(e) for e in store.edges(symbol_id, "in")],
+                "callees": [asdict(e) for e in store.edges(symbol_id, "out")],
+            }
 
     def symbol_edges(
         self, wid: str, symbol_id: str, direction: str = "out", kinds: list[str] | None = None
@@ -215,12 +352,250 @@ class Services:
         rows = self.workspaces.get(wid).store.edges(symbol_id, direction, ks)
         return {"items": [asdict(r) for r in rows]}
 
-    def file_outline(self, wid: str, path: str) -> dict[str, Any]:
-        store = self.workspaces.get(wid).store
-        top = store.file_symbols(path)
-        if not top:
+    SOURCE_MAX_LINES = 5000
+    SOURCE_MAX_BYTES = 1_000_000
+
+    def file_source(self, wid: str, path: str, start: int | None = None, end: int | None = None) -> dict[str, Any]:
+        """Lines of an indexed file (NAV-02, the inspector's Code tab). ``start`` and ``end`` are
+        1-based and inclusive; without them the whole file. Reading a file runs no project code, so
+        no trust is needed; only files the index holds can be read, and never outside the root.
+        """
+        ws = self.workspaces.get(wid)
+        rel = PurePosixPath(path)
+        if not path or rel.is_absolute() or ".." in rel.parts or "\\" in path or _DRIVE.match(path):
+            raise CodeIthaxError("bad_request", "path must be relative to the workspace root, without '..'")
+        row = ws.store.file_row(path)
+        if row is None:
             raise CodeIthaxError("not_found", f"no indexed file {path}")
+        root = ws.root.resolve()
+        full = (root / path).resolve()
+        if not full.is_relative_to(root):
+            raise CodeIthaxError("bad_request", "path leads outside the workspace root")
+        cap = 4 * self.SOURCE_MAX_BYTES
+        try:
+            with full.open("rb") as f:
+                data = f.read(cap + 1)
+        except OSError as e:
+            raise CodeIthaxError("not_found", f"cannot read {path}: {e.strerror or e}") from e
+        if len(data) > cap:
+            raise CodeIthaxError("bad_request", "file is too large to show")
+        # Lines end at "\n" only, as the indexer counts them; str.splitlines would also break at form
+        # feeds and U+2028, shifting every line after them against the symbols' line numbers.
+        lines = data.decode("utf-8", errors="replace").split("\n")
+        if lines[-1] == "":
+            lines.pop()
+        lines = [s[:-1] if s.endswith("\r") else s for s in lines]
+        first = 1 if start is None else start
+        last = len(lines) if end is None else min(end, len(lines))
+        if first < 1 or (end is not None and end < first):
+            raise CodeIthaxError("bad_request", "start must be at least 1 and end at least start")
+        chunk = lines[first - 1 : last] if first <= last else []
+        if len(chunk) > self.SOURCE_MAX_LINES or sum(len(s.encode()) + 1 for s in chunk) > self.SOURCE_MAX_BYTES:
+            raise CodeIthaxError(
+                "bad_request",
+                f"ask for at most {self.SOURCE_MAX_LINES} lines and {self.SOURCE_MAX_BYTES // 1000} kB at a time",
+            )
         return {
             "path": path,
-            "items": [{**asdict(s), "children": [asdict(c) for c in store.children(s.id)]} for s in top],
+            "lang": row.lang,
+            "start_line": first,
+            "end_line": first + len(chunk) - 1,
+            "total_lines": len(lines),
+            "lines": chunk,
+            "stale": self._status_of(ws.root, row) == "stale",
         }
+
+    def go_to_definition(self, wid: str, path: str, line: int, column: int) -> dict[str, Any]:
+        """What the name at a 1-based line and column of an indexed file refers to (NAV-02).
+
+        ``match`` says what was found: ``reference`` (a use; ``symbol`` is its target, or None when it
+        is unresolved or ``external``, a library), ``definition`` (the cursor is on a symbol's own
+        name), ``enclosing`` (no name there: the innermost symbol around the line) or ``none``.
+        """
+        if line < 1 or column < 1:
+            raise CodeIthaxError("bad_request", "line and column are 1-based")
+        text = self.file_source(wid, path, line, line)["lines"]  # checks the path and the file
+        if not text:
+            raise CodeIthaxError("bad_request", f"{path} has fewer than {line} lines")
+        out: dict[str, Any] = {"path": path, "line": line, "column": column, "name": None}
+        at = next((m for m in _NAME.finditer(text[0]) if m.start() <= column - 1 <= m.end()), None)
+        store = self.workspaces.get(wid).store
+        with store.snapshot():
+            around = store.symbols_around(path, line)
+            if at is not None:
+                out["name"] = name = at.group()
+                byte_col = len(text[0][: at.start()].encode())
+                refs = [r for r in store.refs_on_line(path, line) if name in r.name.split(".")]
+                if refs:  # the use that starts nearest before the name (a call starts at its object)
+                    ref = max((r for r in refs if r.col <= byte_col), key=lambda r: r.col, default=refs[0])
+                    target = store.get_symbol(ref.target_id) if ref.target_id else None
+                    return {
+                        **out,
+                        "match": "reference",
+                        "symbol": asdict(target) if target else None,
+                        "kind": ref.kind,
+                        "confidence": ref.confidence,
+                        "how": ref.how,
+                    }
+                own = [s for s in around if s.name == name]
+                if own:
+                    return {**out, "match": "definition", "symbol": asdict(own[-1])}
+            if around:
+                return {**out, "match": "enclosing", "symbol": asdict(around[-1])}
+            return {**out, "match": "none", "symbol": None}
+
+    def find_references(self, wid: str, symbol_id: str, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+        """Every place that uses a symbol, by file and line, with how sure each one is (NAV-02)."""
+        self._check_id(symbol_id)
+        limit, offset = max(1, min(limit, 500)), max(0, offset)
+        store = self.workspaces.get(wid).store
+        with store.snapshot():
+            if store.get_symbol(symbol_id) is None:
+                raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
+            total, rows = store.references(symbol_id, limit, offset)
+        return {
+            "symbol_id": symbol_id,
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "items": [asdict(r) for r in rows],
+        }
+
+    MAX_DEPTH = 5  # the spec caps graph depth at 5
+
+    @staticmethod
+    def _confidence(value: str) -> Confidence:
+        try:
+            return Confidence[value.upper()]
+        except KeyError:
+            raise CodeIthaxError("bad_request", "min_confidence must be low, medium or high") from None
+
+    def call_hierarchy(
+        self,
+        wid: str,
+        symbol_id: str,
+        direction: str = "in",
+        depth: int = 1,
+        min_confidence: str = "low",
+        limit: int = 200,
+    ) -> dict[str, Any]:
+        """Callers (direction "in") or callees ("out") of a symbol, breadth first to ``depth`` levels,
+        through call edges at ``min_confidence`` or above. ``nodes`` holds each symbol once with the
+        level it was first reached at; ``truncated`` is set when ``limit`` nodes cut the walk short."""
+        self._check_id(symbol_id)
+        if direction not in {"in", "out"}:
+            raise CodeIthaxError("bad_request", "direction must be 'in' or 'out'")
+        if not 1 <= depth <= self.MAX_DEPTH:
+            raise CodeIthaxError("bad_request", f"depth must be 1 to {self.MAX_DEPTH}")
+        floor, limit = self._confidence(min_confidence), max(1, min(limit, 1000))
+        store = self.workspaces.get(wid).store
+        with store.snapshot():
+            root = store.get_symbol(symbol_id)
+            if root is None:
+                raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
+            nodes = {root.id: {"id": root.id, "name": root.name, "path": root.path, "depth": 0}}
+            edges: list[dict[str, Any]] = []
+            frontier, truncated = [root.id], False
+            for level in range(1, depth + 1):
+                reached: list[str] = []
+                for sid in frontier:
+                    for e in store.edges(sid, direction):
+                        if Confidence[e.confidence.upper()] < floor:
+                            continue
+                        if e.other_id not in nodes:
+                            if len(nodes) >= limit:
+                                truncated = True
+                                continue
+                            nodes[e.other_id] = {"id": e.other_id, "name": e.other_name, "path": e.other_path}
+                            nodes[e.other_id]["depth"] = level
+                            reached.append(e.other_id)
+                        src, dst = (e.other_id, sid) if direction == "in" else (sid, e.other_id)
+                        edges.append(
+                            {"src": src, "dst": dst, "confidence": e.confidence, "resolver": e.resolver, "line": e.line}
+                        )
+                frontier = reached
+        return {
+            "root": root.id,
+            "direction": direction,
+            "depth": depth,
+            "nodes": list(nodes.values()),
+            "edges": edges,
+            "truncated": truncated,
+        }
+
+    GRAPH_KINDS = (EdgeKind.CALLS, EdgeKind.IMPORTS, EdgeKind.INHERITS)
+
+    def module_graph(
+        self, wid: str, path_prefix: str = "", level: str = "folder", min_confidence: str = "low", limit: int = 200
+    ) -> dict[str, Any]:
+        """Files or folders under ``path_prefix`` and the dependencies between them (calls, imports,
+        inherits), each link counting the symbol-level edges it stands for. Links that leave the
+        prefix are counted on their node as ``external_out``/``external_in``. With more than ``limit``
+        nodes, the ones with the most symbols are kept and ``truncated`` is set."""
+        if level not in {"file", "folder"}:
+            raise CodeIthaxError("bad_request", "level must be 'file' or 'folder'")
+        floor, limit = self._confidence(min_confidence), max(1, min(limit, 2000))
+        prefix = path_prefix.strip("/")
+        store = self.workspaces.get(wid).store
+
+        def node(path: str) -> str | None:
+            if prefix and path != prefix and not path.startswith(prefix + "/"):
+                return None
+            return path if level == "file" else (path.rsplit("/", 1)[0] if "/" in path else ".")
+
+        with store.snapshot():
+            sizes = store.symbol_counts()
+            links = store.file_links(self.GRAPH_KINDS, floor)
+        nodes: dict[str, dict[str, Any]] = {}
+        for path, n in sizes.items():
+            if (key := node(path)) is not None:
+                entry = nodes.setdefault(
+                    key, {"id": key, "files": 0, "symbols": 0, "external_out": 0, "external_in": 0}
+                )
+                entry["files"] += 1
+                entry["symbols"] += n
+        truncated = len(nodes) > limit
+        if truncated:
+            keep = sorted(nodes.values(), key=lambda x: (-x["symbols"], x["id"]))[:limit]
+            nodes = {x["id"]: x for x in keep}
+        counted: dict[tuple[str, str, str], int] = {}
+        for src_path, dst_path, kind, n in links:
+            a, b = node(src_path), node(dst_path)
+            if a is not None and b is not None:
+                if a != b and a in nodes and b in nodes:
+                    counted[(a, b, kind)] = counted.get((a, b, kind), 0) + n
+            elif a is not None and a in nodes:
+                nodes[a]["external_out"] += n
+            elif b is not None and b in nodes:
+                nodes[b]["external_in"] += n
+        return {
+            "path_prefix": prefix,
+            "level": level,
+            "nodes": sorted(nodes.values(), key=lambda x: x["id"]),
+            "edges": [{"src": a, "dst": b, "kind": k, "count": n} for (a, b, k), n in sorted(counted.items())],
+            "truncated": truncated,
+        }
+
+    def file_outline(self, wid: str, path: str) -> dict[str, Any]:
+        store = self.workspaces.get(wid).store
+        with store.snapshot():
+            top = store.file_symbols(path)
+            if not top:
+                raise CodeIthaxError("not_found", f"no indexed file {path}")
+            return {
+                "path": path,
+                "items": [{**asdict(s), "children": [asdict(c) for c in store.children(s.id)]} for s in top],
+            }
+
+    # -- stats -----------------------------------------------------------------------
+    def project_stats(
+        self,
+        wid: str,
+        group_by: str = "language",
+        path_prefix: str = "",
+        include_tests: bool = True,
+        include_generated: bool = False,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        store = self.workspaces.get(wid).store
+        return stats.project_stats(store, group_by, path_prefix, include_tests, include_generated, limit)

@@ -25,6 +25,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel
 from starlette.routing import Match
 
+from codeithax.api import models as m
 from codeithax.core import logging as clog
 from codeithax.core.errors import CodeIthaxError
 from codeithax.mcp.server import LocalBackend, build_mcp
@@ -126,15 +127,15 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
     async def hello() -> dict[str, Any]:
         return services.hello()
 
-    @app.get("/api/v1/ws")
+    @app.get("/api/v1/ws", response_model=list[m.WorkspaceOut])
     async def list_ws() -> list[dict[str, Any]]:
         return await call(services.list_workspaces)
 
-    @app.post("/api/v1/ws")
+    @app.post("/api/v1/ws", response_model=m.WorkspaceOut)
     async def open_ws(body: OpenWorkspace) -> dict[str, Any]:
         return await call(services.open_workspace, Path(body.root).expanduser())
 
-    @app.get("/api/v1/ws/{ws}")
+    @app.get("/api/v1/ws/{ws}", response_model=m.WorkspaceOut)
     async def get_ws(ws: str) -> dict[str, Any]:
         return await call(services.workspace, ws)
 
@@ -142,7 +143,12 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
     async def index(ws: str, started_by: str = "user") -> dict[str, Any]:
         return await call(services.start_index, ws, started_by)
 
-    @app.get("/api/v1/ws/{ws}/files")
+    @app.post("/api/v1/ws/{ws}/precise")
+    async def precise(ws: str, started_by: str = "user") -> dict[str, Any]:
+        """Upgrade Python call edges with Jedi (high confidence) as a background job."""
+        return await call(services.start_precise, ws, started_by)
+
+    @app.get("/api/v1/ws/{ws}/files", response_model=m.FileStatusOut)
     async def file_status(ws: str, status: str | None = None, limit: int = 100, offset: int = 0) -> dict[str, Any]:
         return await call(services.file_status, ws, status, limit, offset)
 
@@ -158,7 +164,7 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
     async def cancel(ws: str, job_id: str) -> dict[str, Any]:
         return await call(services.cancel_job, ws, job_id)
 
-    @app.get("/api/v1/ws/{ws}/symbols")
+    @app.get("/api/v1/ws/{ws}/symbols", response_model=m.SymbolSearchOut)
     async def search(
         ws: str,
         q: str,
@@ -172,17 +178,58 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         langs = ",".join(lang) if lang else None
         return await call(services.search_symbols, ws, q, limit, offset, kinds, langs)
 
-    @app.get("/api/v1/ws/{ws}/symbol")
+    @app.get("/api/v1/ws/{ws}/symbol", response_model=m.SymbolDetailOut)
     async def symbol(ws: str, id: str) -> dict[str, Any]:
         return await call(services.get_symbol, ws, id)
 
-    @app.get("/api/v1/ws/{ws}/symbol/edges")
+    @app.get("/api/v1/ws/{ws}/symbol/edges", response_model=m.EdgesOut)
     async def edges(ws: str, id: str, dir: str = "out", kinds: str = "calls") -> dict[str, Any]:
         return await call(services.symbol_edges, ws, id, dir, [k for k in kinds.split(",") if k])
 
-    @app.get("/api/v1/ws/{ws}/outline")
+    @app.get("/api/v1/ws/{ws}/outline", response_model=m.OutlineOut)
     async def outline(ws: str, path: str) -> dict[str, Any]:
         return await call(services.file_outline, ws, path)
+
+    @app.get("/api/v1/ws/{ws}/source", response_model=m.SourceOut)
+    async def source(ws: str, path: str, start: int | None = None, end: int | None = None) -> dict[str, Any]:
+        """Lines of an indexed file; start and end are 1-based and inclusive."""
+        return await call(services.file_source, ws, path, start, end)
+
+    @app.get("/api/v1/ws/{ws}/stats", response_model=m.ProjectStatsOut)
+    async def stats(
+        ws: str,
+        group_by: str = "language",
+        prefix: str = "",
+        include_tests: bool = True,
+        include_generated: bool = False,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        """Line counts, language share, symbol counts by kind, and the largest files and functions."""
+        return await call(services.project_stats, ws, group_by, prefix, include_tests, include_generated, limit)
+
+    @app.get("/api/v1/ws/{ws}/definition", response_model=m.DefinitionOut)
+    async def definition(ws: str, path: str, line: int, column: int) -> dict[str, Any]:
+        """What the name at a 1-based line and column refers to."""
+        return await call(services.go_to_definition, ws, path, line, column)
+
+    @app.get("/api/v1/ws/{ws}/references", response_model=m.ReferencesOut)
+    async def references(ws: str, id: str, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+        """Every place that uses a symbol."""
+        return await call(services.find_references, ws, id, limit, offset)
+
+    @app.get("/api/v1/ws/{ws}/symbol/calls", response_model=m.CallHierarchyOut)
+    async def calls(
+        ws: str, id: str, dir: str = "in", depth: int = 1, min_confidence: str = "low", limit: int = 200
+    ) -> dict[str, Any]:
+        """Callers (dir=in) or callees (dir=out) of a symbol, to a depth of at most 5."""
+        return await call(services.call_hierarchy, ws, id, dir, depth, min_confidence, limit)
+
+    @app.get("/api/v1/ws/{ws}/graph/modules", response_model=m.ModuleGraphOut)
+    async def module_graph(
+        ws: str, prefix: str = "", level: str = "folder", min_confidence: str = "low", limit: int = 200
+    ) -> dict[str, Any]:
+        """Folders or files under a path prefix and the dependencies between them."""
+        return await call(services.module_graph, ws, prefix, level, min_confidence, limit)
 
     # -- WebSocket (ADR-19): hello/capabilities, request/response, events with seq/since ----------
     RPC: dict[str, Callable[..., Any]] = {
@@ -191,8 +238,15 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         "get_symbol": services.get_symbol,
         "symbol_edges": services.symbol_edges,
         "file_outline": services.file_outline,
+        "file_source": services.file_source,
+        "project_stats": services.project_stats,
+        "go_to_definition": services.go_to_definition,
+        "find_references": services.find_references,
+        "call_hierarchy": services.call_hierarchy,
+        "module_graph": services.module_graph,
         "file_status": services.file_status,
         "start_index": services.start_index,
+        "start_precise": services.start_precise,
         "job_status": services.job_status,
     }
 
@@ -210,7 +264,7 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         except (TimeoutError, ValueError, WebSocketDisconnect):
             await ws.close(code=4400)
             return
-        if first.get("type") != "hello":
+        if not isinstance(first, dict) or first.get("type") != "hello":
             await ws.close(code=4400)
             return
         queue = services.bus.subscribe()

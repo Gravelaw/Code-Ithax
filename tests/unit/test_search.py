@@ -14,7 +14,7 @@ from codeithax.core.models import SymbolKind
 from codeithax.index.indexer import index_workspace
 from codeithax.mcp.server import RemoteBackend
 from codeithax.services.core import Services
-from codeithax.store.repo import Store
+from codeithax.store.repo import Store, words
 
 CIRCLE = "py:pkg/geometry.py:Circle"
 CIRCLE_METHODS = {
@@ -119,3 +119,37 @@ async def test_remote_backend_sends_filters_as_comma_lists() -> None:
     await backend.call("search_symbols", workspace="w1", query="area", kind=["function", "method"], lang=None)
     await backend.client.aclose()
     assert seen[0]["q"] == "area" and seen[0]["kind"] == "function,method" and "lang" not in seen[0]
+
+
+def test_a_part_of_an_identifier_finds_it(tmp_path: Path) -> None:
+    root = tmp_path / "p"
+    root.mkdir()
+    (root / "m.py").write_text(
+        "def area():\n    pass\n\ndef total_area():\n    pass\n\nclass HTTPServer:\n"
+        "    def parseJSONResponse(self):\n        pass\n"
+    )
+    st = Store(tmp_path / "data")
+    try:
+        index_workspace(root, st)
+        names = [s.name for s in st.search_symbols("area")]
+        assert names[:2] == ["area", "total_area"]  # the exact name ranks first
+        assert [s.name for s in st.search_symbols("server")] == ["HTTPServer"]
+        assert [s.name for s in st.search_symbols("json resp")] == ["parseJSONResponse"]
+        assert [s.name for s in st.search_symbols("totalArea")] == []  # a query is not split
+        assert [s.name for s in st.search_symbols("total_area")] == ["total_area"]
+    finally:
+        st.close()
+
+
+@pytest.mark.parametrize(
+    ("ident", "expected"),
+    [
+        ("total_area", "total area"),
+        ("TotalArea", "total area"),
+        ("HTTPServer.total_area2", "http server total area 2"),
+        ("Circle.__init__", "circle init"),
+        ("parseJSONResponse", "parse json response"),
+    ],
+)
+def test_identifier_words(ident: str, expected: str) -> None:
+    assert words(ident) == expected

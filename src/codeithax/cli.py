@@ -70,7 +70,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         return 1
     port = args.port or _free_port()
     token = secrets.token_urlsafe(32)
-    services = Services()
+    services = Services(watch=not args.no_watch, precise=not args.no_precise)
     for folder in args.open or []:
         ws = services.open_workspace(Path(folder))
         if not args.no_index:
@@ -98,7 +98,8 @@ def _ensure_server() -> dict[str, Any]:
         return info
     # Start a headless owner server; never write to our stdout (it carries MCP).
     subprocess.Popen(
-        [sys.executable, "-m", "codeithax", "serve", "--headless", "--quiet"],
+        # -P: the server never has the caller's folder (often the project) on its import path (ADR-18).
+        [sys.executable, "-P", "-m", "codeithax", "serve", "--headless", "--quiet"],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -211,6 +212,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--port", type=int, default=0)
     s.add_argument("--open", action="append", metavar="FOLDER", help="open a workspace (repeatable)")
     s.add_argument("--no-index", action="store_true")
+    s.add_argument("--no-watch", action="store_true", help="do not re-index files when they are saved")
+    s.add_argument(
+        "--no-precise", action="store_true", help="do not upgrade Python call edges with Jedi after indexing"
+    )
     s.add_argument("--headless", action="store_true")
     s.add_argument("--quiet", action="store_true")
     s.add_argument("--log-level", default="INFO")

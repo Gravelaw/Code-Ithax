@@ -5,11 +5,23 @@ that safe to review.
 
 ## The loop
 
-1. Take one task. A task maps to requirement IDs (e.g. `IDX-02`, `NFR-07`) from the spec.
-2. One task per pull request, about 400 changed lines or fewer (tests and fixtures excluded).
+1. Take the top item of the **work queue** in `docs/product/build-plan.md`. A reproduced correctness
+   bug goes above new features. Each item maps to requirement IDs (e.g. `IDX-02`, `NFR-07`).
+2. One coherent change per pull request, about 400 changed lines or fewer (tests and fixtures
+   excluded). Related small fixes in the same area go in one PR rather than one PR each.
 3. Name the requirement IDs in the PR title or body, and update `docs/traceability.md`.
-4. End the PR body with a handoff note: what is done, what is not, what the next task needs to know.
-5. `uv run ruff check`, `uv run ruff format --check`, `uv run mypy src`, `uv run pytest` must pass.
+4. Run `scripts/check.sh` before every push: it runs the checks of CI's lint and test jobs (CI also
+   runs `uv sync --locked` and `codeithax doctor`). For changes under `web/`, also run
+   `scripts/check_web.sh`.
+5. End the PR body with a handoff note: what is done, what is not, what the next task needs to know.
+   Update the work queue in the same PR when the order or scope changes.
+6. Reviewer findings: fix every blocking one and push again. Do not push for a minor; carry it into
+   the next push or the next PR and list it there under "Review minors carried over".
+7. Merging: the author squash-merges once CI and `role-review` pass on the latest commit and `main`
+   has not moved since that commit's base. If it has moved, merge `main` in, run the checks, push and
+   wait for CI again. A PR that conflicts with `main` gets no CI run at all, so merge `main` as soon
+   as it conflicts. A PR that changes the review system (the human-owned paths below) waits for a
+   person's approval.
 
 ## Layering (enforced by ruff TID251 and review)
 
@@ -38,7 +50,9 @@ that safe to review.
   a reason (ADR-17).
 - **Trust.** Anything that runs project code (tests, builds, env probing, block runs) must call
   `Workspace.require_trust` first (ADR-18).
-- **Schema.** `index.db` is disposable: bump `INDEX_SCHEMA_VERSION` and it is rebuilt. `state.db` holds
+- **Schema.** `index.db` is disposable: bump `INDEX_SCHEMA_VERSION` and it is rebuilt. Bump it also
+  when an adapter starts extracting different facts from the same file, because unchanged files are
+  never parsed again. `state.db` holds
   user data: add a forward-only migration to `STATE_MIGRATIONS`; it is backed up first.
 - **Symbol IDs** are frozen at G0. Changing their format needs an ADR.
 
@@ -46,6 +60,7 @@ that safe to review.
 
 ```bash
 uv sync                      # Python 3.12+; uv-managed Python recommended (SQLite >= 3.43)
+scripts/check.sh             # lint, format, types, licences, traceability, tests: run before every push
 uv run pytest                # all tests
 uv run codeithax doctor      # environment check
 uv run codeithax index PATH  # one-shot index, prints counts

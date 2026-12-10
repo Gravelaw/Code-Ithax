@@ -102,7 +102,7 @@ Requirements are grouped by feature area. Priority: **Must** = needed for 1.0, *
 
 | ID | Requirement | Priority |
 | --- | --- | --- |
-| VIEW-01 | Overview graph at module or file level, aggregated on the server. | Must |
+| VIEW-01 | Overview graph at folder (package) or file level, aggregated on the server. | Must |
 | VIEW-02 | Focus graph: N-hop neighbourhood of a selected symbol, with callers, callees, references and tests. | Must |
 | VIEW-03 | Tree view: project, folder, file, class, function, inner block. Virtualised for large trees. | Must |
 | VIEW-04 | Expand and collapse nodes by file, class and module. | Must |
@@ -375,11 +375,11 @@ The MCP server gives agents the same index the UI uses, through 24 tools, 6 reso
 | search\_symbols | query, kind? (list), lang? (list), limit, offset | Symbol IDs, signatures, locations | None |
 | get\_symbol | symbol\_id | Source, docstring, span, kind, note count, index freshness | None |
 | file\_outline | path | Symbols in the file as a tree | None |
-| module\_graph | path\_prefix, level (module or file) | Aggregated nodes and edges with counts | None |
-| go\_to\_definition | path, line, column | Symbol ID and location | None |
-| find\_references | symbol\_id, limit | Reference sites with confidence | None |
-| get\_callers | symbol\_id, depth, min\_confidence | Caller edges with resolver and confidence | None |
-| get\_callees | symbol\_id, depth, min\_confidence | Callee edges with resolver and confidence | None |
+| module\_graph | path\_prefix, level (folder or file), min\_confidence, limit | Aggregated nodes (files, symbols, links leaving the prefix) and edges with counts | None |
+| go\_to\_definition | path, line, column (1-based) | What the name there refers to: target symbol and location, confidence and how it was resolved; or the symbol's own definition, or the enclosing symbol | None |
+| find\_references | symbol\_id, limit, offset | Reference sites (user, file, line, kind) with confidence and resolver, and the total | None |
+| get\_callers | symbol\_id, depth (1 to 5), min\_confidence, limit | Caller nodes with their depth, and edges with resolver and confidence | None |
+| get\_callees | symbol\_id, depth (1 to 5), min\_confidence, limit | Callee nodes with their depth, and edges with resolver and confidence | None |
 | get\_tests\_for | symbol\_id | Tests with link type and last result | None |
 | get\_code\_for\_test | test\_id | Covered symbols and lines | None |
 | impact | symbol\_id or diff text | Affected symbols and tests to run | None |
@@ -390,7 +390,7 @@ The MCP server gives agents the same index the UI uses, through 24 tools, 6 reso
 | add\_note | symbol\_id, text, tags?, block\_path? | Note ID | Writes a note. Needs approval |
 | run\_tests | test\_ids or symbol\_id, with\_coverage | Job ID; results by job\_status | Runs code. Needs approval |
 | job\_status | job\_id | Progress and results | None |
-| get\_project\_stats | group\_by (language, subproject, folder), path\_prefix?, include\_tests? | Line counts, language share, symbol counts, test state counts, coverage percentage | None |
+| get\_project\_stats | group\_by (language, subproject, folder or file), path\_prefix?, include\_tests?, include\_generated?, limit? | Line counts (application and test code apart), language share, symbol counts by kind, largest files and functions; later test state counts and coverage percentage | None |
 | get\_summary\_context | path (project or module) | Outline, key symbols with signatures, main relationships, tests and stats, for writing a summary | None |
 | save\_summary | path, markdown text | Draft ID, shown to the user for review | Writes a draft. Needs approval |
 | trace\_flow | entry\_id or symbol\_id, depth | Execution flows through the symbol, with coverage confirmation | None |

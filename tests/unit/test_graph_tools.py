@@ -1,0 +1,121 @@
+"""Call hierarchies and the module graph, for agents and the graph views (G6, VIEW-01)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import httpx
+import pytest
+
+from codeithax.core.errors import CodeIthaxError
+from codeithax.index.indexer import index_workspace
+from codeithax.mcp.server import RemoteBackend
+from codeithax.services.core import Services
+
+FILES = {
+    "app/__init__.py": "",
+    "app/main.py": "from app.service import handle\n\ndef main():\n    handle()\n",
+    "app/service.py": (
+        "from lib.store import save\n\ndef handle():\n    check()\n    save()\n\ndef check():\n    handle()\n"
+    ),
+    "lib/__init__.py": "",
+    "lib/store.py": "def save():\n    write_rows()\n\ndef write_rows():\n    pass\n",
+    "tools/report.py": "def report():\n    write_rows()\n",  # bound by name only: low confidence
+}
+
+
+@pytest.fixture
+def graph(tmp_path: Path) -> Iterator[tuple[Services, str]]:
+    root = tmp_path / "p"
+    for rel, text in FILES.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    services = Services(workers=1)
+    wid = str(services.open_workspace(root)["id"])
+    ws = services.workspaces.get(wid)
+    index_workspace(ws.root, ws.store)
+    yield services, wid
+    services.close()
+
+
+def _ids(out: dict[str, object]) -> dict[str, int]:
+    return {n["id"].split(":", 2)[2]: n["depth"] for n in out["nodes"]}  # type: ignore[attr-defined, index]
+
+
+def test_callees_by_depth(graph: tuple[Services, str]) -> None:
+    services, wid = graph
+    one = services.call_hierarchy(wid, "py:app/main.py:main", "out", depth=1)
+    assert _ids(one) == {"main": 0, "handle": 1}
+    three = services.call_hierarchy(wid, "py:app/main.py:main", "out", depth=3)
+    assert _ids(three) == {"main": 0, "handle": 1, "check": 2, "save": 2, "write_rows": 3}
+    # check() calls handle() back: the cycle is an edge to a node already listed, not a new node.
+    pairs = {(e["src"].split(":")[-1], e["dst"].split(":")[-1]) for e in three["edges"]}
+    assert ("check", "handle") in pairs and three["truncated"] is False
+
+
+def test_callers_with_a_confidence_floor(graph: tuple[Services, str]) -> None:
+    services, wid = graph
+    every = services.call_hierarchy(wid, "py:lib/store.py:write_rows", "in", depth=2)
+    assert _ids(every) == {"write_rows": 0, "save": 1, "report": 1, "handle": 2}
+    sure = services.call_hierarchy(wid, "py:lib/store.py:write_rows", "in", depth=2, min_confidence="medium")
+    assert "report" not in _ids(sure)
+    assert {e["confidence"] for e in every["edges"]} >= {"low"}
+
+
+def test_call_hierarchy_limit_and_errors(graph: tuple[Services, str]) -> None:
+    services, wid = graph
+    capped = services.call_hierarchy(wid, "py:app/main.py:main", "out", depth=5, limit=2)
+    assert len(capped["nodes"]) == 2 and capped["truncated"] is True
+    nodes = {n["id"] for n in capped["nodes"]}
+    assert all(e["src"] in nodes and e["dst"] in nodes for e in capped["edges"])
+    for kwargs in [{"depth": 0}, {"depth": 6}, {"direction": "up"}, {"min_confidence": "sure"}]:
+        with pytest.raises(CodeIthaxError) as e:
+            services.call_hierarchy(wid, "py:app/main.py:main", **kwargs)  # type: ignore[arg-type]
+        assert e.value.code == "bad_request", kwargs
+    with pytest.raises(CodeIthaxError) as e:
+        services.call_hierarchy(wid, "py:app/main.py:nope")
+    assert e.value.code == "not_found"
+
+
+def test_module_graph_by_folder(graph: tuple[Services, str]) -> None:
+    services, wid = graph
+    out = services.module_graph(wid)
+    assert [n["id"] for n in out["nodes"]] == ["app", "lib", "tools"]
+    links = {(e["src"], e["dst"], e["kind"]): e["count"] for e in out["edges"]}
+    assert links[("app", "lib", "calls")] == 1  # handle -> save
+    assert links[("app", "lib", "imports")] == 1
+    assert links[("tools", "lib", "calls")] == 1
+    assert not any(e["src"] == e["dst"] for e in out["edges"])  # calls inside a folder are not links
+    # Only sure links: the name-bound call from tools/ drops out.
+    sure = services.module_graph(wid, min_confidence="medium")
+    assert ("tools", "lib", "calls") not in {(e["src"], e["dst"], e["kind"]) for e in sure["edges"]}
+
+
+def test_module_graph_by_file_under_a_prefix(graph: tuple[Services, str]) -> None:
+    services, wid = graph
+    out = services.module_graph(wid, path_prefix="app/", level="file")
+    assert [n["id"] for n in out["nodes"]] == ["app/__init__.py", "app/main.py", "app/service.py"]
+    service = next(n for n in out["nodes"] if n["id"] == "app/service.py")
+    assert service["external_out"] == 2  # the import of and the call to lib/store.py
+    assert {(e["src"], e["dst"]) for e in out["edges"]} == {("app/main.py", "app/service.py")}
+    capped = services.module_graph(wid, level="file", limit=2)
+    assert len(capped["nodes"]) == 2 and capped["truncated"] is True
+    with pytest.raises(CodeIthaxError):
+        services.module_graph(wid, level="module")
+
+
+async def test_remote_backend_routes() -> None:
+    seen: list[httpx.URL] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url)
+        return httpx.Response(200, json={})
+
+    backend = RemoteBackend("http://127.0.0.1:1", "tok")
+    backend.client = httpx.AsyncClient(base_url="http://127.0.0.1:1", transport=httpx.MockTransport(handler))
+    await backend.call("call_hierarchy", workspace="w", symbol_id="py:a.py:f", direction="in", depth=2)
+    await backend.call("module_graph", workspace="w", path_prefix="src", level="file")
+    await backend.client.aclose()
+    assert seen[0].path == "/api/v1/ws/w/symbol/calls" and seen[0].params["dir"] == "in"
+    assert seen[1].path == "/api/v1/ws/w/graph/modules" and seen[1].params["prefix"] == "src"

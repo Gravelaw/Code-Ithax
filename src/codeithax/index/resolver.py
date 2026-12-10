@@ -1,8 +1,9 @@
 """Import resolution tier (System Architecture, "Symbol resolution tiers").
 
-Runs after a file batch is written and before the unique-name fallback. It re-decides every reference
-that is unresolved, marked external, or bound by import or by name on an earlier pass (see
-``Store.import_candidates``), looking at the import bindings of the referring file:
+Runs after a file batch is written and before the unique-name fallback. It re-decides references that
+are unresolved, marked external, or bound by import or by name on an earlier pass (see
+``Store.import_candidates``): all of them, or after edits to existing files only those the edits can
+affect. It looks at the import bindings of the referring file:
 
 - an IMPORTS reference names ``module.name``: bind it to the symbol ``name`` in ``module``, or to the
   module ``module.name`` itself;
@@ -11,12 +12,14 @@ that is unresolved, marked external, or bound by import or by name on an earlier
 - a plain reference (``square()``) whose name is an import binding: bind it to the imported symbol.
 
 References that use an import binding but whose target is not indexed (a library) are marked
-external, so the name fallback never binds them to an unrelated symbol with the same name.
+external, so the name fallback never binds them to an unrelated symbol with the same name. The one
+exception is a module next to the referring file in a plain folder: a script may import it, so the name
+fallback keeps its low-confidence edge.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
 from codeithax.core.models import EdgeKind
 from codeithax.lang.python.adapter import module_name
@@ -42,8 +45,11 @@ class ModuleIndex:
         }
         self.by_name: dict[str, set[int]] = {}
         self.file_of: dict[int, int] = {}
+        self.path_of: dict[int, str] = {}  # file id -> path
+        self.paths = {p for p, _, _ in entries}
         for path, sid, file_id in entries:
             self.file_of[sid] = file_id
+            self.path_of[file_id] = path
             names = {namer(path)}
             folder = path.rsplit("/", 1)[0] if "/" in path else ""
             root = folder
@@ -60,6 +66,19 @@ class ModuleIndex:
         hits = self.by_name.get(module, set())
         return next(iter(hits)) if len(hits) == 1 else None
 
+    def sibling(self, file_id: int, module: str) -> bool:
+        """Whether ``module`` may be a file next to the referring one in a plain folder (no
+        ``__init__.py``). A script run from there imports its neighbours by bare name, but only when
+        run that way, so such a module is neither bound nor called a library."""
+        path = self.path_of.get(file_id, "")
+        if "/" not in path or not module:
+            return False
+        folder = path.rsplit("/", 1)[0]
+        top = module.split(".")[0]
+        if f"{folder}/__init__.py" in self.paths or f"{folder}/__init__.pyi" in self.paths:
+            return False
+        return any(f"{folder}/{top}{end}" in self.paths for end in (".py", ".pyi", "/__init__.py"))
+
 
 def _target(
     symbol: Callable[[int, str], int | None],
@@ -67,15 +86,19 @@ def _target(
     bindings: dict[int, dict[str, tuple[str, str | None]]],
     module: str,
     name: str,
+    read: set[int],
     depth: int = 0,
 ) -> tuple[int | None, bool]:
     """Symbol ``name`` in ``module`` (following re-exports), else the module ``module.name``.
 
     Returns the target and whether ``module`` is project code. A name a project module does not define
-    or re-export is left to the name fallback rather than marked external.
+    or re-export is left to the name fallback rather than marked external. Adds to ``read`` the file of
+    every module whose content the answer depends on; module names alone depend only on which files
+    exist, which a pass with added or removed files decides again for every ref.
     """
     msid = modules.find(module) if module else None
     if msid is not None:
+        read.add(modules.file_of[msid])
         sid = symbol(msid, name)
         if sid is not None:
             return sid, True
@@ -86,7 +109,7 @@ def _target(
         if reexport is not None and depth < 5:
             mod, imported = reexport
             if imported:
-                return _target(symbol, modules, bindings, mod, imported, depth + 1)
+                return _target(symbol, modules, bindings, mod, imported, read, depth + 1)
             return modules.find(mod), True
         return None, True
     sub = modules.find(f"{module}.{name}" if module else name)
@@ -97,13 +120,18 @@ def _target(
     for i in range(len(parts) - 1, 0, -1):
         msid = modules.find(".".join(parts[:i]))
         if msid is not None:
+            read.add(modules.file_of[msid])
             return symbol(msid, ".".join([*parts[i:], name])), True
     return None, False
 
 
-def resolve_imports(store: Store) -> int:
-    """Bind what the import tables can bind. Returns the number of references bound."""
-    pending = store.import_candidates()
+def resolve_imports(store: Store, changed: Collection[str] | None = None) -> int:
+    """Bind what the import tables can bind. Returns the number of references bound.
+
+    ``changed`` lists the files whose facts were rewritten, when no file was added or removed; only the
+    refs they can affect are decided again (``Store.import_candidates``). None decides every ref.
+    """
+    pending = store.import_candidates(changed)
     if not pending:
         return 0
     lookup = store.symbol_in_module
@@ -120,6 +148,7 @@ def resolve_imports(store: Store) -> int:
     bound: list[tuple[int, int]] = []
     external: list[int] = []
     release: list[int] = []
+    deps: list[tuple[int, int]] = []
     for ref in pending:
         namer = MODULE_NAMERS.get(ref["lang"])
         if namer is None:
@@ -131,21 +160,26 @@ def resolve_imports(store: Store) -> int:
         name, qualifier = ref["name"], ref["qualifier"]
         target: int | None
         local: bool
+        read: set[int] = set()  # files whose content this answer depends on
+        via = ""  # the module the ref goes through, if any
         if ref["kind"] == int(EdgeKind.IMPORTS):
-            target, local = _target(cached, modules, bindings, qualifier or "", name)
+            via = qualifier or name
+            target, local = _target(cached, modules, bindings, qualifier or "", name, read)
         elif qualifier:
             head, _, rest = qualifier.partition(".")
             if head not in file_bindings:
                 target, local = None, True  # a local object (self.x, obj.method): left to the name fallback
             else:
                 mod, imported = file_bindings[head]
+                via = mod
                 base = f"{mod}.{imported}" if imported else mod
                 module = f"{base}.{rest}" if rest else base
-                target, local = _target(cached, modules, bindings, module, name)
+                target, local = _target(cached, modules, bindings, module, name, read)
         elif name in file_bindings:
             mod, imported = file_bindings[name]
+            via = mod
             if imported:
-                target, local = _target(cached, modules, bindings, mod, imported)
+                target, local = _target(cached, modules, bindings, mod, imported, read)
             else:
                 target = modules.find(mod)
                 local = target is not None
@@ -153,6 +187,8 @@ def resolve_imports(store: Store) -> int:
             target, local = None, True  # no import binding: not this tier's ref
         if target is not None and target == ref["src"]:
             target, local = None, False  # an import naming the referring symbol itself: nothing to bind
+        elif target is None and not local and modules.sibling(ref["file_id"], via):
+            local = True  # a neighbour in a plain folder: left to the name fallback
         # Write only answers that differ from what is stored. A name-bound ref is only taken over when
         # the import tier has an answer of its own.
         current = ref["dst"] if ref["how"] == "import" else None
@@ -164,5 +200,7 @@ def resolve_imports(store: Store) -> int:
                 external.append(ref["id"])  # a library: never bound by name
         elif local and ref["how"] in ("import", "external"):
             release.append(ref["id"])  # project code we could not follow: left to the name fallback
-    store.bind_refs(bound, external, release)
+        deps.extend((ref["id"], f) for f in read)
+    decided = None if changed is None else [ref["id"] for ref in pending]
+    store.bind_refs(bound, external, release, deps, decided)
     return len(bound)  # answers that changed to a binding this pass

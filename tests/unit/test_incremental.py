@@ -1,0 +1,219 @@
+"""Incremental indexing costs what changed, not the size of the index (IDX-06, NFR-01)."""
+
+from __future__ import annotations
+
+import os
+import time
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from codeithax.index import indexer
+from codeithax.index.indexer import default_adapters, index_workspace
+from codeithax.store import repo
+from codeithax.store.repo import Store
+
+
+def _project(root: Path, n: int) -> Path:
+    """n modules, each importing and calling two earlier ones, as in scripts/bench_index.py."""
+    pkg = root / "pkg"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("")
+    for i in range(n):
+        a, b = max(i - 1, 0), max(i - 7, 0)
+        body = [f"from pkg.m{a} import f{a}_0", f"from pkg import m{b}", ""]
+        for j in range(3):
+            body += [f"def f{i}_{j}(x):", f"    return f{a}_0(x) + m{b}.f{b}_1(x) + {j}", ""]
+        (pkg / f"m{i}.py").write_text("\n".join(body))
+    return root
+
+
+def _age(root: Path, seconds: int = 10) -> None:
+    """Move every file's modification time into the past, so none counts as racy."""
+    for f in root.rglob("*.py"):
+        st = f.stat()
+        os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns - seconds * 1_000_000_000))
+
+
+def test_one_changed_file_refreshes_only_its_edges(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _project(tmp_path / "p", 60)
+    store = Store(tmp_path / "data")
+    index_workspace(root, store)
+    total = store.counts()["edges"]
+    assert total > 300
+
+    refreshed: list[int] = []
+    original = Store._refresh_edges
+
+    def spy(self: Store, c: object) -> int:
+        n = original(self, c)  # type: ignore[arg-type]
+        refreshed.append(n)
+        return n
+
+    monkeypatch.setattr(Store, "_refresh_edges", spy)
+    target = root / "pkg" / "m30.py"
+    target.write_text(target.read_text().replace("+ 0", "+ 100"))
+    index_workspace(root, store)
+    # The changed file's own edges, and edges of files that call into it, not the whole table.
+    assert 0 < sum(refreshed) < total // 5
+    assert store.counts()["edges"] == total
+    store.close()
+
+
+def test_one_changed_file_re_decides_only_the_imports_it_can_affect(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _project(tmp_path / "p", 60)
+    store = Store(tmp_path / "data")
+    index_workspace(root, store)
+    everything = len(store.import_candidates())
+    decided: list[int] = []
+    original = Store.import_candidates
+
+    def spy(self: Store, changed: object = None) -> list[dict[str, object]]:
+        rows = original(self, changed)  # type: ignore[arg-type]
+        decided.append(len(rows))
+        return rows
+
+    monkeypatch.setattr(Store, "import_candidates", spy)
+    target = root / "pkg" / "m30.py"
+    target.write_text(target.read_text().replace("+ 0", "+ 100"))
+    index_workspace(root, store)
+    # m30's own refs, and refs in m31 and m37, which import from it; not the 60 modules' refs.
+    assert 0 < decided[0] < everything // 5
+    (root / "pkg" / "m60.py").write_text("def f60_0(x):\n    return x\n")
+    index_workspace(root, store)
+    assert decided[1] == everything  # a new file can change module names: every ref again
+    store.close()
+
+
+def test_a_parse_pool_gives_the_same_index(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Files parsed in pool processes and written in batches give the index one process gives."""
+    root = _project(tmp_path / "p", 30)
+    (root / "pkg" / "broken.py").write_text("def broken(:\n    pass\n")
+    alone = Store(tmp_path / "alone")
+    index_workspace(root, alone, adapters=default_adapters())  # given adapters: never a pool
+    monkeypatch.setattr(indexer, "POOL_AFTER", 2)
+    monkeypatch.setattr(indexer, "WRITE_BATCH", 7)
+    started: list[int] = []
+
+    class Pool(indexer.ProcessPoolExecutor):
+        def __init__(self, workers: int, **kw: Any) -> None:
+            started.append(workers)
+            super().__init__(workers, **kw)
+
+    monkeypatch.setattr(indexer, "ProcessPoolExecutor", Pool)
+    pooled = Store(tmp_path / "pooled")
+    report = index_workspace(root, pooled)
+    assert len(started) == (1 if (os.cpu_count() or 1) > 1 else 0)
+    assert report.changed == 32 and report.failed == 0
+    assert pooled.edge_snapshot() == alone.edge_snapshot() and pooled.counts() == alone.counts()
+    assert pooled.file_row("pkg/broken.py").parse_errors > 0  # type: ignore[union-attr]
+    alone.close()
+    pooled.close()
+
+
+def test_a_broken_parse_pool_falls_back_to_this_process(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from concurrent.futures import Future
+    from concurrent.futures.process import BrokenProcessPool
+
+    class Broken:
+        """A pool whose worker died: its first file fails, and it then refuses new files."""
+
+        def __init__(self, workers: int, **kw: Any) -> None:
+            self.submitted = 0
+
+        def submit(self, *args: Any) -> Future[Any]:
+            self.submitted += 1
+            if self.submitted > 1:
+                raise BrokenProcessPool("refused")
+            died: Future[Any] = Future()
+            died.set_exception(BrokenProcessPool("died"))
+            return died
+
+        def shutdown(self, **kw: Any) -> None:
+            pass
+
+    root = _project(tmp_path / "p", 12)
+    monkeypatch.setattr(indexer, "POOL_AFTER", 2)
+    monkeypatch.setattr(indexer.os, "cpu_count", lambda: 4)
+    monkeypatch.setattr(indexer, "ProcessPoolExecutor", Broken)
+    store = Store(tmp_path / "data")
+    report = index_workspace(root, store)
+    assert report.changed == 13 and report.failed == 0 and store.counts()["files"] == 13
+    store.close()
+
+
+def test_dirty_edges_roll_back_with_the_transaction(tmp_path: Path) -> None:
+    root = _project(tmp_path / "p", 5)
+    store = Store(tmp_path / "data")
+    index_workspace(root, store)
+    pending = "SELECT COUNT(*) FROM temp.dirty_edges"
+    assert store._conn.execute(pending).fetchone()[0] == 0
+    with pytest.raises(RuntimeError), store.tx() as c:
+        c.execute("DELETE FROM idx.edge_evidence")
+        assert c.execute(pending).fetchone()[0] > 0
+        raise RuntimeError("roll back")
+    assert store._conn.execute(pending).fetchone()[0] == 0
+    assert store.counts()["edges"] > 0
+    store.close()
+
+
+def _set_mtimes(root: Path, ns: int) -> None:
+    for f in root.rglob("*.py"):
+        os.utime(f, ns=(ns, ns))
+
+
+def _count_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    reads: list[str] = []
+    original = Path.read_bytes
+
+    def counting(self: Path) -> bytes:
+        reads.append(self.name)
+        return original(self)
+
+    monkeypatch.setattr(Path, "read_bytes", counting)
+    return reads
+
+
+def test_unchanged_files_are_not_read_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _project(tmp_path / "p", 8)
+    store = Store(tmp_path / "data")
+    index_workspace(root, store)
+    reads = _count_reads(monkeypatch)
+    # Modified "now", i.e. at or after the index read them: too close to trust, so all are read.
+    _set_mtimes(root, time.time_ns())
+    index_workspace(root, store)
+    assert len(reads) == 9
+    _age(root)
+    reads.clear()
+    index_workspace(root, store)  # mtimes changed: read once more, content unchanged
+    assert len(reads) == 9
+    reads.clear()
+    index_workspace(root, store)  # nothing changed since: nothing read
+    assert reads == []
+    target = root / "pkg" / "m3.py"
+    target.write_text(target.read_text() + "\n\ndef extra():\n    return 1\n")
+    index_workspace(root, store)
+    assert reads == ["m3.py"]
+    assert store.search_symbols("extra")[0].id == "py:pkg/m3.py:extra"
+    store.close()
+
+
+def test_a_racy_file_is_trusted_once_checked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A file read within the racy window, then found unchanged later, takes the shortcut after that."""
+    root = _project(tmp_path / "p", 3)
+    store = Store(tmp_path / "data")
+    _set_mtimes(root, time.time_ns())
+    index_workspace(root, store)  # read right after it was written: racy
+    reads = _count_reads(monkeypatch)
+    later = datetime.now(UTC) + timedelta(seconds=10)
+    monkeypatch.setattr(repo, "now", lambda: later.isoformat(timespec="milliseconds"))
+    index_workspace(root, store)  # same size and mtime, but racy: read, unchanged, checked "later"
+    assert len(reads) == 4
+    reads.clear()
+    index_workspace(root, store)
+    assert reads == []
+    store.close()

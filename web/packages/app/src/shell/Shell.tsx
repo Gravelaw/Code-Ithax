@@ -1,8 +1,9 @@
 import { ApiError } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { createContext, useEffect, useState } from "react";
 import { useApi } from "../api.tsx";
+import { useWorkspace } from "../workspace.ts";
 import { CommandPalette } from "./CommandPalette.tsx";
 import "./shell.css";
 
@@ -19,16 +20,16 @@ const platform =
 const isMac = /Mac|iPhone|iPad/i.test(platform);
 export const paletteKey = isMac ? "⌘K" : "Ctrl K";
 
+/** Where a screen puts its own list in the navigation rail (the Explorer's file tree). */
+export const RailContext = createContext<HTMLElement | null>(null);
+
 /** The app shell: top bar, navigation rail, the screen's panes and the status line. */
 export function Shell() {
   const api = useApi();
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [rail, setRail] = useState<HTMLElement | null>(null);
   const hello = useQuery({ queryKey: ["hello"], queryFn: async () => (await api.GET("/api/v1/hello")).data });
-  const workspaces = useQuery({
-    queryKey: ["workspaces"],
-    queryFn: async () => (await api.GET("/api/v1/ws")).data,
-    enabled: hello.isSuccess,
-  });
+  const { workspace: ws, isSuccess: workspacesLoaded, isError: workspacesFailed } = useWorkspace(hello.isSuccess);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -55,7 +56,6 @@ export function Shell() {
     );
   }
 
-  const ws = workspaces.data?.[0] as { name?: string; root?: string } | undefined;
   return (
     <div className="cx-shell">
       <header className="cx-topbar">
@@ -65,7 +65,15 @@ export function Shell() {
           </span>
           Code-Ithax
         </span>
-        <span className="cx-ws">{ws ? (ws.name ?? ws.root) : "No workspace open"}</span>
+        <span className="cx-ws" title={ws?.root}>
+          {ws
+            ? ws.name
+            : workspacesFailed
+              ? "Could not load the workspace list. Reload to try again."
+              : workspacesLoaded
+                ? "No workspace open. Run `codeithax serve --open FOLDER`."
+                : ""}
+        </span>
         <button type="button" className="cx-search" onClick={() => setPaletteOpen(true)}>
           <span>Search symbols or run a command</span>
           <kbd className="cx-kbd">{paletteKey}</kbd>
@@ -77,8 +85,9 @@ export function Shell() {
             {n.label}
           </Link>
         ))}
+        <div ref={setRail} className="cx-rail" />
       </nav>
-      <Outlet />
+      <RailContext.Provider value={rail}>{hello.isSuccess ? <Outlet /> : null}</RailContext.Provider>
       <footer className="cx-status">
         <span>{hello.data ? `Server ${String((hello.data as Record<string, unknown>).version)}` : "Connecting"}</span>
         <span className="cx-spacer" />

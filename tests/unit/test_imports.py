@@ -225,10 +225,42 @@ def test_module_added_later_resolves_on_next_index(tmp_path: Path) -> None:
             },
             {"pkg/__init__.py": "from ._impl import Thing\n"},
         ),
+        # the end of a re-export chain gains the name, so the import tier takes over from the name fallback
+        (
+            {
+                "pkg/__init__.py": "from ._impl import helper\n",
+                "pkg/_impl.py": "",
+                "other.py": "def helper():\n    pass\n",
+                "app.py": "from pkg import helper\n\ndef run():\n    helper()\n",
+            },
+            {"pkg/_impl.py": "def helper():\n    pass\n"},
+        ),
+        # a module the import goes through loses the name
+        (
+            {
+                "pkg/__init__.py": "",
+                "pkg/core.py": "def go():\n    pass\n\ndef stay():\n    pass\n",
+                "app.py": "from pkg import core\n\ndef run():\n    core.go()\n    core.stay()\n",
+            },
+            {"pkg/core.py": "def stay():\n    pass\n"},
+        ),
         # a submodule binding is replaced by a name the package itself defines
         (
             {"pkg/__init__.py": "", "pkg/x.py": "", "app.py": "from pkg import x\n"},
             {"pkg/__init__.py": "def x():\n    pass\n"},
+        ),
+        # a plain folder's sibling module appears after the script that imports it
+        (
+            {"scripts/main.py": "import helper\n\ndef run():\n    helper.make_report()\n"},
+            {"scripts/helper.py": "def make_report():\n    pass\n"},
+        ),
+        # the plain folder becomes a package, so a bare `import helper` is a library again
+        (
+            {
+                "scripts/helper.py": "def make_report():\n    pass\n",
+                "scripts/main.py": "import helper\n\ndef run():\n    helper.make_report()\n",
+            },
+            {"scripts/__init__.py": ""},
         ),
     ],
     ids=[
@@ -237,7 +269,11 @@ def test_module_added_later_resolves_on_next_index(tmp_path: Path) -> None:
         "reexport_changes",
         "package_marker_removed",
         "reexport_added_later",
+        "reexport_chain_end_gains_the_name",
+        "module_loses_a_name",
         "package_name_shadows_submodule",
+        "plain_folder_sibling_added_later",
+        "plain_folder_becomes_a_package",
     ],
 )
 def test_incremental_equals_full_when_modules_change(
@@ -252,5 +288,72 @@ def test_incremental_equals_full_when_modules_change(
         else:
             _project(root, {rel: text})
     index_workspace(root, st)
+    assert st.edge_snapshot() == _edges(root, tmp_path / "full")
+    st.close()
+
+
+def test_import_of_a_dotted_module_binds_the_submodule(tmp_path: Path) -> None:
+    """``import pkg.tools`` loads the submodule even when the package also defines a name ``tools``;
+    ``from pkg import tools`` takes the package's attribute, as Python does."""
+    root = _project(
+        tmp_path / "p",
+        {
+            "pkg/__init__.py": "def tools():\n    pass\n",
+            "pkg/tools.py": "def hammer():\n    pass\n",
+            "a.py": "import pkg.tools\n\ndef run():\n    pkg.tools.hammer()\n",
+            "b.py": "from pkg import tools\n",
+        },
+    )
+    edges = _edges(root, tmp_path / "d")
+    assert ("py:a.py:<module>", "py:pkg/tools.py:<module>", "imports", "medium") in edges
+    assert not any(e[0] == "py:a.py:<module>" and e[1] == "py:pkg/__init__.py:tools" for e in edges)
+    assert ("py:a.py:run", "py:pkg/tools.py:hammer", "calls", "medium") in edges
+    assert ("py:b.py:<module>", "py:pkg/__init__.py:tools", "imports", "medium") in edges
+
+
+def test_a_sibling_in_a_plain_folder_keeps_its_low_confidence_edge(tmp_path: Path) -> None:
+    """``scripts/main.py`` run as a script can ``import helper`` from its own folder. That depends on how
+    it is run, so the import tier neither binds it nor marks it a library: the name fallback keeps its
+    low-confidence edge."""
+    root = _project(
+        tmp_path / "p",
+        {
+            "scripts/helper.py": "def make_report():\n    pass\n",
+            "scripts/main.py": "import helper\nfrom helper import make_report\n\ndef run():\n"
+            "    helper.make_report()\n    make_report()\n",
+        },
+    )
+    edges = _edges(root, tmp_path / "d")
+    assert ("py:scripts/main.py:run", "py:scripts/helper.py:make_report", "calls", "low") in edges
+
+
+def test_a_pass_killed_before_resolving_is_repaired_by_the_next(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Files written by a pass that died before resolving look unchanged afterwards; the next pass must
+    still re-decide the imports that depend on them."""
+    from codeithax.index import indexer
+
+    start = {
+        "pkg/__init__.py": "from ._impl import helper\n",
+        "pkg/_impl.py": "",
+        "other.py": "def helper():\n    pass\n",
+        "app.py": "from pkg import helper\n\ndef run():\n    helper()\n",
+    }
+    root = _project(tmp_path / "p", start)
+    st = Store(tmp_path / "inc")
+    index_workspace(root, st)
+    _project(root, {"pkg/_impl.py": "def helper():\n    pass\n"})
+
+    def killed(*args: object) -> int:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(indexer, "resolve_imports", killed)
+    with pytest.raises(KeyboardInterrupt):
+        index_workspace(root, st)
+    monkeypatch.undo()
+    assert st.facts_unresolved()
+    index_workspace(root, st)  # nothing changed on disk since
+    assert not st.facts_unresolved()
     assert st.edge_snapshot() == _edges(root, tmp_path / "full")
     st.close()
