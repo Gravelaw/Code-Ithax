@@ -345,6 +345,7 @@ def test_this_inside_nested_functions_methods_and_classes() -> None:
         "    this.ok();\n"  # the method's own `this`
         "  }\n"
         "  [Symbol.iterator]() { this.ok(); }\n"  # a computed name: walked from the method node itself
+        "  [k] = function () { this.ok(); };\n"  # a computed-name field holding a function: its own this
         "}\n"
     )
     oks = [(r.src_qualname, r.local_target) for r in facts.references if r.name == "ok"]
