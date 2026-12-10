@@ -31,7 +31,8 @@ unchanged-file skip (#21); Explorer API, typed REST and `/source` (#23); consist
 watcher with nested `.gitignore` (#25); index accuracy (#26); go to definition and find references
 (#28); project stats (#30); watcher jobs and polling fallback (#31); call hierarchy and module graph
 (#32); incremental import tier (#33); parse pool and batch writes (#34); reads and writes (#35, #39);
-Jedi upgrade of Python calls (#38); JS and TS adapters (#40, #49). Frontend: design fixes (#17), web workspace and shell (#18, #19),
+Jedi upgrade of Python calls (#38); JS and TS adapters (#40, #49); Jedi helper process (#41);
+`tsconfig.json` paths and workspace packages (#53); focus graph endpoint (#57). Frontend: design fixes (#17), web workspace and shell (#18, #19),
 Explorer search (#22), inspector Code and Relations tabs (#27), file tree (#29), Index status screen
 (#36), re-index error handling (#37), live index and WebSocket (#44), go to definition and references
 (#45), call tree (#46), Overview graph (#47), Project stats screen (#48), edge confidence and the Jedi
@@ -39,18 +40,16 @@ check (#50), review minors (#56).
 
 **Backend lane**
 
-1. In review: Jedi finds and loads modules in a helper process (IDX-07; #41); `tsconfig.json` paths,
-   `baseUrl` and workspace packages (IDX-03).
-2. JS/TS adapter follow-ups from the #49 review (IDX-02, IDX-03): `this` inside nested functions and
-   object methods, a namespace reopened after a class of the same name, re-export call binding, one
-   shared JS/TS language-space constant; an incremental-equals-full test for JS and TS.
-3. C++ adapter (IDX-02, IDX-03): includes, namespaces, classes, overload tags; `compile_commands.json`
+1. In review: JS/TS follow-ups from the #49 and #53 reviews (IDX-02, IDX-03, IDX-06). Still open after
+   it: re-export call binding, `.d.mts`/`.d.cts` ranking test, `_jsdoc` and `**bold**`, a test reading
+   `store._own`, an incremental-equals-full test for JS and TS, the watcher noticing an extended base
+   config with another name, project references.
+2. C++ adapter (IDX-02, IDX-03): includes, namespaces, classes, overload tags; `compile_commands.json`
    detection. The last language for G1.
-4. Owner-approved CI changes: a CI job on the minimum SQLite version (3.43); a timed check of the 1 s
+3. Owner-approved CI changes: a CI job on the minimum SQLite version (3.43); a timed check of the 1 s
    re-index budget. (The role-review follow-ups are dropped: Codex replaced it, ADR-26.)
-5. Edge confidence filters in MCP and REST (IDX-05); open in editor (VS Code, JetBrains, custom).
-6. In review: focus graph endpoint for VIEW-02 (`/graph/focus`, MCP `focus_graph`; NFR-03, NFR-04). A
-   timed check of NFR-03 (2 hops in under 200 ms) waits for the benchmark workspace.
+4. Edge confidence filters in MCP and REST (IDX-05); open in editor (VS Code, JetBrains, custom).
+5. A timed check of NFR-03 (focus graph, 2 hops in under 200 ms) once the benchmark workspace lands.
 
 **Frontend lane** (restarted by the owner)
 
