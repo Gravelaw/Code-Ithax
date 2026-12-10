@@ -9,3 +9,5 @@ You review architecture decision records (`docs/adr/`). Check that each new or c
 - matches what the code in the PR actually does, where the PR changes code.
 Request changes for decisions that are vague, unexplained, or that weaken a security or data-safety rule
 without saying why.
+- If the code an ADR describes is left out of the context (named as left out), request changes: an ADR
+  must not be accepted unchecked against its code.

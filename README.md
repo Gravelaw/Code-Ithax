@@ -21,6 +21,10 @@ Use it from an MCP client (Claude Code, Cursor, …):
 { "mcpServers": { "code-ithax": { "command": "uv", "args": ["run", "codeithax", "mcp"] } } }
 ```
 
+Planning documents: [docs/product](docs/product/README.md) (spec, architecture, build plan). Design:
+[design](design/README.md) (mockups and design system). Pre-development review:
+[docs/reviews](docs/reviews/pre-development-assessment.md).
+
 Contributing: read [AGENTS.md](AGENTS.md). Decisions: [docs/adr](docs/adr). Security:
 [docs/security/threat-model.md](docs/security/threat-model.md).
 

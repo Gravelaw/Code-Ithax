@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Code-Ithax Project stats</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0E1116}
+a{color:#9AA4B2;text-decoration:none}a:hover{color:#E6EAF0}
+</style>
+</helmet>
+<div style="min-height: 920px; background: #0E1116; color: #E6EAF0; font-family: Inter, system-ui, sans-serif; font-size: 13px; display: flex; flex-direction: column">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 10px 16px; border-bottom: 1px solid #262D38; background: #151A21">
+<div style="display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#3CC8B4" stroke-width="2" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="8" r="3"/><circle cx="10" cy="18" r="3"/><path d="M8.5 7.5l6.6.4M7.2 8.7l1.9 6.6M16.5 10.5l-4.7 5.6"/></svg>Code-Ithax</div>
+<button style="background: #1B212A; color: #E6EAF0; border: 1px solid #2E3744; border-radius: 8px; padding: 8px 12px; font: inherit">shop-api ▾</button>
+<span style="flex: 1"></span>
+<button style="background: transparent; color: #E6EAF0; border: 1px solid #2E3744; border-radius: 8px; padding: 8px 12px; font: inherit">Export CSV</button>
+</header>
+
+<div style="display: flex; flex-wrap: wrap; flex: 1; min-height: 0">
+
+<nav aria-label="Main" style="flex: 0 0 76px; display: flex; flex-direction: column; gap: 4px; padding: 12px 8px; border-right: 1px solid #262D38; background: #151A21">
+<a href="Main.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px; border-radius: 8px; font-size: 11px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8 8l8 8"/></svg>Explorer</a>
+<a href="Stats.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px; border-radius: 8px; background: #1F2A30; color: #3CC8B4; font-size: 11px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Stats</a>
+<a href="Tests.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px; border-radius: 8px; font-size: 11px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/></svg>Tests</a>
+<a href="Errors.dc.html" style="display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px; border-radius: 8px; font-size: 11px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></svg>Errors</a>
+</nav>
+
+<main style="flex: 999 1 560px; min-width: 0; padding: 18px 22px; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px">
+<h1 style="margin: 0; font-size: 20px; font-weight: 600">Project stats</h1>
+<span style="color: #9AA4B2">Application code only · generated and vendored files excluded · HEAD a41c9e2</span>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+<div style="background: #151A21; border: 1px solid #262D38; border-radius: 12px; padding: 14px 16px"><div style="color: #9AA4B2; font-size: 12px">Code lines</div><div style="font-size: 26px; font-weight: 600; margin-top: 4px">182,400</div><div style="color: #9AA4B2; font-size: 12px">+ 41,900 test lines</div></div>
+<div style="background: #151A21; border: 1px solid #262D38; border-radius: 12px; padding: 14px 16px"><div style="color: #9AA4B2; font-size: 12px">Files</div><div style="font-size: 26px; font-weight: 600; margin-top: 4px">2,418</div><div style="color: #9AA4B2; font-size: 12px">4 languages · 3 sub-projects</div></div>
+<div style="background: #151A21; border: 1px solid #262D38; border-radius: 12px; padding: 14px 16px"><div style="color: #9AA4B2; font-size: 12px">Functions with a test</div><div style="font-size: 26px; font-weight: 600; margin-top: 4px; color: #3CC8B4">71%</div><div style="color: #9AA4B2; font-size: 12px">+13 points in 10 commits</div></div>
+<div style="background: #151A21; border: 1px solid #262D38; border-radius: 12px; padding: 14px 16px"><div style="color: #9AA4B2; font-size: 12px">Health issues</div><div style="font-size: 26px; font-weight: 600; margin-top: 4px; color: #F2A93B">67</div><div style="color: #9AA4B2; font-size: 12px">details below</div></div>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 16px">
+<section style="flex: 1 1 440px; background: #151A21; border: 1px solid #262D38; border-radius: 12px; padding: 16px">
+<h2 style="margin: 0 0 12px; font-size: 14px; font-weight: 600">Language share · code lines</h2>
+<div role="img" aria-label="Python 54%, TypeScript 28%, C++ 12%, JavaScript 6%" style="display: flex; height: 18px; border-radius: 6px; overflow: hidden; gap: 2px">
+<div style="width: 54%; background: #3CC8B4"></div><div style="width: 28%; background: #6AA7FF"></div><div style="width: 12%; background: #B48CF2"></div><div style="width: 6%; background: #E3C565"></div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 20px; margin-top: 14px; font-size: 12.5px">
+<div style="display: flex; justify-content: space-between"><span><span style="color: #3CC8B4">■</span> Python</span><span style="color: #9AA4B2">98,500 · 54%</span></div>
+<div style="display: flex; justify-content: space-between"><span><span style="color: #6AA7FF">■</span> TypeScript</span><span style="color: #9AA4B2">51,070 · 28%</span></div>
+<div style="display: flex; justify-content: space-between"><span><span style="color: #B48CF2">■</span> C++</span><span style="color: #9AA4B2">21,890 · 12%</span></div>
+<div style="display: flex; justify-content: space-between"><span><span style="color: #E3C565">■</span> JavaScript</span><span style="color: #9AA4B2">10,940 · 6%</span></div>
+</div>
+<h2 style="margin: 20px 0 8px; font-size: 14px; font-weight: 600">Lines by folder</h2>
+<table style="width: 100%; border-collapse: collapse; font-size: 12.5px">
+<thead><tr style="color: #8B96A5; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; text-align: left"><th style="padding: 6px 0; font-weight: 500">Folder</th><th style="padding: 6px 0; font-weight: 500">Language</th><th style="padding: 6px 0; font-weight: 500; text-align: right">Code lines</th></tr></thead>
+<tbody>
+<tr style="border-top: 1px solid #262D38"><td style="padding: 7px 0; font-family: 'JetBrains Mono', monospace">src/shop</td><td style="color: #9AA4B2">Python</td><td style="text-align: right">86,200</td></tr>
+<tr style="border-top: 1px solid #262D38"><td style="padding: 7px 0; font-family: 'JetBrains Mono', monospace">web/src</td><td style="color: #9AA4B2">TypeScript, JavaScript</td><td style="text-align: right">62,010</td></tr>
+<tr style="border-top: 1px solid #262D38"><td style="padding: 7px 0; font-family: 'JetBrains Mono', monospace">lib/geo</td><td style="color: #9AA4B2">C++</td><td style="text-align: right">21,890</td></tr>
+<tr style="border-top: 1px solid #262D38"><td style="padding: 7px 0; font-family: 'JetBrains Mono', monospace">scripts, notebooks</td><td style="color: #9AA4B2">Python</td><td style="text-align: right">12,300</td></tr>
+</tbody>
+</table>
+</section>
+
+<section style="flex: 1 1 440px; background: #151A21; border: 1px solid #262D38; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 14px; font-weight: 600">Test health · 412 tests</h2>
+<div role="img" aria-label="Passed 389, failed 9, not run 7, broken 7" style="display: flex; height: 18px; border-radius: 6px; overflow: hidden; gap: 2px">
+<div style="width: 94.4%; background: #4CC38A"></div><div style="width: 2.2%; background: #F2766B"></div><div style="width: 1.7%; background: #5B6573"></div><div style="width: 1.7%; background: #F2A93B"></div>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 16px; font-size: 12.5px; color: #9AA4B2">
+<span><span style="color: #4CC38A">■</span> Passed 389 (4 flaky)</span><span><span style="color: #F2766B">■</span> Failed 9</span><span><span style="color: #5B6573">■</span> Not run 7</span><span><span style="color: #F2A93B">■</span> Broken 7</span>
+</div>
+<h2 style="margin: 8px 0 0; font-size: 14px; font-weight: 600">Functions with a test · last 10 commits</h2>
+<svg role="img" aria-label="Share of functions with a test rose from 58% to 71% over the last 10 commits" width="100%" height="170" viewBox="0 0 520 170" preserveAspectRatio="none" style="display: block">
+<g stroke="#262D38" stroke-width="1"><path d="M40 20H510M40 60H510M40 100H510M40 140H510"/></g>
+<g fill="#8B96A5" font-family="Inter, sans-serif" font-size="11"><text x="4" y="24">80%</text><text x="4" y="64">70%</text><text x="4" y="104">60%</text><text x="4" y="144">50%</text><text x="40" y="164">a03f…</text><text x="462" y="164">a41c…</text></g>
+<path d="M40 108 L91 100 L142 96 L193 88 L244 84 L296 76 L347 72 L398 64 L449 60 L500 56" fill="none" stroke="#3CC8B4" stroke-width="2.5" stroke-linejoin="round"/>
+<circle cx="500" cy="56" r="4" fill="#3CC8B4"/>
+<text x="470" y="44" fill="#E6EAF0" font-family="Inter, sans-serif" font-size="12" font-weight="600">71%</text>
+</svg>
+</section>
+</div>
+
+<section style="background: #151A21; border: 1px solid #262D38; border-radius: 12px; padding: 16px">
+<h2 style="margin: 0 0 12px; font-size: 14px; font-weight: 600">Health</h2>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+<div style="background: #1B212A; border-radius: 10px; padding: 12px"><div style="font-size: 20px; font-weight: 600; color: #F2A93B">3</div><div style="color: #9AA4B2; font-size: 12px">dependency cycles</div></div>
+<div style="background: #1B212A; border-radius: 10px; padding: 12px"><div style="font-size: 20px; font-weight: 600; color: #F2A93B">58</div><div style="color: #9AA4B2; font-size: 12px">orphan functions</div></div>
+<div style="background: #1B212A; border-radius: 10px; padding: 12px"><div style="font-size: 20px; font-weight: 600; color: #F2766B">2</div><div style="color: #9AA4B2; font-size: 12px">files that failed to parse</div></div>
+<div style="background: #1B212A; border-radius: 10px; padding: 12px"><div style="font-size: 20px; font-weight: 600; color: #F2A93B">4</div><div style="color: #9AA4B2; font-size: 12px">notes needing review</div></div>
+</div>
+</section>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":920}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

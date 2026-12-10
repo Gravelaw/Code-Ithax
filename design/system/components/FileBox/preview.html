@@ -1,0 +1,16 @@
+<!-- @dsCard group="Graph" height=200 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>FileBox — preview</title></head>
+<body>
+<div id="root" class="ix-row"></div>
+<script>
+  var I = window.Ithax, R = window.React, h = R.createElement, F = R.Fragment;
+  ReactDOM.createRoot(document.getElementById('root')).render(h(F, null,
+ h(I.FileBox, {label: 'billing/tax.py', width: 220, height: 112},
+   h('div', {style: {display: 'flex', flexDirection: 'column', gap: 8, padding: '0 12px'}}, h(I.SymbolChip, {name: 'tax_for', width: 196}), h(I.SymbolChip, {name: 'TAX_RATES', kind: 'const', width: 196}))),
+ h(I.FileBox, {label: 'decimal', meta: 'library', library: true, width: 220, height: 76},
+   h('div', {style: {padding: '0 12px'}}, h(I.SymbolChip, {name: 'Decimal', kind: 'class', width: 196})))));
+</script>
+</body>
+</html>

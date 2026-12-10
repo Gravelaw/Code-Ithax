@@ -1,0 +1,12 @@
+<!-- @dsCard group="Data" height=120 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>KpiTile — preview</title></head>
+<body>
+<div id="root" class="ix-row"></div>
+<script>
+  var I = window.Ithax, R = window.React, h = R.createElement, F = R.Fragment;
+  ReactDOM.createRoot(document.getElementById('root')).render(h(F, null, h(I.KpiTile, {label: 'Code lines', value: '182,400', sub: '+ 41,900 test lines'}), h(I.KpiTile, {label: 'Functions with a test', value: '71%', sub: '+13 points in 10 commits'})));
+</script>
+</body>
+</html>

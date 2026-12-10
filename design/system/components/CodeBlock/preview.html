@@ -1,0 +1,19 @@
+<!-- @dsCard group="Code" height=250 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>CodeBlock — preview</title></head>
+<body>
+<div id="root" class="ix-col"></div>
+<script>
+  var I = window.Ithax, R = window.React, h = R.createElement, F = R.Fragment;
+  ReactDOM.createRoot(document.getElementById('root')).render(h('div', {style: {width: 620}}, h(I.CodeBlock, {startLine: 118, lines: [
+ {code: 'def compute_total(invoice, *, region):'},
+ {code: '    subtotal = sum(line.amount for line in invoice.lines)', cov: 'pass'},
+ {code: '    discount = apply_discount(invoice, subtotal)', cov: 'fail', highlight: true},
+ {code: '    taxable = subtotal - discount', cov: 'pass'},
+ {code: '    if invoice.currency != region.currency:', cov: 'pass'},
+ {code: '        tax = convert(tax, region.currency, invoice.currency)', cov: 'none'},
+ {code: '    return round_money(taxable + tax)', cov: 'pass'}]})));
+</script>
+</body>
+</html>

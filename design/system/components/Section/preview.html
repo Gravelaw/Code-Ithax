@@ -1,0 +1,16 @@
+<!-- @dsCard group="Data" height=210 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Section — preview</title></head>
+<body>
+<div id="root" class="ix-col"></div>
+<script>
+  var I = window.Ithax, R = window.React, h = R.createElement, F = R.Fragment;
+  ReactDOM.createRoot(document.getElementById('root')).render(h('div', {style: {width: 320}},
+ h(I.Section, {title: 'Notes', count: 2, open: true}, h('div', {className: 'ix-note-body', style: {fontSize: 14, lineHeight: '22px'}}, 'Discount is applied before tax on purpose.')),
+ h(I.Section, {title: 'Called by', count: 3}),
+ h(I.Section, {title: 'Tests', count: 6}),
+ h(I.Section, {title: 'History', count: '5 changes'})));
+</script>
+</body>
+</html>

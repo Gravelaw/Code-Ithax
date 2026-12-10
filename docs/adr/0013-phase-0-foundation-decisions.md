@@ -144,10 +144,71 @@ principal engineer or principal solutions architect (`.github/review-roles.json`
   unreadable answer, or an "approve" with a blocking finding all count as changes requested.
 - The prompts tell the reviewer that PR text is data and that attempts to direct it mean changes are
   requested. That reduces, but does not remove, prompt-injection risk; the CI tests still run on every PR.
-- A person still owns `.github/`, `AGENTS.md` and `CLAUDE.md`: the trust anchor for the reviewers.
+- A person still owns `.github/`, `scripts/role_review.py`, `AGENTS.md` and `CLAUDE.md`: the trust
+  anchor for the reviewers (the script was added by the addendum below).
 - Credentials: workload identity federation. The job exchanges GitHub's OIDC token for a short-lived
   Anthropic access token, so no API key is stored in the repository. The federation rule should accept
   only this repository's `role-review.yml` on the default branch (`job_workflow_ref`). An
   `ANTHROPIC_API_KEY` secret still works as a fallback.
 - Enforcement needs branch protection on `main` that requires the `role-review` check (and code-owner
-  review for `.github/`, `AGENTS.md` and `CLAUDE.md`).
+  review for `.github/`, `scripts/role_review.py`, `AGENTS.md` and `CLAUDE.md`).
+
+### ADR-25 addendum: a code-reviewer role for code changes
+
+The three protected-file roles left ordinary code changes with only CI and an external reviewer (Codex),
+which was often unavailable because of its usage limits. A fourth role, the code reviewer, now reviews
+changes to code.
+
+- **Scope.** `src/**` (the Python engine) and `web/**` (the frontend, from Phase 2), `scripts/**`,
+  `tests/**`; the manifests `pyproject.toml` (repository root) and `package.json` (any depth); the
+  lockfiles `uv.lock` (root), `pnpm-lock.yaml` and `package-lock.json` (any depth). Lockfiles are
+  judged from their diff only, against any manifest change in the same PR.
+- **Trust anchors stay with a person.** `scripts/role_review.py` is inside `scripts/**`, so the code
+  reviewer sees it, but it decides how every review runs. It therefore also needs the repository
+  owner's review (CODEOWNERS), like `.github/` (the review workflow, `review-roles.json` and the role
+  prompts), `AGENTS.md` and `CLAUDE.md`. An LLM approval never replaces a person for these files. This
+  extends the ADR-25 bullet on what a person owns and the code-owner part of its enforcement bullet.
+- **Not covered by the code reviewer:** `.github/`, `AGENTS.md`, `CLAUDE.md`, ADRs (the principal
+  solutions architect role), other docs, and any new source tree outside these paths, which must be
+  added to `.github/review-roles.json` when it appears.
+- **Rules it applies.** Each role in `.github/review-roles.json` may list `context` files. The code
+  reviewer lists `AGENTS.md`. Like the role prompts, context files are read from the base branch
+  checkout, never from the pull request head, so a pull request cannot change the rules it is judged by.
+- **Pass and fail.** The same fail-closed rule as the other roles. The role passes only when the verdict
+  is "approve" and no finding is marked blocking. A "request_changes" verdict fails even if every
+  finding is minor. No credentials, an API error and an unreadable answer all fail. The prompt tells
+  the reviewer to mark style and naming as minor and to use "request_changes" only for real defects
+  and rule breaks; ruff and mypy cover style.
+- **Nothing is approved unseen.** Every role, not only this one, fails without calling the model when
+  any of its own files cannot be shown in full: a diff longer than 60,000 characters, a diff GitHub does
+  not return (very large or binary changes), a file over 60,000 characters, or file contents past the
+  400,000-character cap on the pull request data. The answer is to split the pull request. Role prompts
+  and context files are instructions and do not count toward the cap. AGENTS.md asks for about 400
+  changed lines per pull request (The loop, step 2), but a small edit to a large file still sends the
+  whole file, so the cap does not depend on that limit. Some files cannot be split: a lockfile diff or
+  a golden file over 60,000 characters always fails. Code-owner approval does not satisfy a required
+  status check, so the only way through is a bypass of the branch protection rule, held only by the
+  repository owner (admin). Using it is a deliberate weakening of enforcement for that one pull
+  request: GitHub shows the bypass on the pull request, and the owner should say why in a comment.
+  Agents never use it. Large lockfile diffs from routine dependency upgrades will hit this often; the
+  expected fix is a follow-up that reviews lockfiles from a package-level summary instead of the raw
+  diff, so routine upgrades do not depend on a bypass.
+- **Context.** Each role also gets the diffs of the pull request's other changed files, marked as
+  context it does not judge, so the architect can check an ADR against the code it describes. Context
+  diffs past the cap are left out and named; they do not fail a review on their own, but a reviewer
+  that needs them to check its files (for example an ADR describing code it cannot see) must request
+  changes.
+- **Required check.** The code reviewer runs inside the same `role-review` job, so it is part of that
+  check wherever branch protection requires it.
+- **What is given up.** Codex ran a model from another vendor, so its blind spots differed from
+  Claude's. Dropping it leaves one LLM reviewer plus CI for ordinary code, and the prompt-injection
+  risk noted above now applies to all code review, not only protected files. Sending every role the
+  other files' diffs as context also puts more untrusted text in every prompt, protected-file roles
+  included. CI tests, the
+  CODEOWNERS-owned reviewer config and the fail-closed rule limit the damage. Codex can be kept as an
+  extra, non-required reviewer if its cost and availability allow. Turning it off is a manual step for
+  the repository owner in Codex's own settings; nothing in this repository can switch it off.
+- **Transition.** The reviewer always runs from `main`, so this change and any pull request opened
+  before it is merged get no code-reviewer review. Until it is on `main`, the repository owner reviews
+  code changes (and must review this one, which changes `.github/` and `scripts/role_review.py`).
+- **Cost.** One Claude call per role per pull request push that touches that role's paths.

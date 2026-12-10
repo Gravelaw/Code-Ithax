@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reading mode</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F7F6F3}
+a{color:#5E5B55;text-decoration:none}a:hover{color:#1C1B19}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-ligatures:none}
+.kbd{font-family:Inter,system-ui,sans-serif;font-size:11px;color:#5E5B55;border:1px solid #E3E0D9;border-radius:4px;padding:0 5px;line-height:17px;background:#FEFDFB}
+</style>
+</helmet>
+<div style="width: 100%; height: 920px; display: flex; flex-direction: column; background: #F7F6F3; color: #1C1B19; font-family: Inter, system-ui, sans-serif; font-size: 13px; overflow: hidden">
+<header style="height: 48px; box-sizing: border-box; display: flex; align-items: center; gap: 16px; padding: 0 24px; color: #69665F; font-size: 12.5px">
+<span class="mono" style="color: #5E5B55">billing / invoice.py / <span style="color: #1C1B19">compute_total</span></span>
+<span style="flex: 1"></span>
+<span>Reading mode · chrome hidden</span>
+<a href="V2ExplorerPaper.dc.html" style="color: #69665F"><span class="kbd">Esc</span> exit</a>
+</header>
+<div style="flex: 1; display: flex; justify-content: center; padding-top: 56px">
+<div style="display: flex; gap: 56px">
+<div style="width: 720px; display: flex; flex-direction: column; gap: 28px">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="font-size: 12.5px; color: #69665F">Function · 3 callers · 6 tests · changed 2 days ago</div>
+<h1 class="mono" style="margin: 0; font-size: 22px; font-weight: 500">compute_total</h1>
+<p style="margin: 0; font-size: 15.5px; line-height: 26px; color: #5E5B55; max-width: 640px">Sums line items, applies the active discount, then adds regional tax. Returns a rounded Money value.</p>
+</div>
+<div class="mono" style="font-size: 13.5px; line-height: 23px; padding: 16px 0; border-radius: 10px; background: #FBFAF8; border: 1px solid #ECE9E3"><div style="position: relative; display: flex; height: 23px; align-items: center; "><span style="width: 48px; text-align: right; padding-right: 14px; color: #69665F; font-variant-numeric: tabular-nums">118</span><span style="width: 2px; height: 23px; background: transparent; margin-right: 16px; flex: none"></span><span style="white-space: pre"><span style="color: #2E5AAC">def </span>compute_total(invoice, *, region):</span></div><div style="position: relative; display: flex; height: 23px; align-items: center; "><span style="width: 48px; text-align: right; padding-right: 14px; color: #69665F; font-variant-numeric: tabular-nums">119</span><span style="width: 2px; height: 23px; background: transparent; margin-right: 16px; flex: none"></span><span style="white-space: pre"><span style="color: #69665F">    &quot;&quot;&quot;Return the invoice total as rounded Money.&quot;&quot;&quot;</span></span></div><div style="position: relative; display: flex; height: 23px; align-items: center; "><span style="width: 48px; text-align: right; padding-right: 14px; color: #69665F; font-variant-numeric: tabular-nums">120</span><span style="width: 2px; height: 23px; background: #2B7349; margin-right: 16px; flex: none"></span><span style="white-space: pre">    subtotal = sum(line.amount <span style="color: #2E5AAC">for </span>line<span style="color: #2E5AAC"> in </span>invoice.lines)</span></div><div style="position: relative; display: flex; height: 23px; align-items: center; background: #F8E9E6;"><span style="width: 48px; text-align: right; padding-right: 14px; color: #69665F; font-variant-numeric: tabular-nums">121</span><span style="width: 2px; height: 23px; background: #AF4238; margin-right: 16px; flex: none"></span><span style="white-space: pre">    discount = apply_discount(invoice, subtotal)</span><span style="position: absolute; right: -22px; top: 8px; width: 6px; height: 6px; border-radius: 3px; background: #2E5AAC"></span></div><div style="position: relative; display: flex; height: 23px; align-items: center; "><span style="width: 48px; text-align: right; padding-right: 14px; color: #69665F; font-variant-numeric: tabular-nums">122</span><span style="width: 2px; height: 23px; background: #2B7349; margin-right: 16px; flex: none"></span><span style="white-space: pre">    taxable = subtotal - discount</span></div><div style="position: relative; display: flex; height: 23px; align-items: center; "><span style="width: 48px; text-align: right; padding-right: 14px; color: #69665F; font-variant-numeric: tabular-nums">123</span><span style="width: 2px; height: 23px; background: #2B7349; margin-right: 16px; flex: none"></span><span style="white-space: pre">    tax = tax_for(region, taxable)</span></div><div style="position: relative; display: flex; height: 23px; align-items: center; "><span style="width: 48px; text-align: right; padding-right: 14px; color: #69665F; font-variant-numeric: tabular-nums">124</span><span style="width: 2px; height: 23px; background: transparent; margin-right: 16px; flex: none"></span><span style="white-space: pre"></span></div><div style="position: relative; display: flex; height: 23px; align-items: center; "><span style="width: 48px; text-align: right; padding-right: 14px; color: #69665F; font-variant-numeric: tabular-nums">125</span><span style="width: 2px; height: 23px; background: #2B7349; margin-right: 16px; flex: none"></span><span style="white-space: pre">    <span style="color: #2E5AAC">if </span>invoice.currency != region.currency:</span></div><div style="position: relative; display: flex; height: 23px; align-items: center; "><span style="width: 48px; text-align: right; padding-right: 14px; color: #69665F; font-variant-numeric: tabular-nums">126</span><span style="width: 2px; height: 23px; background: #E3E0D9; margin-right: 16px; flex: none"></span><span style="white-space: pre">        tax = convert(tax, region.currency, invoice.currency)</span><span style="position: absolute; right: -22px; top: 8px; width: 6px; height: 6px; border-radius: 3px; background: #2E5AAC"></span></div><div style="position: relative; display: flex; height: 23px; align-items: center; "><span style="width: 48px; text-align: right; padding-right: 14px; color: #69665F; font-variant-numeric: tabular-nums">127</span><span style="width: 2px; height: 23px; background: transparent; margin-right: 16px; flex: none"></span><span style="white-space: pre"></span></div><div style="position: relative; display: flex; height: 23px; align-items: center; "><span style="width: 48px; text-align: right; padding-right: 14px; color: #69665F; font-variant-numeric: tabular-nums">128</span><span style="width: 2px; height: 23px; background: #2B7349; margin-right: 16px; flex: none"></span><span style="white-space: pre">    <span style="color: #2E5AAC">return </span>round_money(taxable + tax)</span></div></div>
+<div style="display: flex; gap: 20px; font-size: 12px; color: #69665F">
+<span><span style="display: inline-block; width: 2px; height: 10px; background: #2B7349; margin-right: 6px"></span>covered</span>
+<span><span style="display: inline-block; width: 2px; height: 10px; background: #AF4238; margin-right: 6px"></span>failing test runs here</span>
+<span><span style="display: inline-block; width: 2px; height: 10px; background: #E3E0D9; margin-right: 6px"></span>not covered</span>
+<span style="flex: 1"></span>
+<span><button onClick="{{ toggle_draft }}" style="all: unset; cursor: pointer"><span class="kbd">N</span> add note</button> · <a href="V2ExplorerPaper.dc.html" style="color: #69665F"><span class="kbd">G</span> back to graph</a></span>
+</div>
+</div>
+<div style="width: 300px; flex: none; position: relative">
+<div style="position: absolute; left: 0; top: 214px; display: flex; flex-direction: column; gap: 6px">
+<div style="font-size: 12px; color: #69665F">Line 121 · Priya · 12 Mar</div>
+<div style="font-size: 14.5px; line-height: 23px">Discount is applied before tax on purpose. Finance confirmed in the March audit; do not reorder.</div>
+</div>
+<sc-if value="{{ open_draft }}" hint-placeholder-val="{{ false }}"><div style="position: absolute; left: 0; top: 520px; width: 300px; display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 12px; color: #69665F">Line 128 · you · new note</div>
+<div style="height: 88px; box-sizing: border-box; padding: 10px 12px; border: 1px solid #8C8880; border-radius: 8px; background: #FEFDFB; color: #69665F; font-size: 14px">Write a note on this line</div>
+<div style="display: flex; gap: 8px"><button onClick="{{ toggle_draft }}" style="all: unset; cursor: pointer; box-sizing: border-box; height: 30px; padding: 0 12px; border-radius: 7px; font-size: 12.5px; display: inline-flex; align-items: center; white-space: nowrap; background: #1C1B19; color: #F7F6F3; border: 1px solid #1C1B19">Save note</button><button onClick="{{ toggle_draft }}" style="all: unset; cursor: pointer; box-sizing: border-box; height: 30px; padding: 0 12px; border-radius: 7px; font-size: 12.5px; display: inline-flex; align-items: center; white-space: nowrap; background: #FEFDFB; color: #1C1B19; border: 1px solid #E3E0D9">Cancel</button></div>
+<div style="font-size: 12px; color: #69665F">Shared through git unless you mark it private.</div></div></sc-if><div style="position: absolute; left: 0; top: 329px; display: flex; flex-direction: column; gap: 6px">
+<div style="font-size: 12px; color: #69665F">Line 126 · you · draft</div>
+<div style="font-size: 14.5px; line-height: 23px">No test reaches the currency branch. Ask whether EU invoices can be billed in USD.</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":920}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const s = Object.assign({"t_draft": false}, this.state || {});
+    const v = {};
+    v.open_draft = !!s.t_draft; v.toggle_draft = () => this.setState({ t_draft: !s.t_draft }); v.caret_draft = s.t_draft ? '\u25BE' : '\u25B8';
+    return v;
+  }
+}
+</script>
+</body>
+</html>

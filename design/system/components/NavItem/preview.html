@@ -1,0 +1,18 @@
+<!-- @dsCard group="Navigation" height=230 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>NavItem — preview</title></head>
+<body>
+<div id="root" class="ix-navlist"></div>
+<script>
+  var I = window.Ithax, R = window.React, h = R.createElement, F = R.Fragment;
+  ReactDOM.createRoot(document.getElementById('root')).render(h(F, null,
+ h(I.NavItem, {label: 'Explorer', active: true}),
+ h(I.NavItem, {label: 'Errors', count: 3, tone: 'fail'}),
+ h(I.NavItem, {label: 'Tests', count: 412}),
+ h(I.NavItem, {label: 'Changes'}),
+ h(I.NavItem, {label: 'Notes', count: 18}),
+ h(I.NavItem, {label: 'Stats'})));
+</script>
+</body>
+</html>

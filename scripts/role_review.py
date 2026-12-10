@@ -62,6 +62,7 @@ class Role:
     title: str
     prompt: str
     paths: list[str]
+    context: list[str] = field(default_factory=list)  # base-branch files added to the instructions
 
 
 @dataclass
@@ -112,24 +113,63 @@ def fixture_dirs(files: list[str]) -> set[str]:
     return dirs
 
 
+LOCKFILES = ("uv.lock", "pnpm-lock.yaml", "package-lock.json", "yarn.lock", "Cargo.lock")
+
+
+def is_lockfile(path: str) -> bool:
+    return path.rsplit("/", 1)[-1] in LOCKFILES
+
+
+def role_instructions(role: Role, root: Path = ROOT) -> str:
+    """The role prompt plus its context files. All come from the base branch, never from the PR."""
+    text = (root / role.prompt).read_text("utf-8")
+    for path in role.context:
+        text += f"\n\nBase-branch file {path} (trusted project rules):\n{(root / path).read_text('utf-8')}"
+    return text
+
+
 def build_prompt(
-    common: str, role_text: str, pr: dict[str, Any], diffs: dict[str, str], contents: dict[str, str]
-) -> tuple[str, str]:
+    common: str,
+    role_text: str,
+    pr: dict[str, Any],
+    diffs: dict[str, str],
+    contents: dict[str, str],
+    other_diffs: dict[str, str] | None = None,
+) -> tuple[str, str, list[str]]:
+    """System prompt, PR data, and the role's files that could not be shown in full.
+
+    A role judges ``diffs`` and ``contents``; ``other_diffs`` (the rest of the PR) are context only, so
+    an ADR reviewer can check the ADR against the code. Anything of the role's own that is cut, missing
+    or left out by the size cap is returned in the third value, and the caller fails the review without
+    asking the model (fail closed: nothing is approved unseen).
+    """
     system = f"{common.strip()}\n\n{role_text.strip()}"
+    incomplete: list[str] = []
     parts = ["PULL REQUEST DATA", f"Title: {pr.get('title', '')}", "Description:", pr.get("body") or "(none)", ""]
-    parts.append("Changed protected files (unified diff):")
+    parts.append("Files you must judge (unified diff):")
     for path, patch in diffs.items():
+        if patch.startswith("(NO DIFF AVAILABLE") or len(patch) > MAX_FILE_CHARS:
+            incomplete.append(path)
         parts.append(f"=== {path} ===\n{patch[:MAX_FILE_CHARS]}")
-    parts.append("\nFull contents at the PR head (protected files and the fixture sources they describe):")
+    parts.append("\nFull contents at the PR head (your files and, for goldens, the fixture sources they describe):")
     total = sum(len(p) for p in parts)
     for path, text in contents.items():
-        if total > MAX_TOTAL_CHARS:
-            parts.append(f"=== {path} === (omitted: review too large; request changes if you need it)")
+        if total > MAX_TOTAL_CHARS or len(text) > MAX_FILE_CHARS:
+            incomplete.append(path)
             continue
-        chunk = f"=== {path} ===\n{text[:MAX_FILE_CHARS]}"
+        chunk = f"=== {path} ===\n{text}"
         parts.append(chunk)
         total += len(chunk)
-    return system, "\n".join(parts)
+    if other_diffs:
+        parts.append("\nOther changed files in this PR (context only; not yours to judge):")
+        for path, patch in other_diffs.items():
+            chunk = f"=== {path} ===\n{patch[:MAX_FILE_CHARS]}"
+            if total + len(chunk) > MAX_TOTAL_CHARS:
+                parts.append(f"=== {path} === (left out: size cap)")
+                continue
+            parts.append(chunk)
+            total += len(chunk)
+    return system, "\n".join(parts), sorted(set(incomplete))
 
 
 def parse_verdict(role: Role, response: dict[str, Any], files: list[str]) -> Verdict:
@@ -277,7 +317,12 @@ def main() -> int:
         return 1
 
     common = (ROOT / ".github" / "review-roles" / "_common.md").read_text("utf-8")
-    patches = {f["filename"]: f.get("patch") or f"(no text diff: {f.get('status')})" for f in changed}
+    # GitHub omits the patch for very large diffs; the reviewer is told and must not approve blind.
+    patches = {
+        f["filename"]: f.get("patch")
+        or f"(NO DIFF AVAILABLE: GitHub did not return a text diff; status {f.get('status')})"
+        for f in changed
+    }
     all_paths: list[str] | None = None
     failed = False
     for role in roles:
@@ -289,12 +334,25 @@ def main() -> int:
         if dirs:
             all_paths = all_paths if all_paths is not None else gh.tree(head)
             wanted += sorted(p for p in all_paths if any(p.startswith(d) for d in dirs) and p not in wanted)
-        contents = {p: gh.text(p, head) for p in wanted}
-        system, user = build_prompt(
-            common, (ROOT / role.prompt).read_text("utf-8"), pr, {f: patches[f] for f in files}, contents
+        # Lockfiles are reviewed from their diff only: their full text is large and adds nothing.
+        contents = {p: gh.text(p, head) for p in wanted if not is_lockfile(p)}
+        others = {f: p for f, p in patches.items() if f not in files}
+        system, user, incomplete = build_prompt(
+            common, role_instructions(role), pr, {f: patches[f] for f in files}, contents, others
         )
         try:
-            verdict = parse_verdict(role, ask_claude(auth, model, system, user), files)
+            if incomplete:
+                verdict = Verdict(
+                    role,
+                    "request_changes",
+                    "Too large to review in full, so this fails closed without a review. Not shown completely: "
+                    + ", ".join(f"`{p}`" for p in incomplete)
+                    + ". Split the pull request.",
+                    [],
+                    files,
+                )
+            else:
+                verdict = parse_verdict(role, ask_claude(auth, model, system, user), files)
         except httpx.HTTPError as e:
             reason = describe_http_error(e)
             print(f"{role.title}: review call failed: {reason}", file=sys.stderr)

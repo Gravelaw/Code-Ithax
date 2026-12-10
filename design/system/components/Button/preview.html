@@ -1,0 +1,16 @@
+<!-- @dsCard group="Actions" height=72 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Button — preview</title></head>
+<body>
+<div id="root" class="ix-row"></div>
+<script>
+  var I = window.Ithax, R = window.React, h = R.createElement, F = R.Fragment;
+  ReactDOM.createRoot(document.getElementById('root')).render(h(F, null,
+ h(I.Button, {variant: 'primary'}, 'Run failed'),
+ h(I.Button, {kbd: 'R'}, 'Open in Reading mode'),
+ h(I.Button, {variant: 'ghost'}, 'Dismiss'),
+ h(I.Button, {size: 'sm'}, 'Show log')));
+</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+<!-- @dsCard group="Notes" height=300 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>NoteCard — preview</title></head>
+<body>
+<div id="root" class="ix-col"></div>
+<script>
+  var I = window.Ithax, R = window.React, h = R.createElement, F = R.Fragment;
+  ReactDOM.createRoot(document.getElementById('root')).render(h(F, null,
+ h(I.NoteCard, {anchor: 'compute_total', location: 'billing/invoice.py:121', author: 'Priya', when: '12 Mar', status: 'shared', selected: true}, 'Discount is applied before tax on purpose. Finance confirmed in the March audit; do not reorder.'),
+ h(I.NoteCard, {anchor: 'apply_discount', location: 'billing/discounts.py:40', author: 'you', when: 'today', status: 'needs review'}, 'Returns None for expired coupons. Callers must handle it until the fix lands.')));
+</script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+<!-- @dsCard group="Navigation" height=190 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>TreeItem — preview</title></head>
+<body>
+<div id="root" class="ix-navlist"></div>
+<script>
+  var I = window.Ithax, R = window.React, h = R.createElement, F = R.Fragment;
+  ReactDOM.createRoot(document.getElementById('root')).render(h('div', {role: 'tree', 'aria-label': 'Files'},
+ h(I.TreeItem, {name: 'billing/', kind: 'dir', open: true}),
+ h(I.TreeItem, {name: 'invoice.py', kind: 'file', open: true, depth: 1}),
+ h(I.TreeItem, {name: 'compute_total', depth: 2, selected: true}),
+ h(I.TreeItem, {name: 'apply_discount', depth: 2}),
+ h(I.TreeItem, {name: 'tax.py', kind: 'file', depth: 1})));
+</script>
+</body>
+</html>

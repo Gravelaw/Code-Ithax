@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Code-Ithax design principles</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F7F6F3}
+a{color:#2E5AAC}a:hover{color:#1F3F7A}
+</style>
+</helmet>
+<div style="width: 1440px; height: 1520px; box-sizing: border-box; padding: 72px; background: #F7F6F3; color: #1C1B19; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; gap: 40px">
+
+<div style="display: flex; flex-direction: column; gap: 14px; max-width: 900px">
+<div style="font-size: 13px; color: #5E5B55; letter-spacing: 0.04em">Code-Ithax · design direction v2</div>
+<h1 style="margin: 0; font-size: 40px; line-height: 48px; font-weight: 600; letter-spacing: -0.01em">A calm workbench for long reading sessions</h1>
+<p style="margin: 0; font-size: 17px; line-height: 28px; color: #5E5B55">Developers spend hours reading, tracing and comparing code here. The interface should feel like good paper and a sharp pencil: quiet, exact and fast. Content leads, chrome steps back, and colour only appears when something needs attention.</p>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px">
+
+<div style="background: #FEFDFB; border: 1px solid #E3E0D9; border-radius: 12px; padding: 24px; display: flex; flex-direction: column; gap: 8px">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #6F6B64">01</div>
+<h2 style="margin: 0; font-size: 18px; font-weight: 600">Content first, chrome recedes</h2>
+<p style="margin: 0; font-size: 14px; line-height: 22px; color: #5E5B55">Navigation and frames should not compete with the code being read. Fewer borders, fewer icons, a dimmer sidebar.</p>
+<p style="margin: 4px 0 0; font-size: 14px; line-height: 22px">Text navigation on a quieter surface · soft dividers only where they help · one accent colour, used for selection and focus only</p>
+</div>
+
+<div style="background: #FEFDFB; border: 1px solid #E3E0D9; border-radius: 12px; padding: 24px; display: flex; flex-direction: column; gap: 8px">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #6F6B64">02</div>
+<h2 style="margin: 0; font-size: 18px; font-weight: 600">Calm colour, no spectacle</h2>
+<p style="margin: 0; font-size: 14px; line-height: 22px; color: #5E5B55">Neon, glows, gradients and glass read as marketing, not tooling. Pure black and pure white cause glare and halation over long sessions.</p>
+<p style="margin: 4px 0 0; font-size: 14px; line-height: 22px">Warm, low-saturation neutrals · muted pass, fail and warning colours, shown only where state matters · no pure #000 or #FFF text grounds</p>
+</div>
+
+<div style="background: #FEFDFB; border: 1px solid #E3E0D9; border-radius: 12px; padding: 24px; display: flex; flex-direction: column; gap: 8px">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #6F6B64">03</div>
+<h2 style="margin: 0; font-size: 18px; font-weight: 600">Two equal themes</h2>
+<p style="margin: 0; font-size: 14px; line-height: 22px; color: #5E5B55">Studies disagree: light themes often win on reading performance, dark themes are preferred in dim rooms. Neither is a default for everyone.</p>
+<p style="margin: 4px 0 0; font-size: 14px; line-height: 22px">Paper (light) and Ink (dark), equally polished · follows the OS setting · same contrast targets in both</p>
+</div>
+
+<div style="background: #FEFDFB; border: 1px solid #E3E0D9; border-radius: 12px; padding: 24px; display: flex; flex-direction: column; gap: 8px">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #6F6B64">04</div>
+<h2 style="margin: 0; font-size: 18px; font-weight: 600">Type set for reading</h2>
+<p style="margin: 0; font-size: 14px; line-height: 22px; color: #5E5B55">Long text is easiest at 50–75 characters per line with generous line height. Numbers line up when figures share a width.</p>
+<p style="margin: 4px 0 0; font-size: 14px; line-height: 22px">UI 13–14 px · notes and summaries 15 px at 1.6 line height, max 70 characters · code 13.5 px at 1.55 · tabular figures</p>
+</div>
+
+<div style="background: #FEFDFB; border: 1px solid #E3E0D9; border-radius: 12px; padding: 24px; display: flex; flex-direction: column; gap: 8px">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #6F6B64">05</div>
+<h2 style="margin: 0; font-size: 18px; font-weight: 600">Show less, reveal on demand</h2>
+<p style="margin: 0; font-size: 14px; line-height: 22px; color: #5E5B55">Progressive disclosure keeps the first view simple and moves detail one step away, which lowers cognitive load.</p>
+<p style="margin: 4px 0 0; font-size: 14px; line-height: 22px">Graph opens at depth 1 · inspector starts with a summary and what needs attention · reasons, evidence and history expand when asked</p>
+</div>
+
+<div style="background: #FEFDFB; border: 1px solid #E3E0D9; border-radius: 12px; padding: 24px; display: flex; flex-direction: column; gap: 8px">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #6F6B64">06</div>
+<h2 style="margin: 0; font-size: 18px; font-weight: 600">Never lose your place</h2>
+<p style="margin: 0; font-size: 14px; line-height: 22px; color: #5E5B55">Research sessions branch and backtrack for hours. The tool should remember the path so the reader does not have to.</p>
+<p style="margin: 4px 0 0; font-size: 14px; line-height: 22px">Location bar · trail of visited symbols · back and forward · pins · the session reopens where it was left</p>
+</div>
+
+<div style="background: #FEFDFB; border: 1px solid #E3E0D9; border-radius: 12px; padding: 24px; display: flex; flex-direction: column; gap: 8px">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #6F6B64">07</div>
+<h2 style="margin: 0; font-size: 18px; font-weight: 600">Fast and quiet</h2>
+<p style="margin: 0; font-size: 14px; line-height: 22px; color: #5E5B55">Under 0.1 s feels instant; under 1 s keeps the flow of thought. Unrequested motion and pop-ups pull attention away.</p>
+<p style="margin: 4px 0 0; font-size: 14px; line-height: 22px">Local actions under 100 ms · skeletons instead of spinners · long jobs as quiet progress in the status line · motion 150 ms or less, off with reduced-motion</p>
+</div>
+
+<div style="background: #FEFDFB; border: 1px solid #E3E0D9; border-radius: 12px; padding: 24px; display: flex; flex-direction: column; gap: 8px">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #6F6B64">08</div>
+<h2 style="margin: 0; font-size: 18px; font-weight: 600">Keyboard first, with a focus mode</h2>
+<p style="margin: 0; font-size: 14px; line-height: 22px; color: #5E5B55">A command palette keeps hands on the keyboard and makes every action findable. A focus mode hides everything but the work.</p>
+<p style="margin: 4px 0 0; font-size: 14px; line-height: 22px">⌘K for every action · J and K to move between symbols · Reading mode shows code and margin notes only · Esc returns</p>
+</div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 16px">
+<h2 style="margin: 0; font-size: 18px; font-weight: 600">Tokens</h2>
+<div style="display: flex; gap: 20px">
+<div style="flex: 1; background: #FEFDFB; border: 1px solid #E3E0D9; border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 12px">
+<div style="font-size: 14px; font-weight: 600">Paper · light</div>
+<div style="display: flex; gap: 10px; font-size: 11px; color: #5E5B55">
+<div style="flex: 1"><div style="height: 44px; border-radius: 8px; background: #F7F6F3; border: 1px solid #E3E0D9"></div>Ground F7F6F3</div>
+<div style="flex: 1"><div style="height: 44px; border-radius: 8px; background: #EFEDE8"></div>Sidebar EFEDE8</div>
+<div style="flex: 1"><div style="height: 44px; border-radius: 8px; background: #1C1B19"></div>Text 1C1B19</div>
+<div style="flex: 1"><div style="height: 44px; border-radius: 8px; background: #2E5AAC"></div>Accent 2E5AAC</div>
+<div style="flex: 1"><div style="height: 44px; border-radius: 8px; background: #2B7349"></div>Pass 2B7349</div>
+<div style="flex: 1"><div style="height: 44px; border-radius: 8px; background: #AF4238"></div>Fail AF4238</div>
+</div>
+</div>
+<div style="flex: 1; background: #1B1B1D; border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 12px; color: #E6E3DD">
+<div style="font-size: 14px; font-weight: 600">Ink · dark</div>
+<div style="display: flex; gap: 10px; font-size: 11px; color: #A6A39C">
+<div style="flex: 1"><div style="height: 44px; border-radius: 8px; background: #1B1B1D; border: 1px solid #2E2E32"></div>Ground 1B1B1D</div>
+<div style="flex: 1"><div style="height: 44px; border-radius: 8px; background: #161618; border: 1px solid #2E2E32"></div>Sidebar 161618</div>
+<div style="flex: 1"><div style="height: 44px; border-radius: 8px; background: #E6E3DD"></div>Text E6E3DD</div>
+<div style="flex: 1"><div style="height: 44px; border-radius: 8px; background: #8DA8E8"></div>Accent 8DA8E8</div>
+<div style="flex: 1"><div style="height: 44px; border-radius: 8px; background: #74C08F"></div>Pass 74C08F</div>
+<div style="flex: 1"><div style="height: 44px; border-radius: 8px; background: #E3897C"></div>Fail E3897C</div>
+</div>
+</div>
+</div>
+<div style="display: flex; gap: 40px; align-items: baseline; background: #FEFDFB; border: 1px solid #E3E0D9; border-radius: 12px; padding: 20px">
+<span style="font-size: 22px; font-weight: 600">Title 22</span>
+<span style="font-size: 15px; line-height: 24px">Reading text 15 / 24</span>
+<span style="font-size: 13px; color: #5E5B55">Interface 13</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 13.5px">code 13.5 / 21</span>
+<span style="font-size: 13px; color: #5E5B55; font-variant-numeric: tabular-nums">Figures 1,024 · 98,500</span>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1520}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>
