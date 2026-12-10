@@ -2,16 +2,16 @@
 
 An adapter: it returns facts and never touches the store. Jedi runs in this process against our own
 interpreter (``InterpreterEnvironment``) and reads Python files as text; it never starts the project's
-interpreter. It does import compiled extension modules (.so, .pyd) it finds on its path, to inspect
-them, and the workspace is on that path: a project with extensions in its own tree would run native
-code. The caller checks ``compiled_extensions`` and asks for trust first in that case (ADR-18).
+interpreter. It imports compiled extension modules (.so, .pyd) only from our interpreter's own path
+(``load_unsafe_extensions=False``), never from the workspace, which is added to the path Jedi searches
+for source only. That holds while no entry of our own path lies inside the workspace (or contains it);
+``safe_for`` checks that, and the caller asks for trust otherwise (ADR-18).
 """
 
 from __future__ import annotations
 
-import importlib.machinery
-import os
 import re
+import sys
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,18 +24,20 @@ log = get_logger("precise")
 
 # Jedi keeps process-wide caches and is not documented as thread-safe; jobs for two workspaces share it.
 _JEDI = threading.Lock()
-_SKIP = {"node_modules", "__pycache__", "site-packages", "dist-packages", "build", "dist"}
 
 
-def compiled_extensions(root: Path) -> list[str]:
-    """Compiled extension modules Jedi could import from the workspace: files with an extension-module
-    suffix in folders an import can reach (every folder name an identifier, so not .venv or .git)."""
-    suffixes = (*importlib.machinery.EXTENSION_SUFFIXES, ".pyd", ".so")
-    found: list[str] = []
-    for folder, dirs, files in os.walk(root):
-        dirs[:] = [d for d in dirs if d.isidentifier() and d not in _SKIP]
-        found += [str(Path(folder, f).relative_to(root).as_posix()) for f in files if f.endswith(suffixes)]
-    return sorted(found)
+def safe_for(root: Path) -> bool:
+    """Whether Jedi can analyse ``root`` without importing anything from it: no entry of this
+    interpreter's own path (where Jedi loads compiled modules from) lies inside the workspace, and the
+    workspace lies inside none of them."""
+    ws = root.resolve()
+    for entry in sys.path:
+        if not entry:
+            continue  # Jedi drops the empty entry (the current folder) itself
+        p = Path(entry).resolve()
+        if p.is_relative_to(ws) or ws.is_relative_to(p):
+            return False
+    return True
 
 
 @dataclass(frozen=True, slots=True)

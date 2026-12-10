@@ -89,8 +89,8 @@ def test_a_precise_answer_rebinds_a_wrong_target(tmp_path: Path, store: Store) -
     assert sites is not None
     content_hash, calls = sites
     start = next(ref_id for ref_id, _, _, name in calls if name == "start")
-    # A later answer that names Car.start (line 12) moves the edge there: the higher tier decides.
-    assert store.apply_precise("b.py", content_hash, [(start, "a.py", 12, "start")]) == 1
+    # A later answer that names Car.start (defined on line 11) moves the edge there: the higher tier decides.
+    assert store.apply_precise("b.py", content_hash, [(start, "a.py", 11, "start")]) == 1
     assert (GO, CAR_START, "high") in _calls(store)
     assert not any(d == ENGINE_START for _, d, _ in _calls(store))
     assert store.apply_precise("b.py", b"stale hash", [(start, "a.py", 2, "start")]) == 0
@@ -131,22 +131,51 @@ def test_requests_while_an_upgrade_waits_join_it(tmp_path: Path, services: Servi
     assert again != first
 
 
-def test_compiled_extensions_in_importable_folders(tmp_path: Path) -> None:
-    from codeithax.precise.jedi_upgrade import compiled_extensions
+@pytest.mark.filterwarnings("ignore:Module .* not importable")
+def test_jedi_never_loads_a_compiled_module_from_the_workspace(
+    tmp_path: Path, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import importlib.machinery
 
-    root = _write(tmp_path / "p", {"pkg/__init__.py": "", "pkg/fast.cpython-312-x86_64-linux-gnu.so": "x"})
-    (root / ".venv/lib").mkdir(parents=True)
-    (root / ".venv/lib/numpy_core.so").write_text("x")  # not importable from the workspace: never counted
-    (root / "node_modules/x").mkdir(parents=True)
-    (root / "node_modules/x/addon.so").write_text("x")
-    assert compiled_extensions(root) == ["pkg/fast.cpython-312-x86_64-linux-gnu.so"]
+    import jedi.inference.compiled as compiled
+
+    from codeithax.precise.jedi_upgrade import CallSite, JediResolver
+
+    root = _write(tmp_path / "p", {"pkg/__init__.py": ""})
+    suffix = importlib.machinery.EXTENSION_SUFFIXES[0]
+    (root / f"native{suffix}").write_bytes(b"\x7fELF not a module")
+    (root / f"pkg/fast{suffix}").write_bytes(b"\x7fELF not a module")
+    code = b"import native\nfrom pkg import fast\n\n\ndef go():\n    native.run()\n    fast.go()\n"
+    loads: list[tuple[str, list[str]]] = []
+    real = compiled.load_module
+
+    def spy(state: object, dotted_name: str, **kw: object) -> object:
+        loads.append((dotted_name, [str(p) for p in kw.get("sys_path") or []]))  # type: ignore[attr-defined]
+        return real(state, dotted_name=dotted_name, **kw)
+
+    monkeypatch.setattr(compiled, "load_module", spy)
+    JediResolver(root).resolve("m.py", code, [CallSite(1, 6, 4, "run"), CallSite(2, 7, 4, "go")])
+    assert loads  # Jedi did try: the check below is not vacuous
+    ws = root.resolve()
+    for _name, path in loads:
+        assert not any(Path(p).resolve().is_relative_to(ws) for p in path if p)
 
 
-def test_an_untrusted_workspace_with_compiled_extensions_is_not_upgraded(tmp_path: Path, services: Services) -> None:
+def test_a_workspace_on_the_server_path_needs_trust(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sys
+
     from codeithax.core.errors import CodeIthaxError
     from codeithax.core.trust import set_trusted
+    from codeithax.precise.jedi_upgrade import safe_for
 
-    root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": USER, "native.pyd": "not a real module"})
+    root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": USER})
+    assert safe_for(root)
+    monkeypatch.setattr(sys, "path", [*sys.path, str(root / "lib")])  # inside the workspace
+    assert not safe_for(root)
+    monkeypatch.setattr(sys, "path", [*sys.path[:-1], str(tmp_path)])  # the workspace is inside it
+    assert not safe_for(root)
     wid = str(services.open_workspace(root)["id"])
     services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
     ws = services.workspaces.get(wid)

@@ -16,7 +16,7 @@ from codeithax.core.models import Confidence, EdgeKind, SymbolKind
 from codeithax.index.indexer import IndexReport, default_adapters, index_workspace
 from codeithax.index.upgrade import UpgradeReport, upgrade_calls
 from codeithax.index.watcher import Watcher
-from codeithax.precise.jedi_upgrade import compiled_extensions
+from codeithax.precise.jedi_upgrade import safe_for
 from codeithax.runner.jobs import JobContext, JobFailed, JobManager
 from codeithax.services import stats
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
@@ -167,23 +167,23 @@ class Services:
             raise CodeIthaxError("bad_request", "started_by must be user or agent")
         ws = self.workspaces.get(wid)
         if not self._precise_allowed(ws):
-            ws.require_trust("The Jedi upgrade (it imports the compiled extensions in this workspace)")
+            ws.require_trust("The Jedi upgrade (this workspace overlaps the server's own import path)")
         return {"job_id": self._submit_precise(ws, None, started_by)}
 
     @staticmethod
     def _precise_allowed(ws: Workspace) -> bool:
-        """Jedi imports compiled extension modules it can reach, so a workspace that has any in its tree
-        needs trust first (ADR-18); one with only Python source does not."""
-        return ws.trusted or not compiled_extensions(ws.root)
+        """Jedi imports compiled modules from the server's own import path, so a workspace that overlaps
+        that path needs trust first (ADR-18); any other workspace is only read."""
+        return ws.trusted or safe_for(ws.root)
 
     def _submit_precise(self, ws: Workspace, paths: list[str] | None, started_by: str) -> str:
         def run(ctx: JobContext) -> dict[str, Any]:
             total = UpgradeReport()
             while not ctx.cancelled():
-                if not self._precise_allowed(ws):  # an extension may have been built since it was queued
+                if not self._precise_allowed(ws):  # trust may have been withdrawn since it was queued
                     with ws.precise_lock:
                         ws.precise_all, ws.precise_paths, ws.precise_job = False, set(), None
-                    raise JobFailed("compiled extensions appeared in an untrusted workspace", "untrusted")
+                    raise JobFailed("the workspace is no longer trusted", "untrusted")
                 with ws.precise_lock:
                     take_all, take = ws.precise_all, ws.precise_paths
                     ws.precise_all, ws.precise_paths = False, set()

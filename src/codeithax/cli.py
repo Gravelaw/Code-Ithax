@@ -98,7 +98,8 @@ def _ensure_server() -> dict[str, Any]:
         return info
     # Start a headless owner server; never write to our stdout (it carries MCP).
     subprocess.Popen(
-        [sys.executable, "-m", "codeithax", "serve", "--headless", "--quiet"],
+        # -P: the server never has the caller's folder (often the project) on its import path (ADR-18).
+        [sys.executable, "-P", "-m", "codeithax", "serve", "--headless", "--quiet"],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
