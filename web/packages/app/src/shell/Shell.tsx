@@ -87,9 +87,7 @@ export function Shell() {
         ))}
         <div ref={setRail} className="cx-rail" />
       </nav>
-      <RailContext.Provider value={rail}>
-        <Outlet />
-      </RailContext.Provider>
+      <RailContext.Provider value={rail}>{hello.isSuccess ? <Outlet /> : null}</RailContext.Provider>
       <footer className="cx-status">
         <span>{hello.data ? `Server ${String((hello.data as Record<string, unknown>).version)}` : "Connecting"}</span>
         <span className="cx-spacer" />

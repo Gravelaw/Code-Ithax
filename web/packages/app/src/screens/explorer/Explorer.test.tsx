@@ -21,6 +21,8 @@ const sym = (name: string, kind = "function") => ({
   is_test: false,
 });
 
+let staleSource = false;
+
 function setup(path = "/explorer") {
   const requests: URL[] = [];
   const fetch = (async (req: Request) => {
@@ -34,6 +36,7 @@ function setup(path = "/explorer") {
           return [{ id: "w1", name: "shapes", root: "/src/shapes" }];
         case "/api/v1/ws/w1/files":
           return {
+            counts: { fresh: 2, stale: 0, failed: 0, skipped: 0 },
             items: [
               { path: "app/area.py", lang: "py", status: "fresh" },
               { path: "web/area.ts", lang: "ts", status: "fresh" },
@@ -70,6 +73,16 @@ function setup(path = "/explorer") {
               },
             ],
           };
+        case "/api/v1/ws/w1/source":
+          return {
+            path: "app/area.py",
+            lang: "py",
+            start_line: 3,
+            end_line: 4,
+            total_lines: 9,
+            lines: ["def total_area(w, h):", "    return w * h"],
+            stale: url.searchParams.get("start") === "3" && staleSource,
+          };
         default:
           return { status: 404 };
       }
@@ -97,15 +110,35 @@ describe("explorer", () => {
     await user.click(screen.getByRole("button", { name: "method" }));
     await user.click(screen.getByRole("button", { name: "py" }));
     await screen.findByRole("listbox", { name: "Search results" });
-    const last = requests.filter((u) => u.pathname.endsWith("/symbols")).at(-1);
-    expect(last?.searchParams.get("q")).toBe("area");
-    expect(last?.searchParams.get("kind")).toBe("method");
-    expect(last?.searchParams.get("lang")).toBe("py");
+    await waitFor(() => {
+      const last = requests.filter((u) => u.pathname.endsWith("/symbols")).at(-1);
+      expect([last?.searchParams.get("q"), last?.searchParams.get("kind"), last?.searchParams.get("lang")]).toEqual([
+        "area",
+        "method",
+        "py",
+      ]);
+    });
     await waitFor(() => expect(screen.getByTestId("results").getAttribute("aria-busy")).toBe("false"));
     await user.click(within(screen.getByRole("listbox", { name: "Search results" })).getByRole("option"));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     expect(await within(inspector).findByText("total_area")).toBeTruthy();
-    expect(within(inspector).getByText("def total_area(w, h)")).toBeTruthy();
+    expect((await within(inspector).findByLabelText(/app\/area\.py, lines 3/)).textContent).toContain("total_area");
+  });
+
+  it("shows the symbol's source lines, numbered, and warns when the file is stale", async () => {
+    staleSource = true;
+    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const pre = await within(inspector).findByLabelText("app/area.py, lines 3 to 4");
+    expect(pre.textContent).toBe("3def total_area(w, h):\n4    return w * h\n");
+    expect(within(inspector).getByRole("status").textContent).toMatch(/changed on disk/);
+    const src = requests.find((u) => u.pathname.endsWith("/source"));
+    expect([src?.searchParams.get("path"), src?.searchParams.get("start"), src?.searchParams.get("end")]).toEqual([
+      "app/area.py",
+      "3",
+      "9",
+    ]);
+    staleSource = false;
   });
 
   it("deep links to a symbol", async () => {
@@ -113,5 +146,17 @@ describe("explorer", () => {
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     expect(await within(inspector).findByText("total_area")).toBeTruthy();
     expect(within(inspector).getByText("Area of a rectangle.")).toBeTruthy();
+  });
+
+  it("deep links to a symbol and lists relations with confidence", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "Relations" }));
+    const calledBy = within(inspector).getByRole("region", { name: "Called by" });
+    expect(within(calledBy).getByText("run")).toBeTruthy();
+    expect(within(calledBy).getByText(/low · treesitter/)).toBeTruthy();
+    expect(within(calledBy).getByText("?")).toBeTruthy();
+    expect(within(within(inspector).getByRole("region", { name: "Calls" })).getByText(/high · jedi/)).toBeTruthy();
   });
 });
