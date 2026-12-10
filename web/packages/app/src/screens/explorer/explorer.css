@@ -1,17 +1,4 @@
 /* Explorer: search and inspector (design/system/Screens.md). Every colour and type value is a token. */
-.cx-tag {
-  color: var(--text-faint);
-  font-family: var(--font-sans);
-  font-size: var(--type-floor);
-}
-.cx-mono {
-  font-family: var(--font-mono);
-  font-variant-ligatures: none;
-}
-.cx-faint {
-  color: var(--text-faint);
-  font-size: var(--type-meta-size);
-}
 .cx-search-panel {
   display: flex;
   flex-direction: column;
@@ -105,22 +92,6 @@
   font-weight: var(--type-symbol-weight);
   overflow-wrap: anywhere;
 }
-.cx-code {
-  margin: 0 0 var(--space-3);
-  padding: var(--space-3);
-  border: 1px solid var(--soft);
-  border-radius: var(--radius-lg);
-  background: var(--code-bg);
-  font-family: var(--font-mono);
-  font-variant-ligatures: none;
-  font-size: var(--type-code-sm-size);
-  white-space: pre-wrap;
-}
-.cx-reading {
-  font-size: var(--type-reading-sm-size);
-  line-height: var(--type-reading-sm-line);
-  white-space: pre-wrap;
-}
 .cx-tablist {
   display: flex;
   gap: var(--space-4);
@@ -201,16 +172,6 @@
   padding: 10px 12px;
   border-radius: var(--radius-lg);
   background: var(--soft);
-}
-.cx-rail {
-  margin-top: var(--space-4);
-  border-top: 1px solid var(--soft);
-  padding-top: var(--space-3);
-  min-height: 0;
-  overflow: auto;
-}
-.cx-rail:empty {
-  display: none;
 }
 .cx-tree {
   outline: none;
