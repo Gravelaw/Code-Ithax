@@ -2,6 +2,7 @@ import { createRootRoute, createRoute, createRouter, type RouterHistory, redirec
 import { ExplorerScreen } from "./screens/Explorer.tsx";
 import { IndexStatusScreen } from "./screens/IndexStatus.tsx";
 import { OverviewScreen } from "./screens/Overview.tsx";
+import { StatsScreen } from "./screens/Stats.tsx";
 import { Shell } from "./shell/Shell.tsx";
 
 const root = createRootRoute({ component: Shell });
@@ -21,9 +22,10 @@ const explorer = createRoute({
     typeof s.symbol === "string" ? { symbol: s.symbol } : {},
 });
 const overview = createRoute({ getParentRoute: () => root, path: "/overview", component: OverviewScreen });
+const stats = createRoute({ getParentRoute: () => root, path: "/stats", component: StatsScreen });
 const indexStatus = createRoute({ getParentRoute: () => root, path: "/index-status", component: IndexStatusScreen });
 
-export const routeTree = root.addChildren([home, explorer, overview, indexStatus]);
+export const routeTree = root.addChildren([home, explorer, overview, stats, indexStatus]);
 
 export function makeRouter(history?: RouterHistory) {
   return createRouter({ routeTree, ...(history ? { history } : {}) });
