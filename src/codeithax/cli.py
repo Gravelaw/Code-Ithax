@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import secrets
@@ -172,8 +173,6 @@ def doctor_checks() -> list[dict[str, Any]]:
     except Exception:
         ts = False
     checks.append({"check": "tree-sitter python grammar", "ok": ts})
-    import importlib.util
-
     ws_ok = importlib.util.find_spec("websockets") is not None
     checks.append(
         {"check": "websocket library", "ok": ws_ok, "fix": None if ws_ok else "reinstall codeithax (websockets)"}

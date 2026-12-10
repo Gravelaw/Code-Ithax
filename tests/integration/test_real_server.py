@@ -8,6 +8,7 @@ import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -54,12 +55,16 @@ def test_hello_requests_and_events_over_a_real_socket(server: int, tmp_path: Pat
         hello = json.loads(ws.recv(timeout=10))
         assert hello["type"] == "hello" and "capabilities" in hello
         ws.send(json.dumps({"type": "request", "id": 1, "method": "start_index", "params": {"wid": wid["id"]}}))
-        messages = [json.loads(ws.recv(timeout=10)) for _ in range(3)]
+        messages: list[dict[str, Any]] = []
+        while not (
+            any(m["type"] == "response" for m in messages) and any(m["type"] == "job.created" for m in messages)
+        ):
+            messages.append(json.loads(ws.recv(timeout=10)))
     reply = next(m for m in messages if m["type"] == "response")
     assert reply["id"] == 1 and "job_id" in reply["result"]
-    # An event goes out as itself: its own type (job.created, ...) and a sequence number.
+    # An event goes out as itself: its own type (job.created, index.updated, ...) and a sequence number.
     events = [m for m in messages if m["type"] != "response"]
-    assert events and all(m["type"].startswith("job.") and isinstance(m["seq"], int) for m in events)
+    assert all(m["type"] != "event" and isinstance(m["seq"], int) and "data" in m for m in events)
 
 
 def test_a_connection_without_the_token_is_refused(server: int) -> None:
