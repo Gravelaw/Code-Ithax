@@ -36,7 +36,7 @@ Code-Ithax serves seven kinds of users. Developers, learners and agents are the 
 | User | Main need | Most used features |
 | --- | --- | --- |
 | Developer new to a codebase | Learn what calls what, and where to start | Overview graph, tree, symbol search, notes |
-| Learner new to programming or to a language | Understand how real code in that language is put together, one symbol at a time | Reading mode, call tree, Focus graph file view with kind tags, notes as a study log, block runner |
+| Learner new to programming or to a language | Understand how real code in that language is put together, one symbol at a time | Reading mode, call tree, graph File level with kind tags, notes as a study log, block runner |
 | Maintainer or reviewer | Know what a change breaks and which tests to run | Impact view, change history, test map |
 | Test engineer | Find untested code and weak tests | Coverage gaps, test-to-code map, test runner |
 | Tech lead or architect | See module boundaries, cycles and hotspots | Module graph, dependency rules, hotspot view |
