@@ -538,6 +538,11 @@ describe("filter bar: symbols, language and the F key", () => {
     (document.activeElement as HTMLElement | null)?.blur();
     await user.keyboard("f");
     expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Edges/ }));
+    // The bar is a toolbar: arrow keys move from one filter to the next and back.
+    await user.keyboard("{ArrowRight}");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Confidence/ }));
+    await user.keyboard("{ArrowLeft}");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Edges/ }));
     await user.click(screen.getByRole("button", { name: /^Symbols/ }));
     await user.click(screen.getByRole("checkbox", { name: "Tests" }));
     await user.keyboard("{Escape}");
@@ -546,6 +551,9 @@ describe("filter bar: symbols, language and the F key", () => {
       within(screen.getByRole("figure", { name: /Focus graph/ })).queryByRole("button", { name: /test_total/ }),
     ).toBeNull();
     expect(screen.getByText("1 linked symbol is hidden by the Symbols or Language filter.")).toBeTruthy();
+    // The inspector lists are not narrowed by Symbols or Language, and say so.
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    expect(within(inspector).getByText(/narrow the focus graph only/)).toBeTruthy();
     // Language lists only the languages present, with file counts; hiding py leaves only the focus.
     await user.click(screen.getByRole("button", { name: /^Language/ }));
     expect(screen.getByRole("checkbox", { name: "ts · 2 files" })).toBeTruthy();
