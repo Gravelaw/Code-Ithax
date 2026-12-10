@@ -78,6 +78,17 @@ export function OverviewScreen() {
       setSelected(undefined);
     } else setSelected(n.id === selected ? undefined : n.id);
   };
+  // Stepping back: the project root shows folders, a folder shows its files.
+  const goTo = (p: string) => {
+    setPrefix(p);
+    setLevel(p ? "file" : "folder");
+    setSelected(undefined);
+  };
+  const switchLevel = (l: Level) => {
+    setLevel(l);
+    setSelected(undefined);
+  };
+  const noun = level === "folder" ? "folders" : "files";
   const crumbs = prefix ? prefix.split("/") : [];
   return (
     <Panes
@@ -90,13 +101,13 @@ export function OverviewScreen() {
       inspector={<p className="cx-empty">Click a folder to see its files. Edge width grows with the number of uses.</p>}
     >
       <nav aria-label="Path" className="cx-crumbs">
-        <button type="button" className="cx-link" onClick={() => setPrefix("")}>
+        <button type="button" className="cx-link" onClick={() => goTo("")}>
           Project
         </button>
         {crumbs.map((c, i) => (
           <span key={crumbs.slice(0, i + 1).join("/")}>
             {" / "}
-            <button type="button" className="cx-link" onClick={() => setPrefix(crumbs.slice(0, i + 1).join("/"))}>
+            <button type="button" className="cx-link" onClick={() => goTo(crumbs.slice(0, i + 1).join("/"))}>
               {c}
             </button>
           </span>
@@ -110,7 +121,7 @@ export function OverviewScreen() {
             ["folder", "Folders"],
             ["file", "Files"],
           ]}
-          onChange={setLevel}
+          onChange={switchLevel}
         />
         <Segmented<Confidence>
           label="Minimum confidence"
@@ -129,7 +140,9 @@ export function OverviewScreen() {
       {graph.isError && <p className="cx-empty">Could not load the overview. {graph.error.message}</p>}
       {drawn && drawn.placed.length === 0 && <p className="cx-empty">Nothing indexed under this path.</p>}
       {graph.data?.truncated && (
-        <p className="cx-empty">Only the largest {graph.data.nodes.length} are shown. Open a folder to see the rest.</p>
+        <p className="cx-empty">
+          Only the largest {graph.data.nodes.length} {noun} are shown. Open a folder to see the rest.
+        </p>
       )}
       {drawn && drawn.placed.length > 0 && !asTable && (
         <figure
@@ -187,6 +200,9 @@ export function OverviewScreen() {
             </g>
           </svg>
         </figure>
+      )}
+      {drawn && drawn.placed.length > 0 && drawn.links.length === 0 && asTable && (
+        <p className="cx-empty">No dependencies between these {noun}.</p>
       )}
       {drawn && drawn.links.length > 0 && asTable && (
         <table className="cx-table">

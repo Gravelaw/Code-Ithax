@@ -49,7 +49,7 @@ describe("overview", () => {
   it("draws folders, lists the same dependencies as a table, and drills into a folder", async () => {
     const user = userEvent.setup();
     const requests = setup();
-    const api = await screen.findByRole("button", { name: "app/api: 2 files, 9 symbols" });
+    await screen.findByRole("button", { name: "app/api: 2 files, 9 symbols" });
     expect(screen.getByRole("figure", { name: "Dependencies between folders" })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Show as table" }));
     const row = screen.getByRole("row", { name: /app\/api app\/core calls, imports 7/ });
@@ -65,7 +65,6 @@ describe("overview", () => {
       ).toBe("high"),
     );
     await user.click(await screen.findByRole("button", { name: "app/api: 2 files, 9 symbols" }));
-    expect(api).toBeTruthy();
     await waitFor(() => {
       const last = requests.filter((u) => u.pathname.endsWith("/modules")).at(-1);
       expect([last?.searchParams.get("prefix"), last?.searchParams.get("level")]).toEqual(["app/api", "file"]);
@@ -73,5 +72,15 @@ describe("overview", () => {
     const path = screen.getByRole("navigation", { name: "Path" });
     expect(within(path).getByRole("button", { name: "api" })).toBeTruthy();
     expect(await screen.findByRole("button", { name: "app/api/routes.py: 2 files, 9 symbols" })).toBeTruthy();
+    // A file graph with no edges says so in table view.
+    await user.click(screen.getByRole("button", { name: "Show as table" }));
+    expect(screen.getByText("No dependencies between these files.")).toBeTruthy();
+    // "Project" steps back to the folder overview of the whole project.
+    await user.click(within(path).getByRole("button", { name: "Project" }));
+    await waitFor(() => {
+      const last = requests.filter((u) => u.pathname.endsWith("/modules")).at(-1);
+      expect([last?.searchParams.get("prefix"), last?.searchParams.get("level")]).toEqual(["", "folder"]);
+    });
+    expect(screen.getByRole("radio", { name: "Folders" }).getAttribute("aria-checked")).toBe("true");
   });
 });
