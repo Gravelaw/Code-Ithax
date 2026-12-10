@@ -43,8 +43,8 @@ check (#50), review minors (#56).
 1. JS/TS minors (IDX-03, IDX-06): `_jsdoc` and `**bold**`, a test reading `store._own`, an
    incremental-equals-full test for JS and TS, project references, and the two #61 review minors
    (a missing extended config created later; computing the extended-config set off the watcher thread).
-2. In review: C++ adapter (IDX-02, IDX-03; ADR-29; #55): includes, namespaces, classes, overload tags;
-   `compile_commands.json` detection. The last language for G1. Follow-ups: the #55 review minors (name
+2. C++ follow-ups (IDX-02, IDX-03; ADR-29). The adapter is in (#55: includes, namespaces, classes,
+   overload tags, `compile_commands.json` detection), the last language for G1. Follow-ups: the #55 review minors (name
    fallback compares overload tags; local names hide namespace functions; out-of-line free functions of
    an unseen namespace are methods; self-includes; architecture C++ row); use the compilation
    database's include folders to break ties between headers with the same path suffix; `using`

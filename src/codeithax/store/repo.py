@@ -52,6 +52,7 @@ class SymbolRow:
     docstring: str | None
     parent_id: str | None
     is_test: bool
+    start_col: int = 0  # 0-based byte column where the definition starts
 
 
 @dataclass(frozen=True, slots=True)
@@ -867,7 +868,7 @@ class Store:
     # ------------------------------------------------------------------ queries
     _SYMBOL_SELECT = """
         SELECT si.s AS id, sy.kind, n.s AS name, q.s AS qualname, fp.s AS path, f.lang, sy.start_line,
-               sy.end_line, sy.signature, sy.docstring, ps.s AS parent_id, sy.is_test
+               sy.end_line, sy.signature, sy.docstring, ps.s AS parent_id, sy.is_test, sy.start_col
         FROM idx.symbols sy
         JOIN idx.strs si ON si.id=sy.sid
         JOIN idx.strs n ON n.id=sy.name_sid
@@ -891,6 +892,7 @@ class Store:
             docstring=row["docstring"],
             parent_id=row["parent_id"],
             is_test=bool(row["is_test"]),
+            start_col=row["start_col"],
         )
 
     def get_symbol(self, symbol_id: str) -> SymbolRow | None:
