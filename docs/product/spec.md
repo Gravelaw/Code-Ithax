@@ -390,7 +390,7 @@ The MCP server gives agents the same index the UI uses, through 24 tools, 6 reso
 | add\_note | symbol\_id, text, tags?, block\_path? | Note ID | Writes a note. Needs approval |
 | run\_tests | test\_ids or symbol\_id, with\_coverage | Job ID; results by job\_status | Runs code. Needs approval |
 | job\_status | job\_id | Progress and results | None |
-| get\_project\_stats | group\_by (language, subproject, folder), path\_prefix?, include\_tests? | Line counts, language share, symbol counts, test state counts, coverage percentage | None |
+| get\_project\_stats | group\_by (language, subproject, folder or file), path\_prefix?, include\_tests?, include\_generated?, limit? | Line counts (application and test code apart), language share, symbol counts by kind, largest files and functions; later test state counts and coverage percentage | None |
 | get\_summary\_context | path (project or module) | Outline, key symbols with signatures, main relationships, tests and stats, for writing a summary | None |
 | save\_summary | path, markdown text | Draft ID, shown to the user for review | Writes a draft. Needs approval |
 | trace\_flow | entry\_id or symbol\_id, depth | Execution flows through the symbol, with coverage confirmation | None |

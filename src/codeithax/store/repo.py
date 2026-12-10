@@ -135,6 +135,21 @@ class FileStamp:
 
 
 @dataclass(frozen=True, slots=True)
+class FileStatRow:
+    """Line counts and symbol counts of one file, for project stats (STATS-01..03)."""
+
+    path: str
+    lang: str
+    subproject: str | None
+    code: int
+    comment: int
+    blank: int
+    is_test: bool
+    is_generated: bool
+    kinds: dict[str, int]  # symbol kind -> count
+
+
+@dataclass(frozen=True, slots=True)
 class JobRow:
     id: str
     type: str
@@ -409,8 +424,8 @@ class Store:
                 self._delete_file_facts(c, file_id, keep=set(new_sids.values()))
                 c.execute(
                     """UPDATE idx.files SET lang=?, subproject_sid=?, content_hash=?, size=?, loc_code=?,
-                       loc_comment=?, loc_blank=?, parse_errors=?, mtime_ns=?, indexed_at=?, state='indexed',
-                       error=? WHERE id=?""",
+                       loc_comment=?, loc_blank=?, is_test_file=?, is_generated=?, parse_errors=?, mtime_ns=?,
+                       indexed_at=?, state='indexed', error=? WHERE id=?""",
                     (
                         facts.lang,
                         sub,
@@ -419,6 +434,8 @@ class Store:
                         facts.loc_code,
                         facts.loc_comment,
                         facts.loc_blank,
+                        int(facts.is_test_file),
+                        int(facts.is_generated),
                         facts.parse_errors,
                         mtime_ns,
                         now(),
@@ -429,8 +446,8 @@ class Store:
             else:
                 cur = c.execute(
                     """INSERT INTO idx.files(path_sid, lang, subproject_sid, content_hash, size, loc_code,
-                       loc_comment, loc_blank, parse_errors, mtime_ns, indexed_at, error)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       loc_comment, loc_blank, is_test_file, is_generated, parse_errors, mtime_ns, indexed_at, error)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (
                         psid,
                         facts.lang,
@@ -440,6 +457,8 @@ class Store:
                         facts.loc_code,
                         facts.loc_comment,
                         facts.loc_blank,
+                        int(facts.is_test_file),
+                        int(facts.is_generated),
                         facts.parse_errors,
                         mtime_ns,
                         now(),
@@ -910,6 +929,38 @@ class Store:
                       (SELECT COUNT(*) FROM idx.refs WHERE dst IS NULL) AS unresolved"""
         )[0]
         return {k: int(v) for k, v in dict(row).items()}
+
+    def file_stats(self) -> list[FileStatRow]:
+        """Line and symbol counts of every file the index holds facts for (not one that failed before
+        it was ever read), sorted by path. Read inside ``snapshot()`` so the two queries see the same index."""
+        kinds: dict[int, dict[str, int]] = {}
+        for r in self._read("SELECT file_id, kind, COUNT(*) FROM idx.symbols GROUP BY file_id, kind"):
+            kinds.setdefault(int(r[0]), {})[SymbolKind(r[1]).name.lower()] = int(r[2])
+        rows = self._read(
+            """SELECT f.id, p.s, f.lang, sp.s, f.loc_code, f.loc_comment, f.loc_blank, f.is_test_file, f.is_generated
+               FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid LEFT JOIN idx.strs sp ON sp.id=f.subproject_sid
+               WHERE length(f.content_hash) > 0 ORDER BY p.s"""
+        )
+        return [
+            FileStatRow(r[1], r[2], r[3], int(r[4]), int(r[5]), int(r[6]), bool(r[7]), bool(r[8]), kinds.get(r[0], {}))
+            for r in rows
+        ]
+
+    def largest_symbols(
+        self, kinds: Iterable[SymbolKind], prefix: str, include_tests: bool, include_generated: bool, limit: int
+    ) -> list[SymbolRow]:
+        """The symbols of the given kinds that span the most lines, in files under ``prefix`` (a
+        folder or file path; empty for all). Test code and generated files are left out unless asked."""
+        codes = [int(k) for k in kinds]
+        rows = self._read(
+            self._SYMBOL_SELECT
+            + f""" WHERE sy.kind IN ({",".join("?" * len(codes))})
+                   AND (? = '' OR fp.s = ? OR substr(fp.s, 1, length(?) + 1) = ? || '/')
+                   AND (? OR f.is_test_file = 0) AND (? OR f.is_generated = 0)
+                   ORDER BY sy.end_line - sy.start_line DESC, si.s LIMIT ?""",
+            (*codes, prefix, prefix, prefix, prefix, include_tests, include_generated, limit),
+        )
+        return [self._symbol(r) for r in rows]
 
     # ------------------------------------------------------------------ jobs (state.db)
     def create_job(self, job_id: str, job_type: str, params: dict[str, Any], started_by: str) -> None:

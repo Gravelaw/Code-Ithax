@@ -190,6 +190,18 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         """Lines of an indexed file; start and end are 1-based and inclusive."""
         return await call(services.file_source, ws, path, start, end)
 
+    @app.get("/api/v1/ws/{ws}/stats", response_model=m.ProjectStatsOut)
+    async def stats(
+        ws: str,
+        group_by: str = "language",
+        prefix: str = "",
+        include_tests: bool = True,
+        include_generated: bool = False,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        """Line counts, language share, symbol counts by kind, and the largest files and functions."""
+        return await call(services.project_stats, ws, group_by, prefix, include_tests, include_generated, limit)
+
     @app.get("/api/v1/ws/{ws}/definition", response_model=m.DefinitionOut)
     async def definition(ws: str, path: str, line: int, column: int) -> dict[str, Any]:
         """What the name at a 1-based line and column refers to."""
@@ -222,6 +234,7 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         "symbol_edges": services.symbol_edges,
         "file_outline": services.file_outline,
         "file_source": services.file_source,
+        "project_stats": services.project_stats,
         "go_to_definition": services.go_to_definition,
         "find_references": services.find_references,
         "call_hierarchy": services.call_hierarchy,

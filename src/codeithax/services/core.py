@@ -16,6 +16,7 @@ from codeithax.core.models import Confidence, EdgeKind, SymbolKind
 from codeithax.index.indexer import default_adapters, index_workspace
 from codeithax.index.watcher import Watcher
 from codeithax.runner.jobs import JobContext, JobManager
+from codeithax.services import stats
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
 from codeithax.store.repo import FileRow
 
@@ -29,6 +30,7 @@ CAPABILITIES = [
     "symbols.edges",
     "files.status",
     "files.source",
+    "stats.project",
     "nav.definition",
     "nav.references",
     "graph.calls",
@@ -484,3 +486,16 @@ class Services:
                 "path": path,
                 "items": [{**asdict(s), "children": [asdict(c) for c in store.children(s.id)]} for s in top],
             }
+
+    # -- stats -----------------------------------------------------------------------
+    def project_stats(
+        self,
+        wid: str,
+        group_by: str = "language",
+        path_prefix: str = "",
+        include_tests: bool = True,
+        include_generated: bool = False,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        store = self.workspaces.get(wid).store
+        return stats.project_stats(store, group_by, path_prefix, include_tests, include_generated, limit)

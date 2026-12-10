@@ -173,3 +173,57 @@ class SourceOut(BaseModel):
     total_lines: int
     lines: list[str]
     stale: bool
+
+
+class LineTotalsOut(BaseModel):
+    files: int
+    code: int
+    comment: int
+    blank: int
+
+
+class LanguageShareOut(BaseModel):
+    lang: str
+    files: int
+    code: int
+    file_share: float
+    code_share: float
+
+
+class StatsGroupOut(LineTotalsOut):
+    key: str
+    symbols: int
+    languages: dict[str, int]
+
+
+class LargestFileOut(BaseModel):
+    path: str
+    lang: str
+    code: int
+
+
+class LargestFunctionOut(BaseModel):
+    id: str
+    name: str
+    qualname: str
+    kind: str
+    path: str
+    start_line: int
+    end_line: int
+    lines: int
+
+
+class ProjectStatsOut(BaseModel):
+    path_prefix: str
+    group_by: Literal["language", "subproject", "folder", "file"]
+    include_tests: bool
+    include_generated: bool
+    app: LineTotalsOut
+    tests: LineTotalsOut
+    generated_files: int
+    languages: list[LanguageShareOut]
+    groups: list[StatsGroupOut]
+    truncated: bool
+    symbol_kinds: dict[str, int]
+    largest_files: list[LargestFileOut]
+    largest_functions: list[LargestFunctionOut]
