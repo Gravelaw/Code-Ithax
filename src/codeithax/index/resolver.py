@@ -19,6 +19,7 @@ fallback keeps its low-confidence edge.
 
 from __future__ import annotations
 
+import posixpath
 from collections.abc import Callable, Collection
 
 from codeithax.core.models import EdgeKind
@@ -186,11 +187,15 @@ def resolve_imports(store: Store, changed: Collection[str] | None = None, js: Js
             entries = [e for lang in space for e in store.module_symbols(lang)]
             modules = indexes[space] = ModuleIndex(entries, namer, python=space == ("py",))
             if js is not None and not modules.python:  # bare specifiers the project maps to its own files
+                mapped: dict[tuple[str, str], str] = {}  # (folder, specifier): files in one folder agree
                 for fid, path in modules.path_of.items():
                     if fid in bindings:
-                        bindings[fid] = {
-                            a: (js.resolve(path, m, modules.by_name), n) for a, (m, n) in bindings[fid].items()
-                        }
+                        folder = posixpath.dirname(path)
+                        for a, (m, n) in bindings[fid].items():
+                            key = (folder, m)
+                            if key not in mapped:
+                                mapped[key] = js.resolve(path, m, modules.by_name)
+                            bindings[fid][a] = (mapped[key], n)
         file_bindings = bindings.get(ref["file_id"], {})
         name, qualifier = ref["name"], ref["qualifier"]
         target: int | None
