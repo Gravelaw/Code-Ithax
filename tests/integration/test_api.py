@@ -136,6 +136,19 @@ def test_definition_and_references(client: TestClient, services: Services, py_sm
     assert {"DefinitionOut", "ReferencesOut", "SiteOut"} <= names
 
 
+def test_open_in_editor(client: TestClient, services: Services, py_small: Path) -> None:
+    wid = _open_and_index(client, services, py_small)
+    sq = {"id": "py:pkg/geometry.py:square"}
+    out = client.get(f"/api/v1/ws/{wid}/editor", params=sq).json()
+    assert out["links"]["vscode"].startswith("vscode://file/") and out["command"] is False
+    assert client.post(f"/api/v1/ws/{wid}/editor/open", params=sq).status_code == 409  # no command yet
+    put = client.put(f"/api/v1/ws/{wid}/settings/editor", json={"command": ["code", "-g", "{path}:{line}"]})
+    assert put.status_code == 200
+    assert client.get(f"/api/v1/ws/{wid}/settings/editor").json() == {"command": ["code", "-g", "{path}:{line}"]}
+    bad = client.put(f"/api/v1/ws/{wid}/settings/editor", json={"command": ["code", "{file}"]})
+    assert bad.status_code == 400
+
+
 def test_call_hierarchy_and_module_graph(client: TestClient, services: Services, py_small: Path) -> None:
     wid = _open_and_index(client, services, py_small)
     params = {"id": "py:pkg/geometry.py:square", "dir": "in", "depth": 2}
@@ -270,6 +283,7 @@ async def test_mcp_tools_local(services: Services, py_small: Path) -> None:
         "index_status",
         "focus_graph",
     } <= names
+    assert not names & {"open_in_editor", "set_editor_command", "editor_command"}  # an agent never sets a command
 
     started = await _tool(mcp, "index_workspace", {"workspace": str(py_small)})
     wid = services.list_workspaces()[0]["id"]

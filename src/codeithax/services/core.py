@@ -18,7 +18,7 @@ from codeithax.index.upgrade import UpgradeReport, upgrade_calls
 from codeithax.index.watcher import Watcher
 from codeithax.precise.jedi_upgrade import close_helper, safe_for
 from codeithax.runner.jobs import JobContext, JobFailed, JobManager
-from codeithax.services import stats
+from codeithax.services import editor, stats
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
 from codeithax.store.repo import FileRow
 
@@ -40,6 +40,7 @@ CAPABILITIES = [
     "jobs",
     "index.precise",
     "events.seq",
+    "nav.editor",
 ]
 
 
@@ -693,3 +694,24 @@ class Services:
     ) -> dict[str, Any]:
         store = self.workspaces.get(wid).store
         return stats.project_stats(store, group_by, path_prefix, include_tests, include_generated, limit)
+
+    # -- open in editor (NAV-03, ADR-29) ------------------------------------------------------------
+
+    def editor_links(self, wid: str, symbol_id: str) -> dict[str, Any]:
+        """Where a symbol is on disk, and links that open it in VS Code or a JetBrains IDE."""
+        self._check_id(symbol_id)
+        ws = self.workspaces.get(wid)
+        return editor.links(ws.root, ws.store, symbol_id)
+
+    def open_in_editor(self, wid: str, symbol_id: str) -> dict[str, Any]:
+        """Run the workspace's own editor command on a symbol's file and line."""
+        self._check_id(symbol_id)
+        ws = self.workspaces.get(wid)
+        return editor.open_symbol(ws.root, ws.store, symbol_id)
+
+    def editor_command(self, wid: str) -> dict[str, Any]:
+        return {"command": editor.get_command(self.workspaces.get(wid).store)}
+
+    def set_editor_command(self, wid: str, command: Any) -> dict[str, Any]:
+        """Set (or, with an empty list, remove) the workspace's editor command."""
+        return editor.set_command(self.workspaces.get(wid).store, command)

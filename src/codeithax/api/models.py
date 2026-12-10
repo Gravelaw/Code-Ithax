@@ -255,3 +255,21 @@ class ProjectStatsOut(BaseModel):
     symbol_kinds: dict[str, int]
     largest_files: list[LargestFileOut]
     largest_functions: list[LargestFunctionOut]
+
+
+class EditorLinksOut(BaseModel):
+    path: str
+    line: int
+    column: int
+    links: dict[str, str]
+    command: bool
+
+
+class EditorOpenOut(BaseModel):
+    launched: bool
+    path: str
+    line: int
+
+
+class EditorCommand(BaseModel):
+    command: list[str]

@@ -1,0 +1,114 @@
+"""Open a symbol in the user's editor (NAV-03, ADR-29)."""
+
+from __future__ import annotations
+
+import json
+import sys
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from codeithax.core.errors import CodeIthaxError
+from codeithax.index.indexer import index_workspace
+from codeithax.services.core import Services
+
+SQUARE = "py:pkg/geometry.py:square"
+
+
+@pytest.fixture
+def ws(py_small: Path) -> Iterator[tuple[Services, str, Path]]:
+    services = Services(workers=1)
+    wid = str(services.open_workspace(py_small)["id"])
+    w = services.workspaces.get(wid)
+    index_workspace(w.root, w.store)
+    yield services, wid, py_small
+    services.close()
+
+
+def _wait_for(path: Path, timeout: float = 10.0) -> str:
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if path.exists() and path.stat().st_size:
+            return path.read_text()
+        time.sleep(0.05)
+    pytest.fail(f"{path} was not written")
+
+
+def test_links_name_the_file_and_line(ws: tuple[Services, str, Path]) -> None:
+    services, wid, root = ws
+    out = services.editor_links(wid, SQUARE)
+    full = (root / "pkg/geometry.py").resolve()
+    line = services.get_symbol(wid, SQUARE)["start_line"]
+    assert (out["path"], out["line"], out["column"], out["command"]) == (str(full), line, 1, False)
+    assert out["links"]["vscode"] == f"vscode://file/{full.as_posix().lstrip('/')}:{line}:1"
+    jetbrains = out["links"]["jetbrains"]
+    assert jetbrains.startswith("idea://open?file=") and jetbrains.endswith(f"&line={line}&column=1")
+    with pytest.raises(CodeIthaxError) as e:
+        services.editor_links(wid, "py:pkg/geometry.py:nope")
+    assert e.value.code == "not_found"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "code -g {path}",  # a string would need a shell
+        ["", "{path}"],
+        ["{path}"],  # the program itself cannot be a placeholder
+        ["ed", "{file}"],
+        ["ed", "{path"],
+        ["ed", 3],
+        ["ed"] * 33,
+    ],
+)
+def test_bad_commands_are_refused(ws: tuple[Services, str, Path], command: object) -> None:
+    services, wid, _ = ws
+    with pytest.raises(CodeIthaxError) as e:
+        services.set_editor_command(wid, command)
+    assert e.value.code == "bad_request"
+    assert services.editor_command(wid) == {"command": []}
+
+
+def test_the_command_runs_without_a_shell_and_with_a_filtered_environment(
+    ws: tuple[Services, str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    services, wid, root = ws
+    with pytest.raises(CodeIthaxError) as e:
+        services.open_in_editor(wid, SQUARE)
+    assert e.value.code == "conflict"  # nothing set yet
+    monkeypatch.setenv("CODEITHAX_TEST_SECRET", "hunter2")
+    out = tmp_path / "opened.json"
+    script = (
+        "import json, os, sys; "
+        f"open({str(out)!r}, 'w').write(json.dumps(dict(argv=sys.argv[1:], env=sorted(os.environ), cwd=os.getcwd())))"
+    )
+    cmd = [sys.executable, "-c", script, "{path}:{line}", "$HOME;echo {column} {{x}}"]
+    assert services.set_editor_command(wid, cmd) == {"command": cmd}
+    assert services.editor_links(wid, SQUARE)["command"] is True
+    got = services.open_in_editor(wid, SQUARE)
+    seen = json.loads(_wait_for(out))
+    full = (root / "pkg/geometry.py").resolve()
+    assert got == {"launched": True, "path": str(full), "line": got["line"]}
+    assert seen["argv"] == [f"{full}:{got['line']}", "$HOME;echo 1 {x}"]  # passed as is: no shell
+    assert "CODEITHAX_TEST_SECRET" not in seen["env"]
+    assert Path(seen["cwd"]).resolve() == root.resolve()
+    assert services.set_editor_command(wid, []) == {"command": []}  # removed
+    assert services.editor_links(wid, SQUARE)["command"] is False
+
+
+def test_a_command_without_a_path_gets_the_file_last(ws: tuple[Services, str, Path], tmp_path: Path) -> None:
+    services, wid, root = ws
+    out = tmp_path / "argv.json"
+    script = f"import json, sys; open({str(out)!r}, 'w').write(json.dumps(sys.argv[1:]))"
+    services.set_editor_command(wid, [sys.executable, "-c", script, "--line", "{line}"])
+    got = services.open_in_editor(wid, SQUARE)
+    assert json.loads(_wait_for(out)) == ["--line", str(got["line"]), str((root / "pkg/geometry.py").resolve())]
+
+
+def test_a_missing_program_is_reported(ws: tuple[Services, str, Path]) -> None:
+    services, wid, _ = ws
+    services.set_editor_command(wid, ["codeithax-no-such-editor-xyz", "{path}"])
+    with pytest.raises(CodeIthaxError) as e:
+        services.open_in_editor(wid, SQUARE)
+    assert e.value.code == "unsupported" and "codeithax-no-such-editor-xyz" in e.value.detail

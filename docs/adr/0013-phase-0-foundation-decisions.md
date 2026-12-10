@@ -381,3 +381,35 @@ level 3) puts callers on the left, callees on the right and each symbol inside i
   than the server cap needs another ADR. Edges between two symbols on the last step are not shown,
   because the server does not walk them.
 - `docs/product/architecture.md` (the Focus graph and Layout rows, the Graph pane) points to this ADR.
+
+## ADR-29 Open in editor: links for VS Code and JetBrains, and the user's own command run without a shell
+
+Status: accepted 2026-12-10 (NAV-03).
+
+**Problem.** NAV-03 asks to open a symbol in the user's editor: VS Code, a JetBrains IDE or a custom
+command. The UI runs in a browser, which cannot start programs. The server can, but a command that the
+server runs is a way to run code, so it must not be settable by a repository, a web page or an agent.
+
+**Decision.**
+- `GET /ws/{ws}/editor?id=` returns the symbol's absolute path, line and column and two links the
+  browser opens: `vscode://file/<path>:<line>:<column>` and `idea://open?file=<path>&line=&column=`
+  (the JetBrains IDE protocol handler). These need no setup and the server starts nothing.
+- A custom command is a list of arguments, the first naming the program, with `{path}`, `{line}` and
+  `{column}` placeholders (`{{` for a literal brace); a command with no `{path}` gets the file as its
+  last argument. It is stored per workspace in `state.db` settings, never in the repository, and is set
+  only through `PUT /ws/{ws}/settings/editor`, behind the same token, Host and Origin checks as every
+  other route. MCP has no tool that sets or runs it.
+- `POST /ws/{ws}/editor/open?id=` runs it (`runner/editor.py`): no shell, the `safe_env` allow-list plus
+  the display variables an editor needs (`DISPLAY`, `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, `XAUTHORITY`,
+  `DBUS_SESSION_BUS_ADDRESS`, `LANG`), the workspace root as working folder, detached, output dropped.
+  The path is always an indexed file under the root.
+- Opening a file runs no project code, so it does not ask for workspace trust (ADR-18).
+
+**Consequences.**
+- The common editors work with no settings; a custom editor is one settings call.
+- Rules out shell command strings (no pipes, `&&` or variable expansion) and any way for an agent or
+  a cloned repository to choose the command. The editor starts on the machine that runs the server,
+  which is the user's own (the server is local only, NFR-08).
+- The JetBrains link needs the IDE's protocol handler registered (the Toolbox App or the IDE does this
+  on most systems); where it is missing, the custom command (`idea`, `pycharm`, `clion` with
+  `--line {line} {path}`) does the same.
