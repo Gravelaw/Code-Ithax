@@ -275,3 +275,13 @@ def test_explains_when_web_app_is_not_built(services: Services, tmp_path: Path) 
         c.headers["Authorization"] = f"Bearer {TOKEN}"
         r = c.get("/")
         assert r.status_code == 503 and "not built" in r.text
+
+
+def test_response_literals_match_the_enums() -> None:
+    """REST validates responses against the models, so a value outside a Literal would be a 500."""
+    from typing import get_args
+
+    from codeithax.api.models import EdgeOut
+    from codeithax.core.models import Confidence
+
+    assert set(get_args(EdgeOut.model_fields["confidence"].annotation)) == {c.name.lower() for c in Confidence}

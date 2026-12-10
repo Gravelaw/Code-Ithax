@@ -86,6 +86,30 @@ def test_size_cap(services: Services, tmp_path: Path) -> None:
     assert len(services.file_source(wid, "gen.py", 1, 5000)["lines"]) == 5000
 
 
+def test_lines_match_the_indexer_line_numbers(services: Services, tmp_path: Path) -> None:
+    root = tmp_path / "ff"
+    root.mkdir()
+    # A form feed, U+2028 and a CRLF ending: only "\n" ends a line for the indexer.
+    (root / "m.py").write_bytes("# page one\f\u2028still line 1\r\n\ndef target():\n    return 1\n".encode())
+    wid = _ws(services, root)
+    sym = next(s for s in services.search_symbols(wid, "target")["items"] if s["name"] == "target")
+    out = services.file_source(wid, "m.py", sym["start_line"], sym["end_line"])
+    assert out["lines"] == ["def target():", "    return 1"]
+    assert out["total_lines"] == 4
+    assert services.file_source(wid, "m.py", 1, 1)["lines"] == ["# page one\f\u2028still line 1"]
+
+
+def test_a_colon_in_a_folder_name_is_allowed(services: Services, tmp_path: Path) -> None:
+    root = tmp_path / "colon"
+    try:
+        (root / "v1:2").mkdir(parents=True)
+        (root / "v1:2" / "m.py").write_text("X = 1\n")
+    except OSError:
+        pytest.skip("this file system does not allow ':' in names")
+    wid = _ws(services, root)
+    assert services.file_source(wid, "v1:2/m.py")["lines"] == ["X = 1"]
+
+
 def test_byte_cap_and_file_size_cap(services: Services, tmp_path: Path) -> None:
     root = tmp_path / "wide"
     root.mkdir()

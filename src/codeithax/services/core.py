@@ -3,6 +3,7 @@ JSON-ready dicts; async callers wrap them with ``anyio.to_thread``."""
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict
 from pathlib import Path, PurePosixPath
 from typing import Any, ClassVar
@@ -16,6 +17,8 @@ from codeithax.index.indexer import default_adapters, index_workspace
 from codeithax.runner.jobs import JobContext, JobManager
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
 from codeithax.store.repo import FileRow
+
+_DRIVE = re.compile(r"[A-Za-z]:")  # a Windows drive letter; other colons are legal in POSIX names
 
 CAPABILITIES = [
     "symbols.search",
@@ -226,7 +229,7 @@ class Services:
         """
         ws = self.workspaces.get(wid)
         rel = PurePosixPath(path)
-        if not path or rel.is_absolute() or ".." in rel.parts or "\\" in path or ":" in rel.parts[0]:
+        if not path or rel.is_absolute() or ".." in rel.parts or "\\" in path or _DRIVE.match(path):
             raise CodeIthaxError("bad_request", "path must be relative to the workspace root, without '..'")
         row = ws.store.file_row(path)
         if row is None:
@@ -235,19 +238,26 @@ class Services:
         full = (root / path).resolve()
         if not full.is_relative_to(root):
             raise CodeIthaxError("bad_request", "path leads outside the workspace root")
+        cap = 4 * self.SOURCE_MAX_BYTES
         try:
-            if full.stat().st_size > 4 * self.SOURCE_MAX_BYTES:
-                raise CodeIthaxError("bad_request", "file is too large to show")
-            text = full.read_bytes().decode("utf-8", errors="replace")
+            with full.open("rb") as f:
+                data = f.read(cap + 1)
         except OSError as e:
             raise CodeIthaxError("not_found", f"cannot read {path}: {e.strerror or e}") from e
-        lines = text.splitlines()
+        if len(data) > cap:
+            raise CodeIthaxError("bad_request", "file is too large to show")
+        # Lines end at "\n" only, as the indexer counts them; str.splitlines would also break at form
+        # feeds and U+2028, shifting every line after them against the symbols' line numbers.
+        lines = data.decode("utf-8", errors="replace").split("\n")
+        if lines[-1] == "":
+            lines.pop()
+        lines = [s[:-1] if s.endswith("\r") else s for s in lines]
         first = 1 if start is None else start
         last = len(lines) if end is None else min(end, len(lines))
         if first < 1 or (end is not None and end < first):
             raise CodeIthaxError("bad_request", "start must be at least 1 and end at least start")
         chunk = lines[first - 1 : last] if first <= last else []
-        if len(chunk) > self.SOURCE_MAX_LINES or sum(len(s) + 1 for s in chunk) > self.SOURCE_MAX_BYTES:
+        if len(chunk) > self.SOURCE_MAX_LINES or sum(len(s.encode()) + 1 for s in chunk) > self.SOURCE_MAX_BYTES:
             raise CodeIthaxError(
                 "bad_request",
                 f"ask for at most {self.SOURCE_MAX_LINES} lines and {self.SOURCE_MAX_BYTES // 1000} kB at a time",
