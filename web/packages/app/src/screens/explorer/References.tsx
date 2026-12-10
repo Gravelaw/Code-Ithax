@@ -19,6 +19,17 @@ const KIND_LABEL: [string, string][] = [
   ["imports", "Imported by"],
 ];
 
+/** Two uses on one line by the same symbol share every field, so a repeat gets a counter. */
+function withKeys<T extends { kind: string; user_id: string; path: string; line: number | null }>(sites: T[]) {
+  const seen = new Map<string, number>();
+  return sites.map((site) => {
+    const base = `${site.kind}:${site.user_id}:${site.path}:${site.line ?? ""}`;
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    return { site, key: n === 1 ? base : `${base}#${n}` };
+  });
+}
+
 /** Every place that uses the symbol (find references, NAV-02), grouped by how it uses it. */
 export function References({ ws, id, onSelect }: { ws: string; id: string; onSelect: (id: string) => void }) {
   const api = useApi();
@@ -59,8 +70,8 @@ export function References({ ws, id, onSelect }: { ws: string; id: string; onSel
             {g.label} <span className="cx-faint">{g.sites.length}</span>
           </h3>
           <ul className="cx-rel-list">
-            {g.sites.map((s) => (
-              <li key={`${s.kind}:${s.user_id}:${s.path}:${s.line ?? ""}`}>
+            {withKeys(g.sites).map(({ site: s, key }) => (
+              <li key={key}>
                 <button type="button" className="cx-edge-row" onClick={() => onSelect(s.user_id)}>
                   <span className="cx-mono">{s.user_name}</span>
                   <span className="cx-faint">

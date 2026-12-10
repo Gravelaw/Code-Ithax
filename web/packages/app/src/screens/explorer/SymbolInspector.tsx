@@ -66,7 +66,8 @@ function Relations({ detail, onSelect }: { detail: SymbolDetail; onSelect: (id: 
   );
 }
 
-const IDENT = /[\p{L}_][\p{L}\p{N}_]*/gu;
+// Names start with a letter or _, never right after a letter, digit or _ (so not inside 0x1f or 1e10).
+export const IDENT = /(?<![\p{L}\p{M}\p{N}_])[\p{L}_][\p{L}\p{M}\p{N}_]*/gu;
 
 /** A source line with each identifier clickable: a click asks the server what the name refers to. */
 function SourceLine({ text, onName }: { text: string; onName: (column: number) => void }) {
@@ -109,9 +110,14 @@ function SourceView({ ws, symbol, onSelect }: { ws: string; symbol: SymbolDetail
       if (d.symbol && d.symbol.id !== symbol.id && d.match !== "none") {
         setNote(undefined);
         onSelect(d.symbol.id);
+      } else if (d.symbol) {
+        // Resolved to this same symbol: its own name, or a recursive call.
+        setNote(
+          d.match === "reference" ? `${d.name} calls this symbol itself.` : `${d.name ?? "This"} is defined here.`,
+        );
       } else if (d.match === "reference") {
         setNote(`${d.name} is ${d.how === "external" ? "from a library" : "not resolved by the index"}.`);
-      } else if (d.match === "definition" || d.symbol?.id === symbol.id) {
+      } else if (d.match === "definition") {
         setNote(`${d.name ?? "This"} is defined here.`);
       } else {
         setNote(d.name ? `No definition found for ${d.name}.` : undefined);

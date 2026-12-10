@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../../App.tsx";
 import type { FileItem } from "../../model.ts";
 import { buildTree } from "./FileTree.tsx";
+import { IDENT } from "./SymbolInspector.tsx";
 
 const sym = (name: string, kind = "function") => ({
   id: `py:app/area.py:${name}`,
@@ -320,7 +321,7 @@ describe("code navigation", () => {
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     const code = await within(inspector).findByLabelText(/app\/area\.py, lines 3/);
     await user.click(within(code).getByText("return"));
-    expect((await within(inspector).findByRole("status")).textContent).toBe("math is from a library.");
+    expect(await within(inspector).findByText("math is from a library.")).toBeTruthy();
   });
 
   it("says a name is defined here when it is the symbol itself", async () => {
@@ -331,7 +332,22 @@ describe("code navigation", () => {
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     const code = await within(inspector).findByLabelText(/app\/area\.py, lines 3/);
     await user.click(within(code).getByText("total_area"));
-    expect((await within(inspector).findByRole("status")).textContent).toBe("total_area is defined here.");
+    expect(await within(inspector).findByText("total_area is defined here.")).toBeTruthy();
+  });
+
+  it("says a recursive call refers to this symbol, not that it is unresolved", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", {
+      definition: { name: "total_area", match: "reference", symbol: { ...sym("total_area") } },
+    });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const code = await within(inspector).findByLabelText(/app\/area\.py, lines 3/);
+    await user.click(within(code).getByText("total_area"));
+    expect(await within(inspector).findByText("total_area calls this symbol itself.")).toBeTruthy();
+  });
+
+  it("does not make digits inside numbers clickable", () => {
+    expect([..."x = 0x1f + 1e10 + café_ok".matchAll(IDENT)].map((m) => m[0])).toEqual(["x", "café_ok"]);
   });
 
   it("lists references grouped by kind, page by page", async () => {
