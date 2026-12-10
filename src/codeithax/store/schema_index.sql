@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS files (
   path_sid INTEGER NOT NULL UNIQUE REFERENCES strs(id),
   lang TEXT NOT NULL,
   subproject_sid INTEGER REFERENCES strs(id),
-  content_hash BLOB NOT NULL,
+  content_hash BLOB NOT NULL,                    -- hash of the content last indexed; empty = never indexed
   size INTEGER NOT NULL,
   loc_code INTEGER NOT NULL DEFAULT 0,
   loc_comment INTEGER NOT NULL DEFAULT 0,
@@ -120,6 +120,7 @@ CREATE INDEX IF NOT EXISTS refs_file ON refs(file_id);
 CREATE INDEX IF NOT EXISTS refs_how ON refs(how);   -- the import tier reads refs by how on every pass
 
 -- Names a file's import statements bind (file scope). Read by the import resolution tier.
+-- Keep the implicit rowid: import_bindings orders by it, so never make this table WITHOUT ROWID.
 CREATE TABLE IF NOT EXISTS imports (
   file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
   alias TEXT NOT NULL,                           -- local name the import binds

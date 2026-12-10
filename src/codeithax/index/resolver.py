@@ -1,7 +1,8 @@
 """Import resolution tier (System Architecture, "Symbol resolution tiers").
 
-Runs after a file batch is written and before the unique-name fallback. For each unresolved reference
-it looks at the import bindings of the referring file:
+Runs after a file batch is written and before the unique-name fallback. It re-decides every reference
+that is unresolved, marked external, or bound by import or by name on an earlier pass (see
+``Store.import_candidates``), looking at the import bindings of the referring file:
 
 - an IMPORTS reference names ``module.name``: bind it to the symbol ``name`` in ``module``, or to the
   module ``module.name`` itself;
