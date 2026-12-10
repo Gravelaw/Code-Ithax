@@ -124,7 +124,7 @@ Edges come from five static resolvers of rising precision, plus three other kind
 
 ## Graph data model and storage
 
-Each workspace has two SQLite files in WAL mode under `~/.codeithax/workspaces/<key>/` (`core/paths.py`): `index.db`, the disposable code index rebuilt when `INDEX_SCHEMA_VERSION` changes, and `state.db`, user data with forward-only migrations. `state.db` is opened with `index.db` attached. Writes go through one writer connection, one transaction at a time; the indexer reads what it has just written there. The UI, MCP and CLI read through a second connection, so a read sees the last commit and never a file the indexer is half way through; `Store.snapshot()` keeps several reads (a symbol, its children, its edges) on one commit. Notes are also written as JSON files under `.codeithax/notes/` when the user enables git sharing. Moving notes between machines is plain git push and pull through GitHub, GitLab or any remote; there is no sync server. Each note is its own JSON file, so merges rarely conflict.
+Each workspace has two SQLite files in WAL mode under `~/.codeithax/workspaces/<key>/` (`core/paths.py`): `index.db`, the disposable code index rebuilt when `INDEX_SCHEMA_VERSION` changes, and `state.db`, user data with forward-only migrations. `state.db` is opened with `index.db` attached. Writes go through one writer connection, one transaction at a time; the indexer reads what it has just written there. The UI, MCP and CLI read through a second connection, so a read sees the last commit and never a file the indexer is half way through; `Store.snapshot()` keeps several reads of `index.db` (a symbol, its children, its edges) on one commit. Notes are also written as JSON files under `.codeithax/notes/` when the user enables git sharing. Moving notes between machines is plain git push and pull through GitHub, GitLab or any remote; there is no sync server. Each note is its own JSON file, so merges rarely conflict.
 
 ### Symbol ID format
 
@@ -529,7 +529,7 @@ The hardest part of incremental indexing is inbound edges: when file A changes, 
 
 ### Incremental update flow
 
-1. watchfiles reports changes. Events are debounced for 150 ms and grouped.
+1. watchfiles reports changes (`index/watcher.py`, on by default in `codeithax serve`, off with `--no-watch`). A batch is reported once no change arrived for 150 ms, and at most 800 ms after its first change. Paths ignored by `.gitignore` at any depth or `.codeithaxignore` are dropped. A folder that appears is walked and the indexed files under one that goes away are removed; editors' temporary files cost one index lookup. A changed ignore file or more than 500 paths fall back to a full pass, which still reads only files whose size or modification time changed. Watching and parsing run no project code, so untrusted workspaces are watched too (ADR-18).
 2. Files whose content hash did not change are dropped.
 3. Changed files are parsed and extracted in the process pool.
 4. In one write transaction: replace the files' symbols and outgoing edges; compute the set of names added and removed.
@@ -537,7 +537,7 @@ The hardest part of incremental indexing is inbound edges: when file A changes, 
 6. Update agg\_edges for touched files and modules, re-anchor notes on touched symbols, mark linked coverage as stale.
 7. Emit events. The UI refreshes only visible parts.
 
-A branch switch or a large pull can change thousands of files at once. Above 500 changed files, the flow switches to a batch re-index job with a progress bar.
+A branch switch or a large pull can change thousands of files at once. Above 500 changed files, the flow switches to a full pass; showing it as a job with a progress bar is still to do.
 
 ### Performance tactics
 

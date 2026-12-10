@@ -1,0 +1,80 @@
+"""Which files the index leaves out: built-in folders, dot folders, `.gitignore` files at any depth and
+the root `.codeithaxignore`."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pathspec
+
+ALWAYS_SKIP = frozenset(
+    {
+        ".git",
+        ".hg",
+        ".svn",
+        "node_modules",
+        "__pycache__",
+        ".venv",
+        "venv",
+        ".tox",
+        ".mypy_cache",
+        ".pytest_cache",
+        ".ruff_cache",
+        "dist",
+        "build",
+        ".codeithax",
+        ".idea",
+        ".vscode",
+    }
+)
+IGNORE_FILES = (".gitignore", ".codeithaxignore")
+
+
+class IgnoreRules:
+    """Git's rules for ignore files: a `.gitignore` applies to its own folder and below, with paths
+    relative to that folder; a deeper file overrides a shallower one, and within a file the last
+    matching line wins. A file inside an ignored folder stays ignored. `.codeithaxignore` is read at the
+    root only. Ignore files are read once per folder; make a new instance after one changes."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self._specs: dict[str, pathspec.PathSpec[Any] | None] = {}
+
+    def _spec(self, folder: str) -> pathspec.PathSpec[Any] | None:
+        """The rules in one folder ("" for the root, else "a/b/")."""
+        if folder not in self._specs:
+            lines: list[str] = []
+            for name in IGNORE_FILES if folder == "" else IGNORE_FILES[:1]:
+                f = self.root / folder / name
+                try:
+                    lines += f.read_text("utf-8", "replace").splitlines()
+                except OSError:
+                    continue
+            self._specs[folder] = pathspec.GitIgnoreSpec.from_lines(lines) if lines else None
+        return self._specs[folder]
+
+    def match(self, rel: str, is_dir: bool) -> bool:
+        """Whether rules in rel's own and enclosing folders ignore it. Does not look at whether an
+        enclosing folder is itself ignored: a walk that skips ignored folders never asks."""
+        parts = rel.split("/")
+        name = parts[-1]
+        if is_dir and (name in ALWAYS_SKIP or name.startswith(".")):
+            return True
+        result = False
+        for depth in range(len(parts)):
+            spec = self._spec("".join(p + "/" for p in parts[:depth]))
+            if spec is None:
+                continue
+            hit = spec.check_file("/".join(parts[depth:]) + ("/" if is_dir else "")).include
+            if hit is not None:
+                result = hit
+        return result
+
+    def ignored(self, rel: str, is_dir: bool = False) -> bool:
+        """Whether a path is left out, its enclosing folders included (for watcher events)."""
+        parts = rel.split("/")
+        for i in range(1, len(parts)):
+            if self.match("/".join(parts[:i]), is_dir=True):
+                return True
+        return self.match(rel, is_dir)

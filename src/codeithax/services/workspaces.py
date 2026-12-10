@@ -57,6 +57,8 @@ class Workspace:
     data_dir: Path
     store: Store
     lock: OwnerLock
+    # Held by every index pass, a job or the watcher's, so two never write the same files at once.
+    index_lock: threading.Lock = field(default_factory=threading.Lock)
 
     @property
     def trusted(self) -> bool:
