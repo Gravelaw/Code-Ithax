@@ -214,8 +214,12 @@ function setup(path = "/explorer", opts: Options = {}) {
                 root: "py:m.py:total_area",
                 direction: "in",
                 depth: 2,
-                nodes: [node("total_area", 0), node("report", 1, "method"), node("main", 2)],
-                edges: [edge("report", "total_area", "high"), edge("main", "report", "low")],
+                nodes: [node("total_area", 0), node("report", 1, "method"), node("main", 2), node("cli", 1)],
+                edges: [
+                  edge("report", "total_area", "high"),
+                  edge("main", "report", "low"),
+                  edge("cli", "total_area", "high"),
+                ],
                 truncated: true,
               }
             : { root: "py:m.py:total_area", direction: "out", depth: 1, nodes: [], edges: [], truncated: false };
@@ -587,8 +591,16 @@ describe("filter bar: symbols and language over the inspector lists", () => {
     expect(lastRefs()?.searchParams.get("symbol_kinds")?.split(",")).not.toContain("method");
     expect(lastRefs()?.searchParams.get("symbol_kinds")?.split(",")).toContain("module");
     expect(lastRefs()?.searchParams.get("langs")).toBeNull();
-    // The call tree drops report (a method) and main, which reaches the symbol only through it.
+    // The call tree drops report (a method) and main, which reaches the symbol only through it, and
+    // says so; cli stays. The legend explains only the lines left: main's low call is gone.
     await user.click(within(inspector).getByRole("tab", { name: "Call tree" }));
+    expect(await within(inspector).findByText("cli")).toBeTruthy();
+    expect(within(inspector).queryByText("report")).toBeNull();
+    expect(within(inspector).getByText("2 calls are hidden by the Symbols or Language filter.")).toBeTruthy();
+    expect(within(inspector).queryByText(/low · Jedi/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: /^Symbols/ }));
+    await user.click(screen.getByRole("checkbox", { name: "Functions" }));
+    await user.keyboard("{Escape}");
     expect(await within(inspector).findByText(/No calls match these filters/)).toBeTruthy();
     // Language: hiding py sends the languages left, and empties Relations.
     await user.click(screen.getByRole("button", { name: /^Language/ }));
@@ -646,6 +658,22 @@ describe("filter bar: symbols, language and the F key", () => {
 });
 
 describe("focus graph", () => {
+  it("folds a file box to its header and opens it again; the focus's own box does not fold", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const graph = await screen.findByRole("figure", { name: /Focus graph/ });
+    expect(within(graph).getByRole("button", { name: /run in main.py/ })).toBeTruthy();
+    expect(within(graph).queryByRole("button", { name: /Collapse app\/area.py \(1 symbol\)/ })).toBeTruthy();
+    const fold = within(graph).getByRole("button", { name: "Collapse main.py (1 symbol)" });
+    expect(fold.getAttribute("aria-expanded")).toBe("true");
+    await user.click(fold);
+    expect(within(graph).queryByRole("button", { name: /run in main.py/ })).toBeNull();
+    const open = within(graph).getByRole("button", { name: "Expand main.py (1 symbol)" });
+    expect(open.getAttribute("aria-expanded")).toBe("false");
+    await user.click(open);
+    expect(within(graph).getByRole("button", { name: /run in main.py/ })).toBeTruthy();
+  });
+
   it("draws callers left and callees right, in file boxes, with a table view, and refocuses on click", async () => {
     const user = userEvent.setup();
     const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");

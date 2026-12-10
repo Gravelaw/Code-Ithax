@@ -53,6 +53,11 @@ export function pruneCalls(branches: Branch[], filters: Filters): { kept: Branch
   return { kept, hidden };
 }
 
+/** The edges of the branches left after the filters, so the legend explains only lines on screen. */
+function keptEdges(branches: Branch[]): CallEdge[] {
+  return branches.flatMap((b) => [b.edge, ...keptEdges(b.children)]);
+}
+
 function Rows({ branches, onSelect }: { branches: Branch[]; onSelect: (id: string) => void }) {
   return (
     <ul className="cx-calltree">
@@ -158,7 +163,7 @@ export function CallTree({
               {hidden} {hidden === 1 ? "call is" : "calls are"} hidden by the Symbols or Language filter.
             </p>
           )}
-          <ConfidenceLegend items={tree.data.edges} />
+          <ConfidenceLegend items={keptEdges(branches)} />
           {tree.data.truncated && (
             <p className="cx-empty">
               The tree is cut off here. Lower the depth or raise the confidence to see all of it.

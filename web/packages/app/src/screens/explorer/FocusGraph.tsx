@@ -5,7 +5,7 @@ import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { CONFIDENCE_MARK, ConfidenceLegend, Evidence, RESOLVER_WORDS } from "./Evidence.tsx";
 import { type Filters, kindsParam, listNarrowed, showsSymbol } from "./FocusFilters.tsx";
-import { layout, SIZE } from "./focus/layout.ts";
+import { type Anchor, boxKey, collapse, layout, SIZE } from "./focus/layout.ts";
 import "../overview/overview.css";
 import "./focus/focus.css";
 
@@ -26,6 +26,29 @@ export function filterFocus(f: Focus, filters: Filters) {
   const drawn = layout(f.root, nodes, edges);
   const unfiltered = nodes.length === f.nodes.length ? drawn : layout(f.root, f.nodes, f.edges);
   return { edges, drawn, hidden: unfiltered.placed.length - drawn.placed.length };
+}
+
+type DrawnEdge = Focus["edges"][number];
+
+/** The lines to draw once file boxes fold: each edge goes between its ends' anchors; edges inside one
+ * folded box are not drawn, and edges that now share both ends and a kind become one line, counted.
+ * The line keeps the weakest confidence among those it stands for, so a mark is never lost. */
+export function foldLines(edges: DrawnEdge[], anchors: Map<string, Anchor>) {
+  const rank: Record<string, number> = { low: 0, medium: 1, high: 2 };
+  const lines = new Map<string, { edge: DrawnEdge; a: Anchor; b: Anchor; count: number }>();
+  for (const e of edges) {
+    const a = anchors.get(e.src);
+    const b = anchors.get(e.dst);
+    if (!a || !b || (a.box && a.box === b.box)) continue;
+    const key = `${a.box ?? e.src}>${b.box ?? e.dst}:${e.kind}`;
+    const seen = lines.get(key);
+    if (!seen) lines.set(key, { edge: e, a, b, count: 1 });
+    else {
+      seen.count += 1;
+      if ((rank[e.confidence] ?? 0) < (rank[seen.edge.confidence] ?? 0)) seen.edge = e;
+    }
+  }
+  return [...lines.values()];
 }
 
 // Drawn per kind: line style and end marker (design/system/components/GraphEdge/README.md). Kinds the
@@ -91,6 +114,15 @@ export function FocusGraph({
   const api = useApi();
   const [hops, setHops] = useState<Hops>("1"); // Screens.md: the focus graph opens at 1 step
   const [asTable, setAsTable] = useState(false);
+  // Folded file boxes (VIEW-04, ADR-31), kept for the symbol in focus and dropped when another is.
+  const [fold, setFold] = useState<{ id: string; keys: Set<string> }>({ id, keys: new Set() });
+  const folded = fold.id === id ? fold.keys : new Set<string>();
+  const toggle = (key: string) => {
+    const keys = new Set(folded);
+    if (keys.has(key)) keys.delete(key);
+    else keys.add(key);
+    setFold({ id, keys });
+  };
   const kinds = kindsParam(filters.kinds);
   const focus = useQuery({
     queryKey: ["focus", ws, id, hops, kinds, filters.minConfidence],
@@ -116,6 +148,8 @@ export function FocusGraph({
   const at = new Map((drawn?.placed ?? []).map((p) => [p.id, p]));
   const names = new Map((f?.nodes ?? []).map((n) => [n.id, n.name]));
   const drawnEdges = edges.filter((e) => e.kind !== "contains" && at.has(e.src) && at.has(e.dst));
+  const view = drawn && f ? collapse(f.root, drawn, folded) : undefined;
+  const lines = view ? foldLines(drawnEdges, view.anchors) : [];
   return (
     <section className="cx-focus" aria-labelledby="cx-focus-title">
       <h2 id="cx-focus-title" className="cx-focus-title">
@@ -158,7 +192,7 @@ export function FocusGraph({
       )}
       {drawn && drawnEdges.length > 0 && !asTable && (
         <figure className="cx-overview-canvas" aria-label="Focus graph: callers on the left, callees on the right">
-          <svg width={drawn.width + PAD * 2} height={drawn.height + PAD * 2}>
+          <svg width={drawn.width + PAD * 2} height={(view?.height ?? drawn.height) + PAD * 2}>
             <title>{`${drawn.placed.length} symbols and ${drawnEdges.length} links; the table view lists them`}</title>
             <defs>
               {/* End markers from the edge table; ids are per kind, drawn in the edge colour. */}
@@ -214,19 +248,29 @@ export function FocusGraph({
               </marker>
             </defs>
             <g transform={`translate(${PAD} ${PAD})`}>
-              {drawn.boxes.map((b) => (
-                <g key={`${b.column}:${b.path}`}>
+              {(view?.boxes ?? []).map((b) => (
+                <g key={boxKey(b)}>
                   <rect x={b.x} y={b.y} width={SIZE.colW} height={b.h} rx={8} className="cx-filebox" />
                   <text x={b.x + SIZE.pad} y={b.y + 18} className="cx-filebox-path">
                     <title>{b.path}</title>
-                    {fitPath(b.path)}
+                    {b.folded ? `${fitPath(b.path, 17)} · ${b.nodes.length}` : fitPath(b.path, 24)}
                   </text>
+                  {!b.nodes.includes(f?.root ?? "") && (
+                    <foreignObject x={b.x + SIZE.colW - 30} y={b.y + 4} width={24} height={20}>
+                      <button
+                        type="button"
+                        className="cx-fold"
+                        aria-expanded={!b.folded}
+                        aria-label={`${b.folded ? "Expand" : "Collapse"} ${b.path} (${b.nodes.length} ${b.nodes.length === 1 ? "symbol" : "symbols"})`}
+                        onClick={() => toggle(boxKey(b))}
+                      >
+                        {b.folded ? "+" : "−"}
+                      </button>
+                    </foreignObject>
+                  )}
                 </g>
               ))}
-              {drawnEdges.map((e) => {
-                const a = at.get(e.src);
-                const b = at.get(e.dst);
-                if (!a || !b) return null;
+              {lines.map(({ edge: e, a, b, count }) => {
                 const w = SIZE.colW - SIZE.pad * 2;
                 const forward = a.x <= b.x;
                 const x1 = forward ? a.x + w : a.x;
@@ -239,14 +283,18 @@ export function FocusGraph({
                 const hot = e.src === f?.root || e.dst === f?.root;
                 const mark = CONFIDENCE_MARK[e.confidence];
                 return (
-                  <g key={`${e.src}>${e.dst}:${e.kind}`}>
+                  <g key={`${a.box ?? e.src}>${b.box ?? e.dst}:${e.kind}`}>
                     <path
                       d={d}
                       className={`cx-fedge cx-fedge-${kind}${hot ? " cx-fedge-sel" : ""}${e.confidence === "low" ? " cx-fedge-low" : ""}`}
                       markerEnd={MARKER[kind] ? `url(#${MARKER[kind]})` : undefined}
                       data-kind={kind}
                     >
-                      <title>{`${names.get(e.src)} ${e.kind} ${names.get(e.dst)}${e.line ? ` at line ${e.line}` : ""} · ${RESOLVER_WORDS[e.resolver] ?? e.resolver} · ${e.confidence}`}</title>
+                      <title>
+                        {count > 1
+                          ? `${count} ${e.kind} links between ${a.box ? "a folded file" : names.get(e.src)} and ${b.box ? "a folded file" : names.get(e.dst)}`
+                          : `${names.get(e.src)} ${e.kind} ${names.get(e.dst)}${e.line ? ` at line ${e.line}` : ""} · ${RESOLVER_WORDS[e.resolver] ?? e.resolver} · ${e.confidence}`}
+                      </title>
                     </path>
                     {mark && (
                       <g>
@@ -258,7 +306,7 @@ export function FocusGraph({
                   </g>
                 );
               })}
-              {drawn.placed.map((n) => (
+              {(view?.placed ?? []).map((n) => (
                 <foreignObject key={n.id} x={n.x} y={n.y} width={SIZE.colW - SIZE.pad * 2} height={SIZE.row - 4}>
                   <button
                     type="button"
