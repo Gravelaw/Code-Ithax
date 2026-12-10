@@ -135,9 +135,13 @@ class Store:
 
     @contextmanager
     def snapshot(self) -> Iterator[None]:
-        """Reads inside the block see one committed state of the stores, even while an index job
-        writes. Blocks nest; the outermost holds the snapshot. Keep blocks short: a writer cannot fold
-        the WAL back while a snapshot is open."""
+        """Reads inside the block see one commit of each file, even while an index job writes. The
+        two files are snapshotted apart (each when first read, and a commit to both is not atomic in
+        WAL mode), so one block should not rely on state.db and index.db agreeing.
+
+        Blocks nest; the outermost holds the snapshot and the read lock, so keep blocks short, and
+        never take the writer lock inside one or a snapshot inside a write: the two locks are only
+        ever taken one at a time."""
         with self._rlock:
             outer = self._rdepth == 0
             if outer:

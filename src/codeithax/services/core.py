@@ -14,6 +14,7 @@ from codeithax.core.events import EventBus
 from codeithax.core.ids import SymbolId, SymbolIdError
 from codeithax.core.models import EdgeKind, SymbolKind
 from codeithax.index.indexer import default_adapters, index_workspace
+from codeithax.index.watcher import Watcher
 from codeithax.runner.jobs import JobContext, JobManager
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
 from codeithax.store.repo import FileRow
@@ -33,13 +34,18 @@ CAPABILITIES = [
 
 
 class Services:
-    def __init__(self, workers: int = 2) -> None:
+    def __init__(self, workers: int = 2, watch: bool = False) -> None:
         self.bus = EventBus()
         self.workspaces = WorkspaceRegistry()
         self.jobs = JobManager(self.bus, workers=workers)
         self.langs = sorted({a.lang_id for a in default_adapters()})
+        self.watch = watch  # re-index saved files in every open workspace (IDX-06)
+        self._watchers: dict[str, Watcher] = {}
 
     def close(self) -> None:
+        for w in self._watchers.values():
+            w.stop()
+        self._watchers.clear()
         self.jobs.shutdown()
         self.workspaces.close_all()
 
@@ -48,13 +54,27 @@ class Services:
         return {
             "version": __version__,
             "api_version": API_VERSION,
-            "capabilities": CAPABILITIES,
+            "capabilities": [*CAPABILITIES, "index.watch"] if self.watch else CAPABILITIES,
             "seq": self.bus.seq,
         }
 
     def open_workspace(self, root: Path) -> dict[str, Any]:
         ws = self.workspaces.open(root)
+        if self.watch and ws.id not in self._watchers:
+            watcher = Watcher(ws.root, lambda paths: self._on_files_changed(ws, paths))
+            self._watchers[ws.id] = watcher
+            watcher.start()
         return self._ws_info(ws)
+
+    def _on_files_changed(self, ws: Workspace, paths: set[str] | None) -> None:
+        """Called on the watcher's thread: re-index the changed files, or with None every file (a
+        full pass still reads only files whose size or time changed). It waits for a running index
+        job rather than joining it, because that job's walk may already be past the changed files."""
+        with ws.index_lock:
+            rep = index_workspace(ws.root, ws.store, paths=paths)
+        if rep.changed or rep.removed or rep.failed or rep.skipped_large:
+            extra = {} if paths is None else {"paths": sorted(paths)}
+            self.bus.publish("index.updated", ws.id, counts=ws.store.counts(), **extra)
 
     def list_workspaces(self) -> list[dict[str, Any]]:
         return [self._ws_info(w) for w in self.workspaces.all()]
@@ -75,15 +95,16 @@ class Services:
     def start_index(self, wid: str, started_by: str = "user") -> dict[str, Any]:
         if started_by not in {"user", "agent"}:
             raise CodeIthaxError("bad_request", "started_by must be user or agent")
-        ws = self.workspaces.get(wid)
+        return {"job_id": self._submit_index(self.workspaces.get(wid), started_by)}
 
+    def _submit_index(self, ws: Workspace, started_by: str) -> str:
         def run(ctx: JobContext) -> dict[str, Any]:
-            rep = index_workspace(ws.root, ws.store, progress=ctx.progress, cancelled=ctx.cancelled)
+            with ws.index_lock:
+                rep = index_workspace(ws.root, ws.store, progress=ctx.progress, cancelled=ctx.cancelled)
             self.bus.publish("index.updated", ws.id, counts=ws.store.counts())
             return asdict(rep)
 
-        job_id = self.jobs.submit(ws.id, ws.store, "index", run, {}, started_by)
-        return {"job_id": job_id}
+        return self.jobs.submit(ws.id, ws.store, "index", run, {}, started_by)
 
     FILE_STATUSES = ("fresh", "stale", "failed", "skipped")
 
