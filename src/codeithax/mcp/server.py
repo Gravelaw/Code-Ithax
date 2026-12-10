@@ -69,6 +69,7 @@ class RemoteBackend:
         "find_references": ("GET", "/api/v1/ws/{workspace}/references"),
         "call_hierarchy": ("GET", "/api/v1/ws/{workspace}/symbol/calls"),
         "module_graph": ("GET", "/api/v1/ws/{workspace}/graph/modules"),
+        "focus_graph": ("GET", "/api/v1/ws/{workspace}/graph/focus"),
         "file_status": ("GET", "/api/v1/ws/{workspace}/files"),
         "start_index": ("POST", "/api/v1/ws/{workspace}/index"),
         "job_status": ("GET", "/api/v1/ws/{workspace}/jobs/{job_id}"),
@@ -246,6 +247,25 @@ def build_mcp(backend: Backend) -> MCPServer:
             depth=depth,
             min_confidence=min_confidence,
             limit=limit,
+        )
+
+    @mcp.tool(
+        description="The neighbourhood of a symbol: every symbol within hops (1 to 3) edges of it, both ways "
+        "(callers and callees, references, reads and writes, subclassing, imports, tests), each with the hop "
+        "it was reached at, and the edges with kind, confidence and resolver. Narrow with min_confidence "
+        "or kinds (comma-separated, e.g. 'calls,inherits'); truncated means limit nodes cut the walk short."
+    )
+    async def focus_graph(
+        workspace: str, symbol_id: str, hops: int = 2, min_confidence: str = "low", limit: int = 200, kinds: str = ""
+    ) -> Any:
+        return await backend.call(
+            "focus_graph",
+            workspace=workspace,
+            symbol_id=symbol_id,
+            hops=hops,
+            min_confidence=min_confidence,
+            limit=limit,
+            kinds=kinds,
         )
 
     @mcp.tool(

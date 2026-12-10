@@ -49,6 +49,8 @@ check (#50).
 4. Owner-approved CI changes: a CI job on the minimum SQLite version (3.43); a timed check of the 1 s
    re-index budget. (The role-review follow-ups are dropped: Codex replaced it, ADR-26.)
 5. Edge confidence filters in MCP and REST (IDX-05); open in editor (VS Code, JetBrains, custom).
+6. In review: focus graph endpoint for VIEW-02 (`/graph/focus`, MCP `focus_graph`; NFR-03, NFR-04). A
+   timed check of NFR-03 (2 hops in under 200 ms) waits for the benchmark workspace.
 
 **Frontend lane** (restarted by the owner)
 
