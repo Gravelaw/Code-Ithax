@@ -123,6 +123,34 @@ def test_lockfiles_are_reviewed_from_the_diff_only() -> None:
     assert not rr.is_lockfile("src/codeithax/store/repo.py")
 
 
+def test_generated_files_are_reviewed_from_the_diff_only() -> None:
+    assert rr.is_diff_only("web/packages/api-client/openapi.json") and rr.is_diff_only("uv.lock")
+    assert not rr.is_diff_only("web/packages/api-client/src/index.ts")
+    # The test that keeps the generated schema in step with the code exists, so its diff is enough.
+    assert (rr.ROOT / "tests" / "unit" / "test_openapi.py").exists()
+
+
+def test_an_empty_new_file_is_shown_but_other_missing_diffs_fail_closed() -> None:
+    read: list[str] = []
+
+    def text(path: str) -> str:
+        read.append(path)
+        return "" if path == "pkg/__init__.py" else "\x00binary"
+
+    empty = {"filename": "pkg/__init__.py", "status": "added", "changes": 0}
+    binary = {"filename": "logo.png", "status": "added", "changes": 0}
+    large = {"filename": "big.py", "status": "modified", "changes": 90000}
+    assert rr.patch_of(empty, text) == "(empty new file)"
+    assert rr.patch_of(binary, text).startswith("(NO DIFF AVAILABLE")
+    assert rr.patch_of(large, text).startswith("(NO DIFF AVAILABLE")
+    assert read == ["pkg/__init__.py", "logo.png"]  # a changed file's text is never fetched for this
+    assert rr.patch_of({"filename": "a.py", "patch": "@@ -1 +1 @@"}, text) == "@@ -1 +1 @@"
+    _, _, incomplete = rr.build_prompt(
+        "c", "r", {"title": "t"}, {"pkg/__init__.py": "(empty new file)"}, {"pkg/__init__.py": ""}, {}
+    )
+    assert incomplete == []
+
+
 def test_anything_not_shown_in_full_fails_closed() -> None:
     big = "+" * (rr.MAX_FILE_CHARS + 10)
     _, _, inc = rr.build_prompt("C", "R", {"title": "t"}, {"uv.lock": big}, {})

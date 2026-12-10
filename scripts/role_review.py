@@ -123,6 +123,28 @@ def is_lockfile(path: str) -> bool:
     return path.rsplit("/", 1)[-1] in LOCKFILES
 
 
+# Generated from reviewed code, and kept in step with it by a test (tests/unit/test_openapi.py).
+GENERATED = ("web/packages/api-client/openapi.json",)
+
+
+def is_diff_only(path: str) -> bool:
+    """Files reviewed from their diff only, never in full: lockfiles (large, and their text adds nothing)
+    and generated files a test checks against the code that makes them."""
+    return is_lockfile(path) or path in GENERATED
+
+
+def patch_of(f: dict[str, Any], text: Callable[[str], str]) -> str:
+    """The diff to show for one changed file (an entry of GitHub's PR files list). GitHub gives no patch for
+    an empty new file, which is shown as such once its text at the head is read back as empty. A file with
+    no patch for any other reason (binary, or a very large diff) is marked, and the reviewer fails closed."""
+    patch = f.get("patch")
+    if patch:
+        return str(patch)
+    if f.get("status") == "added" and not f.get("changes") and text(f["filename"]) == "":
+        return "(empty new file)"
+    return f"(NO DIFF AVAILABLE: GitHub did not return a text diff; status {f.get('status')})"
+
+
 def role_instructions(role: Role, root: Path = ROOT) -> str:
     """The role prompt plus its context files. All come from the base branch, never from the PR."""
     text = (root / role.prompt).read_text("utf-8")
@@ -469,11 +491,7 @@ def main() -> int:
 
     common = (ROOT / ".github" / "review-roles" / "_common.md").read_text("utf-8")
     # GitHub omits the patch for very large diffs; the reviewer is told and must not approve blind.
-    patches = {
-        f["filename"]: f.get("patch")
-        or f"(NO DIFF AVAILABLE: GitHub did not return a text diff; status {f.get('status')})"
-        for f in changed
-    }
+    patches = {f["filename"]: patch_of(f, lambda path: gh.text(path, head)) for f in changed}
     all_paths: list[str] | None = None
     failed = False
     for role in roles:
@@ -485,8 +503,7 @@ def main() -> int:
         if dirs:
             all_paths = all_paths if all_paths is not None else gh.tree(head)
             wanted += sorted(p for p in all_paths if any(p.startswith(d) for d in dirs) and p not in wanted)
-        # Lockfiles are reviewed from their diff only: their full text is large and adds nothing.
-        contents = {p: gh.text(p, head) for p in wanted if not is_lockfile(p)}
+        contents = {p: gh.text(p, head) for p in wanted if not is_diff_only(p)}
         others = {f: p for f, p in patches.items() if f not in files}
         system, user, incomplete = build_prompt(
             common, role_instructions(role), pr, {f: patches[f] for f in files}, contents, others
