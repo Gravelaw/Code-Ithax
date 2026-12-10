@@ -152,6 +152,20 @@ def open_workspace_db(data_dir: Path) -> sqlite3.Connection:
     return conn
 
 
+def open_reader(data_dir: Path) -> sqlite3.Connection:
+    """A second, read-only connection to a workspace opened with `open_workspace_db`.
+
+    Both files are in WAL mode, so a read transaction here sees the last committed state and never a
+    write in progress on the writer connection.
+    """
+    conn = sqlite3.connect(data_dir / "state.db", check_same_thread=False, isolation_level=None)
+    conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute("ATTACH DATABASE ? AS idx", (str(data_dir / "index.db"),))
+    conn.execute("PRAGMA query_only=ON")
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
 def sqlite_capabilities() -> dict[str, object]:
     """For `codeithax doctor`: SQLite version and whether FTS5 with contentless delete works."""
     try:
