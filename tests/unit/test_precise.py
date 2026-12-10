@@ -243,6 +243,7 @@ def test_a_confirmed_call_is_listed_once(tmp_path: Path, services: Services) -> 
 
 def test_jedi_never_puts_the_workspace_on_the_server_path(tmp_path: Path) -> None:
     import sys
+    import time
 
     from codeithax.precise.jedi_upgrade import CallSite, JediResolver
 
@@ -258,6 +259,7 @@ def test_jedi_never_puts_the_workspace_on_the_server_path(tmp_path: Path) -> Non
         while not stop.is_set():
             if str(root) in list(sys.path):
                 seen.append(True)
+            time.sleep(0)  # yield the GIL, or Jedi crawls while this thread spins
 
     t = threading.Thread(target=watch)
     t.start()
