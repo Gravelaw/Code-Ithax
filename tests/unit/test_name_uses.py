@@ -152,21 +152,30 @@ def test_a_function_import_is_read_through_the_import() -> None:
 def test_nested_and_enclosing_imports_are_read_through_the_import() -> None:
     src = (
         "LIMIT = 1\n"
-        "RATE = 2\n"
         "def guarded():\n"
         "    try:\n        from pkg import LIMIT\n    except ImportError:\n        pass\n"
         "    if LIMIT:\n        import pkg.rates as RATE\n"
         "    def inner():\n        return LIMIT, RATE.daily\n"  # a closure reads its enclosing imports
         "    return LIMIT\n"
+        "TAX = 2\n"
         "class Box:\n"
-        "    from pkg import RATE\n"
-        "    def get(self):\n        return RATE\n"  # a class body's import is not visible in methods
+        "    from pkg import TAX\n"
+        "    def get(self):\n        return TAX\n"  # a class body's import is not visible in methods
     )
+    facts = PythonAdapter().extract("m.py", src.encode())
+    # The nested imports are recorded, so the import tier can bind what reads them.
+    assert {(i.alias, i.module, i.name) for i in facts.imports} == {
+        ("LIMIT", "pkg", "LIMIT"),
+        ("RATE", "pkg.rates", None),
+        ("TAX", "pkg", "TAX"),
+    }
+    imports = {(r.src_qualname, r.name) for r in facts.references if r.kind == EdgeKind.IMPORTS}
+    assert {("guarded", "LIMIT"), ("guarded", "pkg.rates")} <= imports
     assert uses(src) == {
-        ("guarded", "reads", "LIMIT", None, None),
+        ("guarded", "reads", "LIMIT", None, None),  # not this file's LIMIT: the import's
         ("guarded.inner", "reads", "LIMIT", None, None),
         ("guarded.inner", "reads", "daily", "RATE", None),
-        ("Box.get", "reads", "RATE", None, "RATE"),
+        ("Box.get", "reads", "TAX", None, "TAX"),
     }
 
 
@@ -219,3 +228,31 @@ def test_find_references_lists_reads(project: tuple[Services, str]) -> None:
         ("use", "imports", 1),  # a module symbol is named after its file
         ("check", "reads", 5),
     ]
+
+
+def test_a_read_of_a_nested_import_resolves_to_the_imported_name(tmp_path: Path) -> None:
+    root = tmp_path / "p"
+    files = {
+        "pkg/__init__.py": "",
+        "pkg/consts.py": "LIMIT = 10\n",
+        "pkg/use.py": (
+            "LIMIT = 1\n"
+            "def check(n):\n"
+            "    try:\n"
+            "        from pkg.consts import LIMIT\n"
+            "    except ImportError:\n"
+            "        raise\n"
+            "    return n < LIMIT\n"
+        ),
+    }
+    for rel, text in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    services = Services(workers=1)
+    try:
+        wid = str(services.open_workspace(root)["id"])
+        services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+        hit = services.go_to_definition(wid, "pkg/use.py", 7, "    return n < LIMIT".index("LIMIT") + 1)
+        assert hit["symbol"]["id"] == "py:pkg/consts.py:LIMIT" and hit["how"] == "import"
+    finally:
+        services.close()

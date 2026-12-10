@@ -198,13 +198,11 @@ def _split_compound(node: Node) -> tuple[list[Node], list[Node]]:
 _PATTERNS = frozenset(
     {"pattern_list", "tuple_pattern", "list_pattern", "tuple", "list", "list_splat_pattern", "parenthesized_expression"}
 )
-# Walked elsewhere (definitions, imports) or binding names only (global and nonlocal lists, `*rest` captures).
+# Walked elsewhere (definitions) or binding names only (global and nonlocal lists, `*rest` captures).
 _NOT_WALKED = frozenset(
     {
         "function_definition",
         "class_definition",
-        "import_statement",
-        "import_from_statement",
         "future_import_statement",
         "global_statement",
         "nonlocal_statement",
@@ -615,6 +613,9 @@ class _Extractor:
             n, hidden = stack.pop()
             t = n.type
             if t in _NOT_WALKED:
+                continue
+            if t in {"import_statement", "import_from_statement"}:  # nested in a function's try, if, with
+                self._import(n, owner_q)
                 continue
             if t == "lambda":  # not a symbol: its uses belong to the owner, its parameters hide names
                 self._anon[owner_q] += 1
