@@ -132,6 +132,8 @@ WAL file. The store uses one writer lock, `BEGIN IMMEDIATE`, `busy_timeout` and 
 
 ## ADR-25 Role-review agents approve protected files
 
+Replaced by ADR-26 (2026-12-10): the `role-review` workflow, its script and role prompts are removed.
+
 Golden files, fixtures, the database schema, the symbol ID format and ADRs were owned by a person
 (CODEOWNERS). They are now approved by an independent reviewer agent tied to a role: test reviewer,
 principal engineer or principal solutions architect (`.github/review-roles.json`).
@@ -254,3 +256,42 @@ changes to code.
   up to three times, so a role makes at most six requests, each with up to 16000 output tokens. The API
   calls of a run end within 24 minutes (see the fail-closed bullet of ADR-25), and queued runs for one
   pull request wait for each other.
+
+## ADR-26 Codex reviews pull requests; the role-review agents are removed
+
+Status: accepted 2026-12-10, by the repository owner. Replaces ADR-25 and its addendum.
+
+**Problem.** The `role-review` workflow (ADR-25) called the Anthropic API through workload identity
+federation. On 2026-12-10 the organisation reached its API usage limit until 2027-01-01, and because the
+check fails closed, no pull request could pass it. The owner decided to delete the federation and use
+the Codex code review that the owner's other projects already use.
+
+**Decision.**
+- Codex (the ChatGPT Codex GitHub integration) reviews every pull request. It reads `AGENTS.md`, whose
+  "Code Review Rules" now hold what the four role prompts checked: the code reviewer's correctness,
+  security, layering, test and dependency rules (as P1 classes), and the test reviewer's, principal
+  engineer's and solutions architect's checks for goldens and fixtures, the schema and symbol IDs, and
+  ADRs.
+- Merge readiness (AGENTS.md, "The loop", step 7): CI passes on the head; Codex's last review refers to
+  the head, or to an earlier commit the head differs from only by merges of `main` with the same
+  `git patch-id`; and no review thread is unresolved. P0 and P1 findings are fixed with a test or
+  answered as not a defect; P2 findings are carried over like minors.
+- Removed: `.github/workflows/role-review.yml`, `.github/review-roles.json`, `.github/review-roles/`,
+  `scripts/role_review.py` and its tests. CODEOWNERS keeps `.github/`, `AGENTS.md` and `CLAUDE.md` with a
+  person, so the review rules still cannot be changed by an agent alone.
+
+**Consequences.**
+- No Anthropic credential or federation rule is used by this repository any more; the owner deletes the
+  federation rule and service account in the Anthropic Console.
+- Codex runs outside GitHub Actions, so no workflow pins its rules to the base branch: a pull request
+  that edits `AGENTS.md` could change the rules it is reviewed by. CODEOWNERS and the owner's approval
+  for changes to `AGENTS.md` (step 7) are what guard that now.
+- Codex's review is not a status check. Nothing blocks a merge mechanically; agents check readiness by
+  the rule above before merging. When Codex is unavailable (its own usage limits), pull requests wait,
+  and only the owner merges one without a review.
+- The per-role fail-closed behaviour, the random data markers and the size caps of ADR-25 go with it.
+  Prompt injection through pull request text remains a risk for any LLM reviewer; CI still runs every
+  test on every pull request.
+- Enabling Codex review for this repository is a manual step in Codex's settings; nothing in this
+  repository can switch it on or off.
+
