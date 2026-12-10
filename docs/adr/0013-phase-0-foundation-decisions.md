@@ -152,11 +152,13 @@ principal engineer or principal solutions architect (`.github/review-roles.json`
     504, 529) are tried up to three times, waiting 20 s and then 40 s. Other statuses, or a failure
     after the last try, fail closed.
   - A run's API calls must finish within 24 minutes of the script starting, for all roles together. A
-    request (a first one, a retry or the reminder) starts only if at least 60 s are left, and its
-    timeout is at most 300 s and never reaches past that deadline. That leaves the rest of the job's
-    30-minute limit for checkout, setup and comments. A role that cannot get a request in before the
-    deadline fails closed with "the run ran out of time". If the job is still killed by its timeout,
-    the check fails with no comment, which is also closed.
+    request (a first one, a retry or the reminder) starts only if at least 60 s are left. Its timeout
+    is at most 420 s and is set to end 30 s before the deadline. httpx applies a timeout to each phase
+    of a request (connect, write, read), not to the whole request, so this bound is best effort. That
+    leaves the rest of the job's 30-minute limit for checkout, setup and comments. When the deadline
+    stops a request, the role fails closed with a comment. The reason is "the run ran out of time" for
+    a first request, the last HTTP error for a retry, and "no readable verdict" for the reminder. If
+    the job is still killed by its timeout, the check fails with no comment, which is also closed.
   - `max_tokens` goes from 8000 to 16000. A reply that is not a JSON object, or a verdict whose
     findings cannot be read, fails closed with a comment instead of stopping the job.
   - Runs for one pull request queue instead of cancelling each other, so a push followed by a
@@ -177,7 +179,7 @@ principal engineer or principal solutions architect (`.github/review-roles.json`
 ### ADR-25 addendum: a code-reviewer role for code changes
 
 Status: accepted 2026-12-10 (#6); amended with #7 (random markers around the pull request data,
-the reviewer's own files and the context).
+the reviewer's own files and the context) and #13 (cost, after retries and the verdict reminder).
 
 The three protected-file roles left ordinary code changes with only CI and an external reviewer (Codex),
 which was often unavailable because of its usage limits. A fourth role, the code reviewer, now reviews

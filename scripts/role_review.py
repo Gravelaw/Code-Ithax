@@ -314,7 +314,7 @@ def describe_http_error(e: httpx.HTTPError) -> str:
 RETRYABLE_STATUS = {408, 409, 429, 500, 502, 503, 504, 529}
 ATTEMPTS = 3
 BACKOFF_SECONDS = 20
-REQUEST_TIMEOUT = 300
+REQUEST_TIMEOUT = 420  # room for a full 16000-token answer
 # All API calls of a run must finish within RUN_SECONDS of the script starting. The job's 30-minute timeout
 # leaves the rest for checkout, setup and posting comments. A request starts only if MIN_REQUEST_SECONDS
 # are left, and its timeout never reaches past the deadline, so the job is not killed before it comments.
@@ -437,7 +437,7 @@ def review(
         return parse_verdict(role, ask_claude(auth, model, system, user, post, sleep), files)
     except httpx.HTTPError as e:
         reason = describe_http_error(e)
-    except ValueError:
+    except ValueError:  # raised by _as_response only
         reason = "the API reply was not a JSON object"
     except OutOfTime:
         reason = "the run ran out of time"
