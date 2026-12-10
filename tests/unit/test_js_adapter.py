@@ -305,3 +305,72 @@ def test_services_list_the_languages() -> None:
 
 def test_symbol_kinds_are_stable() -> None:
     assert (SymbolKind.INTERFACE, SymbolKind.ENUM, SymbolKind.TYPE_ALIAS, SymbolKind.NAMESPACE) == (13, 14, 15, 16)
+
+
+def test_follow_ups_in_extraction() -> None:
+    from codeithax.core.ids import SymbolId, make_id
+
+    facts = ts(
+        "/**\n * Makes boxes.\n * Two lines.\n */\nexport function make() {}\n"
+        "namespace A.B { export function f() {} }\n"
+        "namespace A { export function g() {} }\n"  # A reopened: one namespace A
+        "class C {\n  'x~2'() {}\n  'a:b'() {}\n  'two words'() {}\n  ok() {}\n"
+        "  m() { const arrow = () => this.ok(); function plain() { this.ok(); }\n"
+        "    [1].map(function () { this.ok(); }); [2].map(() => this.ok()); }\n}\n"
+        "function e() {}\n"
+        'export { e } from "./z";\n'  # a re-export binds no local e
+        "e();\n"
+    )
+    names = [d.qualname for d in facts.definitions]
+    assert {"A", "A.B", "A.B.f", "A.g"} <= set(names) and names.count("A") == 1
+    assert [n for n in names if n.startswith("C.")] == ["C.ok", "C.m", "C.m.arrow", "C.m.plain"]
+    doc = next(d.docstring for d in facts.definitions if d.qualname == "make")
+    assert doc == "Makes boxes.\nTwo lines."
+    oks = {(r.src_qualname, r.local_target) for r in facts.references if r.name == "ok"}
+    # A `function` has its own `this`, declared or as a callback; an arrow keeps the method's.
+    assert oks == {("C.m.arrow", "C.ok"), ("C.m.plain", None), ("C.m", None), ("C.m", "C.ok")}
+    assert ("<module>", "e") in {(r.src_qualname, r.local_target) for r in facts.references if r.name == "e"}
+    for d in facts.definitions:
+        assert SymbolId.parse(make_id("ts", "src/m.ts", d.qualname)).qualname == d.qualname
+    assert module_name("src/types.d.mts") == "/src/types"
+
+
+def test_require_edge_cases() -> None:
+    facts = js('const [first] = require("./list");\nconst name = "x";\nrequire(name);\n')
+    assert ("/src/list", EdgeKind.IMPORTS) in {(r.name, r.kind) for r in facts.references}
+    assert not [r for r in facts.references if r.kind == EdgeKind.CALLS]  # require(name) is not a call
+
+
+def test_the_name_fallback_stays_in_one_language(tmp_path: Path) -> None:
+    store = _index(
+        tmp_path,
+        {
+            "tools/helpers.py": "def format_name():\n    pass\n",
+            "web/app.ts": "export function run() { format_name(); render(); }\n",
+            "web/view.js": "export function render() {}\n",
+        },
+    )
+    try:
+        got = {(d, c) for s, d, k, c in store.edge_snapshot() if s == "ts:web/app.ts:run" and k == "calls"}
+    finally:
+        store.close()
+    # render is JavaScript, which TypeScript can call; format_name is Python, which it cannot.
+    assert got == {("js:web/view.js:render", "low")}
+
+
+def test_a_namespace_import_of_a_shared_module_name_is_not_a_package(tmp_path: Path) -> None:
+    store = _index(
+        tmp_path,
+        {
+            "src/bar.ts": "export function y() {}\n",
+            "src/bar/index.ts": "export function z() {}\n",
+            "src/app.ts": 'import * as b from "./bar";\nimport "./bar";\nexport function run() { b.z(); }\n',
+        },
+    )
+    try:
+        hows = [row[0] for row in store._own("SELECT how FROM idx.refs WHERE kind=?", (int(EdgeKind.IMPORTS),))]
+        got = {(d, c) for s, d, k, c in store.edge_snapshot() if s == "ts:src/app.ts:run"}
+    finally:
+        store.close()
+    assert "external" not in hows  # project code that cannot be told apart is not a package
+    assert got == {("ts:src/bar/index.ts:z", "low")}

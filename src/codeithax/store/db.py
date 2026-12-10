@@ -14,7 +14,7 @@ from pathlib import Path
 
 from codeithax.core.models import CODE_TABLES
 
-INDEX_SCHEMA_VERSION = 12
+INDEX_SCHEMA_VERSION = 13
 # 2: imports table (Python import resolution); 3: files.mtime_ns, files.error;
 # 4: files.content_hash is the hash of the facts held, even for failed and skipped files; imports.id
 # 5: no table change. Since #16 the Python adapter extracts definitions and calls inside
@@ -38,6 +38,9 @@ INDEX_SCHEMA_VERSION = 12
 #     writes (typed *args, tuple targets, `case ... as`); unchanged files must be extracted again.
 # 12: no table change. The codes table gains the symbol kinds interface, enum, type_alias and
 #     namespace (JavaScript and TypeScript adapters); it is filled only when index.db is created.
+# 13: no table change. The JavaScript and TypeScript adapter extracts different facts (nested namespaces,
+#     safe member names, re-exports and `this`), and the name fallback binds only within one language,
+#     so existing name edges across languages must go; unchanged files must be extracted again.
 STATE_SCHEMA_VERSION = 1
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete
 
