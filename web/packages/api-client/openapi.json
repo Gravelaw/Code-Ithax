@@ -262,6 +262,69 @@
         ],
         "type": "object"
       },
+      "EditorCommand": {
+        "properties": {
+          "command": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "command"
+        ],
+        "type": "object"
+      },
+      "EditorLinksOut": {
+        "properties": {
+          "column": {
+            "type": "integer"
+          },
+          "command": {
+            "type": "boolean"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "links": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "line",
+          "column",
+          "links",
+          "command"
+        ],
+        "type": "object"
+      },
+      "EditorOpenOut": {
+        "properties": {
+          "launched": {
+            "type": "boolean"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "launched",
+          "path",
+          "line"
+        ],
+        "type": "object"
+      },
       "FileStatusItemOut": {
         "properties": {
           "error": {
@@ -1310,6 +1373,25 @@
         "summary": "Hello"
       }
     },
+    "/api/v1/settings/editor": {
+      "get": {
+        "description": "The user's editor command, read only: `codeithax editor set` sets it (ADR-30).",
+        "operationId": "editor_command_api_v1_settings_editor_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorCommand"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Editor Command"
+      }
+    },
     "/api/v1/ws": {
       "get": {
         "operationId": "list_ws_api_v1_ws_get",
@@ -1466,6 +1548,100 @@
           }
         },
         "summary": "Definition"
+      }
+    },
+    "/api/v1/ws/{ws}/editor": {
+      "get": {
+        "description": "Where a symbol is on disk, and links that open it in VS Code or a JetBrains IDE.",
+        "operationId": "editor_links_api_v1_ws__ws__editor_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorLinksOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Editor Links"
+      }
+    },
+    "/api/v1/ws/{ws}/editor/open": {
+      "post": {
+        "description": "Run the user's editor command on a symbol (409 when none is set).",
+        "operationId": "editor_open_api_v1_ws__ws__editor_open_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorOpenOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Editor Open"
       }
     },
     "/api/v1/ws/{ws}/files": {

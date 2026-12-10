@@ -209,6 +209,29 @@ def cmd_trust(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_editor(args: argparse.Namespace) -> int:
+    """Set, clear or show the editor command that "Open in editor" runs (NAV-03, ADR-30)."""
+    from codeithax.core.editor_config import load_command, save_command
+    from codeithax.core.errors import CodeIthaxError
+
+    try:
+        if args.action == "set":
+            command = list(args.command)
+            if command and command[0] == "--":
+                command = command[1:]
+            if not command:
+                print("give the program and its arguments: codeithax editor set -- code -g {path}:{line}")
+                return 2
+            save_command(command)
+        elif args.action == "clear":
+            save_command([])
+    except CodeIthaxError as e:
+        print(e.detail)
+        return 2
+    print(json.dumps({"command": load_command()}))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="codeithax", description="Local-first codebase understanding.")
     p.add_argument("--version", action="version", version=f"codeithax {__version__}")
@@ -244,6 +267,11 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--revoke", action="store_true")
     g.add_argument("--status", action="store_true")
     t.set_defaults(fn=cmd_trust)
+
+    e = sub.add_parser("editor", help="set the command that opens a file in your editor ({path}, {line}, {column})")
+    e.add_argument("action", choices=["set", "clear", "show"])
+    e.add_argument("command", nargs=argparse.REMAINDER, help="after set: -- PROGRAM ARGS")
+    e.set_defaults(fn=cmd_editor)
 
     args = p.parse_args(argv)
     return int(args.fn(args))
