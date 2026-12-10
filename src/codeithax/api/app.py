@@ -20,9 +20,9 @@ from typing import Annotated, Any, TypeVar
 import anyio
 from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.routing import APIRoute
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel
-from fastapi.routing import APIRoute
 from starlette.routing import Match
 
 from codeithax.core import logging as clog
@@ -287,7 +287,7 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
                 m
                 for r in app.router.routes
                 if isinstance(r, APIRoute) and r.matches(scope)[0] == Match.PARTIAL
-                for m in r.methods
+                for m in r.methods or ()
             )
             if allowed:
                 err = CodeIthaxError("method_not_allowed", f"GET is not allowed on /{path}")
