@@ -541,8 +541,8 @@ A branch switch or a large pull can change thousands of files at once. Above 500
 
 ### Performance tactics
 
-- Parse in a process pool sized to CPU cores minus one. Send file paths, not trees, between processes; return plain FileFacts.
-- Batch inserts with executemany inside one transaction per 500 files.
+- Parse in a process pool sized to CPU cores minus one (at most 8), started with spawn once more than 64 files need parsing in one pass, so a save never pays for it. Send file bytes, not trees, between processes; return plain FileFacts. If the pool breaks, parsing continues in the indexing process.
+- Write 200 files per transaction: one commit per file was a third of the full-index time.
 - Keep hot queries on indexed columns: edges(src, kind), edges(dst, kind), symbols(file\_id), symbols(parent\_id).
 - Overview never touches raw edges. Focus queries use recursive CTEs with a depth cap, or the cached in-memory graph.
 - The UI never renders more than the limit for a view. Above it, the server returns clusters (by folder or by graph community) instead.
