@@ -14,9 +14,13 @@ from pathlib import Path
 
 from codeithax.core.models import CODE_TABLES
 
-INDEX_SCHEMA_VERSION = 4
+INDEX_SCHEMA_VERSION = 5
 # 2: imports table (Python import resolution); 3: files.mtime_ns, files.error;
 # 4: files.content_hash is the hash of the facts held, even for failed and skipped files; imports.id
+# 5: no table change. Since #16 the Python adapter extracts definitions and calls inside
+#    except/elif/else/finally/case clauses; an older index lacks them for every file that has not
+#    changed since, because unchanged files are never parsed again. Since #21 edges are recomputed
+#    only where their evidence changes, so an older index would also keep any edge it got wrong.
 STATE_SCHEMA_VERSION = 1
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete
 
