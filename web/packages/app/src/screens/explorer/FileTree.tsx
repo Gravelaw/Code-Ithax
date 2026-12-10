@@ -1,3 +1,4 @@
+import { ApiError } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Button, Tree, TreeItem, TreeItemContent } from "react-aria-components";
@@ -68,7 +69,13 @@ function FileNode({ ws, file, expanded }: { ws: string; file: FileItem; expanded
       <TreeItemContent>
         <Label caret>{name}</Label>
       </TreeItemContent>
-      {outline.data ? (
+      {outline.data && outline.data.items.length === 0 ? (
+        <TreeItem id={`loading:${file.path}`} textValue="No symbols">
+          <TreeItemContent>
+            <span className="cx-empty">No symbols.</span>
+          </TreeItemContent>
+        </TreeItem>
+      ) : outline.data ? (
         outline.data.items.map((s) => (
           <SymbolNode key={s.id} symbol={s}>
             {s.children.map((c) => (
@@ -79,7 +86,13 @@ function FileNode({ ws, file, expanded }: { ws: string; file: FileItem; expanded
       ) : (
         <TreeItem id={`loading:${file.path}`} textValue="Loading">
           <TreeItemContent>
-            <span className="cx-empty">{outline.isError ? "Not indexed." : "Loading."}</span>
+            <span className="cx-empty">
+              {!outline.isError
+                ? "Loading."
+                : outline.error instanceof ApiError && outline.error.problem.status === 404
+                  ? "Not indexed."
+                  : "Could not load symbols."}
+            </span>
           </TreeItemContent>
         </TreeItem>
       )}

@@ -53,7 +53,7 @@ function setup(path = "/explorer", opts: Options = {}) {
           return { items: [sym("total_area")] };
         case "/api/v1/ws/w1/symbol":
           return {
-            ...sym("total_area"),
+            ...sym(url.searchParams.get("id")?.split(":").pop() ?? "total_area"),
             children: [],
             callers: [
               {
@@ -103,6 +103,14 @@ function setup(path = "/explorer", opts: Options = {}) {
             total_lines: 9,
             lines: ["def total_area(w, h):", "    return w * h"],
             stale: Boolean(opts.stale),
+          };
+        case "/api/v1/ws/w1/outline":
+          return {
+            path: "app/area.py",
+            items: [
+              { ...sym("Shape", "class"), children: [{ ...sym("area", "method"), parent_id: sym("Shape").id }] },
+              { ...sym("total_area"), children: [] },
+            ],
           };
         default:
           return { status: 404 };
@@ -216,6 +224,34 @@ describe("explorer", () => {
     const tree = await screen.findByRole("treegrid", { name: "Files" });
     expect(within(tree).getByText("app/")).toBeTruthy();
     expect(within(tree).getByText("web/")).toBeTruthy();
+  });
+
+  it("loads a file's symbols only when it opens, nests members, and selects a symbol", async () => {
+    const user = userEvent.setup();
+    const requests = setup();
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    const row = (name: string) => within(tree).getByText(name).closest('[role="row"]') as HTMLElement;
+    await user.click(row("app/")); // selecting a folder row does not navigate
+    await user.keyboard("{ArrowRight}");
+    expect(requests.some((u) => u.pathname.endsWith("/outline"))).toBe(false);
+    await user.click(await within(tree).findByText("area.py"));
+    await user.keyboard("{ArrowRight}");
+    await waitFor(() =>
+      expect(requests.find((u) => u.pathname.endsWith("/outline"))?.searchParams.get("path")).toBe("app/area.py"),
+    );
+    await user.click(await within(tree).findByText("Shape"));
+    await user.keyboard("{ArrowRight}");
+    expect(await within(tree).findByText("area")).toBeTruthy(); // the method, nested under its class
+    await waitFor(() =>
+      expect(
+        requests
+          .filter((u) => u.pathname.endsWith("/symbol"))
+          .at(-1)
+          ?.searchParams.get("id"),
+      ).toBe("py:app/area.py:Shape"),
+    );
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    expect(await within(inspector).findByText("Shape")).toBeTruthy();
   });
 });
 
