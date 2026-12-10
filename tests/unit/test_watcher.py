@@ -149,6 +149,24 @@ def test_temporary_files_never_force_a_full_pass(tmp_path: Path) -> None:
     assert w._wanted(watchfiles.Change.added, str(root / "sub" / ".gitignore"))
 
 
+def test_a_base_config_with_another_name_forces_a_full_pass(tmp_path: Path) -> None:
+    root = tmp_path / "p"
+    _write(root, "a.ts", "export const a = 1;\n")
+    _write(root, "tsconfig.json", '{"extends": "./configs/base.json"}')
+    _write(root, "configs/base.json", '{"compilerOptions": {"baseUrl": "src"}}')
+    _write(root, "data/table.json", "[]")
+    w = Watcher(root, lambda _paths: None)
+    base, data = root / "configs" / "base.json", root / "data" / "table.json"
+    assert w._wanted(watchfiles.Change.modified, str(base))
+    assert w._batch({(watchfiles.Change.modified, str(base))}) is None  # mappings may change: full pass
+    assert not w._wanted(watchfiles.Change.modified, str(data))  # other JSON is not a config
+    # The config now extends another file: the watcher learns it after the full pass it caused.
+    _write(root, "tsconfig.json", '{"extends": ["./configs/base.json", "./configs/paths.json"]}')
+    _write(root, "configs/paths.json", "{}")
+    assert w._batch({(watchfiles.Change.modified, str(root / "tsconfig.json"))}) is None
+    assert w._batch({(watchfiles.Change.modified, str(root / "configs" / "paths.json"))}) is None
+
+
 # ---------------------------------------------------------------- the watcher
 
 

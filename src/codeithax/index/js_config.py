@@ -13,9 +13,8 @@ maps it to its own files:
 
 The configs are read once per full index pass and kept in index.db, so a pass over a few files maps
 imports the same way the last full pass did. A change to one of these files makes the watcher run a
-full pass (``is_config_file``), and a changed mapping decides every import again.
-A base config reached through ``extends`` whose name is not ``tsconfig*.json`` is read again only on
-the next full pass.
+full pass (``is_config_file``, or ``extended_configs`` for a base config with another name), and a
+changed mapping decides every import again.
 """
 
 from __future__ import annotations
@@ -132,9 +131,11 @@ def _matches(paths: list[tuple[str, list[str]]], spec: str) -> list[tuple[str, l
     return [(best[1], best[2])] if best else []
 
 
-def _compiler_options(root: Path, rel: str, depth: int = 0) -> tuple[str | None, str | None, dict[str, Any] | None]:
+def _compiler_options(
+    root: Path, rel: str, depth: int = 0, extended: set[str] | None = None
+) -> tuple[str | None, str | None, dict[str, Any] | None]:
     """(baseUrl folder, folder that ``paths`` is relative to, paths) of a config, following ``extends``
-    to other files in the workspace."""
+    to other files in the workspace; each file reached that way is added to ``extended``."""
     data = _load_jsonc(root / rel) if depth < 8 else None
     if data is None:
         return None, None, None
@@ -147,7 +148,9 @@ def _compiler_options(root: Path, rel: str, depth: int = 0) -> tuple[str | None,
         if isinstance(parent, str) and parent.startswith(("./", "../")):
             target = _rel(folder, parent if parent.endswith(".json") else parent + ".json")
             if not target.startswith("..") and (root / target).is_file():
-                b, pb, p = _compiler_options(root, target, depth + 1)
+                if extended is not None:
+                    extended.add(target)
+                b, pb, p = _compiler_options(root, target, depth + 1, extended)
                 if b is not None:
                     base_url = b
                 if p is not None:
@@ -184,8 +187,9 @@ def _entries(data: dict[str, Any]) -> list[str]:
     return [*dict.fromkeys(out), "src/index", "index"]
 
 
-def read_js_config(root: Path, rules: IgnoreRules | None = None) -> JsConfig:
-    """The workspace's tsconfig/jsconfig path mappings and named packages, outside ignored folders."""
+def read_js_config(root: Path, rules: IgnoreRules | None = None, extended: set[str] | None = None) -> JsConfig:
+    """The workspace's tsconfig/jsconfig path mappings and named packages, outside ignored folders. The
+    base configs reached through ``extends`` are added to ``extended``."""
     rules = rules or IgnoreRules(root)
     cfg = JsConfig()
     for dirpath, dirnames, filenames in os.walk(root):
@@ -196,7 +200,7 @@ def read_js_config(root: Path, rules: IgnoreRules | None = None) -> JsConfig:
         names = set(filenames)
         for name in ("tsconfig.json", "jsconfig.json"):
             if name in names and not rules.match(prefix + name, is_dir=False):
-                base_url, paths_base, paths = _compiler_options(root, prefix + name)
+                base_url, paths_base, paths = _compiler_options(root, prefix + name, extended=extended)
                 pairs = [
                     (p, [t for t in ts if isinstance(t, str)])
                     for p, ts in (paths or {}).items()  # in file order: tsc breaks ties by it
@@ -211,3 +215,11 @@ def read_js_config(root: Path, rules: IgnoreRules | None = None) -> JsConfig:
             if data and isinstance(data.get("name"), str) and data["name"] not in cfg.packages:
                 cfg.packages[data["name"]] = (rel_dir, _entries(data))
     return cfg
+
+
+def extended_configs(root: Path, rules: IgnoreRules | None = None) -> set[str]:
+    """Workspace-relative paths of the base configs that a tsconfig/jsconfig reaches through ``extends``
+    (``configs/base.json``): a change to one changes the mappings as a change to the config would."""
+    found: set[str] = set()
+    read_js_config(root, rules, found)
+    return found
