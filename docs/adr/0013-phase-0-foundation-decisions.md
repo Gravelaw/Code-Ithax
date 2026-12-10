@@ -352,7 +352,8 @@ shipped as plain DOM.
 
 ## ADR-28 The Focus graph draws its own column layout in SVG; no graph library
 
-Status: accepted 2026-12-10. Settles what ADR-27 left open for the Focus graph (VIEW-02).
+Status: accepted 2026-12-10. Settles what ADR-27 left open for the Focus graph (VIEW-02). In-place
+folding of file boxes: replaced by ADR-31.
 
 **Problem.** ADR-27 left the Focus graph to pick a graph library (ADR-05 had chosen Cytoscape.js with ELK
 in a web worker). The server now answers `/graph/focus` with at most `limit` symbols (500 by default,
@@ -496,9 +497,13 @@ a column, and a person who only cares about one file's links has no way to set t
 - Folding changes only the drawing (`collapse` in `focus/layout.ts`). Columns and the order of boxes
   come from the unfolded layout, so nothing else moves sideways. A symbol in a folded box anchors at
   that box's header. Its edges end there, and edges with the same two ends and kind become one line
-  with a count in its hover text. The line keeps the weakest confidence among them, so a `~` or `?`
-  mark is never lost. Edges inside one folded box are not drawn. The table view still lists every edge.
-- Folds belong to the symbol in focus: focusing another symbol starts with every box open.
+  with a count in its hover text, which also names the weakest confidence in words. The line keeps
+  that weakest confidence, so a `~` or `?` mark is never lost. It keeps the stroke of its kind, with no
+  `CountPill` or wider stroke: the GraphEdge count rule is for aggregated Overview edges, and a merged
+  line here stands for a few edges a person can unfold at once. The legend explains only the lines on
+  screen. Edges inside one folded box are not drawn. The table view still lists every edge.
+- Folds belong to the symbol in focus: focusing another symbol, or coming back to an earlier one,
+  starts with every box open.
 - A file is a module in Python, JavaScript and TypeScript, so folding a file box covers modules there.
 
 **Consequences.**

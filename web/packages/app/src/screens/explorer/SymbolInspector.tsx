@@ -238,7 +238,7 @@ export function SymbolInspector({
       </p>
       <div className="cx-symbol-head">
         <h2 className="cx-symbol-name">{s.qualname}</h2>
-        <OpenInEditor ws={ws} id={s.id} />
+        <OpenInEditor ws={ws} target={{ id: s.id }} />
       </div>
       <Tabs className="cx-tabs">
         <TabList aria-label="Symbol views" className="cx-tablist">

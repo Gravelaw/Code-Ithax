@@ -114,8 +114,10 @@ export function FocusGraph({
   const api = useApi();
   const [hops, setHops] = useState<Hops>("1"); // Screens.md: the focus graph opens at 1 step
   const [asTable, setAsTable] = useState(false);
-  // Folded file boxes (VIEW-04, ADR-31), kept for the symbol in focus and dropped when another is.
+  // Folded file boxes (VIEW-04, ADR-31), kept for the symbol in focus and dropped when another is, so
+  // coming back to an earlier symbol starts with every box open too.
   const [fold, setFold] = useState<{ id: string; keys: Set<string> }>({ id, keys: new Set() });
+  if (fold.id !== id) setFold({ id, keys: new Set() });
   const folded = fold.id === id ? fold.keys : new Set<string>();
   const toggle = (key: string) => {
     const keys = new Set(folded);
@@ -292,7 +294,7 @@ export function FocusGraph({
                     >
                       <title>
                         {count > 1
-                          ? `${count} ${e.kind} links between ${a.box ? "a folded file" : names.get(e.src)} and ${b.box ? "a folded file" : names.get(e.dst)}`
+                          ? `${count} ${e.kind} links between ${a.box ? "a folded file" : names.get(e.src)} and ${b.box ? "a folded file" : names.get(e.dst)} · weakest: ${e.confidence}`
                           : `${names.get(e.src)} ${e.kind} ${names.get(e.dst)}${e.line ? ` at line ${e.line}` : ""} · ${RESOLVER_WORDS[e.resolver] ?? e.resolver} · ${e.confidence}`}
                       </title>
                     </path>
@@ -349,7 +351,7 @@ export function FocusGraph({
           </tbody>
         </table>
       )}
-      {drawn && <ConfidenceLegend items={drawnEdges} />}
+      {drawn && <ConfidenceLegend items={asTable ? drawnEdges : lines.map((l) => l.edge)} />}
     </section>
   );
 }

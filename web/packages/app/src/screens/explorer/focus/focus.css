@@ -101,19 +101,6 @@
   color: var(--accent);
   border-color: var(--accent);
 }
-.cx-popover {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  box-shadow: var(--shadow-popover);
-}
-.cx-popover-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  outline: none;
-}
 .cx-popover-body .cx-check {
   display: flex;
   min-width: 200px;

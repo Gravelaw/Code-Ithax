@@ -16,6 +16,7 @@ import { must, useApi, useHello } from "../api.tsx";
 import { jobWords, useLiveJob, useWorkspaceLive, watchWords } from "../live.ts";
 import type { FileItem, FileStatus } from "../model.ts";
 import { useWorkspace } from "../workspace.ts";
+import { OpenInEditor } from "./explorer/OpenInEditor.tsx";
 import "./index-status.css";
 import { Panes } from "./Panes.tsx";
 
@@ -148,16 +149,23 @@ function WorkspaceActions({ ws }: { ws: string }) {
 function Inspector({ ws, file }: { ws: string; file?: FileItem }) {
   return (
     <div>
-      {file ? <FileDetails file={file} /> : <p className="cx-empty">Select a file to see why it has its status.</p>}
+      {file ? (
+        <FileDetails ws={ws} file={file} />
+      ) : (
+        <p className="cx-empty">Select a file to see why it has its status.</p>
+      )}
       <WorkspaceActions ws={ws} />
     </div>
   );
 }
 
-function FileDetails({ file }: { file: FileItem }) {
+function FileDetails({ ws, file }: { ws: string; file: FileItem }) {
   return (
     <>
-      <h2 className="cx-file-name">{file.path}</h2>
+      <div className="cx-file-head">
+        <h2 className="cx-file-name">{file.path}</h2>
+        <OpenInEditor ws={ws} target={{ path: file.path }} />
+      </div>
       <p>
         <StatusText file={file} />
       </p>

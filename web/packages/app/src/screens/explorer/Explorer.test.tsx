@@ -1,7 +1,7 @@
 import { createApiClient } from "@codeithax/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../../App.tsx";
@@ -39,6 +39,8 @@ type Options = {
   editorOpen?: 422;
   editorLinks?: 404 | 500;
   editorSettings?: 500;
+  history?: ReturnType<typeof createMemoryHistory>;
+  foldCase?: boolean; // main.py holds run and cli; every link is high but cli -> run, inside main.py
 };
 
 function setup(path = "/explorer", opts: Options = {}) {
@@ -130,19 +132,48 @@ function setup(path = "/explorer", opts: Options = {}) {
               node("py:main.py:run", "run", "main.py", 1),
               node("py:app/area.py:area", "area", "app/area.py", 1),
               node("py:tests/test_area.py:test_total", "test_total", "tests/test_area.py", 1, "test"),
+              ...(opts.foldCase ? [node("py:main.py:cli", "cli", "main.py", 1)] : []),
             ],
-            edges: [
-              { src: "py:main.py:run", dst: root, kind: "calls", confidence: "low", resolver: "naming", line: 4 },
-              { src: root, dst: "py:app/area.py:area", kind: "calls", confidence: "high", resolver: "jedi", line: 7 },
-              {
-                src: "py:tests/test_area.py:test_total",
-                dst: root,
-                kind: "tests",
-                confidence: "medium",
-                resolver: "treesitter",
-                line: 2,
-              },
-            ],
+            edges: opts.foldCase
+              ? [
+                  { src: "py:main.py:run", dst: root, kind: "calls", confidence: "high", resolver: "jedi", line: 4 },
+                  { src: "py:main.py:cli", dst: root, kind: "calls", confidence: "high", resolver: "jedi", line: 9 },
+                  {
+                    src: "py:main.py:cli",
+                    dst: "py:main.py:run",
+                    kind: "calls",
+                    confidence: "low",
+                    resolver: "naming",
+                    line: 8,
+                  },
+                  {
+                    src: root,
+                    dst: "py:app/area.py:area",
+                    kind: "calls",
+                    confidence: "high",
+                    resolver: "jedi",
+                    line: 7,
+                  },
+                ]
+              : [
+                  { src: "py:main.py:run", dst: root, kind: "calls", confidence: "low", resolver: "naming", line: 4 },
+                  {
+                    src: root,
+                    dst: "py:app/area.py:area",
+                    kind: "calls",
+                    confidence: "high",
+                    resolver: "jedi",
+                    line: 7,
+                  },
+                  {
+                    src: "py:tests/test_area.py:test_total",
+                    dst: root,
+                    kind: "tests",
+                    confidence: "medium",
+                    resolver: "treesitter",
+                    line: 2,
+                  },
+                ],
             truncated: (url.searchParams.get("hops") ?? "1") === "1",
           };
         }
@@ -265,7 +296,7 @@ function setup(path = "/explorer", opts: Options = {}) {
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <App
         api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })}
-        history={createMemoryHistory({ initialEntries: [path] })}
+        history={opts.history ?? createMemoryHistory({ initialEntries: [path] })}
       />
     </QueryClientProvider>,
   );
@@ -672,6 +703,44 @@ describe("focus graph", () => {
     expect(open.getAttribute("aria-expanded")).toBe("false");
     await user.click(open);
     expect(within(graph).getByRole("button", { name: /run in main.py/ })).toBeTruthy();
+  });
+
+  it("merges the lines of a folded box with the weakest confidence in words, and the legend follows the lines", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { foldCase: true });
+    const graph = await screen.findByRole("figure", { name: /Focus graph/ });
+    const legend = /\? low: matched by name only/;
+    // cli -> run is the only low link, so it brings the legend while main.py is open.
+    expect(screen.getByText(legend)).toBeTruthy();
+    await user.click(within(graph).getByRole("button", { name: "Collapse main.py (2 symbols)" }));
+    expect(within(graph).getByText("2 calls links between a folded file and total_area · weakest: high")).toBeTruthy();
+    // The low link is inside the folded box, so it is not drawn and the legend goes with it.
+    expect(screen.queryByText(legend)).toBeNull();
+    // The table still lists every link, so the legend comes back there.
+    await user.click(screen.getByRole("button", { name: "Show as table" }));
+    expect(screen.getByText(legend)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Show as graph" }));
+    expect(screen.queryByText(legend)).toBeNull();
+    const redrawn = screen.getByRole("figure", { name: /Focus graph/ }); // the table view replaced the figure
+    await user.click(within(redrawn).getByRole("button", { name: "Expand main.py (2 symbols)" }));
+    expect(screen.getByText(legend)).toBeTruthy();
+  });
+
+  it("opens every box again when another symbol is focused and then the first one again", async () => {
+    const user = userEvent.setup();
+    const first = "/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area";
+    const history = createMemoryHistory({ initialEntries: [first] });
+    setup(first, { history });
+    const graph = await screen.findByRole("figure", { name: /Focus graph/ });
+    await user.click(within(graph).getByRole("button", { name: "Collapse main.py (1 symbol)" }));
+    expect(within(graph).getByRole("button", { name: "Expand main.py (1 symbol)" })).toBeTruthy();
+    act(() => history.push("/explorer?symbol=py%3Aapp%2Farea.py%3Aperimeter"));
+    await screen.findByRole("button", { name: /perimeter in app\/area.py \(in focus\)/ });
+    act(() => history.back());
+    const again = await screen.findByRole("button", { name: /total_area in app\/area.py \(in focus\)/ });
+    const back = again.closest("figure") as HTMLElement;
+    expect(within(back).getByRole("button", { name: "Collapse main.py (1 symbol)" })).toBeTruthy();
+    expect(within(back).getByRole("button", { name: /run in main.py/ })).toBeTruthy();
   });
 
   it("draws callers left and callees right, in file boxes, with a table view, and refocuses on click", async () => {

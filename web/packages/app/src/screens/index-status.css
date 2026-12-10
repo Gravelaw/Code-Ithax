@@ -42,6 +42,13 @@
 .cx-dot-neutral {
   background: var(--edge);
 }
+/* The file's path with Open in editor beside it (Screens.md: inspector header). */
+.cx-file-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
 .cx-file-name {
   margin: 0 0 var(--space-2);
   font-family: var(--font-mono);

@@ -41,6 +41,7 @@ function setup(
     precise?: boolean;
     preciseStatus?: number;
     preciseFails?: boolean;
+    editorLinks?: 404;
   } = {},
 ) {
   const requests: Request[] = [];
@@ -67,6 +68,20 @@ function setup(
             ? { state: "failed", result: { error: "the workspace is no longer trusted" } }
             : { state: "done", result: { files: 3, calls: 40, confirmed: 31 } }
           : { state: "running", progress: 0.5 };
+      if (url.pathname === "/api/v1/ws/w1/editor") {
+        const path = url.searchParams.get("path") ?? "";
+        const full = `/src/shapes/${path}`;
+        return {
+          path: full,
+          line: 1,
+          column: 1,
+          links: {
+            vscode: `vscode://file${full}:1:1`,
+            jetbrains: `idea://open?file=${encodeURIComponent(full)}&line=1`,
+          },
+          command: false,
+        };
+      }
       return { status: 404 };
     })();
     const status_ = url.pathname.endsWith("/index")
@@ -75,7 +90,9 @@ function setup(
         ? (opts.preciseStatus ?? 200)
         : url.pathname.includes("/jobs/")
           ? (opts.jobStatus ?? 200)
-          : 200;
+          : url.pathname.endsWith("/editor")
+            ? (opts.editorLinks ?? 200)
+            : 200;
     return new Response(JSON.stringify(status_ === 200 ? body : { status: status_, detail: "boom" }), {
       status: status_,
       headers: { "content-type": "application/json" },
@@ -131,6 +148,33 @@ describe("index status", () => {
     const filesBefore = requests.filter((r) => r.url.includes("/files")).length;
     await within(inspector).findByRole("button", { name: "Re-index the workspace" }, { timeout: 3000 });
     await waitFor(() => expect(requests.filter((r) => r.url.includes("/files")).length).toBeGreaterThan(filesBefore));
+  });
+
+  it("opens the selected file in an editor at its first line (NAV-03)", async () => {
+    const user = userEvent.setup();
+    const requests = setup();
+    await user.click(await screen.findByText("app/half.py"));
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    await user.click(within(inspector).getByRole("button", { name: "Open in editor" }));
+    const dialog = await screen.findByRole("dialog", { name: "Open in editor" });
+    expect(await within(dialog).findByText("/src/shapes/app/half.py:1")).toBeTruthy();
+    expect(within(dialog).getByRole("link", { name: "VS Code" }).getAttribute("href")).toBe(
+      "vscode://file/src/shapes/app/half.py:1:1",
+    );
+    expect(within(dialog).getByText(/codeithax editor set/)).toBeTruthy();
+    const asked = requests.map((r) => new URL(r.url)).find((u) => u.pathname === "/api/v1/ws/w1/editor");
+    expect(asked?.searchParams.get("path")).toBe("app/half.py");
+    expect(asked?.searchParams.has("id")).toBe(false);
+  });
+
+  it("says a file left the index when the editor links are not found", async () => {
+    const user = userEvent.setup();
+    setup({ editorLinks: 404 });
+    await user.click(await screen.findByText("app/bad.py"));
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    await user.click(within(inspector).getByRole("button", { name: "Open in editor" }));
+    const dialog = await screen.findByRole("dialog", { name: "Open in editor" });
+    expect(await within(dialog).findByText("This file is not in the index any more. Re-index to check.")).toBeTruthy();
   });
 
   it("says so when the re-index cannot start, and keeps the button usable", async () => {
