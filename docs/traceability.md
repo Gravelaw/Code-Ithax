@@ -16,7 +16,7 @@ no code yet.
 | IDX-09 Index status per file: fresh, stale, failed or skipped, with the parser error | done | `index/indexer.py`, `services/core.py`, `api/app.py`, `mcp/server.py` | `tests/unit/test_file_status.py`, `tests/integration/test_api.py::test_file_status` |
 | IDX-01 Index a folder, respecting .gitignore and skipping build folders | partial | `index/indexer.py` | `tests/unit/test_store.py::test_gitignore_respected` |
 | IDX-04 Stable symbol IDs | done | `core/ids.py` | `tests/unit/test_ids.py` |
-| NAV-01 Symbol search (name, qualified name; kind and language filters to come) | partial | `store/repo.py` | `tests/unit/test_store.py::test_docstring_search` |
+| NAV-01 Symbol search by name, qualified name, kind and language (service, REST, WebSocket, MCP; UI search box comes with the tree view) | done | `store/repo.py`, `services/core.py`, `api/app.py`, `mcp/server.py` | `tests/unit/test_store.py::test_docstring_search`, `tests/unit/test_search.py`, `tests/integration/test_api.py::test_search_symbol_and_edges` |
 | (arch) MCP tools for agents (spec: MCP tools section) | partial | `mcp/server.py` | `tests/integration/test_api.py::test_mcp_tools_local` |
 | (arch) REST API with problem-details errors (ADR-23) | done | `api/app.py` | `tests/integration/test_api.py::test_errors_are_problem_details` |
 | (arch) WebSocket protocol (ADR-19) | done | `api/app.py`, `core/events.py` | `tests/integration/test_api.py::test_websocket_hello_request_and_events` |

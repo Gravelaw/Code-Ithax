@@ -358,7 +358,7 @@ The MCP server gives agents the same index the UI uses, through 24 tools, 6 reso
 
 | Tool | Inputs | Returns | Side effect |
 | --- | --- | --- | --- |
-| search\_symbols | query, kind?, lang?, limit | Symbol IDs, signatures, locations | None |
+| search\_symbols | query, kind? (list), lang? (list), limit, offset | Symbol IDs, signatures, locations | None |
 | get\_symbol | symbol\_id | Source, docstring, span, kind, note count, index freshness | None |
 | file\_outline | path | Symbols in the file as a tree | None |
 | module\_graph | path\_prefix, level (module or file) | Aggregated nodes and edges with counts | None |

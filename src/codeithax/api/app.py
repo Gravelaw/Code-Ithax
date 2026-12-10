@@ -153,8 +153,11 @@ def create_app(services: Services, token: str, port: int) -> FastAPI:
         return await call(services.cancel_job, ws, job_id)
 
     @app.get("/api/v1/ws/{ws}/symbols")
-    async def search(ws: str, q: str, limit: int = 50, offset: int = 0) -> dict[str, Any]:
-        return await call(services.search_symbols, ws, q, limit, offset)
+    async def search(
+        ws: str, q: str, limit: int = 50, offset: int = 0, kind: str | None = None, lang: str | None = None
+    ) -> dict[str, Any]:
+        """Symbol search. ``kind`` and ``lang`` take one value or a comma-separated list."""
+        return await call(services.search_symbols, ws, q, limit, offset, kind, lang)
 
     @app.get("/api/v1/ws/{ws}/symbol")
     async def symbol(ws: str, id: str) -> dict[str, Any]:
