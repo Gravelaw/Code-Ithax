@@ -19,8 +19,7 @@ describe("api client", () => {
     });
     const url = new URL(f.calls[0]?.url ?? "");
     expect(url.pathname).toBe("/api/v1/ws/w1/symbols");
-    // Arrays go out as repeated parameters, which the server combines (comma lists work too).
-    expect(url.searchParams.getAll("kind")).toEqual(["function", "method"]);
+    expect(url.searchParams.getAll("kind")).toEqual(["function", "method"]); // repeated, as the API takes it
     expect(url.searchParams.getAll("lang")).toEqual(["py"]);
     expect(f.calls[0]?.credentials).toBe("same-origin");
   });

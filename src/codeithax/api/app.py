@@ -20,8 +20,10 @@ from typing import Annotated, Any, TypeVar
 import anyio
 from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.routing import APIRoute
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel
+from starlette.routing import Match
 
 from codeithax.core import logging as clog
 from codeithax.core.errors import CodeIthaxError
@@ -280,6 +282,21 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
     @app.get("/{path:path}", include_in_schema=False)
     async def web_app(path: str) -> Response:
         if path == "api" or path.startswith("api/"):
+            scope = {"type": "http", "path": f"/{path}", "method": "GET"}
+            allowed = sorted(
+                m
+                for r in app.router.routes
+                if isinstance(r, APIRoute) and r.matches(scope)[0] == Match.PARTIAL
+                for m in r.methods or ()
+            )
+            if allowed:
+                err = CodeIthaxError("method_not_allowed", f"GET is not allowed on /{path}")
+                return JSONResponse(
+                    err.problem(f"/{path}"),
+                    err.status,
+                    headers={"allow": ", ".join(allowed)},
+                    media_type="application/problem+json",
+                )
             raise CodeIthaxError("not_found", f"no route /{path}")
         index = root / "index.html"
         if not index.is_file():

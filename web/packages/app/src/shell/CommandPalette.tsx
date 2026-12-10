@@ -1,0 +1,62 @@
+import { useNavigate } from "@tanstack/react-router";
+import {
+  Autocomplete,
+  Dialog,
+  Input,
+  Menu,
+  MenuItem,
+  Modal,
+  ModalOverlay,
+  SearchField,
+  useFilter,
+} from "react-aria-components";
+import { type ThemeChoice, useTheme } from "../theme.ts";
+
+type Command = { id: string; label: string; run: () => void };
+
+/** ⌘K palette: every action is a command (design/system/README.md, principle 8). */
+export function CommandPalette({ isOpen, onOpenChange }: { isOpen: boolean; onOpenChange: (open: boolean) => void }) {
+  const navigate = useNavigate();
+  const setTheme = useTheme((s) => s.setChoice);
+  const { contains } = useFilter({ sensitivity: "base" });
+  const theme = (choice: ThemeChoice, label: string): Command => ({
+    id: `theme-${choice}`,
+    label,
+    run: () => setTheme(choice),
+  });
+  const commands: Command[] = [
+    { id: "go-explorer", label: "Go to Explorer", run: () => navigate({ to: "/explorer" }) },
+    { id: "go-index-status", label: "Go to Index status", run: () => navigate({ to: "/index-status" }) },
+    theme("paper", "Use the Paper theme (light)"),
+    theme("ink", "Use the Ink theme (dark)"),
+    theme("system", "Follow the system theme"),
+  ];
+  return (
+    <ModalOverlay className="cx-scrim" isOpen={isOpen} onOpenChange={onOpenChange} isDismissable>
+      <Modal className="cx-palette">
+        <Dialog aria-label="Command palette">
+          <Autocomplete filter={contains}>
+            <SearchField aria-label="Search commands" autoFocus className="cx-palette-input">
+              <Input placeholder="Type a command" />
+            </SearchField>
+            <Menu
+              items={commands}
+              className="cx-palette-list"
+              renderEmptyState={() => <p className="cx-empty">No command matches.</p>}
+              onAction={(id) => {
+                commands.find((c) => c.id === id)?.run();
+                onOpenChange(false);
+              }}
+            >
+              {(c) => (
+                <MenuItem id={c.id} className="cx-palette-item">
+                  {c.label}
+                </MenuItem>
+              )}
+            </Menu>
+          </Autocomplete>
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}
