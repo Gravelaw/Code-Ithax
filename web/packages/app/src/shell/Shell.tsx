@@ -11,7 +11,12 @@ const NAV = [
   { to: "/index-status", label: "Index status" },
 ] as const;
 
-const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+const platform =
+  typeof navigator === "undefined"
+    ? ""
+    : ((navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform ??
+      navigator.userAgent);
+const isMac = /Mac|iPhone|iPad/i.test(platform);
 export const paletteKey = isMac ? "⌘K" : "Ctrl K";
 
 /** The app shell: top bar, navigation rail, the screen's panes and the status line. */

@@ -641,7 +641,7 @@
     },
     "/api/v1/ws/{ws}/symbols": {
       "get": {
-        "description": "Symbol search. ``kind`` and ``lang`` take one value or a comma-separated list.",
+        "description": "Symbol search. ``kind`` and ``lang`` may repeat, and each value may be a comma-separated list.",
         "operationId": "search_api_v1_ws__ws__symbols_get",
         "parameters": [
           {
@@ -689,7 +689,10 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"
@@ -705,7 +708,10 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"

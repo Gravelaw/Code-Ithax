@@ -5,7 +5,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "./App.tsx";
-import { applyTheme } from "./theme.ts";
+import { applyTheme, useTheme } from "./theme.ts";
 
 type Routes = Record<string, [number, unknown]>;
 
@@ -83,6 +83,13 @@ describe("shell", () => {
 });
 
 describe("theme", () => {
+  it("restores the saved choice on load", async () => {
+    localStorage.setItem("codeithax.theme", JSON.stringify({ state: { choice: "paper" }, version: 0 }));
+    await useTheme.persist.rehydrate();
+    expect(useTheme.getState().choice).toBe("paper");
+    expect(document.documentElement.dataset.theme).toBe("paper");
+  });
+
   it("sets or clears data-theme", () => {
     const el = document.createElement("html");
     applyTheme("paper", el);
