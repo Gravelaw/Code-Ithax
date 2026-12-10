@@ -295,3 +295,34 @@ the Codex code review that the owner's other projects already use.
 - Enabling Codex review for this repository is a manual step in Codex's settings; nothing in this
   repository can switch it on or off.
 
+
+## ADR-27 Overview and call tree draw SVG from server-aggregated graphs; graph libraries wait for the focus graph
+
+Status: accepted 2026-12-10. Replaces ADR-05 (architecture doc) for the Overview (VIEW-01) and the call
+tree (VIEW-08); the Focus graph (VIEW-02) and Test map still decide their library when they are built.
+
+**Problem.** ADR-05 chose Sigma.js with graphology (WebGL) for the Overview and Cytoscape.js with ELK for
+the nested views, with layout in a web worker, so that the client could draw tens of thousands of nodes.
+Since then the server aggregates instead: `/graph/modules` returns folders or files under a path prefix,
+capped by `limit` (200 by default) and marked `truncated`, and `/symbol/calls` walks at most 5 levels with
+a node limit. The client never holds a graph large enough to need WebGL, and the call tree (#46) already
+shipped as plain DOM.
+
+**Decision.**
+- The Overview draws the capped module graph as SVG with a small layered layout of our own
+  (`web/packages/app/src/screens/overview/layout.ts`): dependencies point left to right, cycles are drawn
+  as back edges, and a folder drills down to its files. The layout runs on the main thread; it is linear
+  in nodes and edges.
+- The call tree stays a DOM tree.
+- No graph library is added for these views. A view that needs compound nodes, free layout or more than
+  about 500 nodes on screen (the Focus graph, VIEW-02, is the first candidate) picks its library in its
+  own ADR, checked against the licence policy (ADR-17).
+
+**Consequences.**
+- No WebGL, worker or library bundle for the first two graph views; nodes are real DOM elements, so they
+  are keyboard-focusable and testable with Testing Library.
+- The scale target moves to the server: a large project is read by narrowing the prefix or the
+  confidence filter, and the truncation note says so. Drawing thousands of nodes at once is ruled out for
+  these views.
+- `docs/product/architecture.md` (the Graph pane and the libraries table) is superseded on this point by
+  this ADR until the next export of the Architecture doc.
