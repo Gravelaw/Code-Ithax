@@ -230,6 +230,45 @@ def test_jedi_never_imports_a_workspace_package_an_import_finder_maps(
     assert not marker.exists()
 
 
+def test_the_guard_ignores_what_the_server_imported_from_elsewhere(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The server imported ``ithax_probe2`` from a folder the helper does not search (PYTHONPATH, say),
+    and an editable install maps the same name to the workspace: the helper's import would run the
+    workspace's copy, so the guard must refuse."""
+    import importlib.abc
+    import importlib.machinery
+    import importlib.util
+    import sys
+    from types import ModuleType
+
+    from codeithax.precise.jedi_upgrade import loads_from
+
+    elsewhere = _write(tmp_path / "elsewhere", {"ithax_probe2/__init__.py": ""})
+    root = _write(tmp_path / "p", {"ithax_probe2/__init__.py": ""}).resolve()
+
+    class Editable(importlib.abc.MetaPathFinder):
+        def find_spec(
+            self, name: str, path: object, target: ModuleType | None = None
+        ) -> importlib.machinery.ModuleSpec | None:
+            if name != "ithax_probe2":
+                return None
+            pkg = root / "ithax_probe2"
+            return importlib.util.spec_from_file_location(
+                name, pkg / "__init__.py", submodule_search_locations=[str(pkg)]
+            )
+
+    monkeypatch.setattr(sys, "meta_path", [*sys.meta_path, Editable()])  # after the path finder
+    monkeypatch.syspath_prepend(str(elsewhere))
+    try:
+        importlib.import_module("ithax_probe2")  # the server's copy, from outside the workspace
+        helper_path = [p for p in sys.path if p != str(elsewhere)]
+        assert loads_from("ithax_probe2", root, helper_path)
+        assert not loads_from("json", root, helper_path)  # the check is not refusing everything
+    finally:
+        sys.modules.pop("ithax_probe2", None)
+
+
 def test_a_confirmed_call_is_listed_once(tmp_path: Path, services: Services) -> None:
     root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": USER.replace("e.start()", "e.start()\n    make()")})
     wid = str(services.open_workspace(root)["id"])
@@ -295,8 +334,11 @@ def test_the_helper_gets_no_secrets_and_stops_on_close(tmp_path: Path, monkeypat
     JediResolver(root).resolve("b.py", USER.encode(), [CallSite(1, 6, 4, "start")])
     assert len(created) == 1 and created[0] is not None
     assert "CODEITHAX_TEST_SECRET" not in created[0] and "PYTHONPATH" not in created[0]
-    helper = jedi_upgrade._env._subprocess  # type: ignore[union-attr]
-    close_helper()
+    try:
+        # Jedi has no public way to stop its helper; if these private names change, this fails.
+        helper = jedi_upgrade._env._subprocess  # type: ignore[union-attr]
+    finally:
+        close_helper()
     assert jedi_upgrade._env is None and helper._get_process().poll() is not None  # stopped
 
 

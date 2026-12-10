@@ -14,9 +14,11 @@ Two checks keep workspace code from running without trust (ADR-18):
   for trust;
 - ``_guarded_load`` wraps that function and refuses, trusted or not, a module whose top-level package
   any import finder would load from the workspace (an editable install of the project into our
-  environment, say). Jedi treats a refused module as one it cannot import. The check reads the
-  server's own ``sys.modules`` and ``sys.meta_path``; the helper runs the same interpreter with the same
-  site setup (``.pth`` finders included), so it finds the same files.
+  environment, say). Jedi treats a refused module as one it cannot import. The helper imports afresh,
+  on the path Jedi passes, so the check ignores what the server has imported and asks every finder about
+  that path. The finders come from the server's ``sys.meta_path``: the helper runs the same interpreter
+  with the same site setup (``.pth`` finders, the same user site), and a finder the server has but the
+  helper lacks can only refuse more.
 """
 
 from __future__ import annotations
@@ -40,15 +42,22 @@ log = get_logger("precise")
 # Jedi keeps process-wide caches and is not documented as thread-safe; jobs for two workspaces share it.
 _JEDI = threading.Lock()
 _env: jedi.api.environment.Environment | None = None
-# All the helper is given of the server's environment: what an interpreter needs to start. Not tokens or
-# keys, and not PYTHONPATH and friends, which could put the workspace on the helper's path.
-_HELPER_ENV = ("PATH", "HOME", "USERPROFILE", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE")
-_HELPER_ENV_WINDOWS = ("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR")
+# All the helper is given of the server's environment: what an interpreter needs to start, and what picks
+# its user site (whose .pth files install import finders). Not tokens or keys, and not PYTHONPATH, which
+# could put the workspace on the helper's path.
+_HELPER_ENV = (
+    *("PATH", "HOME", "USERPROFILE", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE"),
+    *("PYTHONHOME", "PYTHONUSERBASE", "PYTHONNOUSERSITE"),
+)
+_HELPER_ENV_WINDOWS = ("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "APPDATA")
 
 
 def helper_env() -> dict[str, str]:
     keep = (*_HELPER_ENV, *_HELPER_ENV_WINDOWS)
-    return {k: v for k, v in os.environ.items() if k.upper() in keep}
+    env = {k: v for k, v in os.environ.items() if k.upper() in keep}
+    if sys.flags.no_user_site:
+        env["PYTHONNOUSERSITE"] = "1"  # the server runs without its user site (-s); so must the helper
+    return env
 
 
 def _environment() -> jedi.api.environment.Environment:
@@ -92,17 +101,12 @@ def _inside(place: str, ws: Path) -> bool:
         return True  # cannot tell: treat it as the workspace
 
 
-def loads_from(top: str, ws: Path, search: list[str] | None = None) -> bool:
-    """Whether importing the top-level module ``top`` here would run a file from ``ws``.
-
-    An imported module is judged by its file and package path. Otherwise every finder on
-    ``sys.meta_path`` is asked, as ``import`` would ask it; for a top-level name finding a spec imports
-    nothing. ``search`` is the path the path-based finder searches (Jedi passes its own).
-    """
-    mod = sys.modules.get(top)
-    if mod is not None:
-        places = [getattr(mod, "__file__", None) or "", *list(getattr(mod, "__path__", None) or [])]
-        return any(_inside(p, ws) for p in places if p)
+def loads_from(top: str, ws: Path, search: list[str]) -> bool:
+    """Whether a fresh import of the top-level module ``top`` on the path ``search`` could run a file
+    from ``ws``. Every finder on ``sys.meta_path`` is asked (the path-based one about ``search``), not
+    only the first that answers, so a finder order that differs in the helper cannot hide one; for a
+    top-level name, finding a spec imports nothing. What the server itself has imported is ignored: the
+    helper may not see the same path."""
     for finder in sys.meta_path:
         find = getattr(finder, "find_spec", None)
         if find is None:
@@ -113,7 +117,8 @@ def loads_from(top: str, ws: Path, search: list[str] | None = None) -> bool:
             return True
         if spec is not None:
             places = [spec.origin or "", *list(spec.submodule_search_locations or [])]
-            return any(_inside(p, ws) for p in places if p and p not in ("built-in", "frozen"))
+            if any(_inside(p, ws) for p in places if p and p not in ("built-in", "frozen")):
+                return True
     return False
 
 
