@@ -21,3 +21,4 @@ checks in AGENTS.md "Code Review Rules" (ADR-26).
 | 24 | Resource limits, not a sandbox | [0013](0013-phase-0-foundation-decisions.md#adr-24-resource-limits-not-a-sandbox) |
 | 25 | Role-review agents approve protected files (replaced by ADR-26) | [0013](0013-phase-0-foundation-decisions.md#adr-25-role-review-agents-approve-protected-files) |
 | 26 | Codex reviews pull requests; the role-review agents are removed | [0013](0013-phase-0-foundation-decisions.md#adr-26-codex-reviews-pull-requests-the-role-review-agents-are-removed) |
+| 28 | C++ symbols: overload tags, declarations and includes | [0013](0013-phase-0-foundation-decisions.md#adr-28-c-symbols-overload-tags-declarations-and-includes) |

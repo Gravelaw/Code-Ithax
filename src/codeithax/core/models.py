@@ -82,20 +82,27 @@ class Definition:
     docstring: str | None = None
     body_hash: bytes | None = None
     is_test: bool = False
-    overload: str | None = None
+    overload: str | None = None  # C++: a hash of the parameter types (core.ids.overload_tag)
+
+    @property
+    def key(self) -> str:
+        """How the file's other facts name this definition (``parent_qualname``, ``src_qualname``,
+        ``local_target``): its qualified name, plus ``#<overload tag>`` when it has one, because C++
+        overloads share a qualified name."""
+        return f"{self.qualname}#{self.overload}" if self.overload else self.qualname
 
 
 @dataclass(slots=True)
 class Reference:
     """A name used inside a definition that still has to be resolved to a symbol."""
 
-    src_qualname: str
+    src_qualname: str  # the referring definition's key (Definition.key)
     name: str
     kind: EdgeKind
     line: int
     col: int = 0
     args: str | None = None
-    local_target: str | None = None  # qualname in the same file, when local resolution found one
+    local_target: str | None = None  # key of a definition in the same file, when local resolution found one
     qualifier: str | None = None  # dotted name before the attribute, e.g. "geometry" in geometry.square()
 
 

@@ -15,11 +15,16 @@ References that use an import binding but whose target is not indexed (a library
 external, so the name fallback never binds them to an unrelated symbol with the same name. The one
 exception is a module next to the referring file in a plain folder: a script may import it, so the name
 fallback keeps its low-confidence edge.
+
+A C++ ``#include`` is bound to a project file by path (``IncludeIndex``); other C++ refs are left to the
+adapter's local resolution and the name fallback.
 """
 
 from __future__ import annotations
 
+import posixpath
 from collections.abc import Callable, Collection
+from typing import Any
 
 from codeithax.core.models import EdgeKind
 from codeithax.lang.javascript.adapter import module_name as js_module_name
@@ -94,6 +99,36 @@ class ModuleIndex:
         return any(f"{folder}/{top}{end}" in self.paths for end in (".py", ".pyi", "/__init__.py"))
 
 
+class IncludeIndex:
+    """C++ files by path, for ``#include``. A quoted include (``"geo/vec.hpp"``) is first looked for next
+    to the including file; then either kind (``<geo/vec.hpp>`` too) is bound to the one project file whose
+    path ends with it, as an include folder (``-I``) would find it. Two files that both end with it are
+    ambiguous and never guessed; no file at all means a system or library header."""
+
+    def __init__(self, entries: list[tuple[str, int, int]]) -> None:
+        self.path_of = {file_id: path for path, _, file_id in entries}
+        self.by_path = {path: sid for path, sid, _ in entries}
+        self.by_suffix: dict[str, set[int]] = {}
+        for path, sid, _ in entries:
+            parts = path.split("/")
+            for i in range(len(parts)):
+                self.by_suffix.setdefault("/".join(parts[i:]), set()).add(sid)
+
+    def find(self, file_id: int, spec: str) -> tuple[int | None, bool]:
+        """The file an include names, and whether it may be project code (as ``_target``)."""
+        angle = spec.startswith("<") and spec.endswith(">")
+        name = posixpath.normpath(spec[1:-1] if angle else spec)
+        if not angle:
+            here = posixpath.dirname(self.path_of.get(file_id, ""))
+            near = posixpath.normpath(posixpath.join(here, name))
+            if near in self.by_path:
+                return self.by_path[near], True
+        while name.startswith("../"):
+            name = name[3:]
+        hits = self.by_suffix.get(name, set())
+        return (next(iter(hits)), True) if len(hits) == 1 else (None, bool(hits))
+
+
 def _target(
     symbol: Callable[[int, str], int | None],
     modules: ModuleIndex,
@@ -149,6 +184,27 @@ def _target(
     return None, False
 
 
+def _decide(
+    ref: dict[str, Any],
+    target: int | None,
+    local: bool,
+    bound: list[tuple[int, int]],
+    external: list[int],
+    release: list[int],
+) -> None:
+    """Queue the answer for one ref. Only answers that differ from what is stored are written; a
+    name-bound ref is only taken over when the import tier has an answer of its own."""
+    current = ref["dst"] if ref["how"] == "import" else None
+    if target is not None:
+        if current != target:
+            bound.append((ref["id"], target))
+    elif not local:
+        if ref["how"] != "external":
+            external.append(ref["id"])  # a library: never bound by name
+    elif ref["how"] in ("import", "external"):
+        release.append(ref["id"])  # project code we could not follow: left to the name fallback
+
+
 def resolve_imports(store: Store, changed: Collection[str] | None = None) -> int:
     """Bind what the import tables can bind. Returns the number of references bound.
 
@@ -169,11 +225,16 @@ def resolve_imports(store: Store, changed: Collection[str] | None = None) -> int
 
     bindings = store.import_bindings()
     indexes: dict[str, ModuleIndex] = {}
+    includes: IncludeIndex | None = None
     bound: list[tuple[int, int]] = []
     external: list[int] = []
     release: list[int] = []
     deps: list[tuple[int, int]] = []
     for ref in pending:
+        if ref["lang"] == "cpp" and ref["kind"] == int(EdgeKind.IMPORTS):
+            includes = includes or IncludeIndex(store.module_symbols("cpp"))
+            _decide(ref, *includes.find(ref["file_id"], ref["name"]), bound, external, release)
+            continue
         namer = MODULE_NAMERS.get(ref["lang"])
         if namer is None:
             continue
@@ -219,17 +280,7 @@ def resolve_imports(store: Store, changed: Collection[str] | None = None) -> int
             target, local = None, False  # an import naming the referring symbol itself: nothing to bind
         elif target is None and not local and modules.sibling(ref["file_id"], via):
             local = True  # a neighbour in a plain folder: left to the name fallback
-        # Write only answers that differ from what is stored. A name-bound ref is only taken over when
-        # the import tier has an answer of its own.
-        current = ref["dst"] if ref["how"] == "import" else None
-        if target is not None:
-            if current != target:
-                bound.append((ref["id"], target))
-        elif not local:
-            if ref["how"] != "external":
-                external.append(ref["id"])  # a library: never bound by name
-        elif local and ref["how"] in ("import", "external"):
-            release.append(ref["id"])  # project code we could not follow: left to the name fallback
+        _decide(ref, target, local, bound, external, release)
         deps.extend((ref["id"], f) for f in read)
     decided = None if changed is None else [ref["id"] for ref in pending]
     store.bind_refs(bound, external, release, deps, decided)

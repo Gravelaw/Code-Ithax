@@ -1,0 +1,522 @@
+"""C++ adapter: structural extraction with tree-sitter (Build Plan, Phase 1; ADR-28).
+
+Definitions: namespaces, classes, structs and unions, enums, type aliases, functions and methods
+(constructors, destructors and operators included; a template is the declaration it wraps), and
+namespace-scope variables and constants. Qualified names use ``::`` (``geo::Vec3::dot``). Every
+function and method has an overload tag, a hash of its parameter types and qualifiers, so overloads get
+IDs of their own, and a declaration in a header has the same qualified name and tag as its definition in
+a source file.
+
+A function declared and defined in one file is one symbol, the definition; an out-of-line definition
+(``double Vec3::dot(...) const {}``) of a class in the same file is that class's method. A declaration
+with no definition in the file is a symbol with no body fingerprint (``body_hash`` is None), which the
+name fallback passes over when a definition with the same qualified name exists (ADR-28).
+
+References: calls (``f()``, ``ns::f()``, ``obj.f()``, ``p->f()``, ``this->f()``), ``new``, base classes
+and ``#include``. Calls are resolved in the file by C++ scope rules: the enclosing class and namespaces
+from the inside out, and among overloads the one whose parameter count fits the arguments. Calls into
+``std`` are never project code and are not recorded. An include is named as written (``geo/vec.hpp`` or
+``<vector>``); the import tier binds it to a project file (``index/resolver.py``).
+"""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+
+import tree_sitter_cpp
+from tree_sitter import Language, Node, Parser, Query, QueryCursor
+
+from codeithax.core.ids import overload_tag
+from codeithax.core.models import Definition, EdgeKind, FileFacts, Reference, SymbolKind
+from codeithax.lang.base import SubProject
+from codeithax.lang.common import GENERATED_MARK, _body_hash, _count_errors, _count_lines, _first_error, _text
+
+_CPP = Language(tree_sitter_cpp.language())
+_TEXT = Query(_CPP, "(comment) @comment (raw_string_literal) @string")
+HEADER_EXTENSIONS = (".h", ".hh", ".hpp", ".hxx", ".h++", ".ipp", ".inl", ".tpp", ".tcc")
+SOURCE_EXTENSIONS = (".cpp", ".cc", ".cxx", ".c++")
+_CLASSES = {
+    "class_specifier": SymbolKind.CLASS,
+    "struct_specifier": SymbolKind.STRUCT,
+    "union_specifier": SymbolKind.STRUCT,
+}
+_TRANSPARENT = frozenset({"preproc_if", "preproc_ifdef", "preproc_else", "preproc_elif", "preproc_elifdef"})
+_WRAPPERS = frozenset({"pointer_declarator", "reference_declarator", "attributed_declarator"})
+_IGNORED = frozenset(
+    {"comment", "access_specifier", "using_declaration", "friend_declaration", "static_assert_declaration"}
+)
+_COMPILE_DB = "compile_commands.json"
+
+
+def is_test_path(path: str) -> bool:
+    """A file of tests by the usual GoogleTest and Catch2 layouts: ``*_test.cpp``, ``*_unittest.cc``,
+    ``test_*.cpp``, or any file under a ``test``, ``tests`` or ``unittests`` folder."""
+    *folders, name = path.split("/")
+    stem = name.split(".")[0]
+    return (
+        stem.startswith("test_")
+        or stem.endswith(("_test", "_tests", "_unittest"))
+        or any(f in {"test", "tests", "unittests"} for f in folders)
+    )
+
+
+def find_compile_commands(root: Path) -> Path | None:
+    """The compilation database: ``compile_commands.json`` at the root or in a build folder one level
+    down (``build``, ``build-*``, ``out``, ``cmake-build-*``), the places CMake and Bear write it."""
+    if (root / _COMPILE_DB).is_file():
+        return root / _COMPILE_DB
+    try:
+        folders = sorted(p for p in root.iterdir() if p.is_dir())
+    except OSError:
+        return None
+    for p in folders:
+        if (p.name in {"build", "out"} or p.name.startswith(("build-", "cmake-build-"))) and (
+            p / _COMPILE_DB
+        ).is_file():
+            return p / _COMPILE_DB
+    return None
+
+
+def _squeeze(text: str) -> str:
+    """Whitespace collapsed, and dropped next to punctuation: ``const Vec3 &`` is ``const Vec3&``."""
+    text = " ".join(text.split())
+    return re.sub(r" (?=[^\w\s])|(?<=[^\w\s]) ", "", text)
+
+
+def _name_parts(node: Node | None) -> list[str] | None:
+    """The parts of a declarator's name: ``Vec3::dot`` is ``["Vec3", "dot"]``, a destructor ``~Vec3``,
+    an operator ``operator+``; template arguments are dropped. None for anything else."""
+    if node is None:
+        return None
+    t = node.type
+    if t in {"identifier", "field_identifier", "type_identifier", "namespace_identifier"}:
+        return [_text(node)]
+    if t == "destructor_name":
+        return ["~" + _text(node.named_children[0])] if node.named_children else None
+    if t == "operator_name":
+        return [_squeeze(_text(node))]
+    if t in {"template_function", "template_type", "template_method"}:
+        return _name_parts(node.child_by_field_name("name"))
+    if t == "qualified_identifier":
+        scope, name = node.child_by_field_name("scope"), node.child_by_field_name("name")
+        head = _name_parts(scope) if scope is not None else []  # `::f` names the global f
+        tail = _name_parts(name)
+        return head + tail if head is not None and tail is not None else None
+    return None
+
+
+def _join(*parts: str | None) -> str:
+    return "::".join(p for p in parts if p)
+
+
+@dataclass(slots=True)
+class _Callable:
+    key: str
+    least: int  # arguments it needs
+    most: int | None  # arguments it takes; None when variadic
+
+
+def _params(fdecl: Node) -> tuple[list[str], int, int | None]:
+    """Parameter types, as written without names or defaults, then the cv and ref qualifiers; and how
+    many arguments the function needs and takes."""
+    types: list[str] = []
+    least, variadic = 0, False
+    params = fdecl.child_by_field_name("parameters")
+    for p in params.children if params is not None else []:
+        if p.type == "...":
+            variadic = True
+            continue
+        if not p.is_named or p.type == "comment":
+            continue
+        raw = p.text or b""
+        cut = [(0, len(raw))]
+        default = p.child_by_field_name("default_value")
+        if default is not None:
+            eq = raw.rfind(b"=", 0, default.start_byte - p.start_byte)
+            cut = [(0, eq if eq >= 0 else default.start_byte - p.start_byte)]
+        else:
+            least += 1
+        ident = p.child_by_field_name("declarator")
+        while ident is not None and ident.type != "identifier":
+            ident = ident.child_by_field_name("declarator") or next(
+                (c for c in ident.named_children if c.type.endswith(("declarator", "identifier"))), None
+            )
+        if ident is not None:
+            s, e = ident.start_byte - p.start_byte, ident.end_byte - p.start_byte
+            cut = [(a, min(b, s)) for a, b in cut] + [(e, b) for a, b in cut if b > e]
+        types.append(_squeeze(b"".join(raw[a:b] for a, b in cut).decode("utf-8", "replace")))
+        if p.type == "variadic_parameter_declaration":
+            variadic = True
+            least -= 1
+    if types == ["void"]:
+        types, least = [], 0
+    quals = [_text(c) for c in fdecl.children if c.type in {"type_qualifier", "ref_qualifier"}]
+    return [*types, ")", *quals], least, None if variadic else len(types)
+
+
+def _function_declarator(node: Node | None) -> Node | None:
+    """The function declarator inside a declarator (``*f()``, ``&f()``), or None for a variable."""
+    while node is not None:
+        if node.type in {"function_declarator", "operator_cast"}:
+            return node
+        if node.type not in _WRAPPERS:
+            return None
+        node = node.child_by_field_name("declarator") or next(
+            (c for c in node.named_children if "declarator" in c.type), None
+        )
+    return None
+
+
+def _decl_name(node: Node | None) -> str:
+    """A variable declarator's name (``x``, ``*x``, ``x[4]``, ``x = 1``), or "" for anything else."""
+    while node is not None and node.type != "identifier":
+        if node.type not in {*_WRAPPERS, "init_declarator", "array_declarator"}:
+            return ""
+        node = node.child_by_field_name("declarator") or next(
+            (c for c in node.named_children if c.type == "identifier" or "declarator" in c.type), None
+        )
+    return _text(node)
+
+
+def _doc(outer: Node) -> str | None:
+    """The ``///``, ``//!`` or ``/** */`` comments just above a definition, without their markers."""
+    lines: list[str] = []
+    prev = outer.prev_named_sibling
+    row = outer.start_point[0]
+    while prev is not None and prev.type == "comment" and prev.end_point[0] >= row - 1:
+        text = _text(prev)
+        if not text.startswith(("///", "//!", "/**")):
+            break
+        lines.insert(0, text)
+        row, prev = prev.start_point[0], prev.prev_named_sibling
+    if not lines:
+        return None
+    body = "\n".join(lines).removeprefix("/**").removesuffix("*/")
+    return "\n".join(ln.strip().lstrip("/!*").strip() for ln in body.splitlines()).strip() or None
+
+
+class _Extractor:
+    def __init__(self, path: str, src: bytes) -> None:
+        self.path, self.src = path, src
+        self.facts = FileFacts(path=path, lang="cpp")
+        self._collect = False  # the first pass only learns which classes and definitions the file has
+        self._seen: Counter[str] = Counter()
+        self._bodies: set[str] = set()  # keys of functions defined with a body
+        self._classes: set[str] = set()
+        self._namespaces: set[str] = set()
+        self._opened: set[str] = set()  # namespaces already defined (a namespace may be reopened)
+        self._names: dict[str, list[_Callable]] = {}
+        # Each call or base, with the scope its name is looked up from and its argument count.
+        self._pending: list[tuple[Reference, str, int]] = []
+
+    def run(self, root: Node) -> FileFacts:
+        self._collect = True
+        self._block(root, None, None)
+        self._collect, self._seen, self._opened = False, Counter(), set()
+        self.facts.definitions.append(
+            Definition("<module>", Path(self.path).name, SymbolKind.MODULE, 1, root.end_point[0] + 1)
+        )
+        self._block(root, None, None)
+        self._resolve_locals()
+        self.facts.parse_errors = _count_errors(root)
+        self.facts.parse_error = _first_error(root)
+        counts = _count_lines(root, self.src, _TEXT)
+        self.facts.loc_code, self.facts.loc_comment, self.facts.loc_blank = counts
+        self.facts.is_test_file = is_test_path(self.path)
+        name = self.path.rsplit("/", 1)[-1]
+        self.facts.is_generated = (
+            name.endswith((".pb.h", ".pb.cc"))
+            or name.startswith("moc_")
+            or any(
+                c.start_byte < 1024 and GENERATED_MARK.search(c.text or b"")
+                for c in QueryCursor(_TEXT).captures(root).get("comment", [])
+            )
+        )
+        return self.facts
+
+    # -- definitions ---------------------------------------------------------------
+    def _define(
+        self,
+        node: Node,
+        outer: Node,
+        qual: str,
+        kind: SymbolKind,
+        parent: str | None,
+        signature: str,
+        overload: str | None = None,
+        arity: tuple[int, int | None] = (0, None),
+        body: bool = True,
+    ) -> str:
+        tag = f"#{overload}" if overload else ""
+        base, name = qual, qual.rsplit("::", 1)[-1]
+        if self._collect and not body:
+            return qual + tag  # the first pass counts only definitions, as the second does once it skips these
+        self._seen[qual + tag] += 1
+        if self._seen[qual + tag] > 1:
+            qual = f"{qual}~{self._seen[qual + tag]}"  # ADR-16
+        key = qual + tag
+        if self._collect:
+            if body:
+                self._bodies.add(key)
+            return key
+        if body:  # a call is bound to a definition; a declaration is left to the name fallback (ADR-28)
+            self._names.setdefault(base, []).append(_Callable(key, *arity))
+        self.facts.definitions.append(
+            Definition(
+                qualname=qual,
+                name=name,
+                kind=kind,
+                start_line=outer.start_point[0] + 1,
+                end_line=outer.end_point[0] + 1,
+                start_col=outer.start_point[1],
+                end_col=outer.end_point[1],
+                parent_qualname=parent or "<module>",
+                signature=" ".join(signature.split())[:200],
+                docstring=_doc(outer),
+                body_hash=_body_hash(node) if body else None,
+                overload=overload,
+            )
+        )
+        return key
+
+    def _items(self, node: Node) -> list[Node]:
+        """The declarations in a block, through ``#if`` and ``#ifdef`` sections (not their conditions)."""
+        out: list[Node] = []
+        for i, child in enumerate(node.children):
+            if not child.is_named or node.field_name_for_child(i) == "condition":
+                continue
+            out.extend(self._items(child) if child.type in _TRANSPARENT else [child])
+        return out
+
+    def _block(self, node: Node, scope: str | None, cls: str | None) -> None:
+        """The declarations of a file, namespace, ``extern "C"`` block or class body."""
+        for item in self._items(node):
+            self._item(item, item, scope, cls)
+
+    def _item(self, item: Node, outer: Node, scope: str | None, cls: str | None) -> None:
+        t = item.type
+        if t == "template_declaration":
+            inner = [c for c in item.named_children if c.type != "template_parameter_list"]
+            if inner:
+                self._item(inner[-1], outer, scope, cls)
+        elif t == "preproc_include":
+            self._include(item)
+        elif t == "namespace_definition":
+            self._namespace(item, outer, scope)
+        elif t == "linkage_specification":
+            body = item.child_by_field_name("body")
+            if body is not None and body.type == "declaration_list":
+                self._block(body, scope, cls)
+            elif body is not None:
+                self._item(body, outer, scope, cls)
+        elif t == "function_definition":
+            self._function(item, outer, scope, cls)
+        elif t in {"declaration", "field_declaration"}:
+            self._declaration(item, outer, scope, cls)
+        elif t in _CLASSES or t == "enum_specifier":
+            self._type(item, outer, scope)
+        elif t == "type_definition":
+            kind = item.child_by_field_name("type")
+            if kind is not None and (kind.type in _CLASSES or kind.type == "enum_specifier"):
+                self._type(kind, kind, scope)
+            for i, d in enumerate(item.children):
+                if item.field_name_for_child(i) == "declarator" and d.type == "type_identifier":
+                    self._define(item, outer, _join(scope, _text(d)), SymbolKind.TYPE_ALIAS, scope, _text(item))
+        elif t == "alias_declaration":
+            name = _text(item.child_by_field_name("name"))
+            if name:
+                self._define(item, outer, _join(scope, name), SymbolKind.TYPE_ALIAS, scope, _text(item))
+        elif t not in _IGNORED and not t.startswith("preproc_") and not self._collect:
+            self._calls(item, scope or "<module>", scope or "")
+
+    def _namespace(self, item: Node, outer: Node, scope: str | None) -> None:
+        name = item.child_by_field_name("name")
+        parts = [_text(c) for c in name.named_children] if name is not None and name.named_children else [_text(name)]
+        ns = scope
+        for part in [p for p in parts if p] if name is not None else []:  # anonymous: its names stay outside
+            inner = _join(ns, part)
+            self._namespaces.add(inner)
+            if inner not in self._opened:
+                self._opened.add(inner)
+                self._define(item, outer, inner, SymbolKind.NAMESPACE, ns, f"namespace {_text(name)}")
+            ns = inner
+        body = item.child_by_field_name("body")
+        if body is not None:
+            self._block(body, ns, None)
+
+    def _type(self, node: Node, outer: Node, scope: str | None) -> None:
+        """A class, struct, union or enum with a body; a forward declaration is not a symbol."""
+        parts, body = _name_parts(node.child_by_field_name("name")), node.child_by_field_name("body")
+        if not parts or body is None:
+            return
+        qual = _join(scope, *parts)
+        container = _join(scope, *parts[:-1])
+        parent = container if container in self._classes or container in self._namespaces else scope
+        if node.type == "enum_specifier":
+            self._define(node, outer, qual, SymbolKind.ENUM, parent, _text(node).split("{")[0])
+            return
+        self._classes.add(qual)
+        key = self._define(node, outer, qual, _CLASSES[node.type], parent, _text(node).split("{")[0])
+        for clause in node.named_children if not self._collect else []:
+            if clause.type != "base_class_clause":
+                continue
+            for base in clause.named_children:
+                bparts = _name_parts(base)
+                if bparts:
+                    ref = Reference(key, bparts[-1], EdgeKind.INHERITS, base.start_point[0] + 1, base.start_point[1])
+                    ref.qualifier = _join(*bparts[:-1]) or None
+                    self.facts.references.append(ref)
+                    self._pending.append((ref, container, 0))
+        self._block(body, qual, qual)
+
+    def _function(self, item: Node, outer: Node, scope: str | None, cls: str | None) -> None:
+        fdecl = _function_declarator(item.child_by_field_name("declarator"))
+        key = self._callable(item, outer, fdecl, scope, cls, body=True) if fdecl is not None else None
+        if key is None:
+            if not self._collect:
+                self._calls(item, scope or "<module>", scope or "")
+            return
+        if self._collect:
+            return
+        qual = key.split("#")[0]
+        container = qual.rsplit("::", 1)[0] if "::" in qual else ""
+        for i, part in enumerate(item.children):
+            if part.is_named and item.field_name_for_child(i) not in {"type", "declarator"}:
+                self._calls(part, key, container)
+
+    def _callable(
+        self, item: Node, outer: Node, fdecl: Node, scope: str | None, cls: str | None, body: bool
+    ) -> str | None:
+        """Define a function or method; returns its key, or None when it has no name we can use."""
+        if fdecl.type == "operator_cast":  # operator int() const
+            parts: list[str] | None = [_squeeze(f"operator {_text(fdecl.child_by_field_name('type'))}")]
+            fdecl = fdecl.child_by_field_name("declarator") or fdecl
+        else:
+            parts = _name_parts(fdecl.child_by_field_name("declarator"))
+        if not parts:
+            return None
+        types, least, most = _params(fdecl)
+        tag = overload_tag(types)
+        qual = _join(scope, *parts)
+        if len(parts) > 1:  # an out-of-line definition: Vec3::dot, geo::length
+            container = _join(scope, *parts[:-1])
+            known = container in self._classes or container in self._namespaces
+            parent = container if known else scope
+            kind = SymbolKind.FUNCTION if container in self._namespaces else SymbolKind.METHOD
+        else:
+            parent, kind = scope, SymbolKind.METHOD if cls else SymbolKind.FUNCTION
+        if not body and f"{qual}#{tag}" in self._bodies:
+            return None  # declared and defined in this file: the definition is the symbol
+        start = item.child_by_field_name("body")
+        sig = _text(item)[: start.start_byte - item.start_byte] if start is not None else _text(item).rstrip(";")
+        return self._define(item, outer, qual, kind, parent, sig, tag, (least, most), body)
+
+    def _declaration(self, item: Node, outer: Node, scope: str | None, cls: str | None) -> None:
+        kind = item.child_by_field_name("type")
+        if kind is not None and (kind.type in _CLASSES or kind.type == "enum_specifier"):
+            self._type(kind, kind if item.child_by_field_name("declarator") else outer, scope)
+        words = {_text(c) for c in item.children if c.type in {"type_qualifier", "storage_class_specifier"}}
+        for i, d in enumerate(item.children):
+            if item.field_name_for_child(i) != "declarator":
+                continue
+            fdecl = _function_declarator(d)
+            if fdecl is not None:
+                self._callable(item, outer, fdecl, scope, cls, body=False)
+                continue
+            value = d.child_by_field_name("value") if d.type == "init_declarator" else None
+            name = _decl_name(d)
+            if cls is None and name and ("extern" not in words or value is not None):
+                const = bool(words & {"const", "constexpr"})
+                kind_ = SymbolKind.CONSTANT if const else SymbolKind.VARIABLE
+                self._define(item, outer, _join(scope, name), kind_, scope, _text(item).rstrip(";"))
+            if value is not None and not self._collect:
+                self._calls(value, scope or "<module>", scope or "")
+        default = item.child_by_field_name("default_value")
+        if default is not None and not self._collect:  # a member's default initializer
+            self._calls(default, cls or scope or "<module>", scope or "")
+
+    # -- references ----------------------------------------------------------------
+    def _include(self, item: Node) -> None:
+        path = item.child_by_field_name("path")
+        if path is None or self._collect:
+            return
+        spec = _text(path) if path.type == "system_lib_string" else _text(path).strip('"')
+        if spec:
+            self.facts.references.append(Reference("<module>", spec, EdgeKind.IMPORTS, item.start_point[0] + 1))
+
+    def _call(
+        self, owner: str, scope: str | None, at: Node, parts: list[str], args: Node | None, qualifier: str | None = None
+    ) -> None:
+        """Record a call; ``scope`` is where its name is looked up in this file, None to leave it to the
+        other tiers (``obj.f()``: the type of ``obj`` is not known here)."""
+        if scope is not None:
+            qualifier = _join(*parts[:-1]) or None
+        if qualifier is not None and (qualifier == "std" or qualifier.startswith("std::")):
+            return  # the standard library is never project code
+        arg_text = " ".join(_text(args).split())[:200] if args is not None else None
+        ref = Reference(owner, parts[-1], EdgeKind.CALLS, at.start_point[0] + 1, at.start_point[1], arg_text)
+        ref.qualifier = qualifier
+        self.facts.references.append(ref)
+        if scope is not None:
+            nargs = sum(1 for a in args.named_children if a.type != "comment") if args is not None else 0
+            self._pending.append((ref, scope, nargs))
+
+    def _calls(self, node: Node, owner: str, scope: str) -> None:
+        """Calls and ``new`` in a statement or expression; a lambda's calls belong to its owner."""
+        stack = [node]
+        while stack:
+            n = stack.pop()
+            kids = list(n.named_children)
+            if n.type in {"call_expression", "new_expression"}:
+                fn = n.child_by_field_name("function") or n.child_by_field_name("type")
+                args = n.child_by_field_name("arguments")
+                kids = [args] if args is not None else []
+                if fn is not None and fn.type == "field_expression":
+                    obj, fparts = fn.child_by_field_name("argument"), _name_parts(fn.child_by_field_name("field"))
+                    if obj is not None and obj.type == "this":
+                        if fparts:
+                            self._call(owner, scope, n, fparts, args)  # this->f() is looked up like f()
+                    elif obj is not None:
+                        if fparts:
+                            self._call(owner, None, n, fparts, args, _text(obj) if obj.type == "identifier" else None)
+                        kids.append(obj)
+                elif (parts := _name_parts(fn)) is not None:
+                    self._call(owner, scope, n, parts, args)
+                elif fn is not None and n.type == "call_expression":
+                    kids.append(fn)  # make()(), (*fp)()
+            stack.extend(reversed(kids))
+
+    def _resolve_locals(self) -> None:
+        """Bind calls and bases to a definition in this file, looking from the innermost scope out; the
+        first scope that has the name decides, as in C++."""
+        for ref, scope, nargs in self._pending:
+            name = _join(ref.qualifier, ref.name)
+            parts = scope.split("::") if scope else []
+            for i in range(len(parts), -1, -1):
+                found = self._names.get(_join(*parts[:i], name))
+                if found:
+                    fits = [c for c in found if c.least <= nargs and (c.most is None or nargs <= c.most)]
+                    pick = found if len(found) == 1 else fits
+                    ref.local_target = pick[0].key if len(pick) == 1 else None
+                    break
+
+
+class CppAdapter:
+    lang_id: str = "cpp"
+    file_globs: tuple[str, ...] = tuple(f"*{ext}" for ext in (*SOURCE_EXTENSIONS, *HEADER_EXTENSIONS))
+
+    def __init__(self) -> None:
+        self._parser = Parser(_CPP)
+
+    def detect_projects(self, root: Path) -> list[SubProject]:
+        if (root / "CMakeLists.txt").exists():
+            return [SubProject(root=root, name=root.name, kind="cmake")]
+        if find_compile_commands(root) is not None:
+            return [SubProject(root=root, name=root.name, kind="compile_commands")]
+        return []
+
+    def extract(self, path: str, src: bytes) -> FileFacts:
+        return _Extractor(path, src).run(self._parser.parse(src).root_node)

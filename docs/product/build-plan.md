@@ -42,8 +42,10 @@ Explorer search (#22), inspector Code and Relations tabs (#27), file tree (#29),
 2. `tsconfig.json` paths and workspace packages (IDX-03), with #40's follow-ups: the name fallback
    stays within one language, ambiguous module names, `require` edge cases, an incremental-equals-full
    test for JS and TS.
-3. C++ adapter (IDX-02, IDX-03): includes, namespaces, classes, overload tags; `compile_commands.json`
-   detection. The last language for G1.
+3. In review: C++ adapter (IDX-02, IDX-03; ADR-28): includes, namespaces, classes, overload tags;
+   `compile_commands.json` detection. The last language for G1. Follow-ups: use the compilation
+   database's include folders to break ties between headers with the same path suffix; `using`
+   declarations and directives; C++ in the dogfood and benchmark scripts.
 4. Owner-approved CI changes: a CI job on the minimum SQLite version (3.43); a timed check of the 1 s
    re-index budget. (The role-review follow-ups are dropped: Codex replaced it, ADR-26.)
 5. Edge confidence filters in MCP and REST (IDX-05); open in editor (VS Code, JetBrains, custom).
