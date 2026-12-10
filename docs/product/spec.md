@@ -422,7 +422,7 @@ The numbers below are design targets, measured on a laptop with 8 cores and 16 G
 | NFR-01 | Initial index speed | 100,000 lines of code indexed in under 60 seconds in structural mode. |
 | NFR-02 | Incremental update | A saved file is re-indexed and visible in the UI in under 1 second. |
 | NFR-03 | Query speed | Symbol search under 50 ms. Focus graph (2 hops) under 200 ms. Project stats under 300 ms. |
-| NFR-04 | UI rendering | Overview graph stays smooth (above 30 frames per second) up to 20,000 visible nodes. Focus graph limited to 2,000 visible nodes. |
+| NFR-04 | UI rendering | The Overview shows a server-aggregated graph of at most 2,000 folders or files (200 by default) and stays smooth (above 30 frames per second) at that cap; a larger project is read by drilling into folders or narrowing the confidence filter (ADR-27). Focus graph limited to 2,000 visible nodes. |
 | NFR-05 | Memory | Under 1.5 GB for a 1 million line repository. |
 | NFR-06 | Reliability | A parser error in one file never stops indexing of other files. Crashed jobs can be retried. |
 | NFR-07 | Data safety | The index can always be rebuilt from source. Notes are never lost: they are backed up before migrations. |
