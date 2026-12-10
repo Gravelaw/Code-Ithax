@@ -41,16 +41,46 @@ export function isNarrowed(f: Filters): boolean {
   );
 }
 
-/** Whether a filter the inspector lists apply (Edges or Confidence) is on: only then may an empty list
- * blame the filters. */
+/** Whether a filter the server applies to the focus graph (Edges or Confidence) is on: with nothing
+ * hidden on the client, only then may an empty graph blame the filters. */
 export function listNarrowed(f: Filters): boolean {
   return f.kinds.length < ALL_KINDS.length || f.minConfidence !== "low";
 }
 
-/** Whether the Symbols or Language filter is on; those two reach the focus graph and the file tree,
- * not the inspector lists yet. */
-export function graphOnlyNarrowed(f: Filters): boolean {
-  return f.symbols.length < ALL_SYMBOLS.length || f.hideLangs.length > 0;
+/** Every symbol kind the index writes (`SymbolKind`), so a Symbols pick can be sent as the kinds it
+ * keeps: the kinds of the picked groups and the kinds in no group, which always show. */
+export const INDEX_SYMBOL_KINDS = [
+  "module",
+  "class",
+  "struct",
+  "function",
+  "method",
+  "variable",
+  "constant",
+  "import",
+  "test",
+  "block",
+  "cell",
+  "attribute",
+  "interface",
+  "enum",
+  "type_alias",
+  "namespace",
+];
+
+/** The `symbol_kinds` query parameter of /references for the picked groups; none when all are picked. */
+export function symbolKindsParam(symbols: string[]): string | undefined {
+  if (symbols.length === ALL_SYMBOLS.length) return undefined;
+  const dropped = SYMBOL_KINDS.filter(([k]) => !symbols.includes(k)).flatMap(([, , kinds]) => kinds);
+  return INDEX_SYMBOL_KINDS.filter((k) => !dropped.includes(k)).join(",");
+}
+
+/** The `langs` query parameter of /references: the languages present and not hidden; none when no
+ * language is hidden. An empty string means every known language is hidden: the caller shows no uses
+ * rather than sending no filter, so a filter that is on never widens the list. */
+export function langsParam(present: string[], hideLangs: string[]): string | undefined {
+  if (hideLangs.length === 0) return undefined;
+  return present.filter((l) => !hideLangs.includes(l)).join(",");
 }
 
 /** Whether a symbol shows under the Symbols and Language filters. Its language is the first part of
@@ -160,8 +190,8 @@ function CheckFilter({
 }
 
 /** The filter bar of the Explorer (VIEW-05, Screens.md "Filter bar"). Edges and Confidence narrow the
- * focus graph and the inspector lists alike; Symbols and Language narrow the focus graph and the file
- * tree, not the inspector lists, and the inspector says so. Each filter is a button that opens a popover and says in words when it narrows
+ * focus graph and the inspector lists alike; Symbols and Language narrow the focus graph, the file
+ * tree and the inspector lists by the other symbol's kind and language. Each filter is a button that opens a popover and says in words when it narrows
  * the view, never by colour alone. */
 export function FocusFilters({
   value,

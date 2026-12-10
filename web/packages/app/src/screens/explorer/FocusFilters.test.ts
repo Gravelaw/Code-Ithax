@@ -2,13 +2,16 @@ import { describe, expect, it } from "vitest";
 import {
   ALL_KINDS,
   ALL_SYMBOLS,
+  INDEX_SYMBOL_KINDS,
   isNarrowed,
   kindsParam,
+  langsParam,
   listNarrowed,
   NO_FILTERS,
   passes,
   referenceKindsParam,
   showsSymbol,
+  symbolKindsParam,
 } from "./FocusFilters.tsx";
 
 describe("focus filter kinds", () => {
@@ -55,5 +58,21 @@ describe("focus filter kinds", () => {
     // Only Edges and Confidence narrow the inspector lists, so only they may explain an empty list.
     expect(listNarrowed({ ...NO_FILTERS, hideLangs: ["js"], symbols: ["class"] })).toBe(false);
     expect(listNarrowed({ ...NO_FILTERS, minConfidence: "high" })).toBe(true);
+  });
+});
+
+describe("reference symbol and language params", () => {
+  it("sends nothing with no narrowing, and otherwise every index kind but the dropped groups'", () => {
+    expect(symbolKindsParam(ALL_SYMBOLS)).toBeUndefined();
+    const sent = symbolKindsParam(ALL_SYMBOLS.filter((k) => k !== "class"))?.split(",") ?? [];
+    for (const k of ["class", "struct", "interface", "enum", "type_alias"]) expect(sent).not.toContain(k);
+    // Kinds in no group (module, namespace, block, cell, import) always show.
+    for (const k of ["module", "namespace", "block", "cell", "import", "function"]) expect(sent).toContain(k);
+    expect(sent.length).toBe(INDEX_SYMBOL_KINDS.length - 5);
+  });
+  it("sends the languages left when one is hidden", () => {
+    expect(langsParam(["py", "ts"], [])).toBeUndefined();
+    expect(langsParam(["cpp", "py", "ts"], ["py"])).toBe("cpp,ts");
+    expect(langsParam(["py"], ["py"])).toBe("");
   });
 });

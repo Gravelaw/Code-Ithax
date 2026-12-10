@@ -51,7 +51,11 @@ export function OpenInEditor({ ws, id }: { ws: string; id: string }) {
       <Popover className="cx-popover" placement="bottom end">
         <Dialog className="cx-popover-body" aria-label="Open in editor">
           {links.isError ? (
-            <p className="cx-empty">Could not find this symbol's file. Reload to try again.</p>
+            <p className="cx-empty">
+              {links.error instanceof ApiError && links.error.problem.status === 404
+                ? "This symbol is not in the index any more. Search again."
+                : "Could not get the editor links. Reload to try again."}
+            </p>
           ) : !links.data ? (
             <p className="cx-empty">Loading.</p>
           ) : (
@@ -74,7 +78,11 @@ export function OpenInEditor({ ws, id }: { ws: string; id: string }) {
                   <Button className="cx-button" isDisabled={run.isPending} onPress={() => run.mutate()}>
                     Your command
                   </Button>
-                  {command.data && <code className="cx-faint">{showCommand(command.data.command)}</code>}
+                  {command.data ? (
+                    <code className="cx-faint">{showCommand(command.data.command)}</code>
+                  ) : command.isError ? (
+                    <p className="cx-empty">Could not read your editor command.</p>
+                  ) : null}
                   {run.isSuccess && <p className="cx-faint">Started.</p>}
                   {failure && <p className="cx-empty">{failure}</p>}
                 </>

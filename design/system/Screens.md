@@ -80,10 +80,13 @@ Sits under the Explorer toolbar, one row, `control-height` 30, on `ground`.
   symbol in focus: like the Focus graph, the tree keeps it instead of moving to another symbol. When
   the Language filter hides its file, the tree says so; when the Symbols filter hides its row, the
   file's count of hidden rows includes it. The bar stays while any filter is on, even with no symbol
-  selected, so the tree can be cleared. The inspector says they do not narrow its lists. F focuses the bar;
+  selected, so the tree can be cleared. In the inspector they narrow by the symbol at the other end:
+  References asks the server (`symbol_kinds`, `langs`, before paging), Relations filters on the
+  client, and the Call tree drops a hidden symbol's whole branch (lifting its callers would show calls
+  that do not exist) and says how many it hid. F focuses the bar;
   arrows move along it. A list
-  left empty reads "No … match these filters. Clear filters to see them all." The Tests filter, and
-  Symbols and Language over the inspector lists, are still to build.
+  left empty reads "No … match these filters. Clear filters to see them all." The Tests filter is still to
+  build.
 
 ### Symbol search with facets (NAV-01)
 
