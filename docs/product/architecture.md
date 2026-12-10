@@ -95,7 +95,7 @@ FileFacts holds definitions, unresolved references, imports, blocks and test mar
 | Language | Import handling | Hard cases |
 | --- | --- | --- |
 | Python | import, from-import, relative imports, **init**.py packages, **all** | getattr, decorators that wrap, dynamic imports, monkey-patching |
-| JavaScript | ES import and export, re-exports, require, dynamic import() | Callbacks, prototype methods, object spread, bundler aliases |
+| JavaScript | ES import and export, re-exports, require, dynamic import() | Callbacks, prototype methods, object spread, bundler aliases. Reads and writes are kept for top-level and imported names only; a name bound anywhere in a function (a block or a callback included) hides the top-level one in the whole function, so shadowing can miss an edge but not make a wrong one |
 | TypeScript | As JavaScript, plus tsconfig paths, baseUrl and `extends`, workspace packages, type-only imports (every tsconfig.json in the workspace is read, so referenced projects with the usual name are covered; a reference to a config with another name is not followed) | Overloads, generics, declaration merging, path aliases in workspaces |
 | C++ | #include graph, namespaces, using declarations and directives | Overloads, templates, macros, argument-dependent lookup; precise mode needs compile\_commands.json |
 | Notebooks (.ipynb) | As Python, on code cells read in file order; %run and %load recorded as imports | Magics and shell lines, cells run out of order, names defined in one cell and used in another |

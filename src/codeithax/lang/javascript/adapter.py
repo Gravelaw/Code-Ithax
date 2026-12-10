@@ -1,8 +1,9 @@
 """JavaScript and TypeScript adapters: structural extraction with tree-sitter (Build Plan, Phase 1).
 
 Definitions: functions, classes, methods, module constants and variables, and in TypeScript interfaces,
-type aliases, enums and namespaces. References: calls and ``new``, ``extends`` and ``implements``, and
-imports (ES modules, ``export ... from`` and CommonJS ``require``). A relative import names a file by its
+type aliases, enums and namespaces. References: calls and ``new``, ``extends`` and ``implements``,
+imports (ES modules, ``export ... from`` and CommonJS ``require``), and reads of and writes to names
+that resolve: a top-level name of the file, or a name an import binds. A relative import names a file by its
 workspace path (``./geometry.js`` from ``src/index.ts`` is the module ``/src/geometry``), so the import
 tier binds it the way it binds a Python module; any other specifier is a package, which stays external.
 """
@@ -45,7 +46,99 @@ _TYPES = {
     "enum_declaration": SymbolKind.ENUM,
 }
 # Not walked for calls: types say nothing about calls, and imports are read by _import.
-_NOT_WALKED = frozenset({*_TYPES, "type_annotation", "type_arguments", "import_statement"})
+_NOT_WALKED = frozenset({*_TYPES, "type_annotation", "type_arguments", "import_statement", "jsx_closing_element"})
+# Nodes that bind names: only these fields of theirs are walked as uses, and their binding patterns
+# (a parameter list, a declared name) only for the default values in them (_defaults).
+_WALK_ONLY = {
+    **dict.fromkeys(_OWN_THIS - {"class", "class_declaration"}, ("body",)),
+    "arrow_function": ("body",),
+    "variable_declarator": ("value",),
+    "catch_clause": ("body",),
+}
+_PATTERNS = {
+    **dict.fromkeys(_OWN_THIS - {"class", "class_declaration"}, ("parameters",)),
+    "arrow_function": ("parameters",),
+    "variable_declarator": ("name",),
+    "catch_clause": ("parameter",),
+}
+_BINDS = frozenset({"enum_declaration", "internal_module"})  # TypeScript declarations that bind a value
+_JSX_TAGS = frozenset({"jsx_opening_element", "jsx_self_closing_element"})
+
+
+def _defaults(node: Node | None, out: list[Node]) -> list[Node]:
+    """The expressions a binding pattern evaluates: default values (``a = make()``) and computed keys."""
+    if node is None:
+        return out
+    t = node.type
+    if t in {"assignment_pattern", "object_assignment_pattern"}:
+        _defaults(node.child_by_field_name("left"), out)
+        right = node.child_by_field_name("right")
+        if right is not None:
+            out.append(right)
+    elif t in {"required_parameter", "optional_parameter"}:
+        _defaults(node.child_by_field_name("pattern"), out)
+        value = node.child_by_field_name("value")
+        if value is not None:
+            out.append(value)
+    elif t == "pair_pattern":
+        key = node.child_by_field_name("key")
+        if key is not None and key.type == "computed_property_name":
+            out.append(key)
+        _defaults(node.child_by_field_name("value"), out)
+    elif t in {"object_pattern", "array_pattern", "rest_pattern", "formal_parameters"}:
+        for c in node.named_children:
+            _defaults(c, out)
+    return out
+
+
+_UPDATES = frozenset({"assignment_expression", "augmented_assignment_expression", "update_expression"})
+
+
+def _pattern_names(node: Node | None, out: set[str]) -> None:
+    """The names a binding pattern binds: ``x``, ``{a, b: c = 1}``, ``[d, ...e]`` or a parameter."""
+    if node is None:
+        return
+    t = node.type
+    if t in {"identifier", "shorthand_property_identifier_pattern"}:
+        out.add(_text(node))
+    elif t in {"assignment_pattern", "object_assignment_pattern"}:
+        _pattern_names(node.child_by_field_name("left") or node.named_children[0], out)
+    elif t in {"required_parameter", "optional_parameter"}:
+        _pattern_names(node.child_by_field_name("pattern"), out)
+    elif t == "pair_pattern":
+        _pattern_names(node.child_by_field_name("value"), out)
+    elif t in {"object_pattern", "array_pattern", "rest_pattern", "formal_parameters"}:
+        for c in node.named_children:
+            _pattern_names(c, out)
+
+
+def _bound(node: Node) -> set[str]:
+    """Every name bound anywhere in ``node``: parameters, declarations, function and class names and
+    ``catch`` parameters, nested blocks and callbacks included. A use of one of them anywhere in the
+    owner is taken as local, which can miss an edge but never makes a wrong one."""
+    names: set[str] = set()
+    stack = [node]
+    while stack:
+        n = stack.pop()
+        t = n.type
+        if t == "variable_declarator":
+            _pattern_names(n.child_by_field_name("name"), names)
+        elif t == "catch_clause":
+            _pattern_names(n.child_by_field_name("parameter"), names)
+        elif t == "for_in_statement" and n.child_by_field_name("kind") is not None:
+            _pattern_names(n.child_by_field_name("left"), names)
+        elif t == "formal_parameters" or (t == "arrow_function" and n.child_by_field_name("parameter")):
+            _pattern_names(n if t == "formal_parameters" else n.child_by_field_name("parameter"), names)
+        if (t in _OWN_THIS or t in _CLASSES or t in _BINDS) and n is not node:  # a function may use its name
+            name = n.child_by_field_name("name")
+            if name is not None and name.type in {"identifier", "type_identifier"}:
+                names.add(_text(name))
+            elif name is not None and t == "internal_module":  # namespace A.B binds A
+                names.add(_text(name).split(".")[0])
+        elif t == "import_require_clause" and n.named_children:  # import x = require("y")
+            names.add(_text(n.named_children[0]))
+        stack.extend(n.named_children)
+    return names
 
 
 def module_name(path: str) -> str:
@@ -134,6 +227,8 @@ class _Extractor:
         self._class_members: dict[str, dict[str, str]] = {}
         self._namespaces: dict[str, str] = {}  # requested namespace qualname -> the one defined
         self._local_aliases: set[str] = set()  # names this file's imports bind
+        self._locals: dict[str, frozenset[str]] = {}  # function or class qualname -> names local to it
+        self._functions: set[str] = set()
 
     def run(self, root: Node) -> FileFacts:
         self.facts.definitions.append(
@@ -232,6 +327,9 @@ class _Extractor:
                     ns = self._namespaces[inner]
                 body = stmt.child_by_field_name("body")
                 if body is not None and ns is not None:
+                    # A name declared in the namespace hides a top-level one in it (its functions inherit it).
+                    self._locals[ns] = self._locals.get(ns, frozenset()) | self._locals.get(parent_q or "", frozenset())
+                    self._locals[ns] |= _bound(body)
                     self._block(body, ns, None, ns)
             elif t in {"lexical_declaration", "variable_declaration"}:
                 for decl in stmt.named_children:
@@ -267,6 +365,11 @@ class _Extractor:
         params = fn.child_by_field_name("parameters") or fn.child_by_field_name("parameter")
         ret = fn.child_by_field_name("return_type")
         qual = self._define(fn, outer, name, kind, parent_q, f"{name}{_text(params)}{_text(ret)}"[:200])
+        # A nested function sees the names of the functions around it.
+        self._locals[qual] = self._locals.get(parent_q or "", frozenset()) | _bound(fn)
+        self._functions.add(qual)
+        for default in _defaults(params, []):
+            self._calls(default, qual, class_q)
         body = fn.child_by_field_name("body")
         if body is not None and body.type == "statement_block":
             self._block(body, qual, class_q, qual)
@@ -276,6 +379,7 @@ class _Extractor:
 
     def _class(self, node: Node, outer: Node, name: str, parent_q: str | None) -> None:
         qual = self._define(node, outer, name, SymbolKind.CLASS, parent_q, f"class {name}")
+        self._locals[qual] = self._locals.get(parent_q or "", frozenset())
         members = self._class_members.setdefault(qual, {})
         for part in node.named_children:
             if part.type != "class_heritage":
@@ -392,8 +496,16 @@ class _Extractor:
         return True
 
     # -- references ----------------------------------------------------------------
-    def _ref(self, node: Node, kind: EdgeKind, owner_q: str, args: str | None = None, at: Node | None = None) -> None:
-        dotted = _dotted(node)
+    def _ref(
+        self,
+        node: Node,
+        kind: EdgeKind,
+        owner_q: str,
+        args: str | None = None,
+        at: Node | None = None,
+        dotted: str | None = None,
+    ) -> None:
+        dotted = dotted or _dotted(node)
         if dotted is None or dotted == "this":
             return
         qualifier, _, name = dotted.rpartition(".")
@@ -401,9 +513,51 @@ class _Extractor:
         self.facts.references.append(Reference(owner_q, name, kind, line, col, args, None, qualifier or None))
 
     def _calls(self, node: Node, owner_q: str, class_q: str | None) -> None:
-        """Calls and ``new`` in an expression or statement, nested functions included: a callback is not a
-        symbol, so its calls belong to the owner."""
+        """Calls, ``new``, reads and writes in an expression or statement, nested functions included: a
+        callback is not a symbol, so its references belong to the owner. Reads and writes are kept only
+        when they can resolve (``_resolve_locals``); a name bound in the owner hides a top-level one."""
         refs = self.facts.references
+        hidden = self._locals.get(owner_q, frozenset())
+        if owner_q not in self._functions:  # module code or a class field: _bound(fn) has not seen it
+            hidden = hidden | _bound(node)
+
+        def use(target: Node, kind: EdgeKind) -> bool:
+            """A name or a dotted name, read or written; False when it is computed. Through an import
+            the whole dotted name is kept, so ``ns.count`` can resolve in the module ``ns`` names;
+            otherwise it is the object that is used, and changing ``state.n`` reads ``state``."""
+            dotted = _dotted(target)
+            if dotted is None:
+                return False
+            root, _, rest = dotted.partition(".")
+            if root in hidden or root == "this":
+                return True
+            if rest and root not in self._local_aliases:
+                kind, dotted = EdgeKind.READS, root
+            self._ref(target, kind, owner_q, None, target, dotted)
+            return True
+
+        def write(target: Node, this_q: str | None) -> None:
+            """An assignment target: a name, a dotted name, or a pattern of them."""
+            t = target.type
+            if t in {"object_pattern", "array_pattern", "rest_pattern"}:
+                for c in target.named_children:
+                    write(c, this_q)
+            elif t in {"assignment_pattern", "object_assignment_pattern"}:
+                left, right = target.child_by_field_name("left"), target.child_by_field_name("right")
+                if left is not None:
+                    write(left, this_q)
+                if right is not None:
+                    stack.append((right, this_q))  # a default value is read
+            elif t == "pair_pattern":
+                value = target.child_by_field_name("value")
+                if value is not None:
+                    write(value, this_q)
+            elif t == "shorthand_property_identifier_pattern":
+                if _text(target) not in hidden:
+                    self._ref(target, EdgeKind.WRITES, owner_q, None, None, _text(target))
+            elif not use(target, EdgeKind.WRITES):
+                stack.append((target, this_q))  # list[i] = v reads list and i
+
         stack: list[tuple[Node, str | None]] = [(node, class_q)]
         while stack:
             n, this_q = stack.pop()
@@ -415,6 +569,34 @@ class _Extractor:
             if n.type in _NOT_WALKED:
                 continue
             kids = list(n.named_children)
+            if n.type in _WALK_ONLY:
+                kids = [c for c in (n.child_by_field_name(f) for f in _WALK_ONLY[n.type]) if c is not None]
+                for f in _PATTERNS[n.type]:
+                    kids.extend(_defaults(n.child_by_field_name(f), []))
+                name = n.child_by_field_name("name")
+                if name is not None and name.type == "computed_property_name":  # class K { [make()]() {} }
+                    kids.append(name)
+            elif n.type in {"class", "class_declaration"}:
+                kids = [c for c in kids if c != n.child_by_field_name("name")]
+            elif n.type in {"identifier", "shorthand_property_identifier"}:
+                intrinsic = n.parent is not None and n.parent.type in _JSX_TAGS and _text(n)[:1].islower()
+                if _text(n) not in hidden and not intrinsic:  # <div> is an element, not a name
+                    self._ref(n, EdgeKind.READS, owner_q, None, None, _text(n))
+                continue
+            elif n.type == "member_expression":
+                if use(n, EdgeKind.READS):
+                    continue
+                kids = [c for c in kids if c != n.child_by_field_name("property")]
+            elif n.type in _UPDATES:
+                target = n.child_by_field_name("left") or n.child_by_field_name("argument")
+                if target is not None:
+                    kids = [c for c in kids if c != target]
+                    write(target, this_q)
+            elif n.type == "for_in_statement":
+                left = n.child_by_field_name("left")
+                kids = [c for c in kids if c != left]
+                if left is not None and n.child_by_field_name("kind") is None:
+                    write(left, this_q)  # for (x of xs) assigns to an existing x
             if n.type in {"call_expression", "new_expression"}:
                 fn = n.child_by_field_name("function") or n.child_by_field_name("constructor")
                 args = n.child_by_field_name("arguments")
@@ -444,6 +626,15 @@ class _Extractor:
 
     def _resolve_locals(self) -> None:
         aliases = self._local_aliases
+
+        def resolvable(r: Reference) -> bool:
+            if r.kind not in (EdgeKind.READS, EdgeKind.WRITES):
+                return True
+            if r.qualifier:
+                return r.qualifier.split(".")[0] in aliases
+            return r.name in self._module_names or r.name in aliases
+
+        self.facts.references = [r for r in self.facts.references if resolvable(r)]
         for r in self.facts.references:
             if r.local_target and r.local_target.startswith("__member__:"):
                 _, cls, attr = r.local_target.split(":", 2)
