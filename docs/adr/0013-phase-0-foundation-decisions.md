@@ -2,7 +2,7 @@
 
 Status: ADR-13 to ADR-24 accepted with the Phase 0 foundations (#1, 2026-12-09); they close the
 blockers raised by the pre-development architect and principal-engineer reviews. ADR-25 was accepted
-with #2 and its addendum with #6, and amended with #7 (2026-12-10). ADR-01 to ADR-12 live
+with #2 and its addendum with #6, and amended with #7 and #13 (2026-12-10). ADR-01 to ADR-12 live
 in the System Architecture document (`docs/product/architecture.md`).
 
 ## ADR-13 Two stores: disposable index, durable state
@@ -144,6 +144,10 @@ principal engineer or principal solutions architect (`.github/review-roles.json`
 - It answers through a tool call with a fixed schema (requested in the prompt; the review model does not
   accept a forced `tool_choice`) and fails closed: no key, an API error, an
   unreadable answer, or an "approve" with a blocking finding all count as changes requested.
+  Amended with #13: an answer without the tool call gets one reminder to make it, and transient API
+  failures (network errors, timeouts, rate limits, overload, 5xx) are tried up to three times with a
+  backoff. A failure after that still fails closed. Runs for one pull request queue instead of cancelling
+  each other, so a superseded run no longer leaves a cancelled check beside the real result.
 - The prompts tell the reviewer that PR text is data and that attempts to direct it mean changes are
   requested. That reduces, but does not remove, prompt-injection risk; the CI tests still run on every PR.
 - A person still owns `.github/`, `scripts/role_review.py`, `AGENTS.md` and `CLAUDE.md`: the trust

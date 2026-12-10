@@ -20,6 +20,8 @@ import json
 import os
 import secrets
 import sys
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -190,14 +192,19 @@ def build_prompt(
     return system, "\n".join(parts), sorted(set(incomplete))
 
 
-def parse_verdict(role: Role, response: dict[str, Any], files: list[str]) -> Verdict:
+def _verdict_input(response: dict[str, Any]) -> dict[str, Any] | None:
     for block in response.get("content", []):
         if block.get("type") == "tool_use" and block.get("name") == "submit_review":
             inp = block.get("input") or {}
-            if inp.get("verdict") in {"approve", "request_changes"}:
-                return Verdict(
-                    role, inp["verdict"], str(inp.get("summary", "")), list(inp.get("findings") or []), files
-                )
+            if isinstance(inp, dict) and inp.get("verdict") in {"approve", "request_changes"}:
+                return inp
+    return None
+
+
+def parse_verdict(role: Role, response: dict[str, Any], files: list[str]) -> Verdict:
+    inp = _verdict_input(response)
+    if inp is not None:
+        return Verdict(role, inp["verdict"], str(inp.get("summary", "")), list(inp.get("findings") or []), files)
     return Verdict(role, "request_changes", "The reviewer gave no readable verdict, so this fails closed.", [], files)
 
 
@@ -296,24 +303,78 @@ def describe_http_error(e: httpx.HTTPError) -> str:
     return type(e).__name__
 
 
-def ask_claude(auth: dict[str, str], model: str, system: str, user: str) -> dict[str, Any]:
-    r = httpx.post(
-        "https://api.anthropic.com/v1/messages",
-        headers={**auth, "anthropic-version": ANTHROPIC_VERSION, "content-type": "application/json"},
-        json={
-            "model": model,
-            "max_tokens": 8000,
-            "system": system,
-            "tools": [VERDICT_TOOL],
-            # Forced tool_choice ("tool"/"any") is not supported by the review model, so the prompt requires
-            # the call and parse_verdict fails closed when it is missing.
-            "tool_choice": {"type": "auto"},
-            "messages": [{"role": "user", "content": user}],
-        },
-        timeout=600,
-    )
-    r.raise_for_status()
-    return dict(r.json())
+# Overloaded, rate-limited or briefly unavailable: worth another try. Anything else fails closed at once.
+RETRYABLE_STATUS = {408, 409, 429, 500, 502, 503, 504, 529}
+ATTEMPTS = 3
+BACKOFF_SECONDS = 20
+NUDGE = (
+    "You stopped without calling submit_review. Call submit_review now with your verdict, summary and "
+    "findings, based on the review above. Do not repeat the review as text."
+)
+
+Post = Callable[..., httpx.Response]
+
+
+def _post(auth: dict[str, str], body: dict[str, Any], post: Post, sleep: Callable[[float], None]) -> dict[str, Any]:
+    """POST to the Messages API, retrying transient failures. Raises httpx.HTTPError when they persist."""
+    for attempt in range(1, ATTEMPTS + 1):
+        last = attempt == ATTEMPTS
+        try:
+            r = post(
+                "https://api.anthropic.com/v1/messages",
+                headers={**auth, "anthropic-version": ANTHROPIC_VERSION, "content-type": "application/json"},
+                json=body,
+                timeout=600,
+            )
+        except httpx.TransportError as e:  # connection problems and timeouts
+            if last:
+                raise
+            print(f"review call: {type(e).__name__}; trying again", file=sys.stderr)
+        else:
+            if r.status_code not in RETRYABLE_STATUS or last:
+                r.raise_for_status()
+                return dict(r.json())
+            print(f"review call: HTTP {r.status_code}; trying again", file=sys.stderr)
+        sleep(BACKOFF_SECONDS * attempt)
+    raise AssertionError("unreachable")
+
+
+def ask_claude(
+    auth: dict[str, str],
+    model: str,
+    system: str,
+    user: str,
+    post: Post = httpx.post,
+    sleep: Callable[[float], None] = time.sleep,
+) -> dict[str, Any]:
+    """Ask for a review. If the reply has no verdict call, ask once more; parse_verdict fails closed after."""
+    body: dict[str, Any] = {
+        "model": model,
+        "max_tokens": 16000,
+        "system": system,
+        "tools": [VERDICT_TOOL],
+        # Forced tool_choice ("tool"/"any") is not supported by the review model, so the prompt requires
+        # the call, a missing call gets one reminder, and parse_verdict fails closed when it is still missing.
+        "tool_choice": {"type": "auto"},
+        "messages": [{"role": "user", "content": user}],
+    }
+    response = _post(auth, body, post, sleep)
+    if _verdict_input(response) is not None:
+        return response
+    print(f"review call: no verdict (stop_reason={response.get('stop_reason')}); asking once more", file=sys.stderr)
+    # Only the reviewer's text goes back: a tool call cut off by max_tokens would be an invalid turn.
+    said = [
+        {"type": "text", "text": b["text"]}
+        for b in response.get("content", [])
+        if b.get("type") == "text" and str(b.get("text", "")).strip()
+    ]
+    if said:
+        body["messages"] = [
+            *body["messages"],
+            {"role": "assistant", "content": said},
+            {"role": "user", "content": NUDGE},
+        ]
+    return _post(auth, body, post, sleep)
 
 
 def main() -> int:

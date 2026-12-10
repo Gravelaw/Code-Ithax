@@ -155,3 +155,77 @@ def test_data_is_fenced_with_random_markers() -> None:
     a = rr.build_prompt("C", "R", {"title": "t"}, {}, {})[0]
     b = rr.build_prompt("C", "R", {"title": "t"}, {}, {})[0]
     assert a != b  # a fresh marker per review
+
+
+class _FakeApi:
+    """Plays back canned Messages API answers and records each request body."""
+
+    def __init__(self, *answers: object) -> None:
+        self.answers = list(answers)
+        self.bodies: list[dict[str, object]] = []
+
+    def __call__(self, url: str, *, headers: dict[str, str], json: dict[str, object], timeout: float) -> object:
+        import copy
+
+        import httpx
+
+        self.bodies.append(copy.deepcopy(json))
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        status, payload = answer  # type: ignore[misc]
+        return httpx.Response(status, json=payload, request=httpx.Request("POST", url))
+
+
+def _approve() -> dict[str, object]:
+    return {"stop_reason": "tool_use", **_resp(verdict="approve", summary="fine", findings=[])}
+
+
+def _ask(api: _FakeApi, sleeps: list[float]) -> dict[str, object]:
+    return rr.ask_claude({"authorization": "Bearer t"}, "m", "sys", "review this", post=api, sleep=sleeps.append)
+
+
+def test_transient_api_errors_are_retried() -> None:
+    import httpx
+
+    sleeps: list[float] = []
+    api = _FakeApi((529, {"error": {"type": "overloaded_error"}}), httpx.ConnectError("reset"), (200, _approve()))
+    assert rr.parse_verdict(rr.Role("r", "R", "r.md", []), _ask(api, sleeps), ["a"]).approved
+    assert len(api.bodies) == 3 and sleeps == [20, 40]
+
+
+def test_persistent_or_permanent_api_errors_fail() -> None:
+    import httpx
+
+    sleeps: list[float] = []
+    with pytest.raises(httpx.HTTPStatusError):
+        _ask(_FakeApi(*[(503, {})] * 3), sleeps)
+    assert len(sleeps) == 2
+    api = _FakeApi((400, {"error": {"type": "invalid_request_error"}}))
+    with pytest.raises(httpx.HTTPStatusError):
+        _ask(api, sleeps)
+    assert len(api.bodies) == 1  # a bad request is not retried
+
+
+def test_missing_verdict_gets_one_reminder_with_the_reviewers_text() -> None:
+    cut_off = {
+        "stop_reason": "max_tokens",
+        "content": [
+            {"type": "text", "text": "The change looks right."},
+            {"type": "tool_use", "id": "t1", "name": "submit_review", "input": {}},
+        ],
+    }
+    api = _FakeApi((200, cut_off), (200, _approve()))
+    assert rr.parse_verdict(rr.Role("r", "R", "r.md", []), _ask(api, []), ["a"]).approved
+    second = api.bodies[1]["messages"]
+    assert second[1] == {"role": "assistant", "content": [{"type": "text", "text": "The change looks right."}]}
+    assert second[2] == {"role": "user", "content": rr.NUDGE}
+
+
+def test_missing_verdict_without_text_asks_again_and_still_fails_closed() -> None:
+    silent = {"stop_reason": "end_turn", "content": []}
+    api = _FakeApi((200, silent), (200, silent))
+    response = _ask(api, [])
+    assert api.bodies[1]["messages"] == [{"role": "user", "content": "review this"}]
+    assert not rr.parse_verdict(rr.Role("r", "R", "r.md", []), response, ["a"]).approved
+    assert len(api.bodies) == 2  # one reminder only
