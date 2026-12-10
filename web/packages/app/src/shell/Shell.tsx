@@ -1,9 +1,8 @@
 import { ApiError } from "@codeithax/api-client";
-import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet } from "@tanstack/react-router";
 import { createContext, useContext, useEffect, useState } from "react";
-import { EventsContext, useApi } from "../api.tsx";
-import { useLiveEvents, useWorkspaceLive, watchWords } from "../live.ts";
+import { EventsContext, useApi, useHello } from "../api.tsx";
+import { jobWords, useLiveEvents, useWorkspaceLive, watchWords } from "../live.ts";
 import { useWorkspace } from "../workspace.ts";
 import { CommandPalette } from "./CommandPalette.tsx";
 import "./shell.css";
@@ -30,7 +29,7 @@ export function Shell() {
   const api = useApi();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [rail, setRail] = useState<HTMLElement | null>(null);
-  const hello = useQuery({ queryKey: ["hello"], queryFn: async () => (await api.GET("/api/v1/hello")).data });
+  const hello = useHello();
   const { workspace: ws, isSuccess: workspacesLoaded, isError: workspacesFailed } = useWorkspace(hello.isSuccess);
   const events = useContext(EventsContext);
   useLiveEvents(
@@ -101,7 +100,7 @@ export function Shell() {
       </nav>
       <RailContext.Provider value={rail}>{hello.isSuccess ? <Outlet /> : null}</RailContext.Provider>
       <footer className="cx-status">
-        <span>{hello.data ? `Server ${String((hello.data as Record<string, unknown>).version)}` : "Connecting"}</span>
+        <span>{hello.data ? (hello.data.version ? `Server ${hello.data.version}` : "Connected") : "Connecting"}</span>
         {events !== undefined && live.status === "reconnecting" && (
           <span role="status">Reconnecting to the server</span>
         )}
@@ -110,13 +109,7 @@ export function Shell() {
             {watchWords(watch.state, watch.reason)}
           </span>
         )}
-        {job && (
-          <span role="status">
-            {job.type === "index" ? "Indexing" : `Running ${job.type}`}
-            {typeof job.progress === "number" ? ` ${Math.round(job.progress * 100)}%` : ""}
-            {job.startedBy === "system" ? " (files changed)" : ""}
-          </span>
-        )}
+        {job && <span role="status">{jobWords(job)}</span>}
         <span className="cx-spacer" />
         <span>
           <kbd className="cx-kbd">{paletteKey}</kbd> Commands

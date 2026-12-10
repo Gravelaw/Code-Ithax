@@ -34,9 +34,6 @@ export const KIND_TAG: Record<string, string> = {
   cell: "cell",
 };
 
-/** Confidence marker from the edge table: none for high, ~ for medium, ? for low. */
-export const CONFIDENCE_MARK: Record<Edge["confidence"], string> = { high: "", medium: "~", low: "?" };
-
 /** Relation groups for the inspector, in reading order: who uses this, then what it uses. */
 export const RELATIONS: { dir: "in" | "out"; kinds: string[]; label: string }[] = [
   { dir: "in", kinds: ["calls"], label: "Called by" },
