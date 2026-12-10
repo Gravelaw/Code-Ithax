@@ -264,13 +264,13 @@ class Store:
         self._conn.executescript(
             """CREATE TEMP TABLE IF NOT EXISTS dirty_edges(edge_id INTEGER PRIMARY KEY);
             CREATE TEMP TRIGGER IF NOT EXISTS dirty_ev_ins AFTER INSERT ON idx.edge_evidence
-              BEGIN INSERT OR IGNORE INTO temp.dirty_edges VALUES (new.edge_id); END;
+              BEGIN INSERT OR IGNORE INTO dirty_edges VALUES (new.edge_id); END;
             CREATE TEMP TRIGGER IF NOT EXISTS dirty_ev_del AFTER DELETE ON idx.edge_evidence
-              BEGIN INSERT OR IGNORE INTO temp.dirty_edges VALUES (old.edge_id); END;
+              BEGIN INSERT OR IGNORE INTO dirty_edges VALUES (old.edge_id); END;
             CREATE TEMP TRIGGER IF NOT EXISTS dirty_ev_upd AFTER UPDATE ON idx.edge_evidence
               BEGIN
-                INSERT OR IGNORE INTO temp.dirty_edges VALUES (old.edge_id);
-                INSERT OR IGNORE INTO temp.dirty_edges VALUES (new.edge_id);
+                INSERT OR IGNORE INTO dirty_edges VALUES (old.edge_id);
+                INSERT OR IGNORE INTO dirty_edges VALUES (new.edge_id);
               END;"""
         )
 
