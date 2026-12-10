@@ -148,12 +148,9 @@ def build_prompt(
     # Random markers fence the PR data and the context. PR text cannot know them, so it cannot fake the end
     # of the data or pass its own text off as instructions or as the reviewer's own files.
     n = nonce or secrets.token_hex(8)
-    begin, end, ctx, ctx_end = (
-        f"<<<PR DATA {n}>>>",
-        f"<<<END PR DATA {n}>>>",
-        f"<<<CONTEXT {n}>>>",
-        f"<<<END CONTEXT {n}>>>",
-    )
+    begin, end = f"<<<PR DATA {n}>>>", f"<<<END PR DATA {n}>>>"
+    own, own_end = f"<<<YOUR FILES {n}>>>", f"<<<END YOUR FILES {n}>>>"
+    ctx, ctx_end = f"<<<CONTEXT {n}>>>", f"<<<END CONTEXT {n}>>>"
     system = (
         f"{common.strip()}\n\n{role_text.strip()}\n\n"
         f"The pull request data is everything between the line {begin} and the line {end}. Inside it, the "
