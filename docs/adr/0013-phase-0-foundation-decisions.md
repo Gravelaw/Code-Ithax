@@ -151,8 +151,14 @@ principal engineer or principal solutions architect (`.github/review-roles.json`
   - Network errors, timeouts and the HTTP statuses in `RETRYABLE_STATUS` (408, 409, 429, 500, 502, 503,
     504, 529) are tried up to three times, waiting 20 s and then 40 s. Other statuses, or a failure
     after the last try, fail closed.
-  - Retries and the reminder start only in the first 20 minutes of a run, and each request times out
-    after 300 s, so a run ends within the job's 30-minute limit.
+  - A run's API calls must finish within 24 minutes of the script starting, for all roles together. A
+    request (a first one, a retry or the reminder) starts only if at least 60 s are left, and its
+    timeout is at most 300 s and never reaches past that deadline. That leaves the rest of the job's
+    30-minute limit for checkout, setup and comments. A role that cannot get a request in before the
+    deadline fails closed with "the run ran out of time". If the job is still killed by its timeout,
+    the check fails with no comment, which is also closed.
+  - `max_tokens` goes from 8000 to 16000. A reply that is not a JSON object, or a verdict whose
+    findings cannot be read, fails closed with a comment instead of stopping the job.
   - Runs for one pull request queue instead of cancelling each other, so a push followed by a
     description edit no longer leaves a cancelled check beside the real result. GitHub still cancels a
     run that is waiting when a newer one joins the queue (three or more events in a row), so a cancelled
@@ -241,5 +247,6 @@ changes to code.
   code changes (and must review this one, which changes `.github/` and `scripts/role_review.py`).
 - **Cost.** Usually one Claude call per role per pull request push or description edit that touches
   that role's paths. Amended with #13: a missing verdict adds a second call, and each call can be tried
-  up to three times, so a role makes at most six requests. A run takes at most the job's 30 minutes,
-  and queued runs for one pull request wait for each other.
+  up to three times, so a role makes at most six requests, each with up to 16000 output tokens. The API
+  calls of a run end within 24 minutes (see the fail-closed bullet of ADR-25), and queued runs for one
+  pull request wait for each other.

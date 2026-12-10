@@ -78,6 +78,8 @@ def test_verdicts_fail_closed(roles: list[rr.Role]) -> None:
     assert not blocked.approved  # an "approve" with a blocking finding is not an approval
     assert not rr.parse_verdict(role, {"content": [{"type": "text", "text": "LGTM"}]}, ["a"]).approved
     assert not rr.parse_verdict(role, _resp(verdict="yes please", summary="", findings=[]), ["a"]).approved
+    assert not rr.parse_verdict(role, _resp(verdict="approve", summary="", findings="blocking"), ["a"]).approved
+    assert not rr.parse_verdict(role, _resp(verdict="approve", summary="", findings=[{}, "blocking"]), ["a"]).approved
 
 
 def test_prompt_separates_instructions_from_pr_data() -> None:
@@ -163,6 +165,7 @@ class _FakeApi:
     def __init__(self, *answers: object) -> None:
         self.answers = list(answers)
         self.bodies: list[dict[str, object]] = []
+        self.timeouts: list[float] = []
 
     def __call__(self, url: str, *, headers: dict[str, str], json: dict[str, object], timeout: float) -> object:
         import copy
@@ -170,11 +173,19 @@ class _FakeApi:
         import httpx
 
         self.bodies.append(copy.deepcopy(json))
+        self.timeouts.append(timeout)
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
             raise answer
         status, payload = answer  # type: ignore[misc]
-        return httpx.Response(status, json=payload, request=httpx.Request("POST", url))
+        request = httpx.Request("POST", url)
+        if status == "raw":
+            return httpx.Response(200, content=payload, request=request)
+        return httpx.Response(status, json=payload, request=request)
+
+
+def _role() -> rr.Role:
+    return rr.Role("r", "R", "r.md", [])
 
 
 def _approve() -> dict[str, object]:
@@ -190,7 +201,7 @@ def test_transient_api_errors_are_retried() -> None:
 
     sleeps: list[float] = []
     api = _FakeApi((529, {"error": {"type": "overloaded_error"}}), httpx.ConnectError("reset"), (200, _approve()))
-    assert rr.parse_verdict(rr.Role("r", "R", "r.md", []), _ask(api, sleeps), ["a"]).approved
+    assert rr.parse_verdict(_role(), _ask(api, sleeps), ["a"]).approved
     assert len(api.bodies) == 3 and sleeps == [20, 40]
 
 
@@ -216,7 +227,7 @@ def test_missing_verdict_gets_one_reminder_with_the_reviewers_text() -> None:
         ],
     }
     api = _FakeApi((200, cut_off), (200, _approve()))
-    assert rr.parse_verdict(rr.Role("r", "R", "r.md", []), _ask(api, []), ["a"]).approved
+    assert rr.parse_verdict(_role(), _ask(api, []), ["a"]).approved
     second = api.bodies[1]["messages"]
     assert second[1] == {"role": "assistant", "content": [{"type": "text", "text": "The change looks right."}]}
     assert second[2] == {"role": "user", "content": rr.NUDGE}
@@ -227,17 +238,61 @@ def test_missing_verdict_without_text_asks_again_and_still_fails_closed() -> Non
     api = _FakeApi((200, silent), (200, silent))
     response = _ask(api, [])
     assert api.bodies[1]["messages"] == [{"role": "user", "content": "review this"}]
-    assert not rr.parse_verdict(rr.Role("r", "R", "r.md", []), response, ["a"]).approved
+    assert not rr.parse_verdict(_role(), response, ["a"]).approved
     assert len(api.bodies) == 2  # one reminder only
 
 
-def test_no_retry_or_reminder_after_the_time_budget(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(rr, "_started", rr.time.monotonic() - rr.RETRY_BUDGET_SECONDS - 1)
-    api = _FakeApi((529, {}))
+def _left(monkeypatch: pytest.MonkeyPatch, seconds: float) -> None:
+    """Pretend the run has `seconds` left before its deadline."""
+    monkeypatch.setattr(rr, "_started", rr.time.monotonic() - rr.RUN_SECONDS + seconds)
+
+
+def test_requests_never_reach_past_the_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
     import httpx
 
+    _left(monkeypatch, 70)  # room for one request, not for a 20 s wait and another
+    api = _FakeApi((529, {}))
+    sleeps: list[float] = []
     with pytest.raises(httpx.HTTPStatusError):
-        _ask(api, [])
+        _ask(api, sleeps)
+    assert len(api.bodies) == 1 and sleeps == [] and api.timeouts[0] <= 70 - rr.SAFETY_SECONDS
+
     silent = _FakeApi((200, {"stop_reason": "end_turn", "content": []}))
-    assert not rr.parse_verdict(rr.Role("r", "R", "r.md", []), _ask(silent, []), ["a"]).approved
-    assert len(api.bodies) == 1 and len(silent.bodies) == 1
+    _left(monkeypatch, rr.MIN_REQUEST_SECONDS + 5)
+    monkeypatch.setattr(rr, "MIN_REQUEST_SECONDS", rr.MIN_REQUEST_SECONDS + 10, raising=True)
+    with pytest.raises(rr.OutOfTime):  # not even a first request without the minimum time
+        _ask(silent, [])
+    assert silent.bodies == []
+
+
+def test_no_reminder_without_time_for_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    api = _FakeApi((200, {"stop_reason": "end_turn", "content": []}))
+    clock = iter([rr.MIN_REQUEST_SECONDS + 100, rr.MIN_REQUEST_SECONDS - 1])
+    monkeypatch.setattr(rr, "seconds_left", lambda: next(clock))
+    assert not rr.parse_verdict(_role(), _ask(api, []), ["a"]).approved
+    assert len(api.bodies) == 1
+
+
+def test_every_failure_becomes_a_closed_verdict_with_a_reason(monkeypatch: pytest.MonkeyPatch) -> None:
+    def run(api: _FakeApi) -> rr.Verdict:
+        return rr.review(_role(), ["a"], {"authorization": "Bearer t"}, "m", "s", "u", post=api, sleep=lambda _: None)
+
+    assert run(_FakeApi((200, _approve()))).approved
+    for answer, reason in [
+        ((200, ["not", "an", "object"]), "not a JSON object"),
+        ((401, {"error": {"type": "authentication_error"}}), "HTTP 401"),
+    ]:
+        v = run(_FakeApi(answer))
+        assert not v.approved and reason in v.summary and "failing closed" in v.summary
+    bad_json = _FakeApi(("raw", b"<html>oops</html>"))
+    v = run(bad_json)
+    assert not v.approved and "not a JSON object" in v.summary
+    _left(monkeypatch, 1)
+    v = run(_FakeApi())
+    assert not v.approved and "ran out of time" in v.summary
+
+
+def test_odd_content_is_no_verdict() -> None:
+    api = _FakeApi((200, {"stop_reason": "end_turn", "content": None}), (200, {"content": ["text", 3]}))
+    assert not rr.parse_verdict(_role(), _ask(api, []), ["a"]).approved
+    assert not rr.parse_verdict(_role(), {"content": "x"}, ["a"]).approved

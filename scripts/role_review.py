@@ -193,8 +193,9 @@ def build_prompt(
 
 
 def _verdict_input(response: dict[str, Any]) -> dict[str, Any] | None:
-    for block in response.get("content", []):
-        if block.get("type") == "tool_use" and block.get("name") == "submit_review":
+    content = response.get("content")
+    for block in content if isinstance(content, list) else []:
+        if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") == "submit_review":
             inp = block.get("input") or {}
             if isinstance(inp, dict) and inp.get("verdict") in {"approve", "request_changes"}:
                 return inp
@@ -204,7 +205,13 @@ def _verdict_input(response: dict[str, Any]) -> dict[str, Any] | None:
 def parse_verdict(role: Role, response: dict[str, Any], files: list[str]) -> Verdict:
     inp = _verdict_input(response)
     if inp is not None:
-        return Verdict(role, inp["verdict"], str(inp.get("summary", "")), list(inp.get("findings") or []), files)
+        raw = inp.get("findings") or []
+        if not isinstance(raw, list) or not all(isinstance(f, dict) for f in raw):
+            # A finding that cannot be read cannot be checked for being blocking.
+            return Verdict(
+                role, "request_changes", "The reviewer's findings were unreadable; failing closed.", [], files
+            )
+        return Verdict(role, inp["verdict"], str(inp.get("summary", "")), raw, files)
     return Verdict(role, "request_changes", "The reviewer gave no readable verdict, so this fails closed.", [], files)
 
 
@@ -308,45 +315,69 @@ RETRYABLE_STATUS = {408, 409, 429, 500, 502, 503, 504, 529}
 ATTEMPTS = 3
 BACKOFF_SECONDS = 20
 REQUEST_TIMEOUT = 300
-# Retries and the reminder start only within this many seconds of the run starting, so a run always ends
-# (one last request of at most REQUEST_TIMEOUT included) inside the job's 30-minute timeout.
-RETRY_BUDGET_SECONDS = 20 * 60
-_started = time.monotonic()
-
-
-def _in_budget() -> bool:
-    return time.monotonic() - _started < RETRY_BUDGET_SECONDS
-
-
+# All API calls of a run must finish within RUN_SECONDS of the script starting. The job's 30-minute timeout
+# leaves the rest for checkout, setup and posting comments. A request starts only if MIN_REQUEST_SECONDS
+# are left, and its timeout never reaches past the deadline, so the job is not killed before it comments.
+RUN_SECONDS = 24 * 60
+MIN_REQUEST_SECONDS = 60
+SAFETY_SECONDS = 30
 NUDGE = (
     "You stopped without calling submit_review. Call submit_review now with your verdict, summary and "
     "findings, based on the review above. Do not repeat the review as text."
 )
+_started = time.monotonic()
 
 Post = Callable[..., httpx.Response]
 
 
+class OutOfTime(Exception):
+    """No time is left in the run for another API request."""
+
+
+def seconds_left() -> float:
+    return RUN_SECONDS - (time.monotonic() - _started)
+
+
+def _as_response(r: httpx.Response) -> dict[str, Any]:
+    """The reply as a dict whose content is a list. Raises ValueError for a reply of another shape."""
+    data = r.json()  # ValueError when the body is not JSON
+    if not isinstance(data, dict):
+        raise ValueError("the API reply is not a JSON object")
+    if not isinstance(data.get("content"), list):
+        data["content"] = []
+    return data
+
+
 def _post(auth: dict[str, str], body: dict[str, Any], post: Post, sleep: Callable[[float], None]) -> dict[str, Any]:
-    """POST to the Messages API, retrying transient failures. Raises httpx.HTTPError when they persist."""
+    """POST to the Messages API, retrying transient failures while time allows.
+
+    Raises httpx.HTTPError when a failure persists or is not transient, ValueError for a reply that is not
+    a JSON object, and OutOfTime when the run's deadline leaves no room for a request.
+    """
     for attempt in range(1, ATTEMPTS + 1):
-        last = attempt == ATTEMPTS or not _in_budget()
+        left = seconds_left()
+        if left < MIN_REQUEST_SECONDS:
+            raise OutOfTime
+        error: httpx.HTTPError
         try:
             r = post(
                 "https://api.anthropic.com/v1/messages",
                 headers={**auth, "anthropic-version": ANTHROPIC_VERSION, "content-type": "application/json"},
                 json=body,
-                timeout=REQUEST_TIMEOUT,
+                timeout=min(REQUEST_TIMEOUT, left - SAFETY_SECONDS),
             )
         except httpx.TransportError as e:  # connection problems and timeouts
-            if last:
-                raise
-            print(f"review call: {type(e).__name__}; trying again", file=sys.stderr)
+            error = e
         else:
-            if r.status_code not in RETRYABLE_STATUS or last:
+            if r.status_code not in RETRYABLE_STATUS:
                 r.raise_for_status()
-                return dict(r.json())
-            print(f"review call: HTTP {r.status_code}; trying again", file=sys.stderr)
-        sleep(BACKOFF_SECONDS * attempt)
+                return _as_response(r)
+            error = httpx.HTTPStatusError(f"HTTP {r.status_code}", request=r.request, response=r)
+        wait = BACKOFF_SECONDS * attempt
+        if attempt == ATTEMPTS or seconds_left() - wait < MIN_REQUEST_SECONDS:
+            raise error
+        print(f"review call: {describe_http_error(error)}; trying again in {wait} s", file=sys.stderr)
+        sleep(wait)
     raise AssertionError("unreachable")
 
 
@@ -365,22 +396,22 @@ def ask_claude(
         "system": system,
         "tools": [VERDICT_TOOL],
         # Forced tool_choice ("tool"/"any") is not supported by the review model, so the prompt requires
-        # the call, a missing call gets one reminder, and parse_verdict fails closed when it is still missing.
+        # the call, a missing call is asked for once more, and parse_verdict fails closed when it is still missing.
         "tool_choice": {"type": "auto"},
         "messages": [{"role": "user", "content": user}],
     }
     response = _post(auth, body, post, sleep)
     if _verdict_input(response) is not None:
         return response
-    if not _in_budget():
+    if seconds_left() < MIN_REQUEST_SECONDS:
         print("review call: no verdict and no time left to ask again", file=sys.stderr)
         return response
     print(f"review call: no verdict (stop_reason={response.get('stop_reason')}); asking once more", file=sys.stderr)
     # Only the reviewer's text goes back: a tool call cut off by max_tokens would be an invalid turn.
     said = [
         {"type": "text", "text": b["text"]}
-        for b in response.get("content", [])
-        if b.get("type") == "text" and str(b.get("text", "")).strip()
+        for b in response["content"]
+        if isinstance(b, dict) and b.get("type") == "text" and str(b.get("text", "")).strip()
     ]
     if said:
         body["messages"] = [
@@ -389,6 +420,29 @@ def ask_claude(
             {"role": "user", "content": NUDGE},
         ]
     return _post(auth, body, post, sleep)
+
+
+def review(
+    role: Role,
+    files: list[str],
+    auth: dict[str, str],
+    model: str,
+    system: str,
+    user: str,
+    post: Post = httpx.post,
+    sleep: Callable[[float], None] = time.sleep,
+) -> Verdict:
+    """One role's verdict. Every failure to get one is a verdict too: changes requested, with the reason."""
+    try:
+        return parse_verdict(role, ask_claude(auth, model, system, user, post, sleep), files)
+    except httpx.HTTPError as e:
+        reason = describe_http_error(e)
+    except ValueError:
+        reason = "the API reply was not a JSON object"
+    except OutOfTime:
+        reason = "the run ran out of time"
+    print(f"{role.title}: review call failed: {reason}", file=sys.stderr)
+    return Verdict(role, "request_changes", f"The review could not run ({reason}); failing closed.", [], files)
 
 
 def main() -> int:
@@ -433,25 +487,18 @@ def main() -> int:
         system, user, incomplete = build_prompt(
             common, role_instructions(role), pr, {f: patches[f] for f in files}, contents, others
         )
-        try:
-            if incomplete:
-                verdict = Verdict(
-                    role,
-                    "request_changes",
-                    "Too large to review in full, so this fails closed without a review. Not shown completely: "
-                    + ", ".join(f"`{p}`" for p in incomplete)
-                    + ". Split the pull request.",
-                    [],
-                    files,
-                )
-            else:
-                verdict = parse_verdict(role, ask_claude(auth, model, system, user), files)
-        except (httpx.HTTPError, ValueError) as e:  # ValueError: a reply that is not valid JSON
-            reason = describe_http_error(e) if isinstance(e, httpx.HTTPError) else "the API reply was not valid JSON"
-            print(f"{role.title}: review call failed: {reason}", file=sys.stderr)
+        if incomplete:
             verdict = Verdict(
-                role, "request_changes", f"The review could not run ({reason}); failing closed.", [], files
+                role,
+                "request_changes",
+                "Too large to review in full, so this fails closed without a review. Not shown completely: "
+                + ", ".join(f"`{p}`" for p in incomplete)
+                + ". Split the pull request.",
+                [],
+                files,
             )
+        else:
+            verdict = review(role, files, auth, model, system, user)
         gh.upsert_comment(n, f"<!-- role-review:{role.id} -->", render_comment(verdict, head))
         print(f"{role.title}: {'approved' if verdict.approved else 'changes requested'}")
         failed |= not verdict.approved
