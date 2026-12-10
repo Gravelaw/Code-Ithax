@@ -85,3 +85,32 @@
   font-size: var(--type-meta-size);
   text-anchor: middle;
 }
+.cx-mk-open {
+  fill: var(--ground);
+  stroke: var(--edge);
+  stroke-width: 1.25;
+}
+.cx-filterbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+.cx-filter-on {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.cx-popover {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-popover);
+}
+.cx-popover-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  outline: none;
+}
