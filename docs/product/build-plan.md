@@ -53,7 +53,9 @@ check (#50), review minors (#56).
    re-index budget. (The role-review follow-ups are dropped: Codex replaced it, ADR-26.)
 4. In review: `parent` on Focus graph nodes and edges (VIEW-04, for folding class boxes; frontend
    lane's ask). Open in editor is done for symbols and files (#67, #73, #78, #79).
-5. A timed check of NFR-03 (focus graph, 2 hops in under 200 ms) once the benchmark workspace lands.
+5. In review: NFR-01 to NFR-03 measured on the 5,300-file (106,000-line) benchmark
+   (`scripts/bench_index.py`); each under its target; the 2-hop focus graph on a hub, at the 2,000-node
+   cap, takes 155 ms of its 200 ms, the closest margin. A CI budget for them is part of item 3 (owner-approved CI changes).
 
 **Frontend lane** (restarted by the owner)
 
@@ -158,29 +160,29 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 ### Phase 1: Index and graph
 
-- [ ] Python adapter: extraction queries, import table, local and global resolution
+- [x] Python adapter: extraction queries, import table, local and global resolution
 
-- [ ] Indexing pipeline: discovery, hashing, process pool, batch writes, aggregates
+- [x] Indexing pipeline: discovery, hashing, process pool, batch writes, aggregates
 
 - [x] File watcher and incremental updates, including inbound edge re-resolution
 
-- [ ] Tree view, symbol search (FTS5), inspector Code and Relations tabs
+- [x] Tree view, symbol search (FTS5), inspector Code and Relations tabs
 
-- [ ] Focus graph (SVG columns with file boxes, ADR-28; done) and call tree view (done, #46); file and class boxes fold in place (ADR-31)
+- [x] Focus graph (SVG columns with file boxes, ADR-28) and call tree view (#46); file and class boxes fold in place (ADR-31, #77, #81)
 
-- [ ] Overview graph: server-side aggregation (done) and an SVG view with drill-down (ADR-27, #47)
+- [x] Overview graph: server-side aggregation and an SVG view with drill-down (ADR-27, #47)
 
-- [ ] JavaScript and TypeScript adapters, tsconfig paths, workspaces (adapters, relative imports and `require` done; tsconfig paths, workspace packages, reads and writes not yet)
+- [ ] JavaScript and TypeScript adapters, tsconfig paths, workspaces (adapters, imports, `require`, tsconfig paths and workspace packages done, #40, #49, #53; reads and writes not yet)
 
-- [ ] C++ adapter: includes, namespaces, classes, overload tags; compile_commands.json detection
+- [x] C++ adapter (#55): includes, namespaces, classes, overload tags; compile_commands.json detection
 
 - [ ] Jedi upgrade for Python edges (calls done: background job after each index pass; reads and disputed edges not yet); edge confidence filters in UI and MCP
 
-- [ ] MCP tools: search_symbols, get_symbol, file_outline, module_graph, go_to_definition, find_references, get_callers, get_callees
+- [x] MCP tools: search_symbols, get_symbol, file_outline, module_graph, go_to_definition, find_references, get_callers, get_callees
 
 - [x] Open in editor (VS Code, JetBrains, custom command) for symbols (#67, #73) and for files on Index status (#78, #79)
 
-- [ ] Line counts per file (code, comment, blank); Project Stats screen with language share, size by folder and symbol counts (counts, REST, MCP `get_project_stats` and the screen done, #48)
+- [x] Line counts per file (code, comment, blank); Project Stats screen with language share, size by folder and symbol counts (#30, #48)
 
 - [ ] Adopted features, part 1 (clean-room): combined graph and code view, module clusters for the overview, bookmarks, custom node labels, colours and tooltips
 
