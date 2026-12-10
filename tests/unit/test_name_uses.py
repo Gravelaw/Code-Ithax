@@ -149,6 +149,27 @@ def test_a_function_import_is_read_through_the_import() -> None:
     assert uses(src) == {("check", "reads", "LIMIT", None, None), ("check", "reads", "JSONDecodeError", "json", None)}
 
 
+def test_nested_and_enclosing_imports_are_read_through_the_import() -> None:
+    src = (
+        "LIMIT = 1\n"
+        "RATE = 2\n"
+        "def guarded():\n"
+        "    try:\n        from pkg import LIMIT\n    except ImportError:\n        pass\n"
+        "    if LIMIT:\n        import pkg.rates as RATE\n"
+        "    def inner():\n        return LIMIT, RATE.daily\n"  # a closure reads its enclosing imports
+        "    return LIMIT\n"
+        "class Box:\n"
+        "    from pkg import RATE\n"
+        "    def get(self):\n        return RATE\n"  # a class body's import is not visible in methods
+    )
+    assert uses(src) == {
+        ("guarded", "reads", "LIMIT", None, None),
+        ("guarded.inner", "reads", "LIMIT", None, None),
+        ("guarded.inner", "reads", "daily", "RATE", None),
+        ("Box.get", "reads", "RATE", None, "RATE"),
+    }
+
+
 def test_a_lambda_body_calls() -> None:
     facts = PythonAdapter().extract(
         "m.py", b"def score(x):\n    return x\ndef rank(xs):\n    return sorted(xs, key=lambda x: score(x))\n"

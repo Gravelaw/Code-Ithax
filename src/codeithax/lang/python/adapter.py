@@ -235,12 +235,13 @@ def _as_capture(node: Node) -> Node | None:
     return last if last is not None and last.type == "identifier" and node.named_child_count > 1 else None
 
 
-def _bound_names(block: Node) -> tuple[set[str], set[str]]:
-    """Names a function or class body binds (its locals), and the names it declares ``global``.
+def _bound_names(block: Node) -> tuple[set[str], set[str], set[str]]:
+    """Names a function or class body binds (its locals), the names it declares ``global``, and the
+    names only its import statements bind, at any depth (``try: from x import Y``).
 
     Nested functions and classes bind their own name only; lambdas bind nothing here, and comprehension
     variables are scoped to their comprehension (``_calls`` hides them there). A name only an
-    import binds is left out: a read of it resolves through that import, like a module-level one.
+    import binds is not a local: a read of it resolves through that import, like a module-level one.
     """
     bound: set[str] = set()
     glob: set[str] = set()
@@ -285,7 +286,7 @@ def _bound_names(block: Node) -> tuple[set[str], set[str]]:
                 imported.add(_text(n).split(".")[-1])
             continue
         stack.extend(n.named_children)
-    return bound - glob, glob
+    return bound - glob, glob, imported - bound - glob
 
 
 def _parameters(node: Node | None) -> set[str]:
@@ -331,7 +332,9 @@ class _Extractor:
         self._class_members: dict[str, dict[str, str]] = {}
         # owner qualname -> (names local to it, names it declares global); module code has neither
         self._scopes: dict[str, tuple[set[str], set[str]]] = {}
-        self._imported_in: dict[str, set[str]] = {}  # owner -> names its own import statements bind
+        # owner -> names its own imports bind, or its enclosing functions' imports bind (read through them)
+        self._imported_in: dict[str, set[str]] = {}
+        self._closure_imports: dict[str, set[str]] = {}  # what nested functions see, as _closures
         # owner qualname -> names of enclosing functions that its nested functions and classes see
         self._closures: dict[str, set[str]] = {}
 
@@ -428,12 +431,14 @@ class _Extractor:
         if class_q is not None:
             self._class_members.setdefault(class_q, {}).setdefault(name, qual)
         if body is not None:
-            local, glob = _bound_names(body)
+            local, glob, imported = _bound_names(body)
             local |= _parameters(node.child_by_field_name("parameters"))
             # A closure sees its enclosing functions' names, even through a class between them.
             local = (local | self._closures.get(parent_q or "", set())) - glob
             self._scopes[qual] = (local, glob)
             self._closures[qual] = local
+            seen = (imported | self._closure_imports.get(parent_q or "", set())) - local - glob
+            self._imported_in[qual] = self._closure_imports[qual] = seen
             self._scan_function_body(body, qual, class_q)
 
     def _scan_function_body(self, body: Node, owner_q: str, class_q: str | None) -> None:
@@ -480,10 +485,13 @@ class _Extractor:
                     self.facts.references.append(ref)
         body = node.child_by_field_name("body")
         if body is not None:
-            local, glob = _bound_names(body)
+            local, glob, imported = _bound_names(body)
             enclosing = self._closures.get(parent_q or "", set())
             self._scopes[qual] = (local | enclosing, glob)
             self._closures[qual] = enclosing  # a class body's own names are not visible in its methods
+            seen = self._closure_imports.get(parent_q or "", set())
+            self._imported_in[qual] = imported | seen
+            self._closure_imports[qual] = seen
             self._scan_block(body, parent_q=qual, class_q=qual, owner_q=qual)
 
     def _import(self, stmt: Node, owner_q: str) -> None:
@@ -501,7 +509,6 @@ class _Extractor:
                 else:
                     head = full.split(".")[0]
                     self.facts.imports.append(ImportFact(head, head, None, line))
-                self._imported_in.setdefault(owner_q, set()).add(self.facts.imports[-1].alias)
                 # The whole dotted name, unqualified: `import a.b` loads the module a.b, never a name `b`
                 # defined in a/__init__.py, which `from a import b` would take first.
                 self.facts.references.append(Reference(owner_q, full, EdgeKind.IMPORTS, line))
@@ -517,7 +524,6 @@ class _Extractor:
             alias_node = item.child_by_field_name("alias") if item.type == "aliased_import" else None
             alias = _text(alias_node) if alias_node is not None else name.split(".")[0]
             self.facts.imports.append(ImportFact(alias, module, name, line))
-            self._imported_in.setdefault(owner_q, set()).add(alias)
             self.facts.references.append(
                 Reference(owner_q, name, EdgeKind.IMPORTS, line, 0, None, None, module or None)
             )
