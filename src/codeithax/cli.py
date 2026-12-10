@@ -81,8 +81,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
     if not args.headless:
         print(f"Open http://127.0.0.1:{port}/launch?token={token}", file=sys.stderr)
     try:
-        # ws="websockets": fail at start, not on every connect, if the WebSocket library is missing.
-        uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning", log_config=None, ws="websockets")
+        # ws="websockets-sansio": fail at start, not on every connect, if the WebSocket library is missing.
+        uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning", log_config=None, ws="websockets-sansio")
     finally:
         services.close()
         try:

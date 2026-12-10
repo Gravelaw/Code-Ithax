@@ -27,7 +27,7 @@ def server() -> Iterator[int]:
         port = int(s.getsockname()[1])
     services = Services(workers=1, watch=False)
     config = uvicorn.Config(
-        create_app(services, TOKEN, port), host="127.0.0.1", port=port, log_level="warning", ws="websockets"
+        create_app(services, TOKEN, port), host="127.0.0.1", port=port, log_level="warning", ws="websockets-sansio"
     )
     srv = uvicorn.Server(config)
     t = threading.Thread(target=srv.run, daemon=True)
