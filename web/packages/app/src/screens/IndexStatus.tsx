@@ -50,29 +50,37 @@ function StatusText({ file }: { file: FileItem }) {
   );
 }
 
+const ENDED = ["done", "failed", "cancelled"];
+
 function useReindex(ws: string) {
   const api = useApi();
   const client = useQueryClient();
-  const [job, setJob] = useState<string>();
+  // Each start gets its own run number, so a reused job id never reads an old cached state.
+  const [run, setRun] = useState<{ job: string; n: number }>();
   const start = useMutation({
-    mutationFn: async () =>
-      ((await api.POST("/api/v1/ws/{ws}/index", { params: { path: { ws } } })).data as { job_id: string }).job_id,
-    onSuccess: setJob,
+    mutationFn: async () => must((await api.POST("/api/v1/ws/{ws}/index", { params: { path: { ws } } })).data),
+    onSuccess: (data) => setRun((r) => ({ job: (data as { job_id: string }).job_id, n: (r?.n ?? 0) + 1 })),
   });
   const state = useQuery({
-    queryKey: ["job", ws, job],
-    enabled: Boolean(job),
-    refetchInterval: (q) => (["done", "failed", "cancelled"].includes(String(q.state.data?.state)) ? false : 500),
+    queryKey: ["job", ws, run?.job, run?.n],
+    enabled: Boolean(run),
+    refetchInterval: (q) => (q.state.status === "error" || ENDED.includes(String(q.state.data?.state)) ? false : 500),
     queryFn: async () => {
-      const res = await api.GET("/api/v1/ws/{ws}/jobs/{job_id}", { params: { path: { ws, job_id: job ?? "" } } });
-      const data = res.data as { state: string };
-      if (data.state === "done") await client.invalidateQueries({ queryKey: ["files"] });
+      const res = await api.GET("/api/v1/ws/{ws}/jobs/{job_id}", { params: { path: { ws, job_id: run?.job ?? "" } } });
+      const data = must(res.data) as { state: string };
+      if (ENDED.includes(data.state)) await client.invalidateQueries({ queryKey: ["files"] });
       return data;
     },
   });
-  const running =
-    start.isPending || (Boolean(job) && !["done", "failed", "cancelled"].includes(String(state.data?.state)));
-  return { run: () => start.mutate(), running, state: state.data?.state };
+  const running = start.isPending || (Boolean(run) && !state.isError && !ENDED.includes(String(state.data?.state)));
+  const error = start.isError
+    ? `Could not start the re-index. ${start.error.message}`
+    : state.isError
+      ? `Lost track of the re-index job. ${state.error.message} Reload to see the latest status.`
+      : state.data?.state === "failed"
+        ? "The index job failed. See Jobs for its log."
+        : undefined;
+  return { run: () => start.mutate(), running, error };
 }
 
 function Inspector({ ws, file }: { ws: string; file?: FileItem }) {
@@ -105,7 +113,11 @@ function Inspector({ ws, file }: { ws: string; file?: FileItem }) {
       <Button className="cx-button" onPress={reindex.run} isDisabled={reindex.running}>
         {reindex.running ? "Re-indexing the workspace" : "Re-index the workspace"}
       </Button>
-      {reindex.state === "failed" && <p className="cx-empty">The index job failed. See Jobs for its log.</p>}
+      {reindex.error && (
+        <p className="cx-empty" role="alert">
+          {reindex.error}
+        </p>
+      )}
     </div>
   );
 }
