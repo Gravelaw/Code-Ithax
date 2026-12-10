@@ -167,6 +167,18 @@ def test_a_base_config_with_another_name_forces_a_full_pass(tmp_path: Path) -> N
     assert w._batch({(watchfiles.Change.modified, str(root / "configs" / "paths.json"))}) is None
 
 
+def test_creating_a_missing_base_config_forces_a_full_pass(tmp_path: Path) -> None:
+    root = tmp_path / "p"
+    _write(root, "a.ts", "export const a = 1;\n")
+    _write(root, "tsconfig.json", '{"extends": "./configs/later"}')  # not there yet
+    w = Watcher(root, lambda _paths: None)
+    later = root / "configs" / "later.json"
+    assert not w._wanted(watchfiles.Change.modified, str(root / "data.json"))  # reads the set while it is missing
+    _write(root, "configs/later.json", '{"compilerOptions": {"baseUrl": "src"}}')
+    assert w._wanted(watchfiles.Change.added, str(later))
+    assert w._batch({(watchfiles.Change.added, str(later))}) is None  # its mappings now apply: full pass
+
+
 # ---------------------------------------------------------------- the watcher
 
 
