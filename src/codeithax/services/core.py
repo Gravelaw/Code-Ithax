@@ -19,7 +19,8 @@ from codeithax.runner.jobs import JobContext, JobManager
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
 from codeithax.store.repo import FileRow
 
-_DRIVE = re.compile(r"[A-Za-z]:")  # a Windows drive letter; other colons are legal in POSIX names
+_DRIVE = re.compile(r"[A-Za-z]:")
+_NAME = re.compile(r"[^\W\d]\w*")  # an identifier  # a Windows drive letter; other colons are legal in POSIX names
 
 CAPABILITIES = [
     "symbols.search",
@@ -28,6 +29,8 @@ CAPABILITIES = [
     "symbols.edges",
     "files.status",
     "files.source",
+    "nav.definition",
+    "nav.references",
     "jobs",
     "events.seq",
 ]
@@ -292,6 +295,62 @@ class Services:
             "total_lines": len(lines),
             "lines": chunk,
             "stale": self._status_of(ws.root, row) == "stale",
+        }
+
+    def go_to_definition(self, wid: str, path: str, line: int, column: int) -> dict[str, Any]:
+        """What the name at a 1-based line and column of an indexed file refers to (NAV-02).
+
+        ``match`` says what was found: ``reference`` (a use; ``symbol`` is its target, or None when it
+        is unresolved or ``external``, a library), ``definition`` (the cursor is on a symbol's own
+        name), ``enclosing`` (no name there: the innermost symbol around the line) or ``none``.
+        """
+        if line < 1 or column < 1:
+            raise CodeIthaxError("bad_request", "line and column are 1-based")
+        text = self.file_source(wid, path, line, line)["lines"]  # checks the path and the file
+        if not text:
+            raise CodeIthaxError("bad_request", f"{path} has fewer than {line} lines")
+        out: dict[str, Any] = {"path": path, "line": line, "column": column, "name": None}
+        at = next((m for m in _NAME.finditer(text[0]) if m.start() <= column - 1 <= m.end()), None)
+        store = self.workspaces.get(wid).store
+        with store.snapshot():
+            around = store.symbols_around(path, line)
+            if at is not None:
+                out["name"] = name = at.group()
+                byte_col = len(text[0][: at.start()].encode())
+                refs = [r for r in store.refs_on_line(path, line) if name in r.name.split(".")]
+                if refs:  # the use that starts nearest before the name (a call starts at its object)
+                    ref = max((r for r in refs if r.col <= byte_col), key=lambda r: r.col, default=refs[0])
+                    target = store.get_symbol(ref.target_id) if ref.target_id else None
+                    return {
+                        **out,
+                        "match": "reference",
+                        "symbol": asdict(target) if target else None,
+                        "kind": ref.kind,
+                        "confidence": ref.confidence,
+                        "how": ref.how,
+                    }
+                own = [s for s in around if s.name == name]
+                if own:
+                    return {**out, "match": "definition", "symbol": asdict(own[-1])}
+            if around:
+                return {**out, "match": "enclosing", "symbol": asdict(around[-1])}
+            return {**out, "match": "none", "symbol": None}
+
+    def find_references(self, wid: str, symbol_id: str, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+        """Every place that uses a symbol, by file and line, with how sure each one is (NAV-02)."""
+        self._check_id(symbol_id)
+        limit, offset = max(1, min(limit, 500)), max(0, offset)
+        store = self.workspaces.get(wid).store
+        with store.snapshot():
+            if store.get_symbol(symbol_id) is None:
+                raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
+            total, rows = store.references(symbol_id, limit, offset)
+        return {
+            "symbol_id": symbol_id,
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "items": [asdict(r) for r in rows],
         }
 
     def file_outline(self, wid: str, path: str) -> dict[str, Any]:
