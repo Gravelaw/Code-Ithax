@@ -21,5 +21,5 @@ export default defineConfig({
       "/launch": { target: server, changeOrigin: true },
     },
   },
-  test: { environment: "jsdom" },
+  test: { environment: "jsdom", setupFiles: ["./src/test-setup.ts"] },
 });

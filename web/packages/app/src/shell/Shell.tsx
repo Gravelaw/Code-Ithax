@@ -1,0 +1,87 @@
+import { ApiError } from "@codeithax/api-client";
+import { useQuery } from "@tanstack/react-query";
+import { Link, Outlet } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { useApi } from "../api.tsx";
+import { CommandPalette } from "./CommandPalette.tsx";
+import "./shell.css";
+
+const NAV = [
+  { to: "/explorer", label: "Explorer" },
+  { to: "/index-status", label: "Index status" },
+] as const;
+
+const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+export const paletteKey = isMac ? "⌘K" : "Ctrl K";
+
+/** The app shell: top bar, navigation rail, the screen's panes and the status line. */
+export function Shell() {
+  const api = useApi();
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const hello = useQuery({ queryKey: ["hello"], queryFn: async () => (await api.GET("/api/v1/hello")).data });
+  const workspaces = useQuery({
+    queryKey: ["workspaces"],
+    queryFn: async () => (await api.GET("/api/v1/ws")).data,
+    enabled: hello.isSuccess,
+  });
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  if (hello.error) {
+    const signedOut = hello.error instanceof ApiError && hello.error.problem.status === 401;
+    return (
+      <main className="cx-gate">
+        <h1 className="cx-title">Code-Ithax</h1>
+        <p>
+          {signedOut
+            ? "Not signed in. Open the link that `codeithax serve` printed."
+            : "The local server did not answer. Is `codeithax serve` running?"}
+        </p>
+      </main>
+    );
+  }
+
+  const ws = workspaces.data?.[0] as { name?: string; root?: string } | undefined;
+  return (
+    <div className="cx-shell">
+      <header className="cx-topbar">
+        <span className="cx-product">
+          <span className="cx-mark" aria-hidden="true">
+            C
+          </span>
+          Code-Ithax
+        </span>
+        <span className="cx-ws">{ws ? (ws.name ?? ws.root) : "No workspace open"}</span>
+        <button type="button" className="cx-search" onClick={() => setPaletteOpen(true)}>
+          <span>Search symbols or run a command</span>
+          <kbd className="cx-kbd">{paletteKey}</kbd>
+        </button>
+      </header>
+      <nav className="cx-nav" aria-label="Screens">
+        {NAV.map((n) => (
+          <Link key={n.to} to={n.to} className="cx-nav-item" activeProps={{ "aria-current": "page" }}>
+            {n.label}
+          </Link>
+        ))}
+      </nav>
+      <Outlet />
+      <footer className="cx-status">
+        <span>{hello.data ? `Server ${String((hello.data as Record<string, unknown>).version)}` : "Connecting"}</span>
+        <span className="cx-spacer" />
+        <span>
+          <kbd className="cx-kbd">{paletteKey}</kbd> Commands
+        </span>
+      </footer>
+      <CommandPalette isOpen={paletteOpen} onOpenChange={setPaletteOpen} />
+    </div>
+  );
+}
