@@ -65,7 +65,7 @@ class FileRow:
     mtime_ns: int
     parse_errors: int
     error: str | None
-    indexed_at: str
+    indexed_at: str  # when the index last read the file and checked its content
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,7 +166,8 @@ class Store:
         return FileStamp(bytes(row[0]), int(row[1]), str(row[2]), int(row[3]), indexed_ns)
 
     def set_file_mtime(self, path: str, mtime_ns: int) -> None:
-        """Record a new modification time for a file whose content was read again and did not change."""
+        """Record that a file was read again and its content had not changed: its modification time
+        then, and ``indexed_at`` (when the index last checked the content) as now."""
         with self.tx() as c:
             c.execute(
                 "UPDATE idx.files SET mtime_ns=?, indexed_at=? WHERE path_sid=(SELECT id FROM idx.strs WHERE s=?)",

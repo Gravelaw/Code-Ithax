@@ -122,8 +122,9 @@ def index_workspace(
             continue
         digest = hashlib.blake2b(src, digest_size=16).digest()
         if stamp and stamp.state == "indexed" and stamp.content_hash == digest:
-            if stamp.mtime_ns != st.st_mtime_ns:  # touched but not changed: still fresh
-                store.set_file_mtime(rel, st.st_mtime_ns)
+            # Read again but unchanged: record when it was checked, so a touched or racy file can take
+            # the size-and-mtime shortcut next time instead of being read on every pass.
+            store.set_file_mtime(rel, st.st_mtime_ns)
             continue
         try:
             facts = ad.extract(rel, src)

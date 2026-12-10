@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import os
+import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from codeithax.index.indexer import index_workspace
+from codeithax.store import repo
 from codeithax.store.repo import Store
 
 
@@ -72,11 +75,12 @@ def test_dirty_edges_roll_back_with_the_transaction(tmp_path: Path) -> None:
     store.close()
 
 
-def test_unchanged_files_are_not_read_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    root = _project(tmp_path / "p", 8)
-    store = Store(tmp_path / "data")
-    index_workspace(root, store)
+def _set_mtimes(root: Path, ns: int) -> None:
+    for f in root.rglob("*.py"):
+        os.utime(f, ns=(ns, ns))
 
+
+def _count_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     reads: list[str] = []
     original = Path.read_bytes
 
@@ -85,7 +89,16 @@ def test_unchanged_files_are_not_read_again(tmp_path: Path, monkeypatch: pytest.
         return original(self)
 
     monkeypatch.setattr(Path, "read_bytes", counting)
-    # Just written and just indexed: the modification time is too close to trust, so all are read.
+    return reads
+
+
+def test_unchanged_files_are_not_read_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _project(tmp_path / "p", 8)
+    store = Store(tmp_path / "data")
+    index_workspace(root, store)
+    reads = _count_reads(monkeypatch)
+    # Modified "now", i.e. at or after the index read them: too close to trust, so all are read.
+    _set_mtimes(root, time.time_ns())
     index_workspace(root, store)
     assert len(reads) == 9
     _age(root)
@@ -100,4 +113,21 @@ def test_unchanged_files_are_not_read_again(tmp_path: Path, monkeypatch: pytest.
     index_workspace(root, store)
     assert reads == ["m3.py"]
     assert store.search_symbols("extra")[0].id == "py:pkg/m3.py:extra"
+    store.close()
+
+
+def test_a_racy_file_is_trusted_once_checked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A file read within the racy window, then found unchanged later, takes the shortcut after that."""
+    root = _project(tmp_path / "p", 3)
+    store = Store(tmp_path / "data")
+    _set_mtimes(root, time.time_ns())
+    index_workspace(root, store)  # read right after it was written: racy
+    reads = _count_reads(monkeypatch)
+    later = datetime.now(UTC) + timedelta(seconds=10)
+    monkeypatch.setattr(repo, "now", lambda: later.isoformat(timespec="milliseconds"))
+    index_workspace(root, store)  # same size and mtime, but racy: read, unchanged, checked "later"
+    assert len(reads) == 4
+    reads.clear()
+    index_workspace(root, store)
+    assert reads == []
     store.close()
