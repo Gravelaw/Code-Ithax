@@ -11,6 +11,7 @@ same whatever N is.
 
 from __future__ import annotations
 
+import os
 import sys
 import tempfile
 import time
@@ -37,6 +38,11 @@ def bench(n: int) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "proj"
         make_project(root, n)
+        # Files saved well before indexing, as in a real project; otherwise every file is "racy"
+        # (changed within 2 s of being read) and the one-change pass re-reads them all.
+        old = time.time_ns() - 60_000_000_000
+        for f in root.rglob("*.py"):
+            os.utime(f, ns=(old, old))
         store = Store(Path(tmp) / "data")
         t0 = time.perf_counter()
         index_workspace(root, store)

@@ -78,6 +78,8 @@ class FileStamp:
 
     # A file changed again within this long after it was read can keep its size and modification
     # time on coarse clocks, so it is read again rather than trusted (git calls these "racy").
+    # indexed_ns is this machine's clock and mtime_ns the file system's; on a network file system
+    # with a skewed clock the window can be too short. A changed size still forces a read.
     RACY_NS: ClassVar[int] = 2_000_000_000
 
     def unchanged(self, size: int, mtime_ns: int) -> bool:

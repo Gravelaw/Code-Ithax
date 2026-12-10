@@ -1,4 +1,5 @@
-"""Index integrity: cancel, rollback, nested definitions and interrupted jobs (IDX-02, IDX-06)."""
+"""Index integrity: cancel, rollback, nested definitions and interrupted jobs (IDX-02, IDX-06,
+job runner)."""
 
 from __future__ import annotations
 
