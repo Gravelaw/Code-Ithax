@@ -272,8 +272,8 @@ the Codex code review that the owner's other projects already use.
   security, layering, test and dependency rules (as P1 classes), and the test reviewer's, principal
   engineer's and solutions architect's checks for goldens and fixtures, the schema and symbol IDs, and
   ADRs.
-- Merge readiness (AGENTS.md, "The loop", step 7): CI passes on the head; Codex's last review refers to
-  the head, or to an earlier commit the head differs from only by merges of `main` with the same
+- Merge readiness (AGENTS.md, "The loop", step 7): CI passes on the head; the last review (Codex's, or
+  a Claude review standing in for it, addendum below) refers to the head, or to an earlier commit the head differs from only by merges of `main` with the same
   `git patch-id`; and no review thread is unresolved. P0 and P1 findings are fixed with a test or
   answered as not a defect; P2 findings are carried over like minors.
 - Removed: `.github/workflows/role-review.yml`, `.github/review-roles.json`, `.github/review-roles/`,
@@ -297,8 +297,10 @@ the Codex code review that the owner's other projects already use.
 
 **Addendum (2026-12-10, by the repository owner): Claude review while Codex is at its usage limit.**
 Codex reached its usage limit on the day ADR-26 was adopted, which left every pull request waiting.
-The owner decided that a Claude review stands in for Codex while its limit holds (AGENTS.md, "The loop",
-step 6). It runs in a new agent that did not write the change and sees only the diff and the
+The owner decided that a Claude review stands in for Codex while its limit holds, or when Codex has not
+answered a `@codex review` request within about 15 minutes (AGENTS.md, "The loop", step 6). The owner
+also turned Codex's automatic reviews off: the author requests one with `@codex review` after each
+push. It runs in a new agent that did not write the change and sees only the diff and the
 repository's rules, so it is not the author grading its own work; it uses the author's Claude session,
 not an API key or workflow, so no credential returns to this repository. Each head gets one review, posted
 word for word with its prompt as a PR review whose inline comments are threads; they are handled and
