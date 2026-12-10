@@ -115,6 +115,7 @@ CREATE TABLE IF NOT EXISTS refs (
 CREATE INDEX IF NOT EXISTS refs_name ON refs(name_sid);
 CREATE INDEX IF NOT EXISTS refs_dst ON refs(dst);
 CREATE INDEX IF NOT EXISTS refs_file ON refs(file_id);
+CREATE INDEX IF NOT EXISTS refs_how ON refs(how);   -- the import tier reads refs by how on every pass
 
 -- Names a file's import statements bind (file scope). Read by the import resolution tier.
 CREATE TABLE IF NOT EXISTS imports (

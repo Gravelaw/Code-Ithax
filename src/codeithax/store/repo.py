@@ -342,16 +342,18 @@ class Store:
 
     # ------------------------------------------------------------------ resolution inputs and outputs
     def import_candidates(self) -> list[dict[str, Any]]:
-        """Every ref the import tier decides: unresolved, external and import-bound ones.
+        """Every ref the import tier decides: unresolved, external, import-bound and name-bound ones.
+
+        Name-bound refs are included because a re-export added later can give them an import binding.
 
         Import results depend on other files (their names, re-exports, which folders are packages), so
         the tier re-decides all of them on every pass and only changed answers are written. That keeps
         an incremental index equal to a full one without tracking which file each answer came from.
         """
         rows = self._conn.execute(
-            """SELECT r.id, r.file_id, f.lang, n.s AS name, r.qualifier, r.kind, r.dst, r.how
+            """SELECT r.id, r.file_id, r.src, f.lang, n.s AS name, r.qualifier, r.kind, r.dst, r.how
                FROM idx.refs r JOIN idx.files f ON f.id=r.file_id JOIN idx.strs n ON n.id=r.name_sid
-               WHERE (r.dst IS NULL AND (r.how IS NULL OR r.how='external')) OR r.how='import'"""
+               WHERE (r.dst IS NULL AND (r.how IS NULL OR r.how='external')) OR r.how IN ('import', 'name')"""
         ).fetchall()
         return [dict(r) for r in rows]
 
@@ -359,7 +361,7 @@ class Store:
         """file_id -> {alias: (module, name)}; the last binding of an alias in a file wins."""
         out: dict[int, dict[str, tuple[str, str | None]]] = {}
         for fid, alias, module, name in self._conn.execute(
-            "SELECT file_id, alias, module, name FROM idx.imports ORDER BY file_id, line"
+            "SELECT file_id, alias, module, name FROM idx.imports ORDER BY file_id, line, rowid"
         ):
             out.setdefault(int(fid), {})[alias] = (module, name)
         return out
@@ -401,9 +403,6 @@ class Store:
                     (ref_id,),
                 ).fetchone()
                 if row is None:
-                    continue
-                if row[1] == dst:  # an import that names the referring symbol itself: nothing to bind
-                    c.execute("UPDATE idx.refs SET how='external' WHERE id=?", (ref_id,))
                     continue
                 c.execute("UPDATE idx.refs SET dst=?, how='import' WHERE id=?", (dst, ref_id))
                 self._add_evidence(

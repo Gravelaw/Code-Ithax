@@ -115,6 +115,20 @@ def test_stdlib_names_do_not_bind_to_nested_project_modules(tmp_path: Path) -> N
     )
 
 
+def test_scripts_folder_does_not_capture_library_names(tmp_path: Path) -> None:
+    """``scripts/json.py`` is not a package module, so ``import json`` stays the library."""
+    root = _project(
+        tmp_path / "p",
+        {"scripts/json.py": "def dumps(x):\n    pass\n", "app.py": "import json\n\ndef run():\n    json.dumps(1)\n"},
+    )
+    assert not any(e[0] == "py:app.py:run" for e in _edges(root, tmp_path / "d"))
+
+
+def test_relative_import_beyond_top_level_is_dropped() -> None:
+    imports = PythonAdapter().extract("pkg/x.py", b"from ...far import y\nfrom . import ok\n").imports
+    assert [(i.alias, i.module) for i in imports] == [("ok", "pkg")]
+
+
 def test_reexports_are_followed(tmp_path: Path) -> None:
     root = _project(
         tmp_path / "p",
@@ -186,6 +200,15 @@ def test_module_added_later_resolves_on_next_index(tmp_path: Path) -> None:
             },
             {"src/lib/__init__.py": None},
         ),
+        # a re-export added later takes over a call the name fallback had bound
+        (
+            {
+                "pkg/__init__.py": "",
+                "pkg/_impl.py": "class Thing:\n    pass\n",
+                "app.py": "from pkg import Thing\n\ndef run():\n    Thing()\n",
+            },
+            {"pkg/__init__.py": "from ._impl import Thing\n"},
+        ),
         # a submodule binding is replaced by a name the package itself defines
         (
             {"pkg/__init__.py": "", "pkg/x.py": "", "app.py": "from pkg import x\n"},
@@ -195,9 +218,10 @@ def test_module_added_later_resolves_on_next_index(tmp_path: Path) -> None:
     ids=[
         "add_ambiguous_module",
         "add_twin_package",
-        "package_name_shadows_submodule",
         "reexport_changes",
         "package_marker_removed",
+        "reexport_added_later",
+        "package_name_shadows_submodule",
     ],
 )
 def test_incremental_equals_full_when_modules_change(

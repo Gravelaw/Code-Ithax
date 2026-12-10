@@ -289,7 +289,7 @@ class _Extractor:
         package = module_name(self.path).split(".")
         if not self.path.endswith(("__init__.py", "__init__.pyi")):
             package = package[:-1]  # a plain module's package is its parent
-        if level - 1 > len(package):
+        if level - 1 >= len(package):  # Python: 'attempted relative import beyond top-level package'
             return None  # goes above the project root
         base = package[: len(package) - (level - 1)]
         return ".".join([*base, rest] if rest else base)

@@ -22,6 +22,7 @@ from codeithax.lang.python.adapter import module_name
 from codeithax.store.repo import Store
 
 MODULE_NAMERS: dict[str, Callable[[str], str]] = {"py": module_name}
+SOURCE_ROOTS = {"src", "lib", "source", "python"}
 
 
 class ModuleIndex:
@@ -47,7 +48,9 @@ class ModuleIndex:
             root = folder
             while root and root in packages:
                 root = root.rsplit("/", 1)[0] if "/" in root else ""
-            if root:
+            # A file outside any package only gets a bare name under a conventional source root, so
+            # scripts/json.py never captures `import json`.
+            if root and (root != folder or root.rsplit("/", 1)[-1] in SOURCE_ROOTS):
                 names.add(namer(path[len(root) + 1 :]))
             for name in names - {""}:
                 self.by_name.setdefault(name, set()).add(sid)
@@ -130,7 +133,10 @@ def resolve_imports(store: Store) -> int:
                 local = target is not None
         else:
             target, local = None, True  # no import binding: not this tier's ref
-        # Write only answers that differ from what is stored.
+        if target is not None and target == ref["src"]:
+            target, local = None, False  # an import naming the referring symbol itself: nothing to bind
+        # Write only answers that differ from what is stored. A name-bound ref is only taken over when
+        # the import tier has an answer of its own.
         current = ref["dst"] if ref["how"] == "import" else None
         if target is not None:
             if current != target:
@@ -138,7 +144,7 @@ def resolve_imports(store: Store) -> int:
         elif not local:
             if ref["how"] != "external":
                 external.append(ref["id"])  # a library: never bound by name
-        elif ref["how"] in ("import", "external"):
+        elif local and ref["how"] in ("import", "external"):
             release.append(ref["id"])  # project code we could not follow: left to the name fallback
     store.bind_refs(bound, external, release)
     return len(bound)  # answers that changed to a binding this pass
