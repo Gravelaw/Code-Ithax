@@ -1,6 +1,6 @@
 import { ApiError } from "@codeithax/api-client";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { CONFIDENCE_MARK, type Edge, KIND_TAG, RELATIONS, type SymbolDetail } from "../../model.ts";
@@ -66,7 +66,6 @@ function Relations({ detail, onSelect }: { detail: SymbolDetail; onSelect: (id: 
   );
 }
 
-/** The symbol's own lines from the file (GET /source), numbered as in the editor. */
 const IDENT = /[\p{L}_][\p{L}\p{N}_]*/gu;
 
 /** A source line with each identifier clickable: a click asks the server what the name refers to. */
@@ -91,11 +90,13 @@ function SourceLine({ text, onName }: { text: string; onName: (column: number) =
   return <>{parts}</>;
 }
 
+/** The symbol's own lines from the file (GET /source), numbered as in the editor. */
 function SourceView({ ws, symbol, onSelect }: { ws: string; symbol: SymbolDetail; onSelect: (id: string) => void }) {
   const api = useApi();
   const [note, setNote] = useState<string>();
+  const latest = useRef(0);
   const goTo = useMutation({
-    mutationFn: async ({ line, column }: { line: number; column: number }) =>
+    mutationFn: async ({ line, column }: { line: number; column: number; click: number }) =>
       must(
         (
           await api.GET("/api/v1/ws/{ws}/definition", {
@@ -103,7 +104,8 @@ function SourceView({ ws, symbol, onSelect }: { ws: string; symbol: SymbolDetail
           })
         ).data,
       ),
-    onSuccess: (d) => {
+    onSuccess: (d, vars) => {
+      if (vars.click !== latest.current) return; // a later click has been made since
       if (d.symbol && d.symbol.id !== symbol.id && d.match !== "none") {
         setNote(undefined);
         onSelect(d.symbol.id);
@@ -115,7 +117,9 @@ function SourceView({ ws, symbol, onSelect }: { ws: string; symbol: SymbolDetail
         setNote(d.name ? `No definition found for ${d.name}.` : undefined);
       }
     },
-    onError: (e) => setNote(`Could not look up that name. ${e.message}`),
+    onError: (e, vars) => {
+      if (vars.click === latest.current) setNote(`Could not look up that name. ${e.message}`);
+    },
   });
   const source = useQuery({
     queryKey: ["source", ws, symbol.path, symbol.start_line, symbol.end_line],
@@ -149,7 +153,13 @@ function SourceView({ ws, symbol, onSelect }: { ws: string; symbol: SymbolDetail
               <span className="cx-source-n" aria-hidden="true">
                 {n}
               </span>
-              <SourceLine text={text} onName={(column) => goTo.mutate({ line: n, column })} />
+              <SourceLine
+                text={text}
+                onName={(column) => {
+                  latest.current += 1;
+                  goTo.mutate({ line: n, column, click: latest.current });
+                }}
+              />
               {"\n"}
             </span>
           ))}
@@ -207,7 +217,7 @@ export function SymbolInspector({ ws, id, onSelect }: { ws: string; id?: string;
         </TabList>
         <TabPanel id="code">
           {s.docstring && <p className="cx-reading">{s.docstring}</p>}
-          <SourceView ws={ws} symbol={s} onSelect={onSelect} />
+          <SourceView key={s.id} ws={ws} symbol={s} onSelect={onSelect} />
         </TabPanel>
         <TabPanel id="references">
           <References ws={ws} id={s.id} onSelect={onSelect} />

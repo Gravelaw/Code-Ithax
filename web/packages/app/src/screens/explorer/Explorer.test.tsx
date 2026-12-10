@@ -323,6 +323,17 @@ describe("code navigation", () => {
     expect((await within(inspector).findByRole("status")).textContent).toBe("math is from a library.");
   });
 
+  it("says a name is defined here when it is the symbol itself", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", {
+      definition: { name: "total_area", match: "definition", symbol: { ...sym("total_area") } },
+    });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const code = await within(inspector).findByLabelText(/app\/area\.py, lines 3/);
+    await user.click(within(code).getByText("total_area"));
+    expect((await within(inspector).findByRole("status")).textContent).toBe("total_area is defined here.");
+  });
+
   it("lists references grouped by kind, page by page", async () => {
     const user = userEvent.setup();
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
