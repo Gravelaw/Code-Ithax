@@ -1,11 +1,12 @@
 """Index a generated Python project of N files and print timings (NFR-01, NFR-02, NFR-03, IDX-06).
 
-Run: uv run python scripts/bench_index.py [N ...]   (default: 250 1000; 5000 files is about 100,000
+Run: uv run python scripts/bench_index.py [N ...]   (default: 250 1000; 5300 files is about 100,000
 lines, the size NFR-01 and NFR-03 are set for)
 
 For each size it prints the full-index time per file, the time to re-index after one file
 changes, and the median time of the NFR-03 queries through the service layer: symbol search, a
-2-hop focus graph and project stats. Each generated module defines functions and a class, imports
+2-hop focus graph (the slower of an ordinary symbol and a hub that every module calls) and project
+stats. Each generated module defines functions and a class, imports
 two earlier modules and calls into them, so the edge count grows with the file count as in a real
 project. The point is the
 scaling: per-file time should stay flat as N grows, and one changed file should cost about the
@@ -34,10 +35,11 @@ def make_project(root: Path, n: int) -> None:
     (pkg / "__init__.py").write_text("")
     for i in range(n):
         a, b = max(i - 1, 0), max(i - 7, 0)
-        lines = [f"from pkg.m{a} import f{a}_0", f"from pkg import m{b}", ""]
+        lines = [f"from pkg.m{a} import f{a}_0", f"from pkg import m{b}", "from pkg.m0 import f0_2", ""]
         for j in range(4):
             lines += [f"def f{i}_{j}(x):", f"    return f{a}_0(x) + m{b}.f{b}_1(x) + {j}", ""]
-        lines += [f"class C{i}:", "    def run(self):", f"        return f{i}_0(1) + f{i}_3(2)", ""]
+        # Every class calls f0_2, a hub with thousands of callers, as a widely used helper would have.
+        lines += [f"class C{i}:", "    def run(self):", f"        return f{i}_0(1) + f{i}_3(2) + f0_2(0)", ""]
         (pkg / f"m{i}.py").write_text("\n".join(lines))
 
 
@@ -90,9 +92,13 @@ def queries(root: Path, home: Path, n: int) -> tuple[float, float, float]:
         ws = services.workspaces.get(wid)
         index_workspace(ws.root, ws.store)
         mid = f"py:pkg/m{n // 2}.py:f{n // 2}_0"
+        hub = "py:pkg/m0.py:f0_2"  # called from every module: the 2-hop walk hits the 2,000-node cap
         return (
             _median_ms(lambda: services.search_symbols(wid, f"f{n // 3}")),
-            _median_ms(lambda: services.focus_graph(wid, mid, hops=2)),
+            max(
+                _median_ms(lambda: services.focus_graph(wid, mid, hops=2)),
+                _median_ms(lambda: services.focus_graph(wid, hub, hops=2)),
+            ),
             _median_ms(lambda: services.project_stats(wid)),
         )
     finally:
