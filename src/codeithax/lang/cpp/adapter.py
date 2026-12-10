@@ -124,11 +124,11 @@ def _params(fdecl: Node) -> tuple[list[str], int, int | None]:
     """Parameter types, as written without names or defaults, then the cv and ref qualifiers; and how
     many arguments the function needs and takes."""
     types: list[str] = []
-    least, variadic = 0, False
+    least, variadic, ellipsis = 0, False, False
     params = fdecl.child_by_field_name("parameters")
     for p in params.children if params is not None else []:
-        if p.type == "...":
-            variadic = True
+        if p.type == "...":  # f(const char* fmt, ...): part of the signature, so of the tag
+            variadic = ellipsis = True
             continue
         if not p.is_named or p.type == "comment":
             continue
@@ -155,7 +155,8 @@ def _params(fdecl: Node) -> tuple[list[str], int, int | None]:
     if types == ["void"]:
         types, least = [], 0
     quals = [_text(c) for c in fdecl.children if c.type in {"type_qualifier", "ref_qualifier"}]
-    return [*types, ")", *quals], least, None if variadic else len(types)
+    most = None if variadic else len(types)
+    return [*types, *(["..."] if ellipsis else []), ")", *quals], least, most
 
 
 def _function_declarator(node: Node | None) -> Node | None:
@@ -512,7 +513,8 @@ class _Extractor:
                             self._call(owner, None, n, fparts, args, _text(obj) if obj.type == "identifier" else None)
                         kids.append(obj)
                 elif (parts := _name_parts(fn)) is not None:
-                    self._call(owner, scope, n, parts, args)
+                    top = fn.type == "qualified_identifier" and fn.child_by_field_name("scope") is None
+                    self._call(owner, "" if top else scope, n, parts, args)  # ::f() names the global f
                 elif fn is not None and n.type == "call_expression":
                     kids.append(fn)  # make()(), (*fp)()
             stack.extend(reversed(kids))

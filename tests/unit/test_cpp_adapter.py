@@ -118,6 +118,10 @@ def test_the_tag_ignores_names_spacing_and_defaults() -> None:
     assert a.overload == b.overload != c.overload
     variadic = cpp("template <class... A> void w(A... args);").definitions[1]
     assert variadic.overload == tag("A...", ")")
+    both = cpp("namespace lg { void log(const char* msg); void log(const char* fmt, ...); }", "lg.hpp")
+    assert sorted(k for k in defs(both) if "log" in k) == sorted(
+        [f"lg::log#{tag('const char*', ')')}", f"lg::log#{tag('const char*', '...', ')')}"]
+    )  # a C-style variadic is an overload of its own
 
 
 def test_duplicates_get_a_suffix() -> None:
@@ -221,6 +225,11 @@ def test_review_follow_ups_in_extraction() -> None:
     assert sum(1 for k in d if k.startswith("f")) == 1  # declared twice: one symbol
     assert d["S"].kind == SymbolKind.STRUCT and "S~2" not in d
     assert d[f"T~2::m#{tag(')')}"].parent_qualname == "T~2"
+
+
+def test_a_globally_qualified_call_names_the_global_function() -> None:
+    facts = cpp("int f() { return 0; }\nnamespace ns { int f() { return 1; } int g() { return ::f() + f(); } }\n")
+    assert [r.local_target for r in facts.references] == [f"f#{tag(')')}", f"ns::f#{tag(')')}"]
 
 
 def test_lambdas_and_initializers_belong_to_their_owner() -> None:
