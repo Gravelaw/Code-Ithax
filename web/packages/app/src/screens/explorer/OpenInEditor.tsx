@@ -47,7 +47,7 @@ export function OpenInEditor({ ws, id }: { ws: string; id: string }) {
         if (!next) run.reset();
       }}
     >
-      <Button className="cx-button cx-ghost">Open in editor</Button>
+      <Button className="cx-button">Open in editor</Button>
       <Popover className="cx-popover" placement="bottom end">
         <Dialog className="cx-popover-body" aria-label="Open in editor">
           {links.isError ? (

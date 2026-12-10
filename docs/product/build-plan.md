@@ -51,8 +51,8 @@ check (#50), review minors (#56).
    declarations and directives; C++ in the dogfood and benchmark scripts.
 3. Owner-approved CI changes: a CI job on the minimum SQLite version (3.43); a timed check of the 1 s
    re-index budget. (The role-review follow-ups are dropped: Codex replaced it, ADR-26.)
-4. In review: open in editor (NAV-03, ADR-30): VS Code and JetBrains links, and a custom command. The
-   Explorer button that uses it is frontend work. (Confidence and kind filters came with #63 and #65.)
+4. Open in editor for a file, not a symbol: a path-based variant of `/editor` for the Index status
+   screen's selected file (Screens.md). Open in editor for symbols is done (#67, #73).
 5. A timed check of NFR-03 (focus graph, 2 hops in under 200 ms) once the benchmark workspace lands.
 
 **Frontend lane** (restarted by the owner)
@@ -62,6 +62,7 @@ check (#50), review minors (#56).
    (the server side is in: `symbol_kinds` and `langs` on `/references`, `user_kind` and `lang` on its
    rows, `other_kind` on edges and `kind` on call-tree nodes). Everything else in the bar is built, the
    file tree included.
+2. Open in editor on Index status, for the selected file, once `/editor` takes a path (backend item 4).
 
 ## Repository layout
 
@@ -180,7 +181,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] MCP tools: search_symbols, get_symbol, file_outline, module_graph, go_to_definition, find_references, get_callers, get_callees
 
-- [ ] Open in editor (VS Code, JetBrains, custom command)
+- [x] Open in editor (VS Code, JetBrains, custom command) for symbols (#67, #73); files on Index status to follow
 
 - [ ] Line counts per file (code, comment, blank); Project Stats screen with language share, size by folder and symbol counts (counts, REST, MCP `get_project_stats` and the screen done, #48)
 
