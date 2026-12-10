@@ -103,24 +103,33 @@ def index_workspace(
         report.seen += 1
         known.discard(rel)
         try:
-            if path.stat().st_size > MAX_FILE_BYTES:
+            st = path.stat()
+            if st.st_size > MAX_FILE_BYTES:
+                limit = f"larger than {MAX_FILE_BYTES // 1_000_000} MB"
+                store.mark_file(rel, ad.lang_id, "skipped", limit, b"", st.st_size, st.st_mtime_ns)
                 report.skipped_large += 1
                 continue
             src = path.read_bytes()
         except OSError as e:
             log.warning("cannot read %s: %s", rel, e)
+            store.mark_file(rel, ad.lang_id, "failed", f"cannot read the file: {e.strerror or e}", b"", 0, 0)
             report.failed += 1
             continue
         digest = hashlib.blake2b(src, digest_size=16).digest()
-        if store.file_hash(rel) == digest:
+        stamp = store.file_stamp(rel)
+        if stamp and stamp[0] == digest:
+            if stamp[1] != st.st_mtime_ns:  # touched but not changed: still fresh
+                store.set_file_mtime(rel, st.st_mtime_ns)
             continue
         try:
             facts = ad.extract(rel, src)
-        except Exception:  # adapters must not raise, but one bad file never stops the index
+        except Exception as e:  # adapters must not raise, but one bad file never stops the index
             log.exception("extract failed for %s", rel)
+            reason = f"the {ad.lang_id} adapter failed: {type(e).__name__}: {str(e)[:200]}"
+            store.mark_file(rel, ad.lang_id, "failed", reason, digest, len(src), st.st_mtime_ns)
             report.failed += 1
             continue
-        store.write_file_facts(facts, digest, len(src))
+        store.write_file_facts(facts, digest, len(src), mtime_ns=st.st_mtime_ns)
         report.changed += 1
         if progress and (i % 25 == 0):
             progress(0.9 * (i + 1) / total, f"Parsed {i + 1} of {len(files)} files")

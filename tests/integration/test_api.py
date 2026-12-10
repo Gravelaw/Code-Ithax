@@ -83,6 +83,15 @@ def test_search_symbol_and_edges(client: TestClient, services: Services, py_smal
     assert [i["name"] for i in outline["items"]] == ["geometry"]
 
 
+def test_file_status(client: TestClient, services: Services, py_small: Path) -> None:
+    wid = _open_and_index(client, services, py_small)
+    out = client.get(f"/api/v1/ws/{wid}/files").json()
+    assert out["counts"]["fresh"] == len(out["items"]) > 0 and out["counts"]["failed"] == 0
+    assert all(i["status"] == "fresh" and i["error"] is None for i in out["items"])
+    r = client.get(f"/api/v1/ws/{wid}/files", params={"status": "nope"})
+    assert r.status_code == 400 and r.json()["code"] == "bad_request"
+
+
 def test_errors_are_problem_details(client: TestClient, services: Services, py_small: Path) -> None:
     wid = _open_and_index(client, services, py_small)
     r = client.get(f"/api/v1/ws/{wid}/symbol", params={"id": "not-an-id"})
@@ -132,13 +141,15 @@ def test_websocket_needs_token(services: Services) -> None:
 async def test_mcp_tools_local(services: Services, py_small: Path) -> None:
     mcp = build_mcp(LocalBackend(services))
     names = {t.name for t in await mcp.list_tools()}
-    assert {"search_symbols", "get_symbol", "symbol_edges", "job_status", "index_workspace"} <= names
+    assert {"search_symbols", "get_symbol", "symbol_edges", "job_status", "index_workspace", "index_status"} <= names
 
     started = await _tool(mcp, "index_workspace", {"workspace": str(py_small)})
     wid = services.list_workspaces()[0]["id"]
     services.jobs.wait(started["job_id"], timeout=30)
     status = await _tool(mcp, "job_status", {"workspace": wid, "job_id": started["job_id"]})
     assert status["state"] == "done" and status["started_by"] == "agent"
+    files = await _tool(mcp, "index_status", {"workspace": wid, "status": "failed"})
+    assert files["items"] == [] and files["counts"]["fresh"] > 0
     found = await _tool(mcp, "search_symbols", {"workspace": wid, "query": "total"})
     assert found["items"][0]["id"] == "py:pkg/app.py:total_area"
     # Called directly the SDK raises; over the protocol it becomes an isError result.

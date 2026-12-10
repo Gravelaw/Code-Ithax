@@ -15,8 +15,9 @@ from codeithax.core.models import EdgeKind
 from codeithax.index.indexer import index_workspace
 from codeithax.runner.jobs import JobContext, JobManager
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
+from codeithax.store.repo import FileRow
 
-CAPABILITIES = ["symbols.search", "symbols.get", "symbols.edges", "jobs", "events.seq"]
+CAPABILITIES = ["symbols.search", "symbols.get", "symbols.edges", "files.status", "jobs", "events.seq"]
 
 
 class Services:
@@ -68,6 +69,37 @@ class Services:
 
         job_id = self.jobs.submit(ws.id, ws.store, "index", run, {}, started_by)
         return {"job_id": job_id}
+
+    FILE_STATUSES = ("fresh", "stale", "failed", "skipped")
+
+    def file_status(self, wid: str, status: str | None = None, limit: int = 100, offset: int = 0) -> dict[str, Any]:
+        """Index status of every file: fresh, stale, failed or skipped, with the parser error if any.
+
+        A file is stale when it changed or vanished on disk since it was indexed. A fresh file can
+        still carry ``parse_errors`` and ``error``: tree-sitter indexes what it can around them.
+        """
+        if status is not None and status not in self.FILE_STATUSES:
+            raise CodeIthaxError("bad_request", f"status must be one of {', '.join(self.FILE_STATUSES)}")
+        ws = self.workspaces.get(wid)
+        limit = max(1, min(limit, 500))
+        counts = dict.fromkeys(self.FILE_STATUSES, 0)
+        matched: list[dict[str, Any]] = []
+        for row in ws.store.file_rows():
+            item = {**asdict(row), "status": self._status_of(ws.root, row)}
+            counts[item["status"]] += 1
+            if status is None or item["status"] == status:
+                matched.append(item)
+        return {"counts": counts, "items": matched[offset : offset + limit], "limit": limit, "offset": offset}
+
+    @staticmethod
+    def _status_of(root: Path, row: FileRow) -> str:
+        if row.state != "indexed":
+            return row.state
+        try:
+            st = (root / row.path).stat()
+        except OSError:
+            return "stale"
+        return "fresh" if (st.st_size, st.st_mtime_ns) == (row.size, row.mtime_ns) else "stale"
 
     # -- jobs --------------------------------------------------------------------
     def job_status(self, wid: str, job_id: str) -> dict[str, Any]:

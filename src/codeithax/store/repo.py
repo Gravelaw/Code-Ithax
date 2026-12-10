@@ -50,6 +50,20 @@ class EdgeRow:
 
 
 @dataclass(frozen=True, slots=True)
+class FileRow:
+    """One file as the index last saw it. ``state`` is indexed, failed or skipped."""
+
+    path: str
+    lang: str
+    state: str
+    size: int
+    mtime_ns: int
+    parse_errors: int
+    error: str | None
+    indexed_at: str
+
+
+@dataclass(frozen=True, slots=True)
 class JobRow:
     id: str
     type: str
@@ -109,6 +123,54 @@ class Store:
             "SELECT f.content_hash FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid WHERE p.s=?", (path,)
         ).fetchone()
         return bytes(row[0]) if row else None
+
+    def file_stamp(self, path: str) -> tuple[bytes, int] | None:
+        """The content hash and modification time recorded for a file, if the index has it."""
+        row = self._conn.execute(
+            "SELECT f.content_hash, f.mtime_ns FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid WHERE p.s=?",
+            (path,),
+        ).fetchone()
+        return (bytes(row[0]), int(row[1])) if row else None
+
+    def set_file_mtime(self, path: str, mtime_ns: int) -> None:
+        """Record a new modification time for a file whose content did not change."""
+        with self.tx() as c:
+            c.execute(
+                "UPDATE idx.files SET mtime_ns=? WHERE path_sid=(SELECT id FROM idx.strs WHERE s=?)", (mtime_ns, path)
+            )
+
+    def mark_file(
+        self, path: str, lang: str, state: str, error: str, content_hash: bytes, size: int, mtime_ns: int
+    ) -> None:
+        """Record that a file failed or was skipped, and why.
+
+        Facts from the file's last successful index are kept, so its symbols stay visible with a
+        failed or skipped status instead of vanishing. An empty ``content_hash`` matches no content,
+        so the file is tried again on the next index.
+        """
+        if state not in {"failed", "skipped"}:
+            raise ValueError(f"bad file state {state!r}")
+        with self.tx() as c:
+            psid = self._intern(c, path)
+            done = c.execute(
+                """UPDATE idx.files SET lang=?, state=?, error=?, content_hash=?, size=?, mtime_ns=?, indexed_at=?
+                   WHERE path_sid=?""",
+                (lang, state, error, content_hash, size, mtime_ns, now(), psid),
+            )
+            if done.rowcount == 0:
+                c.execute(
+                    """INSERT INTO idx.files(path_sid, lang, content_hash, size, mtime_ns, indexed_at, state, error)
+                       VALUES (?,?,?,?,?,?,?,?)""",
+                    (psid, lang, content_hash, size, mtime_ns, now(), state, error),
+                )
+
+    def file_rows(self) -> list[FileRow]:
+        """Every file the index knows, sorted by path."""
+        rows = self._conn.execute(
+            """SELECT p.s, f.lang, f.state, f.size, f.mtime_ns, f.parse_errors, f.error, f.indexed_at
+               FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid ORDER BY p.s"""
+        )
+        return [FileRow(r[0], r[1], r[2], int(r[3]), int(r[4]), int(r[5]), r[6], r[7]) for r in rows]
 
     def indexed_paths(self) -> set[str]:
         rows = self._conn.execute("SELECT p.s FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid")
@@ -170,7 +232,9 @@ class Store:
                  site_count=(SELECT COUNT(*) FROM idx.edge_evidence ev WHERE ev.edge_id=edges.id)"""
         )
 
-    def write_file_facts(self, facts: FileFacts, content_hash: bytes, size: int, subproject: str | None = None) -> None:
+    def write_file_facts(
+        self, facts: FileFacts, content_hash: bytes, size: int, subproject: str | None = None, mtime_ns: int = 0
+    ) -> None:
         """Replace one file's symbols, local edges and refs in one transaction."""
         with self.tx() as c:
             psid = self._intern(c, facts.path)
@@ -185,7 +249,8 @@ class Store:
                 self._delete_file_facts(c, file_id, keep=set(new_sids.values()))
                 c.execute(
                     """UPDATE idx.files SET lang=?, subproject_sid=?, content_hash=?, size=?, loc_code=?,
-                       loc_comment=?, loc_blank=?, parse_errors=?, indexed_at=?, state='indexed' WHERE id=?""",
+                       loc_comment=?, loc_blank=?, parse_errors=?, mtime_ns=?, indexed_at=?, state='indexed',
+                       error=? WHERE id=?""",
                     (
                         facts.lang,
                         sub,
@@ -195,14 +260,17 @@ class Store:
                         facts.loc_comment,
                         facts.loc_blank,
                         facts.parse_errors,
+                        mtime_ns,
                         now(),
+                        facts.parse_error,
                         file_id,
                     ),
                 )
             else:
                 cur = c.execute(
                     """INSERT INTO idx.files(path_sid, lang, subproject_sid, content_hash, size, loc_code,
-                       loc_comment, loc_blank, parse_errors, indexed_at) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                       loc_comment, loc_blank, parse_errors, mtime_ns, indexed_at, error)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (
                         psid,
                         facts.lang,
@@ -213,7 +281,9 @@ class Store:
                         facts.loc_comment,
                         facts.loc_blank,
                         facts.parse_errors,
+                        mtime_ns,
                         now(),
+                        facts.parse_error,
                     ),
                 )
                 file_id = int(cur.lastrowid or 0)
