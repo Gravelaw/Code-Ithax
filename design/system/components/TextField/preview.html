@@ -1,0 +1,14 @@
+<!-- @dsCard group="Inputs" height=170 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>TextField — preview</title></head>
+<body>
+<div id="root" class="ix-col"></div>
+<script>
+  var I = window.Ithax, R = window.React, h = R.createElement, F = R.Fragment;
+  ReactDOM.createRoot(document.getElementById('root')).render(h(F, null,
+ h(I.TextField, {label: 'pytest command', defaultValue: 'uv run pytest -q', mono: true, help: 'Found automatically. Change it if your project runs tests a different way.'}),
+ h(I.TextField, {label: 'Time limit', defaultValue: '30 s', width: 120})));
+</script>
+</body>
+</html>

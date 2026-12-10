@@ -1,0 +1,23 @@
+<!-- @dsCard group="Graph" height=260 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>GraphEdge — preview</title></head>
+<body>
+<div id="root" class="ix-col"></div>
+<script>
+  var I = window.Ithax, R = window.React, h = R.createElement, F = R.Fragment;
+  ReactDOM.createRoot(document.getElementById('root')).render(h(I.GraphCanvas, {width: 620, height: 220, label: 'Edge kinds',
+ edges: [
+  {from: [170, 24], to: [440, 24], kind: 'call', title: 'calls'},
+  {from: [170, 64], to: [440, 64], kind: 'call', selected: true, title: 'calls (selected node)'},
+  {from: [170, 104], to: [440, 104], kind: 'read', title: 'reads a value'},
+  {from: [170, 144], to: [440, 144], kind: 'test', title: 'covered by a test'},
+  {from: [170, 184], to: [440, 184], kind: 'inferred', title: 'inferred, not confirmed'}]},
+ h(I.SymbolChip, {x: 0, y: 10, width: 170, name: 'checkout_view'}), h(I.SymbolChip, {x: 440, y: 10, width: 180, name: 'compute_total'}),
+ h(I.SymbolChip, {x: 0, y: 50, width: 170, name: 'compute_total', state: 'focus'}), h(I.SymbolChip, {x: 440, y: 50, width: 180, name: 'apply_discount', status: 'fail'}),
+ h(I.SymbolChip, {x: 0, y: 90, width: 170, name: 'compute_total'}), h(I.SymbolChip, {x: 440, y: 90, width: 180, name: 'TAX_RATES', kind: 'const'}),
+ h(I.SymbolChip, {x: 0, y: 130, width: 170, name: 'test_total', kind: 'test'}), h(I.SymbolChip, {x: 440, y: 130, width: 180, name: 'compute_total'}),
+ h(I.SymbolChip, {x: 0, y: 170, width: 170, name: 'monthly_totals'}), h(I.SymbolChip, {x: 440, y: 170, width: 180, name: 'compute_total'})));
+</script>
+</body>
+</html>

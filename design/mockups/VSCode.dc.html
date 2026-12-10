@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Code-Ithax in VS Code</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0E1116}
+a{color:#3CC8B4;text-decoration:none}a:hover{color:#E6EAF0}
+</style>
+</helmet>
+<div style="min-height: 920px; background: #0E1116; color: #E6EAF0; font-family: Inter, system-ui, sans-serif; font-size: 13px; display: flex; flex-direction: column">
+
+<div style="display: flex; align-items: center; gap: 12px; padding: 8px 14px; background: #0B0E12; border-bottom: 1px solid #262D38; color: #9AA4B2; font-size: 12px">
+<span style="display: flex; gap: 6px" aria-hidden="true"><span style="width: 10px; height: 10px; border-radius: 50%; background: #3A4452"></span><span style="width: 10px; height: 10px; border-radius: 50%; background: #3A4452"></span><span style="width: 10px; height: 10px; border-radius: 50%; background: #3A4452"></span></span>
+<span style="flex: 1; text-align: center">orders.py — shop-api</span>
+<span style="color: #3CC8B4">VS Code · Code-Ithax extension</span>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; flex: 1; min-height: 0">
+
+<div aria-label="Activity bar" style="flex: 0 0 52px; display: flex; flex-direction: column; align-items: center; gap: 18px; padding-top: 14px; background: #0B0E12; border-right: 1px solid #262D38; color: #6E7A8A">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 4h7l2 2h7v14H4z"/></svg>
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#3CC8B4" stroke-width="2" aria-label="Code-Ithax" role="img"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="8" r="3"/><circle cx="10" cy="18" r="3"/><path d="M8.5 7.5l6.6.4M7.2 8.7l1.9 6.6M16.5 10.5l-4.7 5.6"/></svg>
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/></svg>
+</div>
+
+<aside aria-label="Code-Ithax sidebar" style="flex: 1 1 250px; max-width: 290px; background: #151A21; border-right: 1px solid #262D38; padding: 12px 0; font-size: 12.5px">
+<div style="padding: 0 14px 10px; color: #9AA4B2; font-size: 11px; letter-spacing: 0.08em">CODE-ITHAX</div>
+<div style="padding: 6px 14px; font-weight: 600">▾ Current symbol</div>
+<div style="padding: 4px 14px 4px 28px; font-family: 'JetBrains Mono', monospace; color: #3CC8B4">OrderService.submit</div>
+<div style="padding: 4px 14px 10px 28px; color: #9AA4B2">2 callers · 3 callees</div>
+<div style="padding: 6px 14px; font-weight: 600">▾ Tests for this symbol</div>
+<div style="padding: 4px 14px 4px 28px; display: flex; justify-content: space-between"><span><span style="color: #4CC38A">✓</span> test_submit_ok</span><button aria-label="Run test_submit_ok" style="background: none; border: 0; color: #3CC8B4; font: inherit">▶</button></div>
+<div style="padding: 4px 14px 10px 28px; display: flex; justify-content: space-between"><span><span style="color: #F2766B">✗</span> test_submit_declined</span><button aria-label="Run test_submit_declined" style="background: none; border: 0; color: #3CC8B4; font: inherit">▶</button></div>
+<div style="padding: 6px 14px; font-weight: 600">▾ Notes · 2</div>
+<div style="padding: 4px 14px 4px 28px; color: #F2A93B">Retries removed on purpose</div>
+<div style="padding: 4px 14px 10px 28px; color: #9AA4B2">Tax rounding per line item</div>
+<div style="padding: 6px 14px; font-weight: 600">▾ History</div>
+<div style="padding: 4px 14px 4px 28px; color: #9AA4B2"><span style="color: #F2A93B">●</span> uncommitted edit</div>
+<div style="padding: 4px 14px 4px 28px; color: #9AA4B2">a41c9e2 · use gateway v2</div>
+<div style="padding: 4px 14px 4px 28px; color: #9AA4B2">7be03d1 · drop retries</div>
+</aside>
+
+<main style="flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; background: #0E1116">
+<div style="display: flex; border-bottom: 1px solid #262D38; background: #151A21; font-size: 12.5px">
+<span style="padding: 9px 16px; background: #0E1116; border-top: 2px solid #3CC8B4">orders.py</span>
+<span style="padding: 9px 16px; color: #9AA4B2">payments.py</span>
+</div>
+<div style="flex: 1; overflow: auto; padding: 14px 0; font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 22px">
+<div style="display: flex"><span style="width: 52px; text-align: right; padding-right: 10px; color: #5B6573">40</span><span style="width: 4px"></span><span style="padding-left: 12px"><span style="color: #C792EA">class</span> <span style="color: #6AA7FF">OrderService</span>:</span></div>
+<div style="display: flex"><span style="width: 52px; text-align: right; padding-right: 10px; color: #5B6573"></span><span style="width: 4px"></span><span style="padding-left: 44px; font-family: Inter, sans-serif; font-size: 11.5px; color: #8B96A5"><a href="#callers" style="color: #8B96A5">2 callers</a> · <a href="#callees" style="color: #8B96A5">3 callees</a> · <a href="#tests" style="color: #F2766B">2 tests (1 failing)</a> · <a href="#notes" style="color: #F2A93B">2 notes</a> · <a href="#graph" style="color: #3CC8B4">Show in graph</a></span></div>
+<div style="display: flex"><span style="width: 52px; text-align: right; padding-right: 10px; color: #5B6573">42</span><span style="width: 4px; background: #4CC38A"></span><span style="padding-left: 44px"><span style="color: #C792EA">def</span> <span style="color: #3CC8B4">submit</span>(self, order: <span style="color: #6AA7FF">Order</span>) -&gt; <span style="color: #6AA7FF">Receipt</span>:</span></div>
+<div style="display: flex"><span style="width: 52px; text-align: right; padding-right: 10px; color: #5B6573">43</span><span style="width: 4px; background: #4CC38A"></span><span style="padding-left: 76px">self._validate(order)</span></div>
+<div style="display: flex"><span style="width: 52px; text-align: right; padding-right: 10px; color: #5B6573">44</span><span style="width: 4px; background: #4CC38A"></span><span style="padding-left: 76px">order.total = order.subtotal * (<span style="color: #F2A93B">1</span> + TAX_RATE)</span></div>
+<div style="display: flex; background: #2A1A1A"><span style="width: 52px; text-align: right; padding-right: 10px; color: #F2766B">45</span><span style="width: 4px; background: #F2766B"></span><span style="padding-left: 76px">receipt = self.gateway.charge(order.total, order.currency)<span style="font-family: Inter, sans-serif; font-size: 11.5px; color: #F2766B; padding-left: 16px">✗ failing path</span></span></div>
+<div style="margin: 6px 16px 6px 132px; max-width: 520px; background: #2A2413; border: 1px solid #5C4A1E; border-radius: 8px; padding: 10px 12px; font-family: Inter, sans-serif; font-size: 12.5px; line-height: 18px">
+<div style="color: #F2A93B; font-size: 11px; font-weight: 600; margin-bottom: 4px">CODE-ITHAX NOTE · open</div>
+Retries were removed on purpose. Check with the payments team before adding them back.
+<div style="display: flex; gap: 10px; margin-top: 8px"><button style="background: transparent; color: #E6EAF0; border: 1px solid #5C4A1E; border-radius: 6px; padding: 5px 10px; font: inherit; font-size: 12px">Reply</button><button style="background: transparent; color: #E6EAF0; border: 1px solid #5C4A1E; border-radius: 6px; padding: 5px 10px; font: inherit; font-size: 12px">Resolve</button></div>
+</div>
+<div style="display: flex"><span style="width: 52px; text-align: right; padding-right: 10px; color: #5B6573">46</span><span style="width: 4px; background: #3A4452"></span><span style="padding-left: 76px">self.inventory.reserve(order.items)</span></div>
+<div style="display: flex"><span style="width: 52px; text-align: right; padding-right: 10px; color: #5B6573">47</span><span style="width: 4px; background: #3A4452"></span><span style="padding-left: 76px">order.status = <span style="color: #A8D08D">"paid"</span></span></div>
+<div style="display: flex"><span style="width: 52px; text-align: right; padding-right: 10px; color: #5B6573">48</span><span style="width: 4px; background: #3A4452"></span><span style="padding-left: 76px"><span style="color: #C792EA">return</span> receipt</span></div>
+<div style="display: flex; gap: 18px; padding: 16px 0 0 66px; font-family: Inter, sans-serif; font-size: 11.5px; color: #9AA4B2"><span><span style="color: #4CC38A">▌</span> covered by a passing test</span><span><span style="color: #F2766B">▌</span> on a failing path</span><span><span style="color: #3A4452">▌</span> not covered</span></div>
+</div>
+</main>
+
+<aside aria-label="Code-Ithax graph panel" style="flex: 1 1 320px; max-width: 380px; background: #151A21; border-left: 1px solid #262D38; display: flex; flex-direction: column">
+<div style="padding: 10px 14px; border-bottom: 1px solid #262D38; display: flex; justify-content: space-between; font-size: 12.5px"><b>Code-Ithax · Graph</b><span style="color: #9AA4B2">follows cursor</span></div>
+<div style="padding: 14px; overflow: auto">
+<div style="position: relative; width: 320px; height: 330px; margin: 0 auto">
+<svg aria-hidden="true" width="8" height="34" viewBox="0 0 8 34" preserveAspectRatio="none" style="position: absolute; left: 76px; top: 48px; width: 8px; height: 34px; overflow: visible; fill: none; stroke: #4A5566; stroke-width: 1.5"><path d="M 4 0 L 4 34"></path></svg>
+<svg aria-hidden="true" width="8" height="34" viewBox="0 0 8 34" preserveAspectRatio="none" style="position: absolute; left: 236px; top: 48px; width: 8px; height: 34px; overflow: visible; fill: none; stroke: #4A5566; stroke-width: 1.5"><path d="M 4 0 L 4 34"></path></svg>
+<svg aria-hidden="true" width="160" height="8" viewBox="0 0 160 8" preserveAspectRatio="none" style="position: absolute; left: 80px; top: 78px; width: 160px; height: 8px; overflow: visible; fill: none; stroke: #4A5566; stroke-width: 1.5"><path d="M 0 4 L 160 4"></path></svg>
+<svg aria-hidden="true" width="8" height="26" viewBox="0 0 8 26" preserveAspectRatio="none" style="position: absolute; left: 156px; top: 82px; width: 8px; height: 26px; overflow: visible; fill: none; stroke: #4A5566; stroke-width: 1.5"><path d="M 4 0 L 4 26"></path></svg>
+<svg aria-hidden="true" width="8" height="26" viewBox="0 0 8 26" preserveAspectRatio="none" style="position: absolute; left: 156px; top: 164px; width: 8px; height: 26px; overflow: visible; fill: none; stroke: #4A5566; stroke-width: 1.5"><path d="M 4 0 L 4 26"></path></svg>
+<svg aria-hidden="true" width="216" height="8" viewBox="0 0 216 8" preserveAspectRatio="none" style="position: absolute; left: 52px; top: 186px; width: 216px; height: 8px; overflow: visible; fill: none; stroke: #4A5566; stroke-width: 1.5"><path d="M 0 4 L 216 4"></path></svg>
+<svg aria-hidden="true" width="8" height="26" viewBox="0 0 8 26" preserveAspectRatio="none" style="position: absolute; left: 48px; top: 190px; width: 8px; height: 26px; overflow: visible; fill: none; stroke: #4A5566; stroke-width: 1.5"><path d="M 4 0 L 4 26"></path></svg>
+<svg aria-hidden="true" width="8" height="26" viewBox="0 0 8 26" preserveAspectRatio="none" style="position: absolute; left: 156px; top: 190px; width: 8px; height: 26px; overflow: visible; fill: none; stroke: #4A5566; stroke-width: 1.5"><path d="M 4 0 L 4 26"></path></svg>
+<svg aria-hidden="true" width="8" height="26" viewBox="0 0 8 26" preserveAspectRatio="none" style="position: absolute; left: 264px; top: 190px; width: 8px; height: 26px; overflow: visible; fill: none; stroke: #F2A93B; stroke-width: 1.5; stroke-dasharray: 4 4"><path d="M 4 0 L 4 26"></path></svg>
+<div style="position: absolute; left: 10px; top: 0px; width: 140px; height: 48px; box-sizing: border-box; padding: 6px 10px; display: flex; align-items: center; background: #1B212A; border: 1px solid #2E3744; border-radius: 8px; font-size: 11.5px"><span>create_order</span></div>
+<div style="position: absolute; left: 170px; top: 0px; width: 140px; height: 48px; box-sizing: border-box; padding: 6px 10px; display: flex; align-items: center; background: #1B212A; border: 1px solid #2E3744; border-radius: 8px; font-size: 11.5px"><span>place_order</span></div>
+<div style="position: absolute; left: 70px; top: 108px; width: 180px; height: 56px; box-sizing: border-box; padding: 6px 10px; display: flex; align-items: center; justify-content: center; background: #1F2A30; border: 2px solid #3CC8B4; border-radius: 8px; font-size: 12px; font-weight: 600"><span>OrderService.submit</span></div>
+<div style="position: absolute; left: 4px; top: 216px; width: 96px; height: 48px; box-sizing: border-box; padding: 6px 8px; display: flex; align-items: center; background: #1B212A; border: 1px solid #2E3744; border-radius: 8px; font-size: 11px"><span>_validate</span></div>
+<div style="position: absolute; left: 112px; top: 216px; width: 96px; height: 48px; box-sizing: border-box; padding: 6px 8px; display: flex; align-items: center; background: #1B212A; border: 1px solid #2E3744; border-radius: 8px; font-size: 11px"><span>reserve</span></div>
+<div style="position: absolute; left: 220px; top: 216px; width: 96px; height: 48px; box-sizing: border-box; padding: 6px 8px; display: flex; align-items: center; background: #1B212A; border: 1px dashed #F2A93B; border-radius: 8px; font-size: 11px"><span>charge</span></div>
+<div style="position: absolute; left: 10px; top: 288px; width: 300px; font-size: 11.5px; color: #9AA4B2; line-height: 16px">Callers above, callees below. Dashed: heuristic edge.</div>
+</div>
+<div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px">
+<button style="background: #3CC8B4; color: #0E1116; border: 0; border-radius: 8px; padding: 9px 12px; font: inherit; font-weight: 600">Open full graph</button>
+<button style="background: transparent; color: #E6EAF0; border: 1px solid #2E3744; border-radius: 8px; padding: 9px 12px; font: inherit">Show impact</button>
+</div>
+</div>
+</aside>
+</div>
+
+<div style="display: flex; gap: 18px; padding: 5px 14px; background: #10312C; color: #CFF3EC; font-size: 11.5px">
+<span>Code-Ithax: connected</span><span>Index fresh</span><span>MCP registered for chat agents</span><span style="flex: 1"></span><span>Python 3.12 · .venv</span>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":920}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

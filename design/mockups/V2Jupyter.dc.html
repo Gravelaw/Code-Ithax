@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Code-Ithax in JupyterLab</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F7F6F3}
+a{color:#5E5B55;text-decoration:none}a:hover{color:#1C1B19}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-ligatures:none}
+.kbd{font-family:Inter,system-ui,sans-serif;font-size:11px;color:#5E5B55;border:1px solid #E3E0D9;border-radius:4px;padding:0 5px;line-height:17px;background:#FEFDFB}
+</style>
+</helmet>
+<div style="width: 100%; height: 920px; display: flex; flex-direction: column; background: #F7F6F3; color: #1C1B19; font-family: Inter, system-ui, sans-serif; font-size: 13px; overflow: hidden">
+<div style="height: 32px; flex: none; display: flex; align-items: center; gap: 18px; padding: 0 16px; font-size: 12.5px; color: #5E5B55; background: #EFEDE8; border-bottom: 1px solid #ECE9E3"><span>File</span><span>Edit</span><span>View</span><span>Run</span><span>Kernel</span><span>Tabs</span><span>Settings</span><span>Help</span><span style="flex: 1"></span><span style="color: #69665F">JupyterLab · Code-Ithax extension</span></div>
+<div style="flex: 1; min-height: 0; display: flex">
+<div style="width: 230px; flex: none; background: #EFEDE8; padding: 12px 8px; display: flex; flex-direction: column; gap: 2px">
+<div style="font-size: 11.5px; color: #69665F; padding: 0 12px 6px">payments-api / notebooks</div><div style="height: 26px; display: flex; align-items: center; padding: 0 12px; font-size: 12.5px; border-radius: 6px; background: #E8EEF8">invoice_review.ipynb</div><div style="height: 26px; display: flex; align-items: center; padding: 0 12px; font-size: 12.5px; border-radius: 6px; ">rebill_check.ipynb</div><div style="height: 26px; display: flex; align-items: center; padding: 0 12px; font-size: 12.5px; border-radius: 6px; ">invoices_2026_11.csv</div></div>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: #F7F6F3">
+<div style="height: 34px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid #ECE9E3; font-size: 12.5px">
+<span>invoice_review.ipynb</span><span style="flex: 1"></span><span style="color: #69665F">Python 3 (payments-api .venv) · idle</span></div>
+<div style="padding: 18px 28px; display: flex; flex-direction: column; gap: 6px; max-width: 860px">
+<div style="display: flex; gap: 12px; padding: 8px 12px; border-left: 2px solid transparent;">
+<div class="mono" style="width: 40px; flex: none; text-align: right; font-size: 12px; color: #69665F; padding-top: 9px">[1]:</div>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+<div class="mono" style="font-size: 13px; padding: 8px 12px; border-radius: 6px; background: #FBFAF8; border: 1px solid #ECE9E3"><div style="white-space: pre; height: 21px">from billing.invoice import compute_total</div><div style="white-space: pre; height: 21px">from billing.io import load_invoices, EU</div></div>
+
+
+</div></div>
+<div style="display: flex; gap: 12px; padding: 8px 12px; border-left: 2px solid #2E5AAC;">
+<div class="mono" style="width: 40px; flex: none; text-align: right; font-size: 12px; color: #69665F; padding-top: 9px">[2]:</div>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+<div class="mono" style="font-size: 13px; padding: 8px 12px; border-radius: 6px; background: #FBFAF8; border: 1px solid #ECE9E3"><div style="white-space: pre; height: 21px">rows = load_invoices(&quot;2026-11&quot;)</div><div style="white-space: pre; height: 21px">totals = [compute_total(i, region=EU) <span style="color: #2E5AAC">for </span>i<span style="color: #2E5AAC"> in </span>rows]</div><div style="white-space: pre; height: 21px">preview(rows, totals)</div></div>
+<div style="font-size: 12.5px; color: #1C1B19"><div style="display: grid; grid-template-columns: 120px 80px 120px; font-size: 11.5px; color: #69665F; padding-bottom: 4px"><span>invoice</span><span>region</span><span style="text-align: right">total</span></div><div style="display: grid; grid-template-columns: 120px 80px 120px; height: 26px; align-items: center; border-top: 1px solid #ECE9E3; font-variant-numeric: tabular-nums"><span class="mono" style="font-size: 12px">INV-1041</span><span>EU</span><span style="text-align: right">1,240.00</span></div><div style="display: grid; grid-template-columns: 120px 80px 120px; height: 26px; align-items: center; border-top: 1px solid #ECE9E3; font-variant-numeric: tabular-nums"><span class="mono" style="font-size: 12px">INV-1042</span><span>EU</span><span style="text-align: right">—</span></div><div style="display: grid; grid-template-columns: 120px 80px 120px; height: 26px; align-items: center; border-top: 1px solid #ECE9E3; font-variant-numeric: tabular-nums"><span class="mono" style="font-size: 12px">INV-1043</span><span>US</span><span style="text-align: right">312.50</span></div><div class="mono" style="margin-top: 8px; font-size: 12px; color: #AF4238">TypeError in compute_total for INV-1042 · <a href="#" style="color: #2E5AAC">Trace</a></div></div>
+<div style="display: flex; gap: 14px; font-size: 11.5px; color: #69665F; padding: 0"><span>1 note</span><a href="#">Show in graph</a></div>
+</div></div>
+<div style="display: flex; gap: 12px; padding: 8px 12px; border-left: 2px solid transparent;">
+<div class="mono" style="width: 40px; flex: none; text-align: right; font-size: 12px; color: #69665F; padding-top: 9px">[3]:</div>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px">
+<div class="mono" style="font-size: 13px; padding: 8px 12px; border-radius: 6px; background: #FBFAF8; border: 1px solid #ECE9E3"><div style="white-space: pre; height: 21px">plot_totals(rows, totals)</div></div>
+
+
+</div></div>
+</div></div>
+<aside style="width: 340px; flex: none; box-sizing: border-box; border-left: 1px solid #ECE9E3; padding: 16px 20px; display: flex; flex-direction: column; gap: 4px; background: #F7F6F3">
+<div style="font-size: 14px; font-weight: 600">Code-Ithax</div>
+<div style="font-size: 12px; color: #69665F; padding-bottom: 8px">Cell 2 · selected</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-top: 1px solid #ECE9E3"><div style="font-size: 11.5px; color: #69665F">Calls into project code</div><div style="display: flex; justify-content: space-between"><span class="mono" style="font-size: 12.5px">compute_total</span><span style="font-size: 12px; color: #AF4238">1 failing test</span></div><div style="display: flex; justify-content: space-between"><span class="mono" style="font-size: 12.5px">load_invoices</span><span style="font-size: 12px; color: #69665F">no tests</span></div></div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-top: 1px solid #ECE9E3"><div style="font-size: 11.5px; color: #69665F">Defines and uses</div><div style="font-size: 13px; line-height: 21px">Defines <span class="mono" style="font-size: 12px">rows</span>, <span class="mono" style="font-size: 12px">totals</span>. Both are used next in cell 3.</div></div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-top: 1px solid #ECE9E3"><div style="font-size: 11.5px; color: #69665F">Note on this cell</div><div style="font-size: 13.5px; line-height: 21px">INV-1042 has an expired coupon. Keep it in the sample until the fix lands.</div><div style="font-size: 12px; color: #69665F">you · today</div></div>
+<div style="display: flex; gap: 8px; padding-top: 8px"><button style="all: unset; cursor: pointer; box-sizing: border-box; height: 30px; padding: 0 12px; border-radius: 7px; font-size: 12.5px; display: inline-flex; align-items: center; background: #FEFDFB; color: #1C1B19; border: 1px solid #E3E0D9">Add note</button><button style="all: unset; cursor: pointer; box-sizing: border-box; height: 30px; padding: 0 12px; border-radius: 7px; font-size: 12.5px; display: inline-flex; align-items: center; background: #FEFDFB; color: #1C1B19; border: 1px solid #E3E0D9">Save as runner case</button></div>
+<div style="margin-top: auto; font-size: 11.5px; line-height: 17px; color: #69665F">Connected through the Jupyter server · index fresh · notebook outputs are not indexed</div>
+</aside>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":920}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

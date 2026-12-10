@@ -1,0 +1,17 @@
+<!-- @dsCard group="Graph" height=270 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>SymbolCard — preview</title></head>
+<body>
+<div id="root" class="ix-col"></div>
+<script>
+  var I = window.Ithax, R = window.React, h = R.createElement, F = R.Fragment;
+  ReactDOM.createRoot(document.getElementById('root')).render(h('div', {style: {display: 'grid', gridTemplateColumns: 'repeat(2, 200px)', gap: 16}},
+ h(I.SymbolCard, {name: 'checkout_view', meta: 'api/checkout.py'}),
+ h(I.SymbolCard, {name: 'compute_total', meta: 'billing/invoice.py · 42 lines', state: 'focus'}),
+ h(I.SymbolCard, {name: 'compute_total', meta: 'billing/invoice.py:122', state: 'raise', role: 'Raised here'}),
+ h(I.SymbolCard, {name: 'apply_discount', meta: 'billing/discounts.py:40', state: 'suspect', status: 'fail', role: 'Suspect 1'}),
+ h(I.SymbolCard, {name: 'tax_for', meta: 'billing/tax.py', call: 'line 123 · (region, taxable)'})));
+</script>
+</body>
+</html>

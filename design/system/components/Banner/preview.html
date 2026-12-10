@@ -1,0 +1,14 @@
+<!-- @dsCard group="Status" height=120 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Banner — preview</title></head>
+<body>
+<div id="root" class="ix-col"></div>
+<script>
+  var I = window.Ithax, R = window.React, h = R.createElement, F = R.Fragment;
+  ReactDOM.createRoot(document.getElementById('root')).render(h(F, null,
+ h(I.Banner, {tone: 'fail', action: 'Trace'}, '1 failing test on this path'),
+ h(I.Banner, {tone: 'warn'}, '1 note on apply_discount may be out of date')));
+</script>
+</body>
+</html>

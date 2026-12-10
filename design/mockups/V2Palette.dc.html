@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Command palette</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F7F6F3}
+a{color:#5E5B55;text-decoration:none}a:hover{color:#1C1B19}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-ligatures:none}
+.kbd{font-family:Inter,system-ui,sans-serif;font-size:11px;color:#5E5B55;border:1px solid #E3E0D9;border-radius:4px;padding:0 5px;line-height:17px;background:#FEFDFB}
+</style>
+</helmet>
+<div style="position: relative; width: 100%; height: 920px; display: flex; flex-direction: column; background: #F7F6F3; color: #1C1B19; font-family: Inter, system-ui, sans-serif; font-size: 13px; overflow: hidden">
+<header style="height: 48px; box-sizing: border-box; display: flex; align-items: center; gap: 16px; padding: 0 16px; background: #F7F6F3; border-bottom: 1px solid #ECE9E3">
+<div style="display: flex; align-items: center; gap: 10px; width: 224px">
+<div style="width: 18px; height: 18px; border-radius: 5px; background: #1C1B19; color: #F7F6F3; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center">C</div>
+<span style="font-weight: 600; font-size: 13px">Code-Ithax</span>
+<a href="V2Workspaces.dc.html" title="Switch workspace" style="color: #69665F; font-size: 13px">payments-api</a>
+</div>
+<div style="display: flex; align-items: center; gap: 6px; color: #69665F; font-size: 14px">
+<button aria-label="Back" style="all: unset; cursor: pointer; padding: 2px 6px">←</button><button aria-label="Forward" style="all: unset; cursor: pointer; padding: 2px 6px">→</button>
+</div>
+<div class="mono" style="font-size: 12.5px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="color: #5E5B55">billing</span> <span style="color: #69665F">/</span> <span style="color: #5E5B55">invoice.py</span> <span style="color: #69665F">/</span> <span style="color: #1C1B19">compute_total</span></div>
+<a href="V2Palette.dc.html" aria-label="Open command palette" style="display: flex; align-items: center; gap: 10px; width: 340px; height: 30px; box-sizing: border-box; padding: 0 10px; border: 1px solid #E3E0D9; border-radius: 8px; background: #FEFDFB; color: #69665F; font-size: 13px">
+<span style="flex: 1">Go to symbol, file or command</span><span class="kbd">⌘K</span>
+</a>
+<div style="display: flex; align-items: center; gap: 14px; font-size: 12.5px; color: #5E5B55">
+<a href="V2Reading.dc.html" style="color: #5E5B55">Reading mode <span class="kbd">R</span></a>
+<a href="V2Settings.dc.html" aria-label="Settings" title="Settings" style="width: 24px; height: 24px; border-radius: 12px; background: #ECE9E3; color: #5E5B55; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600">AK</a>
+</div>
+</header>
+
+<div style="flex: 1; min-height: 0; display: flex"><aside style="width: 240px; box-sizing: border-box; flex: none; background: #EFEDE8; padding: 12px 8px; display: flex; flex-direction: column; gap: 18px; font-size: 13px">
+<nav style="display: flex; flex-direction: column; gap: 1px"><a href="V2ExplorerPaper.dc.html" style="display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 10px; border-radius: 6px; background: #E7E4DE; color: #1C1B19; font-weight: 500"><span>Explorer</span><span style="color: #69665F; font-size: 12px; font-variant-numeric: tabular-nums"></span></a><a href="V2Errors.dc.html" style="display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 10px; border-radius: 6px; color: #5E5B55"><span>Errors</span><span style="color: #AF4238; font-size: 12px; font-variant-numeric: tabular-nums">3</span></a><a href="V2Tests.dc.html" style="display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 10px; border-radius: 6px; color: #5E5B55"><span>Tests</span><span style="color: #69665F; font-size: 12px; font-variant-numeric: tabular-nums">412</span></a><a href="V2Changes.dc.html" style="display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 10px; border-radius: 6px; color: #5E5B55"><span>Changes</span><span style="color: #69665F; font-size: 12px; font-variant-numeric: tabular-nums"></span></a><a href="V2Notes.dc.html" style="display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 10px; border-radius: 6px; color: #5E5B55"><span>Notes</span><span style="color: #69665F; font-size: 12px; font-variant-numeric: tabular-nums">18</span></a><a href="V2Stats.dc.html" style="display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 10px; border-radius: 6px; color: #5E5B55"><span>Stats</span><span style="color: #69665F; font-size: 12px; font-variant-numeric: tabular-nums"></span></a></nav>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<div style="padding: 0 10px 4px; font-size: 11.5px; color: #69665F">Pinned</div><a href="V2ExplorerPaper.dc.html" class="mono" style="height: 26px; display: flex; align-items: center; padding: 0 10px; font-size: 12.5px; color: #5E5B55">compute_total</a><a href="V2ExplorerPaper.dc.html" class="mono" style="height: 26px; display: flex; align-items: center; padding: 0 10px; font-size: 12.5px; color: #5E5B55">Invoice.apply</a><a href="V2ExplorerPaper.dc.html" class="mono" style="height: 26px; display: flex; align-items: center; padding: 0 10px; font-size: 12.5px; color: #5E5B55">TAX_RATES</a>
+</div>
+<div style="display: flex; flex-direction: column; gap: 1px"><div style="padding: 0 10px 4px; font-size: 11.5px; color: #69665F">Files</div><div class="mono" style="height: 26px; display: flex; align-items: center; gap: 6px; padding-left: 10px; border-radius: 6px; font-size: 12.5px; color: #5E5B55"><span style="width: 10px; color: #69665F; font-size: 10px">▾</span>billing/</div><div class="mono" style="height: 26px; display: flex; align-items: center; gap: 6px; padding-left: 24px; border-radius: 6px; font-size: 12.5px; color: #5E5B55"><span style="width: 10px; color: #69665F; font-size: 10px">▾</span>invoice.py</div><div class="mono" style="height: 26px; display: flex; align-items: center; gap: 6px; padding-left: 38px; border-radius: 6px; font-size: 12.5px; color: #1C1B19"><span style="width: 10px; color: #69665F; font-size: 10px"></span>Invoice</div><div class="mono" style="height: 26px; display: flex; align-items: center; gap: 6px; padding-left: 38px; border-radius: 6px; font-size: 12.5px; background: #E8EEF8; color: #1C1B19"><span style="width: 10px; color: #69665F; font-size: 10px"></span>compute_total</div><div class="mono" style="height: 26px; display: flex; align-items: center; gap: 6px; padding-left: 38px; border-radius: 6px; font-size: 12.5px; color: #1C1B19"><span style="width: 10px; color: #69665F; font-size: 10px"></span>apply_discount</div><div class="mono" style="height: 26px; display: flex; align-items: center; gap: 6px; padding-left: 38px; border-radius: 6px; font-size: 12.5px; color: #1C1B19"><span style="width: 10px; color: #69665F; font-size: 10px"></span>round_money</div><div class="mono" style="height: 26px; display: flex; align-items: center; gap: 6px; padding-left: 24px; border-radius: 6px; font-size: 12.5px; color: #5E5B55"><span style="width: 10px; color: #69665F; font-size: 10px">▸</span>tax.py</div><div class="mono" style="height: 26px; display: flex; align-items: center; gap: 6px; padding-left: 24px; border-radius: 6px; font-size: 12.5px; color: #5E5B55"><span style="width: 10px; color: #69665F; font-size: 10px">▸</span>discounts.py</div><div class="mono" style="height: 26px; display: flex; align-items: center; gap: 6px; padding-left: 10px; border-radius: 6px; font-size: 12.5px; color: #5E5B55"><span style="width: 10px; color: #69665F; font-size: 10px">▸</span>api/</div><div class="mono" style="height: 26px; display: flex; align-items: center; gap: 6px; padding-left: 10px; border-radius: 6px; font-size: 12.5px; color: #5E5B55"><span style="width: 10px; color: #69665F; font-size: 10px">▸</span>tests/</div></div>
+</aside>
+<main style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: #F7F6F3">
+<div style="height: 48px; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; font-size: 12.5px">
+<div style="display: flex; padding: 3px; gap: 2px; border-radius: 8px; background: #ECE9E3"><button style="all: unset; cursor: pointer; padding: 4px 12px; border-radius: 6px; background: #FEFDFB; color: #1C1B19; box-shadow: 0 1px 2px rgba(0,0,0,0.06)">Graph</button><button style="all: unset; cursor: pointer; padding: 4px 12px; border-radius: 6px; color: #5E5B55">Code</button><button style="all: unset; cursor: pointer; padding: 4px 12px; border-radius: 6px; color: #5E5B55">Split</button></div>
+<div style="display: flex; align-items: center; gap: 16px; color: #5E5B55">
+<span>Depth 1 <span style="color: #69665F">· + / − to change</span></span>
+<span>Show tests</span>
+<span>Fit <span class="kbd">F</span></span>
+</div>
+</div>
+<div style="flex: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; padding-bottom: 48px">
+<div style="position: relative; width: 816px; height: 500px; margin: 0 auto">
+<svg width="816" height="500" style="position: absolute; left: 0; top: 0"><path d="M232 112 C 270.0 112, 270.0 232, 308 232" fill="none" stroke="#C9C5BC" stroke-width="1.25"/><path d="M232 232 C 270.0 232, 270.0 232, 308 232" fill="none" stroke="#C9C5BC" stroke-width="1.25"/><path d="M232 352 C 270.0 352, 270.0 232, 308 232" fill="none" stroke="#C9C5BC" stroke-width="1.25"/><path d="M508 232 C 546.0 232, 546.0 112, 584 112" fill="none" stroke="#C9C5BC" stroke-width="1.25"/><path d="M508 232 C 546.0 232, 546.0 232, 584 232" fill="none" stroke="#C9C5BC" stroke-width="1.25"/><path d="M508 232 C 546.0 232, 546.0 352, 584 352" fill="none" stroke="#C9C5BC" stroke-width="1.25"/><path d="M408.0 258 L 408.0 384" fill="none" stroke="#C9C5BC" stroke-width="1.25" stroke-dasharray="3 4"/></svg>
+<div style="position: absolute; left: 32px; top: 52px; font-size: 11.5px; color: #69665F">Called by · 3</div><div style="position: absolute; left: 584px; top: 52px; font-size: 11.5px; color: #69665F">Calls · 3</div><div style="position: absolute; left: 308px; top: 394px; font-size: 11.5px; color: #69665F">Covered by · 6 tests, 1 failing</div>
+<div style="position: absolute; left: 32px; top: 86px; width: 200px; box-sizing: border-box; padding: 9px 12px; background: #FEFDFB; border: 1px solid #E3E0D9; border-radius: 8px; "><div class="mono" style="display: flex; align-items: center; gap: 7px; font-size: 13px; color: #1C1B19;  white-space: nowrap; overflow: hidden; text-overflow: ellipsis">checkout_view</div><div style="font-size: 11.5px; color: #69665F; margin-top: 2px; white-space: nowrap">api/checkout.py</div></div><div style="position: absolute; left: 32px; top: 206px; width: 200px; box-sizing: border-box; padding: 9px 12px; background: #FEFDFB; border: 1px solid #E3E0D9; border-radius: 8px; "><div class="mono" style="display: flex; align-items: center; gap: 7px; font-size: 13px; color: #1C1B19;  white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Invoice.finalize</div><div style="font-size: 11.5px; color: #69665F; margin-top: 2px; white-space: nowrap">billing/invoice.py</div></div><div style="position: absolute; left: 32px; top: 326px; width: 200px; box-sizing: border-box; padding: 9px 12px; background: #FEFDFB; border: 1px solid #E3E0D9; border-radius: 8px; "><div class="mono" style="display: flex; align-items: center; gap: 7px; font-size: 13px; color: #1C1B19;  white-space: nowrap; overflow: hidden; text-overflow: ellipsis">batch_rebill</div><div style="font-size: 11.5px; color: #69665F; margin-top: 2px; white-space: nowrap">jobs/rebill.py</div></div><div style="position: absolute; left: 584px; top: 86px; width: 200px; box-sizing: border-box; padding: 9px 12px; background: #FEFDFB; border: 1px solid #E3E0D9; border-radius: 8px; "><div class="mono" style="display: flex; align-items: center; gap: 7px; font-size: 13px; color: #1C1B19;  white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="width: 6px; height: 6px; border-radius: 3px; background: #AF4238; flex: none"></span>apply_discount</div><div style="font-size: 11.5px; color: #69665F; margin-top: 2px; white-space: nowrap">billing/discounts.py</div></div><div style="position: absolute; left: 584px; top: 206px; width: 200px; box-sizing: border-box; padding: 9px 12px; background: #FEFDFB; border: 1px solid #E3E0D9; border-radius: 8px; "><div class="mono" style="display: flex; align-items: center; gap: 7px; font-size: 13px; color: #1C1B19;  white-space: nowrap; overflow: hidden; text-overflow: ellipsis">tax_for</div><div style="font-size: 11.5px; color: #69665F; margin-top: 2px; white-space: nowrap">billing/tax.py</div></div><div style="position: absolute; left: 584px; top: 326px; width: 200px; box-sizing: border-box; padding: 9px 12px; background: #FEFDFB; border: 1px solid #E3E0D9; border-radius: 8px; "><div class="mono" style="display: flex; align-items: center; gap: 7px; font-size: 13px; color: #1C1B19;  white-space: nowrap; overflow: hidden; text-overflow: ellipsis">round_money</div><div style="font-size: 11.5px; color: #69665F; margin-top: 2px; white-space: nowrap">billing/money.py</div></div><div style="position: absolute; left: 308px; top: 206px; width: 200px; box-sizing: border-box; padding: 9px 12px; background: #FEFDFB; border: 1px solid #2E5AAC; border-radius: 8px; box-shadow: 0 0 0 3px #E8EEF8;"><div class="mono" style="display: flex; align-items: center; gap: 7px; font-size: 13px; color: #1C1B19; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">compute_total</div><div style="font-size: 11.5px; color: #69665F; margin-top: 2px; white-space: nowrap">billing/invoice.py · 42 lines</div></div><div style="position: absolute; left: 308px; top: 420px; width: 200px; box-sizing: border-box; padding: 9px 12px; background: #FEFDFB; border: 1px solid #E3E0D9; border-radius: 8px; "><div class="mono" style="display: flex; align-items: center; gap: 7px; font-size: 13px; color: #1C1B19;  white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="width: 6px; height: 6px; border-radius: 3px; background: #AF4238; flex: none"></span>test_total_discount</div><div style="font-size: 11.5px; color: #69665F; margin-top: 2px; white-space: nowrap">tests/test_invoice.py</div></div>
+</div>
+</div>
+</main>
+<aside style="width: 360px; box-sizing: border-box; flex: none; border-left: 1px solid #ECE9E3; background: #F7F6F3; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; overflow: hidden">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<div style="font-size: 12px; color: #69665F">Function · billing/invoice.py:118</div>
+<div class="mono" style="font-size: 15px; font-weight: 500; color: #1C1B19">compute_total(invoice, *, region)</div>
+</div>
+<p style="margin: 0; font-size: 14.5px; line-height: 23px; color: #1C1B19">Sums line items, applies the active discount, then adds regional tax. Returns a rounded <span class="mono" style="font-size: 13px">Money</span> value. Called on every checkout and nightly rebill.</p>
+<div style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; background: #F8E9E6; font-size: 13px">
+<span style="width: 6px; height: 6px; border-radius: 3px; background: #AF4238; flex: none"></span>
+<span style="flex: 1; color: #1C1B19">1 failing test on this path</span>
+<a href="V2Errors.dc.html" style="color: #2E5AAC">Trace</a>
+</div>
+<div style="display: flex; gap: 20px; font-size: 12.5px; color: #5E5B55; font-variant-numeric: tabular-nums">
+<span><span style="color: #1C1B19">6</span> tests</span><span><span style="color: #1C1B19">94%</span> covered</span><span>changed <span style="color: #1C1B19">2 d</span> ago</span>
+</div>
+<div>
+<div style="border-top: 1px solid #ECE9E3">
+<div style="height: 40px; display: flex; align-items: center; gap: 8px; font-size: 13px">
+<span style="width: 10px; color: #69665F; font-size: 10px">▾</span>
+<span style="flex: 1; color: #1C1B19">Notes</span>
+<span style="color: #69665F; font-variant-numeric: tabular-nums; font-size: 12px">2</span>
+</div><div style="padding: 0 0 14px 18px; display: flex; flex-direction: column; gap: 10px">
+<div style="font-size: 14px; line-height: 22px; color: #1C1B19">Discount is applied before tax on purpose. Finance confirmed in the March audit; do not reorder.</div>
+<div style="font-size: 12px; color: #69665F">Priya · 12 Mar · shared via git</div>
+</div></div>
+<div style="border-top: 1px solid #ECE9E3">
+<div style="height: 40px; display: flex; align-items: center; gap: 8px; font-size: 13px">
+<span style="width: 10px; color: #69665F; font-size: 10px">▸</span>
+<span style="flex: 1; color: #1C1B19">Called by</span>
+<span style="color: #69665F; font-variant-numeric: tabular-nums; font-size: 12px">3</span>
+</div></div>
+<div style="border-top: 1px solid #ECE9E3">
+<div style="height: 40px; display: flex; align-items: center; gap: 8px; font-size: 13px">
+<span style="width: 10px; color: #69665F; font-size: 10px">▸</span>
+<span style="flex: 1; color: #1C1B19">Calls</span>
+<span style="color: #69665F; font-variant-numeric: tabular-nums; font-size: 12px">3</span>
+</div></div>
+<div style="border-top: 1px solid #ECE9E3">
+<div style="height: 40px; display: flex; align-items: center; gap: 8px; font-size: 13px">
+<span style="width: 10px; color: #69665F; font-size: 10px">▸</span>
+<span style="flex: 1; color: #1C1B19">Tests</span>
+<span style="color: #69665F; font-variant-numeric: tabular-nums; font-size: 12px">6</span>
+</div></div>
+<div style="border-top: 1px solid #ECE9E3">
+<div style="height: 40px; display: flex; align-items: center; gap: 8px; font-size: 13px">
+<span style="width: 10px; color: #69665F; font-size: 10px">▸</span>
+<span style="flex: 1; color: #1C1B19">History</span>
+<span style="color: #69665F; font-variant-numeric: tabular-nums; font-size: 12px">5 changes</span>
+</div></div>
+<div style="border-top: 1px solid #ECE9E3">
+<div style="height: 40px; display: flex; align-items: center; gap: 8px; font-size: 13px">
+<span style="width: 10px; color: #69665F; font-size: 10px">▸</span>
+<span style="flex: 1; color: #1C1B19">Summary by LLM</span>
+<span style="color: #69665F; font-variant-numeric: tabular-nums; font-size: 12px">on request</span>
+</div></div>
+</div>
+</aside>
+</div>
+<footer style="height: 30px; box-sizing: border-box; display: flex; align-items: center; gap: 20px; padding: 0 16px; border-top: 1px solid #ECE9E3; background: #F7F6F3; font-size: 12px; color: #69665F">
+<span class="mono" style="font-size: 11.5px">Trail: checkout_view › compute_total</span>
+<span style="flex: 1"></span>
+<a href="V2Jobs.dc.html" title="Open Jobs">Indexed 2 s ago · precise mode</a>
+<span><span class="kbd">J</span> <span class="kbd">K</span> next symbol</span>
+<span><span class="kbd">?</span> shortcuts</span>
+</footer>
+
+<a href="V2ExplorerPaper.dc.html" aria-label="Close the palette" style="position: absolute; inset: 0; background: rgba(28,27,25,0.18)"></a>
+<div role="dialog" aria-label="Command palette" style="position: absolute; left: 50%; top: 110px; transform: translateX(-50%); width: 640px; background: #FEFDFB; border: 1px solid #E3E0D9; border-radius: 14px; box-shadow: 0 24px 60px rgba(28,27,25,0.16), 0 2px 6px rgba(28,27,25,0.06); overflow: hidden">
+<div style="display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 18px; border-bottom: 1px solid #ECE9E3">
+<span style="font-size: 16px">comp</span><span style="width: 1px; height: 20px; background: #2E5AAC"></span><span style="flex: 1"></span><a href="V2ExplorerPaper.dc.html" class="kbd" aria-label="Close">Esc</a></div>
+<div style="padding: 6px 8px 10px">
+<div style="font-size: 11.5px; color: #69665F; padding: 10px 14px 4px">Symbols</div><a href="V2ExplorerPaper.dc.html" style="display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 14px; border-radius: 8px; color: #1C1B19; background: #E8EEF8;"><span class="mono" style="flex: 1; font-size: 13px">compute_total</span><span style="font-size: 12px; color: #69665F">billing/invoice.py · function</span><span class="kbd">⏎</span></a>
+<a href="V2ExplorerPaper.dc.html" style="display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 14px; border-radius: 8px; color: #1C1B19; "><span class="mono" style="flex: 1; font-size: 13px">compute_tax</span><span style="font-size: 12px; color: #69665F">billing/tax.py · function</span></a><a href="V2ExplorerPaper.dc.html" style="display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 14px; border-radius: 8px; color: #1C1B19; "><span class="mono" style="flex: 1; font-size: 13px">CompositeCoupon</span><span style="font-size: 12px; color: #69665F">billing/discounts.py · class</span></a>
+<div style="font-size: 11.5px; color: #69665F; padding: 10px 14px 4px">Commands</div><a href="V2Jobs.dc.html" style="display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 14px; border-radius: 8px; color: #1C1B19; "><span style="flex: 1; font-size: 13.5px">Run tests for compute_total</span><span style="font-size: 12px; color: #69665F">6 tests</span><span class="kbd">⌘ T</span></a>
+<a href="V2Reading.dc.html" style="display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 14px; border-radius: 8px; color: #1C1B19; "><span style="flex: 1; font-size: 13.5px">Open compute_total in Reading mode</span><span style="font-size: 12px; color: #69665F"></span><span class="kbd">R</span></a><a href="V2Changes.dc.html" style="display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 14px; border-radius: 8px; color: #1C1B19; "><span style="flex: 1; font-size: 13.5px">Compare compute_total with last commit</span><span style="font-size: 12px; color: #69665F"></span></a>
+<div style="font-size: 11.5px; color: #69665F; padding: 10px 14px 4px">Files</div><a href="V2ExplorerPaper.dc.html" style="display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 14px; border-radius: 8px; color: #1C1B19; "><span class="mono" style="flex: 1; font-size: 13px">billing/compute.py</span><span style="font-size: 12px; color: #69665F">Python · 214 lines</span></a>
+</div>
+<div style="display: flex; gap: 18px; height: 38px; align-items: center; padding: 0 18px; border-top: 1px solid #ECE9E3; font-size: 12px; color: #69665F">
+<span><span class="kbd">↑</span> <span class="kbd">↓</span> move</span><span><span class="kbd">⏎</span> open</span><span><span class="kbd">⌘ ⏎</span> open beside</span><span><span class="kbd">#</span> symbols only</span><span><span class="kbd">&gt;</span> commands only</span></div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":920}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

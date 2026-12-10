@@ -1,0 +1,18 @@
+<!-- @dsCard group="Graph" height=150 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>SymbolChip — preview</title></head>
+<body>
+<div id="root" class="ix-col"></div>
+<script>
+  var I = window.Ithax, R = window.React, h = R.createElement, F = R.Fragment;
+  ReactDOM.createRoot(document.getElementById('root')).render(h('div', {style: {display: 'grid', gridTemplateColumns: 'repeat(2, 240px)', gap: 10}},
+ h(I.SymbolChip, {width: 240, name: 'compute_total', kind: 'fn', state: 'focus', onClick: function () {}}),
+ h(I.SymbolChip, {width: 240, name: 'Invoice', kind: 'class'}),
+ h(I.SymbolChip, {width: 240, name: 'TAX_RATES', kind: 'const', meta: 'billing/tax.py'}),
+ h(I.SymbolChip, {width: 240, name: 'DEFAULT_REGION', kind: 'var'}),
+ h(I.SymbolChip, {width: 240, name: 'test_total_discount', kind: 'test', status: 'fail'}),
+ h(I.SymbolChip, {width: 240, name: 'invoice.py', kind: 'file', meta: '6'})));
+</script>
+</body>
+</html>

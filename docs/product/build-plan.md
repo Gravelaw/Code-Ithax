@@ -1,0 +1,285 @@
+# Code-Ithax — Build Plan
+
+Dec 8, 2026 · @Akshay
+
+## Approach
+
+We build the full product from the ground up in seven phases, with AI coding agents doing most of the work. Progress is measured by gates, not by calendar time. There is no throwaway MVP: phase 0 lays down the final data model, IDs, job runner and adapter interfaces, and every later phase adds complete features on top of them.
+
+### Build principles
+
+1.  **Foundations first.** Symbol IDs, the SQLite schema (including notes and history tables), the job runner and the adapter interfaces are built in phase 0 and do not change shape later.
+
+2.  **Vertical slices.** Each feature ships through all layers at once: engine, REST, MCP tool, UI, tests and docs. A feature is not done until an agent can use it too.
+
+3.  **Python first, then widen.** Each subsystem is finished for Python, then JS/TS, then C++. Python gives the fastest feedback (one-run per-test coverage).
+
+4.  **Dogfood.** From the end of phase 1, Code-Ithax indexes its own repository every day in CI.
+
+5.  **Measure.** Performance targets from the spec are CI benchmarks from the start, not a final clean-up.
+
+6.  **Pin and verify.** Exact versions for tree-sitter, grammars and the MCP SDK. Upgrades go through golden-file tests.
+
+## Repository layout
+
+One monorepo holds the Python engine, the frontend, the adapters and the test fixtures. Each adapter is its own package folder so it can be tested alone.
+
+```text
+codeithax/
+├── pyproject.toml
+├── src/codeithax/
+│ ├── cli.py                      # serve, mcp, index, doctor
+│ ├── core/                       # ids.py, models.py, config.py, events.py
+│ ├── store/                      # schema.sql, migrations/, repo.py (all SQL lives here)
+│ ├── index/                      # pipeline.py, watcher.py, resolver.py, aggregate.py
+│ ├── lang/                       # one folder per language adapter
+│ │ ├── python/                   # adapter.py, queries/graph.scm, jedi_upgrade.py
+│ │ ├── javascript/
+│ │ ├── typescript/
+│ │ ├── cpp/
+│ │ └── notebook/                 # .ipynb support on top of the Python adapter
+│ ├── precise/                    # scip.py, lsp.py (clangd, pyright, tsserver)
+│ ├── tests_sub/                  # linker.py, coverage_map.py
+│ │ └── adapters/                 # pytest, vitest, jest, mocha, gtest, catch2, ctest
+│ ├── notes/                      # anchors.py, reanchor.py, git_share.py
+│ ├── history/                    # walker.py, diff.py, hotspots.py, impact.py
+│ ├── graph/                      # packed graph cache, clusters, flows, query views
+│ ├── stats/                      # line counts, aggregates, snapshots
+│ ├── errors/                     # trace parsers, frame mapping, suspect ranking
+│ ├── llm/                        # provider routes, context builders, redaction
+│ ├── runner/                     # jobs.py, sandbox.py, envdetect.py, block_harness/
+│ ├── services/                   # the shared service layer used by API and MCP
+│ ├── api/                        # FastAPI routers, websocket.py, auth.py
+│ └── mcp/                        # server.py, tools/, resources.py, prompts.py
+├── web/                          # pnpm workspace for all TypeScript front ends
+│ ├── ui-core/                    # shared graph, tree, inspector and stats components
+│ ├── api-client/                 # client generated from the OpenAPI schema
+│ └── app/                        # browser app (React + Vite)
+├── vscode/                       # VS Code extension (TypeScript)
+├── jupyter/                      # Jupyter server extension (Python) + JupyterLab extension (TypeScript)
+├── fixtures/                     # small sample repos per language with expected graphs
+├── tests/                        # unit, golden, integration, mcp-contract, e2e
+├── bench/                        # performance benchmarks on pinned public repos
+└── docs/
+```
+
+**Rule:** only store/ writes SQL. Only services/ is called by api/ and mcp/. Adapters never import from api/, mcp/ or store/.
+
+## Phases and milestones
+
+The product reaches 1.0 after seven phases. Each phase ends at a gate; work on the next phase starts only when the gate's exit criteria pass.
+
+![Build roadmap · 7 phases, 7 gates](media/build-roadmap.png)
+
+Build roadmap · 7 phases, 7 gates
+
+Phases 1 to 3 each finish Python first, then JavaScript and TypeScript, then C++.
+
+### Gate exit criteria
+
+| Gate                       | Exit criteria                                                                                                                                                                                                                       |
+|----------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| G0 Schema frozen           | Schema, symbol IDs and adapter interfaces reviewed; job runner, REST, MCP and UI shells run end to end on a fixture                                                                                                                 |
+| G1 Graph alpha             | All four languages indexed; golden graph tests pass; tree, focus, call tree and overview views work; 8 read MCP tools live; NFR-01 to NFR-03 met on benchmarks; size and language stats live                                        |
+| G2 Test map beta           | All eight test frameworks discovered and run (unittest through the pytest adapter); per-test coverage links for all languages; test MCP tools live with approval policy; test state counts, coverage stats and trend snapshots live |
+| G3 Notes survive refactors | Anchor torture tests pass; history timelines with rename detection; impact analysis works on real diffs; on seeded-bug fixtures, the real cause ranks in the top 5 suspects                                                         |
+| G4 Core feature complete   | Block runner for all languages; SCIP precise mode upgrades edges; LLM summaries and error assist work through all three routes; all Must and Should items outside the VSC and NB groups done                                        |
+| G5 Extensions beta         | VS Code extension and Jupyter extension pass their end-to-end tests; notebooks indexed with cell notes; both extensions published as pre-release builds                                                                             |
+| 1.0 release                | All NFR targets met; security and accessibility reviews closed; beta users' blocking issues fixed                                                                                                                                   |
+
+## Work breakdown
+
+Each phase lists its tasks in build order. Every task includes its REST endpoint, MCP tool, UI part and tests where they apply.
+
+### Phase 0: Foundations
+
+- [ ] Repo under the MIT license with a dependency license check in CI, CI (lint, type check, unit tests on Linux, macOS, Windows), release pipeline for wheel plus bundled frontend
+
+- [ ] Symbol ID module with round-trip tests for all four languages, including C++ overload tags and block paths
+
+- [ ] Full SQLite schema (all tables, including notes and history) with a strings table, integer keys and compact encodings, migrations, store repository layer
+
+- [ ] Job runner: queue, progress events, cancel, retry, subprocess sandbox with time and memory limits
+
+- [ ] Event bus and WebSocket channel
+
+- [ ] Adapter interfaces: LanguageAdapter, TestAdapter, PreciseIndexer, EditorOpener
+
+- [ ] Service layer skeleton, FastAPI app, auth token, Host and Origin checks
+
+- [ ] MCP server skeleton on SDK 2.x, mounted at /mcp and as codeithax mcp stdio; contract test harness
+
+- [ ] Frontend shell: nav, three-pane layout, selection bus, command palette, theme
+
+- [ ] Fixture repos for each language with hand-written expected graphs
+
+- [ ] Shared ui-core package and generated API client, used by the browser app from the start, so the extensions can reuse every view later
+
+### Phase 1: Index and graph
+
+- [ ] Python adapter: extraction queries, import table, local and global resolution
+
+- [ ] Indexing pipeline: discovery, hashing, process pool, batch writes, aggregates
+
+- [ ] File watcher and incremental updates, including inbound edge re-resolution
+
+- [ ] Tree view, symbol search (FTS5), inspector Code and Relations tabs
+
+- [ ] Focus graph (Cytoscape + ELK, collapse by file and class) and call tree view
+
+- [ ] Overview graph (Sigma.js), server-side aggregation and clustering
+
+- [ ] JavaScript and TypeScript adapters, tsconfig paths, workspaces
+
+- [ ] C++ adapter: includes, namespaces, classes, overload tags; compile_commands.json detection
+
+- [ ] Jedi upgrade for Python edges; edge confidence filters in UI and MCP
+
+- [ ] MCP tools: search_symbols, get_symbol, file_outline, module_graph, go_to_definition, find_references, get_callers, get_callees
+
+- [ ] Open in editor (VS Code, JetBrains, custom command)
+
+- [ ] Line counts per file (code, comment, blank); Project Stats screen with language share, size by folder and symbol counts
+
+- [ ] Adopted features, part 1 (clean-room): combined graph and code view, module clusters for the overview, bookmarks, custom node labels, colours and tooltips
+
+### Phase 2: Tests and test map
+
+- [ ] pytest adapter: discovery plugin, run with JSON results, one-run per-test coverage
+
+- [ ] Environment detection: venv, uv, poetry, conda, npm, pnpm, yarn, C++ build folder
+
+- [ ] Static and naming linkers; coverage linker mapping lines to symbols
+
+- [ ] Vitest, Jest and Mocha adapters with per-test coverage jobs
+
+- [ ] GoogleTest, Catch2 and CTest adapters with LLVM per-test coverage; gcov fallback
+
+- [ ] Tests screen, inspector Tests tab, Test map graph mode, coverage gaps view
+
+- [ ] Live results on the graph; run history and flaky test detection
+
+- [ ] MCP tools: get_tests_for, get_code_for_test, coverage_gaps, run_tests, job_status, with approval policy
+
+- [ ] Test stats: counts by state (discovered, runnable, broken) and last result, coverage percentage, health counts, stats snapshots per commit with trend charts; MCP tool get_project_stats
+
+### Phase 3: Notes, history and error tracing
+
+- [ ] Notes CRUD, markdown editor, tags, status; markers in tree, graph and code gutter
+
+- [ ] Re-anchoring on every index event: symbol ID, fingerprint, block path, text context
+
+- [ ] needs_review queue; git sharing as JSON files in .codeithax/notes
+
+- [ ] History walker with pygit2; rename and move detection by fingerprint
+
+- [ ] Live uncommitted changes per symbol; structural diff with difftastic
+
+- [ ] Changes screen, impact analysis, hotspots
+
+- [ ] MCP tools: list_notes, add_note, get_history, diff_symbol, impact
+
+- [ ] Adopted features, part 2 (clean-room): execution flows with framework entry points and coverage confirmation, flow-aware change detection, read-only query_graph and trace_flow MCP tools, clusters and flows as MCP resources
+
+- [ ] Error tracing: trace parsers (Python, Node with source maps, C++ sanitizers and debuggers), frame-to-symbol mapping, error path on the graph, runtime edges from traces, suspect ranking (coverage, changes, data writes, missing tests), Errors screen, trace_error MCP tool, secret redaction
+
+### Phase 4: Block runner, precise mode and LLM features
+
+- [ ] Python block harness; saved input cases; export a case as a test
+
+- [ ] JS and TS block runner through a generated scratch test
+
+- [ ] C++ block runner through a generated GoogleTest or Catch2 stub target
+
+- [ ] SCIP jobs for Python, TypeScript and C++; edge upgrade and dispute rules
+
+- [ ] On-demand LSP lookup (clangd, pyright, tsserver) for single symbols
+
+- [ ] MCP: run_block (off by default), resources and prompts
+
+- [ ] LLM summaries on request: provider settings (subscription through MCP sampling or VS Code, own API key, or local model), context builder, README and module drafts with review, get_summary_context and save_summary MCP tools
+
+- [ ] LLM error assist: explanations and cause hypotheses on request, each turned into a block-runner case or test and run to confirm or rule out; LLM suggestion edges kept separate
+
+### Phase 5: VS Code and Jupyter extensions
+
+- [ ] Server discovery file, headless start, API version check
+
+- [ ] VS Code extension: connection, CodeLens, gutter marks, hovers, commands
+
+- [ ] VS Code Testing view integration; notes as comment threads
+
+- [ ] VS Code panels with ui-core (graph, call tree, test map, stats) that follow the cursor
+
+- [ ] VS Code MCP server registration; remote setups (SSH, WSL, containers, Codespaces)
+
+- [ ] NotebookAdapter: cells as symbols, magic handling, cross-cell resolution, cell-ID note anchors, cell history
+
+- [ ] Jupyter server extension (request forwarding) and JupyterLab frontend: side panel, cell toolbar, note markers, ui-core panels
+
+- [ ] Extension end-to-end tests; pre-release builds on the VS Code Marketplace, Open VSX and PyPI
+
+### Phase 6: Hardening and 1.0
+
+- [ ] Performance pass against all NFR targets on benchmark repos
+
+- [ ] Accessibility audit (WCAG 2.1 AA) and the list-based graph alternative
+
+- [ ] Security review of the sandbox, token flow, MCP approval paths and LLM data handling (redaction, what is sent)
+
+- [ ] codeithax doctor, first-run guide, docs site, MCP setup guides for common agent clients
+
+- [ ] Export: JSON, GraphML, DOT, Mermaid
+
+- [ ] Beta with 5–10 outside users on real repos; fix list; 1.0 release
+
+## Quality and testing strategy
+
+Code-Ithax is tested at eight levels. The golden graph tests matter most: they catch silent errors in extraction and resolution, which users cannot see.
+
+| Level               | What it checks                                                                                             | Tooling                                                                            | Runs                                           |
+|---------------------|------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------|------------------------------------------------|
+| Unit                | IDs, resolvers, anchors, linkers, SQL layer                                                                | pytest, hypothesis for ID round-trips                                              | Every commit                                   |
+| Golden graph        | Each fixture repo produces exactly its expected symbols and edges (with confidence)                        | Snapshot files per language, reviewed on change                                    | Every commit                                   |
+| Adapter integration | Each test framework is discovered, run and mapped on a real sample project                                 | Docker images with Python, Node, Clang and CMake                                   | Every commit (Linux), nightly (macOS, Windows) |
+| MCP contract        | Every tool's input schema, output shape, paging and approval behaviour                                     | MCP SDK client in tests                                                            | Every commit                                   |
+| End to end          | Main user flows in the browser: index, explore, run tests, add note, view history                          | Playwright                                                                         | Every pull request                             |
+| Performance         | NFR targets: index time, update latency, query time, memory, index size                                    | bench/ on pinned public repos (one per language)                                   | Nightly, with trend chart                      |
+| Extensions          | VS Code features and JupyterLab panels against a running server, including server start and version checks | @vscode/test-electron; Galata (JupyterLab's Playwright-based test tool)            | Every pull request                             |
+| Fault localization  | Known bugs injected into fixture repos; the real cause must rank in the top suspects                       | Mutation tools (mutmut for Python, Stryker for JS and TS) plus hand-made C++ cases | Nightly                                        |
+
+**Anchor torture tests.** A script applies scripted refactors (rename, move, extract method, reorder) to fixture repos and checks that every note ends attached or in needs_review, never on the wrong code.
+
+**Definition of done for a feature:** engine code with tests, REST endpoint, MCP tool (if agent-facing), UI, docs page, and a passing golden or e2e test.
+
+## Team and staffing
+
+AI coding agents write most of the code. People own the roles below: they set direction, review the agents' work and decide when each gate passes. The phase order stays the same however many people take part.
+
+| Role              | Owns                                                                                                                   | Key skills                                                               |
+|-------------------|------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------|
+| Engine engineer   | Indexer, language adapters, resolution, precise mode, store and compact storage, LLM context builders                  | tree-sitter, compilers and type systems, SQLite, Python performance      |
+| Platform engineer | Test subsystem, job runner, sandbox, history, notes anchoring, MCP, notebook support, Jupyter extension, error tracing | Test frameworks in all four ecosystems, git internals, process isolation |
+| Frontend engineer | Web app, ui-core library, graph views, inspector, accessibility, VS Code extension                                     | React, WebGL graph rendering, layout algorithms, UX                      |
+
+Part-time support: a designer during phases 0 and 1 (Explorer layout and graph styling), and a technical writer in phase 6.
+
+**Using AI agents during the build.** Adapters, golden fixtures and MCP tool wrappers are repetitive and well suited to agent help. Code-Ithax's own MCP server should be used on its own repo from phase 1 onward, which also tests it.
+
+## Risks and mitigations
+
+The biggest schedule risk is the test subsystem for JS and C++, because every framework and build setup behaves differently. Gate G2 checks every framework on a real sample project before phase 3 starts.
+
+| Risk                                                                                   | Likelihood | Impact | Mitigation                                                                                                  | Phase |
+|----------------------------------------------------------------------------------------|------------|--------|-------------------------------------------------------------------------------------------------------------|-------|
+| Framework and build variety makes C++ and JS test adapters slip                        | High       | High   | Support the default setups first (CMake + GoogleTest, Vitest); document custom command hooks for the rest   | 2     |
+| Heuristic call graphs feel wrong to users on dynamic code                              | High       | Medium | Show confidence clearly; ship Jedi upgrade in phase 1; coverage edges in phase 2                            | 1–2   |
+| Incremental inbound-edge updates have subtle bugs                                      | Medium     | High   | Property test: incremental result must equal a full re-index after random edit sequences                    | 1     |
+| tree-sitter, grammar pack or MCP SDK release breaks APIs                               | Medium     | Medium | Exact pins; upgrade only through golden tests; one owner per dependency                                     | All   |
+| Note anchors land on the wrong code after refactors                                    | Medium     | High   | Anchor torture tests; prefer needs_review over a weak match                                                 | 3     |
+| Graph views get slow on large repos                                                    | Medium     | Medium | Server-side aggregation; node caps per view; nightly benchmarks                                             | 1, 6  |
+| Sandbox escape or unsafe agent runs                                                    | Low        | High   | Default "ask" policy; subprocess limits; security review in phase 6                                         | 0, 6  |
+| Overlap with fast-moving tools (GitNexus and others)                                   | Medium     | Medium | Focus on the gap: coverage-backed test map, durable notes, per-symbol history                               | All   |
+| Editor API changes break the VS Code or Jupyter extension                              | Medium     | Medium | Keep extensions thin; CI against VS Code Insiders and the next JupyterLab release; pin major versions       | 5     |
+| Code from GitNexus (PolyForm Noncommercial) or NumbatUI (GPL-3.0) is copied by mistake | Low        | High   | Clean-room rules: work from docs and behaviour only; one short spec per adopted feature; license scan in CI | 1, 3  |
+| LLM root-cause suggestions are wrong but sound confident                               | Medium     | Medium | Always labelled as suggestions; a cause is marked confirmed only after its check reproduces the error       | 4     |

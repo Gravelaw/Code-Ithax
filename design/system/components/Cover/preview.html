@@ -1,0 +1,66 @@
+<!-- @dsCard height=288 -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Code-Ithax</title>
+<style>
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--ground); color: var(--text); font-family: var(--font-sans); overflow: hidden; }
+  .cover { position: relative; width: 960px; height: 288px; overflow: hidden; }
+  .art { position: absolute; top: 0; left: 480px; width: 480px; height: 288px; overflow: hidden; }
+  .art svg { display: block; width: 480px; height: 288px; }
+  .deep { fill: var(--text); }
+  .brand { fill: var(--accent); }
+  .tint { fill: var(--edge); }
+  .pass { fill: var(--pass); }
+  .fail { fill: var(--fail); }
+  .cut { fill: var(--ground); }
+  .tile { fill: var(--surface); }
+  .blk { rx: var(--radius-lg); }
+  .sm { rx: var(--radius-sm); }
+  .md { rx: var(--radius-md); }
+  .words { position: absolute; left: var(--space-8); bottom: var(--space-8); max-width: 440px; }
+  .name { margin: 0; font-size: 72px; line-height: .95; font-weight: 600; letter-spacing: -0.02em; color: var(--text); }
+  .tag { margin: var(--space-3) 0 0 2px; font-size: 14px; line-height: 20px; color: var(--text-muted); }
+</style>
+</head>
+<body>
+<div class="cover">
+<div class="art" aria-hidden="true">
+<svg viewBox="0 0 480 288" width="480" height="288">
+<!--
+  blocks      text (the deep ink) 152x240 slab bled off the top · accent 128x72, the one hue, as the focused node · edge 248x120 tint as the graph pane · pass and fail 40x16 each, small because they only mean state; about 40% of 960x288
+  arrangement one tall ink slab with satellites, like the shell: tree on the left, focused node and graph pane to the right, bottoms on one line space-6 above the edge, space-4 gutters
+  pattern     tiles cut by the radius tokens, some merged two-wide, from "geometric, modular, dense UI": ground-coloured tree rows cut into the slab with 16px indents, and surface graph nodes on the tint
+  scales      sides in space-2 multiples; gutters space-4; row pitch space-6; corners radius-lg for blocks, radius-md for nodes, radius-sm for rows and status chips
+-->
+<rect class="deep blk" x="24" y="-16" width="152" height="264" rx="8"/>
+<rect class="cut sm" x="40" y="24" width="64" height="8" rx="4"/>
+<rect class="cut sm" x="56" y="48" width="72" height="8" rx="4"/>
+<rect class="cut sm" x="72" y="72" width="88" height="8" rx="4"/>
+<rect class="cut sm" x="72" y="96" width="64" height="8" rx="4"/>
+<rect class="cut sm" x="56" y="120" width="48" height="8" rx="4"/>
+<rect class="cut sm" x="40" y="144" width="56" height="8" rx="4"/>
+<rect class="cut sm" x="56" y="168" width="80" height="8" rx="4"/>
+<rect class="cut sm" x="40" y="192" width="40" height="8" rx="4"/>
+<rect class="brand blk" x="192" y="24" width="128" height="72" rx="8"/>
+<rect class="pass sm" x="336" y="24" width="40" height="16" rx="4"/>
+<rect class="fail sm" x="336" y="48" width="40" height="16" rx="4"/>
+<rect class="tint blk" x="192" y="112" width="264" height="136" rx="8"/>
+<rect class="tile md" x="208" y="128" width="64" height="24" rx="6"/>
+<rect class="tile md" x="288" y="128" width="64" height="24" rx="6"/>
+<rect class="tile md" x="368" y="128" width="72" height="24" rx="6"/>
+<rect class="tile md" x="208" y="168" width="144" height="24" rx="6"/>
+<rect class="tile md" x="368" y="168" width="72" height="24" rx="6"/>
+<rect class="tile md" x="208" y="208" width="64" height="24" rx="6"/>
+<rect class="tile md" x="288" y="208" width="152" height="24" rx="6"/>
+</svg>
+</div>
+<div class="words">
+<h1 class="name">Code-Ithax</h1>
+<p class="tag">A calm workbench for reading code.</p>
+</div>
+</div>
+</body>
+</html>

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Code-Ithax in JupyterLab</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F4F5F7}
+a{color:#0F766E;text-decoration:none}a:hover{color:#0B4F4A}
+</style>
+</helmet>
+<div style="min-height: 920px; background: #F4F5F7; color: #1F2328; font-family: Inter, system-ui, sans-serif; font-size: 13px; display: flex; flex-direction: column">
+
+<div style="display: flex; align-items: center; gap: 18px; padding: 8px 16px; background: #FFFFFF; border-bottom: 1px solid #D8DCE2; font-size: 12.5px; color: #4B5563">
+<b style="color: #1F2328">Notebook</b><span>File</span><span>Edit</span><span>View</span><span>Run</span><span>Kernel</span>
+<span style="flex: 1"></span>
+<span style="color: #0F766E; font-weight: 600">JupyterLab · Code-Ithax extension</span>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; flex: 1; min-height: 0">
+
+<aside aria-label="File browser" style="flex: 1 1 200px; max-width: 230px; background: #FFFFFF; border-right: 1px solid #D8DCE2; padding: 12px 0; font-size: 12.5px">
+<div style="padding: 0 14px 8px; color: #4B5563; font-size: 11px; letter-spacing: 0.06em">FILES · shop-api/notebooks</div>
+<div style="padding: 6px 14px; background: #E6F4F1; border-left: 2px solid #0F766E">monthly_report.ipynb</div>
+<div style="padding: 6px 14px">churn_check.ipynb</div>
+<div style="padding: 6px 14px">orders_2026.csv</div>
+</aside>
+
+<main style="flex: 999 1 520px; min-width: 0; padding: 18px 24px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; gap: 10px; padding-bottom: 8px; border-bottom: 1px solid #D8DCE2">
+<h1 style="margin: 0; font-size: 15px; font-weight: 600">monthly_report.ipynb</h1>
+<span style="color: #4B5563">Python 3 (shop-api .venv) · idle</span>
+</div>
+
+<div style="display: flex; gap: 10px">
+<span style="width: 44px; text-align: right; color: #6B7280; font-family: 'JetBrains Mono', monospace; font-size: 12px; padding-top: 10px">[1]:</span>
+<div style="flex: 1; background: #FFFFFF; border: 1px solid #D8DCE2; border-radius: 8px; padding: 10px 14px; font-family: 'JetBrains Mono', monospace; font-size: 12.5px; line-height: 20px"><span style="color: #7C3AED">import</span> pandas <span style="color: #7C3AED">as</span> pd<br><span style="color: #7C3AED">from</span> shop.orders <span style="color: #7C3AED">import</span> OrderService<br><span style="color: #7C3AED">from</span> shop.reports <span style="color: #7C3AED">import</span> monthly_totals</div>
+</div>
+
+<div style="display: flex; gap: 10px">
+<span style="width: 44px; text-align: right; color: #6B7280; font-family: 'JetBrains Mono', monospace; font-size: 12px; padding-top: 40px">[2]:</span>
+<div style="flex: 1; border: 2px solid #0F766E; border-radius: 8px; background: #FFFFFF">
+<div style="display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid #E5E7EB">
+<span style="color: #B45309; font-size: 12px">✎ 1 note</span>
+<button style="background: #E6F4F1; color: #0F766E; border: 1px solid #0F766E; border-radius: 6px; padding: 5px 10px; font: inherit; font-size: 12px; font-weight: 600">Show in graph</button>
+</div>
+<div style="padding: 10px 14px; font-family: 'JetBrains Mono', monospace; font-size: 12.5px; line-height: 20px">df = pd.read_csv(<span style="color: #047857">"orders_2026.csv"</span>)<br>totals = monthly_totals(df, include_refunds=<span style="color: #7C3AED">False</span>)<br>totals.head()</div>
+</div>
+</div>
+
+<div style="display: flex; gap: 10px">
+<span style="width: 44px"></span>
+<div style="flex: 1; overflow-x: auto"><table style="border-collapse: collapse; font-size: 12px; background: #FFFFFF; border: 1px solid #E5E7EB">
+<thead><tr style="background: #F9FAFB; text-align: left"><th style="padding: 6px 14px; font-weight: 600">month</th><th style="padding: 6px 14px; font-weight: 600">orders</th><th style="padding: 6px 14px; font-weight: 600">revenue</th></tr></thead>
+<tbody>
+<tr style="border-top: 1px solid #E5E7EB"><td style="padding: 6px 14px">[MONTH]</td><td style="padding: 6px 14px">[COUNT]</td><td style="padding: 6px 14px">[AMOUNT]</td></tr>
+<tr style="border-top: 1px solid #E5E7EB"><td style="padding: 6px 14px">[MONTH]</td><td style="padding: 6px 14px">[COUNT]</td><td style="padding: 6px 14px">[AMOUNT]</td></tr>
+</tbody></table></div>
+</div>
+
+<div style="display: flex; gap: 10px">
+<span style="width: 44px; text-align: right; color: #6B7280; font-family: 'JetBrains Mono', monospace; font-size: 12px; padding-top: 10px">[3]:</span>
+<div style="flex: 1; background: #FFFFFF; border: 1px solid #D8DCE2; border-radius: 8px; padding: 10px 14px; font-family: 'JetBrains Mono', monospace; font-size: 12.5px; line-height: 20px"><span style="color: #9CA3AF">%matplotlib inline</span><br>totals.plot(x=<span style="color: #047857">"month"</span>, y=<span style="color: #047857">"revenue"</span>)</div>
+</div>
+</main>
+
+<aside aria-label="Code-Ithax panel" style="flex: 1 1 320px; max-width: 380px; background: #FFFFFF; border-left: 1px solid #D8DCE2; padding: 16px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: center; gap: 8px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="8" r="3"/><circle cx="10" cy="18" r="3"/><path d="M8.5 7.5l6.6.4M7.2 8.7l1.9 6.6M16.5 10.5l-4.7 5.6"/></svg><h2 style="margin: 0; font-size: 15px; font-weight: 600">Code-Ithax</h2></div>
+<div style="color: #4B5563; font-size: 12px">Cell 2 · id 3f2a9b1c · selected</div>
+
+<div>
+<div style="color: #4B5563; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 8px">Calls into project code</div>
+<div style="border: 1px solid #E5E7EB; border-radius: 8px; padding: 10px 12px">
+<div style="display: flex; justify-content: space-between"><b style="font-family: 'JetBrains Mono', monospace; font-size: 12px">monthly_totals</b><span style="color: #B45309; font-size: 12px">no tests</span></div>
+<div style="color: #4B5563; font-size: 12px; margin-top: 4px">src/shop/reports.py · last changed 9 days ago</div>
+</div>
+</div>
+
+<div>
+<div style="color: #4B5563; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 8px">Defines and uses</div>
+<div style="font-size: 12.5px; line-height: 22px">Defines <span style="font-family: 'JetBrains Mono', monospace">df</span>, <span style="font-family: 'JetBrains Mono', monospace">totals</span><br>Used next in cell 3<br>Imports from cell 1</div>
+</div>
+
+<div style="background: #FEF6E7; border: 1px solid #F3D9A4; border-radius: 8px; padding: 10px 12px; font-size: 12.5px; line-height: 18px">
+<div style="color: #92400E; font-size: 11px; font-weight: 600; margin-bottom: 4px">NOTE ON THIS CELL · open</div>
+Totals leave out refunds. Confirm this with finance before sharing.</div>
+
+<div style="display: flex; gap: 8px; flex-wrap: wrap">
+<button style="background: #0F766E; color: #FFFFFF; border: 0; border-radius: 8px; padding: 10px 14px; font: inherit; font-weight: 600">Add note</button>
+<button style="background: transparent; color: #1F2328; border: 1px solid #D8DCE2; border-radius: 8px; padding: 10px 14px; font: inherit">Save as block-runner case</button>
+</div>
+
+<div style="border-top: 1px solid #E5E7EB; padding-top: 12px; color: #4B5563; font-size: 12px; line-height: 18px">Connected through the Jupyter server · index fresh · notebook outputs are not indexed</div>
+</aside>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":920}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

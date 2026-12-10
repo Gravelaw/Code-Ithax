@@ -1,0 +1,15 @@
+<!-- @dsCard group="Overlays" height=470 -->
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>CommandPalette — preview</title></head>
+<body>
+<div id="root" class="ix-col"></div>
+<script>
+  var I = window.Ithax, R = window.React, h = R.createElement, F = R.Fragment;
+  ReactDOM.createRoot(document.getElementById('root')).render(h(I.CommandPalette, {query: 'comp', groups: [
+ {title: 'Symbols', items: [{label: 'compute_total', meta: 'billing/invoice.py · function', mono: true}, {label: 'compute_tax', meta: 'billing/tax.py · function', mono: true}]},
+ {title: 'Commands', items: [{label: 'Run tests for compute_total', meta: '6 tests', kbd: '\u2318T'}, {label: 'Open compute_total in Reading mode', kbd: 'R'}]},
+ {title: 'Files', items: [{label: 'billing/compute.py', meta: 'Python · 214 lines', mono: true}]}]}));
+</script>
+</body>
+</html>

@@ -1,0 +1,610 @@
+# Code-Ithax — System Architecture
+
+Dec 8, 2026 · @Akshay
+
+## Overview
+
+Code-Ithax is one Python process on localhost. It holds an indexer, a test subsystem, notes and history, error tracing, project statistics, on-request LLM features, a job runner and one SQLite store. Four kinds of clients talk to it: the browser UI, the VS Code extension and the Jupyter extension through REST and WebSocket, and AI agents through MCP. All language-specific logic sits behind plug-in adapters, so adding a language or a test framework does not change the core.
+
+![Code-Ithax components · clients, interfaces, subsystems, store](media/architecture-components.png)
+
+Read top down: all four clients reach the same service layer, every subsystem writes to one SQLite store, and all user code runs in subprocesses outside the main process.
+
+### Design principles
+
+1. **One store, one truth.** SQLite holds the index, test links, notes and history. In-memory graphs are caches, rebuilt from SQLite.
+2. **Stable symbol IDs everywhere.** Notes, history, coverage links and MCP responses all use the symbol ID, never line numbers.
+3. **Evidence, not guesses.** Every edge stores which resolver made it and how confident it is. Better resolvers upgrade edges in place.
+4. **Fast first, precise later.** Structural indexing is always on and fast. Precise indexing and coverage run as background jobs.
+5. **Adapters at the edges.** Languages, test frameworks, coverage tools and editors are plug-ins with fixed interfaces.
+6. **Never block the user.** Long work runs as jobs with progress events. The UI shows stale data with a badge instead of waiting.
+7. **User code runs outside our process.** Tests and blocks always run in subprocesses, in the project's own environment, with limits.
+
+## Tech stack
+
+The backend is Python 3.12+ and the frontend is TypeScript with React. Versions are the latest known in December 2026 and must be pinned exactly at project start, because tree-sitter-language-pack and the MCP SDK release often.
+
+| Layer | Choice | Version | Why |
+| --- | --- | --- | --- |
+| Runtime | Python | 3.12+ | Needed by current tree-sitter wheels and the MCP SDK |
+| Parsing | tree-sitter (py-tree-sitter) | 0.25.2 | Fast, error-tolerant parser for all four languages; new Query and QueryCursor API |
+| Grammars | tree-sitter-language-pack | 1.24.1 | Prebuilt grammars for Python, JS, TS, TSX, C++; pin exact version |
+| Python precision | Jedi | latest | In-process goto and references for Python |
+| Precise indexers | scip-python, scip-typescript, scip-clang | latest | Compiler-grade definitions and references; run as background jobs |
+| Interactive lookup | clangd, pyright, typescript-language-server | latest | On-demand precise lookup for one symbol |
+| Storage | SQLite (WAL mode, FTS5) | 3.45+ | Zero-ops, transactional, readable by UI and MCP at once |
+| Graph algorithms | rustworkx (networkx as fallback) | latest | Paths, cycles, clustering on cached subgraphs |
+| Web server | FastAPI + uvicorn | latest | REST, WebSocket, and mounts the MCP HTTP app |
+| MCP | mcp (official SDK), MCPServer class | 2.3+, below 3 | Current protocol; stdio and Streamable HTTP |
+| File watching | watchfiles | latest | Rust-backed, debounced events |
+| Ignore rules | pathspec | latest | .gitignore matching |
+| Git | pygit2 | latest | Fast history walks without shelling out |
+| Structural diff | difftastic (CLI) | latest | tree-sitter-based diffs per symbol |
+| Python coverage | coverage.py + pytest-cov | latest | Per-test contexts in one run |
+| Frontend | React + TypeScript + Vite | latest | Standard, fast build |
+| Overview graph | Sigma.js + graphology | latest | WebGL; handles tens of thousands of nodes |
+| Focus and call tree | Cytoscape.js + cytoscape-elk + cytoscape-expand-collapse | latest | Nested boxes, collapse by file and class, layered layout |
+| Layout | ELK.js in a web worker | latest | Layered layouts for nested graphs |
+| Code view | CodeMirror 6 | latest | Gutters for notes and coverage, read-only by default |
+| State and data | TanStack Query + Zustand | latest | Server cache plus small client state |
+| Packaging | uv / pipx; optional Tauri shell | latest | One-command install; desktop wrapper later |
+| VS Code extension | TypeScript, VS Code Extension API (Testing, Comments, CodeLens, webviews), esbuild | latest | Native editor features; ships on the Marketplace and Open VSX |
+| Jupyter extension | JupyterLab 4 frontend extension (TypeScript) + jupyter-server extension (Python) | 4.x | One package works in JupyterLab 4 and Notebook 7 |
+| Notebook reading | nbformat | 5.x | Official .ipynb reader, with cell IDs |
+| API client | openapi-typescript, generated from FastAPI's OpenAPI schema | latest | One typed client for the web app and both extensions |
+| TypeScript monorepo | pnpm workspaces | latest | Shares the ui-core library across all front ends |
+| LLM providers | MCP sampling and VS Code Language Model API (subscription); httpx client for hosted APIs (API key) and OpenAI-compatible local servers | latest | Summaries and error explanations on request, through a subscription, an API key or a local model |
+| Secret storage | keyring | latest | Stores provider API keys in the OS keychain |
+| Graph clustering | networkx Louvain communities | latest | BSD license, fits MIT; GPL options (igraph, leidenalg) are avoided |
+| Compact encodings | pyroaring (Roaring bitmaps); zstd (standard library in Python 3.14, zstandard package before that); array module for packed graphs | latest | Lossless, queryable storage for coverage, cold data and the graph cache |
+
+**Avoid:** Kùzu (archived October 2025), GitHub stack-graphs (archived September 2025), PyCG (archived 2023, fails on Python 3.12+), and the old tree-sitter-languages package.
+
+## Indexing pipeline and language adapters
+
+The indexer turns source files into symbols and edges in eight steps. Steps 3 to 5 run per file in a process pool; steps 6 to 8 run once per batch in the main process.
+
+1. **Discover.** List files with `git ls-files` (or a walk with pathspec). Apply include and exclude rules. Detect sub-projects from manifest files.
+2. **Hash.** Compute a content hash per file. Skip files whose hash matches the stored one.
+3. **Parse.** Parse each changed file with tree-sitter. Record syntax errors but keep going: tree-sitter returns a usable tree even for broken code.
+4. **Extract.** Run the language's queries on the tree. Start from each grammar's tags.scm (definitions, calls, names), then add our own graph.scm per language for imports, variables, constants, decorators, inner blocks and test markers.
+5. **Local resolve.** Inside the file, bind names to local definitions: parameters, locals, enclosing class (self or this), same-module names.
+6. **Global resolve.** Use the import table to bind remaining names to symbols in other files. Fall back to a unique global name match with low confidence.
+7. **Write.** In one transaction per batch: delete the file's old symbols and outgoing edges, insert new ones, then re-resolve inbound edges that pointed to names added or removed in this file.
+8. **Aggregate and notify.** Update file-level and module-level edge counts for the overview graph. Send an index event over WebSocket.
+
+### Language adapter interface
+
+```python
+class LanguageAdapter(Protocol):
+    lang_id: str                      # "py", "js", "ts", "cpp"
+    file_globs: list[str]             # ["*.py"], ["*.ts", "*.tsx"], ...
+
+    def detect_projects(self, root: Path) -> list[SubProject]: ...
+    def extract(self, path: str, tree: Tree, src: bytes) -> FileFacts: ...
+    def build_import_table(self, facts: FileFacts, project: SubProject) -> ImportTable: ...
+    def resolve(self, ref: UnresolvedRef, ctx: ResolveContext) -> list[EdgeCandidate]: ...
+    def symbol_id(self, path: str, qualname: str, extra: str | None) -> str: ...
+    def precise_indexers(self) -> list[PreciseIndexer]: ...   # Jedi, SCIP, LSP
+```
+
+FileFacts holds definitions, unresolved references, imports, blocks and test markers for one file. It has no database code, so adapters are easy to test with fixture files.
+
+### Per-language notes
+
+| Language | Import handling | Hard cases |
+| --- | --- | --- |
+| Python | import, from-import, relative imports, **init**.py packages, **all** | getattr, decorators that wrap, dynamic imports, monkey-patching |
+| JavaScript | ES import and export, re-exports, require, dynamic import() | Callbacks, prototype methods, object spread, bundler aliases |
+| TypeScript | As JavaScript, plus tsconfig paths, baseUrl, project references, type-only imports | Overloads, generics, declaration merging, path aliases in workspaces |
+| C++ | #include graph, namespaces, using declarations and directives | Overloads, templates, macros, argument-dependent lookup; precise mode needs compile\_commands.json |
+| Notebooks (.ipynb) | As Python, on code cells read in file order; %run and %load recorded as imports | Magics and shell lines, cells run out of order, names defined in one cell and used in another |
+
+## Symbol resolution tiers
+
+Edges come from five static resolvers of rising precision, plus three other kinds of evidence: coverage, stack traces and LLM suggestions. A higher tier never adds a duplicate edge: it upgrades the existing edge's resolver and confidence, or removes an edge it proves wrong.
+
+| Tier | Resolver | Runs | Languages | Confidence | Cost |
+| --- | --- | --- | --- | --- | --- |
+| 0 | naming (test name matches code name) | Always, after indexing | All | low | Very low |
+| 1 | treesitter (scopes plus import table) | Always, on every save | All | low to medium | Low, per file |
+| 2 | jedi | Background, Python files after save | Python | high | Medium, in process |
+| 3 | scip (scip-python, scip-typescript, scip-clang) | Background job, on demand or nightly | All | high | High, whole project, minutes on large repos |
+| 4 | lsp (clangd, pyright, tsserver) | On demand for one symbol | All | high | Medium per query, long-lived server |
+| — | coverage (per-test runtime data) | After a coverage job | All | high, but only for code that ran | High, one run per test for JS and C++ |
+| — | runtime (stack traces) | Whenever an error is traced | All | high, for the calls the trace shows | None extra |
+| — | llm (suggestion) | On request, for low-confidence calls | All | Suggestion only: shown dotted, never upgrades other edges, promoted only when runtime, coverage or a precise indexer agrees | Provider cost per request |
+
+### Upgrade rules
+
+- Edge key is (source ID, target ID, kind). A new result with the same key updates resolver and confidence only if its tier is higher.
+- When a precise indexer finishes for a file, low-confidence call edges from that file that it did not confirm are marked "disputed" and hidden by default.
+- Coverage edges never delete static edges. They add runtime evidence: a call that ran is shown as confirmed.
+- The UI and MCP can filter by minimum confidence.
+
+## Graph data model and storage
+
+All data lives in one SQLite file per workspace, at `.codeithax/index.db`, in WAL mode so the UI, MCP and indexer can read while a writer works. Notes are also written as JSON files under `.codeithax/notes/` when the user enables git sharing. Moving notes between machines is plain git push and pull through GitHub, GitLab or any remote; there is no sync server. Each note is its own JSON file, so merges rarely conflict.
+
+### Symbol ID format
+
+`<lang>:<relative path>:<qualified name>[#<overload tag>]`
+
+- `py:src/shop/orders.py:OrderService.submit`
+- `ts:web/src/cart.ts:Cart.addItem`
+- `cpp:lib/geo/vec.hpp:geo::Vec3::dot#a1f3` (the tag is a short hash of parameter types)
+- Inner blocks: the parent ID plus a block path, e.g. `...OrderService.submit/if[2]/for[1]`
+- Notebook cells: `py:notebooks/eda.ipynb:cell[3f2a9b1c]` (the cell's own ID); symbols inside add their name, e.g. `...cell[3f2a9b1c].load_data`
+
+### Schema
+
+The schema below uses readable text keys so it is easy to follow. On disk, repeated strings are stored once and referenced by number, as described in Compact storage.
+
+```sql
+CREATE TABLE files (
+  id INTEGER PRIMARY KEY, path TEXT UNIQUE, lang TEXT, subproject TEXT,
+  content_hash TEXT, size INTEGER, loc_code INTEGER, loc_comment INTEGER, loc_blank INTEGER,
+  is_test_file INTEGER, is_generated INTEGER, parse_errors INTEGER, indexed_at TEXT, state TEXT
+);
+
+CREATE TABLE symbols (
+  id TEXT PRIMARY KEY,            -- stable symbol ID
+  file_id INTEGER REFERENCES files(id) ON DELETE CASCADE,
+  kind TEXT,                      -- module|class|struct|function|method|variable|constant|import|test|block|cell
+  name TEXT, qualname TEXT, parent_id TEXT,
+  start_line INTEGER, end_line INTEGER, start_col INTEGER, end_col INTEGER,
+  signature TEXT, docstring TEXT,
+  body_hash TEXT,                 -- fingerprint for notes and history
+  is_test INTEGER DEFAULT 0, visibility TEXT
+);
+CREATE VIRTUAL TABLE symbols_fts USING fts5(name, qualname, signature, docstring, content='symbols');
+
+CREATE TABLE edges (
+  src TEXT, dst TEXT, kind TEXT,  -- contains|imports|calls|references|reads|writes|inherits|overrides|tests|covers
+  resolver TEXT, confidence TEXT, state TEXT DEFAULT 'active',  -- active|disputed
+  evidence_file INTEGER, evidence_line INTEGER, count INTEGER DEFAULT 1,
+  PRIMARY KEY (src, dst, kind)
+);
+CREATE INDEX edges_dst ON edges(dst, kind);
+
+CREATE TABLE unresolved_refs (file_id INTEGER, src TEXT, name TEXT, kind TEXT, line INTEGER);
+CREATE TABLE agg_edges (level TEXT, src TEXT, dst TEXT, kind TEXT, count INTEGER);
+
+CREATE TABLE tests (
+  id TEXT PRIMARY KEY, symbol_id TEXT, framework TEXT, runner_id TEXT,
+  file TEXT, line INTEGER, params TEXT, subproject TEXT,
+  state TEXT, collect_error TEXT  -- state: discovered|runnable|broken
+);
+CREATE TABLE test_runs (
+  run_id TEXT, test_id TEXT, status TEXT, duration_ms INTEGER, message TEXT,
+  stack TEXT, started_at TEXT, code_rev TEXT, PRIMARY KEY (run_id, test_id)
+);
+CREATE TABLE coverage_links (
+  test_id TEXT, symbol_id TEXT, lines_hit TEXT, line_ratio REAL, run_id TEXT,
+  PRIMARY KEY (test_id, symbol_id)
+);
+
+CREATE TABLE notes (
+  id TEXT PRIMARY KEY, body TEXT, tags TEXT, status TEXT, author TEXT,
+  created_at TEXT, updated_at TEXT,
+  anchor_symbol TEXT, anchor_fingerprint TEXT, anchor_block_path TEXT,
+  anchor_prefix TEXT, anchor_text TEXT, anchor_suffix TEXT,
+  anchor_state TEXT                -- attached|moved|needs_review
+);
+
+CREATE TABLE symbol_history (
+  symbol_id TEXT, rev TEXT, rev_time TEXT, author TEXT, message TEXT,
+  change TEXT,                     -- added|modified|moved|renamed|deleted
+  old_symbol_id TEXT, body_hash TEXT, lines_added INTEGER, lines_removed INTEGER
+);
+
+CREATE TABLE jobs (id TEXT PRIMARY KEY, type TEXT, state TEXT, progress REAL,
+  created_at TEXT, finished_at TEXT, params TEXT, result TEXT, log TEXT);
+CREATE TABLE errors (id TEXT PRIMARY KEY, source TEXT,     -- test|block|paste|mcp
+  message TEXT, raw_trace TEXT, path_fingerprint TEXT, first_seen TEXT, last_seen TEXT, count INTEGER);
+CREATE TABLE error_frames (error_id TEXT, idx INTEGER, symbol_id TEXT, file TEXT, line INTEGER,
+  is_library INTEGER);
+CREATE TABLE suspects (error_id TEXT, symbol_id TEXT, score REAL, reasons TEXT);  -- reasons: JSON
+CREATE TABLE hypotheses (id TEXT PRIMARY KEY, error_id TEXT, text TEXT, check_spec TEXT,
+  check_job_id TEXT, status TEXT);                    -- pending|confirmed|ruled_out
+
+CREATE TABLE clusters (id TEXT PRIMARY KEY, subproject TEXT, name TEXT, pinned INTEGER,
+  members TEXT, index_gen INTEGER);                -- members: JSON list of file IDs
+CREATE TABLE flows (id TEXT PRIMARY KEY, entry_symbol TEXT, entry_kind TEXT,  -- main|cli|route|test
+  steps TEXT, confirmed_steps INTEGER, index_gen INTEGER);
+CREATE TABLE bookmarks (id TEXT PRIMARY KEY, symbol_id TEXT, category TEXT, comment TEXT,
+  anchor_fingerprint TEXT, created_at TEXT);
+CREATE TABLE node_styles (symbol_id TEXT PRIMARY KEY, label TEXT, color TEXT, tooltip TEXT);
+
+CREATE TABLE stats_snapshots (
+  rev TEXT, taken_at TEXT,
+  scope TEXT, scope_key TEXT,     -- scope: workspace|subproject|language|folder
+  metrics TEXT,                   -- JSON: lines, files, symbols, tests, coverage, health
+  PRIMARY KEY (rev, scope, scope_key)
+);
+
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);  -- schema version, settings
+```
+
+### Caches
+
+- An in-memory graph of call and import edges, held as packed integer arrays, is loaded per sub-project on first use and updated from index events. rustworkx runs the heavier algorithms on it.
+- Overview data comes from agg\_edges, never from raw edges.
+- Caches are disposable: they are rebuilt if the schema version or index generation changes.
+
+### Compact storage
+
+The index keeps code facts in compact, lossless encodings that queries read directly, without unpacking first. Every output (graph views, IDs in the API and MCP, exports, notes) is identical to what the readable schema would give.
+
+| Data | Encoding | Why |
+| --- | --- | --- |
+| Names, paths, symbol IDs | Stored once in a strings table; other tables hold integer references | Edges and joins work on integers instead of long text keys |
+| Edges | Integer pairs plus small codes for kind, resolver and confidence | Smaller tables and indexes; more of the graph fits in memory |
+| In-memory graph | Packed integer arrays per sub-project (compressed sparse row) | Fast traversal with low memory use |
+| Coverage | Covered lines as compressed bitmaps (Roaring) | Small on disk; set operations for suspect scoring are fast |
+| Source code | Not copied; read from disk when shown | Spans and hashes are enough for the index |
+| Function bodies in history | Stored once per body hash | Unchanged functions across commits cost nothing |
+| Raw traces, old history, stats snapshots | zstd-compressed blobs | Rarely read, so the unpacking cost is acceptable |
+
+### Rules that keep outputs unchanged
+
+- Integer IDs never leave the index. The API, MCP, exports, notes files and saved views always use the stable text symbol IDs, so shared files work on every machine.
+- A symbol keeps its integer ID for as long as its text ID exists, so incremental updates never break edges that point at it.
+- The read-only views behind query\_graph join integers back to text, so agents see readable rows.
+- All compression is lossless. Code and names are never stored in a lossy form.
+- Data read on every query is never stored as generic compressed blobs.
+- The index stays rebuildable from source at any time (NFR-07).
+
+## Test subsystem
+
+The test subsystem discovers tests, runs them, and links them to code from two signals: static links right after indexing, and per-test coverage on demand. Each framework is an adapter with the same interface.
+
+### Test adapter interface
+
+```python
+class TestAdapter(Protocol):
+    framework: str                                    # "pytest", "vitest", "gtest", ...
+    def detect(self, project: SubProject) -> bool: ...
+    def discover(self, project: SubProject) -> list[TestCase]: ...
+    def run(self, tests: list[TestCase], opts: RunOptions) -> AsyncIterator[TestResult]: ...
+    def run_with_coverage(self, test: TestCase) -> CoverageData: ...   # {file: [lines]}
+    def batch_coverage(self, tests: list[TestCase]) -> dict[str, CoverageData] | None: ...
+```
+
+### Per-framework commands
+
+| Framework | Discover | Run and report | Per-test coverage |
+| --- | --- | --- | --- |
+| pytest | Small plugin on pytest\_collection\_modifyitems, writes JSON with node ID, file, line | `pytest <node ids> --junitxml` or JSON report plugin | One run: `--cov --cov-context=test`, then `coverage json --show-contexts` |
+| unittest | Run through pytest, which collects unittest cases | Same as pytest | Same as pytest |
+| Vitest | `vitest list --json` | `vitest run <file> -t <name> --reporter=json` | One run per test with V8 coverage, or a reporter that snapshots coverage between tests |
+| Jest | `jest --listTests`, plus a custom reporter for names | `jest <path> -t <name> --json` | One run per test, or a custom environment calling v8.takeCoverage() |
+| Mocha | `mocha --dry-run --reporter json` | `mocha --grep <name> --reporter json` | One run per test with c8 |
+| GoogleTest | `--gtest_list_tests --gtest_output=json:<file>` (gives file and line) | `--gtest_filter=<Suite.Test> --gtest_output=json:<file>` | One process per test, own LLVM\_PROFILE\_FILE, then llvm-profdata merge and llvm-cov export |
+| Catch2 3.8+ | `--list-tests --reporter json --verbosity high` | `<name> --reporter json::out=<file>` | Same as GoogleTest |
+| CTest | `ctest -N --show-only=json-v1` | `ctest -R '^name$' --output-junit <file>` | Same as GoogleTest; each test is already a process |
+
+Known issues to handle: GoogleTest JSON listing with a filter leaves empty suites and a wrong total, so we skip empty suites and count ourselves. Catch2 JSON output was incomplete in early 3.x, so we require 3.8 or later.
+
+### Linking tests to code
+
+1. **Static pass** (after every index). For each test symbol, follow its call and reference edges up to depth 2 into non-test code. Add `tests` edges with the call edge's confidence.
+2. **Naming pass.** Match `test_foo` to `foo`, `foo.test.ts` to `foo.ts`, `FooTest` to `Foo`. Add low-confidence `tests` edges.
+3. **Coverage pass** (on demand, as a job). Run each test with coverage, map hit lines to symbols by line span, and write `coverage_links` plus `covers` edges with high confidence.
+4. **Cache.** Coverage for a test is reused until the test or any file it covered changes content hash.
+
+Caveat: Python code that runs at import time lands in no test context. We record it as "import-time" coverage, not linked to any single test.
+
+### Running tests
+
+- Tests run in subprocesses, in the project's own environment. We detect venv, uv, poetry and conda for Python; npm, pnpm and yarn for Node; the build folder for C++.
+- C++ tests need a build. Code-Ithax runs the user's configured build command first, and shows build errors as a failed job.
+- Results stream over WebSocket as each test finishes, and are stored in test\_runs with the current revision.
+
+## Notes, change tracking and block runner
+
+These three features share one base: the symbol ID plus the body fingerprint. Both are computed by the indexer, so these subsystems only react to index events.
+
+### Note anchoring
+
+Each note stores four anchors. After every index of a file, the re-anchor step tries them in order and stops at the first match.
+
+1. **Symbol ID.** If the symbol still exists, the note stays. Edits inside the body do not matter.
+2. **Fingerprint.** If the ID is gone, look for a symbol with the same body hash anywhere in the workspace (a move or rename). If none, look for a high token similarity (above 0.8) in the same file or among newly added symbols.
+3. **Block path and text.** For notes on inner blocks, find the block by its tree path (e.g. `if[2]`), then confirm with the stored text snippet and its prefix and suffix. Use fuzzy match if the path changed.
+4. **Git rename data.** On commit, use `git diff -M` to follow file renames and update the path part of anchors.
+
+If no step matches with confidence, the note's state becomes needs\_review. It is never deleted. The Notes screen has a queue for these.
+
+### Change tracking
+
+- **Committed history.** A history job walks commits with pygit2 (newest first, up to a limit). For each commit it re-parses only touched files, computes symbols and body hashes, and writes rows to symbol\_history: added, modified, moved, renamed or deleted. Renames are matched by fingerprint, so a timeline survives a rename.
+- **Live edits.** Every index event compares new body hashes with the last committed ones. Changed symbols get an "uncommitted" entry.
+- **Diffs.** A symbol diff takes the symbol's text at two revisions and runs difftastic on just those spans.
+- **Hotspots.** Change count over a window multiplied by symbol size (lines) or branch count gives a hotspot score.
+- **Impact.** For a diff, map changed lines to symbols, then walk callers (depth limit) and collect linked tests.
+
+### Block runner
+
+The block runner calls one function with user-supplied inputs. It shares the job runner and subprocess limits with tests.
+
+| Language | How a block runs |
+| --- | --- |
+| Python | A small harness script, run with the project's interpreter, imports the module with importlib, builds arguments from JSON, calls the function, and returns the result, stdout, stderr and traceback as JSON. |
+| JS / TS | A generated scratch test file for the project's runner (Vitest or Jest) calls the function with the given arguments and prints the result as JSON. TypeScript is handled by the runner's own transform. Browser code runs against a simulated DOM (jsdom or happy-dom); there is no browser sandbox. |
+| C++ | A generated GoogleTest or Catch2 stub calls the function. It is built as an extra target with the project's flags from compile\_commands.json, then run. |
+
+Limits for every run: wall time (default 10 s), memory (default 512 MB, using resource limits on Linux and macOS and job objects on Windows), and no network by default on Linux (network namespace) where available. A saved input set can be exported as a real test file.
+
+## Project statistics
+
+Project statistics need almost no new machinery. The indexer already parses every file and the test subsystem already tracks tests and coverage, so stats are SQL aggregates over existing tables, plus one snapshot table for trends.
+
+### How each figure is computed
+
+| Figure | Source | When |
+| --- | --- | --- |
+| Lines: code, comment, blank | Counted per file during extraction. Comment lines come from tree-sitter comment nodes, blank lines from the text, the rest is code. | Every index of a file |
+| Language share | Sum of code lines and file count per language from the files table | On request |
+| Symbol counts, largest files and functions | Symbols grouped by kind; size from start and end lines | On request |
+| Test states | Discovery sets each test to discovered, runnable or broken, with the collection or build error | Every discovery |
+| Last results and flaky tests | Latest test run per test; flaky means both pass and fail on the same code revision | On request |
+| Coverage | Share of non-test functions with a tests or covers edge; line coverage from coverage links | After linking and coverage jobs |
+| Health | Cycles from the cached graph, orphan code (no inbound edges and not an entry point), parse failures, notes needing review | On request, cached per index generation |
+
+### Rules
+
+- Test code and application code are reported separately. A file is test code if a test adapter claims it or it matches test path patterns.
+- Generated and vendored files are excluded by default (ignore rules, size and line-length rules, "generated" header markers). Users can include them.
+- Each file counts once, under its own language. Code embedded in strings, such as SQL, is not counted.
+
+### Snapshots and trends
+
+- After a full index at a new HEAD commit, the stats service writes one row per scope to stats\_snapshots.
+- A backfill job can compute snapshots for past commits (every Nth commit) with the history walker.
+- Trend charts read only from stats\_snapshots, so they stay fast on large histories.
+
+## API, frontend and MCP server
+
+The UI and MCP share one service layer. REST handlers and MCP tools are thin wrappers that call the same Python functions, so both always return the same data.
+
+### REST API (prefix /api/v1)
+
+| Method and path | Purpose |
+| --- | --- |
+| GET /workspaces, POST /workspaces | List and add workspaces |
+| POST /workspaces/{ws}/index | Start a full or precise index job |
+| GET /ws/{ws}/tree?path= | Tree children for a folder, file or class |
+| GET /ws/{ws}/symbols/search?q= | Full-text symbol search |
+| GET /ws/{ws}/symbols/{id} | Symbol detail, source span and counts |
+| GET /ws/{ws}/graph/overview?level=module | Aggregated overview graph |
+| GET /ws/{ws}/graph/focus/{id}?depth=2&kinds= | Neighbourhood graph |
+| GET /ws/{ws}/graph/calltree/{id}?dir=out | Layered call tree |
+| GET /ws/{ws}/tests, GET /ws/{ws}/tests/for/{id} | Tests, and tests linked to a symbol |
+| POST /ws/{ws}/runs | Start a test run or coverage job |
+| POST /ws/{ws}/blocks/{id}/run | Run a block with inputs |
+| GET, POST, PATCH, DELETE /ws/{ws}/notes | Notes |
+| GET /ws/{ws}/history/{id}, GET /ws/{ws}/diff/{id}?from=&to= | Symbol history and diff |
+| POST /ws/{ws}/impact | Impact for a symbol or a diff |
+| GET /jobs/{id} | Job status |
+| GET /ws/{ws}/stats?group\_by=&path=&rev= | Project statistics, and trends across snapshots |
+| POST /ws/{ws}/errors, GET /ws/{ws}/errors/{id} | Submit a trace; read its path, suspects and hypotheses |
+| POST /ws/{ws}/errors/{id}/explain, POST /ws/{ws}/errors/{id}/checks | LLM explanation on request; run a hypothesis check |
+| POST /ws/{ws}/summaries, GET /ws/{ws}/summaries/{id} | Start an LLM summary on request; read the draft for review |
+| GET /ws/{ws}/clusters, GET /ws/{ws}/flows?entry= | Module clusters and execution flows |
+| GET, POST, DELETE /ws/{ws}/bookmarks; PUT /ws/{ws}/node-styles/{id} | Bookmarks and custom node labels, colours and tooltips |
+| POST /ws/{ws}/query | Read-only graph query over documented views |
+
+**WebSocket /api/v1/events** pushes: index.progress, index.file\_updated, job.progress, test.result, note.anchor\_changed, error.traced, hypothesis.checked, stats.updated. The UI invalidates cached queries based on these events.
+
+**API contract.** FastAPI publishes an OpenAPI schema. The TypeScript client used by the web app and both extensions is generated from it. Clients send their API version; the server rejects an incompatible major version with a clear upgrade message.
+
+### Frontend
+
+- **Shell:** React app with a left nav, the three-pane Explorer, and a command palette.
+- **Tree pane:** a virtualised tree that loads children on expand.
+- **Graph pane:** Sigma.js with graphology for Overview; Cytoscape.js with compound nodes, ELK layered layout and expand-collapse for Focus, Call tree and Test map. Layout runs in a web worker.
+- **Inspector:** CodeMirror 6 in read-only mode, with gutters for notes, coverage and test status.
+- **State:** TanStack Query for server data, Zustand for selection, filters and layout.
+- **Selection bus:** one selected symbol ID in shared state; every pane listens to it.
+
+### MCP server
+
+- Built with the official MCP Python SDK 2.x and its MCPServer class. The old FastMCP import path was removed in 2.0.
+- **Two transports, one index.** Streamable HTTP is mounted inside the FastAPI app at /mcp, so agents and the UI share the same process and data. A `codeithax mcp` command starts a stdio server for agent clients that launch their own servers; it opens the same SQLite file and forwards run requests to the main process if it is running.
+- **Approval.** Tools that run code, write notes or save summary drafts check workspace policy: allow, ask (the UI shows an approval prompt), or deny.
+- **Limits.** Responses are paged to stay small. The SDK caps Streamable HTTP request bodies at 4 MiB, so large inputs (such as a diff for impact) are passed by reference when possible.
+
+## Error tracing
+
+Error tracing joins four things the index already holds: the stack trace (what happened), the graph (what surrounds it), per-test coverage (what ran in passing and failing tests) and history (what changed). An LLM can add explanations on request, but no suggestion counts until a check confirms it.
+
+### Pipeline
+
+1. **Intake.** Failing tests and block runs send their errors automatically. Users paste traces in the Errors screen; agents send them with trace\_error.
+2. **Parse.** One parser per format: Python tracebacks (including chained exceptions), Node and V8 stacks (with source maps for compiled TypeScript), C++ sanitizer reports and gdb or lldb backtraces. C++ names are demangled with llvm-cxxfilt.
+3. **Map frames.** Each frame's file and line map to the innermost symbol whose span contains them. Paths from containers and CI are normalised to the workspace. Notebook frames map through the cell line map. Library frames stay in the path, greyed out.
+4. **Build the path.** Consecutive project frames become path steps. A step that matches a call edge confirms it as runtime evidence; a step with no edge adds a new runtime edge.
+5. **Rank suspects.** Every symbol on the path, plus symbols that wrote data read at the failing line, gets a score with reasons (see below).
+6. **Explain, on request.** The LLM gets the redacted error message, the path, the code of the top suspects and their recent diffs. It returns hypotheses, each with a proposed check.
+7. **Confirm.** Each check runs as a block-runner case or a generated test through the job runner. A hypothesis is marked confirmed only when its check reproduces the error, and ruled out when it does not.
+
+### Suspect scoring
+
+| Signal | Source | Effect on the score |
+| --- | --- | --- |
+| Pass and fail coverage | Per-test coverage links | Ochiai score (below): high for code that failing tests run and passing tests rarely run |
+| Distance from the raise point | Error path | Symbols nearer the raising frame score higher |
+| Recent change | Symbol history and uncommitted edits | Changed since the last passing run of the same tests scores higher |
+| Data written on the path | Reads and writes edges | A symbol that wrote a variable read at the failing line scores higher |
+| No tests | Test links | Untested symbols on the path get a small boost |
+
+```latex
+\text{Ochiai}(s) = \frac{f(s)}{\sqrt{F \cdot \left(f(s) + p(s)\right)}}
+```
+
+Here f(s) is the number of failing tests that ran symbol s, p(s) the number of passing tests that ran it, and F the total number of failing tests. Weights for each signal are configurable, and each suspect keeps the signals behind its score so the UI can show them as reasons.
+
+### Storage and display
+
+- Errors, frames, suspects and hypotheses live in four tables (see the schema). Repeated errors with the same path fingerprint are grouped.
+- The focus graph draws the error path as a highlighted chain from the entry point to the raise point, with suspects ranked beside it.
+
+## Features adopted from GitNexus and NumbatUI
+
+Selected GitNexus and NumbatUI features are rebuilt from scratch in Python. They use the same index, store and service layer as every other feature, so no foreign runtime, database or GUI toolkit enters the product.
+
+### Clean-room rules
+
+- Engineers work from public documentation, READMEs and observed behaviour, never from the source code of GitNexus (PolyForm Noncommercial) or NumbatUI (GPL-3.0).
+- Each adopted feature has a short spec in docs/clean-room/ that records where the idea came from.
+- A license scan in CI blocks GPL and noncommercial code and dependencies.
+
+### How each feature is built
+
+| Feature | Limit in the original | Code-Ithax design |
+| --- | --- | --- |
+| Module clusters | Lives inside GitNexus's embedded graph database (LadybugDB, a community fork of the archived Kùzu) | Louvain community detection from networkx (BSD) on file-level edges, per sub-project, re-run only for changed regions. Names come from common folder and symbol words; user renames and pins are kept. GPL options (igraph, leidenalg) are not used. |
+| Execution flows | Static call paths | Entry-point detectors per language and framework; paths walked over call edges with depth limits; each step marked confirmed when a test's coverage ran it. Stored in the flows table. |
+| Change detection | Tests found by graph reachability | Diff to changed symbols, then callers and flows, then tests: coverage links first, static links second |
+| Graph queries | Cypher on the embedded graph database | SQL over read-only views (symbols\_v, edges\_v, tests\_v) on a read-only SQLite connection, with a time limit and row cap |
+| Combined graph and code view | Qt desktop app; Python indexing disabled | A ui-core component: graph on one side, reference snippets on the other, in the browser, VS Code and JupyterLab |
+| Node labels, colours, tooltips | Local to one desktop install | node\_styles table keyed by symbol ID; exported with saved views for sharing through git |
+| Bookmarks | Local to one desktop install | bookmarks table, re-anchored like notes when code moves |
+
+## LLM features (on request)
+
+Code-Ithax uses an LLM only when the user asks: for a project README and module summaries, and for error explanations (see Error tracing). The steps below describe summaries; error explanations use the same provider adapter, redaction and review rules. It never generates text in the background.
+
+1. **Context builder.** Reads the index for the chosen scope: folder outline, public symbols with signatures and docstrings, main call and import relationships, linked tests and project stats. It sends this structured context plus selected source excerpts, never the whole repository.
+2. **Provider adapter.** Uses the route the user chose. Subscription: Code-Ithax asks the connected agent client to write the text through MCP sampling, or, inside VS Code, uses the editor's Language Model API, so the user's existing plan covers it. API key: calls a hosted provider directly, with the key kept in the operating system's keychain. Local model: calls Ollama, LM Studio or any OpenAI-compatible server on the machine. Subscription access depends on the client supporting it and on the provider's terms.
+3. **Draft and review.** The output is a markdown draft, shown as a diff against the existing README or module doc. Nothing is written to the repo until the user accepts it.
+4. **Staleness.** Each summary records the body hashes of the symbols it describes. When they change, the summary is marked stale. It is regenerated only on request.
+
+Agents call get\_summary\_context to fetch the same context, write the text with their own model, then call save\_summary to store a draft for the user to review. Generation runs as a job, so it can be cancelled.
+
+## Editor and notebook integrations
+
+The VS Code and Jupyter extensions are thin clients. They hold no index and run no parsers: all analysis stays in the Code-Ithax server, and the extensions show its results inside the editor. This keeps one engine and one source of truth.
+
+### Shared pieces
+
+- **Server discovery.** On start, the server writes a discovery file (port, token, workspace root, API version, process ID) to the user's runtime folder, e.g. `~/.codeithax/run/<workspace hash>.json`, readable only by the user. Extensions read it. If it is missing or stale, they start `codeithax serve --headless` for the workspace.
+- **Generated API client.** One TypeScript client, generated from the OpenAPI schema, used by every front end.
+- **Shared UI library (ui-core).** Graph views, inspector tabs, test map and stats charts are React components with no app shell. The browser app, VS Code webviews and JupyterLab panels all mount them.
+- **Selection sync.** Editors send the cursor position (file and line). The server maps it to a symbol ID, and open panels follow it.
+
+### VS Code extension
+
+| Part | Built with | Role |
+| --- | --- | --- |
+| Connection | Extension host (Node), discovery file, generated client | Talks to the server, holds the token, forwards events |
+| CodeLens, gutter, hovers | CodeLens, decoration and hover providers | Counts of callers, tests and notes; coverage and test marks |
+| Tests | Testing API (TestController) | Shows Code-Ithax tests; runs go through the server's test subsystem |
+| Notes | Comments API | Notes as comment threads; edits sync both ways |
+| Panels | Webviews hosting ui-core | Graph, call tree, test map, stats; data passed by message from the extension host, never by direct HTTP |
+| Agents | VS Code's MCP server registration | Points VS Code's agent features at the Code-Ithax MCP server |
+| Remote | Runs on the workspace side | In SSH, WSL, containers and Codespaces, the server runs where the code is |
+
+Published to the VS Code Marketplace and to Open VSX, which serves Cursor, VSCodium and similar editors.
+
+### Notebook support in the engine
+
+- A NotebookAdapter reads .ipynb files with nbformat. It builds a virtual Python file from the code cells in order, with a line map back to (cell ID, line).
+- Magic and shell lines are replaced by blank placeholders before parsing, so line numbers stay correct. `%run` and `%load` become import-like edges.
+- Each cell becomes a `cell` symbol, and definitions inside it become its children. Names resolve across cells in file order, with medium confidence, because cells can run out of order.
+- Outputs and execution counts are ignored when hashing, so re-running a notebook does not create history entries.
+- Notes on cells anchor by the nbformat cell ID (format 4.5 and later). Older notebooks fall back to the content fingerprint.
+
+### Jupyter extension
+
+- **One pip package (codeithax-jupyter) with two parts:** a Jupyter server extension (Python) and a JupyterLab frontend extension (TypeScript). The same frontend works in JupyterLab 4 and Notebook 7.
+- The server extension forwards `/codeithax/*` requests from the Jupyter server to the Code-Ithax server. The browser stays on Jupyter's own origin, and the token never reaches page code.
+- The frontend adds a side panel (relations, tests, notes), a cell toolbar button, note markers on cells, and ui-core panels for the graph and stats.
+- If a notebook is outside every indexed workspace, the extension offers to index its folder.
+
+## Incremental updates, performance and scale
+
+The hardest part of incremental indexing is inbound edges: when file A changes, edges from other files that point into A may now be wrong. We solve this with a name index of unresolved and resolved references.
+
+### Incremental update flow
+
+1. watchfiles reports changes. Events are debounced for 150 ms and grouped.
+2. Files whose content hash did not change are dropped.
+3. Changed files are parsed and extracted in the process pool.
+4. In one write transaction: replace the files' symbols and outgoing edges; compute the set of names added and removed.
+5. Look up references in other files that point to those names (via unresolved\_refs and edges.dst). Re-resolve only those.
+6. Update agg\_edges for touched files and modules, re-anchor notes on touched symbols, mark linked coverage as stale.
+7. Emit events. The UI refreshes only visible parts.
+
+A branch switch or a large pull can change thousands of files at once. Above 500 changed files, the flow switches to a batch re-index job with a progress bar.
+
+### Performance tactics
+
+- Parse in a process pool sized to CPU cores minus one. Send file paths, not trees, between processes; return plain FileFacts.
+- Batch inserts with executemany inside one transaction per 500 files.
+- Keep hot queries on indexed columns: edges(src, kind), edges(dst, kind), symbols(file\_id), symbols(parent\_id).
+- Overview never touches raw edges. Focus queries use recursive CTEs with a depth cap, or the cached in-memory graph.
+- The UI never renders more than the limit for a view. Above it, the server returns clusters (by folder or by graph community) instead.
+
+### Scale limits and fallbacks
+
+| Situation | Behaviour |
+| --- | --- |
+| Over 20,000 files | Ask the user to pick sub-projects; index others lazily on first open |
+| Generated or minified files | Skipped by size and line-length rules; user can override |
+| Very large single files (over 2 MB) | Indexed for definitions only, no call extraction |
+| Precise indexer runs out of time or memory | Job fails cleanly; structural edges stay in place |
+
+## Security, packaging, decisions and risks
+
+### Security
+
+Code-Ithax runs other people's code (tests and blocks), so the local server is treated as a sensitive service.
+
+- Bind to 127.0.0.1 only. Never 0.0.0.0, unless the user sets it and a warning is shown.
+- A random session token is created at start. The UI gets it from the launch URL; HTTP MCP clients get it from `codeithax mcp-config`.
+- Extensions find the server through a discovery file in the user's runtime folder, never in the repo, readable only by the user. VS Code webviews and JupyterLab pages never call the server directly: the VS Code extension host and the Jupyter server extension make the calls, so no extra browser origin is allowed.
+- LLM provider keys live in the OS keychain, never in settings files or the index. LLM requests show the user what will be sent before the first call to a provider.
+- Error text and logs are scanned for secrets (tokens, keys, passwords, connection strings) and redacted before they are stored or sent to an LLM.
+- Check Host and Origin headers on every request to block DNS-rebinding attacks.
+- Agent actions that run code or write data follow workspace policy (allow, ask, deny). The default is ask.
+- Subprocesses get a clean environment with only the variables the project needs, plus time and memory limits.
+- Never store secrets in the index. Files matching .env and similar patterns are skipped.
+
+### Packaging
+
+- **Main install:** `uv tool install codeithax` or `pipx install codeithax`. The Python wheel includes the built frontend.
+- **Commands:** `codeithax serve` (UI plus HTTP MCP), `codeithax mcp` (stdio), `codeithax index` (headless, for CI), `codeithax doctor` (checks Node, git, compilers, indexers).
+- **Optional tools:** scip-python and scip-typescript through npm, scip-clang binary download, difftastic. `codeithax doctor` reports what is missing.
+- **Extensions:** the VS Code extension on the VS Code Marketplace and Open VSX; the Jupyter extension as `pip install codeithax-jupyter`. Each checks the server's API version on connect.
+- **License:** MIT. Bundled dependencies must use permissive licenses (MIT, BSD, Apache-2.0 or similar). GPL tools such as NumbatUI are never bundled; at most they run as separate, optional programs.
+- **Later:** a Tauri desktop wrapper.
+
+### Key decisions
+
+| ID | Decision | Reason | Rejected options |
+| --- | --- | --- | --- |
+| ADR-01 | SQLite as the only store | Zero-ops, transactional, one file; enough for 1M lines | Kùzu (archived), Neo4j (server process), LadybugDB (possible later as a Cypher layer) |
+| ADR-02 | tree-sitter for all structure; precise tools as upgrades | One fast pipeline for four languages | Per-language compiler APIs as the main path (four runtimes) |
+| ADR-03 | Stable symbol IDs from path and qualified name | Notes, history and links survive edits | Line-based or database row IDs |
+| ADR-04 | Resolver and confidence on every edge | Honest about dynamic languages; enables upgrades | Single "truth" graph |
+| ADR-05 | Two graph libraries: Sigma.js and Cytoscape.js | WebGL scale for overview, nested boxes for focus | One library for all views |
+| ADR-06 | Official MCP SDK 2.x | Current protocol, supported | Standalone fastmcp (version line unclear in 2026) |
+| ADR-07 | Build, not fork | GitNexus is PolyForm Noncommercial and NumbatUI is GPL-3.0; chosen features are rewritten clean-room in Python and improved | Fork or wrap GitNexus, NumbatUI or Code-Graph-RAG |
+| ADR-08 | Extensions are thin clients of the local server | One engine and one index; the same results in every front end | Indexing inside the editor process |
+| ADR-09 | One shared ui-core library for all front ends | Each view is built once | A separate UI per editor |
+| ADR-10 | MIT license; notes shared only through git | Simple adoption; teams already use GitHub or GitLab; no server to run | Apache-2.0, open core, commercial; a note sync server |
+| ADR-11 | Lossless compact storage with integer keys inside the index | Smaller index, faster joins and traversal; outputs unchanged because text IDs are used outside the index | Text keys everywhere; generic compression of all data |
+| ADR-12 | LLM output is a suggestion until a check confirms it | Keeps the graph and root-cause results grounded in evidence | Treating LLM answers as facts; no LLM at all |
+
+### Technical risks
+
+| Risk | Effect | Mitigation |
+| --- | --- | --- |
+| Call resolution in Python and JS is wrong for dynamic code | Missing or false edges | Confidence levels, Jedi and SCIP upgrades, runtime coverage edges |
+| C++ without compile\_commands.json | No precise mode, no coverage | Clear UI message; guide to enable CMake export or use Bear |
+| Per-test coverage is slow for JS and C++ | Long jobs | Run as background job, cache by content hash, allow subset runs |
+| tree-sitter grammar or API changes | Queries break on upgrade | Pin exact versions; golden-file tests for every query |
+| Note anchors drift after big refactors | Notes on wrong code | Fingerprint plus text checks; needs\_review instead of guessing |
+| VS Code or JupyterLab API changes break the extensions | Extension features stop working after an editor update | Keep extensions thin; test against VS Code Insiders and the next JupyterLab release in CI; pin the JupyterLab major version |
