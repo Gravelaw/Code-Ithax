@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { CONFIDENCE_MARK, type Edge, KIND_TAG, RELATIONS, type SymbolDetail } from "../../model.ts";
+import { CallTree } from "./CallTree.tsx";
 
 function EdgeRow({ edge, showKind, onSelect }: { edge: Edge; showKind: boolean; onSelect: (id: string) => void }) {
   const mark = CONFIDENCE_MARK[edge.confidence];
@@ -145,10 +146,16 @@ export function SymbolInspector({ ws, id, onSelect }: { ws: string; id?: string;
           <Tab id="relations" className="cx-tab">
             Relations
           </Tab>
+          <Tab id="calls" className="cx-tab">
+            Call tree
+          </Tab>
         </TabList>
         <TabPanel id="code">
           {s.docstring && <p className="cx-reading">{s.docstring}</p>}
           <SourceView ws={ws} symbol={s} />
+        </TabPanel>
+        <TabPanel id="calls">
+          <CallTree ws={ws} id={s.id} onSelect={onSelect} />
         </TabPanel>
         <TabPanel id="relations">
           <Relations detail={s} onSelect={onSelect} />
