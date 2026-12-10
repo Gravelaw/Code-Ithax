@@ -47,6 +47,31 @@ def test_local_names_hide_module_names() -> None:
     assert uses(src) == {("Shape.area", "reads", "PI", None, "PI")}
 
 
+def test_except_aliases_match_patterns_and_nested_classes() -> None:
+    src = (
+        "import colors\n"
+        "ERR = 1\n"
+        "NAME = 2\n"
+        "class Point:\n    pass\n"
+        "def handle():\n"
+        "    try:\n        pass\n    except ValueError as ERR:\n        return ERR\n"
+        "match NAME:\n"
+        "    case NAME:\n        pass\n"  # a capture binds NAME; it does not read it
+        "    case colors.RED:\n        pass\n"  # a value pattern reads colors.RED
+        "    case Point(x=ERR, y=[*rest]):\n        pass\n"  # reads Point; ERR and rest are captures
+        "def factory(NAME):\n"
+        "    class Local:\n"
+        "        size = NAME\n"  # the class body sees the function's NAME
+        "        def get(self):\n            return NAME\n"  # and so do its methods
+        "    return Local\n"
+    )
+    assert uses(src) == {
+        ("<module>", "reads", "NAME", None, "NAME"),  # the match subject
+        ("<module>", "reads", "RED", "colors", None),
+        ("<module>", "reads", "Point", None, "Point"),
+    }
+
+
 def test_writes() -> None:
     src = (
         "import pkg.config as config\n"
