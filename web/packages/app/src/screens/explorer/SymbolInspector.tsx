@@ -6,7 +6,7 @@ import { must, useApi } from "../../api.tsx";
 import { type Edge, KIND_TAG, RELATIONS, type SymbolDetail } from "../../model.ts";
 import { CallTree } from "./CallTree.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
-import { type Filters, graphOnlyNarrowed, isNarrowed, passes } from "./FocusFilters.tsx";
+import { type Filters, graphOnlyNarrowed, listNarrowed, passes } from "./FocusFilters.tsx";
 import { References } from "./References.tsx";
 
 function EdgeRow({ edge, showKind, onSelect }: { edge: Edge; showKind: boolean; onSelect: (id: string) => void }) {
@@ -50,7 +50,7 @@ function Relations({
   if (groups.length === 0)
     return (
       <p className="cx-empty">
-        {isNarrowed(filters)
+        {listNarrowed(filters)
           ? "No relations match these filters. Clear filters to see them all."
           : "No relations found by the index yet."}
       </p>
