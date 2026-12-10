@@ -98,10 +98,13 @@ class JsConfig:
                 out += [module_name(_rel(base, t.replace("*", star, 1))) for t in targets]
             if base_url is not None:
                 out.append(module_name(_rel(base_url, spec)))
-        for pkg, (pfolder, entries) in self.packages.items():
+        parts = spec.split("/")
+        pkg = "/".join(parts[:2] if spec.startswith("@") else parts[:1])  # a package name has no other "/"
+        if pkg in self.packages:
+            pfolder, entries = self.packages[pkg]
             if spec == pkg:
                 out += [module_name(_rel(pfolder, e)) for e in entries]
-            elif spec.startswith(pkg + "/"):
+            else:
                 sub = spec[len(pkg) + 1 :]
                 out += [module_name(_rel(pfolder, sub)), module_name(_rel(pfolder, "src", sub))]
         return [m for m in out if not m.startswith("/..")]
