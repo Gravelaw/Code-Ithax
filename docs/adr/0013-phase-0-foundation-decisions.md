@@ -2,7 +2,7 @@
 
 Status: ADR-13 to ADR-24 accepted with the Phase 0 foundations (#1, 2026-12-09); they close the
 blockers raised by the pre-development architect and principal-engineer reviews. ADR-25 was accepted
-with #2 and its addendum with #6 (2026-12-10). ADR-01 to ADR-12 live
+with #2 and its addendum with #6, and amended with #7 (2026-12-10). ADR-01 to ADR-12 live
 in the System Architecture document (`docs/product/architecture.md`).
 
 ## ADR-13 Two stores: disposable index, durable state
@@ -157,7 +157,8 @@ principal engineer or principal solutions architect (`.github/review-roles.json`
 
 ### ADR-25 addendum: a code-reviewer role for code changes
 
-Status: accepted 2026-12-10 (#6).
+Status: accepted 2026-12-10 (#6); amended with #7 (random markers around the pull request data,
+the reviewer's own files and the context).
 
 The three protected-file roles left ordinary code changes with only CI and an external reviewer (Codex),
 which was often unavailable because of its usage limits. A fourth role, the code reviewer, now reviews
@@ -215,7 +216,8 @@ changes to code.
   instructions, and the reviewer is told that only text inside its own-files markers is its to judge.
   Text in a pull request therefore cannot fake the end of a section or a section of its own: the
   description comes before the own-files markers, and file text cannot guess the value. This narrows
-  prompt injection; it does not remove it. Context diffs count toward the 400,000-character cap and
+  prompt injection; it does not remove it. Like every change to the reviewer, it protects only reviews
+  that run after it reached `main` (#7); earlier reviews used the plain `PULL REQUEST DATA` header. Context diffs count toward the 400,000-character cap and
   are added after the reviewer's own files, so they are the first to be left out when the cap is
   reached. CI tests, the
   CODEOWNERS-owned reviewer config and the fail-closed rule limit the damage. Codex can be kept as an
