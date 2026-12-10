@@ -17,16 +17,25 @@ function setup() {
       if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
       if (url.pathname === "/api/v1/ws/w1/graph/modules")
         return url.searchParams.get("level") === "file"
-          ? { path_prefix: "app/api", level: "file", nodes: [n("app/api/routes.py")], edges: [], truncated: false }
+          ? {
+              path_prefix: url.searchParams.get("prefix") ?? "",
+              level: "file",
+              // The server lists every file under the prefix, at any depth.
+              nodes: [n("setup.py"), n("app/api/routes.py"), n("app/api/v2/views.py")].filter((x) =>
+                x.id.startsWith(url.searchParams.get("prefix") ?? ""),
+              ),
+              edges: [],
+              truncated: false,
+            }
           : {
-              path_prefix: "",
+              path_prefix: url.searchParams.get("prefix") ?? "",
               level: "folder",
-              nodes: [n("app/api"), n("app/core")],
+              nodes: [n("."), n("app/api"), n("app/core")],
               edges: [
                 { src: "app/api", dst: "app/core", kind: "calls", count: 5 },
                 { src: "app/api", dst: "app/core", kind: "imports", count: 2 },
               ],
-              truncated: false,
+              truncated: url.searchParams.get("prefix") === "app",
             };
       return {};
     })();
@@ -72,6 +81,14 @@ describe("overview", () => {
     const path = screen.getByRole("navigation", { name: "Path" });
     expect(within(path).getByRole("button", { name: "api" })).toBeTruthy();
     expect(await screen.findByRole("button", { name: "app/api/routes.py: 2 files, 9 symbols" })).toBeTruthy();
+    // An opened folder box lists its own files, as the box counts them, not those of its subfolders.
+    expect(screen.queryByRole("button", { name: /app\/api\/v2\/views.py/ })).toBeNull();
+    expect(
+      requests
+        .filter((u) => u.pathname.endsWith("/modules"))
+        .at(-1)
+        ?.searchParams.get("limit"),
+    ).toBe("2000");
     // A file graph with no edges says so in table view.
     await user.click(screen.getByRole("button", { name: "Show as table" }));
     expect(screen.getByText("No dependencies between these files.")).toBeTruthy();
@@ -82,5 +99,32 @@ describe("overview", () => {
       expect([last?.searchParams.get("prefix"), last?.searchParams.get("level")]).toEqual(["", "folder"]);
     });
     expect(screen.getByRole("radio", { name: "Folders" }).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("opens the root folder as the files directly in the project root", async () => {
+    const user = userEvent.setup();
+    const requests = setup();
+    await user.click(await screen.findByRole("button", { name: ".: 2 files, 9 symbols" }));
+    expect(await screen.findByRole("button", { name: "setup.py: 2 files, 9 symbols" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /app\/api\/routes.py/ })).toBeNull();
+    expect(within(screen.getByRole("navigation", { name: "Path" })).getByText("/ files in the root")).toBeTruthy();
+    const last = requests.filter((u) => u.pathname.endsWith("/modules")).at(-1);
+    expect([last?.searchParams.get("prefix"), last?.searchParams.get("level")]).toEqual(["", "file"]);
+  });
+
+  it("shows the folders under a typed path, and words the truncation note for the view", async () => {
+    const user = userEvent.setup();
+    const requests = setup();
+    await screen.findByRole("button", { name: "app/api: 2 files, 9 symbols" });
+    await user.type(screen.getByRole("textbox", { name: "Folder path" }), "/app/");
+    await user.click(screen.getByRole("button", { name: "Show" }));
+    await waitFor(() => {
+      const last = requests.filter((u) => u.pathname.endsWith("/modules")).at(-1);
+      expect([last?.searchParams.get("prefix"), last?.searchParams.get("level")]).toEqual(["app", "folder"]);
+    });
+    expect(within(screen.getByRole("navigation", { name: "Path" })).getByRole("button", { name: "app" })).toBeTruthy();
+    expect(
+      await screen.findByText(/Only the 3 folders with the most symbols are shown\. Open a folder in the path/),
+    ).toBeTruthy();
   });
 });

@@ -334,8 +334,9 @@ shipped as plain DOM.
 **Consequences.**
 - No WebGL, worker or library bundle for the first two graph views; nodes are real DOM elements, so they
   are keyboard-focusable and testable with Testing Library.
-- The scale target moves to the server: a large project is read by narrowing the prefix or the
-  confidence filter, and the truncation note says so. Drawing thousands of nodes at once is ruled out for
+- The scale target moves to the server: a large project is read by narrowing the prefix (a folder in
+  the path, a folder box or a typed path), and the truncation note says so. The confidence filter
+  thins edges only; it does not lift the node cap. Drawing thousands of nodes at once is ruled out for
   these views.
 - NFR-04 is amended to match (owner's decision, 2026-12-10). It asked for an Overview above 30 frames per
   second at 20,000 visible nodes; it now asks for that frame rate at the server's cap of 2,000 nodes (200
