@@ -418,3 +418,47 @@ def test_a_namespace_import_of_a_shared_module_name_is_not_a_package(tmp_path: P
         store.close()
     assert "external" not in hows  # project code that cannot be told apart is not a package
     assert got == {("ts:src/bar/index.ts:z", "low")}
+
+
+@pytest.mark.parametrize(
+    "change", ["edit", "delete_module", "add_same_module_js", "rename_importer", "add_tsconfig_paths", "add_export"]
+)
+def test_incremental_equals_full(tmp_path: Path, change: str) -> None:
+    """Indexing again after a change gives the same edges as indexing the changed tree from scratch."""
+    import shutil
+
+    root = tmp_path / "ts_small"
+    shutil.copytree(Path(__file__).parents[1] / "fixtures" / "ts_small", root)
+    inc = Store(tmp_path / "inc")
+    index_workspace(root, inc)
+    src = root / "src"
+    if change == "edit":  # square goes away; its callers fall back or stay unresolved
+        geo = src / "geometry.ts"
+        geo.write_text(geo.read_text().replace("function square(", "function squared("))
+    elif change == "delete_module":
+        (src / "geometry.ts").unlink()
+    elif change == "add_same_module_js":  # a JavaScript file with the same module name ranks below it
+        (src / "geometry.js").write_text("export function square(x) { return x; }\nexport const extra = 1;\n")
+    elif change == "rename_importer":
+        (src / "index.ts").rename(src / "main.ts")
+    elif change == "add_tsconfig_paths":
+        paths = '{"compilerOptions": {"baseUrl": ".", "paths": {"@geo": ["src/geometry"]}}}'
+        (root / "tsconfig.json").write_text(paths)
+        (src / "alias.ts").write_text('import { square } from "@geo";\nexport const four = square(2);\n')
+    elif change == "add_export":  # util.js now re-exports, and index.ts reads through it
+        (src / "util.js").write_text('export { square as sq2 } from "./geometry";\n')
+        (src / "use.ts").write_text('import { sq2 } from "./util";\nexport const nine = sq2(3);\n')
+    index_workspace(root, inc)
+    full = Store(tmp_path / "full")
+    index_workspace(root, full)
+    try:
+        assert inc.edge_snapshot() == full.edge_snapshot()
+    finally:
+        inc.close()
+        full.close()
+
+
+def test_jsdoc_keeps_markdown_bold() -> None:
+    facts = ts("/**\n * Adds.\n * **Fast** path.\n**Bold** without a star.\n */\nexport function add() {}\n")
+    assert facts.definitions[-1].docstring == "Adds.\n**Fast** path.\n**Bold** without a star."
+    assert ts("/** **One** line. */\nfunction f() {}\n").definitions[-1].docstring == "**One** line."
