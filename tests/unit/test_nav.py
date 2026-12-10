@@ -143,6 +143,42 @@ def test_references_and_edges_filtered_by_confidence(nav: tuple[Services, str, P
         assert e.value.code == "bad_request"
 
 
+def test_references_filtered_by_user_kind_and_language(nav: tuple[Services, str, Path]) -> None:
+    services, wid, _ = nav
+    every = services.find_references(wid, SQUARE)["items"]
+    assert {(i["user_id"], i["user_kind"], i["lang"]) for i in every} == {
+        ("py:pkg/app.py:<module>", "module", "py"),  # the import
+        ("py:pkg/app.py:main", "function", "py"),
+        ("py:pkg/geometry.py:Circle.area", "method", "py"),
+    }
+    page = services.find_references(wid, SQUARE, symbol_kinds="function,method", limit=1)
+    assert page["total"] == 2 and len(page["items"]) == 1  # filtered before paging
+    methods = services.find_references(wid, SQUARE, symbol_kinds="method")["items"]
+    assert [i["user_id"] for i in methods] == ["py:pkg/geometry.py:Circle.area"]
+    assert services.find_references(wid, SQUARE, symbol_kinds="function", kinds="imports")["total"] == 0
+    assert services.find_references(wid, SQUARE, langs="python")["total"] == 3  # alias of py
+    assert services.find_references(wid, SQUARE, langs="ts,js")["total"] == 0
+    for bad in ({"symbol_kinds": "funktion"}, {"langs": "cobol"}):
+        with pytest.raises(CodeIthaxError) as e:
+            services.find_references(wid, SQUARE, **bad)
+        assert e.value.code == "bad_request"
+
+
+def test_edges_and_call_nodes_carry_the_other_symbols_kind(nav: tuple[Services, str, Path]) -> None:
+    services, wid, _ = nav
+    callees = services.symbol_edges(wid, "py:pkg/app.py:total_area", "out")["items"]
+    assert ("py:pkg/geometry.py:Circle", "class") in {(e["other_id"], e["other_kind"]) for e in callees}
+    callers = services.get_symbol(wid, SQUARE)["callers"]
+    assert {(e["other_id"], e["other_kind"]) for e in callers} == {
+        ("py:pkg/app.py:main", "function"),
+        ("py:pkg/geometry.py:Circle.area", "method"),
+    }
+    nodes = services.call_hierarchy(wid, SQUARE, "in", 2)["nodes"]
+    kinds = {n["id"]: n["kind"] for n in nodes}
+    assert kinds[SQUARE] == "function" and kinds["py:pkg/geometry.py:Circle.area"] == "method"
+    assert kinds["py:pkg/app.py:<module>"] == "module"
+
+
 async def test_remote_backend_routes() -> None:
     seen: list[httpx.URL] = []
 

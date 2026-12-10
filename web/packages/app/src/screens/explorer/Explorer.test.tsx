@@ -711,7 +711,7 @@ describe("buildTree", () => {
 
 describe("buildCallTree", () => {
   it("stops at a symbol it already expanded, so recursion ends", () => {
-    const n = (id: string) => ({ id, name: id, path: "m.py", depth: 0 });
+    const n = (id: string) => ({ id, name: id, path: "m.py", kind: "function", depth: 0 });
     const e = (src: string, dst: string) => ({ src, dst, confidence: "high" as const, resolver: "jedi", line: 1 });
     const tree = buildCallTree({
       root: "a",

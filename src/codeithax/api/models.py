@@ -43,6 +43,7 @@ class EdgeOut(BaseModel):
     resolver: str
     line: int | None
     args: str | None
+    other_kind: str
 
 
 class SymbolSearchOut(BaseModel):
@@ -111,6 +112,8 @@ class SiteOut(BaseModel):
     kind: str
     confidence: Literal["high", "medium", "low"]
     resolver: str
+    user_kind: str
+    lang: str
 
 
 class ReferencesOut(BaseModel):
@@ -125,6 +128,7 @@ class CallNodeOut(BaseModel):
     id: str
     name: str
     path: str
+    kind: str
     depth: int
 
 

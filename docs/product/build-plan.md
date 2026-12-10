@@ -59,8 +59,9 @@ check (#50), review minors (#56).
 
 1. Filter bar, rest of VIEW-05: the Tests filter (passing, failing, not run, untested), which needs
    test status per symbol from the Tests work (TEST-*); Symbols and Language over the inspector lists
-   (the inspector rows carry no symbol kind yet). Everything else in the bar is built, the file tree
-   included.
+   (the server side is in: `symbol_kinds` and `langs` on `/references`, `user_kind` and `lang` on its
+   rows, `other_kind` on edges and `kind` on call-tree nodes). Everything else in the bar is built, the
+   file tree included.
 
 ## Repository layout
 
