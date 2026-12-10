@@ -1,0 +1,20 @@
+{
+  "name": "codeithax-web",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "tokens": "pnpm --filter @codeithax/ui-core tokens",
+    "api": "pnpm --filter @codeithax/api-client generate",
+    "lint": "biome check --error-on-warnings .",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "build": "pnpm tokens && pnpm --filter @codeithax/app build"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "typescript": "5.9.3"
+  }
+}

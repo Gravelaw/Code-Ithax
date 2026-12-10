@@ -19,7 +19,7 @@ from typing import Any, TypeVar
 
 import anyio
 from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel
 
@@ -31,6 +31,12 @@ from codeithax.services.core import Services
 T = TypeVar("T")
 COOKIE = "codeithax_token"
 LOOPBACK = {"127.0.0.1", "localhost", "[::1]"}
+# The built web app (web/packages/app, `vite build`); the wheel ships it, a source checkout builds it.
+WEBUI = Path(__file__).resolve().parents[1] / "webui"
+NOT_BUILT = (
+    "<!doctype html><title>Code-Ithax</title><p>The web app is not built. In a source checkout run "
+    "<code>scripts/check_web.sh build</code>, then reload.</p>"
+)
 log = clog.get_logger("api")
 
 
@@ -56,7 +62,7 @@ def _origin_ok(origin: str | None, port: int) -> bool:
     return origin in {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
 
 
-def create_app(services: Services, token: str, port: int) -> FastAPI:
+def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -> FastAPI:
     mcp = build_mcp(LocalBackend(services))
     mcp_app = mcp.streamable_http_app(
         streamable_http_path="/",
@@ -260,4 +266,21 @@ def create_app(services: Services, token: str, port: int) -> FastAPI:
             services.bus.unsubscribe(queue)
 
     app.mount("/mcp", mcp_app)
+
+    # -- the web app: static files, and index.html for client-side routes (deep links) -------------
+    root = webui.resolve()
+
+    @app.get("/{path:path}", include_in_schema=False)
+    async def web_app(path: str) -> Response:
+        if path == "api" or path.startswith("api/"):
+            raise CodeIthaxError("not_found", f"no route /{path}")
+        index = root / "index.html"
+        if not index.is_file():
+            return HTMLResponse(NOT_BUILT, 503)
+        target = (root / path).resolve()
+        if path and target.is_relative_to(root) and target.is_file():
+            cache = "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"
+            return FileResponse(target, headers={"cache-control": cache})
+        return FileResponse(index, headers={"cache-control": "no-cache"})
+
     return app

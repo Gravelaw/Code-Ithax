@@ -20,6 +20,7 @@ no code yet.
 | (arch) MCP tools for agents (spec: MCP tools section) | partial | `mcp/server.py` | `tests/integration/test_api.py::test_mcp_tools_local` |
 | (arch) REST API with problem-details errors (ADR-23) | done | `api/app.py` | `tests/integration/test_api.py::test_errors_are_problem_details` |
 | (arch) WebSocket protocol (ADR-19) | done | `api/app.py`, `core/events.py` | `tests/integration/test_api.py::test_websocket_hello_request_and_events` |
+| (arch) Frontend workspace (architecture: Frontend; G0): pnpm workspace, tokens.css from tokens.json, API client generated from OpenAPI, server serves the built app with deep links. Three-pane shell next | partial | `web/`, `api/app.py`, `scripts/export_openapi.py`, `scripts/check_web.sh` | `tests/integration/test_api.py::test_serves_web_app_with_deep_links`, `tests/unit/test_openapi.py::test_committed_openapi_schema_is_current`, `tests/unit/test_licenses.py::test_web_licence_policy` |
 | NFR-07 Notes never lost on upgrade | partial | `store/db.py` | `tests/unit/test_store.py::test_state_migration_backs_up_first` |
 | NFR-08 Local-only, authenticated API | done | `api/app.py` | `tests/integration/test_api.py::test_token_required` |
 | NFR-08 Security: workspace trust before running code (ADR-18) | done | `core/trust.py` | `tests/unit/test_core.py::test_untrusted_workspace_blocks_code_runs` |
