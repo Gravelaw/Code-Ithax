@@ -1,13 +1,18 @@
 """Jedi: precise targets for Python calls (IDX-07, resolver tier 2).
 
 An adapter: it returns facts and never touches the store. Jedi runs in this process against our own
-interpreter (``InterpreterEnvironment``), reads the project's files as text and never imports them or
-starts the project's interpreter, so it runs no project code and needs no trust (ADR-18).
+interpreter (``InterpreterEnvironment``) and reads Python files as text; it never starts the project's
+interpreter. It does import compiled extension modules (.so, .pyd) it finds on its path, to inspect
+them, and the workspace is on that path: a project with extensions in its own tree would run native
+code. The caller checks ``compiled_extensions`` and asks for trust first in that case (ADR-18).
 """
 
 from __future__ import annotations
 
+import importlib.machinery
+import os
 import re
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,6 +21,21 @@ import jedi
 from codeithax.core.logging import get_logger
 
 log = get_logger("precise")
+
+# Jedi keeps process-wide caches and is not documented as thread-safe; jobs for two workspaces share it.
+_JEDI = threading.Lock()
+_SKIP = {"node_modules", "__pycache__", "site-packages", "dist-packages", "build", "dist"}
+
+
+def compiled_extensions(root: Path) -> list[str]:
+    """Compiled extension modules Jedi could import from the workspace: files with an extension-module
+    suffix in folders an import can reach (every folder name an identifier, so not .venv or .git)."""
+    suffixes = (*importlib.machinery.EXTENSION_SUFFIXES, ".pyd", ".so")
+    found: list[str] = []
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d.isidentifier() and d not in _SKIP]
+        found += [str(Path(folder, f).relative_to(root).as_posix()) for f in files if f.endswith(suffixes)]
+    return sorted(found)
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,11 +67,20 @@ class JediResolver:
         )
         self.environment = jedi.InterpreterEnvironment()
 
-    def resolve(self, path: str, code: str, sites: list[CallSite]) -> list[Target]:
+    def resolve(self, path: str, data: bytes, sites: list[CallSite]) -> list[Target]:
         """Targets for the calls in one file whose definitions are in the project; calls into the
         standard library, installed packages or nowhere are left out."""
-        script = jedi.Script(code, path=str(self.root / path), project=self.project, environment=self.environment)
-        lines = [line.encode() for line in code.split("\n")]
+        with _JEDI:
+            return self._resolve(path, data, sites)
+
+    def _resolve(self, path: str, data: bytes, sites: list[CallSite]) -> list[Target]:
+        code = data.decode("utf-8", "replace")
+        try:
+            script = jedi.Script(code, path=str(self.root / path), project=self.project, environment=self.environment)
+        except Exception:
+            log.warning("jedi could not read %s", path, exc_info=True)
+            return []
+        lines = data.split(b"\n")  # the file's own bytes, so tree-sitter's byte columns line up
         out: list[Target] = []
         for site in sites:
             if not 1 <= site.line <= len(lines):

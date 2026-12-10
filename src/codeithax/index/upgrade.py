@@ -62,9 +62,7 @@ def upgrade_calls(
             continue
         if hashlib.blake2b(data, digest_size=16).digest() != content_hash:
             continue  # changed since it was indexed; the next index pass asks again
-        found = resolver.resolve(
-            path, data.decode("utf-8", "replace"), [CallSite(r, line, col, name) for r, line, col, name in calls]
-        )
+        found = resolver.resolve(path, data, [CallSite(r, line, col, name) for r, line, col, name in calls])
         with lock:
             report.confirmed += store.apply_precise(
                 path, content_hash, [(t.ref_id, t.path, t.line, t.name) for t in found]

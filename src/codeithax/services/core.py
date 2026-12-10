@@ -15,8 +15,9 @@ from codeithax.core.ids import SymbolId, SymbolIdError
 from codeithax.core.models import Confidence, EdgeKind, SymbolKind
 from codeithax.index.indexer import IndexReport, default_adapters, index_workspace
 from codeithax.index.upgrade import UpgradeReport, upgrade_calls
+from codeithax.precise.jedi_upgrade import compiled_extensions
 from codeithax.index.watcher import Watcher
-from codeithax.runner.jobs import JobContext, JobManager
+from codeithax.runner.jobs import JobContext, JobFailed, JobManager
 from codeithax.services import stats
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
 from codeithax.store.repo import FileRow
@@ -156,7 +157,7 @@ class Services:
 
     def _after_index(self, ws: Workspace, rep: IndexReport) -> dict[str, Any]:
         """Queue the precise upgrade for the files a pass wrote; the pass's report as a job result."""
-        if self.precise and rep.written and not self._closing:
+        if self.precise and rep.written and not self._closing and self._precise_allowed(ws):
             self._submit_precise(ws, rep.written, "system")
         return {k: v for k, v in asdict(rep).items() if k != "written"}
 
@@ -164,12 +165,25 @@ class Services:
         """Upgrade every Python file's call edges with Jedi, as a background job (IDX-07)."""
         if started_by not in {"user", "agent"}:
             raise CodeIthaxError("bad_request", "started_by must be user or agent")
-        return {"job_id": self._submit_precise(self.workspaces.get(wid), None, started_by)}
+        ws = self.workspaces.get(wid)
+        if not self._precise_allowed(ws):
+            ws.require_trust("The Jedi upgrade (it imports the compiled extensions in this workspace)")
+        return {"job_id": self._submit_precise(ws, None, started_by)}
+
+    @staticmethod
+    def _precise_allowed(ws: Workspace) -> bool:
+        """Jedi imports compiled extension modules it can reach, so a workspace that has any in its tree
+        needs trust first (ADR-18); one with only Python source does not."""
+        return ws.trusted or not compiled_extensions(ws.root)
 
     def _submit_precise(self, ws: Workspace, paths: list[str] | None, started_by: str) -> str:
         def run(ctx: JobContext) -> dict[str, Any]:
             total = UpgradeReport()
             while not ctx.cancelled():
+                if not self._precise_allowed(ws):  # an extension may have been built since it was queued
+                    with ws.precise_lock:
+                        ws.precise_all, ws.precise_paths, ws.precise_job = False, set(), None
+                    raise JobFailed("compiled extensions appeared in an untrusted workspace", "untrusted")
                 with ws.precise_lock:
                     take_all, take = ws.precise_all, ws.precise_paths
                     ws.precise_all, ws.precise_paths = False, set()
