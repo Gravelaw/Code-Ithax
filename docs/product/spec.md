@@ -31,11 +31,12 @@ Code-Ithax is a local-first tool that indexes a codebase and shows how its parts
 
 ## Users and use cases
 
-Code-Ithax serves six kinds of users. Developers and agents are the primary users; the others use the same views for review and planning.
+Code-Ithax serves seven kinds of users. Developers, learners and agents are the primary users; the others use the same views for review and planning.
 
 | User | Main need | Most used features |
 | --- | --- | --- |
 | Developer new to a codebase | Learn what calls what, and where to start | Overview graph, tree, symbol search, notes |
+| Learner new to programming or to a language | Understand how real code in that language is put together, one symbol at a time | Reading mode, call tree, Relations tab with kind tags, notes as a study log, block runner |
 | Maintainer or reviewer | Know what a change breaks and which tests to run | Impact view, change history, test map |
 | Test engineer | Find untested code and weak tests | Coverage gaps, test-to-code map, test runner |
 | Tech lead or architect | See module boundaries, cycles and hotspots | Module graph, dependency rules, hotspot view |

@@ -1,9 +1,13 @@
 # Product documents
 
-Markdown exports of the planning documents written before Phase 0, taken on 2026-12-10. The live Claude
-Docs are the source of truth; re-export when they change.
+The product documents live here, in the repository, and this copy is the source of truth: a change to
+a requirement, the architecture or the plan goes in the pull request that needs it, so it is reviewed
+with the code (AGENTS.md, "The loop"). They began as Markdown exports of the planning documents written
+before Phase 0, taken on 2026-12-10 from the project's Claude Docs; those Docs are now a readable
+snapshot, re-synced from this folder when it is useful, and an edit made there first is brought here in
+a pull request.
 
-| File | Document (revision exported) |
+| File | Document (Doc revision first exported) |
 |---|---|
 | [`spec.md`](spec.md) | Code-Ithax — Product Specification (rev 151): requirements, NFRs, visual design |
 | [`architecture.md`](architecture.md) | Code-Ithax — System Architecture (rev 59): components, data model, ADR-1 to ADR-12 |
