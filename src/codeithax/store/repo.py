@@ -201,13 +201,21 @@ class Store:
                     (psid, lang, b"", size, mtime_ns, now(), state, error),
                 )
 
+    _FILE_SELECT = """SELECT p.s, f.lang, f.state, f.size, f.mtime_ns, f.parse_errors, f.error, f.indexed_at
+               FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid"""
+
+    @staticmethod
+    def _file(r: sqlite3.Row) -> FileRow:
+        return FileRow(r[0], r[1], r[2], int(r[3]), int(r[4]), int(r[5]), r[6], r[7])
+
     def file_rows(self) -> list[FileRow]:
         """Every file the index knows, sorted by path."""
-        rows = self._conn.execute(
-            """SELECT p.s, f.lang, f.state, f.size, f.mtime_ns, f.parse_errors, f.error, f.indexed_at
-               FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid ORDER BY p.s"""
-        )
-        return [FileRow(r[0], r[1], r[2], int(r[3]), int(r[4]), int(r[5]), r[6], r[7]) for r in rows]
+        return [self._file(r) for r in self._conn.execute(self._FILE_SELECT + " ORDER BY p.s")]
+
+    def file_row(self, path: str) -> FileRow | None:
+        """One file the index knows, by workspace-relative path."""
+        row = self._conn.execute(self._FILE_SELECT + " WHERE p.s=?", (path,)).fetchone()
+        return self._file(row) if row else None
 
     def indexed_paths(self) -> set[str]:
         rows = self._conn.execute("SELECT p.s FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid")

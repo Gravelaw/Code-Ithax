@@ -4,7 +4,7 @@ JSON-ready dicts; async callers wrap them with ``anyio.to_thread``."""
 from __future__ import annotations
 
 from dataclasses import asdict
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, ClassVar
 
 from codeithax import API_VERSION, __version__
@@ -23,6 +23,7 @@ CAPABILITIES = [
     "symbols.get",
     "symbols.edges",
     "files.status",
+    "files.source",
     "jobs",
     "events.seq",
 ]
@@ -214,6 +215,52 @@ class Services:
             raise CodeIthaxError("bad_request", f"unknown edge kind {e.args[0]!r}") from e
         rows = self.workspaces.get(wid).store.edges(symbol_id, direction, ks)
         return {"items": [asdict(r) for r in rows]}
+
+    SOURCE_MAX_LINES = 5000
+    SOURCE_MAX_BYTES = 1_000_000
+
+    def file_source(self, wid: str, path: str, start: int | None = None, end: int | None = None) -> dict[str, Any]:
+        """Lines of an indexed file (NAV-02, the inspector's Code tab). ``start`` and ``end`` are
+        1-based and inclusive; without them the whole file. Reading a file runs no project code, so
+        no trust is needed; only files the index holds can be read, and never outside the root.
+        """
+        ws = self.workspaces.get(wid)
+        rel = PurePosixPath(path)
+        if not path or rel.is_absolute() or ".." in rel.parts or "\\" in path or ":" in rel.parts[0]:
+            raise CodeIthaxError("bad_request", "path must be relative to the workspace root, without '..'")
+        row = ws.store.file_row(path)
+        if row is None:
+            raise CodeIthaxError("not_found", f"no indexed file {path}")
+        root = ws.root.resolve()
+        full = (root / path).resolve()
+        if not full.is_relative_to(root):
+            raise CodeIthaxError("bad_request", "path leads outside the workspace root")
+        try:
+            if full.stat().st_size > 4 * self.SOURCE_MAX_BYTES:
+                raise CodeIthaxError("bad_request", "file is too large to show")
+            text = full.read_bytes().decode("utf-8", errors="replace")
+        except OSError as e:
+            raise CodeIthaxError("not_found", f"cannot read {path}: {e.strerror or e}") from e
+        lines = text.splitlines()
+        first = 1 if start is None else start
+        last = len(lines) if end is None else min(end, len(lines))
+        if first < 1 or (end is not None and end < first):
+            raise CodeIthaxError("bad_request", "start must be at least 1 and end at least start")
+        chunk = lines[first - 1 : last] if first <= last else []
+        if len(chunk) > self.SOURCE_MAX_LINES or sum(len(s) + 1 for s in chunk) > self.SOURCE_MAX_BYTES:
+            raise CodeIthaxError(
+                "bad_request",
+                f"ask for at most {self.SOURCE_MAX_LINES} lines and {self.SOURCE_MAX_BYTES // 1000} kB at a time",
+            )
+        return {
+            "path": path,
+            "lang": row.lang,
+            "start_line": first,
+            "end_line": first + len(chunk) - 1,
+            "total_lines": len(lines),
+            "lines": chunk,
+            "stale": self._status_of(ws.root, row) == "stale",
+        }
 
     def file_outline(self, wid: str, path: str) -> dict[str, Any]:
         store = self.workspaces.get(wid).store
