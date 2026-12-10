@@ -129,7 +129,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] Overview graph (Sigma.js), server-side aggregation and clustering
 
-- [ ] JavaScript and TypeScript adapters, tsconfig paths, workspaces
+- [ ] JavaScript and TypeScript adapters, tsconfig paths, workspaces (adapters, relative imports and `require` done; tsconfig paths, workspace packages, reads and writes not yet)
 
 - [ ] C++ adapter: includes, namespaces, classes, overload tags; compile_commands.json detection
 
