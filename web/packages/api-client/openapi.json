@@ -1159,6 +1159,15 @@
           },
           "trusted": {
             "type": "boolean"
+          },
+          "watch": {
+            "enum": [
+              "off",
+              "watching",
+              "polling",
+              "stopped"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -1166,7 +1175,8 @@
           "root",
           "name",
           "trusted",
-          "counts"
+          "counts",
+          "watch"
         ],
         "type": "object"
       }

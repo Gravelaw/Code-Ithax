@@ -222,7 +222,8 @@ class Store:
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
         """One write transaction. A nested call joins the open one, so a batch commits once; an error
-        anywhere inside rolls back the whole batch."""
+        anywhere inside rolls back the whole batch. A nested block is not a savepoint: catching its error
+        inside the outer block keeps whatever it wrote before failing."""
         with self._lock:
             if self._in_tx:
                 yield self._conn
