@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS files (
   is_test_file INTEGER NOT NULL DEFAULT 0,
   is_generated INTEGER NOT NULL DEFAULT 0,
   parse_errors INTEGER NOT NULL DEFAULT 0,
-  mtime_ns INTEGER NOT NULL DEFAULT 0,           -- modification time when last read; tells fresh from stale
+  mtime_ns INTEGER NOT NULL DEFAULT 0,           -- modification time when last read (0 = unknown); fresh vs stale
   indexed_at TEXT NOT NULL,
   state TEXT NOT NULL DEFAULT 'indexed',         -- indexed|failed|skipped
   error TEXT                                     -- first parser error, or why the file failed or was skipped

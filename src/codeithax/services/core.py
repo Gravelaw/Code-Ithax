@@ -77,11 +77,14 @@ class Services:
 
         A file is stale when it changed or vanished on disk since it was indexed. A fresh file can
         still carry ``parse_errors`` and ``error``: tree-sitter indexes what it can around them.
+        Failed and skipped files keep that status until the next index, even if the file has since
+        been fixed or has shrunk on disk.
         """
         if status is not None and status not in self.FILE_STATUSES:
             raise CodeIthaxError("bad_request", f"status must be one of {', '.join(self.FILE_STATUSES)}")
         ws = self.workspaces.get(wid)
         limit = max(1, min(limit, 500))
+        offset = max(0, offset)
         counts = dict.fromkeys(self.FILE_STATUSES, 0)
         matched: list[dict[str, Any]] = []
         for row in ws.store.file_rows():

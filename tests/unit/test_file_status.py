@@ -164,6 +164,7 @@ def test_status_filter_paging_and_bad_status(tmp_path: Path, services: Services)
     page = services.file_status(wid, status="fresh", limit=2, offset=2)
     assert [i["path"] for i in page["items"]] == ["m2.py", "m3.py"] and page["counts"]["fresh"] == 5
     assert services.file_status(wid, status="stale")["items"] == []
+    assert services.file_status(wid, offset=-3)["offset"] == 0
     with pytest.raises(CodeIthaxError, match="status must be one of"):
         services.file_status(wid, status="broken")
 

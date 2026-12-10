@@ -175,6 +175,7 @@ def create_app(services: Services, token: str, port: int) -> FastAPI:
         "get_symbol": services.get_symbol,
         "symbol_edges": services.symbol_edges,
         "file_outline": services.file_outline,
+        "file_status": services.file_status,
         "start_index": services.start_index,
         "job_status": services.job_status,
     }

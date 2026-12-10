@@ -107,7 +107,7 @@ def test_websocket_hello_request_and_events(client: TestClient, services: Servic
     with client.websocket_connect(f"ws://127.0.0.1:{PORT}/api/v1/events") as ws:
         ws.send_text(json.dumps({"type": "hello", "since": 0}))
         hello = ws.receive_json()
-        assert hello["type"] == "hello" and "symbols.search" in hello["capabilities"]
+        assert hello["type"] == "hello" and {"symbols.search", "files.status"} <= set(hello["capabilities"])
         replay = [ws.receive_json() for _ in range(hello["seq"])]
         assert [e["seq"] for e in replay] == list(range(1, hello["seq"] + 1))
         assert any(e["type"] == "index.updated" for e in replay)
@@ -123,6 +123,13 @@ def test_websocket_hello_request_and_events(client: TestClient, services: Servic
         )
         resp = ws.receive_json()
         assert resp["id"] == 7 and resp["result"]["items"][0]["name"] == "square"
+        ws.send_text(
+            json.dumps(
+                {"type": "request", "id": 9, "method": "file_status", "params": {"wid": wid, "status": "failed"}}
+            )
+        )
+        resp = ws.receive_json()
+        assert resp["id"] == 9 and resp["result"]["items"] == [] and resp["result"]["counts"]["fresh"] > 0
         ws.send_text(json.dumps({"type": "request", "id": 8, "method": "nope", "params": {}}))
         assert ws.receive_json()["error"]["code"] == "bad_request"
 
