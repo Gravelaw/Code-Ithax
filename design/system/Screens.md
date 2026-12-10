@@ -43,7 +43,7 @@ How the components come together in each screen. Every web screen uses the same 
 These come from the clickable prototype on the design canvas.
 
 - **Selection drives the side panel.** Picking a row, card or job fills the inspector; the selected item uses `accent-soft` (rows) or an `accent` border with `shadow-focus` (cards).
-- **Filters keep the panel honest.** When a filter hides the selected item, the panel moves to the first visible one rather than showing something the list no longer shows.
+- **Filters keep the panel honest.** When a filter hides the selected item, the panel moves to the first visible one rather than showing something the list no longer shows. The Explorer is the exception: its selection is the symbol in focus, which stays (see "Filter bar").
 - **Zoom keeps the path.** The location bar shows the zoom level as crumbs (project › folder › file › symbol); each crumb steps back up.
 - **Suggestions must be confirmed.** An LLM suggestion card offers "Run a check" and "Dismiss". A passing check turns it into "Confirmed by a check" in `pass` with what the check did; dismissing leaves a way back ("Explain with LLM"). The state belongs to that error, not the screen.
 - **On request only.** LLM summaries start as a "Write summary" button inside a closed `Section`; nothing is sent until the user asks.
@@ -66,8 +66,8 @@ Sits under the Explorer toolbar, one row, `control-height` 30, on `ground`.
   semantics, shown as a `RadioGroup`), **Tests** (passing, failing, not run, untested).
 - A button with a filter applied reads "Edges · 3 of 7" and gets an `accent` text colour plus the
   count, never colour alone. "Clear filters" (ghost `Button`) appears when any filter is on.
-- Filters apply to graph, tree and inspector lists alike; the selection rule in "Interaction patterns"
-  applies when a filter hides the selected item.
+- Filters apply to graph, tree and inspector lists alike. When a filter hides the selected item, the
+  Explorer keeps it in focus (the exception to the selection rule in "Interaction patterns").
 - Empty result: "No symbols match these filters. Clear filters".
 - Keyboard: F focuses the bar; arrows move between filters; Enter or Space opens one; Esc closes it.
 - Built so far: Edges (each row with its line sample) and Confidence, one set for the Explorer: the
@@ -77,8 +77,9 @@ Sits under the Explorer toolbar, one row, `control-height` 30, on `ground`.
   keep the symbol in focus, and say how many they hid. In the file tree, Language hides files (and
   folders left empty) and says how many; Symbols hides outline rows, and a shown member of a hidden
   class moves up to its file; each file says how many rows it hid. The Explorer's selection is the
-  symbol in focus: like the Focus graph, the tree keeps it when a filter hides its row, and says so,
-  instead of moving to another symbol. The bar stays while any filter is on, even with no symbol
+  symbol in focus: like the Focus graph, the tree keeps it instead of moving to another symbol. When
+  the Language filter hides its file, the tree says so; when the Symbols filter hides its row, the
+  file's count of hidden rows includes it. The bar stays while any filter is on, even with no symbol
   selected, so the tree can be cleared. The inspector says they do not narrow its lists. F focuses the bar;
   arrows move along it. A list
   left empty reads "No … match these filters. Clear filters to see them all." The Tests filter, and
@@ -120,5 +121,8 @@ the inspector ("Fixed it? Re-index to check"). Empty state: "All 412 files are f
   with the confidence word and resolver in `text-faint` ("medium · imports"), and the `~` or `?` marker
   from the edge table.
 - **Focus depth:** built as a steps control (1, 2, 3) above the focus graph, opening at 1.
-- **Open in editor:** a secondary `Button` in the inspector header for any symbol or file.
+- **Open in editor:** a secondary `Button` in the inspector header for any symbol or file. Built for symbols:
+  it opens a popover with the file and line, the VS Code and JetBrains IDE links, and the person's own
+  command with a "Your command" button when one is set; when none is, the hint
+  `codeithax editor set -- PROGRAM ARGS`. The command is shown, never edited here (ADR-30).
 - **Coverage gaps:** a section on Tests listing untested functions by caller count, with "Show on graph".
