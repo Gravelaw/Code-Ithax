@@ -64,6 +64,7 @@ class EdgeRow:
     resolver: str
     line: int | None
     args: str | None
+    other_kind: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -998,7 +999,8 @@ class Store:
         kind_list = [int(k) for k in kinds]
         marks = ",".join("?" * len(kind_list))
         rows = self._read(
-            f"""SELECT os.s AS other_id, n.s AS other_name, fp.s AS other_path, e.kind, e.confidence, e.resolver,
+            f"""SELECT os.s AS other_id, n.s AS other_name, fp.s AS other_path, sy.kind AS other_kind,
+                       e.kind, e.confidence, e.resolver,
                        (SELECT ev.line FROM idx.edge_evidence ev WHERE ev.edge_id=e.id
                         ORDER BY ev.line LIMIT 1) AS line,
                        (SELECT ev.args FROM idx.edge_evidence ev WHERE ev.edge_id=e.id
@@ -1023,6 +1025,7 @@ class Store:
                 Resolver(r["resolver"]).name.lower(),
                 r["line"],
                 r["args"],
+                SymbolKind(r["other_kind"]).name.lower(),
             )
             for r in rows
         ]

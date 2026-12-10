@@ -1,4 +1,5 @@
-"""Call hierarchies and the module graph, for agents and the graph views (G6, VIEW-01)."""
+"""Call hierarchies, the focus graph and the module graph, for agents and the graph views (G6, VIEW-01,
+VIEW-02)."""
 
 from __future__ import annotations
 
@@ -78,6 +79,50 @@ def test_call_hierarchy_limit_and_errors(graph: tuple[Services, str]) -> None:
     assert e.value.code == "not_found"
 
 
+def _hops(out: dict[str, object]) -> dict[str, int]:
+    return {n["id"].split(":", 2)[2]: n["hop"] for n in out["nodes"]}  # type: ignore[attr-defined, index]
+
+
+def test_focus_walks_both_ways(graph: tuple[Services, str]) -> None:
+    services, wid = graph
+    calls = services.focus_graph(wid, "py:app/service.py:handle", hops=1, kinds="calls")
+    # Callers (main, check) and callees (check, save) in one walk; check is both and is listed once.
+    assert _hops(calls) == {"handle": 0, "main": 1, "check": 1, "save": 1}
+    assert {(e["src"].split(":")[-1], e["dst"].split(":")[-1]) for e in calls["edges"]} == {
+        ("main", "handle"),
+        ("handle", "check"),
+        ("check", "handle"),
+        ("handle", "save"),
+    }
+    two = services.focus_graph(wid, "py:app/service.py:handle", hops=2, kinds="calls")
+    assert _hops(two)["write_rows"] == 2 and "report" not in _hops(two)  # report is 3 hops away
+    node = next(n for n in two["nodes"] if n["id"] == "py:lib/store.py:write_rows")
+    assert node["kind"] == "function" and node["path"] == "lib/store.py" and node["name"] == "write_rows"
+    # With every kind, the import of handle in app/main.py reaches that module as well.
+    every = services.focus_graph(wid, "py:app/service.py:handle", hops=1)
+    assert {"imports", "calls"} <= {e["kind"] for e in every["edges"]}
+    assert set(_hops(calls)) < set(_hops(every))
+
+
+def test_focus_confidence_limit_and_errors(graph: tuple[Services, str]) -> None:
+    services, wid = graph
+    every = services.focus_graph(wid, "py:lib/store.py:write_rows", hops=1, kinds="calls")
+    assert _hops(every) == {"write_rows": 0, "save": 1, "report": 1}
+    sure = services.focus_graph(wid, "py:lib/store.py:write_rows", hops=1, kinds="calls", min_confidence="medium")
+    assert _hops(sure) == {"write_rows": 0, "save": 1}
+    capped = services.focus_graph(wid, "py:app/service.py:handle", hops=3, limit=2)
+    assert len(capped["nodes"]) == 2 and capped["truncated"] is True
+    nodes = {n["id"] for n in capped["nodes"]}
+    assert all(e["src"] in nodes and e["dst"] in nodes for e in capped["edges"])
+    for kwargs in [{"hops": 0}, {"hops": 4}, {"kinds": "calls,nope"}, {"min_confidence": "sure"}]:
+        with pytest.raises(CodeIthaxError) as e:
+            services.focus_graph(wid, "py:app/main.py:main", **kwargs)  # type: ignore[arg-type]
+        assert e.value.code == "bad_request", kwargs
+    with pytest.raises(CodeIthaxError) as e:
+        services.focus_graph(wid, "py:app/main.py:nope")
+    assert e.value.code == "not_found"
+
+
 def test_module_graph_by_folder(graph: tuple[Services, str]) -> None:
     services, wid = graph
     out = services.module_graph(wid)
@@ -116,6 +161,9 @@ async def test_remote_backend_routes() -> None:
     backend.client = httpx.AsyncClient(base_url="http://127.0.0.1:1", transport=httpx.MockTransport(handler))
     await backend.call("call_hierarchy", workspace="w", symbol_id="py:a.py:f", direction="in", depth=2)
     await backend.call("module_graph", workspace="w", path_prefix="src", level="file")
+    await backend.call("focus_graph", workspace="w", symbol_id="py:a.py:f", hops=2, kinds="calls")
     await backend.client.aclose()
     assert seen[0].path == "/api/v1/ws/w/symbol/calls" and seen[0].params["dir"] == "in"
     assert seen[1].path == "/api/v1/ws/w/graph/modules" and seen[1].params["prefix"] == "src"
+    assert seen[2].path == "/api/v1/ws/w/graph/focus" and seen[2].params["id"] == "py:a.py:f"
+    assert seen[2].params["kinds"] == "calls"

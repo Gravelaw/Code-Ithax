@@ -145,6 +145,31 @@ class CallHierarchyOut(BaseModel):
     truncated: bool
 
 
+class FocusNodeOut(BaseModel):
+    id: str
+    name: str
+    kind: str
+    path: str
+    hop: int
+
+
+class FocusEdgeOut(BaseModel):
+    src: str
+    dst: str
+    kind: str
+    confidence: Literal["high", "medium", "low"]
+    resolver: str
+    line: int | None
+
+
+class FocusGraphOut(BaseModel):
+    root: str
+    hops: int
+    nodes: list[FocusNodeOut]
+    edges: list[FocusEdgeOut]
+    truncated: bool
+
+
 class ModuleNodeOut(BaseModel):
     id: str
     files: int

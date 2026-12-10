@@ -224,6 +224,13 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         """Callers (dir=in) or callees (dir=out) of a symbol, to a depth of at most 5."""
         return await call(services.call_hierarchy, ws, id, dir, depth, min_confidence, limit)
 
+    @app.get("/api/v1/ws/{ws}/graph/focus", response_model=m.FocusGraphOut)
+    async def focus_graph(
+        ws: str, id: str, hops: int = 2, min_confidence: str = "low", limit: int = 500, kinds: str = ""
+    ) -> dict[str, Any]:
+        """Every symbol within ``hops`` (1 to 3) edges of a symbol, both ways, and the edges between them."""
+        return await call(services.focus_graph, ws, id, hops, min_confidence, limit, kinds)
+
     @app.get("/api/v1/ws/{ws}/graph/modules", response_model=m.ModuleGraphOut)
     async def module_graph(
         ws: str, prefix: str = "", level: str = "folder", min_confidence: str = "low", limit: int = 200
@@ -243,6 +250,7 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         "go_to_definition": services.go_to_definition,
         "find_references": services.find_references,
         "call_hierarchy": services.call_hierarchy,
+        "focus_graph": services.focus_graph,
         "module_graph": services.module_graph,
         "file_status": services.file_status,
         "start_index": services.start_index,
