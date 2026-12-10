@@ -140,7 +140,9 @@ def test_websocket_hello_request_and_events(client: TestClient, services: Servic
         ws.send_text(json.dumps({"type": "hello", "since": 0}))
         hello = ws.receive_json()
         assert hello["type"] == "hello"
-        assert {"symbols.search", "symbols.search.filters", "files.status"} <= set(hello["capabilities"])
+        assert {"symbols.search", "symbols.search.filters", "files.status", "files.source"} <= set(
+            hello["capabilities"]
+        )
         replay = [ws.receive_json() for _ in range(hello["seq"])]
         assert [e["seq"] for e in replay] == list(range(1, hello["seq"] + 1))
         assert any(e["type"] == "index.updated" for e in replay)
