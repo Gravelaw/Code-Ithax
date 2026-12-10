@@ -32,7 +32,7 @@ watcher with nested `.gitignore` (#25); index accuracy (#26); go to definition a
 (#28); project stats (#30); watcher jobs and polling fallback (#31); call hierarchy and module graph
 (#32); incremental import tier (#33); parse pool and batch writes (#34); reads and writes (#35, #39);
 Jedi upgrade of Python calls (#38); JS and TS adapters (#40, #49); Jedi helper process (#41);
-`tsconfig.json` paths and workspace packages (#53). Frontend: design fixes (#17), web workspace and shell (#18, #19),
+`tsconfig.json` paths and workspace packages (#53); focus graph endpoint (#57). Frontend: design fixes (#17), web workspace and shell (#18, #19),
 Explorer search (#22), inspector Code and Relations tabs (#27), file tree (#29), Index status screen
 (#36), re-index error handling (#37), live index and WebSocket (#44), go to definition and references
 (#45), call tree (#46), Overview graph (#47), Project stats screen (#48), edge confidence and the Jedi
@@ -49,6 +49,7 @@ check (#50).
 3. Owner-approved CI changes: a CI job on the minimum SQLite version (3.43); a timed check of the 1 s
    re-index budget. (The role-review follow-ups are dropped: Codex replaced it, ADR-26.)
 4. Edge confidence filters in MCP and REST (IDX-05); open in editor (VS Code, JetBrains, custom).
+5. A timed check of NFR-03 (focus graph, 2 hops in under 200 ms) once the benchmark workspace lands.
 
 **Frontend lane** (restarted by the owner)
 

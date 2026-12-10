@@ -385,7 +385,7 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/symbols?q=&kind=&lang= | Full-text symbol search; kind and lang take comma-separated lists |
 | GET /ws/{ws}/symbols/{id} | Symbol detail, source span and counts |
 | GET /ws/{ws}/graph/overview?level=module | Aggregated overview graph |
-| GET /ws/{ws}/graph/focus/{id}?depth=2&kinds= | Neighbourhood graph |
+| GET /ws/{ws}/graph/focus?id=&hops=2&min_confidence=&limit=&kinds= | Neighbourhood graph: 1 to 3 hops both ways, capped at 2,000 nodes (MCP `focus_graph`) |
 | GET /ws/{ws}/graph/calltree/{id}?dir=out | Layered call tree |
 | GET /ws/{ws}/tests, GET /ws/{ws}/tests/for/{id} | Tests, and tests linked to a symbol |
 | POST /ws/{ws}/runs | Start a test run or coverage job |
@@ -553,7 +553,7 @@ A branch switch or a large pull can change thousands of files at once. Above 500
 - Parse in a process pool sized to CPU cores minus one (at most 8), started with spawn once more than 64 files need parsing in one pass, so a save never pays for it. Send file bytes, not trees, between processes; return plain FileFacts. If the pool breaks, parsing continues in the indexing process.
 - Write 200 files per transaction: one commit per file was a third of the full-index time.
 - Keep hot queries on indexed columns: edges(src, kind), edges(dst, kind), symbols(file\_id), symbols(parent\_id).
-- Overview never touches raw edges. Focus queries use recursive CTEs with a depth cap, or the cached in-memory graph.
+- Overview never touches raw edges. Focus queries walk one batched edge query per hop with a hop cap of 3 and a node cap; the cached in-memory graph can take over later.
 - The UI never renders more than the limit for a view. Above it, the server returns clusters (by folder or by graph community) instead.
 
 ### Scale limits and fallbacks
