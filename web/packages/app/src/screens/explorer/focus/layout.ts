@@ -23,10 +23,18 @@ export type PlacedNode = FocusNode & { column: number; x: number; y: number; w: 
 
 export const SIZE = { colW: 220, colGap: 72, head: 28, sub: 24, row: 32, boxGap: 16, pad: 8 };
 
-/** A parent's name as a person reads it: its id without the language and file in front. */
-export function parentLabel(parent: string, path: string): string {
-  const at = parent.indexOf(`:${path}:`);
-  return at >= 0 ? parent.slice(at + path.length + 2) : parent;
+/** A parent's name as a person reads it: the qualified name from its id (`lang:path:qualname#tag/blocks`,
+ * core/ids.py), unescaped, without the language, file, C++ overload tag or block path. */
+export function parentLabel(parent: string): string {
+  const first = parent.indexOf(":");
+  const second = parent.indexOf(":", first + 1);
+  if (first < 0 || second < 0) return parent;
+  const qual =
+    parent
+      .slice(second + 1)
+      .split("/")[0]
+      ?.split("#")[0] ?? "";
+  return qual.replace(/%([0-9A-Fa-f]{2})/g, (_, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)));
 }
 
 /** Signed column of each symbol: negative for symbols that reach the focus, positive for those it
@@ -134,7 +142,7 @@ export function layout(focus: string, nodes: FocusNode[], edges: FocusEdge[]): D
         row += SIZE.row;
       }
       const parents = [...groups.keys()]
-        .map((parent) => ({ parent, label: parentLabel(parent, path) }))
+        .map((parent) => ({ parent, label: parentLabel(parent) }))
         .sort((a, b) => a.label.localeCompare(b.label) || a.parent.localeCompare(b.parent));
       for (const { parent, label } of parents) {
         const inner = (groups.get(parent) ?? []).sort(byName);
@@ -168,7 +176,7 @@ export function layout(focus: string, nodes: FocusNode[], edges: FocusEdge[]): D
 }
 
 /** Where an edge meets a symbol: its own row, or the header of the file box it is folded into. */
-export type Anchor = { x: number; y: number; box?: string };
+export type Anchor = { x: number; y: number; w: number; column: number; box?: string };
 
 /** The key of a file box: a file can have a box in more than one column. */
 export const boxKey = (b: FileBox) => `${b.column}:${b.path}`;
@@ -202,7 +210,14 @@ export function collapse(
     if (collapsed.has(key) && !holdsFocus(b.nodes)) {
       const h = SIZE.head + SIZE.pad;
       boxes.push({ ...b, y: b.y - up, h, folded: true });
-      for (const id of b.nodes) anchors.set(id, { x: b.x + SIZE.pad, y: b.y - up + 4, box: key });
+      for (const id of b.nodes)
+        anchors.set(id, {
+          x: b.x + SIZE.pad,
+          y: b.y - up + 4,
+          w: SIZE.colW - SIZE.pad * 2,
+          column: b.column,
+          box: key,
+        });
       lift.set(b.column, up + (b.h - h));
       continue;
     }
@@ -210,7 +225,7 @@ export function collapse(
     const moved = (id: string, by: number) => {
       const p = rows.get(`${b.column}:${id}`);
       if (!p) return;
-      anchors.set(id, { x: p.x, y: p.y - by });
+      anchors.set(id, { x: p.x, y: p.y - by, w: p.w, column: p.column });
       placed.push({ ...p, y: p.y - by });
     };
     for (const id of b.nodes) if (!inside.some((k) => k.nodes.includes(id))) moved(id, up);
@@ -219,7 +234,8 @@ export function collapse(
       const y = k.y - up - shrink;
       if (collapsed.has(ck) && !holdsFocus(k.nodes)) {
         classes.push({ ...k, y, h: SIZE.sub, folded: true });
-        for (const id of k.nodes) anchors.set(id, { x: k.x + SIZE.pad, y: y + 2, box: ck });
+        for (const id of k.nodes)
+          anchors.set(id, { x: k.x + SIZE.pad, y: y + 2, w: SIZE.colW - SIZE.pad * 4, column: k.column, box: ck });
         shrink += k.h - SIZE.sub;
       } else {
         classes.push({ ...k, y, folded: false });

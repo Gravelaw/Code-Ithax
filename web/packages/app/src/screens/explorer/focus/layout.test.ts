@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fitPath, foldLines } from "../FocusGraph.tsx";
+import { edgePath, fitPath, foldLines } from "../FocusGraph.tsx";
 import { collapse, columns, type FocusEdge, type FocusNode, layout, parentLabel, SIZE } from "./layout.ts";
 
 const e = (src: string, dst: string): FocusEdge => ({
@@ -153,9 +153,35 @@ describe("class boxes", () => {
     expect(kept.placed.some((p) => p.id === "k1")).toBe(true);
   });
 
+  it("ends lines at each row's own edge and loops a line between rows of one column out to the side", () => {
+    const drawn = layout("f", nodes, edges);
+    const open = collapse("f", drawn, new Set());
+    const t = open.anchors.get("t");
+    const k1 = open.anchors.get("k1");
+    const f = open.anchors.get("f");
+    if (!t || !k1 || !f) throw new Error("missing anchors");
+    expect(k1.x).toBeGreaterThan(t.x); // the member row is indented
+    expect(k1.x + k1.w).toBe(t.x + t.w - SIZE.pad); // and narrower on the right too
+    // f -> k1 crosses columns: it ends at k1's left edge.
+    expect(edgePath(f, k1).d.endsWith(`${k1.x} ${k1.y + SIZE.row / 2 - 2}`)).toBe(true);
+    // t -> k1 stays in one column: it leaves t's right edge, loops right of both, and meets k1's right edge.
+    const loop = edgePath(t, k1);
+    const right = t.x + t.w;
+    expect(loop.d.startsWith(`M${right} `)).toBe(true);
+    expect(loop.d).toContain(`C${right + 40} `);
+    expect(loop.d.endsWith(`${k1.x + k1.w} ${k1.y + SIZE.row / 2 - 2}`)).toBe(true);
+    expect(loop.mid.x).toBeGreaterThan(right);
+    // A folded class's header anchors at its own indent and width.
+    const shut = collapse("f", drawn, new Set(["1:x.py#py:x.py:K"])).anchors.get("k2");
+    expect([shut?.x, shut?.w, shut?.column]).toEqual([k1.x, k1.w, 1]);
+  });
+
   it("names a parent by its id without the language and file", () => {
-    expect(parentLabel("py:app/area.py:Shape.Inner", "app/area.py")).toBe("Shape.Inner");
-    expect(parentLabel("cpp:src/a.cpp:ns::Widget", "src/a.cpp")).toBe("ns::Widget");
-    expect(parentLabel("odd", "a.py")).toBe("odd");
+    expect(parentLabel("py:app/area.py:Shape.Inner")).toBe("Shape.Inner");
+    expect(parentLabel("cpp:src/a.cpp:ns::Widget")).toBe("ns::Widget");
+    expect(parentLabel("py:a%3Ab%23c.py:K")).toBe("K"); // an escaped path
+    expect(parentLabel("py:a.py:x%2Fy%23z")).toBe("x/y#z"); // an escaped qualified name
+    expect(parentLabel("cpp:a.cpp:ns::f#int,char/if[0]")).toBe("ns::f"); // overload tag and blocks
+    expect(parentLabel("odd")).toBe("odd");
   });
 });
