@@ -47,8 +47,8 @@ check (#50), review minors (#56).
    detection. The last language for G1.
 3. Owner-approved CI changes: a CI job on the minimum SQLite version (3.43); a timed check of the 1 s
    re-index budget. (The role-review follow-ups are dropped: Codex replaced it, ADR-26.)
-4. In review: edge confidence filters on `symbol/edges` and `references` in MCP and REST (IDX-05). Next:
-   open in editor (VS Code, JetBrains, custom).
+4. In review: `kinds` on `references` in MCP and REST, filtered before paging (IDX-05; confidence filters
+   came with #63). Next: open in editor (VS Code, JetBrains, custom).
 5. A timed check of NFR-03 (focus graph, 2 hops in under 200 ms) once the benchmark workspace lands.
 
 **Frontend lane** (restarted by the owner)
