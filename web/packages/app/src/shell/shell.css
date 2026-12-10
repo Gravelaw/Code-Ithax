@@ -259,3 +259,6 @@
   outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
 }
+.cx-status-warn {
+  color: var(--warn);
+}
