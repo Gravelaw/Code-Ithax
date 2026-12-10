@@ -9,8 +9,8 @@ no code yet.
 
 | Requirement | Status | Code | Tests |
 |---|---|---|---|
-| IDX-02 Extract symbols (Python so far) | partial | `lang/python/adapter.py` | `tests/integration/test_python_golden.py::test_py_small_golden` |
-| IDX-06 Re-index changed files by content hash (no watcher yet) | partial | `index/indexer.py` | `tests/unit/test_store.py::test_unchanged_files_are_skipped` |
+| IDX-02 Extract symbols (Python so far), including definitions inside every clause of try, if, for, while and match | partial | `lang/python/adapter.py` | `tests/integration/test_python_golden.py::test_py_small_golden`, `tests/unit/test_integrity.py::test_definitions_in_every_clause_are_extracted` |
+| IDX-06 Re-index changed files by content hash; a cancelled run removes nothing (no watcher yet) | partial | `index/indexer.py`, `store/repo.py` | `tests/unit/test_store.py::test_unchanged_files_are_skipped`, `tests/unit/test_integrity.py::test_cancelled_index_keeps_files_it_did_not_reach`, `tests/unit/test_integrity.py::test_rollback_forgets_interned_strings` |
 | IDX-05 Resolver and confidence on every edge | done | `store/repo.py` | `tests/unit/test_store.py::test_search_get_and_edges` |
 | IDX-03 Edges (contains, calls, inherits, imports) resolved through imports, correct after incremental updates | partial | `store/repo.py`, `index/resolver.py` | `tests/unit/test_store.py::test_incremental_equals_full`, `tests/unit/test_imports.py::test_every_import_form_resolves` |
 | IDX-09 Index status per file: fresh, stale, failed or skipped, with the parser error | done | `index/indexer.py`, `services/core.py`, `api/app.py`, `mcp/server.py` | `tests/unit/test_file_status.py`, `tests/integration/test_api.py::test_file_status` |
@@ -19,6 +19,7 @@ no code yet.
 | NAV-01 Symbol search by name, qualified name, kind and language (service, REST, WebSocket, MCP; UI search box comes with the tree view) | done | `store/repo.py`, `services/core.py`, `api/app.py`, `mcp/server.py` | `tests/unit/test_store.py::test_docstring_search`, `tests/unit/test_search.py`, `tests/integration/test_api.py::test_search_symbol_and_edges` |
 | (arch) MCP tools for agents (spec: MCP tools section) | partial | `mcp/server.py` | `tests/integration/test_api.py::test_mcp_tools_local` |
 | (arch) REST API with problem-details errors (ADR-23) | done | `api/app.py` | `tests/integration/test_api.py::test_errors_are_problem_details` |
+| (arch) Job runner: jobs never left queued or running after a stop (build plan, Phase 0) | done | `runner/jobs.py`, `services/workspaces.py` | `tests/unit/test_integrity.py::test_shutdown_records_jobs_that_never_started`, `tests/unit/test_integrity.py::test_jobs_left_by_a_stopped_server_are_marked_failed` |
 | (arch) WebSocket protocol (ADR-19) | done | `api/app.py`, `core/events.py` | `tests/integration/test_api.py::test_websocket_hello_request_and_events` |
 | (arch) Frontend workspace (architecture: Frontend; G0): pnpm workspace, tokens.css from tokens.json, API client generated from OpenAPI, server serves the built app with deep links. Three-pane shell next | partial | `web/`, `api/app.py`, `scripts/export_openapi.py`, `scripts/check_web.sh` | `tests/integration/test_api.py::test_serves_web_app_with_deep_links`, `tests/unit/test_openapi.py::test_committed_openapi_schema_is_current`, `tests/unit/test_licenses.py::test_web_licence_policy` |
 | NFR-07 Notes never lost on upgrade | partial | `store/db.py` | `tests/unit/test_store.py::test_state_migration_backs_up_first` |

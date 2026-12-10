@@ -104,6 +104,36 @@ def _first_error(node: Node) -> str | None:
     return None
 
 
+_COMPOUND = frozenset(
+    {"if_statement", "try_statement", "with_statement", "for_statement", "while_statement", "match_statement"}
+)
+_CLAUSES = frozenset(
+    {"else_clause", "elif_clause", "except_clause", "except_group_clause", "finally_clause", "case_clause"}
+)
+
+
+def _split_compound(node: Node) -> tuple[list[Node], list[Node]]:
+    """The statement blocks of a compound statement, at any clause depth, and the other parts
+    (conditions, exception types, iterables, match subjects and patterns)."""
+    blocks: list[Node] = []
+    heads: list[Node] = []
+
+    def walk(n: Node) -> None:
+        for sub in n.named_children:
+            if sub.type == "block":
+                if any(c.type == "case_clause" for c in sub.named_children):
+                    walk(sub)  # a match body holds case clauses, not statements
+                else:
+                    blocks.append(sub)
+            elif sub.type in _CLAUSES:
+                walk(sub)
+            else:
+                heads.append(sub)
+
+    walk(node)
+    return blocks, heads
+
+
 class _Extractor:
     def __init__(self, path: str, src: bytes) -> None:
         self.path = path
@@ -153,23 +183,14 @@ class _Extractor:
             elif child.type == "expression_statement" and parent_q is None:
                 self._assignment(child)
                 self._calls(child, owner_q, class_q)
-            elif child.type in {
-                "if_statement",
-                "try_statement",
-                "with_statement",
-                "for_statement",
-                "while_statement",
-            }:
-                # Definitions inside conditionals still belong to the enclosing scope.
-                for sub in child.named_children:
-                    if sub.type in {"block", "else_clause", "elif_clause", "except_clause", "finally_clause"}:
-                        self._scan_block(
-                            sub if sub.type == "block" else (sub.child_by_field_name("body") or sub),
-                            parent_q,
-                            class_q,
-                            owner_q,
-                        )
-                self._calls_shallow(child, owner_q, class_q)
+            elif child.type in _COMPOUND:
+                # Definitions inside conditionals, loops, try and match still belong to the enclosing
+                # scope; calls in their headers (conditions, iterables, subjects) belong to the owner.
+                blocks, heads = _split_compound(child)
+                for block in blocks:
+                    self._scan_block(block, parent_q, class_q, owner_q)
+                for head in heads:
+                    self._calls(head, owner_q, class_q)
             else:
                 self._calls(child, owner_q, class_q)
 
@@ -340,11 +361,6 @@ class _Extractor:
             self._module_names.setdefault(name, qual)
 
     # -- references ----------------------------------------------------------------
-    def _calls_shallow(self, node: Node, owner_q: str, class_q: str | None) -> None:
-        for sub in node.named_children:
-            if sub.type not in {"block", "else_clause", "elif_clause", "except_clause", "finally_clause"}:
-                self._calls(sub, owner_q, class_q)
-
     def _calls(self, node: Node, owner_q: str, class_q: str | None) -> None:
         stack = [node]
         while stack:

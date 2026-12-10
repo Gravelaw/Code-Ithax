@@ -103,6 +103,8 @@ class Store:
                 yield self._conn
             except BaseException:
                 self._conn.execute("ROLLBACK")
+                # Strings interned in this transaction are gone, and SQLite may reuse their ids.
+                self._str_cache.clear()
                 raise
             else:
                 self._conn.execute("COMMIT")
@@ -700,6 +702,15 @@ class Store:
             json.loads(row["result"]) if row["result"] else None,
             row["attempt"],
         )
+
+    def fail_interrupted_jobs(self) -> int:
+        """Mark jobs left queued or running by a server that stopped as failed. Returns how many."""
+        with self.tx() as c:
+            cur = c.execute(
+                "UPDATE jobs SET state='failed', finished_at=?, result=? WHERE state IN ('queued', 'running')",
+                (now(), json.dumps({"error": "the server stopped before the job finished", "cause": "interrupted"})),
+            )
+            return int(cur.rowcount)
 
     def list_jobs(self, limit: int = 50) -> list[JobRow]:
         ids = [r[0] for r in self._conn.execute("SELECT id FROM jobs ORDER BY created_at DESC LIMIT ?", (limit,))]
