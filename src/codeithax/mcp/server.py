@@ -64,11 +64,17 @@ class RemoteBackend:
         "symbol_edges": ("GET", "/api/v1/ws/{workspace}/symbol/edges"),
         "file_outline": ("GET", "/api/v1/ws/{workspace}/outline"),
         "file_source": ("GET", "/api/v1/ws/{workspace}/source"),
+        "project_stats": ("GET", "/api/v1/ws/{workspace}/stats"),
         "file_status": ("GET", "/api/v1/ws/{workspace}/files"),
         "start_index": ("POST", "/api/v1/ws/{workspace}/index"),
         "job_status": ("GET", "/api/v1/ws/{workspace}/jobs/{job_id}"),
     }
-    QUERY_NAMES: ClassVar[dict[str, str]] = {"query": "q", "symbol_id": "id", "direction": "dir"}
+    QUERY_NAMES: ClassVar[dict[str, str]] = {
+        "query": "q",
+        "symbol_id": "id",
+        "direction": "dir",
+        "path_prefix": "prefix",
+    }
 
     def __init__(self, base_url: str, token: str) -> None:
         self.client = httpx.AsyncClient(base_url=base_url, headers={"Authorization": f"Bearer {token}"}, timeout=60.0)
@@ -161,6 +167,30 @@ def build_mcp(backend: Backend) -> MCPServer:
     )
     async def file_source(workspace: str, path: str, start: int | None = None, end: int | None = None) -> Any:
         return await backend.call("file_source", workspace=workspace, path=path, start=start, end=end)
+
+    @mcp.tool(
+        description="Size of a project: code, comment and blank lines, application and test code apart; "
+        "share per language; symbols by kind; the largest files and functions. group_by is language, "
+        "subproject, folder (one level below path_prefix) or file. Generated files are left out unless "
+        "include_generated."
+    )
+    async def get_project_stats(
+        workspace: str,
+        group_by: str = "language",
+        path_prefix: str = "",
+        include_tests: bool = True,
+        include_generated: bool = False,
+        limit: int = 100,
+    ) -> Any:
+        return await backend.call(
+            "project_stats",
+            workspace=workspace,
+            group_by=group_by,
+            path_prefix=path_prefix,
+            include_tests=include_tests,
+            include_generated=include_generated,
+            limit=limit,
+        )
 
     @mcp.tool(
         description="Index status of files: fresh, stale (changed since indexed), failed or skipped, with the "

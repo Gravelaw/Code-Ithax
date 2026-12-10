@@ -139,7 +139,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] Open in editor (VS Code, JetBrains, custom command)
 
-- [ ] Line counts per file (code, comment, blank); Project Stats screen with language share, size by folder and symbol counts
+- [ ] Line counts per file (code, comment, blank); Project Stats screen with language share, size by folder and symbol counts (counts, REST and MCP `get_project_stats` done; screen not yet)
 
 - [ ] Adopted features, part 1 (clean-room): combined graph and code view, module clusters for the overview, bookmarks, custom node labels, colours and tooltips
 

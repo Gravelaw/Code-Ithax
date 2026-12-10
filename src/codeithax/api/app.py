@@ -190,6 +190,18 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         """Lines of an indexed file; start and end are 1-based and inclusive."""
         return await call(services.file_source, ws, path, start, end)
 
+    @app.get("/api/v1/ws/{ws}/stats", response_model=m.ProjectStatsOut)
+    async def stats(
+        ws: str,
+        group_by: str = "language",
+        prefix: str = "",
+        include_tests: bool = True,
+        include_generated: bool = False,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        """Line counts, language share, symbol counts by kind, and the largest files and functions."""
+        return await call(services.project_stats, ws, group_by, prefix, include_tests, include_generated, limit)
+
     # -- WebSocket (ADR-19): hello/capabilities, request/response, events with seq/since ----------
     RPC: dict[str, Callable[..., Any]] = {
         "list_workspaces": services.list_workspaces,
@@ -198,6 +210,7 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         "symbol_edges": services.symbol_edges,
         "file_outline": services.file_outline,
         "file_source": services.file_source,
+        "project_stats": services.project_stats,
         "file_status": services.file_status,
         "start_index": services.start_index,
         "job_status": services.job_status,

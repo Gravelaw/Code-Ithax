@@ -197,6 +197,138 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "LanguageShareOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "integer"
+          },
+          "code_share": {
+            "title": "Code Share",
+            "type": "number"
+          },
+          "file_share": {
+            "title": "File Share",
+            "type": "number"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "lang": {
+            "title": "Lang",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lang",
+          "files",
+          "code",
+          "file_share",
+          "code_share"
+        ],
+        "title": "LanguageShareOut",
+        "type": "object"
+      },
+      "LargestFileOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "integer"
+          },
+          "lang": {
+            "title": "Lang",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "lang",
+          "code"
+        ],
+        "title": "LargestFileOut",
+        "type": "object"
+      },
+      "LargestFunctionOut": {
+        "properties": {
+          "end_line": {
+            "title": "End Line",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "lines": {
+            "title": "Lines",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "qualname": {
+            "title": "Qualname",
+            "type": "string"
+          },
+          "start_line": {
+            "title": "Start Line",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "qualname",
+          "kind",
+          "path",
+          "start_line",
+          "end_line",
+          "lines"
+        ],
+        "title": "LargestFunctionOut",
+        "type": "object"
+      },
+      "LineTotalsOut": {
+        "properties": {
+          "blank": {
+            "title": "Blank",
+            "type": "integer"
+          },
+          "code": {
+            "title": "Code",
+            "type": "integer"
+          },
+          "comment": {
+            "title": "Comment",
+            "type": "integer"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "files",
+          "code",
+          "comment",
+          "blank"
+        ],
+        "title": "LineTotalsOut",
+        "type": "object"
+      },
       "OpenWorkspace": {
         "properties": {
           "root": {
@@ -328,6 +460,98 @@
         "title": "OutlineOut",
         "type": "object"
       },
+      "ProjectStatsOut": {
+        "properties": {
+          "app": {
+            "$ref": "#/components/schemas/LineTotalsOut"
+          },
+          "generated_files": {
+            "title": "Generated Files",
+            "type": "integer"
+          },
+          "group_by": {
+            "enum": [
+              "language",
+              "subproject",
+              "folder",
+              "file"
+            ],
+            "title": "Group By",
+            "type": "string"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/StatsGroupOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "include_generated": {
+            "title": "Include Generated",
+            "type": "boolean"
+          },
+          "include_tests": {
+            "title": "Include Tests",
+            "type": "boolean"
+          },
+          "languages": {
+            "items": {
+              "$ref": "#/components/schemas/LanguageShareOut"
+            },
+            "title": "Languages",
+            "type": "array"
+          },
+          "largest_files": {
+            "items": {
+              "$ref": "#/components/schemas/LargestFileOut"
+            },
+            "title": "Largest Files",
+            "type": "array"
+          },
+          "largest_functions": {
+            "items": {
+              "$ref": "#/components/schemas/LargestFunctionOut"
+            },
+            "title": "Largest Functions",
+            "type": "array"
+          },
+          "path_prefix": {
+            "title": "Path Prefix",
+            "type": "string"
+          },
+          "symbol_kinds": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Symbol Kinds",
+            "type": "object"
+          },
+          "tests": {
+            "$ref": "#/components/schemas/LineTotalsOut"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path_prefix",
+          "group_by",
+          "include_tests",
+          "include_generated",
+          "app",
+          "tests",
+          "generated_files",
+          "languages",
+          "groups",
+          "truncated",
+          "symbol_kinds",
+          "largest_files",
+          "largest_functions"
+        ],
+        "title": "ProjectStatsOut",
+        "type": "object"
+      },
       "SourceOut": {
         "properties": {
           "end_line": {
@@ -372,6 +596,52 @@
           "stale"
         ],
         "title": "SourceOut",
+        "type": "object"
+      },
+      "StatsGroupOut": {
+        "properties": {
+          "blank": {
+            "title": "Blank",
+            "type": "integer"
+          },
+          "code": {
+            "title": "Code",
+            "type": "integer"
+          },
+          "comment": {
+            "title": "Comment",
+            "type": "integer"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "languages": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Languages",
+            "type": "object"
+          },
+          "symbols": {
+            "title": "Symbols",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "files",
+          "code",
+          "comment",
+          "blank",
+          "key",
+          "symbols",
+          "languages"
+        ],
+        "title": "StatsGroupOut",
         "type": "object"
       },
       "SymbolDetailOut": {
@@ -1216,6 +1486,96 @@
           }
         },
         "summary": "Source"
+      }
+    },
+    "/api/v1/ws/{ws}/stats": {
+      "get": {
+        "description": "Line counts, language share, symbol counts by kind, and the largest files and functions.",
+        "operationId": "stats_api_v1_ws__ws__stats_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_by",
+            "required": false,
+            "schema": {
+              "default": "language",
+              "title": "Group By",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prefix",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Prefix",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_tests",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Tests",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_generated",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Generated",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectStatsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stats"
       }
     },
     "/api/v1/ws/{ws}/symbol": {
