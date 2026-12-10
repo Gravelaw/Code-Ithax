@@ -108,3 +108,31 @@ jobs:
       - run: uv sync --locked
       - run: uv run codeithax doctor
       - run: uv run pytest -q
+
+  # Frontend: lint, typecheck, test, npm licences and build (scripts/check_web.sh).
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      # This repository uses SHA-256 object IDs. actions/checkout creates a SHA-1 repository and then
+      # cannot fetch a 64-character commit ID ("couldn't find remote ref"), so check out by hand.
+      - name: Checkout (SHA-256 repository)
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch -q --no-tags --depth=1 origin "$GITHUB_REF"
+          git checkout -q --detach FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22" # latest 22.x; web/package.json needs 22.22.2 or later
+      # pnpm comes from the packageManager field in web/package.json.
+      - run: corepack enable
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - run: uv sync --locked
+      - run: scripts/check_web.sh
