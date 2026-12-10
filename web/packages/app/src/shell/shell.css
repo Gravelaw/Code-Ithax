@@ -231,3 +231,6 @@
   line-height: var(--type-reading-sm-line);
   white-space: pre-wrap;
 }
+.cx-status-warn {
+  color: var(--warn);
+}
