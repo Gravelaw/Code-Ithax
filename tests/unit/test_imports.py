@@ -254,3 +254,38 @@ def test_incremental_equals_full_when_modules_change(
     index_workspace(root, st)
     assert st.edge_snapshot() == _edges(root, tmp_path / "full")
     st.close()
+
+
+def test_import_of_a_dotted_module_binds_the_submodule(tmp_path: Path) -> None:
+    """``import pkg.tools`` loads the submodule even when the package also defines a name ``tools``;
+    ``from pkg import tools`` takes the package's attribute, as Python does."""
+    root = _project(
+        tmp_path / "p",
+        {
+            "pkg/__init__.py": "def tools():\n    pass\n",
+            "pkg/tools.py": "def hammer():\n    pass\n",
+            "a.py": "import pkg.tools\n\ndef run():\n    pkg.tools.hammer()\n",
+            "b.py": "from pkg import tools\n",
+        },
+    )
+    edges = _edges(root, tmp_path / "d")
+    assert ("py:a.py:<module>", "py:pkg/tools.py:<module>", "imports", "medium") in edges
+    assert not any(e[0] == "py:a.py:<module>" and e[1] == "py:pkg/__init__.py:tools" for e in edges)
+    assert ("py:a.py:run", "py:pkg/tools.py:hammer", "calls", "medium") in edges
+    assert ("py:b.py:<module>", "py:pkg/__init__.py:tools", "imports", "medium") in edges
+
+
+def test_a_sibling_in_a_plain_folder_keeps_its_low_confidence_edge(tmp_path: Path) -> None:
+    """``scripts/main.py`` run as a script can ``import helper`` from its own folder. That depends on how
+    it is run, so the import tier neither binds it nor marks it a library: the name fallback keeps its
+    low-confidence edge."""
+    root = _project(
+        tmp_path / "p",
+        {
+            "scripts/helper.py": "def make_report():\n    pass\n",
+            "scripts/main.py": "import helper\nfrom helper import make_report\n\ndef run():\n"
+            "    helper.make_report()\n    make_report()\n",
+        },
+    )
+    edges = _edges(root, tmp_path / "d")
+    assert ("py:scripts/main.py:run", "py:scripts/helper.py:make_report", "calls", "low") in edges

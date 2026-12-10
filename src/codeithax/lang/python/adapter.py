@@ -298,10 +298,9 @@ class _Extractor:
                 else:
                     head = full.split(".")[0]
                     self.facts.imports.append(ImportFact(head, head, None, line))
-                mod, _, last = full.rpartition(".")
-                self.facts.references.append(
-                    Reference(owner_q, last, EdgeKind.IMPORTS, line, 0, None, None, mod or None)
-                )
+                # The whole dotted name, unqualified: `import a.b` loads the module a.b, never a name `b`
+                # defined in a/__init__.py, which `from a import b` would take first.
+                self.facts.references.append(Reference(owner_q, full, EdgeKind.IMPORTS, line))
             return
         module = self._from_module(stmt.child_by_field_name("module_name"))
         if module is None:
