@@ -15,8 +15,12 @@ export default defineConfig({
         target: server,
         ws: true,
         changeOrigin: true,
-        // The server only accepts its own Origin (ADR-18); the dev proxy is a non-browser client.
-        configure: (proxy) => proxy.on("proxyReq", (req) => req.removeHeader("origin")),
+        // The server only accepts its own Origin (ADR-18): present the dev page as the server's origin
+        // instead of dropping the header, so the check still runs.
+        configure: (proxy) =>
+          proxy.on("proxyReq", (req) => {
+            if (req.getHeader("origin")) req.setHeader("origin", server);
+          }),
       },
       "/launch": { target: server, changeOrigin: true },
     },

@@ -225,6 +225,8 @@ def test_serves_web_app_with_deep_links(services: Services, tmp_path: Path) -> N
         assert c.get("/..%2Fsecret.txt").text == "<div id=root></div>"  # never leaves the folder
         missing = c.get("/api/v1/nope")
         assert missing.status_code == 404 and missing.json()["code"] == "not_found"
+        wrong_method = c.get("/api/v1/ws/w1/index")  # a POST route
+        assert wrong_method.status_code == 405 and wrong_method.json()["code"] == "method_not_allowed"
 
 
 def test_explains_when_web_app_is_not_built(services: Services, tmp_path: Path) -> None:
