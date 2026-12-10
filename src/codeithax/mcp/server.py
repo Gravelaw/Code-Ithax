@@ -102,8 +102,9 @@ class RemoteBackend:
             for k, v in params.items()
             if k not in {"workspace", "job_id"} and v is not None
         }
-        if isinstance(query.get("kinds"), list):
-            query["kinds"] = ",".join(query["kinds"])
+        for k, v in query.items():
+            if isinstance(v, list):
+                query[k] = ",".join(v)
         r = await self.client.request(verb, path, params=query)
         self._raise(r)
         return r.json()
@@ -116,9 +117,22 @@ def build_mcp(backend: Backend) -> MCPServer:
     async def list_workspaces() -> Any:
         return await backend.call("list_workspaces")
 
-    @mcp.tool(description="Find functions, classes, methods and variables by name or words in their docstring.")
-    async def search_symbols(workspace: str, query: str, limit: int = 20) -> Any:
-        return await backend.call("search_symbols", workspace=workspace, query=query, limit=limit)
+    @mcp.tool(
+        description="Find functions, classes, methods and variables by name or words in their docstring. "
+        "Narrow with kind (e.g. ['function', 'method'], from: " + ", ".join(Services.SYMBOL_KINDS) + ") "
+        "and lang (e.g. ['py']). Page with offset."
+    )
+    async def search_symbols(
+        workspace: str,
+        query: str,
+        kind: list[str] | None = None,
+        lang: list[str] | None = None,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> Any:
+        return await backend.call(
+            "search_symbols", workspace=workspace, query=query, kind=kind, lang=lang, limit=limit, offset=offset
+        )
 
     @mcp.tool(description="One symbol: location, signature, docstring, children, callers and callees.")
     async def get_symbol(workspace: str, symbol_id: str) -> Any:

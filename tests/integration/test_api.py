@@ -79,6 +79,12 @@ def test_search_symbol_and_edges(client: TestClient, services: Services, py_smal
         params={"id": "py:pkg/geometry.py:Circle", "dir": "out", "kinds": "contains"},
     ).json()
     assert len(edges["items"]) == 3
+    classes = client.get(f"/api/v1/ws/{wid}/symbols", params={"q": "circle", "kind": "class", "lang": "py"}).json()
+    assert [i["id"] for i in classes["items"]] == ["py:pkg/geometry.py:Circle"]
+    both = client.get(f"/api/v1/ws/{wid}/symbols", params={"q": "r", "kind": "function,method"}).json()
+    assert {i["kind"] for i in both["items"]} == {"function", "method"}
+    r = client.get(f"/api/v1/ws/{wid}/symbols", params={"q": "circle", "kind": "nope"})
+    assert r.status_code == 400 and r.json()["code"] == "bad_request"
     outline = client.get(f"/api/v1/ws/{wid}/outline", params={"path": "pkg/geometry.py"}).json()
     assert [i["name"] for i in outline["items"]] == ["geometry"]
 
@@ -125,6 +131,10 @@ def test_websocket_hello_request_and_events(client: TestClient, services: Servic
         )
         resp = ws.receive_json()
         assert resp["id"] == 7 and resp["result"]["items"][0]["name"] == "square"
+        params = {"wid": wid, "query": "r", "kind": ["function"], "lang": "py"}
+        ws.send_text(json.dumps({"type": "request", "id": 10, "method": "search_symbols", "params": params}))
+        resp = ws.receive_json()
+        assert resp["id"] == 10 and [i["id"] for i in resp["result"]["items"]] == ["py:pkg/app.py:total_area"]
         ws.send_text(
             json.dumps(
                 {"type": "request", "id": 9, "method": "file_status", "params": {"wid": wid, "status": "failed"}}
@@ -163,6 +173,11 @@ async def test_mcp_tools_local(services: Services, py_small: Path) -> None:
     assert page["offset"] == 1 and len(page["items"]) == 1
     found = await _tool(mcp, "search_symbols", {"workspace": wid, "query": "total"})
     assert found["items"][0]["id"] == "py:pkg/app.py:total_area"
+    args = {"workspace": wid, "query": "circle", "kind": ["class"], "lang": ["py"]}
+    classes = await _tool(mcp, "search_symbols", args)
+    assert [i["id"] for i in classes["items"]] == ["py:pkg/geometry.py:Circle"]
+    with pytest.raises(ToolError, match="unknown kind"):
+        await mcp.call_tool("search_symbols", {"workspace": wid, "query": "circle", "kind": ["nope"]})
     # Called directly the SDK raises; over the protocol it becomes an isError result.
     with pytest.raises(ToolError, match="bad_symbol_id"):
         await mcp.call_tool("get_symbol", {"workspace": wid, "symbol_id": "bad"})

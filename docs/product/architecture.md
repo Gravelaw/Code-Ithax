@@ -375,7 +375,7 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /workspaces, POST /workspaces | List and add workspaces |
 | POST /workspaces/{ws}/index | Start a full or precise index job |
 | GET /ws/{ws}/tree?path= | Tree children for a folder, file or class |
-| GET /ws/{ws}/symbols/search?q= | Full-text symbol search |
+| GET /ws/{ws}/symbols?q=&kind=&lang= | Full-text symbol search; kind and lang take comma-separated lists |
 | GET /ws/{ws}/symbols/{id} | Symbol detail, source span and counts |
 | GET /ws/{ws}/graph/overview?level=module | Aggregated overview graph |
 | GET /ws/{ws}/graph/focus/{id}?depth=2&kinds= | Neighbourhood graph |

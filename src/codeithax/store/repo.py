@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -571,15 +571,37 @@ class Store:
         row = self._conn.execute(self._SYMBOL_SELECT + " WHERE si.s=?", (symbol_id,)).fetchone()
         return self._symbol(row) if row else None
 
-    def search_symbols(self, query: str, limit: int = 50, offset: int = 0) -> list[SymbolRow]:
+    def search_symbols(
+        self,
+        query: str,
+        limit: int = 50,
+        offset: int = 0,
+        kinds: Sequence[SymbolKind] = (),
+        langs: Sequence[str] = (),
+    ) -> list[SymbolRow]:
+        """Full-text search over names, qualified names, signatures and docstrings.
+
+        ``kinds`` and ``langs`` narrow the hits; an empty sequence means no filter. The filters are
+        applied before LIMIT/OFFSET, so a page is always full when enough symbols match.
+        """
         terms = [t for t in "".join(ch if ch.isalnum() or ch == "_" else " " for ch in query).split() if t]
         if not terms:
             return []
         match = " ".join(f'"{t}"*' for t in terms)
+        where = " WHERE symbols_fts MATCH ?"
+        params: list[object] = [match]
+        if kinds:
+            where += f" AND sy.kind IN ({','.join('?' * len(kinds))})"
+            params += [int(k) for k in kinds]
+        if langs:
+            where += f" AND f.lang IN ({','.join('?' * len(langs))})"
+            params += list(langs)
         rows = self._conn.execute(
             self._SYMBOL_SELECT
-            + " JOIN idx.symbols_fts fts ON fts.rowid=sy.sid WHERE symbols_fts MATCH ? ORDER BY rank LIMIT ? OFFSET ?",
-            (match, limit, offset),
+            + " JOIN idx.symbols_fts fts ON fts.rowid=sy.sid"
+            + where
+            + " ORDER BY rank LIMIT ? OFFSET ?",
+            (*params, limit, offset),
         ).fetchall()
         return [self._symbol(r) for r in rows]
 

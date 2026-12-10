@@ -5,19 +5,27 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from codeithax import API_VERSION, __version__
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.events import EventBus
 from codeithax.core.ids import SymbolId, SymbolIdError
-from codeithax.core.models import EdgeKind
-from codeithax.index.indexer import index_workspace
+from codeithax.core.models import EdgeKind, SymbolKind
+from codeithax.index.indexer import default_adapters, index_workspace
 from codeithax.runner.jobs import JobContext, JobManager
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
 from codeithax.store.repo import FileRow
 
-CAPABILITIES = ["symbols.search", "symbols.get", "symbols.edges", "files.status", "jobs", "events.seq"]
+CAPABILITIES = [
+    "symbols.search",
+    "symbols.search.filters",
+    "symbols.get",
+    "symbols.edges",
+    "files.status",
+    "jobs",
+    "events.seq",
+]
 
 
 class Services:
@@ -25,6 +33,7 @@ class Services:
         self.bus = EventBus()
         self.workspaces = WorkspaceRegistry()
         self.jobs = JobManager(self.bus, workers=workers)
+        self.langs = sorted({a.lang_id for a in default_adapters()})
 
     def close(self) -> None:
         self.jobs.shutdown()
@@ -126,12 +135,57 @@ class Services:
         except SymbolIdError as e:
             raise CodeIthaxError("bad_symbol_id", str(e)) from e
 
-    def search_symbols(self, wid: str, query: str, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+    SYMBOL_KINDS = tuple(k.name.lower() for k in SymbolKind)
+    LANG_ALIASES: ClassVar[dict[str, str]] = {"python": "py"}
+
+    @staticmethod
+    def _names(value: str | list[str] | None) -> list[str]:
+        """Filter values from any client: a list, or one comma-separated string (REST query)."""
+        if value is None:
+            return []
+        items = value.split(",") if isinstance(value, str) else value
+        if not isinstance(items, list) or not all(isinstance(v, str) for v in items):
+            raise CodeIthaxError("bad_request", "a filter must be a string or a list of strings")
+        return [v.strip().lower() for v in items if v.strip()]
+
+    def search_symbols(
+        self,
+        wid: str,
+        query: str,
+        limit: int = 50,
+        offset: int = 0,
+        kind: str | list[str] | None = None,
+        lang: str | list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Full-text symbol search (NAV-01), optionally narrowed to symbol kinds and languages.
+
+        ``kind`` takes names such as ``function`` or ``class``; ``lang`` takes adapter ids such as
+        ``py`` (``python`` is accepted too). Several values in one filter match any of them.
+        """
         if not query.strip():
             raise CodeIthaxError("bad_request", "query is empty")
+        kinds: list[SymbolKind] = []
+        for k in self._names(kind):
+            if k not in self.SYMBOL_KINDS:
+                raise CodeIthaxError("bad_request", f"unknown kind {k!r}; one of {', '.join(self.SYMBOL_KINDS)}")
+            kinds.append(SymbolKind[k.upper()])
+        langs: list[str] = []
+        for code in self._names(lang):
+            code = self.LANG_ALIASES.get(code, code)
+            if code not in self.langs:
+                raise CodeIthaxError("bad_request", f"unknown lang {code!r}; one of {', '.join(self.langs)}")
+            langs.append(code)
         limit = max(1, min(limit, 200))
-        rows = self.workspaces.get(wid).store.search_symbols(query, limit=limit, offset=offset)
-        return {"items": [asdict(r) for r in rows], "limit": limit, "offset": offset}
+        offset = max(0, offset)
+        store = self.workspaces.get(wid).store
+        rows = store.search_symbols(query, limit=limit, offset=offset, kinds=kinds, langs=langs)
+        return {
+            "items": [asdict(r) for r in rows],
+            "limit": limit,
+            "offset": offset,
+            "kind": [k.name.lower() for k in kinds],
+            "lang": langs,
+        }
 
     def get_symbol(self, wid: str, symbol_id: str) -> dict[str, Any]:
         self._check_id(symbol_id)
