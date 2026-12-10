@@ -39,9 +39,10 @@ that safe to review.
    - CI passes;
    - the last review refers to that commit (a review, or its "no major issues" reply), or to an
      earlier commit C that it differs from only by merges of `main` that leave the PR's own diff
-     unchanged: `git diff -U0 $(git merge-base C <main parent>) C | git patch-id` equals
-     `git diff -U0 <main parent> <head> | git patch-id` (no context lines, so `main` changing lines
-     next to the PR's does not count; name both IDs in the merge comment);
+     unchanged: `git diff $(git merge-base C <main parent>) C | git patch-id` equals
+     `git diff <main parent> <head> | git patch-id`; when the merged commits of `main` touch none of
+     the PR's files outside `docs/`, the same with `git diff -U0` will do (name both IDs in the merge
+     comment);
    - no review thread is unresolved;
    - `main` has not moved since that commit's base. If it has, merge `main` in, run the checks, push
      and wait for CI again.

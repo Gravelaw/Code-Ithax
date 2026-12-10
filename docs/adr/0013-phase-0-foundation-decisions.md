@@ -259,7 +259,8 @@ changes to code.
 
 ## ADR-26 Codex reviews pull requests; the role-review agents are removed
 
-Status: accepted 2026-12-10, by the repository owner. Replaces ADR-25 and its addendum.
+Status: accepted 2026-12-10, by the repository owner. Replaces ADR-25 and its addendum. Addendum
+below; amended with #59 (the reviewer reads the rules from `main`; the comment fallback).
 
 **Problem.** The `role-review` workflow (ADR-25) called the Anthropic API through workload identity
 federation. On 2026-12-10 the organisation reached its API usage limit until 2027-01-01, and because the
@@ -305,8 +306,9 @@ repository's rules, so it is not the author grading its own work; it uses the au
 not an API key or workflow, so no credential returns to this repository. Each head gets one review, posted
 word for word with its prompt as a PR review whose inline comments are threads (or, if GitHub refuses
 the review, as one comment with numbered findings answered by number); they are handled and resolved
-like Codex's, so an open P1 still blocks the merge. The reviewer reads AGENTS.md and the docs it names
-from `main`, so a pull request that changes the rules is reviewed against the rules it changes. The author still starts the reviewer and
+like Codex's, so an open P1 still blocks the merge. (Amended with #59: the reviewer reads AGENTS.md and
+the docs it names from `main`, so a pull request that changes the rules is reviewed against the rules it
+changes.) The author still starts the reviewer and
 posts its result: the prompt in the review and the owner's ability to re-review are the check on that. What it gives up: the reviewer and the
 author share a model family, so their blind spots overlap more than with Codex; the owner can still
 review any PR, and Codex resumes once its limit resets.
