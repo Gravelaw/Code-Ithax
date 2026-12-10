@@ -61,6 +61,8 @@ check (#50), review minors (#56).
    test status per symbol from the Tests work (TEST-*), not started. Everything else in the bar is
    built, over the graph, the file tree and the inspector lists.
 2. Open in editor on Index status, for the selected file, once `/editor` takes a path (backend item 4).
+3. Fold class boxes in the Focus graph (rest of VIEW-04, ADR-31): needs the member-of relation (each
+   symbol's parent) in `/graph/focus` from the backend lane.
 
 ## Repository layout
 
@@ -167,7 +169,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] Tree view, symbol search (FTS5), inspector Code and Relations tabs
 
-- [ ] Focus graph (SVG columns with file boxes, ADR-28; done) and call tree view (done, #46); collapse by file and class still to do
+- [ ] Focus graph (SVG columns with file boxes, ADR-28; done) and call tree view (done, #46); file boxes fold in place (ADR-31); class boxes still to do
 
 - [ ] Overview graph: server-side aggregation (done) and an SVG view with drill-down (ADR-27, #47)
 

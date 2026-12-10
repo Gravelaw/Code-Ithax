@@ -116,3 +116,46 @@ export function layout(
   const width = keys.length === 0 ? 0 : keys.length * (SIZE.colW + SIZE.colGap) - SIZE.colGap;
   return { boxes, placed, width, height: Math.max(0, height) };
 }
+
+/** Where an edge meets a symbol: its own row, or the header of the file box it is folded into. */
+export type Anchor = { x: number; y: number; box?: string };
+
+/** The key of a file box: a file can have a box in more than one column. */
+export const boxKey = (b: FileBox) => `${b.column}:${b.path}`;
+
+/** Folds the file boxes named in `collapsed` to their header (VIEW-04, ADR-31). The box holding the
+ * focus never folds. Boxes below a folded one in its column move up, symbols in a folded box are not
+ * drawn, and every symbol gets an anchor: its row, or the folded box's header, where its edges meet. */
+export function collapse(
+  focus: string,
+  drawn: { boxes: FileBox[]; placed: PlacedNode[]; width: number; height: number },
+  collapsed: Set<string>,
+): { boxes: (FileBox & { folded: boolean })[]; placed: PlacedNode[]; anchors: Map<string, Anchor>; height: number } {
+  const folded = (b: FileBox) => collapsed.has(boxKey(b)) && !b.nodes.includes(focus);
+  const shift = new Map<string, number>(); // box key: how far it moves up
+  const lift = new Map<number, number>(); // column: total height folded away so far
+  const boxes = drawn.boxes.map((b) => {
+    const up = lift.get(b.column) ?? 0;
+    shift.set(boxKey(b), up);
+    const f = folded(b);
+    const h = f ? SIZE.head + SIZE.pad : b.h;
+    lift.set(b.column, up + (b.h - h));
+    return { ...b, y: b.y - up, h, folded: f };
+  });
+  const byNode = new Map<string, FileBox & { folded: boolean }>();
+  for (const b of boxes) for (const id of b.nodes) byNode.set(`${b.column}:${id}`, b);
+  const anchors = new Map<string, Anchor>();
+  const placed: PlacedNode[] = [];
+  for (const p of drawn.placed) {
+    const b = byNode.get(`${p.column}:${p.id}`);
+    if (b?.folded) {
+      anchors.set(p.id, { x: b.x + SIZE.pad, y: b.y + 4, box: boxKey(b) });
+      continue;
+    }
+    const y = p.y - (b ? (shift.get(boxKey(b)) ?? 0) : 0);
+    anchors.set(p.id, { x: p.x, y });
+    placed.push({ ...p, y });
+  }
+  const height = Math.max(0, ...boxes.map((b) => b.y + b.h));
+  return { boxes, placed, anchors, height };
+}

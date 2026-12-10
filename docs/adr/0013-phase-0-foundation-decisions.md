@@ -478,3 +478,31 @@ HTTP MCP clients hold the same session token as the UI, so the token alone canno
 - The JetBrains link needs the IDE's protocol handler registered (the Toolbox App or the IDE does this
   on most systems); where it is missing, the custom command (`idea`, `pycharm`, `clion` with
   `--line {line} {path}`) does the same.
+
+## ADR-31 The Focus graph folds file boxes in place
+
+Status: accepted 2026-12-10 (VIEW-04). Narrows ADR-28, which ruled out in-place expand and collapse.
+
+**Problem.** VIEW-04 asks to expand and collapse nodes by file, class and module. ADR-28 made the Focus
+graph refocus on click instead, and ruled out folding in place. With 2 or 3 steps a busy file box fills
+a column, and a person who only cares about one file's links has no way to set the rest aside.
+
+**Decision.**
+- Each file box in the Focus graph has a fold button in its header ("Collapse PATH (N symbols)",
+  `aria-expanded`). A folded box shows only its header, with the path and the symbol count. The boxes
+  below it in that column move up. The box that holds the symbol in focus has no fold button.
+- Folding changes only the drawing (`collapse` in `focus/layout.ts`). Columns and the order of boxes
+  come from the unfolded layout, so nothing else moves sideways. A symbol in a folded box anchors at
+  that box's header. Its edges end there, and edges with the same two ends and kind become one line
+  with a count in its hover text. The line keeps the weakest confidence among them, so a `~` or `?`
+  mark is never lost. Edges inside one folded box are not drawn. The table view still lists every edge.
+- Folds belong to the symbol in focus: focusing another symbol starts with every box open.
+- A file is a module in Python, JavaScript and TypeScript, so folding a file box covers modules there.
+
+**Consequences.**
+- No server change, no new dependency, and the layout stays the one ADR-28 describes.
+- Class boxes (members drawn inside their class) and C++ namespaces are not folded yet: the focus graph
+  draws symbols, not classes as containers, and that needs the member-of relation in `/graph/focus`.
+  VIEW-04 stays partial until then.
+- Replaces only ADR-28's "rules out in-place expand and collapse" for file boxes; clicking a symbol still
+  focuses it.

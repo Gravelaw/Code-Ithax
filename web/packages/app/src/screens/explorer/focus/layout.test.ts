@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { fitPath } from "../FocusGraph.tsx";
-import { columns, type FocusEdge, type FocusNode, layout } from "./layout.ts";
+import { fitPath, foldLines } from "../FocusGraph.tsx";
+import { collapse, columns, type FocusEdge, type FocusNode, layout, SIZE } from "./layout.ts";
 
 const e = (src: string, dst: string): FocusEdge => ({
   src,
@@ -49,5 +49,46 @@ describe("focus graph layout", () => {
   it("shortens a long file path from the front so its name stays visible", () => {
     expect(fitPath("codeithax/services/workspaces.py")).toBe("…hax/services/workspaces.py");
     expect(fitPath("a/b.py")).toBe("a/b.py");
+  });
+});
+
+describe("folding file boxes", () => {
+  // f calls a and b in one file and c in another; a calls b inside that file.
+  const nodes = [n("f", "m.py", 0), n("a", "x.py", 1), n("b", "x.py", 1), n("c", "y.py", 1)];
+  const edges = [e("f", "a"), e("f", "b"), e("f", "c"), e("a", "b")];
+  it("folds a box to its header, moves the boxes below it up, and anchors its symbols there", () => {
+    const drawn = layout("f", nodes, edges);
+    const open = collapse("f", drawn, new Set());
+    expect(open.placed.map((p) => p.id).sort()).toEqual(["a", "b", "c", "f"]);
+    const shut = collapse("f", drawn, new Set(["1:x.py"]));
+    const x = shut.boxes.find((b) => b.path === "x.py");
+    const y = shut.boxes.find((b) => b.path === "y.py");
+    expect(x?.folded).toBe(true);
+    expect(x?.h).toBe(SIZE.head + SIZE.pad);
+    expect(y?.y).toBe((x?.y ?? 0) + (x?.h ?? 0) + SIZE.boxGap);
+    expect(shut.placed.map((p) => p.id).sort()).toEqual(["c", "f"]);
+    expect(shut.anchors.get("a")?.box).toBe("1:x.py");
+    expect(shut.anchors.get("c")?.box).toBeUndefined();
+    expect(shut.height).toBeLessThan(open.height);
+  });
+  it("never folds the box that holds the focus", () => {
+    const shut = collapse("f", layout("f", nodes, edges), new Set(["0:m.py"]));
+    expect(shut.boxes.find((b) => b.path === "m.py")?.folded).toBe(false);
+    expect(shut.placed.some((p) => p.id === "f")).toBe(true);
+  });
+  it("draws one counted line per pair of ends and kind, keeps the weakest confidence, and drops lines inside a folded box", () => {
+    const shut = collapse("f", layout("f", nodes, edges), new Set(["1:x.py"]));
+    const drawnEdge = (src: string, dst: string, confidence: "low" | "medium" | "high") => ({
+      ...e(src, dst),
+      confidence,
+      line: null,
+    });
+    const lines = foldLines(
+      [drawnEdge("f", "a", "medium"), drawnEdge("f", "b", "low"), drawnEdge("a", "b", "medium")],
+      shut.anchors,
+    );
+    expect(lines).toHaveLength(1);
+    expect(lines[0]?.count).toBe(2);
+    expect(lines[0]?.edge.confidence).toBe("low");
   });
 });

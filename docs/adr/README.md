@@ -25,3 +25,4 @@ checks in AGENTS.md "Code Review Rules" (ADR-26).
 | 28 | The Focus graph draws its own column layout in SVG; no graph library | [0013](0013-phase-0-foundation-decisions.md#adr-28-the-focus-graph-draws-its-own-column-layout-in-svg-no-graph-library) |
 | 29 | C++ symbols: overload tags, declarations and includes | [0013](0013-phase-0-foundation-decisions.md#adr-29-c-symbols-overload-tags-declarations-and-includes) |
 | 30 | Open in editor: links for VS Code and JetBrains, and the user's own command run without a shell | [0013](0013-phase-0-foundation-decisions.md#adr-30-open-in-editor-links-for-vs-code-and-jetbrains-and-the-users-own-command-run-without-a-shell) |
+| 31 | The Focus graph folds file boxes in place (narrows ADR-28) | [0013](0013-phase-0-foundation-decisions.md#adr-31-the-focus-graph-folds-file-boxes-in-place) |
