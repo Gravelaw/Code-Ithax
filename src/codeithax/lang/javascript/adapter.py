@@ -87,8 +87,8 @@ def _count_lines(root: Node, src: bytes, lang: Language) -> tuple[int, int, int]
             if name == "string":
                 in_string.update(range(r0 + 1, r1 + 1))
                 continue
-            if r0 < len(lines) and not lines[r0][:c0].strip():
-                comment.add(r0)
+            if r0 < len(lines) and not lines[r0][:c0].strip() and (r1 > r0 or not lines[r0][c1:].strip()):
+                comment.add(r0)  # nothing but the comment on its first line (and its last, for one line)
             comment.update(range(r0 + 1, r1))  # inside a block comment
             if r1 > r0 and r1 < len(lines) and not lines[r1][c1:].strip():
                 comment.add(r1)
@@ -108,6 +108,17 @@ def _string(node: Node | None) -> str | None:
     if node is None or node.type != "string":
         return None
     return "".join(_text(c) for c in node.named_children if c.type == "string_fragment")
+
+
+def _member_name(key: Node | None) -> str:
+    """A class member's name as written (``area``, ``#secret``, ``"a-b"`` without quotes, ``0``), or ""
+    for a computed one (``[Symbol.iterator]``) or one with a dot, which would read as nesting in its ID."""
+    if key is None:
+        return ""
+    name = _string(key) if key.type == "string" else _text(key)
+    if key.type not in {"property_identifier", "private_property_identifier", "number", "string"} or not name:
+        return ""
+    return "" if "." in name else name
 
 
 def _dotted(node: Node | None) -> str | None:
@@ -282,11 +293,11 @@ class _Extractor:
         body = node.child_by_field_name("body")
         parts = body.named_children if body is not None else []
         # An overload signature followed by its implementation is not a second symbol (as in _block).
-        implemented = {_text(m.child_by_field_name("name")) for m in parts if m.type == "method_definition"}
+        implemented = {_member_name(m.child_by_field_name("name")) for m in parts if m.type == "method_definition"}
         for m in parts:
             key = m.child_by_field_name("name") or m.child_by_field_name("property")
             value = m.child_by_field_name("value")
-            mname = _text(key)
+            mname = _member_name(key)
             if m.type == "method_definition" and mname:
                 members.setdefault(mname, self._function(m, m, mname, qual, qual, SymbolKind.METHOD))
             elif m.type in {"abstract_method_signature", "method_signature"} and mname and mname not in implemented:
@@ -295,7 +306,7 @@ class _Extractor:
                 members.setdefault(mname, self._function(value, m, mname, qual, qual, SymbolKind.METHOD))
             elif value is not None:
                 self._calls(value, qual, qual)
-            elif m.type == "class_static_block":
+            elif m.type in {"class_static_block", "method_definition"}:  # a computed name: not a symbol
                 self._calls(m, qual, qual)
 
     # -- imports and exports ---------------------------------------------------------
@@ -455,6 +466,9 @@ class TypeScriptAdapter(JavaScriptAdapter):
     lang_id: str = "ts"
     file_globs: tuple[str, ...] = ("*.ts", "*.tsx", "*.mts", "*.cts")
     _language = _TS
+
+    def detect_projects(self, root: Path) -> list[SubProject]:  # package.json is the JavaScript adapter's
+        return [SubProject(root=root, name=root.name, kind="typescript")] if (root / "tsconfig.json").exists() else []
 
     def __init__(self) -> None:
         super().__init__()
