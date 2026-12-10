@@ -51,11 +51,16 @@ because the file watcher and every later phase build on the index being right.
 
 **Frontend lane** (G0 lists the UI shell; it has not been started)
 
-1. Frontend shell (G0): `web/` pnpm workspace, API client generated from the OpenAPI schema, design
+1. Design fixes before the shell builds on them (NFR-16, VIEW-05, VIEW-06, IDX-09): `edge`, `line`
+   and Paper `chart-2` tokens reach 3:1; a focus-ring token; selection and coverage marks get a cue
+   beyond colour; a 12px type floor; one edge-style table (resolve VIEW-06 against the zoom-levels
+   section); boards for the filter bar, search facets and per-file index status; self-hosted fonts
+   (NFR-09); `skipped` added to the IDX-09 spec row.
+2. Frontend shell (G0): `web/` pnpm workspace, API client generated from the OpenAPI schema, design
    tokens from `design/system/tokens.json`, three-pane layout, theme, command palette.
-2. Explorer (NAV-01, NAV-02, VIEW-05): tree, symbol search with kind and language filters, inspector
+3. Explorer (NAV-01, NAV-02, VIEW-05): tree, symbol search with kind and language filters, inspector
    Code and Relations tabs.
-3. Index status screen (IDX-09): fresh, stale, failed and skipped files with the parser error.
+4. Index status screen (IDX-09): fresh, stale, failed and skipped files with the parser error.
 
 ## Repository layout
 
