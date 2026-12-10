@@ -167,21 +167,50 @@ def test_module_added_later_resolves_on_next_index(tmp_path: Path) -> None:
             },
             {"lib/__init__.py": "", "lib/core.py": "def go():\n    pass\n"},
         ),
+        # a re-export in another file is pointed elsewhere
+        (
+            {
+                "pkg/__init__.py": "from ._impl import Thing\n",
+                "pkg/_impl.py": "class Thing:\n    pass\n",
+                "pkg/_other.py": "class Thing:\n    pass\n",
+                "app.py": "from pkg import Thing\n\ndef run():\n    Thing()\n",
+            },
+            {"pkg/__init__.py": "from ._other import Thing\n"},
+        ),
+        # a folder stops being a package, which changes the module names under it
+        (
+            {
+                "src/lib/__init__.py": "",
+                "src/lib/core.py": "def go():\n    pass\n",
+                "app.py": "from lib.core import go\n\ndef run():\n    go()\n",
+            },
+            {"src/lib/__init__.py": None},
+        ),
         # a submodule binding is replaced by a name the package itself defines
         (
             {"pkg/__init__.py": "", "pkg/x.py": "", "app.py": "from pkg import x\n"},
             {"pkg/__init__.py": "def x():\n    pass\n"},
         ),
     ],
-    ids=["add_ambiguous_module", "add_twin_package", "package_name_shadows_submodule"],
+    ids=[
+        "add_ambiguous_module",
+        "add_twin_package",
+        "package_name_shadows_submodule",
+        "reexport_changes",
+        "package_marker_removed",
+    ],
 )
 def test_incremental_equals_full_when_modules_change(
-    tmp_path: Path, start: dict[str, str], added: dict[str, str]
+    tmp_path: Path, start: dict[str, str], added: dict[str, str | None]
 ) -> None:
     root = _project(tmp_path / "p", start)
     st = Store(tmp_path / "inc")
     index_workspace(root, st)
-    _project(root, added)
+    for rel, text in added.items():
+        if text is None:
+            (root / rel).unlink()
+        else:
+            _project(root, {rel: text})
     index_workspace(root, st)
     assert st.edge_snapshot() == _edges(root, tmp_path / "full")
     st.close()

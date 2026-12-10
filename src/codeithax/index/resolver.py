@@ -91,13 +91,14 @@ def _target(
 
 def resolve_imports(store: Store) -> int:
     """Bind what the import tables can bind. Returns the number of references bound."""
-    pending = store.pending_refs()
+    pending = store.import_candidates()
     if not pending:
         return 0
     bindings = store.import_bindings()
     indexes: dict[str, ModuleIndex] = {}
     bound: list[tuple[int, int]] = []
     external: list[int] = []
+    release: list[int] = []
     for ref in pending:
         namer = MODULE_NAMERS.get(ref["lang"])
         if namer is None:
@@ -114,11 +115,12 @@ def resolve_imports(store: Store) -> int:
         elif qualifier:
             head, _, rest = qualifier.partition(".")
             if head not in file_bindings:
-                continue  # a local object (self.x, obj.method): left to the name fallback
-            mod, imported = file_bindings[head]
-            base = f"{mod}.{imported}" if imported else mod
-            module = f"{base}.{rest}" if rest else base
-            target, local = _target(store, modules, bindings, module, name)
+                target, local = None, True  # a local object (self.x, obj.method): left to the name fallback
+            else:
+                mod, imported = file_bindings[head]
+                base = f"{mod}.{imported}" if imported else mod
+                module = f"{base}.{rest}" if rest else base
+                target, local = _target(store, modules, bindings, module, name)
         elif name in file_bindings:
             mod, imported = file_bindings[name]
             if imported:
@@ -127,11 +129,16 @@ def resolve_imports(store: Store) -> int:
                 target = modules.find(mod)
                 local = target is not None
         else:
-            continue
+            target, local = None, True  # no import binding: not this tier's ref
+        # Write only answers that differ from what is stored.
+        current = ref["dst"] if ref["how"] == "import" else None
         if target is not None:
-            bound.append((ref["id"], target))
+            if current != target:
+                bound.append((ref["id"], target))
         elif not local:
-            external.append(ref["id"])  # a library: never bound by name
-        # else: project code we could not follow; the name fallback may still bind it
-    store.bind_refs(bound, external)
-    return len(bound)
+            if ref["how"] != "external":
+                external.append(ref["id"])  # a library: never bound by name
+        elif ref["how"] in ("import", "external"):
+            release.append(ref["id"])  # project code we could not follow: left to the name fallback
+    store.bind_refs(bound, external, release)
+    return len(bound)  # answers that changed to a binding this pass

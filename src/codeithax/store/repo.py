@@ -263,17 +263,13 @@ class Store:
                         content_hash,
                     )
 
-            # A new definition can make a unique-name match ambiguous, or shadow a submodule that an
-            # import bound to: re-check those refs.
+            # A new definition can make a unique-name match ambiguous: re-check those refs. (The import
+            # tier re-checks every import-bound ref on each pass, so it needs nothing here.)
             names = sorted(new_names)
             for i in range(0, len(names), 500):
                 chunk = names[i : i + 500]
                 marks = ",".join("?" * len(chunk))
-                self._unresolve(c, f"how IN ('name', 'import') AND name_sid IN ({marks})", tuple(chunk))
-            if not old:
-                # A new file changes the module set: an import bound by suffix may now have an exact match
-                # or be ambiguous. Re-run the import tier for every import-bound ref (incremental == full).
-                self._unresolve(c, "how='import'", ())
+                self._unresolve(c, f"how='name' AND name_sid IN ({marks})", tuple(chunk))
 
             for r in facts.references:
                 src = new_sids.get(r.src_qualname)
@@ -345,13 +341,17 @@ class Store:
         )
 
     # ------------------------------------------------------------------ resolution inputs and outputs
-    def pending_refs(self) -> list[dict[str, Any]]:
-        """Unresolved refs that the import tier may bind (never-tried and previously external ones)."""
+    def import_candidates(self) -> list[dict[str, Any]]:
+        """Every ref the import tier decides: unresolved, external and import-bound ones.
+
+        Import results depend on other files (their names, re-exports, which folders are packages), so
+        the tier re-decides all of them on every pass and only changed answers are written. That keeps
+        an incremental index equal to a full one without tracking which file each answer came from.
+        """
         rows = self._conn.execute(
-            """SELECT r.id, r.file_id, p.s AS path, f.lang, n.s AS name, r.qualifier, r.kind
-               FROM idx.refs r JOIN idx.files f ON f.id=r.file_id JOIN idx.strs p ON p.id=f.path_sid
-               JOIN idx.strs n ON n.id=r.name_sid
-               WHERE r.dst IS NULL AND (r.how IS NULL OR r.how='external')"""
+            """SELECT r.id, r.file_id, f.lang, n.s AS name, r.qualifier, r.kind, r.dst, r.how
+               FROM idx.refs r JOIN idx.files f ON f.id=r.file_id JOIN idx.strs n ON n.id=r.name_sid
+               WHERE (r.dst IS NULL AND (r.how IS NULL OR r.how='external')) OR r.how='import'"""
         ).fetchall()
         return [dict(r) for r in rows]
 
@@ -382,13 +382,18 @@ class Store:
         ).fetchone()
         return int(row[0]) if row else None
 
-    def bind_refs(self, bound: list[tuple[int, int]], external: list[int]) -> None:
-        """Bind refs to targets found by import resolution (medium confidence); mark the rest external.
+    def bind_refs(self, bound: list[tuple[int, int]], external: list[int], release: list[int] | None = None) -> None:
+        """Apply import-tier answers: bind (medium confidence), mark external, or release to other tiers.
 
         External refs name an import binding whose target is not in the index (a library, or a module
-        not written yet); the name fallback skips them, and the import tier retries them each pass.
+        not written yet); the name fallback skips them. Refs that change answer are unbound first.
         """
         with self.tx() as c:
+            changed = [ref_id for ref_id, _ in bound] + list(external) + list(release or [])
+            for i in range(0, len(changed), 500):
+                chunk = changed[i : i + 500]
+                marks = ",".join("?" * len(chunk))
+                self._unresolve(c, f"id IN ({marks})", tuple(chunk))
             for ref_id, dst in bound:
                 row = c.execute(
                     """SELECT r.file_id, r.src, r.kind, r.line, r.args, f.content_hash
