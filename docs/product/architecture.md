@@ -124,7 +124,7 @@ Edges come from five static resolvers of rising precision, plus three other kind
 
 ## Graph data model and storage
 
-All data lives in one SQLite file per workspace, at `.codeithax/index.db`, in WAL mode so the UI, MCP and indexer can read while a writer works. Notes are also written as JSON files under `.codeithax/notes/` when the user enables git sharing. Moving notes between machines is plain git push and pull through GitHub, GitLab or any remote; there is no sync server. Each note is its own JSON file, so merges rarely conflict.
+Each workspace has two SQLite files in WAL mode under `~/.codeithax/workspaces/<key>/` (`core/paths.py`): `index.db`, the disposable code index rebuilt when `INDEX_SCHEMA_VERSION` changes, and `state.db`, user data with forward-only migrations. `state.db` is opened with `index.db` attached. Writes go through one writer connection, one transaction at a time; the indexer reads what it has just written there. The UI, MCP and CLI read through a second connection, so a read sees the last commit and never a file the indexer is half way through; `Store.snapshot()` keeps several reads (a symbol, its children, its edges) on one commit. Notes are also written as JSON files under `.codeithax/notes/` when the user enables git sharing. Moving notes between machines is plain git push and pull through GitHub, GitLab or any remote; there is no sync server. Each note is its own JSON file, so merges rarely conflict.
 
 ### Symbol ID format
 

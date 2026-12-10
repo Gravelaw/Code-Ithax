@@ -196,15 +196,16 @@ class Services:
     def get_symbol(self, wid: str, symbol_id: str) -> dict[str, Any]:
         self._check_id(symbol_id)
         store = self.workspaces.get(wid).store
-        sym = store.get_symbol(symbol_id)
-        if sym is None:
-            raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
-        return {
-            **asdict(sym),
-            "children": [asdict(c) for c in store.children(symbol_id)],
-            "callers": [asdict(e) for e in store.edges(symbol_id, "in")],
-            "callees": [asdict(e) for e in store.edges(symbol_id, "out")],
-        }
+        with store.snapshot():  # the symbol and its relations from one committed index
+            sym = store.get_symbol(symbol_id)
+            if sym is None:
+                raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
+            return {
+                **asdict(sym),
+                "children": [asdict(c) for c in store.children(symbol_id)],
+                "callers": [asdict(e) for e in store.edges(symbol_id, "in")],
+                "callees": [asdict(e) for e in store.edges(symbol_id, "out")],
+            }
 
     def symbol_edges(
         self, wid: str, symbol_id: str, direction: str = "out", kinds: list[str] | None = None
@@ -274,10 +275,11 @@ class Services:
 
     def file_outline(self, wid: str, path: str) -> dict[str, Any]:
         store = self.workspaces.get(wid).store
-        top = store.file_symbols(path)
-        if not top:
-            raise CodeIthaxError("not_found", f"no indexed file {path}")
-        return {
-            "path": path,
-            "items": [{**asdict(s), "children": [asdict(c) for c in store.children(s.id)]} for s in top],
-        }
+        with store.snapshot():
+            top = store.file_symbols(path)
+            if not top:
+                raise CodeIthaxError("not_found", f"no indexed file {path}")
+            return {
+                "path": path,
+                "items": [{**asdict(s), "children": [asdict(c) for c in store.children(s.id)]} for s in top],
+            }
