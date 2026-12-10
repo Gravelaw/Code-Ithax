@@ -70,22 +70,53 @@ class Services:
     def open_workspace(self, root: Path) -> dict[str, Any]:
         ws = self.workspaces.open(root)
         if self.watch and ws.id not in self._watchers:
-            watcher = Watcher(ws.root, lambda paths: self._on_files_changed(ws, paths))
+            watcher = Watcher(
+                ws.root,
+                lambda paths: self._on_files_changed(ws, paths),
+                on_state=lambda state, reason: self.bus.publish("watch.state", ws.id, state=state, reason=reason),
+            )
             self._watchers[ws.id] = watcher
             watcher.start()
         return self._ws_info(ws)
 
     def _on_files_changed(self, ws: Workspace, paths: set[str] | None) -> None:
-        """Called on the watcher's thread: re-index the changed files, or with None every file (a
-        full pass still reads only files whose size or time changed). It waits for a running index
-        job rather than joining it, because that job's walk may already be past the changed files."""
+        """Called on the watcher's thread. Changed files are re-indexed right here. A full pass (an
+        ignore file changed, or a branch switch changed hundreds of files) runs as an index job, so it
+        shows progress and can be cancelled; it still reads only files whose size or time changed.
+        Both wait for a running index rather than join it: its walk may be past the changed files."""
+        if paths is None:
+            self._submit_full_pass(ws)
+            return
         with ws.index_lock:
             if self._closing:
                 return
             rep = index_workspace(ws.root, ws.store, paths=paths)
         if rep.changed or rep.removed or rep.failed or rep.skipped_large:
-            extra = {} if paths is None else {"paths": sorted(paths)}
-            self.bus.publish("index.updated", ws.id, counts=ws.store.counts(), **extra)
+            self.bus.publish("index.updated", ws.id, counts=ws.store.counts(), paths=sorted(paths))
+
+    def _submit_full_pass(self, ws: Workspace) -> None:
+        def run(ctx: JobContext) -> dict[str, Any]:
+            with ws.index_lock:
+                with ws.full_pass_lock:
+                    if ws.full_pass_job == ctx.job_id:
+                        ws.full_pass_job = None  # the walk starts now: later changes need a new pass
+                if self._closing:
+                    return {}
+                rep = index_workspace(ws.root, ws.store, progress=ctx.progress, cancelled=ctx.cancelled)
+            self.bus.publish("index.updated", ws.id, counts=ws.store.counts())
+            return asdict(rep)
+
+        with ws.full_pass_lock:
+            if self._closing:
+                return
+            if ws.full_pass_job is not None:
+                waiting = ws.store.get_job(ws.full_pass_job)
+                if waiting is not None and waiting.state in ("queued", "running"):
+                    return  # that pass has not started its walk, so it will see this change too
+            # Submitted under the lock, so the job cannot look for its id before it is recorded.
+            ws.full_pass_job = self.jobs.submit(
+                ws.id, ws.store, "index", run, {"reason": "files changed"}, "system", exclusive=False
+            )
 
     def list_workspaces(self) -> list[dict[str, Any]]:
         return [self._ws_info(w) for w in self.workspaces.all()]
@@ -100,6 +131,7 @@ class Services:
             "name": ws.root.name,
             "trusted": ws.trusted,
             "counts": ws.store.counts(),
+            "watch": watcher.state if (watcher := self._watchers.get(ws.id)) else "off",
         }
 
     # -- indexing ------------------------------------------------------------------
