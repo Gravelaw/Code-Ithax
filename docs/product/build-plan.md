@@ -44,13 +44,8 @@ Explorer search (#22), inspector Code and Relations tabs (#27), file tree (#29),
    test for JS and TS.
 3. C++ adapter (IDX-02, IDX-03): includes, namespaces, classes, overload tags; `compile_commands.json`
    detection. The last language for G1.
-4. Owner-approved CI and review changes:
-   - role review: `openapi.json` reviewed by its diff, empty new files counted as shown;
-   - a CI job on the minimum SQLite version (3.43);
-   - a timed check of the 1 s re-index budget;
-   - the review-system tidy-ups (ADR-25): a dedicated exception in `review()`, `httpx.Response`
-     typing in the test fake, a renamed protected file reviewed under its old path too, and
-     "usually" wording in ADR-25.
+4. Owner-approved CI changes: a CI job on the minimum SQLite version (3.43); a timed check of the 1 s
+   re-index budget. (The role-review follow-ups are dropped: Codex replaced it, ADR-26.)
 5. Edge confidence filters in MCP and REST (IDX-05); open in editor (VS Code, JetBrains, custom).
 
 **Frontend lane** (restarted by the owner)
