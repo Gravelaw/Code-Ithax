@@ -20,7 +20,7 @@ class FakeSocket implements SocketLike {
   }
 }
 
-function setup() {
+function setup(jobs: unknown[] = []) {
   const requests: URL[] = [];
   const sockets: FakeSocket[] = [];
   const fetch = (async (req: Request) => {
@@ -32,6 +32,8 @@ function setup() {
           return { version: "0.1.0" };
         case "/api/v1/ws":
           return [{ id: "w1", name: "shapes", root: "/src/shapes", watch: "watching" }];
+        case "/api/v1/ws/w1/jobs":
+          return jobs;
         case "/api/v1/ws/w1/files":
           return { counts: { fresh: 1, stale: 0, failed: 0, skipped: 0 }, items: [] };
         default:
@@ -63,7 +65,7 @@ function setup() {
 
 afterEach(() => {
   cleanup();
-  useLive.setState({ status: "connecting", watch: undefined, jobs: {} }, false);
+  useLive.setState({ status: "connecting", watch: {}, jobs: {} });
 });
 
 describe("live updates", () => {
@@ -105,5 +107,31 @@ describe("live updates", () => {
     await waitFor(() => expect(requests.filter((u) => u.pathname.endsWith("/files")).length).toBeGreaterThan(before));
     act(() => s.onclose?.());
     expect(await screen.findByText("Reconnecting to the server")).toBeTruthy();
+  });
+
+  it("ignores watcher and job events from other workspaces", async () => {
+    const { sockets } = setup();
+    const footer = (await screen.findByText("Server 0.1.0")).closest("footer") as HTMLElement;
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    const s = sockets[0] as FakeSocket;
+    s.emit({ seq: 2, type: "watch.state", workspace: "w2", data: { state: "stopped", reason: "elsewhere" } });
+    s.emit({ seq: 3, type: "job.created", workspace: "w2", data: { id: "j9", type: "index", started_by: "system" } });
+    expect(footer.textContent).toContain("Watching for changes");
+    expect(footer.textContent).not.toContain("Indexing");
+  });
+
+  it("loads running jobs on connect and drops stale state on resync", async () => {
+    const { sockets } = setup([
+      { id: "j1", type: "index", state: "running", progress: 0.1, detail: null, started_by: "user" },
+      { id: "j0", type: "index", state: "done", progress: 1, detail: null, started_by: "user" },
+    ]);
+    const footer = (await screen.findByText("Server 0.1.0")).closest("footer") as HTMLElement;
+    await waitFor(() => expect(footer.textContent).toContain("Indexing 10%"));
+    expect(footer.textContent).not.toContain("Reconnecting"); // first connect is not a reconnect
+    const s = sockets[0] as FakeSocket;
+    s.emit({ seq: 2, type: "watch.state", workspace: "w1", data: { state: "polling" } });
+    expect(footer.textContent).toContain("Checking for changes every second");
+    s.emit({ type: "resync", seq: 90 });
+    await waitFor(() => expect(footer.textContent).toContain("Watching for changes"));
   });
 });

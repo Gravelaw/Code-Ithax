@@ -1,19 +1,72 @@
-import { openEventStream, type ServerEvent, type SocketLike, type StreamStatus } from "@codeithax/api-client";
+import {
+  type ApiClient,
+  openEventStream,
+  type ServerEvent,
+  type SocketLike,
+  type StreamStatus,
+} from "@codeithax/api-client";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { create } from "zustand";
 
 export type WatchState = "off" | "watching" | "polling" | "stopped";
-export type Job = { id: string; type: string; startedBy?: string; progress?: number; detail?: string };
+export type Job = {
+  id: string;
+  workspace: string;
+  type: string;
+  startedBy?: string;
+  progress?: number;
+  detail?: string;
+};
+type Watch = { state: WatchState; reason?: string };
 
 type Live = {
   status: StreamStatus;
-  /** From watch.state events; until one arrives, the workspace's own `watch` field applies. */
-  watch?: { state: WatchState; reason?: string };
+  /** By workspace, from watch.state events; until one arrives, the workspace's `watch` field applies. */
+  watch: Record<string, Watch>;
+  /** Running jobs by id; each knows its workspace. */
   jobs: Record<string, Job>;
 };
 
-export const useLive = create<Live>(() => ({ status: "connecting", jobs: {} }));
+export const useLive = create<Live>(() => ({ status: "connecting", watch: {}, jobs: {} }));
+
+/** The open workspace's watcher state and running jobs. */
+export function useWorkspaceLive(workspace?: { id: string; watch: WatchState }) {
+  const live = useLive();
+  const id = workspace?.id;
+  return {
+    status: live.status,
+    watch: (id && live.watch[id]) || (workspace ? { state: workspace.watch } : undefined),
+    jobs: Object.values(live.jobs).filter((j) => j.workspace === id),
+  };
+}
+
+/** Replaces the job list with what the server says is queued or running (on connect and resync). */
+async function loadJobs(api: ApiClient, workspace: string): Promise<void> {
+  const res = await api.GET("/api/v1/ws/{ws}/jobs", { params: { path: { ws: workspace } } });
+  const rows = (res.data ?? []) as {
+    id: string;
+    type: string;
+    state: string;
+    progress: number;
+    detail: string | null;
+    started_by: string;
+  }[];
+  const jobs: Record<string, Job> = {};
+  for (const r of rows.filter((r) => r.state === "queued" || r.state === "running")) {
+    jobs[r.id] = {
+      id: r.id,
+      workspace,
+      type: r.type,
+      startedBy: r.started_by,
+      progress: r.progress,
+      ...(r.detail ? { detail: r.detail } : {}),
+    };
+  }
+  useLive.setState((s) => ({
+    jobs: { ...Object.fromEntries(Object.entries(s.jobs).filter(([, j]) => j.workspace !== workspace)), ...jobs },
+  }));
+}
 
 const ENDED = new Set(["job.done", "job.failed", "job.cancelled"]);
 
@@ -34,16 +87,18 @@ export function applyEvent(client: QueryClient, ev: ServerEvent): void {
     }
     for (const key of ["files", "symbol", "search", "workspaces"]) void client.invalidateQueries({ queryKey: [key] });
   } else if (ev.type === "watch.state") {
-    useLive.setState({ watch: { state: d.state as WatchState, reason: (d.reason as string | null) ?? undefined } });
+    if (!ws) return;
+    const watch: Watch = { state: d.state as WatchState, ...(d.reason ? { reason: String(d.reason) } : {}) };
+    useLive.setState((s) => ({ watch: { ...s.watch, [ws]: watch } }));
     void client.invalidateQueries({ queryKey: ["workspaces"] });
   } else if (ev.type.startsWith("job.")) {
     const id = String(d.id ?? "");
-    if (!id) return;
+    if (!id || !ws) return;
     useLive.setState((s) => {
       const jobs = { ...s.jobs };
       if (ENDED.has(ev.type)) delete jobs[id];
       else {
-        const prev = jobs[id] ?? { id, type: String(d.type ?? "job") };
+        const prev = jobs[id] ?? { id, workspace: ws, type: String(d.type ?? "job") };
         jobs[id] = {
           ...prev,
           ...(d.type ? { type: String(d.type) } : {}),
@@ -58,19 +113,42 @@ export function applyEvent(client: QueryClient, ev: ServerEvent): void {
   }
 }
 
-/** Keeps the event stream open while the app is signed in. */
-export function useLiveEvents(enabled: boolean, connect?: (url: string) => SocketLike): void {
+/** Keeps the event stream open while the app is signed in. On connect and on resync the job list
+ * is reloaded and old watcher states dropped, since events may have been missed (ADR-19). */
+export function useLiveEvents(
+  api: ApiClient,
+  workspace: string | undefined,
+  enabled: boolean,
+  connect?: (url: string) => SocketLike,
+): void {
   const client = useQueryClient();
+  // The stream stays open across workspace changes; refreshes read the current one from here.
+  const current = useRef(workspace);
+  current.current = workspace;
+  useEffect(() => {
+    if (workspace && useLive.getState().status === "live") void loadJobs(api, workspace).catch(() => undefined);
+  }, [api, workspace]);
   useEffect(() => {
     if (!enabled) return;
+    const refresh = () => {
+      useLive.setState({ watch: {} });
+      const ws = current.current;
+      if (ws) void loadJobs(api, ws).catch(() => undefined);
+    };
     const stream = openEventStream({
-      ...(connect ? { connect, url: "ws://test/api/v1/events" } : {}),
+      ...(connect ? { connect } : {}),
       onEvent: (ev) => applyEvent(client, ev),
-      onResync: () => void client.invalidateQueries(),
-      onStatus: (status) => useLive.setState({ status }),
+      onResync: () => {
+        refresh();
+        void client.invalidateQueries();
+      },
+      onStatus: (status) => {
+        useLive.setState({ status });
+        if (status === "live") refresh();
+      },
     });
     return () => stream.close();
-  }, [enabled, client, connect]);
+  }, [api, enabled, client, connect]);
 }
 
 /** One sentence for the watcher state, shown in the status line and on Index status. */

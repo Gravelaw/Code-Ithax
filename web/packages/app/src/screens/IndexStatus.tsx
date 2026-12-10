@@ -13,7 +13,7 @@ import {
   ToggleButtonGroup,
 } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
-import { useLive, watchWords } from "../live.ts";
+import { useWorkspaceLive, watchWords } from "../live.ts";
 import type { FileItem, FileStatus } from "../model.ts";
 import { useWorkspace } from "../workspace.ts";
 import "./index-status.css";
@@ -127,9 +127,9 @@ function Inspector({ ws, file }: { ws: string; file?: FileItem }) {
 export function IndexStatusScreen() {
   const api = useApi();
   const { workspace } = useWorkspace();
-  const live = useLive();
-  const watch = live.watch ?? (workspace ? { state: workspace.watch } : undefined);
-  const indexJob = Object.values(live.jobs).find((j) => j.type === "index");
+  const live = useWorkspaceLive(workspace);
+  const watch = live.watch;
+  const indexJob = live.jobs.find((j) => j.type === "index");
   const ws = workspace?.id ?? "";
   const [filter, setFilter] = useState<FileStatus | "all">("all");
   const [selected, setSelected] = useState<string>();
