@@ -1,7 +1,8 @@
-import type { ApiClient } from "@codeithax/api-client";
+import type { ApiClient, SocketLike } from "@codeithax/api-client";
 import { createContext, useContext } from "react";
 
 export const ApiContext = createContext<ApiClient | null>(null);
+export const EventsContext = createContext<"browser" | ((url: string) => SocketLike) | undefined>(undefined);
 
 export function useApi(): ApiClient {
   const api = useContext(ApiContext);
