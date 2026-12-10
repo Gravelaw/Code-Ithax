@@ -1,0 +1,162 @@
+import { createApiClient } from "@codeithax/api-client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it } from "vitest";
+import { App } from "../../App.tsx";
+
+const sym = (name: string, kind = "function") => ({
+  id: `py:app/area.py:${name}`,
+  kind,
+  name,
+  qualname: name,
+  path: "app/area.py",
+  lang: "py",
+  start_line: 3,
+  end_line: 9,
+  signature: `def ${name}(w, h)`,
+  docstring: "Area of a rectangle.",
+  parent_id: null,
+  is_test: false,
+});
+
+let staleSource = false;
+
+function setup(path = "/explorer") {
+  const requests: URL[] = [];
+  const fetch = (async (req: Request) => {
+    const url = new URL(req.url);
+    requests.push(url);
+    const body = (() => {
+      switch (url.pathname) {
+        case "/api/v1/hello":
+          return { version: "0.1.0" };
+        case "/api/v1/ws":
+          return [{ id: "w1", name: "shapes", root: "/src/shapes" }];
+        case "/api/v1/ws/w1/files":
+          return {
+            counts: { fresh: 2, stale: 0, failed: 0, skipped: 0 },
+            items: [
+              { path: "app/area.py", lang: "py", status: "fresh" },
+              { path: "web/area.ts", lang: "ts", status: "fresh" },
+            ],
+          };
+        case "/api/v1/ws/w1/symbols":
+          return { items: [sym("total_area")] };
+        case "/api/v1/ws/w1/symbol":
+          return {
+            ...sym("total_area"),
+            children: [],
+            callers: [
+              {
+                other_id: "py:main.py:run",
+                other_name: "run",
+                other_path: "main.py",
+                kind: "calls",
+                confidence: "low",
+                resolver: "treesitter",
+                line: 4,
+                args: null,
+              },
+            ],
+            callees: [
+              {
+                other_id: "py:app/area.py:area",
+                other_name: "area",
+                other_path: "app/area.py",
+                kind: "calls",
+                confidence: "high",
+                resolver: "jedi",
+                line: 7,
+                args: null,
+              },
+            ],
+          };
+        case "/api/v1/ws/w1/source":
+          return {
+            path: "app/area.py",
+            lang: "py",
+            start_line: 3,
+            end_line: 4,
+            total_lines: 9,
+            lines: ["def total_area(w, h):", "    return w * h"],
+            stale: url.searchParams.get("start") === "3" && staleSource,
+          };
+        default:
+          return { status: 404 };
+      }
+    })();
+    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  }) as unknown as typeof globalThis.fetch;
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <App
+        api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })}
+        history={createMemoryHistory({ initialEntries: [path] })}
+      />
+    </QueryClientProvider>,
+  );
+  return requests;
+}
+
+afterEach(cleanup);
+
+describe("explorer", () => {
+  it("searches with kind and language facets and selects a result", async () => {
+    const user = userEvent.setup();
+    const requests = setup();
+    await user.type(await screen.findByLabelText("Find a symbol"), "area");
+    await user.click(screen.getByRole("button", { name: "method" }));
+    await user.click(screen.getByRole("button", { name: "py" }));
+    await screen.findByRole("listbox", { name: "Search results" });
+    await waitFor(() => {
+      const last = requests.filter((u) => u.pathname.endsWith("/symbols")).at(-1);
+      expect([last?.searchParams.get("q"), last?.searchParams.get("kind"), last?.searchParams.get("lang")]).toEqual([
+        "area",
+        "method",
+        "py",
+      ]);
+    });
+    await waitFor(() => expect(screen.getByTestId("results").getAttribute("aria-busy")).toBe("false"));
+    await user.click(within(screen.getByRole("listbox", { name: "Search results" })).getByRole("option"));
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    expect(await within(inspector).findByText("total_area")).toBeTruthy();
+    expect((await within(inspector).findByLabelText(/app\/area\.py, lines 3/)).textContent).toContain("total_area");
+  });
+
+  it("shows the symbol's source lines, numbered, and warns when the file is stale", async () => {
+    staleSource = true;
+    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const pre = await within(inspector).findByLabelText("app/area.py, lines 3 to 4");
+    expect(pre.textContent).toBe("3def total_area(w, h):\n4    return w * h\n");
+    expect(within(inspector).getByRole("status").textContent).toMatch(/changed on disk/);
+    const src = requests.find((u) => u.pathname.endsWith("/source"));
+    expect([src?.searchParams.get("path"), src?.searchParams.get("start"), src?.searchParams.get("end")]).toEqual([
+      "app/area.py",
+      "3",
+      "9",
+    ]);
+    staleSource = false;
+  });
+
+  it("deep links to a symbol", async () => {
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    expect(await within(inspector).findByText("total_area")).toBeTruthy();
+    expect(within(inspector).getByText("Area of a rectangle.")).toBeTruthy();
+  });
+
+  it("deep links to a symbol and lists relations with confidence", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "Relations" }));
+    const calledBy = within(inspector).getByRole("region", { name: "Called by" });
+    expect(within(calledBy).getByText("run")).toBeTruthy();
+    expect(within(calledBy).getByText(/low · treesitter/)).toBeTruthy();
+    expect(within(calledBy).getByText("?")).toBeTruthy();
+    expect(within(within(inspector).getByRole("region", { name: "Calls" })).getByText(/high · jedi/)).toBeTruthy();
+  });
+});

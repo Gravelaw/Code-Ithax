@@ -57,6 +57,8 @@ class Workspace:
     data_dir: Path
     store: Store
     lock: OwnerLock
+    # Held by every index pass, a job or the watcher's, so two never write the same files at once.
+    index_lock: threading.Lock = field(default_factory=threading.Lock)
 
     @property
     def trusted(self) -> bool:
@@ -90,7 +92,10 @@ class WorkspaceRegistry:
                 raise CodeIthaxError(
                     "conflict", "another Code-Ithax server owns this workspace", {"data_dir": str(data)}
                 )
-            ws = Workspace(wid, root, data, Store(data), lock)
+            store = Store(data)
+            # We hold the owner lock, so a job still queued or running was left by a server that stopped.
+            store.fail_interrupted_jobs()
+            ws = Workspace(wid, root, data, store, lock)
             self._by_id[wid] = ws
             return ws
 

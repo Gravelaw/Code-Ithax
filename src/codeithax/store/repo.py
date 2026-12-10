@@ -10,11 +10,15 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from codeithax.core.ids import make_id
 from codeithax.core.models import Confidence, EdgeKind, FileFacts, Resolver, SymbolKind
-from codeithax.store.db import open_workspace_db
+from codeithax.store.db import open_reader, open_workspace_db
+
+
+def _first(rows: list[sqlite3.Row]) -> sqlite3.Row | None:
+    return rows[0] if rows else None
 
 
 def now() -> str:
@@ -65,7 +69,30 @@ class FileRow:
     mtime_ns: int
     parse_errors: int
     error: str | None
-    indexed_at: str
+    indexed_at: str  # when the index last read the file and checked its content
+
+
+@dataclass(frozen=True, slots=True)
+class FileStamp:
+    content_hash: bytes
+    mtime_ns: int
+    state: str
+    size: int
+    indexed_ns: int  # when the file was recorded
+
+    # A file changed again within this long after it was read can keep its size and modification
+    # time on coarse clocks, so it is read again rather than trusted (git calls these "racy").
+    # indexed_ns is this machine's clock and mtime_ns the file system's; on a network file system
+    # with a skewed clock the window can be too short. A changed size still forces a read.
+    RACY_NS: ClassVar[int] = 2_000_000_000
+
+    def unchanged(self, size: int, mtime_ns: int) -> bool:
+        """True when the file on disk can be trusted to match what was indexed without reading it."""
+        return (
+            self.state == "indexed"
+            and (self.size, self.mtime_ns) == (size, mtime_ns)
+            and self.indexed_ns - mtime_ns >= self.RACY_NS
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,17 +110,59 @@ class JobRow:
 
 
 class Store:
-    """One workspace's stores. Thread-safe: writes are serialised with a lock."""
+    """One workspace's stores. Thread-safe.
+
+    Writes go through `tx` on the writer connection, one at a time; the indexer also reads what it has
+    just written there (`_own`). Everything else (API, MCP, CLI) reads through `snapshot` on a second
+    connection, so it sees committed data only, never a file the indexer has half written (IDX-06).
+    """
 
     def __init__(self, data_dir: Path) -> None:
         self.data_dir = data_dir
         self._conn = open_workspace_db(data_dir)
         self._lock = threading.RLock()
+        self._reader = open_reader(data_dir)
+        self._rlock = threading.RLock()
+        self._rdepth = 0
+        self._track_dirty_edges()
         self._str_cache: dict[str, int] = {}
 
     def close(self) -> None:
+        with self._rlock:
+            self._reader.close()
         with self._lock:
             self._conn.close()
+
+    @contextmanager
+    def snapshot(self) -> Iterator[None]:
+        """Reads inside the block see one commit of each file, even while an index job writes. The
+        two files are snapshotted apart (each when first read, and a commit to both is not atomic in
+        WAL mode), so one block should not rely on state.db and index.db agreeing.
+
+        Blocks nest; the outermost holds the snapshot and the read lock, so keep blocks short, and
+        never take the writer lock inside one or a snapshot inside a write: the two locks are only
+        ever taken one at a time."""
+        with self._rlock:
+            outer = self._rdepth == 0
+            if outer:
+                self._reader.execute("BEGIN")
+            self._rdepth += 1
+            try:
+                yield
+            finally:
+                self._rdepth -= 1
+                if outer:
+                    self._reader.execute("COMMIT")
+
+    def _read(self, sql: str, params: Sequence[object] = ()) -> list[sqlite3.Row]:
+        """Rows from the read connection, inside the caller's snapshot if there is one."""
+        with self.snapshot():
+            return self._reader.execute(sql, params).fetchall()
+
+    def _own(self, sql: str, params: Sequence[object] = ()) -> list[sqlite3.Row]:
+        """Rows from the writer connection: the indexer's own view, between its transactions."""
+        with self._lock:
+            return self._conn.execute(sql, params).fetchall()
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
@@ -103,6 +172,8 @@ class Store:
                 yield self._conn
             except BaseException:
                 self._conn.execute("ROLLBACK")
+                # Strings interned in this transaction are gone, and SQLite may reuse their ids.
+                self._str_cache.clear()
                 raise
             else:
                 self._conn.execute("COMMIT")
@@ -119,30 +190,37 @@ class Store:
         return sid
 
     def _sid(self, s: str) -> int | None:
-        row = self._conn.execute("SELECT id FROM idx.strs WHERE s=?", (s,)).fetchone()
+        row = _first(self._own("SELECT id FROM idx.strs WHERE s=?", (s,)))
         return int(row[0]) if row else None
 
     # ------------------------------------------------------------------ files and facts
     def file_hash(self, path: str) -> bytes | None:
-        row = self._conn.execute(
-            "SELECT f.content_hash FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid WHERE p.s=?", (path,)
-        ).fetchone()
+        row = _first(
+            self._own("SELECT f.content_hash FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid WHERE p.s=?", (path,))
+        )
         return bytes(row[0]) if row else None
 
-    def file_stamp(self, path: str) -> tuple[bytes, int, str] | None:
-        """The content hash, modification time and state recorded for a file, if the index has it."""
-        row = self._conn.execute(
-            """SELECT f.content_hash, f.mtime_ns, f.state FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid
-               WHERE p.s=?""",
-            (path,),
-        ).fetchone()
-        return (bytes(row[0]), int(row[1]), str(row[2])) if row else None
+    def file_stamp(self, path: str) -> FileStamp | None:
+        """What the index recorded about a file when it last read it, if it has the file."""
+        row = _first(
+            self._own(
+                """SELECT f.content_hash, f.mtime_ns, f.state, f.size, f.indexed_at FROM idx.files f
+                   JOIN idx.strs p ON p.id=f.path_sid WHERE p.s=?""",
+                (path,),
+            )
+        )
+        if not row:
+            return None
+        indexed_ns = int(datetime.fromisoformat(row[4]).timestamp() * 1_000_000_000)
+        return FileStamp(bytes(row[0]), int(row[1]), str(row[2]), int(row[3]), indexed_ns)
 
     def set_file_mtime(self, path: str, mtime_ns: int) -> None:
-        """Record a new modification time for a file whose content did not change."""
+        """Record that a file was read again and its content had not changed: its modification time
+        then, and ``indexed_at`` (when the index last checked the content) as now."""
         with self.tx() as c:
             c.execute(
-                "UPDATE idx.files SET mtime_ns=? WHERE path_sid=(SELECT id FROM idx.strs WHERE s=?)", (mtime_ns, path)
+                "UPDATE idx.files SET mtime_ns=?, indexed_at=? WHERE path_sid=(SELECT id FROM idx.strs WHERE s=?)",
+                (mtime_ns, now(), path),
             )
 
     def mark_file(self, path: str, lang: str, state: str, error: str, size: int, mtime_ns: int) -> None:
@@ -170,16 +248,24 @@ class Store:
                     (psid, lang, b"", size, mtime_ns, now(), state, error),
                 )
 
+    _FILE_SELECT = """SELECT p.s, f.lang, f.state, f.size, f.mtime_ns, f.parse_errors, f.error, f.indexed_at
+               FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid"""
+
+    @staticmethod
+    def _file(r: sqlite3.Row) -> FileRow:
+        return FileRow(r[0], r[1], r[2], int(r[3]), int(r[4]), int(r[5]), r[6], r[7])
+
     def file_rows(self) -> list[FileRow]:
         """Every file the index knows, sorted by path."""
-        rows = self._conn.execute(
-            """SELECT p.s, f.lang, f.state, f.size, f.mtime_ns, f.parse_errors, f.error, f.indexed_at
-               FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid ORDER BY p.s"""
-        )
-        return [FileRow(r[0], r[1], r[2], int(r[3]), int(r[4]), int(r[5]), r[6], r[7]) for r in rows]
+        return [self._file(r) for r in self._read(self._FILE_SELECT + " ORDER BY p.s")]
+
+    def file_row(self, path: str) -> FileRow | None:
+        """One file the index knows, by workspace-relative path."""
+        row = _first(self._read(self._FILE_SELECT + " WHERE p.s=?", (path,)))
+        return self._file(row) if row else None
 
     def indexed_paths(self) -> set[str]:
-        rows = self._conn.execute("SELECT p.s FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid")
+        rows = self._own("SELECT p.s FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid")
         return {r[0] for r in rows}
 
     def remove_file(self, path: str) -> None:
@@ -227,16 +313,45 @@ class Store:
         c.execute("DELETE FROM idx.imports WHERE file_id=?", (file_id,))
         c.execute("DELETE FROM idx.symbols WHERE file_id=?", (file_id,))
 
-    def _refresh_edges(self, c: sqlite3.Connection) -> None:
-        """Drop edges with no evidence left and recompute effective confidence from evidence."""
-        c.execute("DELETE FROM idx.edges WHERE id NOT IN (SELECT DISTINCT edge_id FROM idx.edge_evidence)")
+    def _track_dirty_edges(self) -> None:
+        """Record which edges gained or lost evidence, so a refresh touches only those (IDX-06).
+
+        The table and triggers are TEMP: they live on this connection only and are not part of the
+        index.db schema. Writes to the temp table roll back with the transaction that made them.
+        """
+        self._conn.executescript(
+            """CREATE TEMP TABLE IF NOT EXISTS dirty_edges(edge_id INTEGER PRIMARY KEY);
+            CREATE TEMP TRIGGER IF NOT EXISTS dirty_ev_ins AFTER INSERT ON idx.edge_evidence
+              BEGIN INSERT OR IGNORE INTO dirty_edges VALUES (new.edge_id); END;
+            CREATE TEMP TRIGGER IF NOT EXISTS dirty_ev_del AFTER DELETE ON idx.edge_evidence
+              BEGIN INSERT OR IGNORE INTO dirty_edges VALUES (old.edge_id); END;
+            CREATE TEMP TRIGGER IF NOT EXISTS dirty_ev_upd AFTER UPDATE ON idx.edge_evidence
+              BEGIN
+                INSERT OR IGNORE INTO dirty_edges VALUES (old.edge_id);
+                INSERT OR IGNORE INTO dirty_edges VALUES (new.edge_id);
+              END;"""
+        )
+
+    def _refresh_edges(self, c: sqlite3.Connection) -> int:
+        """For edges whose evidence changed: drop those with none left, and recompute effective
+        confidence, resolver and site count from evidence. Returns how many edges were looked at."""
+        n = int(c.execute("SELECT COUNT(*) FROM temp.dirty_edges").fetchone()[0])
+        if n == 0:
+            return 0
+        c.execute(
+            """DELETE FROM idx.edges WHERE id IN (SELECT edge_id FROM temp.dirty_edges)
+               AND NOT EXISTS (SELECT 1 FROM idx.edge_evidence ev WHERE ev.edge_id=edges.id)"""
+        )
         c.execute(
             """UPDATE idx.edges SET
                  confidence=(SELECT MAX(confidence) FROM idx.edge_evidence ev WHERE ev.edge_id=edges.id),
                  resolver=(SELECT resolver FROM idx.edge_evidence ev WHERE ev.edge_id=edges.id
                            ORDER BY confidence DESC, resolver DESC LIMIT 1),
-                 site_count=(SELECT COUNT(*) FROM idx.edge_evidence ev WHERE ev.edge_id=edges.id)"""
+                 site_count=(SELECT COUNT(*) FROM idx.edge_evidence ev WHERE ev.edge_id=edges.id)
+               WHERE id IN (SELECT edge_id FROM temp.dirty_edges)"""
         )
+        c.execute("DELETE FROM temp.dirty_edges")
+        return n
 
     def write_file_facts(
         self, facts: FileFacts, content_hash: bytes, size: int, subproject: str | None = None, *, mtime_ns: int
@@ -426,17 +541,17 @@ class Store:
         the tier re-decides all of them on every pass and only changed answers are written. That keeps
         an incremental index equal to a full one without tracking which file each answer came from.
         """
-        rows = self._conn.execute(
+        rows = self._own(
             """SELECT r.id, r.file_id, r.src, f.lang, n.s AS name, r.qualifier, r.kind, r.dst, r.how
                FROM idx.refs r JOIN idx.files f ON f.id=r.file_id JOIN idx.strs n ON n.id=r.name_sid
                WHERE (r.dst IS NULL AND (r.how IS NULL OR r.how='external')) OR r.how IN ('import', 'name')"""
-        ).fetchall()
+        )
         return [dict(r) for r in rows]
 
     def import_bindings(self) -> dict[int, dict[str, tuple[str, str | None]]]:
         """file_id -> {alias: (module, name)}; the last binding of an alias in a file wins."""
         out: dict[int, dict[str, tuple[str, str | None]]] = {}
-        for fid, alias, module, name in self._conn.execute(
+        for fid, alias, module, name in self._own(
             "SELECT file_id, alias, module, name FROM idx.imports ORDER BY file_id, line, id"
         ):
             out.setdefault(int(fid), {})[alias] = (module, name)
@@ -444,7 +559,7 @@ class Store:
 
     def module_symbols(self, lang: str) -> list[tuple[str, int, int]]:
         """(file path, sid of its module symbol, file id) for every indexed file of a language."""
-        rows = self._conn.execute(
+        rows = self._own(
             """SELECT p.s, sy.sid, f.id FROM idx.symbols sy JOIN idx.files f ON f.id=sy.file_id
                JOIN idx.strs p ON p.id=f.path_sid WHERE f.lang=? AND sy.kind=?""",
             (lang, int(SymbolKind.MODULE)),
@@ -453,11 +568,13 @@ class Store:
 
     def symbol_in_module(self, module_sid: int, qualname: str) -> int | None:
         """sid of a top-level-or-nested symbol by qualname in the same file as a module symbol."""
-        row = self._conn.execute(
-            """SELECT sy.sid FROM idx.symbols sy JOIN idx.strs q ON q.id=sy.qualname_sid
-               WHERE sy.file_id=(SELECT file_id FROM idx.symbols WHERE sid=?) AND q.s=?""",
-            (module_sid, qualname),
-        ).fetchone()
+        row = _first(
+            self._own(
+                """SELECT sy.sid FROM idx.symbols sy JOIN idx.strs q ON q.id=sy.qualname_sid
+                   WHERE sy.file_id=(SELECT file_id FROM idx.symbols WHERE sid=?) AND q.s=?""",
+                (module_sid, qualname),
+            )
+        )
         return int(row[0]) if row else None
 
     def bind_refs(self, bound: list[tuple[int, int]], external: list[int], release: list[int] | None = None) -> None:
@@ -535,7 +652,7 @@ class Store:
 
     def edge_snapshot(self) -> set[tuple[str, str, str, str]]:
         """All active edges as text tuples, for tests that compare incremental and full indexing."""
-        rows = self._conn.execute("SELECT src, dst, kind, confidence FROM idx.v_edges WHERE state='active'")
+        rows = self._read("SELECT src, dst, kind, confidence FROM idx.v_edges WHERE state='active'")
         return {(r[0], r[1], r[2], r[3]) for r in rows}
 
     # ------------------------------------------------------------------ queries
@@ -568,7 +685,7 @@ class Store:
         )
 
     def get_symbol(self, symbol_id: str) -> SymbolRow | None:
-        row = self._conn.execute(self._SYMBOL_SELECT + " WHERE si.s=?", (symbol_id,)).fetchone()
+        row = _first(self._read(self._SYMBOL_SELECT + " WHERE si.s=?", (symbol_id,)))
         return self._symbol(row) if row else None
 
     def search_symbols(
@@ -596,36 +713,30 @@ class Store:
         if langs:
             where += f" AND f.lang IN ({','.join('?' * len(langs))})"
             params += list(langs)
-        rows = self._conn.execute(
+        rows = self._read(
             self._SYMBOL_SELECT
             + " JOIN idx.symbols_fts fts ON fts.rowid=sy.sid"
             + where
             + " ORDER BY rank LIMIT ? OFFSET ?",
             (*params, limit, offset),
-        ).fetchall()
+        )
         return [self._symbol(r) for r in rows]
 
     def children(self, symbol_id: str) -> list[SymbolRow]:
-        sid = self._sid(symbol_id)
-        if sid is None:
-            return []
-        rows = self._conn.execute(self._SYMBOL_SELECT + " WHERE sy.parent_sid=? ORDER BY sy.start_line", (sid,))
+        rows = self._read(self._SYMBOL_SELECT + " WHERE ps.s=? ORDER BY sy.start_line", (symbol_id,))
         return [self._symbol(r) for r in rows]
 
     def file_symbols(self, path: str) -> list[SymbolRow]:
-        rows = self._conn.execute(
+        rows = self._read(
             self._SYMBOL_SELECT + " WHERE fp.s=? AND sy.parent_sid IS NULL ORDER BY sy.start_line", (path,)
         )
         return [self._symbol(r) for r in rows]
 
     def edges(self, symbol_id: str, direction: str, kinds: Iterable[EdgeKind] = (EdgeKind.CALLS,)) -> list[EdgeRow]:
-        sid = self._sid(symbol_id)
-        if sid is None:
-            return []
         mine, other = ("src", "dst") if direction == "out" else ("dst", "src")
         kind_list = [int(k) for k in kinds]
         marks = ",".join("?" * len(kind_list))
-        rows = self._conn.execute(
+        rows = self._read(
             f"""SELECT os.s AS other_id, n.s AS other_name, fp.s AS other_path, e.kind, e.confidence, e.resolver,
                        (SELECT ev.line FROM idx.edge_evidence ev WHERE ev.edge_id=e.id
                         ORDER BY ev.line LIMIT 1) AS line,
@@ -637,10 +748,10 @@ class Store:
                 JOIN idx.strs n ON n.id=sy.name_sid
                 JOIN idx.files f ON f.id=sy.file_id
                 JOIN idx.strs fp ON fp.id=f.path_sid
-                WHERE e.{mine}=? AND e.kind IN ({marks}) AND e.state=0
+                WHERE e.{mine}=(SELECT id FROM idx.strs WHERE s=?) AND e.kind IN ({marks}) AND e.state=0
                 ORDER BY line""",
-            (sid, *kind_list),
-        ).fetchall()
+            (symbol_id, *kind_list),
+        )
         return [
             EdgeRow(
                 r["other_id"],
@@ -656,14 +767,12 @@ class Store:
         ]
 
     def counts(self) -> dict[str, int]:
-        c = self._conn
-        return {
-            "files": int(c.execute("SELECT COUNT(*) FROM idx.files").fetchone()[0]),
-            "symbols": int(c.execute("SELECT COUNT(*) FROM idx.symbols").fetchone()[0]),
-            "edges": int(c.execute("SELECT COUNT(*) FROM idx.edges").fetchone()[0]),
-            "refs": int(c.execute("SELECT COUNT(*) FROM idx.refs").fetchone()[0]),
-            "unresolved": int(c.execute("SELECT COUNT(*) FROM idx.refs WHERE dst IS NULL").fetchone()[0]),
-        }
+        row = self._read(
+            """SELECT (SELECT COUNT(*) FROM idx.files) AS files, (SELECT COUNT(*) FROM idx.symbols) AS symbols,
+                      (SELECT COUNT(*) FROM idx.edges) AS edges, (SELECT COUNT(*) FROM idx.refs) AS refs,
+                      (SELECT COUNT(*) FROM idx.refs WHERE dst IS NULL) AS unresolved"""
+        )[0]
+        return {k: int(v) for k, v in dict(row).items()}
 
     # ------------------------------------------------------------------ jobs (state.db)
     def create_job(self, job_id: str, job_type: str, params: dict[str, Any], started_by: str) -> None:
@@ -685,9 +794,11 @@ class Store:
             c.execute(f"UPDATE jobs SET {sets} WHERE id=?", (*fields.values(), job_id))
 
     def get_job(self, job_id: str) -> JobRow | None:
-        row = self._conn.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
-        if not row:
-            return None
+        row = _first(self._read("SELECT * FROM jobs WHERE id=?", (job_id,)))
+        return self._job(row) if row else None
+
+    @staticmethod
+    def _job(row: sqlite3.Row) -> JobRow:
         return JobRow(
             row["id"],
             row["type"],
@@ -701,9 +812,17 @@ class Store:
             row["attempt"],
         )
 
+    def fail_interrupted_jobs(self) -> int:
+        """Mark jobs left queued or running by a server that stopped as failed. Returns how many."""
+        with self.tx() as c:
+            cur = c.execute(
+                "UPDATE jobs SET state='failed', finished_at=?, result=? WHERE state IN ('queued', 'running')",
+                (now(), json.dumps({"error": "the server stopped before the job finished", "cause": "interrupted"})),
+            )
+            return int(cur.rowcount)
+
     def list_jobs(self, limit: int = 50) -> list[JobRow]:
-        ids = [r[0] for r in self._conn.execute("SELECT id FROM jobs ORDER BY created_at DESC LIMIT ?", (limit,))]
-        return [j for j in (self.get_job(i) for i in ids) if j]
+        return [self._job(r) for r in self._read("SELECT * FROM jobs ORDER BY created_at DESC LIMIT ?", (limit,))]
 
     def checkpoint(self) -> None:
         """Fold the WAL back into the database files so they don't grow without limit."""
@@ -713,7 +832,7 @@ class Store:
 
     # ------------------------------------------------------------------ settings (state.db)
     def get_setting(self, key: str, default: str | None = None) -> str | None:
-        row = self._conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        row = _first(self._read("SELECT value FROM settings WHERE key=?", (key,)))
         return str(row[0]) if row else default
 
     def set_setting(self, key: str, value: str) -> None:

@@ -27,6 +27,7 @@ dependencies = [
   "pathspec>=1.1,<2",
   "psutil>=7,<9",
   "httpx>=0.28,<1",
+  "watchfiles>=1.1,<2",
 ]
 
 [project.scripts]
@@ -50,6 +51,8 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/codeithax"]
+# The built web app is gitignored but shipped (scripts/check_web.sh build writes it).
+artifacts = ["src/codeithax/webui/**"]
 
 [tool.ruff]
 line-length = 120

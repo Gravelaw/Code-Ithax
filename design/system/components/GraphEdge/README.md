@@ -1,16 +1,33 @@
 # GraphEdge
 
-One link between two nodes, drawn as an SVG path inside a `GraphCanvas`. Line style says what kind of link it is, so colour is never the only signal.
+One link between two nodes, drawn as an SVG path inside a `GraphCanvas`. Two independent channels, so
+colour is never the only signal: **line style and end marker say what kind of link it is**, and **a
+midpoint marker says how sure the index is**. The values are the `graph` group in `tokens.json`; this is
+the one edge-style table (spec: "Zoom levels and edges", VIEW-06).
 
-| kind | Line | Meaning |
+| kind | Line | End marker | Meaning |
+| --- | --- | --- | --- |
+| `calls` | solid 1.25 | filled arrow at the callee | one function calls another |
+| `reads` | dotted 1.5 | open dot at the value | reads a constant, variable, argument or attribute |
+| `writes` | dotted 1.5 | filled dot at the value | assigns to it |
+| `references` | dotted 1.25 | none | uses a name without calling, reading or writing it |
+| `tests` | dashed 6 4 | short bar at the symbol under test | a test targets or covers this code (`tests`, `covers`) |
+| `inherits` | solid 1.25 | hollow triangle at the parent | `inherits`, `overrides` |
+| `imports` | thin solid 1 | open arrow | imports a file, or uses a library box |
+
+`contains` is never drawn: nesting (file box, class box) shows it.
+
+| confidence | Marker at the midpoint | Line |
 | --- | --- | --- |
-| `call` | solid, arrow at the callee | one function calls another |
-| `read` | dotted, ends in a dot | reads or writes a constant, variable, argument or attribute |
-| `test` | dashed, no arrow | a test covers this code |
-| `library` | thin solid | uses code outside the workspace |
-| `inferred` | faint dotted, with a ? | heuristic or LLM-suggested, not confirmed yet |
+| `high` (precise, coverage or runtime evidence) | none | as above |
+| `medium` (heuristic, resolved through imports) | `~` badge | as above |
+| `low` (heuristic guess, LLM suggestion) | `?` badge | 1px |
 
-- `selected` draws the edge in `accent`: use it for every edge of the selected node.
+- The colour is always `edge` (3:1 on every ground). Low confidence is never drawn fainter.
+- `selected` draws the edge in `accent`, 0.5 wider: use it for every edge of the selected node.
 - `count` sets the width (thicker for more calls) and shows a `CountPill`.
-- Always give a `title`: hovering an edge names it in words, e.g. "compute_total calls apply_discount at line 121".
+- Always give a `title`: hovering an edge names it in words, with its resolver and confidence:
+  "compute_total calls apply_discount at line 121 · jedi · high".
 - Callers sit to the left and callees to the right, so direction reads without the arrow.
+- The snapshot in `bundle.js` predates this table: it knows `call`, `read`, `test`, `library` and an
+  `inferred` kind. `web/ui-core` implements the table above with `kind` and `confidence` props.

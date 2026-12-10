@@ -27,6 +27,7 @@ How the components come together in each screen. Every web screen uses the same 
 | Workspaces | Workspace table with index state | Facts (`KeyValue`), sub-project `Checkbox`es, Re-index and Remove |
 | Settings | Section list, then fields: `TextField`, `Checkbox`, `RadioGroup`, Save | none |
 | Command palette | `CommandPalette` over the `scrim`, 110px from the top | none |
+| Index status | Counts per status as a `SegmentedControl` filter (All, Fresh, Stale, Failed, Skipped, each with its count), then a `DataTable` of files: path, language, status (`StatusDot` + word), parse errors, indexed time | Selected file: status word and why, the parser `error` in a `code-bg` block, `parse_errors` count, Re-index file, Open in editor |
 
 ## Patterns
 
@@ -46,3 +47,63 @@ These come from the clickable prototype on the design canvas.
 - **On request only.** LLM summaries start as a "Write summary" button inside a closed `Section`; nothing is sent until the user asks.
 - **Expand in place.** Suspects, inspector sections and the legend open where they are, with a caret and `aria-expanded`; nothing opens a pop-up.
 - **Links between screens.** Trace (from a failing banner, test or job) opens Errors; Show on graph opens the Explorer; R opens Reading mode, Esc and G return; the workspace name opens Workspaces; the index state in the status line opens Jobs.
+
+## Boards described here, not yet drawn
+
+The v2 canvas has no board for these. Each is specified here so the frontend can build it from existing
+components; draw the board on the canvas when the design is next opened.
+
+### Filter bar (VIEW-05)
+
+Sits under the Explorer toolbar, one row, `control-height` 30, on `ground`.
+
+- Five filter buttons, each a secondary `Button` with a caret that opens a popover of `Checkbox`es:
+  **Edges** (calls, reads, writes, references, tests, inherits, imports; each row shows its line sample
+  from the edge table), **Symbols** (fn, method, class, const, var, attr, test), **Language** (only
+  languages present in the workspace, with counts), **Confidence** (high, medium, low; "at least"
+  semantics, shown as a `RadioGroup`), **Tests** (passing, failing, not run, untested).
+- A button with a filter applied reads "Edges · 3 of 7" and gets an `accent` text colour plus the
+  count, never colour alone. "Clear filters" (ghost `Button`) appears when any filter is on.
+- Filters apply to graph, tree and inspector lists alike; the selection rule in "Interaction patterns"
+  applies when a filter hides the selected item.
+- Empty result: "No symbols match these filters. Clear filters".
+- Keyboard: F focuses the bar; arrows move between filters; Enter or Space opens one; Esc closes it.
+
+### Symbol search with facets (NAV-01)
+
+The command palette in search mode, and the search field at the top of the tree.
+
+- Under the input, two rows of toggle chips (`button.ix-chip` with `aria-pressed`): **Kind** (function,
+  method, class, constant, variable, module) and **Language** (present languages only). Pressed chips
+  use `accent-soft` plus the `selection-bar` underline and a check mark.
+- Results group by kind; each row: kind tag, name (`mono`), qualified name and `path:line` in
+  `text-faint`. The match is underlined, not only coloured.
+- Facets map one to one to the API: `GET /api/v1/ws/{ws}/symbols?q=&kind=function,method&lang=py`,
+  MCP `search_symbols(kind, lang)`.
+- Empty: "No symbols named `foo` in Python. Search all languages".
+
+### Index status (IDX-09)
+
+The screen in the table above, reached from the index state in the status line and from Workspaces.
+It reads `GET /api/v1/ws/{ws}/files?status=`.
+
+| Status | Word and sign | Meaning shown to the user |
+| --- | --- | --- |
+| fresh | `pass` dot, "Fresh" | Indexed and unchanged on disk. If `parse_errors` > 0: "Fresh · 2 parse errors", `warn` dot, the error in the inspector |
+| stale | `warn` dot, "Stale" | Changed or removed on disk since it was indexed. Action: Re-index |
+| failed | `fail` dot, "Failed" | The parser or indexer failed; `error` shown in full. Action: Re-index, Copy error |
+| skipped | neutral dot, "Skipped" | Not indexed on purpose (too large, binary, unsupported); `error` says why |
+
+Failed and skipped files keep that status until the next index, even after the file is fixed: say so in
+the inspector ("Fixed it? Re-index to check"). Empty state: "All 412 files are fresh."
+
+### Items v1 had and v2 dropped (restore them)
+
+- **Graph modes** (spec: Graph pane modes): a `SegmentedControl` in the Explorer toolbar beside the zoom
+  control: Overview, Focus, Call tree, Test map, Flows. Error path is an overlay opened from Errors.
+- **Relations with evidence:** each row in the inspector's Called by, Calls, Reads and Tests lists ends
+  with the confidence word and resolver in `text-faint` ("medium · imports"), and the `~` or `?` marker
+  from the edge table.
+- **Focus depth:** the toolbar shows "Depth 1" with − and + (the focus graph opens at depth 1).
+- **Open in editor:** a secondary `Button` in the inspector header for any symbol or file.
+- **Coverage gaps:** a section on Tests listing untested functions by caller count, with "Show on graph".

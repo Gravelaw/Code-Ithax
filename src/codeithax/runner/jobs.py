@@ -125,4 +125,11 @@ class JobManager:
         with self._lock:
             for ctx, _ in self._running.values():
                 ctx._cancel.set()
+            pending = list(self._running.values())
         self._pool.shutdown(wait=True, cancel_futures=True)
+        # Jobs that never started were dropped from the queue; record that instead of leaving "queued".
+        for ctx, fut in pending:
+            if fut.cancelled():
+                ctx.store.update_job(ctx.job_id, state="cancelled", finished_at=now())
+                job = ctx.store.get_job(ctx.job_id)
+                self._bus.publish("job.cancelled", ctx.workspace, id=ctx.job_id, type=job.type if job else None)

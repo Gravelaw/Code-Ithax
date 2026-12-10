@@ -14,9 +14,13 @@ from pathlib import Path
 
 from codeithax.core.models import CODE_TABLES
 
-INDEX_SCHEMA_VERSION = 4
+INDEX_SCHEMA_VERSION = 5
 # 2: imports table (Python import resolution); 3: files.mtime_ns, files.error;
 # 4: files.content_hash is the hash of the facts held, even for failed and skipped files; imports.id
+# 5: no table change. Since #16 the Python adapter extracts definitions and calls inside
+#    except/elif/else/finally/case clauses; an older index lacks them for every file that has not
+#    changed since, because unchanged files are never parsed again. Since #21 edges are recomputed
+#    only where their evidence changes, so an older index would also keep any edge it got wrong.
 STATE_SCHEMA_VERSION = 1
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete
 
@@ -148,6 +152,20 @@ def open_workspace_db(data_dir: Path) -> sqlite3.Connection:
     return conn
 
 
+def open_reader(data_dir: Path) -> sqlite3.Connection:
+    """A second, read-only connection to a workspace opened with `open_workspace_db`.
+
+    Both files are in WAL mode, so a read transaction here sees the last committed state and never a
+    write in progress on the writer connection.
+    """
+    conn = sqlite3.connect(data_dir / "state.db", check_same_thread=False, isolation_level=None)
+    conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute("ATTACH DATABASE ? AS idx", (str(data_dir / "index.db"),))
+    conn.execute("PRAGMA query_only=ON")
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
 def sqlite_capabilities() -> dict[str, object]:
     """For `codeithax doctor`: SQLite version and whether FTS5 with contentless delete works."""
     try:
@@ -161,7 +179,8 @@ def sqlite_capabilities() -> dict[str, object]:
 
 
 def rebuild_index(data_dir: Path) -> None:
-    """Delete and recreate index.db. state.db is untouched."""
+    """Delete and recreate index.db. state.db is untouched. Close any `Store` on this folder first:
+    it holds index.db open on two connections."""
     _create_index(data_dir / "index.db")
 
 

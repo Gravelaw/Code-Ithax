@@ -3,8 +3,9 @@ JSON-ready dicts; async callers wrap them with ``anyio.to_thread``."""
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, ClassVar
 
 from codeithax import API_VERSION, __version__
@@ -13,9 +14,12 @@ from codeithax.core.events import EventBus
 from codeithax.core.ids import SymbolId, SymbolIdError
 from codeithax.core.models import EdgeKind, SymbolKind
 from codeithax.index.indexer import default_adapters, index_workspace
+from codeithax.index.watcher import Watcher
 from codeithax.runner.jobs import JobContext, JobManager
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
 from codeithax.store.repo import FileRow
+
+_DRIVE = re.compile(r"[A-Za-z]:")  # a Windows drive letter; other colons are legal in POSIX names
 
 CAPABILITIES = [
     "symbols.search",
@@ -23,19 +27,25 @@ CAPABILITIES = [
     "symbols.get",
     "symbols.edges",
     "files.status",
+    "files.source",
     "jobs",
     "events.seq",
 ]
 
 
 class Services:
-    def __init__(self, workers: int = 2) -> None:
+    def __init__(self, workers: int = 2, watch: bool = False) -> None:
         self.bus = EventBus()
         self.workspaces = WorkspaceRegistry()
         self.jobs = JobManager(self.bus, workers=workers)
         self.langs = sorted({a.lang_id for a in default_adapters()})
+        self.watch = watch  # re-index saved files in every open workspace (IDX-06)
+        self._watchers: dict[str, Watcher] = {}
 
     def close(self) -> None:
+        for w in self._watchers.values():
+            w.stop()
+        self._watchers.clear()
         self.jobs.shutdown()
         self.workspaces.close_all()
 
@@ -44,13 +54,27 @@ class Services:
         return {
             "version": __version__,
             "api_version": API_VERSION,
-            "capabilities": CAPABILITIES,
+            "capabilities": [*CAPABILITIES, "index.watch"] if self.watch else CAPABILITIES,
             "seq": self.bus.seq,
         }
 
     def open_workspace(self, root: Path) -> dict[str, Any]:
         ws = self.workspaces.open(root)
+        if self.watch and ws.id not in self._watchers:
+            watcher = Watcher(ws.root, lambda paths: self._on_files_changed(ws, paths))
+            self._watchers[ws.id] = watcher
+            watcher.start()
         return self._ws_info(ws)
+
+    def _on_files_changed(self, ws: Workspace, paths: set[str] | None) -> None:
+        """Called on the watcher's thread: re-index the changed files, or with None every file (a
+        full pass still reads only files whose size or time changed). It waits for a running index
+        job rather than joining it, because that job's walk may already be past the changed files."""
+        with ws.index_lock:
+            rep = index_workspace(ws.root, ws.store, paths=paths)
+        if rep.changed or rep.removed or rep.failed or rep.skipped_large:
+            extra = {} if paths is None else {"paths": sorted(paths)}
+            self.bus.publish("index.updated", ws.id, counts=ws.store.counts(), **extra)
 
     def list_workspaces(self) -> list[dict[str, Any]]:
         return [self._ws_info(w) for w in self.workspaces.all()]
@@ -69,15 +93,18 @@ class Services:
 
     # -- indexing ------------------------------------------------------------------
     def start_index(self, wid: str, started_by: str = "user") -> dict[str, Any]:
-        ws = self.workspaces.get(wid)
+        if started_by not in {"user", "agent"}:
+            raise CodeIthaxError("bad_request", "started_by must be user or agent")
+        return {"job_id": self._submit_index(self.workspaces.get(wid), started_by)}
 
+    def _submit_index(self, ws: Workspace, started_by: str) -> str:
         def run(ctx: JobContext) -> dict[str, Any]:
-            rep = index_workspace(ws.root, ws.store, progress=ctx.progress, cancelled=ctx.cancelled)
+            with ws.index_lock:
+                rep = index_workspace(ws.root, ws.store, progress=ctx.progress, cancelled=ctx.cancelled)
             self.bus.publish("index.updated", ws.id, counts=ws.store.counts())
             return asdict(rep)
 
-        job_id = self.jobs.submit(ws.id, ws.store, "index", run, {}, started_by)
-        return {"job_id": job_id}
+        return self.jobs.submit(ws.id, ws.store, "index", run, {}, started_by)
 
     FILE_STATUSES = ("fresh", "stale", "failed", "skipped")
 
@@ -190,15 +217,16 @@ class Services:
     def get_symbol(self, wid: str, symbol_id: str) -> dict[str, Any]:
         self._check_id(symbol_id)
         store = self.workspaces.get(wid).store
-        sym = store.get_symbol(symbol_id)
-        if sym is None:
-            raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
-        return {
-            **asdict(sym),
-            "children": [asdict(c) for c in store.children(symbol_id)],
-            "callers": [asdict(e) for e in store.edges(symbol_id, "in")],
-            "callees": [asdict(e) for e in store.edges(symbol_id, "out")],
-        }
+        with store.snapshot():  # the symbol and its relations from one committed index
+            sym = store.get_symbol(symbol_id)
+            if sym is None:
+                raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
+            return {
+                **asdict(sym),
+                "children": [asdict(c) for c in store.children(symbol_id)],
+                "callers": [asdict(e) for e in store.edges(symbol_id, "in")],
+                "callees": [asdict(e) for e in store.edges(symbol_id, "out")],
+            }
 
     def symbol_edges(
         self, wid: str, symbol_id: str, direction: str = "out", kinds: list[str] | None = None
@@ -213,12 +241,66 @@ class Services:
         rows = self.workspaces.get(wid).store.edges(symbol_id, direction, ks)
         return {"items": [asdict(r) for r in rows]}
 
-    def file_outline(self, wid: str, path: str) -> dict[str, Any]:
-        store = self.workspaces.get(wid).store
-        top = store.file_symbols(path)
-        if not top:
+    SOURCE_MAX_LINES = 5000
+    SOURCE_MAX_BYTES = 1_000_000
+
+    def file_source(self, wid: str, path: str, start: int | None = None, end: int | None = None) -> dict[str, Any]:
+        """Lines of an indexed file (NAV-02, the inspector's Code tab). ``start`` and ``end`` are
+        1-based and inclusive; without them the whole file. Reading a file runs no project code, so
+        no trust is needed; only files the index holds can be read, and never outside the root.
+        """
+        ws = self.workspaces.get(wid)
+        rel = PurePosixPath(path)
+        if not path or rel.is_absolute() or ".." in rel.parts or "\\" in path or _DRIVE.match(path):
+            raise CodeIthaxError("bad_request", "path must be relative to the workspace root, without '..'")
+        row = ws.store.file_row(path)
+        if row is None:
             raise CodeIthaxError("not_found", f"no indexed file {path}")
+        root = ws.root.resolve()
+        full = (root / path).resolve()
+        if not full.is_relative_to(root):
+            raise CodeIthaxError("bad_request", "path leads outside the workspace root")
+        cap = 4 * self.SOURCE_MAX_BYTES
+        try:
+            with full.open("rb") as f:
+                data = f.read(cap + 1)
+        except OSError as e:
+            raise CodeIthaxError("not_found", f"cannot read {path}: {e.strerror or e}") from e
+        if len(data) > cap:
+            raise CodeIthaxError("bad_request", "file is too large to show")
+        # Lines end at "\n" only, as the indexer counts them; str.splitlines would also break at form
+        # feeds and U+2028, shifting every line after them against the symbols' line numbers.
+        lines = data.decode("utf-8", errors="replace").split("\n")
+        if lines[-1] == "":
+            lines.pop()
+        lines = [s[:-1] if s.endswith("\r") else s for s in lines]
+        first = 1 if start is None else start
+        last = len(lines) if end is None else min(end, len(lines))
+        if first < 1 or (end is not None and end < first):
+            raise CodeIthaxError("bad_request", "start must be at least 1 and end at least start")
+        chunk = lines[first - 1 : last] if first <= last else []
+        if len(chunk) > self.SOURCE_MAX_LINES or sum(len(s.encode()) + 1 for s in chunk) > self.SOURCE_MAX_BYTES:
+            raise CodeIthaxError(
+                "bad_request",
+                f"ask for at most {self.SOURCE_MAX_LINES} lines and {self.SOURCE_MAX_BYTES // 1000} kB at a time",
+            )
         return {
             "path": path,
-            "items": [{**asdict(s), "children": [asdict(c) for c in store.children(s.id)]} for s in top],
+            "lang": row.lang,
+            "start_line": first,
+            "end_line": first + len(chunk) - 1,
+            "total_lines": len(lines),
+            "lines": chunk,
+            "stale": self._status_of(ws.root, row) == "stale",
         }
+
+    def file_outline(self, wid: str, path: str) -> dict[str, Any]:
+        store = self.workspaces.get(wid).store
+        with store.snapshot():
+            top = store.file_symbols(path)
+            if not top:
+                raise CodeIthaxError("not_found", f"no indexed file {path}")
+            return {
+                "path": path,
+                "items": [{**asdict(s), "children": [asdict(c) for c in store.children(s.id)]} for s in top],
+            }

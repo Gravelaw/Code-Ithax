@@ -15,14 +15,17 @@ import json
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Annotated, Any, TypeVar
 
 import anyio
 from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.routing import APIRoute
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel
+from starlette.routing import Match
 
+from codeithax.api import models as m
 from codeithax.core import logging as clog
 from codeithax.core.errors import CodeIthaxError
 from codeithax.mcp.server import LocalBackend, build_mcp
@@ -31,6 +34,12 @@ from codeithax.services.core import Services
 T = TypeVar("T")
 COOKIE = "codeithax_token"
 LOOPBACK = {"127.0.0.1", "localhost", "[::1]"}
+# The built web app (web/packages/app, `vite build`); the wheel ships it, a source checkout builds it.
+WEBUI = Path(__file__).resolve().parents[1] / "webui"
+NOT_BUILT = (
+    "<!doctype html><title>Code-Ithax</title><p>The web app is not built. In a source checkout run "
+    "<code>scripts/check_web.sh build</code>, then reload.</p>"
+)
 log = clog.get_logger("api")
 
 
@@ -56,7 +65,7 @@ def _origin_ok(origin: str | None, port: int) -> bool:
     return origin in {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
 
 
-def create_app(services: Services, token: str, port: int) -> FastAPI:
+def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -> FastAPI:
     mcp = build_mcp(LocalBackend(services))
     mcp_app = mcp.streamable_http_app(
         streamable_http_path="/",
@@ -118,25 +127,23 @@ def create_app(services: Services, token: str, port: int) -> FastAPI:
     async def hello() -> dict[str, Any]:
         return services.hello()
 
-    @app.get("/api/v1/ws")
+    @app.get("/api/v1/ws", response_model=list[m.WorkspaceOut])
     async def list_ws() -> list[dict[str, Any]]:
         return await call(services.list_workspaces)
 
-    @app.post("/api/v1/ws")
+    @app.post("/api/v1/ws", response_model=m.WorkspaceOut)
     async def open_ws(body: OpenWorkspace) -> dict[str, Any]:
         return await call(services.open_workspace, Path(body.root).expanduser())
 
-    @app.get("/api/v1/ws/{ws}")
+    @app.get("/api/v1/ws/{ws}", response_model=m.WorkspaceOut)
     async def get_ws(ws: str) -> dict[str, Any]:
         return await call(services.workspace, ws)
 
     @app.post("/api/v1/ws/{ws}/index")
     async def index(ws: str, started_by: str = "user") -> dict[str, Any]:
-        if started_by not in {"user", "agent"}:
-            raise CodeIthaxError("bad_request", "started_by must be user or agent")
         return await call(services.start_index, ws, started_by)
 
-    @app.get("/api/v1/ws/{ws}/files")
+    @app.get("/api/v1/ws/{ws}/files", response_model=m.FileStatusOut)
     async def file_status(ws: str, status: str | None = None, limit: int = 100, offset: int = 0) -> dict[str, Any]:
         return await call(services.file_status, ws, status, limit, offset)
 
@@ -152,24 +159,36 @@ def create_app(services: Services, token: str, port: int) -> FastAPI:
     async def cancel(ws: str, job_id: str) -> dict[str, Any]:
         return await call(services.cancel_job, ws, job_id)
 
-    @app.get("/api/v1/ws/{ws}/symbols")
+    @app.get("/api/v1/ws/{ws}/symbols", response_model=m.SymbolSearchOut)
     async def search(
-        ws: str, q: str, limit: int = 50, offset: int = 0, kind: str | None = None, lang: str | None = None
+        ws: str,
+        q: str,
+        limit: int = 50,
+        offset: int = 0,
+        kind: Annotated[list[str] | None, Query()] = None,
+        lang: Annotated[list[str] | None, Query()] = None,
     ) -> dict[str, Any]:
-        """Symbol search. ``kind`` and ``lang`` take one value or a comma-separated list."""
-        return await call(services.search_symbols, ws, q, limit, offset, kind, lang)
+        """Symbol search. ``kind`` and ``lang`` may repeat, and each value may be a comma-separated list."""
+        kinds = ",".join(kind) if kind else None
+        langs = ",".join(lang) if lang else None
+        return await call(services.search_symbols, ws, q, limit, offset, kinds, langs)
 
-    @app.get("/api/v1/ws/{ws}/symbol")
+    @app.get("/api/v1/ws/{ws}/symbol", response_model=m.SymbolDetailOut)
     async def symbol(ws: str, id: str) -> dict[str, Any]:
         return await call(services.get_symbol, ws, id)
 
-    @app.get("/api/v1/ws/{ws}/symbol/edges")
+    @app.get("/api/v1/ws/{ws}/symbol/edges", response_model=m.EdgesOut)
     async def edges(ws: str, id: str, dir: str = "out", kinds: str = "calls") -> dict[str, Any]:
         return await call(services.symbol_edges, ws, id, dir, [k for k in kinds.split(",") if k])
 
-    @app.get("/api/v1/ws/{ws}/outline")
+    @app.get("/api/v1/ws/{ws}/outline", response_model=m.OutlineOut)
     async def outline(ws: str, path: str) -> dict[str, Any]:
         return await call(services.file_outline, ws, path)
+
+    @app.get("/api/v1/ws/{ws}/source", response_model=m.SourceOut)
+    async def source(ws: str, path: str, start: int | None = None, end: int | None = None) -> dict[str, Any]:
+        """Lines of an indexed file; start and end are 1-based and inclusive."""
+        return await call(services.file_source, ws, path, start, end)
 
     # -- WebSocket (ADR-19): hello/capabilities, request/response, events with seq/since ----------
     RPC: dict[str, Callable[..., Any]] = {
@@ -178,6 +197,7 @@ def create_app(services: Services, token: str, port: int) -> FastAPI:
         "get_symbol": services.get_symbol,
         "symbol_edges": services.symbol_edges,
         "file_outline": services.file_outline,
+        "file_source": services.file_source,
         "file_status": services.file_status,
         "start_index": services.start_index,
         "job_status": services.job_status,
@@ -197,7 +217,7 @@ def create_app(services: Services, token: str, port: int) -> FastAPI:
         except (TimeoutError, ValueError, WebSocketDisconnect):
             await ws.close(code=4400)
             return
-        if first.get("type") != "hello":
+        if not isinstance(first, dict) or first.get("type") != "hello":
             await ws.close(code=4400)
             return
         queue = services.bus.subscribe()
@@ -217,21 +237,29 @@ def create_app(services: Services, token: str, port: int) -> FastAPI:
                     ev = await queue.get()
                     await ws.send_json({"type": "event", **ev.to_json()})
 
+            async def reply_error(rid: Any, detail: str) -> None:
+                problem = CodeIthaxError("bad_request", detail).problem()
+                await ws.send_json({"type": "response", "id": rid, "error": problem})
+
             async def serve_requests() -> None:
                 while True:
-                    msg = json.loads(await ws.receive_text())
+                    try:
+                        msg = json.loads(await ws.receive_text())
+                    except ValueError:
+                        await reply_error(None, "message is not JSON")
+                        continue
+                    if not isinstance(msg, dict):
+                        await reply_error(None, "message must be a JSON object")
+                        continue
                     if msg.get("type") != "request":
                         continue
                     rid, method, params = msg.get("id"), msg.get("method"), msg.get("params") or {}
+                    if not isinstance(params, dict):
+                        await reply_error(rid, "params must be a JSON object")
+                        continue
                     fn = RPC.get(str(method))
                     if fn is None:
-                        await ws.send_json(
-                            {
-                                "type": "response",
-                                "id": rid,
-                                "error": CodeIthaxError("bad_request", f"no method {method}").problem(),
-                            }
-                        )
+                        await reply_error(rid, f"no method {method}")
                         continue
                     try:
                         result = await call(fn, **params)
@@ -239,13 +267,7 @@ def create_app(services: Services, token: str, port: int) -> FastAPI:
                     except CodeIthaxError as e:
                         await ws.send_json({"type": "response", "id": rid, "error": e.problem()})
                     except TypeError as e:
-                        await ws.send_json(
-                            {
-                                "type": "response",
-                                "id": rid,
-                                "error": CodeIthaxError("bad_request", str(e)).problem(),
-                            }
-                        )
+                        await reply_error(rid, str(e))
 
             async with anyio.create_task_group() as tg:
 
@@ -260,4 +282,36 @@ def create_app(services: Services, token: str, port: int) -> FastAPI:
             services.bus.unsubscribe(queue)
 
     app.mount("/mcp", mcp_app)
+
+    # -- the web app: static files, and index.html for client-side routes (deep links) -------------
+    root = webui.resolve()
+
+    @app.get("/{path:path}", include_in_schema=False)
+    async def web_app(path: str) -> Response:
+        if path == "api" or path.startswith("api/"):
+            scope = {"type": "http", "path": f"/{path}", "method": "GET"}
+            allowed = sorted(
+                m
+                for r in app.router.routes
+                if isinstance(r, APIRoute) and r.matches(scope)[0] == Match.PARTIAL
+                for m in r.methods or ()
+            )
+            if allowed:
+                err = CodeIthaxError("method_not_allowed", f"GET is not allowed on /{path}")
+                return JSONResponse(
+                    err.problem(f"/{path}"),
+                    err.status,
+                    headers={"allow": ", ".join(allowed)},
+                    media_type="application/problem+json",
+                )
+            raise CodeIthaxError("not_found", f"no route /{path}")
+        index = root / "index.html"
+        if not index.is_file():
+            return HTMLResponse(NOT_BUILT, 503)
+        target = (root / path).resolve()
+        if path and target.is_relative_to(root) and target.is_file():
+            cache = "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"
+            return FileResponse(target, headers={"cache-control": cache})
+        return FileResponse(index, headers={"cache-control": "no-cache"})
+
     return app

@@ -63,6 +63,7 @@ class RemoteBackend:
         "get_symbol": ("GET", "/api/v1/ws/{workspace}/symbol"),
         "symbol_edges": ("GET", "/api/v1/ws/{workspace}/symbol/edges"),
         "file_outline": ("GET", "/api/v1/ws/{workspace}/outline"),
+        "file_source": ("GET", "/api/v1/ws/{workspace}/source"),
         "file_status": ("GET", "/api/v1/ws/{workspace}/files"),
         "start_index": ("POST", "/api/v1/ws/{workspace}/index"),
         "job_status": ("GET", "/api/v1/ws/{workspace}/jobs/{job_id}"),
@@ -125,8 +126,8 @@ def build_mcp(backend: Backend) -> MCPServer:
     async def search_symbols(
         workspace: str,
         query: str,
-        kind: list[str] | None = None,
-        lang: list[str] | None = None,
+        kind: str | list[str] | None = None,
+        lang: str | list[str] | None = None,
         limit: int = 20,
         offset: int = 0,
     ) -> Any:
@@ -152,6 +153,14 @@ def build_mcp(backend: Backend) -> MCPServer:
     @mcp.tool(description="Outline of one file: its top-level symbols and their members.")
     async def file_outline(workspace: str, path: str) -> Any:
         return await backend.call("file_outline", workspace=workspace, path=path)
+
+    @mcp.tool(
+        description="Lines of an indexed file, e.g. a symbol's start_line to end_line from get_symbol. "
+        "start and end are 1-based and inclusive; at most 5000 lines per call. stale means the file "
+        "changed since it was indexed, so line numbers may be off."
+    )
+    async def file_source(workspace: str, path: str, start: int | None = None, end: int | None = None) -> Any:
+        return await backend.call("file_source", workspace=workspace, path=path, start=start, end=end)
 
     @mcp.tool(
         description="Index status of files: fresh, stale (changed since indexed), failed or skipped, with the "

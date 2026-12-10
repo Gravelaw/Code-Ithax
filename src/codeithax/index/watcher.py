@@ -1,0 +1,117 @@
+"""Watch a workspace and report saved source files soon after they change (IDX-06).
+
+Watching reads file names only and indexing only parses files, so nothing here runs project code and
+an untrusted workspace is watched as well (ADR-18).
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+from collections.abc import Callable
+from pathlib import Path
+
+import watchfiles
+
+from codeithax.core.ids import normalize_path
+from codeithax.core.logging import get_logger
+from codeithax.index.ignore import IGNORE_FILES, IgnoreRules
+from codeithax.index.indexer import adapter_for, default_adapters
+from codeithax.lang.base import LanguageAdapter
+
+log = get_logger("watch")
+
+# Called with the changed workspace-relative paths (files, or folders added or deleted), or None when a
+# full pass is needed: an ignore file changed, or too many paths changed at once.
+OnChange = Callable[[set[str] | None], None]
+
+
+class Watcher:
+    QUIET_MS = 150  # a batch is reported once no new change arrived for this long
+    MAX_WAIT_MS = 800  # and at the latest this long after its first change
+    BATCH_LIMIT = 500  # above this many files, one full pass is cheaper than file by file
+
+    def __init__(self, root: Path, on_change: OnChange, adapters: list[LanguageAdapter] | None = None) -> None:
+        self.root = root
+        self.on_change = on_change
+        self.adapters = adapters or default_adapters()
+        self.rules = IgnoreRules(root)
+        self._stop = threading.Event()
+        self._ready = threading.Event()
+        self._thread = threading.Thread(target=self._run, name=f"watch:{root.name}", daemon=True)
+
+    def start(self, timeout: float = 5.0) -> None:
+        """Start watching; returns once the watch is in place (or after ``timeout``)."""
+        self._thread.start()
+        self._ready.wait(timeout)
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread.is_alive():
+            self._thread.join(5)
+
+    def _rel(self, path: str) -> str | None:
+        try:
+            rel = Path(path).relative_to(self.root)
+        except ValueError:
+            try:
+                rel = Path(os.path.realpath(path)).relative_to(self.root)
+            except ValueError:
+                return None
+        text = rel.as_posix()
+        return None if text in ("", ".") else normalize_path(text)
+
+    def _wanted(self, change: watchfiles.Change, path: str) -> bool:
+        rel = self._rel(path)
+        if rel is None:
+            return False
+        name = rel.rsplit("/", 1)[-1]
+        if name in IGNORE_FILES:
+            return True
+        if adapter_for(name, self.adapters) is not None:
+            return not self.rules.ignored(rel)
+        # Anything else matters only if it is a folder that appeared, or a path that went away and may
+        # have been a folder of source files. Editors' temporary files are dropped here or cost a
+        # lookup in the index; they never cause a full pass.
+        if change == watchfiles.Change.modified or (change == watchfiles.Change.added and not Path(path).is_dir()):
+            return False
+        return not self.rules.ignored(rel, is_dir=True)
+
+    def _batch(self, changes: set[tuple[watchfiles.Change, str]]) -> set[str] | None:
+        paths: set[str] = set()
+        full = False
+        for _change, path in changes:
+            rel = self._rel(path)
+            if rel is None:
+                continue
+            name = rel.rsplit("/", 1)[-1]
+            if name in IGNORE_FILES:
+                self.rules = IgnoreRules(self.root)
+                full = True
+            else:
+                paths.add(rel)
+        return None if full or len(paths) > self.BATCH_LIMIT else paths
+
+    def _run(self) -> None:
+        try:
+            for changes in watchfiles.watch(
+                self.root,
+                watch_filter=self._wanted,
+                debounce=self.MAX_WAIT_MS,
+                step=self.QUIET_MS,
+                stop_event=self._stop,
+                yield_on_timeout=True,
+                rust_timeout=200,
+                raise_interrupt=False,
+            ):
+                self._ready.set()
+                if not changes:
+                    continue
+                try:
+                    self.on_change(self._batch(changes))
+                except Exception:  # one failed pass must not end the watch
+                    log.exception("re-index after a change failed in %s", self.root)
+        except Exception:
+            log.exception("watching %s stopped", self.root)
+        finally:
+            self._ready.set()

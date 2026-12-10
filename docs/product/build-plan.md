@@ -163,7 +163,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] Indexing pipeline: discovery, hashing, process pool, batch writes, aggregates
 
-- [ ] File watcher and incremental updates, including inbound edge re-resolution
+- [x] File watcher and incremental updates, including inbound edge re-resolution
 
 - [ ] Tree view, symbol search (FTS5), inspector Code and Relations tabs
 
