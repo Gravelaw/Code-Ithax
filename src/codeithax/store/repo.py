@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import threading
 from collections.abc import Iterable, Iterator, Sequence
@@ -15,6 +16,18 @@ from typing import Any, ClassVar
 from codeithax.core.ids import make_id
 from codeithax.core.models import Confidence, EdgeKind, FileFacts, Resolver, SymbolKind
 from codeithax.store.db import open_reader, open_workspace_db
+
+_WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
+
+
+def words(*names: str) -> str:
+    """Identifier parts for search: "HTTPServer.total_area2" -> "http server total area 2"."""
+    out: dict[str, None] = {}
+    for name in names:
+        for part in re.split(r"[^0-9A-Za-z]+", name):
+            for w in _WORD.findall(part):
+                out[w.lower()] = None
+    return " ".join(out)
 
 
 def _first(rows: list[sqlite3.Row]) -> sqlite3.Row | None:
@@ -463,8 +476,9 @@ class Store:
                     ),
                 )
                 c.execute(
-                    "INSERT INTO idx.symbols_fts(rowid, name, qualname, signature, docstring) VALUES (?,?,?,?,?)",
-                    (sid, d.name, d.qualname, d.signature or "", d.docstring or ""),
+                    """INSERT INTO idx.symbols_fts(rowid, name, qualname, signature, docstring, words)
+                       VALUES (?,?,?,?,?,?)""",
+                    (sid, d.name, d.qualname, d.signature or "", d.docstring or "", words(d.name)),
                 )
                 if parent is not None:
                     self._add_evidence(
@@ -722,7 +736,8 @@ class Store:
         kinds: Sequence[SymbolKind] = (),
         langs: Sequence[str] = (),
     ) -> list[SymbolRow]:
-        """Full-text search over names, qualified names, signatures and docstrings.
+        """Full-text search over names, qualified names, signatures, docstrings and identifier parts.
+        A hit on the name ranks above one on a part of it, which ranks above the signature or docstring.
 
         ``kinds`` and ``langs`` narrow the hits; an empty sequence means no filter. The filters are
         applied before LIMIT/OFFSET, so a page is always full when enough symbols match.
@@ -743,7 +758,7 @@ class Store:
             self._SYMBOL_SELECT
             + " JOIN idx.symbols_fts fts ON fts.rowid=sy.sid"
             + where
-            + " ORDER BY rank LIMIT ? OFFSET ?",
+            + " ORDER BY bm25(symbols_fts, 10.0, 5.0, 1.0, 1.0, 3.0) LIMIT ? OFFSET ?",
             (*params, limit, offset),
         )
         return [self._symbol(r) for r in rows]

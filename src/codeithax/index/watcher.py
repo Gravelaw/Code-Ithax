@@ -65,9 +65,9 @@ class Watcher:
         rel = self._rel(path)
         if rel is None:
             return False
-        name = rel.rsplit("/", 1)[-1]
-        if name in IGNORE_FILES:
-            return True
+        folder, _, name = rel.rpartition("/")
+        if name in IGNORE_FILES:  # tools write one into their own caches (.pytest_cache/.gitignore)
+            return not folder or not self.rules.ignored(folder, is_dir=True)
         if adapter_for(name, self.adapters) is not None:
             return not self.rules.ignored(rel)
         # Anything else matters only if it is a folder that appeared, or a path that went away and may
