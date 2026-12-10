@@ -158,8 +158,10 @@ The three protected-file roles left ordinary code changes with only CI and an ex
 which was often unavailable because of its usage limits. A fourth role, the code reviewer, now reviews
 changes to code.
 
-- **Scope.** `src/**`, `scripts/**`, `tests/**` and `pyproject.toml`. Not covered: `.github/`,
-  `AGENTS.md` and `CLAUDE.md` (owned by a person, CODEOWNERS), lockfiles, docs other than ADRs, and
+- **Scope.** `src/**`, `scripts/**`, `tests/**`, `pyproject.toml` and lockfiles (`uv.lock`,
+  `pnpm-lock.yaml`, `package-lock.json`). Lockfiles are reviewed from their diff only, against the
+  manifest change in the same PR, so a dependency change never goes unreviewed. Not covered:
+  `.github/`, `AGENTS.md` and `CLAUDE.md` (owned by a person, CODEOWNERS), docs other than ADRs, and
   any future source tree outside these paths (for example `web/`), which must be added to
   `.github/review-roles.json` when it appears.
 - **Rules it applies.** Each role in `.github/review-roles.json` may list `context` files. The code
@@ -170,15 +172,18 @@ changes to code.
   finding is minor. No credentials, an API error and an unreadable answer all fail. The prompt tells
   the reviewer to mark style and naming as minor and to use "request_changes" only for real defects
   and rule breaks; ruff and mypy cover style.
-- **Large pull requests.** File contents past 400,000 characters are left out and named in the prompt,
-  which tells the reviewer to request changes if it cannot review properly. This is a judgement by the
-  reviewer, not an automatic failure; the AGENTS.md limit of about 400 changed lines per PR keeps
-  ordinary PRs far below the cap.
+- **Large pull requests.** The cap counts the pull request data: title, description, diffs (each cut at
+  60,000 characters) and full file contents. Role prompts and context files such as `AGENTS.md` sit in
+  the instructions and do not count. Once the data passes 400,000 characters, further file contents are
+  left out and named in the prompt, which tells the reviewer to request changes if it cannot review
+  properly. That is the reviewer's judgement, not an automatic failure. A small edit to a large file
+  still sends the whole file, so the cap can be reached by PRs well under the AGENTS.md line limit.
 - **Required check.** The code reviewer runs inside the same `role-review` job, so it is part of that
   check wherever branch protection requires it.
 - **What is given up.** Codex ran a model from another vendor, so its blind spots differed from
   Claude's. Dropping it leaves one LLM reviewer plus CI for ordinary code, and the prompt-injection
   risk noted above now applies to all code review, not only protected files. CI tests, the
   CODEOWNERS-owned reviewer config and the fail-closed rule limit the damage. Codex can be kept as an
-  extra, non-required reviewer if its cost and availability allow; this repository turns it off.
+  extra, non-required reviewer if its cost and availability allow. Turning it off is a manual step for
+  the repository owner in Codex's own settings; nothing in this repository can switch it off.
 - **Cost.** One Claude call per role per pull request push that touches that role's paths.

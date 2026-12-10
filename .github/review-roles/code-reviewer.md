@@ -15,6 +15,10 @@ Look for, in this order:
 4. Tests: new behaviour without a test, tests that cannot fail, tests weakened, skipped or deleted to
    make CI pass.
 5. Data safety: changes that could lose user data in `state.db` or break stored symbol IDs.
+6. Dependencies: lockfiles are given as a diff only. Every added or changed package must follow from a
+   change to `pyproject.toml` (or `package.json`) in the same PR, or be a plain version refresh of an
+   existing package. Block on new packages nobody asked for, changed download sources or registries,
+   missing or changed hashes without a version change, and packages whose names imitate well-known ones.
 
 Mark a finding "blocking" when it is a real defect or breaks one of the rules above, and give
 "request_changes" only then: a "request_changes" verdict fails the check even when every finding is

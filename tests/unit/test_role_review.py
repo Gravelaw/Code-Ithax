@@ -36,6 +36,8 @@ def test_config_prompts_exist(roles: list[rr.Role]) -> None:
         ("scripts/role_review.py", "code-reviewer"),
         ("tests/unit/test_store.py", "code-reviewer"),
         ("pyproject.toml", "code-reviewer"),
+        ("uv.lock", "code-reviewer"),
+        ("web/pnpm-lock.yaml", "code-reviewer"),
     ],
 )
 def test_paths_map_to_roles(roles: list[rr.Role], path: str, role: str) -> None:
@@ -110,3 +112,8 @@ def test_http_errors_are_described_without_credentials() -> None:
     msg = rr.describe_http_error(httpx.HTTPStatusError("x", request=req, response=resp))
     assert msg == "HTTP 400 from api.anthropic.com, invalid_request_error: model: not found"
     assert "SECRET" not in msg
+
+
+def test_lockfiles_are_reviewed_from_the_diff_only() -> None:
+    assert rr.is_lockfile("uv.lock") and rr.is_lockfile("web/pnpm-lock.yaml")
+    assert not rr.is_lockfile("src/codeithax/store/repo.py")

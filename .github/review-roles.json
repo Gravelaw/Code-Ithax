@@ -36,7 +36,10 @@
         "src/**",
         "scripts/**",
         "tests/**",
-        "pyproject.toml"
+        "pyproject.toml",
+        "uv.lock",
+        "**/pnpm-lock.yaml",
+        "**/package-lock.json"
       ],
       "context": [
         "AGENTS.md"

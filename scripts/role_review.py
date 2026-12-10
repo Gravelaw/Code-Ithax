@@ -113,6 +113,13 @@ def fixture_dirs(files: list[str]) -> set[str]:
     return dirs
 
 
+LOCKFILES = ("uv.lock", "pnpm-lock.yaml", "package-lock.json", "yarn.lock", "Cargo.lock")
+
+
+def is_lockfile(path: str) -> bool:
+    return path.rsplit("/", 1)[-1] in LOCKFILES
+
+
 def role_instructions(role: Role, root: Path = ROOT) -> str:
     """The role prompt plus its context files. All come from the base branch, never from the PR."""
     text = (root / role.prompt).read_text("utf-8")
@@ -298,7 +305,8 @@ def main() -> int:
         if dirs:
             all_paths = all_paths if all_paths is not None else gh.tree(head)
             wanted += sorted(p for p in all_paths if any(p.startswith(d) for d in dirs) and p not in wanted)
-        contents = {p: gh.text(p, head) for p in wanted}
+        # Lockfiles are reviewed from their diff only: their full text is large and adds nothing.
+        contents = {p: gh.text(p, head) for p in wanted if not is_lockfile(p)}
         system, user = build_prompt(common, role_instructions(role), pr, {f: patches[f] for f in files}, contents)
         try:
             verdict = parse_verdict(role, ask_claude(auth, model, system, user), files)
