@@ -51,8 +51,8 @@ check (#50), review minors (#56).
    declarations and directives; C++ in the dogfood and benchmark scripts.
 3. Owner-approved CI changes: a CI job on the minimum SQLite version (3.43); a timed check of the 1 s
    re-index budget. (The role-review follow-ups are dropped: Codex replaced it, ADR-26.)
-4. Open in editor for a file, not a symbol: a path-based variant of `/editor` for the Index status
-   screen's selected file (Screens.md). Open in editor for symbols is done (#67, #73).
+4. In review: Open in editor for a file (`/editor?path=`, for the Index status screen's selected file;
+   the button there is frontend work). Open in editor for symbols is done (#67, #73).
 5. A timed check of NFR-03 (focus graph, 2 hops in under 200 ms) once the benchmark workspace lands.
 
 **Frontend lane** (restarted by the owner)

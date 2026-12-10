@@ -130,6 +130,34 @@ def test_a_command_without_a_path_gets_the_file_last(ws: tuple[Services, str, Pa
     assert json.loads(_wait_for(out)) == ["--line", str(got["line"]), str((root / "pkg/geometry.py").resolve())]
 
 
+def test_a_file_opens_at_its_first_line(ws: tuple[Services, str, Path], tmp_path: Path) -> None:
+    services, wid, root = ws
+    full = (root / "pkg/app.py").resolve()
+    out = services.editor_links(wid, path="pkg/app.py")
+    assert (out["path"], out["line"], out["column"]) == (str(full), 1, 1)
+    assert out["links"]["vscode"] == f"vscode://file/{full.as_posix().lstrip('/')}:1:1"
+    argv_file = tmp_path / "argv.json"
+    script = f"import json, sys; open({str(argv_file)!r}, 'w').write(json.dumps(sys.argv[1:]))"
+    save_command([sys.executable, "-c", script, "{path}:{line}"])
+    assert services.open_in_editor(wid, path="pkg/app.py")["path"] == str(full)
+    assert json.loads(_wait_for(argv_file)) == [f"{full}:1"]
+    (root / "notes.txt").write_text("not indexed\n")
+    try:
+        for kwargs, code in [
+            ({"path": "notes.txt"}, "not_found"),  # only files the index holds
+            ({"path": "../outside.py"}, "bad_request"),
+            ({"path": "/etc/passwd"}, "bad_request"),
+            ({}, "bad_request"),  # neither
+            ({"symbol_id": SQUARE, "path": "pkg/app.py"}, "bad_request"),  # both
+        ]:
+            for call in (services.editor_links, services.open_in_editor):
+                with pytest.raises(CodeIthaxError) as e:
+                    call(wid, **kwargs)
+                assert e.value.code == code, (call, kwargs)
+    finally:
+        (root / "notes.txt").unlink()
+
+
 def test_a_missing_program_is_reported(ws: tuple[Services, str, Path]) -> None:
     services, wid, _ = ws
     save_command(["codeithax-no-such-editor-xyz", "{path}"])

@@ -461,6 +461,8 @@ HTTP MCP clients hold the same session token as the UI, so the token alone canno
   never the workspace: cmd.exe (for a batch program), DLL loading and editors' start-up files look in
   the working folder first.
   The path is always an indexed file under the root.
+- `?path=` in place of `?id=` opens a file the index knows (indexed, failed or skipped) at its first
+  line, for screens that show files rather than symbols; the path is workspace-relative without `..`.
 - Opening a file runs no project code, so it does not ask for workspace trust (ADR-18).
 
 **Consequences.**

@@ -372,15 +372,20 @@ class Services:
     SOURCE_MAX_LINES = 5000
     SOURCE_MAX_BYTES = 1_000_000
 
+    @staticmethod
+    def _relative(path: str) -> None:
+        """Refuse a path that is not workspace-relative or that climbs out with ``..``."""
+        rel = PurePosixPath(path)
+        if not path or rel.is_absolute() or ".." in rel.parts or "\\" in path or _DRIVE.match(path):
+            raise CodeIthaxError("bad_request", "path must be relative to the workspace root, without '..'")
+
     def file_source(self, wid: str, path: str, start: int | None = None, end: int | None = None) -> dict[str, Any]:
         """Lines of an indexed file (NAV-02, the inspector's Code tab). ``start`` and ``end`` are
         1-based and inclusive; without them the whole file. Reading a file runs no project code, so
         no trust is needed; only files the index holds can be read, and never outside the root.
         """
         ws = self.workspaces.get(wid)
-        rel = PurePosixPath(path)
-        if not path or rel.is_absolute() or ".." in rel.parts or "\\" in path or _DRIVE.match(path):
-            raise CodeIthaxError("bad_request", "path must be relative to the workspace root, without '..'")
+        self._relative(path)
         row = ws.store.file_row(path)
         if row is None:
             raise CodeIthaxError("not_found", f"no indexed file {path}")
@@ -716,17 +721,26 @@ class Services:
 
     # -- open in editor (NAV-03, ADR-30) ------------------------------------------------------------
 
-    def editor_links(self, wid: str, symbol_id: str) -> dict[str, Any]:
-        """Where a symbol is on disk, and links that open it in VS Code or a JetBrains IDE."""
-        self._check_id(symbol_id)
-        ws = self.workspaces.get(wid)
-        return editor.links(ws.root, ws.store, symbol_id)
+    def _editor_target(self, symbol_id: str, path: str) -> None:
+        if bool(symbol_id) == bool(path):
+            raise CodeIthaxError("bad_request", "give a symbol id or a file path, not both")
+        if symbol_id:
+            self._check_id(symbol_id)
+        else:
+            self._relative(path)
 
-    def open_in_editor(self, wid: str, symbol_id: str) -> dict[str, Any]:
-        """Run the user's editor command on a symbol's file and line."""
-        self._check_id(symbol_id)
+    def editor_links(self, wid: str, symbol_id: str = "", path: str = "") -> dict[str, Any]:
+        """Where a symbol (or an indexed file's first line) is on disk, and links that open it in
+        VS Code or a JetBrains IDE."""
+        self._editor_target(symbol_id, path)
         ws = self.workspaces.get(wid)
-        return editor.open_symbol(ws.root, ws.store, symbol_id)
+        return editor.links(ws.root, ws.store, symbol_id, path)
+
+    def open_in_editor(self, wid: str, symbol_id: str = "", path: str = "") -> dict[str, Any]:
+        """Run the user's editor command on a symbol's file and line, or on an indexed file."""
+        self._editor_target(symbol_id, path)
+        ws = self.workspaces.get(wid)
+        return editor.open_symbol(ws.root, ws.store, symbol_id, path)
 
     def editor_command(self) -> dict[str, Any]:
         """The user's editor command, read only: the CLI sets it (ADR-30)."""
