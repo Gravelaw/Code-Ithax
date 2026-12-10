@@ -453,18 +453,29 @@ class Services:
             return {**out, "match": "none", "symbol": None}
 
     def find_references(
-        self, wid: str, symbol_id: str, limit: int = 50, offset: int = 0, min_confidence: str = "low"
+        self,
+        wid: str,
+        symbol_id: str,
+        limit: int = 50,
+        offset: int = 0,
+        min_confidence: str = "low",
+        kinds: str = "",
     ) -> dict[str, Any]:
         """Every place that uses a symbol, by file and line, with how sure each one is (NAV-02), at
-        ``min_confidence`` or above (IDX-05)."""
+        ``min_confidence`` or above (IDX-05). ``kinds`` (comma-separated edge kinds) narrows them, so a
+        filtered list pages on the server."""
         self._check_id(symbol_id)
         floor = self._confidence(min_confidence)
+        try:
+            ks = [EdgeKind[k.strip().upper()] for k in kinds.split(",") if k.strip()]
+        except KeyError as exc:
+            raise CodeIthaxError("bad_request", f"unknown edge kind {exc.args[0]!r}") from None
         limit, offset = max(1, min(limit, 500)), max(0, offset)
         store = self.workspaces.get(wid).store
         with store.snapshot():
             if store.get_symbol(symbol_id) is None:
                 raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
-            total, rows = store.references(symbol_id, limit, offset, floor)
+            total, rows = store.references(symbol_id, limit, offset, floor, ks)
         return {
             "symbol_id": symbol_id,
             "total": total,

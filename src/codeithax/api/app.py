@@ -216,10 +216,10 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
 
     @app.get("/api/v1/ws/{ws}/references", response_model=m.ReferencesOut)
     async def references(
-        ws: str, id: str, limit: int = 50, offset: int = 0, min_confidence: str = "low"
+        ws: str, id: str, limit: int = 50, offset: int = 0, min_confidence: str = "low", kinds: str = ""
     ) -> dict[str, Any]:
-        """Every place that uses a symbol, at min_confidence or above."""
-        return await call(services.find_references, ws, id, limit, offset, min_confidence)
+        """Every place that uses a symbol, at min_confidence or above, of the comma-separated kinds if given."""
+        return await call(services.find_references, ws, id, limit, offset, min_confidence, kinds)
 
     @app.get("/api/v1/ws/{ws}/symbol/calls", response_model=m.CallHierarchyOut)
     async def calls(

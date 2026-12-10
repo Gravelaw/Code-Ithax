@@ -123,6 +123,9 @@ def test_definition_and_references(client: TestClient, services: Services, py_sm
     area = {"id": "py:pkg/geometry.py:Circle.area", "min_confidence": "medium"}
     sites = client.get(f"/api/v1/ws/{wid}/references", params=area).json()["items"]
     assert all(i["confidence"] != "low" for i in sites)
+    sq = {"id": "py:pkg/geometry.py:square", "kinds": "imports"}
+    assert client.get(f"/api/v1/ws/{wid}/references", params=sq).json()["total"] == 1
+    assert client.get(f"/api/v1/ws/{wid}/references", params={**sq, "kinds": "nope"}).status_code == 400
     out = {"id": "py:pkg/app.py:total_area", "min_confidence": "medium"}
     kept = client.get(f"/api/v1/ws/{wid}/symbol/edges", params=out).json()["items"]
     assert kept and all(e["confidence"] != "low" for e in kept)
@@ -284,6 +287,9 @@ async def test_mcp_tools_local(services: Services, py_small: Path) -> None:
     assert [i["id"] for i in classes["items"]] == ["py:pkg/geometry.py:Circle"]
     src = await _tool(mcp, "file_source", {"workspace": wid, "path": "pkg/app.py", "start": 1, "end": 1})
     assert src["lines"] == ["from pkg.geometry import Circle, square"]
+    sq = {"workspace": wid, "symbol_id": "py:pkg/geometry.py:square"}
+    assert (await _tool(mcp, "find_references", sq))["total"] == 3  # no kinds: every use
+    assert (await _tool(mcp, "find_references", {**sq, "kinds": "imports"}))["total"] == 1
     one = await _tool(mcp, "search_symbols", {"workspace": wid, "query": "circle", "kind": "class"})
     assert [i["id"] for i in one["items"]] == ["py:pkg/geometry.py:Circle"]
     with pytest.raises(ToolError, match="unknown kind"):

@@ -963,12 +963,20 @@ class Store:
         ]
 
     def references(
-        self, symbol_id: str, limit: int, offset: int, min_confidence: Confidence = Confidence.LOW
+        self,
+        symbol_id: str,
+        limit: int,
+        offset: int,
+        min_confidence: Confidence = Confidence.LOW,
+        kinds: Sequence[EdgeKind] = (),
     ) -> tuple[int, list[SiteRow]]:
         """Every place that uses a symbol (calls, imports, inherits; not containment), by file and
-        line, at ``min_confidence`` or above, and how many there are in all."""
+        line, at ``min_confidence`` or above and of ``kinds`` when given, and how many there are in all."""
         target = "e.dst=(SELECT id FROM idx.strs WHERE s=?) AND e.kind<>? AND e.state=0 AND ev.confidence>=?"
-        params = (symbol_id, int(EdgeKind.CONTAINS), int(min_confidence))
+        params: tuple[Any, ...] = (symbol_id, int(EdgeKind.CONTAINS), int(min_confidence))
+        if kinds:
+            target += f" AND e.kind IN ({','.join('?' * len(kinds))})"
+            params += tuple(int(k) for k in kinds)
         with self.snapshot():
             total = int(
                 self._read(
