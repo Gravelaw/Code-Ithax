@@ -16,7 +16,7 @@ from codeithax.core.models import Confidence, EdgeKind, SymbolKind
 from codeithax.index.indexer import IndexReport, default_adapters, index_workspace
 from codeithax.index.upgrade import UpgradeReport, upgrade_calls
 from codeithax.index.watcher import Watcher
-from codeithax.precise.jedi_upgrade import safe_for
+from codeithax.precise.jedi_upgrade import close_helper, safe_for
 from codeithax.runner.jobs import JobContext, JobFailed, JobManager
 from codeithax.services import stats
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
@@ -61,6 +61,7 @@ class Services:
         self._watchers.clear()
         self.jobs.shutdown()
         self.workspaces.close_all()
+        close_helper()
 
     # -- server ------------------------------------------------------------------
     def hello(self) -> dict[str, Any]:

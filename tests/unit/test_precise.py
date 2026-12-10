@@ -270,6 +270,33 @@ def test_jedi_never_puts_the_workspace_on_the_server_path(tmp_path: Path) -> Non
     assert not seen
 
 
+def test_the_helper_gets_no_secrets_and_stops_on_close(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import jedi
+
+    from codeithax.precise import jedi_upgrade
+    from codeithax.precise.jedi_upgrade import CallSite, JediResolver, close_helper
+
+    monkeypatch.setenv("CODEITHAX_TEST_SECRET", "s3cret")
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    env = jedi_upgrade.helper_env()
+    assert "CODEITHAX_TEST_SECRET" not in env and "PYTHONPATH" not in env and "PATH" in env
+    close_helper()
+    created: list[dict[str, str] | None] = []
+    real = jedi.create_environment
+
+    def spy(path: str, **kw: object) -> object:
+        created.append(kw.get("env_vars"))  # type: ignore[arg-type]
+        return real(path, **kw)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(jedi, "create_environment", spy)
+    root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": USER})
+    JediResolver(root).resolve("b.py", USER.encode(), [CallSite(1, 6, 4, "start")])
+    assert len(created) == 1 and created[0] is not None and "CODEITHAX_TEST_SECRET" not in created[0]
+    helper = jedi_upgrade._env._subprocess  # type: ignore[union-attr]
+    close_helper()
+    assert jedi_upgrade._env is None and helper._get_process().poll() is not None  # stopped
+
+
 def test_a_workspace_on_the_server_path_needs_trust(
     tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
 ) -> None:

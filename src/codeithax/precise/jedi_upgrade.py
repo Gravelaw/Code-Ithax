@@ -14,12 +14,15 @@ Two checks keep workspace code from running without trust (ADR-18):
   for trust;
 - ``_guarded_load`` wraps that function and refuses, trusted or not, a module whose top-level package
   any import finder would load from the workspace (an editable install of the project into our
-  environment, say). Jedi treats a refused module as one it cannot import.
+  environment, say). Jedi treats a refused module as one it cannot import. The check reads the
+  server's own ``sys.modules`` and ``sys.meta_path``; the helper runs the same interpreter with the same
+  site setup (``.pth`` finders included), so it finds the same files.
 """
 
 from __future__ import annotations
 
 import importlib.machinery
+import os
 import sys
 import threading
 from dataclasses import dataclass
@@ -37,14 +40,33 @@ log = get_logger("precise")
 # Jedi keeps process-wide caches and is not documented as thread-safe; jobs for two workspaces share it.
 _JEDI = threading.Lock()
 _env: jedi.api.environment.Environment | None = None
+# All the helper is given of the server's environment: what an interpreter needs to start. Not tokens or
+# keys, and not PYTHONPATH and friends, which could put the workspace on the helper's path.
+_HELPER_ENV = ("PATH", "HOME", "USERPROFILE", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE")
+_HELPER_ENV_WINDOWS = ("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR")
+
+
+def helper_env() -> dict[str, str]:
+    keep = (*_HELPER_ENV, *_HELPER_ENV_WINDOWS)
+    return {k: v for k, v in os.environ.items() if k.upper() in keep}
 
 
 def _environment() -> jedi.api.environment.Environment:
     """Jedi's helper process, started once (under _JEDI) and shared by every workspace."""
     global _env
     if _env is None:
-        _env = jedi.create_environment(sys.executable)
+        _env = jedi.create_environment(sys.executable, env_vars=helper_env())
     return _env
+
+
+def close_helper() -> None:
+    """Stop the helper process; the next resolve starts a new one."""
+    global _env
+    with _JEDI:
+        helper = getattr(_env, "_subprocess", None) if _env is not None else None
+        if helper is not None and not helper.is_crashed:
+            helper._kill()  # Jedi has no public way to stop it
+        _env = None
 
 
 def safe_for(root: Path) -> bool:
