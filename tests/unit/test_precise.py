@@ -269,6 +269,76 @@ def test_the_guard_ignores_what_the_server_imported_from_elsewhere(
         sys.modules.pop("ithax_probe2", None)
 
 
+def test_no_compiled_module_loads_once_the_site_pth_files_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``pip install -e .`` after the server started adds a .pth file; a helper started later would have
+    an import finder the server lacks, so the guard refuses every compiled load until they match."""
+    from codeithax.precise import jedi_upgrade
+
+    site_dir = tmp_path / "site"
+    site_dir.mkdir()
+    monkeypatch.setattr(jedi_upgrade.pysite, "getsitepackages", lambda: [str(site_dir)])
+    monkeypatch.setattr(jedi_upgrade.pysite, "ENABLE_USER_SITE", False)
+    monkeypatch.setattr(jedi_upgrade, "_SITE_AT_START", jedi_upgrade.site_fingerprint())
+    loaded: list[str] = []
+
+    def real(state: object, *, dotted_name: str, sys_path: list[str], **kw: object) -> object:
+        loaded.append(dotted_name)
+        return object()
+
+    monkeypatch.setattr(jedi_upgrade, "_real_load", real)
+    monkeypatch.setattr(jedi_upgrade, "_workspace", (tmp_path / "ws").resolve())
+    assert jedi_upgrade._guarded_load(None, dotted_name="json", sys_path=[]) is not None
+    (site_dir / "__editable__.proj-0.1.pth").write_text("import __editable___proj_finder\n")
+    assert jedi_upgrade._guarded_load(None, dotted_name="json", sys_path=[]) is None
+    assert loaded == ["json"]  # the second load never reached the import
+
+
+def test_every_finder_is_asked_not_only_the_first(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The path finder answers first with a copy outside the workspace; a later finder maps the same
+    name into it. The helper's finder order may differ, so the guard must refuse."""
+    import importlib.abc
+    import importlib.machinery
+    import importlib.util
+    import sys
+    from types import ModuleType
+
+    from codeithax.precise.jedi_upgrade import loads_from
+
+    elsewhere = _write(tmp_path / "elsewhere", {"ithax_probe3/__init__.py": ""})
+    root = _write(tmp_path / "p", {"ithax_probe3/__init__.py": ""}).resolve()
+
+    class Later(importlib.abc.MetaPathFinder):
+        def find_spec(
+            self, name: str, path: object, target: ModuleType | None = None
+        ) -> importlib.machinery.ModuleSpec | None:
+            if name != "ithax_probe3":
+                return None
+            pkg = root / "ithax_probe3"
+            return importlib.util.spec_from_file_location(
+                name, pkg / "__init__.py", submodule_search_locations=[str(pkg)]
+            )
+
+    monkeypatch.setattr(sys, "meta_path", [*sys.meta_path, Later()])
+    assert importlib.machinery.PathFinder.find_spec("ithax_probe3", [str(elsewhere)]) is not None
+    assert loads_from("ithax_probe3", root, [str(elsewhere)])
+
+
+def test_the_helper_drops_python_variables_the_server_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+    from types import SimpleNamespace
+
+    from codeithax.precise import jedi_upgrade
+
+    monkeypatch.setenv("PYTHONUSERBASE", "/elsewhere")
+    assert "PYTHONUSERBASE" in jedi_upgrade.helper_env()
+    flags = SimpleNamespace(ignore_environment=1, no_user_site=sys.flags.no_user_site)
+    monkeypatch.setattr(jedi_upgrade.sys, "flags", flags)
+    env = jedi_upgrade.helper_env()
+    assert "PYTHONUSERBASE" not in env and "PATH" in env
+
+
 def test_a_confirmed_call_is_listed_once(tmp_path: Path, services: Services) -> None:
     root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": USER.replace("e.start()", "e.start()\n    make()")})
     wid = str(services.open_workspace(root)["id"])

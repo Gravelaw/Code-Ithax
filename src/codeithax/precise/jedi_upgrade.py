@@ -18,13 +18,17 @@ Two checks keep workspace code from running without trust (ADR-18):
   on the path Jedi passes, so the check ignores what the server has imported and asks every finder about
   that path. The finders come from the server's ``sys.meta_path``: the helper runs the same interpreter
   with the same site setup (``.pth`` finders, the same user site), and a finder the server has but the
-  helper lacks can only refuse more.
+  helper lacks can only refuse more. The site setup can change while the server runs (``pip install -e``
+  adds a ``.pth`` file), and a helper started after that would have finders the server lacks; so the
+  ``.pth`` files of every site folder are fingerprinted when this module loads, and while they differ no
+  compiled module is loaded at all.
 """
 
 from __future__ import annotations
 
 import importlib.machinery
 import os
+import site as pysite
 import sys
 import threading
 from dataclasses import dataclass
@@ -53,7 +57,9 @@ _HELPER_ENV_WINDOWS = ("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "APPDATA")
 
 
 def helper_env() -> dict[str, str]:
-    keep = (*_HELPER_ENV, *_HELPER_ENV_WINDOWS)
+    keep: tuple[str, ...] = (*_HELPER_ENV, *_HELPER_ENV_WINDOWS)
+    if sys.flags.ignore_environment:  # the server ignored PYTHON* (-E); the helper must not use them
+        keep = tuple(k for k in keep if not k.startswith("PYTHON"))
     env = {k: v for k, v in os.environ.items() if k.upper() in keep}
     if sys.flags.no_user_site:
         env["PYTHONNOUSERSITE"] = "1"  # the server runs without its user site (-s); so must the helper
@@ -122,12 +128,37 @@ def loads_from(top: str, ws: Path, search: list[str]) -> bool:
     return False
 
 
+def site_fingerprint() -> frozenset[tuple[str, int, int]]:
+    """The ``.pth`` files of this interpreter's site folders (name, size, mtime): they install the
+    import finders a newly started interpreter, such as the helper, gets."""
+    folders = [*pysite.getsitepackages()]
+    if pysite.ENABLE_USER_SITE:
+        folders.append(pysite.getusersitepackages())
+    found: set[tuple[str, int, int]] = set()
+    for folder in folders:
+        try:
+            with os.scandir(folder) as entries:
+                for e in entries:
+                    if e.name.endswith(".pth"):
+                        st = e.stat()
+                        found.add((os.path.join(folder, e.name), st.st_size, st.st_mtime_ns))
+        except OSError:
+            continue
+    return frozenset(found)
+
+
+_SITE_AT_START = site_fingerprint()  # the site setup the server's own finders came from
+
+
 _real_load = jedi_compiled.load_module
 _workspace: Path | None = None  # the root being analysed; set only under _JEDI
 
 
 def _guarded_load(inference_state: object, *, dotted_name: str, sys_path: list[str], **kw: object) -> object:
     ws = _workspace
+    if ws is not None and site_fingerprint() != _SITE_AT_START:
+        log.info("jedi: not importing %s: the site's .pth files changed since the server started", dotted_name)
+        return None
     if ws is not None and loads_from(dotted_name.partition(".")[0], ws, sys_path):
         log.info("jedi: not importing %s, which would load from the workspace", dotted_name)
         return None
