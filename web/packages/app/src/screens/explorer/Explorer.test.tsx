@@ -23,7 +23,13 @@ const sym = (name: string, kind = "function") => ({
   is_test: false,
 });
 
-type Options = { stale?: boolean; symbolStatus?: number; extraEdge?: boolean; outline?: "empty" | 404 | 500 };
+type Options = {
+  definition?: Record<string, unknown>;
+  stale?: boolean;
+  symbolStatus?: number;
+  extraEdge?: boolean;
+  outline?: "empty" | 404 | 500;
+};
 
 function setup(path = "/explorer", opts: Options = {}) {
   const requests: URL[] = [];
@@ -113,6 +119,30 @@ function setup(path = "/explorer", opts: Options = {}) {
               { ...sym("total_area"), children: [] },
             ],
           };
+        case "/api/v1/ws/w1/definition":
+          return {
+            path: "app/area.py",
+            line: Number(url.searchParams.get("line")),
+            column: Number(url.searchParams.get("column")),
+            name: "area",
+            match: "reference",
+            symbol: { ...sym("area"), id: "py:app/area.py:area" },
+            ...opts.definition,
+          };
+        case "/api/v1/ws/w1/references": {
+          const offset = Number(url.searchParams.get("offset") ?? 0);
+          const site = (user: string, kind: string, line: number) => ({
+            user_id: `py:main.py:${user}`,
+            user_name: user,
+            path: "main.py",
+            line,
+            kind,
+            confidence: "high",
+            resolver: "jedi",
+          });
+          const all = [site("run", "calls", 4), site("report", "reads", 9), site("setup", "writes", 2)];
+          return { symbol_id: "x", total: 3, limit: 2, offset, items: offset === 0 ? all.slice(0, 2) : all.slice(2) };
+        }
         default:
           return { status: 404 };
       }
@@ -258,6 +288,52 @@ describe("explorer", () => {
     );
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     expect(await within(inspector).findByText("Shape")).toBeTruthy();
+  });
+});
+
+describe("code navigation", () => {
+  it("goes to the definition of a clicked name", async () => {
+    const user = userEvent.setup();
+    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const code = await within(inspector).findByLabelText(/app\/area\.py, lines 3/);
+    await user.click(within(code).getAllByText("w")[1] as HTMLElement); // "return w * h", line 4
+    await waitFor(() => {
+      const d = requests.find((u) => u.pathname.endsWith("/definition"));
+      expect([d?.searchParams.get("line"), d?.searchParams.get("column")]).toEqual(["4", "12"]);
+    });
+    await waitFor(() =>
+      expect(
+        requests
+          .filter((u) => u.pathname.endsWith("/symbol"))
+          .at(-1)
+          ?.searchParams.get("id"),
+      ).toBe("py:app/area.py:area"),
+    );
+  });
+
+  it("explains a name from a library instead of navigating", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", {
+      definition: { name: "math", symbol: null, how: "external" },
+    });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const code = await within(inspector).findByLabelText(/app\/area\.py, lines 3/);
+    await user.click(within(code).getByText("return"));
+    expect((await within(inspector).findByRole("status")).textContent).toBe("math is from a library.");
+  });
+
+  it("lists references grouped by kind, page by page", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "References" }));
+    expect(await within(inspector).findByText("3 uses")).toBeTruthy();
+    expect(within(within(inspector).getByRole("region", { name: "Calls" })).getByText("run")).toBeTruthy();
+    expect(within(within(inspector).getByRole("region", { name: "Reads" })).getByText(/high · jedi/)).toBeTruthy();
+    await user.click(within(inspector).getByRole("button", { name: "Show more of 3" }));
+    const writes = await within(inspector).findByRole("region", { name: "Writes" });
+    expect(within(writes).getByText("setup")).toBeTruthy();
   });
 });
 

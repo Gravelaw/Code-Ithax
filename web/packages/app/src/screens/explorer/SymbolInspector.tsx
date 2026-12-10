@@ -1,8 +1,10 @@
 import { ApiError } from "@codeithax/api-client";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { type ReactNode, useState } from "react";
 import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { CONFIDENCE_MARK, type Edge, KIND_TAG, RELATIONS, type SymbolDetail } from "../../model.ts";
+import { References } from "./References.tsx";
 
 function EdgeRow({ edge, showKind, onSelect }: { edge: Edge; showKind: boolean; onSelect: (id: string) => void }) {
   const mark = CONFIDENCE_MARK[edge.confidence];
@@ -65,8 +67,56 @@ function Relations({ detail, onSelect }: { detail: SymbolDetail; onSelect: (id: 
 }
 
 /** The symbol's own lines from the file (GET /source), numbered as in the editor. */
-function SourceView({ ws, symbol }: { ws: string; symbol: SymbolDetail }) {
+const IDENT = /[\p{L}_][\p{L}\p{N}_]*/gu;
+
+/** A source line with each identifier clickable: a click asks the server what the name refers to. */
+function SourceLine({ text, onName }: { text: string; onName: (column: number) => void }) {
+  const parts: ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(IDENT)) {
+    const at = m.index ?? 0;
+    if (at > last) parts.push(text.slice(last, at));
+    // The server counts columns in characters, 1-based; Array.from counts code points, not UTF-16 units.
+    const column = Array.from(text.slice(0, at)).length + 1;
+    parts.push(
+      // Out of the Tab order: every name in a block would be a stop. Keyboard users get the same
+      // targets from the Relations and References lists.
+      <button key={at} type="button" tabIndex={-1} className="cx-ident" onClick={() => onName(column)}>
+        {m[0]}
+      </button>,
+    );
+    last = at + m[0].length;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return <>{parts}</>;
+}
+
+function SourceView({ ws, symbol, onSelect }: { ws: string; symbol: SymbolDetail; onSelect: (id: string) => void }) {
   const api = useApi();
+  const [note, setNote] = useState<string>();
+  const goTo = useMutation({
+    mutationFn: async ({ line, column }: { line: number; column: number }) =>
+      must(
+        (
+          await api.GET("/api/v1/ws/{ws}/definition", {
+            params: { path: { ws }, query: { path: symbol.path, line, column } },
+          })
+        ).data,
+      ),
+    onSuccess: (d) => {
+      if (d.symbol && d.symbol.id !== symbol.id && d.match !== "none") {
+        setNote(undefined);
+        onSelect(d.symbol.id);
+      } else if (d.match === "reference") {
+        setNote(`${d.name} is ${d.how === "external" ? "from a library" : "not resolved by the index"}.`);
+      } else if (d.match === "definition" || d.symbol?.id === symbol.id) {
+        setNote(`${d.name ?? "This"} is defined here.`);
+      } else {
+        setNote(d.name ? `No definition found for ${d.name}.` : undefined);
+      }
+    },
+    onError: (e) => setNote(`Could not look up that name. ${e.message}`),
+  });
   const source = useQuery({
     queryKey: ["source", ws, symbol.path, symbol.start_line, symbol.end_line],
     queryFn: async () => {
@@ -99,12 +149,18 @@ function SourceView({ ws, symbol }: { ws: string; symbol: SymbolDetail }) {
               <span className="cx-source-n" aria-hidden="true">
                 {n}
               </span>
-              {text}
+              <SourceLine text={text} onName={(column) => goTo.mutate({ line: n, column })} />
               {"\n"}
             </span>
           ))}
         </pre>
       </figure>
+      <p className="cx-faint">Click a name to go to its definition. References lists every use.</p>
+      {note && (
+        <p className="cx-empty" role="status">
+          {note}
+        </p>
+      )}
     </>
   );
 }
@@ -145,10 +201,16 @@ export function SymbolInspector({ ws, id, onSelect }: { ws: string; id?: string;
           <Tab id="relations" className="cx-tab">
             Relations
           </Tab>
+          <Tab id="references" className="cx-tab">
+            References
+          </Tab>
         </TabList>
         <TabPanel id="code">
           {s.docstring && <p className="cx-reading">{s.docstring}</p>}
-          <SourceView ws={ws} symbol={s} />
+          <SourceView ws={ws} symbol={s} onSelect={onSelect} />
+        </TabPanel>
+        <TabPanel id="references">
+          <References ws={ws} id={s.id} onSelect={onSelect} />
         </TabPanel>
         <TabPanel id="relations">
           <Relations detail={s} onSelect={onSelect} />

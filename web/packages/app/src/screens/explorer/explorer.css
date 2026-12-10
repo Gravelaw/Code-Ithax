@@ -220,3 +220,15 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.cx-ident {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.cx-ident:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+}
