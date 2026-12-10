@@ -115,9 +115,9 @@ def _matches(paths: list[tuple[str, list[str]]], spec: str) -> list[tuple[str, l
     best: tuple[int, str, list[str]] | None = None
     for pattern, targets in paths:
         head, star, tail = pattern.partition("*")
-        if star and spec.startswith(head) and spec.endswith(tail) and len(spec) >= len(head) + len(tail):
-            if best is None or len(head) > best[0]:
-                best = (len(head), spec[len(head) : len(spec) - len(tail)], targets)
+        fits = star and spec.startswith(head) and spec.endswith(tail) and len(spec) >= len(head) + len(tail)
+        if fits and (best is None or len(head) > best[0]):
+            best = (len(head), spec[len(head) : len(spec) - len(tail)], targets)
     return [(best[1], best[2])] if best else []
 
 

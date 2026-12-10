@@ -171,7 +171,7 @@ def resolve_imports(store: Store, changed: Collection[str] | None = None, js: Js
         return cache[key]
 
     bindings = store.import_bindings()
-    indexes: dict[str, ModuleIndex] = {}
+    indexes: dict[tuple[str, ...], ModuleIndex] = {}  # one per space, so bindings are remapped once
     bound: list[tuple[int, int]] = []
     external: list[int] = []
     release: list[int] = []
@@ -180,11 +180,11 @@ def resolve_imports(store: Store, changed: Collection[str] | None = None, js: Js
         namer = MODULE_NAMERS.get(ref["lang"])
         if namer is None:
             continue
-        modules = indexes.get(ref["lang"])
+        space = MODULE_SPACES[ref["lang"]]
+        modules = indexes.get(space)
         if modules is None:
-            space = MODULE_SPACES[ref["lang"]]
             entries = [e for lang in space for e in store.module_symbols(lang)]
-            modules = indexes[ref["lang"]] = ModuleIndex(entries, namer, python=space == ("py",))
+            modules = indexes[space] = ModuleIndex(entries, namer, python=space == ("py",))
             if js is not None and not modules.python:  # bare specifiers the project maps to its own files
                 for fid, path in modules.path_of.items():
                     if fid in bindings:

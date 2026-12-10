@@ -177,3 +177,26 @@ def test_a_config_change_makes_the_watcher_run_a_full_pass(tmp_path: Path) -> No
     assert w._wanted(watchfiles.Change.modified, str(root / "pkg" / "package.json"))
     assert w._batch({(watchfiles.Change.modified, str(root / "tsconfig.json"))}) is None
     assert not w._wanted(watchfiles.Change.modified, str(root / "node_modules" / "x" / "package.json"))
+
+
+def test_js_and_ts_importers_share_one_mapping(tmp_path: Path) -> None:
+    """A JavaScript and a TypeScript file import through the same catch-all alias and reach the same
+    module, not the decoy ``src/src/a`` that a second mapping of ``src/a`` would name."""
+    root = tmp_path / "p"
+    _write(
+        root,
+        {
+            "tsconfig.json": '{"compilerOptions": {"baseUrl": ".", "paths": {"*": ["src/*"]}}}',
+            "src/a.ts": "export function f() {}\n",
+            "src/src/a.ts": "export function f() {}\n",  # the decoy
+            "src/b.ts": 'import { f } from "a";\nexport function useB() { f(); }\n',
+            "src/c.js": 'import { f } from "a";\nexport function useC() { f(); }\n',
+        },
+    )
+    store = Store(tmp_path / "data")
+    try:
+        index_workspace(root, store)
+        assert _calls(store, "ts:src/b.ts:useB") == {("ts:src/a.ts:f", "medium")}
+        assert _calls(store, "js:src/c.js:useC") == {("ts:src/a.ts:f", "medium")}
+    finally:
+        store.close()
