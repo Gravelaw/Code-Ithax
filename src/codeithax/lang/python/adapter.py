@@ -7,7 +7,6 @@ Phase 1 adds the import table, decorators, inner blocks, test markers and Jedi u
 
 from __future__ import annotations
 
-import hashlib
 import re
 from collections import Counter
 from pathlib import Path
@@ -17,28 +16,9 @@ from tree_sitter import Language, Node, Parser, Query, QueryCursor
 
 from codeithax.core.models import Definition, EdgeKind, FileFacts, ImportFact, Reference, SymbolKind
 from codeithax.lang.base import SubProject
+from codeithax.lang.common import _body_hash, _count_errors, _first_error, _text
 
 _LANGUAGE = Language(tree_sitter_python.language())
-
-
-def _text(node: Node | None) -> str:
-    return node.text.decode("utf-8", "replace") if node is not None and node.text is not None else ""
-
-
-def _body_hash(node: Node) -> bytes:
-    """Fingerprint that ignores whitespace and comments, for notes and history."""
-    parts: list[bytes] = []
-
-    def walk(n: Node) -> None:
-        if n.type == "comment":
-            return
-        if n.child_count == 0:
-            parts.append(n.text or b"")
-        for ch in n.children:
-            walk(ch)
-
-    walk(node)
-    return hashlib.sha1(b" ".join(parts), usedforsecurity=False).digest()
 
 
 _TEXT = Query(_LANGUAGE, "(comment) @comment (string) @string")
@@ -133,35 +113,6 @@ def _dotted(node: Node | None) -> str | None:
         obj = _dotted(node.child_by_field_name("object"))
         attr = node.child_by_field_name("attribute")
         return f"{obj}.{_text(attr)}" if obj is not None and attr is not None else None
-    return None
-
-
-def _count_errors(node: Node) -> int:
-    total = 1 if (node.type == "ERROR" or node.is_missing) else 0
-    if node.has_error:
-        for ch in node.children:
-            total += _count_errors(ch)
-    return total
-
-
-def _first_error(node: Node) -> str | None:
-    """Describe the first syntax error in source order, with a 1-based line and column.
-
-    An ERROR node can wrap a large region, so the innermost error inside it is reported when there
-    is one. Tree-sitter's positions are where it recovered, so the message says "near".
-    """
-    if node.is_missing:
-        line, col = node.start_point
-        return f"missing {node.type!r} near line {line + 1}, column {col + 1}"
-    if not node.has_error:
-        return None
-    for ch in node.children:
-        found = _first_error(ch)
-        if found:
-            return found
-    if node.type == "ERROR":
-        line, col = node.start_point
-        return f"syntax error near line {line + 1}, column {col + 1}"
     return None
 
 

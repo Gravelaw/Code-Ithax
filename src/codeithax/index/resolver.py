@@ -22,11 +22,19 @@ from __future__ import annotations
 from collections.abc import Callable, Collection
 
 from codeithax.core.models import EdgeKind
+from codeithax.lang.javascript.adapter import module_name as js_module_name
 from codeithax.lang.python.adapter import module_name
 from codeithax.store.repo import Store
 
-MODULE_NAMERS: dict[str, Callable[[str], str]] = {"py": module_name}
+MODULE_NAMERS: dict[str, Callable[[str], str]] = {"py": module_name, "js": js_module_name, "ts": js_module_name}
+# Languages that import each other's files: a TypeScript file imports a JavaScript one and back.
+MODULE_SPACES: dict[str, tuple[str, ...]] = {"py": ("py",), "js": ("js", "ts"), "ts": ("js", "ts")}
 SOURCE_ROOTS = {"src", "lib", "source", "python"}
+
+
+def _source_rank(path: str) -> int:
+    """TypeScript source, then JavaScript, then declarations (``.d.ts``)."""
+    return 2 if path.endswith(".d.ts") else 0 if path.endswith((".ts", ".tsx", ".mts", ".cts")) else 1
 
 
 class ModuleIndex:
@@ -39,7 +47,8 @@ class ModuleIndex:
     ambiguous and never guessed.
     """
 
-    def __init__(self, entries: list[tuple[str, int, int]], namer: Callable[[str], str]) -> None:
+    def __init__(self, entries: list[tuple[str, int, int]], namer: Callable[[str], str], python: bool = True) -> None:
+        self.python = python  # Python's rules: source roots, packages, dotted submodules, scripts' neighbours
         packages = {
             p.rsplit("/", 1)[0] for p, _, _ in entries if p.rsplit("/", 1)[-1] in {"__init__.py", "__init__.pyi"}
         }
@@ -57,13 +66,16 @@ class ModuleIndex:
                 root = root.rsplit("/", 1)[0] if "/" in root else ""
             # A file outside any package only gets a bare name under a conventional source root, so
             # scripts/json.py never captures `import json`.
-            if root and (root != folder or root.rsplit("/", 1)[-1] in SOURCE_ROOTS):
+            if python and root and (root != folder or root.rsplit("/", 1)[-1] in SOURCE_ROOTS):
                 names.add(namer(path[len(root) + 1 :]))
             for name in names - {""}:
                 self.by_name.setdefault(name, set()).add(sid)
 
     def find(self, module: str) -> int | None:
         hits = self.by_name.get(module, set())
+        if len(hits) > 1 and not self.python:  # foo.ts next to foo.d.ts or a built foo.js: the source wins
+            best = min(_source_rank(self.path_of[self.file_of[s]]) for s in hits)
+            hits = {s for s in hits if _source_rank(self.path_of[self.file_of[s]]) == best}
         return next(iter(hits)) if len(hits) == 1 else None
 
     def sibling(self, file_id: int, module: str) -> bool:
@@ -71,7 +83,7 @@ class ModuleIndex:
         ``__init__.py``). A script run from there imports its neighbours by bare name, but only when
         run that way, so such a module is neither bound nor called a library."""
         path = self.path_of.get(file_id, "")
-        if "/" not in path or not module:
+        if not self.python or "/" not in path or not module:
             return False
         folder = path.rsplit("/", 1)[0]
         top = module.split(".")[0]
@@ -97,24 +109,32 @@ def _target(
     exist, which a pass with added or removed files decides again for every ref.
     """
     msid = modules.find(module) if module else None
+    if msid is None and not modules.python and module in modules.by_name:
+        return None, True  # two project files with one module name: left to the name fallback
     if msid is not None:
         read.add(modules.file_of[msid])
         sid = symbol(msid, name)
         if sid is not None:
             return sid, True
-        sub = modules.find(f"{module}.{name}")
+        sub = modules.find(f"{module}.{name}") if modules.python else None
         if sub is not None:
             return sub, True
-        reexport = bindings.get(modules.file_of[msid], {}).get(name)
+        head, _, tail = name.partition(".")  # `Shape.create` through `export default Shape` follows Shape
+        reexport = bindings.get(modules.file_of[msid], {}).get(head)
         if reexport is not None and depth < 5:
             mod, imported = reexport
             if imported:
-                return _target(symbol, modules, bindings, mod, imported, read, depth + 1)
+                member = f"{imported}.{tail}" if tail else imported
+                return _target(symbol, modules, bindings, mod, member, read, depth + 1)
+            if tail:
+                return _target(symbol, modules, bindings, mod, tail, read, depth + 1)
             return modules.find(mod), True
         return None, True
-    sub = modules.find(f"{module}.{name}" if module else name)
+    sub = modules.find(name) if not module else modules.find(f"{module}.{name}") if modules.python else None
     if sub is not None:
         return sub, True
+    if not modules.python:
+        return None, False
     # The dotted path may run through a class: `from m import C; C.make()` gives module "m.C".
     parts = module.split(".") if module else []
     for i in range(len(parts) - 1, 0, -1):
@@ -155,7 +175,9 @@ def resolve_imports(store: Store, changed: Collection[str] | None = None) -> int
             continue
         modules = indexes.get(ref["lang"])
         if modules is None:
-            modules = indexes[ref["lang"]] = ModuleIndex(store.module_symbols(ref["lang"]), namer)
+            space = MODULE_SPACES[ref["lang"]]
+            entries = [e for lang in space for e in store.module_symbols(lang)]
+            modules = indexes[ref["lang"]] = ModuleIndex(entries, namer, python=space == ("py",))
         file_bindings = bindings.get(ref["file_id"], {})
         name, qualifier = ref["name"], ref["qualifier"]
         target: int | None
@@ -172,9 +194,13 @@ def resolve_imports(store: Store, changed: Collection[str] | None = None) -> int
             else:
                 mod, imported = file_bindings[head]
                 via = mod
-                base = f"{mod}.{imported}" if imported else mod
-                module = f"{base}.{rest}" if rest else base
-                target, local = _target(cached, modules, bindings, module, name, read)
+                if not modules.python:  # `ns.Shape.create()`: the symbol Shape.create in the module ns names
+                    member = ".".join(p for p in (imported, rest, name) if p)
+                    target, local = _target(cached, modules, bindings, mod, member, read)
+                else:
+                    base = f"{mod}.{imported}" if imported else mod
+                    module = f"{base}.{rest}" if rest else base
+                    target, local = _target(cached, modules, bindings, module, name, read)
         elif name in file_bindings:
             mod, imported = file_bindings[name]
             via = mod
