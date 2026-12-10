@@ -28,41 +28,39 @@ because the file watcher and every later phase build on the index being right.
 
 **Done so far:** NAV-01 filters (#14); index integrity (#16); incremental edge refresh and the
 unchanged-file skip (#21); Explorer API, typed REST and `/source` (#23); consistent reads (#24); file
-watcher with nested `.gitignore` (#25). Frontend: design fixes (#17), web workspace and shell (#18,
-#19), Explorer search (#22), inspector Code and Relations tabs (#27).
+watcher with nested `.gitignore` (#25); index accuracy (#26); go to definition and find references
+(#28); project stats (#30); watcher jobs and polling fallback (#31); call hierarchy and module graph
+(#32); incremental import tier (#33); parse pool and batch writes (#34); reads and writes (#35, #39);
+Jedi upgrade of Python calls (#38). Frontend: design fixes (#17), web workspace and shell (#18, #19),
+Explorer search (#22), inspector Code and Relations tabs (#27), file tree (#29), Index status screen
+(#36), re-index error handling (#37).
 
 **Backend lane**
 
-1. In review: index accuracy, which covers submodule imports, plain-folder siblings and identifier
-   search words (IDX-03, NAV-01; #26); go to definition and find references (NAV-02; #28); call
-   hierarchy and module graph for agents and the graph views (VIEW-01, VIEW-08; `claude/graph-tools`,
-   after #28).
-2. Project stats (STATS-01, STATS-02, STATS-03): code, comment and blank lines per file from the parse
-   tree; language share; symbol counts by kind; largest files and functions. REST and MCP
-   `get_project_stats`. Bumps INDEX_SCHEMA_VERSION.
-3. Indexing speed (NFR-01): parse in a process pool and batch the writes; an incremental import tier
-   that re-decides only references whose modules changed. One changed file in 4,000 takes 0.32 s,
-   most of it in the import tier.
-4. Reads and writes (IDX-03): variable reads and writes become references, so go to definition works
-   on names like `PI`.
-5. Watcher follow-ups (IDX-06): a job with a progress bar for large full passes; an event when the OS
-   refuses more watches.
-6. Jedi upgrade (IDX-07): a background job that confirms Python call edges at high confidence.
-7. Owner-approved CI and review changes:
+1. In review: JavaScript and TypeScript adapters with relative imports (IDX-02, IDX-03; #40); Jedi
+   finds and loads modules in a helper process (IDX-07; #41).
+2. `tsconfig.json` paths and workspace packages (IDX-03), with #40's follow-ups: the name fallback
+   stays within one language, ambiguous module names, `require` edge cases, an incremental-equals-full
+   test for JS and TS.
+3. C++ adapter (IDX-02, IDX-03): includes, namespaces, classes, overload tags; `compile_commands.json`
+   detection. The last language for G1.
+4. Owner-approved CI and review changes:
+   - role review: `openapi.json` reviewed by its diff, empty new files counted as shown;
    - a CI job on the minimum SQLite version (3.43);
    - a timed check of the 1 s re-index budget;
    - the review-system tidy-ups (ADR-25): a dedicated exception in `review()`, `httpx.Response`
      typing in the test fake, a renamed protected file reviewed under its old path too, and
      "usually" wording in ADR-25.
+5. Edge confidence filters in MCP and REST (IDX-05); open in editor (VS Code, JetBrains, custom).
 
-**Frontend lane**
+**Frontend lane** (restarted by the owner)
 
-1. In review: file tree in the Explorer rail (VIEW-03; #29).
-2. Index status screen (IDX-09): fresh, stale, failed and skipped files with the parser error.
-3. Code view navigation (NAV-02, after #28): click a name to go to its definition (`/definition`); a
-   references list (`/references`).
-4. Call tree view (VIEW-08) and overview graph (VIEW-01), on `/symbol/calls` and `/graph/modules`.
-5. Focus graph (VIEW-02): the N-hop neighbourhood of a symbol.
+1. Watcher state in the status line and Index status; live refresh from `index.updated` paths (IDX-06).
+2. Code tab: definition and references (NAV-02, #28), including reads and writes.
+3. Call tree view (VIEW-08) and overview graph (VIEW-01), on `/symbol/calls` and `/graph/modules`.
+4. Project Stats screen (STATS-01 to STATS-03, #30).
+5. Edge confidence and the precise job's progress (IDX-07).
+6. Focus graph (VIEW-02): the N-hop neighbourhood of a symbol.
 
 ## Repository layout
 
