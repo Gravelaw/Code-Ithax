@@ -10,6 +10,12 @@
   ],
   [
    "js:src/util.js:<module>",
+   "js:src/util.js:cube",
+   "reads",
+   "medium"
+  ],
+  [
+   "js:src/util.js:<module>",
    "ts:src/geometry.ts:square",
    "imports",
    "medium"
@@ -66,6 +72,12 @@
    "ts:src/geometry.ts:Circle",
    "ts:src/geometry.ts:Shape",
    "inherits",
+   "medium"
+  ],
+  [
+   "ts:src/geometry.ts:Circle.area",
+   "ts:src/geometry.ts:PI",
+   "reads",
    "medium"
   ],
   [

@@ -465,3 +465,98 @@ def test_jsdoc_keeps_markdown_bold() -> None:
     assert ts("/**\n ** Double stars.\n ** **Bold**.\n **/\nfunction g() {}\n").definitions[-1].docstring == (
         "Double stars.\n**Bold**."
     )
+
+
+def _uses(facts: FileFacts) -> set[tuple[str, str, str, str | None, str | None]]:
+    return {
+        (r.kind.name, r.src_qualname, r.name, r.qualifier, r.local_target)
+        for r in facts.references
+        if r.kind in (EdgeKind.READS, EdgeKind.WRITES)
+    }
+
+
+def test_reads_and_writes() -> None:
+    src = (
+        'import * as ns from "./b";\n'
+        'import { helper, Config } from "./c";\n'
+        "let count = 0;\n"
+        "const LIMIT = 10;\n"
+        "const state = { n: 0 };\n"
+        "function bump(step) {\n"
+        "  count += step;\n"  # 7
+        "  count++;\n"
+        "  state.n = count;\n"  # changing state.n reads state
+        "  ns.total = 1;\n"  # 10: through an import the dotted name is kept
+        "  const local = ns.value + Config.size + window.innerWidth;\n"  # window: no binding, dropped
+        "  [count] = [local];\n"  # 12
+        "  return [1].map((c) => c + LIMIT + helper);\n"
+        "}\n"
+        "function shadow(LIMIT) { return LIMIT; }\n"  # a parameter hides the top-level name
+        "function rec() { return rec.cache; }\n"  # a function may read its own name
+        "function outer() { let count = 1; function inner() { return count; } }\n"  # a closure hides it too
+        "class K { f = count; m() { const x = { count }; for (count of []) {} return this.count; } }\n"
+        "count = 3;\n"  # 19: module code writes a top-level name
+        "try { } catch (state) { state.n = 1; }\n"  # the catch parameter, not the top-level state
+    )
+    assert _uses(js(src)) == {
+        ("WRITES", "bump", "count", None, "count"),
+        ("READS", "bump", "state", None, "state"),
+        ("READS", "bump", "count", None, "count"),
+        ("WRITES", "bump", "total", "ns", None),
+        ("READS", "bump", "value", "ns", None),
+        ("READS", "bump", "size", "Config", None),
+        ("READS", "bump", "LIMIT", None, "LIMIT"),
+        ("READS", "bump", "helper", None, None),  # an import: the import tier binds it
+        ("READS", "rec", "rec", None, "rec"),
+        ("READS", "K", "count", None, "count"),  # a field initializer belongs to the class
+        ("READS", "K.m", "count", None, "count"),  # { count } reads count
+        ("WRITES", "K.m", "count", None, "count"),  # for (count of ...) assigns it
+        ("WRITES", "<module>", "count", None, "count"),
+    }
+    lines = sorted(r.line for r in js(src).references if r.kind == EdgeKind.WRITES and r.name == "count")
+    assert lines == [7, 8, 12, 18, 19]
+
+
+def test_reads_and_writes_in_typescript_and_jsx() -> None:
+    src = (
+        'import { Button } from "./ui";\n'
+        "enum Color { Red }\n"
+        "let theme: Color = Color.Red;\n"
+        "export function App(props: { n: number }) {\n"
+        "  theme = Color.Red as Color;\n"  # types are not reads
+        "  const { a = theme, b: [c] } = props;\n"
+        "  return <Button color={theme}>{props.n + a + c}</Button>;\n"  # the closing tag is not a second read
+    )
+    facts = TypeScriptAdapter().extract("src/App.tsx", src.encode())
+    assert _uses(facts) == {
+        ("READS", "<module>", "Color", None, "Color"),
+        ("WRITES", "App", "theme", None, "theme"),
+        ("READS", "App", "Color", None, "Color"),
+        ("READS", "App", "Button", None, None),
+        ("READS", "App", "theme", None, "theme"),
+    }
+    assert sum(r.name == "Button" and r.kind == EdgeKind.READS for r in facts.references) == 1
+
+
+def test_reads_resolve_through_imports(tmp_path: Path) -> None:
+    store = _index(
+        tmp_path,
+        {
+            "src/config.ts": "export const LIMIT = 3;\nexport let hits = 0;\n",
+            "src/app.ts": (
+                'import * as cfg from "./config";\n'
+                'import { LIMIT } from "./config";\n'
+                'import { VERSION } from "lodash";\n'  # a package: no edge, and no name fallback
+                "export const VERSION2 = 1;\n"
+                "export function run() { cfg.hits = cfg.LIMIT + LIMIT + VERSION; }\n"
+            ),
+        },
+    )
+    try:
+        got = {e for e in store.edge_snapshot() if e[0] == "ts:src/app.ts:run"}
+    finally:
+        store.close()
+    assert got == {
+        ("ts:src/app.ts:run", "ts:src/config.ts:LIMIT", "reads", "medium"),
+        ("ts:src/app.ts:run", "ts:src/config.ts:hits", "writes", "medium"),
+    }

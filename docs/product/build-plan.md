@@ -32,7 +32,8 @@ watcher with nested `.gitignore` (#25); index accuracy (#26); go to definition a
 (#28); project stats (#30); watcher jobs and polling fallback (#31); call hierarchy and module graph
 (#32); incremental import tier (#33); parse pool and batch writes (#34); reads and writes (#35, #39);
 Jedi upgrade of Python calls (#38); JS and TS adapters (#40, #49); Jedi helper process (#41);
-`tsconfig.json` paths and workspace packages (#53); focus graph endpoint (#57); JS/TS follow-ups (#58, #61); confidence and kind filters on edges and references (#63, #65). Frontend: design fixes (#17), web workspace and shell (#18, #19),
+`tsconfig.json` paths and workspace packages (#53); focus graph endpoint (#57); JS/TS follow-ups (#58, #61); confidence and kind filters on edges and references (#63, #65); open in editor (#67, #78); `parent` on Focus graph nodes (#80); NFR-01 to NFR-03
+measured (#83); JS/TS reads and writes. Frontend: design fixes (#17), web workspace and shell (#18, #19),
 Explorer search (#22), inspector Code and Relations tabs (#27), file tree (#29), Index status screen
 (#36), re-index error handling (#37), live index and WebSocket (#44), go to definition and references
 (#45), call tree (#46), Overview graph (#47), Project stats screen (#48), edge confidence and the Jedi
@@ -51,11 +52,10 @@ check (#50), review minors (#56).
    declarations and directives; C++ in the dogfood and benchmark scripts.
 3. Owner-approved CI changes: a CI job on the minimum SQLite version (3.43); a timed check of the 1 s
    re-index budget. (The role-review follow-ups are dropped: Codex replaced it, ADR-26.)
-4. In review: `parent` on Focus graph nodes and edges (VIEW-04, for folding class boxes; frontend
-   lane's ask). Open in editor is done for symbols and files (#67, #73, #78, #79).
-5. In review: NFR-01 to NFR-03 measured on the 5,300-file (106,000-line) benchmark
-   (`scripts/bench_index.py`); each under its target; the 2-hop focus graph on a hub, at the 2,000-node
-   cap, takes 155 ms of its 200 ms, the closest margin. A CI budget for them is part of item 3 (owner-approved CI changes).
+4. Jedi reads and disputed edges (IDX-07): the Jedi tier confirms Python calls only; reads, and edges
+   it disagrees with, are the last indexing gap for G1. (NFR-01 to NFR-03 are measured, #83: the 2-hop
+   focus graph on a hub at the 2,000-node cap takes 155 ms of its 200 ms, the closest margin; a CI
+   budget for them is part of item 3.)
 
 **Frontend lane** (restarted by the owner)
 
@@ -172,7 +172,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [x] Overview graph: server-side aggregation and an SVG view with drill-down (ADR-27, #47)
 
-- [ ] JavaScript and TypeScript adapters, tsconfig paths, workspaces (adapters, imports, `require`, tsconfig paths and workspace packages done, #40, #49, #53; reads and writes not yet)
+- [ ] JavaScript and TypeScript adapters, tsconfig paths, workspaces (adapters, imports, `require`, tsconfig paths and workspace packages, reads and writes done, #40, #49, #53)
 
 - [x] C++ adapter (#55): includes, namespaces, classes, overload tags; compile_commands.json detection
 
