@@ -560,3 +560,45 @@ def test_reads_resolve_through_imports(tmp_path: Path) -> None:
         ("ts:src/app.ts:run", "ts:src/config.ts:LIMIT", "reads", "medium"),
         ("ts:src/app.ts:run", "ts:src/config.ts:hits", "writes", "medium"),
     }
+
+
+@pytest.mark.parametrize(
+    ("src", "owner"),
+    [
+        ("[1].map(function (a = make()) {})", "g"),  # a callback's default value
+        ("[1].map((a = make()) => a)", "g"),
+        ("[1].map((x) => { const { a = make() } = x; })", "g"),  # a destructuring default
+        ("class K { [make()]() {} }", "g.K"),  # a computed method name
+    ],
+)
+def test_binding_patterns_still_walk_their_default_values(src: str, owner: str) -> None:
+    facts = js(f"function make() {{}}\nfunction g() {{ {src}; }}\n")
+    calls = {(r.src_qualname, r.local_target) for r in facts.references if r.kind == EdgeKind.CALLS}
+    assert (owner, "make") in calls
+
+
+def test_defaults_and_computed_names_at_the_top_level() -> None:
+    facts = js(
+        "function make() {}\nfunction h(a = make(), { b = LIM } = {}) {}\nclass K { [make()]() {} }\nconst LIM = 1;\n"
+    )
+    got = {(r.kind.name, r.src_qualname, r.name) for r in facts.references if r.kind != EdgeKind.IMPORTS}
+    assert got == {("CALLS", "h", "make"), ("READS", "h", "LIM"), ("CALLS", "K", "make")}
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        "const x = 1;\nnamespace N { const x = 2; export function f() { return x; } }\n",  # a namespace's own x
+        "let x = 1;\nfunction f() { enum x { R } return x.R; }\n",  # an enum declared in the function
+        "let x = 1;\nfunction f() { import x = require('z'); return x; }\n",  # an import alias in it
+        "const x = 1;\nfunction f() { namespace x {} return x; }\n",
+    ],
+)
+def test_typescript_declarations_inside_hide_a_top_level_name(src: str) -> None:
+    assert not [r for r in ts(src).references if r.kind == EdgeKind.READS]
+
+
+def test_a_lowercase_jsx_tag_is_an_element_not_a_name() -> None:
+    src = "const div = 1;\nconst Div = 2;\nfunction f() { return <div><Div /></div>; }\n"
+    facts = TypeScriptAdapter().extract("src/m.tsx", src.encode())
+    assert _uses(facts) == {("READS", "f", "Div", None, "Div")}

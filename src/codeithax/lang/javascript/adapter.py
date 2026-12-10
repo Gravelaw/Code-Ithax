@@ -46,16 +46,51 @@ _TYPES = {
     "enum_declaration": SymbolKind.ENUM,
 }
 # Not walked for calls: types say nothing about calls, and imports are read by _import.
-_NOT_WALKED = frozenset(
-    {*_TYPES, "type_annotation", "type_arguments", "import_statement", "formal_parameters", "jsx_closing_element"}
-)
-# Nodes whose names are bindings, not uses: only these fields of theirs are walked for references.
+_NOT_WALKED = frozenset({*_TYPES, "type_annotation", "type_arguments", "import_statement", "jsx_closing_element"})
+# Nodes that bind names: only these fields of theirs are walked as uses, and their binding patterns
+# (a parameter list, a declared name) only for the default values in them (_defaults).
 _WALK_ONLY = {
     **dict.fromkeys(_OWN_THIS - {"class", "class_declaration"}, ("body",)),
     "arrow_function": ("body",),
     "variable_declarator": ("value",),
     "catch_clause": ("body",),
 }
+_PATTERNS = {
+    **dict.fromkeys(_OWN_THIS - {"class", "class_declaration"}, ("parameters",)),
+    "arrow_function": ("parameters",),
+    "variable_declarator": ("name",),
+    "catch_clause": ("parameter",),
+}
+_BINDS = frozenset({"enum_declaration", "internal_module"})  # TypeScript declarations that bind a value
+_JSX_TAGS = frozenset({"jsx_opening_element", "jsx_self_closing_element"})
+
+
+def _defaults(node: Node | None, out: list[Node]) -> list[Node]:
+    """The expressions a binding pattern evaluates: default values (``a = make()``) and computed keys."""
+    if node is None:
+        return out
+    t = node.type
+    if t in {"assignment_pattern", "object_assignment_pattern"}:
+        _defaults(node.child_by_field_name("left"), out)
+        right = node.child_by_field_name("right")
+        if right is not None:
+            out.append(right)
+    elif t in {"required_parameter", "optional_parameter"}:
+        _defaults(node.child_by_field_name("pattern"), out)
+        value = node.child_by_field_name("value")
+        if value is not None:
+            out.append(value)
+    elif t == "pair_pattern":
+        key = node.child_by_field_name("key")
+        if key is not None and key.type == "computed_property_name":
+            out.append(key)
+        _defaults(node.child_by_field_name("value"), out)
+    elif t in {"object_pattern", "array_pattern", "rest_pattern", "formal_parameters"}:
+        for c in node.named_children:
+            _defaults(c, out)
+    return out
+
+
 _UPDATES = frozenset({"assignment_expression", "augmented_assignment_expression", "update_expression"})
 
 
@@ -94,10 +129,14 @@ def _bound(node: Node) -> set[str]:
             _pattern_names(n.child_by_field_name("left"), names)
         elif t == "formal_parameters" or (t == "arrow_function" and n.child_by_field_name("parameter")):
             _pattern_names(n if t == "formal_parameters" else n.child_by_field_name("parameter"), names)
-        if (t in _OWN_THIS or t in _CLASSES) and n is not node:  # a function may use its own name
+        if (t in _OWN_THIS or t in _CLASSES or t in _BINDS) and n is not node:  # a function may use its name
             name = n.child_by_field_name("name")
             if name is not None and name.type in {"identifier", "type_identifier"}:
                 names.add(_text(name))
+            elif name is not None and t == "internal_module":  # namespace A.B binds A
+                names.add(_text(name).split(".")[0])
+        elif t == "import_require_clause" and n.named_children:  # import x = require("y")
+            names.add(_text(n.named_children[0]))
         stack.extend(n.named_children)
     return names
 
@@ -288,6 +327,9 @@ class _Extractor:
                     ns = self._namespaces[inner]
                 body = stmt.child_by_field_name("body")
                 if body is not None and ns is not None:
+                    # A name declared in the namespace hides a top-level one in it (its functions inherit it).
+                    self._locals[ns] = self._locals.get(ns, frozenset()) | self._locals.get(parent_q or "", frozenset())
+                    self._locals[ns] |= _bound(body)
                     self._block(body, ns, None, ns)
             elif t in {"lexical_declaration", "variable_declaration"}:
                 for decl in stmt.named_children:
@@ -326,6 +368,8 @@ class _Extractor:
         # A nested function sees the names of the functions around it.
         self._locals[qual] = self._locals.get(parent_q or "", frozenset()) | _bound(fn)
         self._functions.add(qual)
+        for default in _defaults(params, []):
+            self._calls(default, qual, class_q)
         body = fn.child_by_field_name("body")
         if body is not None and body.type == "statement_block":
             self._block(body, qual, class_q, qual)
@@ -527,10 +571,16 @@ class _Extractor:
             kids = list(n.named_children)
             if n.type in _WALK_ONLY:
                 kids = [c for c in (n.child_by_field_name(f) for f in _WALK_ONLY[n.type]) if c is not None]
+                for f in _PATTERNS[n.type]:
+                    kids.extend(_defaults(n.child_by_field_name(f), []))
+                name = n.child_by_field_name("name")
+                if name is not None and name.type == "computed_property_name":  # class K { [make()]() {} }
+                    kids.append(name)
             elif n.type in {"class", "class_declaration"}:
                 kids = [c for c in kids if c != n.child_by_field_name("name")]
             elif n.type in {"identifier", "shorthand_property_identifier"}:
-                if _text(n) not in hidden:
+                intrinsic = n.parent is not None and n.parent.type in _JSX_TAGS and _text(n)[:1].islower()
+                if _text(n) not in hidden and not intrinsic:  # <div> is an element, not a name
                     self._ref(n, EdgeKind.READS, owner_q, None, None, _text(n))
                 continue
             elif n.type == "member_expression":
