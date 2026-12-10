@@ -286,3 +286,29 @@
 .cx-status-warn {
   color: var(--warn);
 }
+
+/* Tables shared by Index status, Overview and Project stats. */
+.cx-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.cx-table th {
+  padding: 0 12px 8px;
+  color: var(--text-faint);
+  font-size: var(--type-meta-size);
+  font-weight: 400;
+  text-align: left;
+}
+.cx-table td {
+  height: var(--row-height);
+  padding: 0 12px;
+  border-top: 1px solid var(--soft);
+}
+.cx-table th.cx-num {
+  text-align: right;
+}
+.cx-table caption {
+  padding-bottom: var(--space-2);
+  text-align: left;
+}
