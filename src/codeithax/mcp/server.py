@@ -131,7 +131,7 @@ def build_mcp(backend: Backend) -> MCPServer:
     @mcp.tool(
         description="Find functions, classes, methods and variables by name or words in their docstring. "
         "Narrow with kind (e.g. ['function', 'method'], from: " + ", ".join(Services.SYMBOL_KINDS) + ") "
-        "and lang (e.g. ['py']). Page with offset."
+        "and lang (py, js, ts). Page with offset."
     )
     async def search_symbols(
         workspace: str,
