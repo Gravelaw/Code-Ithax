@@ -32,6 +32,11 @@ MODULE_SPACES: dict[str, tuple[str, ...]] = {"py": ("py",), "js": ("js", "ts"), 
 SOURCE_ROOTS = {"src", "lib", "source", "python"}
 
 
+def _source_rank(path: str) -> int:
+    """TypeScript source, then JavaScript, then declarations (``.d.ts``)."""
+    return 2 if path.endswith(".d.ts") else 0 if path.endswith((".ts", ".tsx", ".mts", ".cts")) else 1
+
+
 class ModuleIndex:
     """Module name -> module symbol, the way Python would find the module.
 
@@ -68,6 +73,9 @@ class ModuleIndex:
 
     def find(self, module: str) -> int | None:
         hits = self.by_name.get(module, set())
+        if len(hits) > 1 and not self.python:  # foo.ts next to foo.d.ts or a built foo.js: the source wins
+            best = min(_source_rank(self.path_of[self.file_of[s]]) for s in hits)
+            hits = {s for s in hits if _source_rank(self.path_of[self.file_of[s]]) == best}
         return next(iter(hits)) if len(hits) == 1 else None
 
     def sibling(self, file_id: int, module: str) -> bool:
@@ -101,6 +109,8 @@ def _target(
     exist, which a pass with added or removed files decides again for every ref.
     """
     msid = modules.find(module) if module else None
+    if msid is None and not modules.python and module in modules.by_name:
+        return None, True  # two project files with one module name: left to the name fallback
     if msid is not None:
         read.add(modules.file_of[msid])
         sid = symbol(msid, name)

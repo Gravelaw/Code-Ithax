@@ -202,6 +202,8 @@ class _Extractor:
                 self._export(child, parent_q, owner_q)
                 if stmt is child:
                     continue
+            if stmt.type == "ambient_declaration" and stmt.named_children:  # `declare class D {}` (.d.ts)
+                stmt = stmt.named_children[0]
             if stmt.type == "expression_statement" and stmt.named_child_count == 1:
                 stmt = stmt.named_children[0] if stmt.named_children[0].type == "internal_module" else stmt
             t = stmt.type
@@ -278,13 +280,16 @@ class _Extractor:
                     if base.type != "type_arguments":
                         self._ref(base, EdgeKind.INHERITS, qual)
         body = node.child_by_field_name("body")
-        for m in body.named_children if body is not None else []:
+        parts = body.named_children if body is not None else []
+        # An overload signature followed by its implementation is not a second symbol (as in _block).
+        implemented = {_text(m.child_by_field_name("name")) for m in parts if m.type == "method_definition"}
+        for m in parts:
             key = m.child_by_field_name("name") or m.child_by_field_name("property")
             value = m.child_by_field_name("value")
             mname = _text(key)
             if m.type == "method_definition" and mname:
                 members.setdefault(mname, self._function(m, m, mname, qual, qual, SymbolKind.METHOD))
-            elif m.type in {"abstract_method_signature", "method_signature"} and mname:
+            elif m.type in {"abstract_method_signature", "method_signature"} and mname and mname not in implemented:
                 members.setdefault(mname, self._define(m, m, mname, SymbolKind.METHOD, qual, _text(m)[:200]))
             elif value is not None and value.type in _FUNCTION_VALUES and mname:
                 members.setdefault(mname, self._function(value, m, mname, qual, qual, SymbolKind.METHOD))

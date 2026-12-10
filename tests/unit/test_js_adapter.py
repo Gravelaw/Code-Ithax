@@ -90,6 +90,29 @@ def test_typescript_definitions() -> None:
     assert inherits == [("Shape", "Base")]
 
 
+def test_class_overloads_and_declarations() -> None:
+    src = (
+        "class C {\n  f(a: string): void;\n  f(a: any) {}\n  g() { this.f(1); }\n}\n"
+        "declare class D { m(): void; }\n"
+        "declare function h(x: number): void;\n"
+        "export declare const K: number;\n"
+    )
+    facts = ts(src, path="src/m.d.ts")
+    assert kinds(facts) == {
+        "<module>": "module",
+        "C": "class",
+        "C.f": "method",  # the overload signature is not a second symbol
+        "C.g": "method",
+        "D": "class",
+        "D.m": "method",  # a signature with no implementation is the definition
+        "h": "function",
+        "K": "constant",  # an upper-case const
+    }
+    method = next(d for d in facts.definitions if d.qualname == "C.f")
+    assert method.start_line == 3  # the implementation, not the signature
+    assert [r.local_target for r in facts.references if r.name == "f"] == ["C.f"]
+
+
 def test_default_exports_and_docs() -> None:
     facts = ts("/** Makes boxes. */\nexport default function () {}\n")
     assert [(d.qualname, d.docstring) for d in facts.definitions][1:] == [("default", "Makes boxes.")]
@@ -222,6 +245,29 @@ def test_resolution_through_imports(edges: set[tuple[str, str, str, str]]) -> No
         ("ts:src/app.ts:run", "ts:src/geometry.ts:square", "calls", "medium"),  # sq, re-exported by ./shapes
         ("ts:src/app.ts:run", "ts:src/shapes/index.ts:make", "calls", "medium"),
     }  # chunk and square are packages and test is missing: none of them falls back to a name match
+
+
+def test_a_module_name_two_files_share(tmp_path: Path) -> None:
+    store = _index(
+        tmp_path,
+        {
+            "src/foo.ts": "export function x() {}\n",
+            "src/foo.js": "export function x() {}\n",  # built output next to the source
+            "src/foo.d.ts": "export declare function x(): void;\n",
+            "src/bar.ts": "export function y() {}\n",
+            "src/bar/index.ts": "export function z() {}\n",  # also the module /src/bar
+            "src/app.ts": (
+                'import { x } from "./foo";\nimport { z } from "./bar";\nexport function run() { x(); z(); }\n'
+            ),
+        },
+    )
+    try:
+        got = {(d, c) for s, d, k, c in store.edge_snapshot() if s == "ts:src/app.ts:run" and k == "calls"}
+    finally:
+        store.close()
+    # The TypeScript source wins over the built and declaration files. Two sources for /src/bar cannot be
+    # told apart, so z is left to the name fallback (one symbol z) rather than called a package.
+    assert got == {("ts:src/foo.ts:x", "medium"), ("ts:src/bar/index.ts:z", "low")}
 
 
 def test_services_list_the_languages() -> None:
