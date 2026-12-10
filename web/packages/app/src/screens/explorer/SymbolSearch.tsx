@@ -9,8 +9,8 @@ import {
   ToggleButton,
   ToggleButtonGroup,
 } from "react-aria-components";
-import { useApi } from "../../api.tsx";
-import { type CodeSymbol, KIND_TAG, SEARCH_KINDS } from "../../model.ts";
+import { must, useApi } from "../../api.tsx";
+import { KIND_TAG, SEARCH_KINDS } from "../../model.ts";
 
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
@@ -71,7 +71,7 @@ export function SymbolSearch(props: {
         ...(langs.size ? { lang: [...langs] } : {}),
       };
       const res = await api.GET("/api/v1/ws/{ws}/symbols", { params: { path: { ws: props.ws }, query } });
-      return (res.data as { items: CodeSymbol[] }).items;
+      return must(res.data).items;
     },
   });
   return (
