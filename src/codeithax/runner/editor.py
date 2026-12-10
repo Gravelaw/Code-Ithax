@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -28,11 +27,17 @@ def resolve(program: str, path_var: str | None) -> str:
         return program
     if os.sep in program or (os.altsep and os.altsep in program):
         raise OSError(f"{program!r} must be a bare program name or an absolute path")
-    dirs = [d for d in (path_var or "").split(os.pathsep) if d and os.path.isabs(d)]
-    found = shutil.which(program, path=os.pathsep.join(dirs)) if dirs else None
-    if found is None:
-        raise FileNotFoundError(f"{program!r} is not on PATH")
-    return found
+    # Our own lookup: shutil.which on Windows also tries the current folder first.
+    windows = sys.platform == "win32"
+    exts = [""]
+    if windows and not os.path.splitext(program)[1]:
+        exts = [e.lower() for e in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(os.pathsep) if e]
+    for d in (d for d in (path_var or "").split(os.pathsep) if d and os.path.isabs(d)):
+        for ext in exts:
+            cand = os.path.join(d, program + ext)
+            if os.path.isfile(cand) and os.access(cand, os.X_OK):
+                return cand
+    raise FileNotFoundError(f"{program!r} is not on PATH")
 
 
 def check_batch(program: str, args: Sequence[str], windows: bool) -> None:

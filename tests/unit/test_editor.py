@@ -127,7 +127,7 @@ def test_only_the_cli_sets_the_command(capsys: pytest.CaptureFixture[str]) -> No
     capsys.readouterr()
 
 
-def test_the_program_is_never_found_in_the_workspace(tmp_path: Path) -> None:
+def test_the_program_is_never_found_in_the_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from codeithax.runner.editor import resolve
 
     bindir, repo = tmp_path / "bin", tmp_path / "repo"
@@ -140,8 +140,10 @@ def test_the_program_is_never_found_in_the_workspace(tmp_path: Path) -> None:
         exe.chmod(0o755)
     path_var = os.pathsep.join(["", ".", "repo", str(bindir)])  # empty and relative entries are skipped
     assert os.path.normcase(resolve("myeditor", path_var)) == os.path.normcase(str(bindir / exe_name))
+    monkeypatch.chdir(repo)  # the server started inside a repository that ships its own "editor"
     with pytest.raises(FileNotFoundError):
         resolve("myeditor", os.pathsep.join(["", ".", "repo"]))
+    assert os.path.normcase(resolve("myeditor", path_var)) == os.path.normcase(str(bindir / exe_name))
     with pytest.raises(OSError, match="bare program name"):
         resolve("repo/myeditor", path_var)
     assert resolve(str(repo / exe_name), None) == str(repo / exe_name)  # the user named it in full
