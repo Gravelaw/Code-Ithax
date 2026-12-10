@@ -1978,7 +1978,7 @@
     },
     "/api/v1/ws/{ws}/references": {
       "get": {
-        "description": "Every place that uses a symbol, at min_confidence or above.",
+        "description": "Every place that uses a symbol, at min_confidence or above, of the comma-separated kinds if given.",
         "operationId": "references_api_v1_ws__ws__references_get",
         "parameters": [
           {
@@ -2021,6 +2021,15 @@
             "required": false,
             "schema": {
               "default": "low",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kinds",
+            "required": false,
+            "schema": {
+              "default": "",
               "type": "string"
             }
           }

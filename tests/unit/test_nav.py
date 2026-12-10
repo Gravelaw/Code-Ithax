@@ -128,9 +128,15 @@ def test_references_and_edges_filtered_by_confidence(nav: tuple[Services, str, P
     kept = services.symbol_edges(wid, total, "out", min_confidence="medium")["items"]
     assert {(e["other_id"], e["confidence"]) for e in kept} == {c for c in callees if c[1] != "low"}
     assert services.symbol_edges(wid, total, "out", min_confidence="high")["items"] == []
+    calls = services.find_references(wid, SQUARE, kinds="calls", limit=1)
+    assert calls["total"] == 2 and [i["kind"] for i in calls["items"]] == ["calls"]  # pages after the filter
+    both = services.find_references(wid, SQUARE, kinds="calls, imports")
+    assert both["total"] == services.find_references(wid, SQUARE)["total"] == 3
+    assert services.find_references(wid, SQUARE, kinds="inherits")["total"] == 0
     for call in (
         lambda: services.find_references(wid, area, min_confidence="sure"),
         lambda: services.symbol_edges(wid, total, min_confidence="sure"),
+        lambda: services.find_references(wid, SQUARE, kinds="callz"),
     ):
         with pytest.raises(CodeIthaxError) as e:
             call()
@@ -147,8 +153,9 @@ async def test_remote_backend_routes() -> None:
     backend = RemoteBackend("http://127.0.0.1:1", "tok")
     backend.client = httpx.AsyncClient(base_url="http://127.0.0.1:1", transport=httpx.MockTransport(handler))
     await backend.call("go_to_definition", workspace="w1", path="a.py", line=3, column=7)
-    await backend.call("find_references", workspace="w1", symbol_id=SQUARE, limit=5, offset=0, min_confidence="high")
+    sure = {"min_confidence": "high", "kinds": "calls"}
+    await backend.call("find_references", workspace="w1", symbol_id=SQUARE, limit=5, offset=0, **sure)
     await backend.client.aclose()
     assert seen[0].path == "/api/v1/ws/w1/definition" and seen[0].params["column"] == "7"
     assert seen[1].path == "/api/v1/ws/w1/references" and seen[1].params["id"] == SQUARE
-    assert seen[1].params["min_confidence"] == "high"
+    assert seen[1].params["min_confidence"] == "high" and seen[1].params["kinds"] == "calls"

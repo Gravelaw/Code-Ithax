@@ -123,6 +123,9 @@ def test_definition_and_references(client: TestClient, services: Services, py_sm
     area = {"id": "py:pkg/geometry.py:Circle.area", "min_confidence": "medium"}
     sites = client.get(f"/api/v1/ws/{wid}/references", params=area).json()["items"]
     assert all(i["confidence"] != "low" for i in sites)
+    sq = {"id": "py:pkg/geometry.py:square", "kinds": "imports"}
+    assert client.get(f"/api/v1/ws/{wid}/references", params=sq).json()["total"] == 1
+    assert client.get(f"/api/v1/ws/{wid}/references", params={**sq, "kinds": "nope"}).status_code == 400
     out = {"id": "py:pkg/app.py:total_area", "min_confidence": "medium"}
     kept = client.get(f"/api/v1/ws/{wid}/symbol/edges", params=out).json()["items"]
     assert kept and all(e["confidence"] != "low" for e in kept)
