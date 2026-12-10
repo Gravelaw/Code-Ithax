@@ -29,12 +29,15 @@ function setup() {
           path_prefix: "",
           group_by: url.searchParams.get("group_by"),
           include_tests: url.searchParams.get("include_tests") === "true",
-          include_generated: false,
+          include_generated: url.searchParams.get("include_generated") === "true",
           app: { files: 12, code: 1200, comment: 80, blank: 100 },
           tests: { files: 4, code: 300, comment: 5, blank: 20 },
           generated_files: 2,
           languages: [lang("py", 900, 0.75), lang("ts", 300, 0.25)],
-          groups: [{ key: "app/api", files: 3, code: 400, comment: 10, blank: 20, symbols: 41, languages: { py: 3 } }],
+          groups: [
+            { key: "app/api", files: 3, code: 400, comment: 10, blank: 20, symbols: 41, languages: { py: 3 } },
+            { key: "", files: 1, code: 20, comment: 0, blank: 2, symbols: 1, languages: { py: 1 } },
+          ],
           truncated: false,
           symbol_kinds: { function: 30, class: 6 },
           largest_files: [{ path: "app/api/routes.py", lang: "py", code: 210 }],
@@ -76,6 +79,23 @@ describe("project stats", () => {
     expect(within(legend).getAllByText("75%").length).toBeGreaterThan(0);
     expect(within(legend).getByRole("table")).toBeTruthy();
     expect(screen.getByRole("cell", { name: "app/api" })).toBeTruthy();
+    expect(screen.getByRole("cell", { name: "(project root)" })).toBeTruthy(); // the server's empty key
+    expect(screen.getByText("in app and tests")).toBeTruthy();
+    expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull(); // Screens.md: none
+
+    // Generated code: left out by default, then included on request.
+    const generated = () => screen.getByText("Generated files").closest(".cx-kpi");
+    expect(within(generated() as HTMLElement).getByText("left out")).toBeTruthy();
+    await user.click(screen.getByLabelText("Include generated code"));
+    await waitFor(() =>
+      expect(
+        requests
+          .filter((u) => u.pathname.endsWith("/stats"))
+          .at(-1)
+          ?.searchParams.get("include_generated"),
+      ).toBe("true"),
+    );
+    await waitFor(() => expect(within(generated() as HTMLElement).getByText("included")).toBeTruthy());
 
     await user.selectOptions(screen.getByLabelText(/Group by/), "language");
     await user.click(screen.getByLabelText("Include tests"));

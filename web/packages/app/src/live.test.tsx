@@ -20,7 +20,7 @@ class FakeSocket implements SocketLike {
   }
 }
 
-function setup(jobs: unknown[] = [], gate?: () => Promise<void>) {
+function setup(jobs: unknown[] = [], gate?: () => Promise<void>, jobsStatus: () => number = () => 200) {
   const requests: URL[] = [];
   const sockets: FakeSocket[] = [];
   const fetch = (async (req: Request) => {
@@ -41,7 +41,11 @@ function setup(jobs: unknown[] = [], gate?: () => Promise<void>) {
           return { items: [] };
       }
     })();
-    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    const status = url.pathname === "/api/v1/ws/w1/jobs" ? jobsStatus() : 200;
+    return new Response(JSON.stringify(status === 200 ? body : { detail: "busy" }), {
+      status,
+      headers: { "content-type": "application/json" },
+    });
   }) as unknown as typeof globalThis.fetch;
   const connect = () => {
     const s = new FakeSocket();
@@ -157,7 +161,10 @@ describe("live updates", () => {
       release = r;
     });
     const { sockets, requests } = setup(
-      [{ id: "j1", type: "index", state: "running", progress: 0.1, detail: null, started_by: "user" }],
+      [
+        { id: "j1", type: "index", state: "running", progress: 0.1, detail: null, started_by: "user" },
+        { id: "p2", type: "precise", state: "running", progress: 0.5, detail: null, started_by: "user" },
+      ],
       () => held,
     );
     const footer = (await screen.findByText("Server 0.1.0")).closest("footer") as HTMLElement;
@@ -167,7 +174,27 @@ describe("live updates", () => {
       release();
       await held;
     });
-    await waitFor(() => expect(requests.some((u) => u.pathname.endsWith("/files"))).toBe(true));
+    // The other job in the same list shows once the list is applied; only then is j1's absence meaningful.
+    await waitFor(() => expect(footer.textContent).toContain("Checking calls with Jedi 50%"));
     expect(footer.textContent).not.toContain("Indexing");
+  });
+
+  it("asks again for a job it does not know after the job list failed to load", async () => {
+    const jobs: unknown[] = [];
+    let status = 200;
+    const { sockets, requests } = setup(jobs, undefined, () => status);
+    const footer = (await screen.findByText("Server 0.1.0")).closest("footer") as HTMLElement;
+    await waitFor(() => expect(requests.some((u) => u.pathname.endsWith("/jobs"))).toBe(true));
+    const loads = () => requests.filter((u) => u.pathname.endsWith("/jobs")).length;
+    status = 503;
+    const before = loads();
+    const s = sockets[0] as FakeSocket;
+    s.emit({ seq: 2, type: "job.progress", workspace: "w1", data: { id: "p7", progress: 0.3 } });
+    await waitFor(() => expect(loads()).toBe(before + 1));
+    await waitFor(() => expect(useLive.getState().jobs.p7).toBeUndefined());
+    status = 200;
+    jobs.push({ id: "p7", type: "precise", state: "running", progress: 0.3, detail: null, started_by: "system" });
+    s.emit({ seq: 3, type: "job.progress", workspace: "w1", data: { id: "p7", progress: 0.4 } });
+    await waitFor(() => expect(footer.textContent).toContain("Checking calls with Jedi 40%"));
   });
 });

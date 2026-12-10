@@ -44,7 +44,7 @@ The backend is Python 3.12+ and the frontend is TypeScript with React. Versions 
 | Frontend | React + TypeScript + Vite | latest | Standard, fast build |
 | Overview graph | none: SVG with our own layered layout (ADR-27) | n/a | The server aggregates and caps the graph |
 | Focus graph | chosen in its own ADR when VIEW-02 is built (ADR-27) | | Nested boxes, collapse by file and class; the call tree is a DOM tree |
-| Layout | ELK.js in a web worker | latest | Layered layouts for nested graphs |
+| Layout | decided with the Focus graph library (ADR-27); the Overview uses its own layered layout | | Layered layouts for nested graphs |
 | Code view | CodeMirror 6 | latest | Gutters for notes and coverage, read-only by default |
 | State and data | TanStack Query + Zustand | latest | Server cache plus small client state |
 | Packaging | uv / pipx; optional Tauri shell | latest | One-command install; desktop wrapper later |
