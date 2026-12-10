@@ -162,9 +162,9 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] Tree view, symbol search (FTS5), inspector Code and Relations tabs
 
-- [ ] Focus graph (Cytoscape + ELK, collapse by file and class) and call tree view
+- [ ] Focus graph (library chosen in its own ADR, collapse by file and class) and call tree view
 
-- [ ] Overview graph (Sigma.js), server-side aggregation and clustering
+- [ ] Overview graph: server-side aggregation (done) and an SVG view with drill-down (ADR-27, #47)
 
 - [ ] JavaScript and TypeScript adapters, tsconfig paths, workspaces (adapters, relative imports and `require` done; tsconfig paths, workspace packages, reads and writes not yet)
 
