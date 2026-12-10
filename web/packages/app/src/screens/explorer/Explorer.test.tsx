@@ -104,10 +104,10 @@ function setup(path = "/explorer", opts: Options = {}) {
           };
         case "/api/v1/ws/w1/graph/focus": {
           const root = url.searchParams.get("id") ?? "";
-          const node = (id: string, name: string, path: string, hop: number) => ({
+          const node = (id: string, name: string, path: string, hop: number, kind = "function") => ({
             id,
             name,
-            kind: "function",
+            kind,
             path,
             hop,
           });
@@ -118,7 +118,7 @@ function setup(path = "/explorer", opts: Options = {}) {
               node(root, root.split(":").pop() ?? "", "app/area.py", 0),
               node("py:main.py:run", "run", "main.py", 1),
               node("py:app/area.py:area", "area", "app/area.py", 1),
-              node("py:tests/test_area.py:test_total", "test_total", "tests/test_area.py", 1),
+              node("py:tests/test_area.py:test_total", "test_total", "tests/test_area.py", 1, "test"),
             ],
             edges: [
               { src: "py:main.py:run", dst: root, kind: "calls", confidence: "low", resolver: "naming", line: 4 },
@@ -525,6 +525,36 @@ describe("filter bar over the inspector lists", () => {
       await user.click(screen.getByRole("checkbox", { name: new RegExp(name) }));
     await user.keyboard("{Escape}");
     expect(await within(inspector).findByText(/No uses match these filters/)).toBeTruthy();
+  });
+});
+
+describe("filter bar: symbols, language and the F key", () => {
+  it("hides symbols by kind and by language in the graph, says how many, and F moves to the bar", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const graph = await screen.findByRole("figure", { name: /Focus graph/ });
+    expect(within(graph).getByRole("button", { name: /test_total/ })).toBeTruthy();
+    // F, typed outside a field, focuses the first filter.
+    (document.activeElement as HTMLElement | null)?.blur();
+    await user.keyboard("f");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Edges/ }));
+    await user.click(screen.getByRole("button", { name: /^Symbols/ }));
+    await user.click(screen.getByRole("checkbox", { name: "Tests" }));
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: /Symbols · 6 of 7/ })).toBeTruthy();
+    expect(
+      within(screen.getByRole("figure", { name: /Focus graph/ })).queryByRole("button", { name: /test_total/ }),
+    ).toBeNull();
+    expect(screen.getByText("1 linked symbol is hidden by the Symbols or Language filter.")).toBeTruthy();
+    // Language lists only the languages present, with file counts; hiding py leaves only the focus.
+    await user.click(screen.getByRole("button", { name: /^Language/ }));
+    expect(screen.getByRole("checkbox", { name: "ts · 2 files" })).toBeTruthy();
+    await user.click(screen.getByRole("checkbox", { name: "py · 1 file" }));
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: /Language · 1 of 2/ })).toBeTruthy();
+    expect(screen.getByText(/No links match these filters/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(await screen.findByRole("figure", { name: /Focus graph/ })).toBeTruthy();
   });
 });
 

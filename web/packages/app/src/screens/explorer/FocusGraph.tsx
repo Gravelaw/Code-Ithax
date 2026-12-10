@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { CONFIDENCE_MARK, ConfidenceLegend, Evidence, RESOLVER_WORDS } from "./Evidence.tsx";
-import { type Filters, isNarrowed, kindsParam } from "./FocusFilters.tsx";
+import { type Filters, isNarrowed, kindsParam, showsSymbol } from "./FocusFilters.tsx";
 import { layout, SIZE } from "./focus/layout.ts";
 import "../overview/overview.css";
 import "./focus/focus.css";
@@ -97,10 +97,16 @@ export function FocusGraph({
       ),
   });
   const f = focus.data;
-  const drawn = f ? layout(f.root, f.nodes, f.edges) : undefined;
+  // The Symbols and Language filters apply here: the server walks every kind of symbol. The symbol in
+  // focus always stays.
+  const nodes = (f?.nodes ?? []).filter((n) => n.id === f?.root || showsSymbol(filters, n.kind, n.id));
+  const kept = new Set(nodes.map((n) => n.id));
+  const edges = (f?.edges ?? []).filter((e) => kept.has(e.src) && kept.has(e.dst));
+  const hidden = (f?.nodes.length ?? 0) - nodes.length;
+  const drawn = f ? layout(f.root, nodes, edges) : undefined;
   const at = new Map((drawn?.placed ?? []).map((p) => [p.id, p]));
   const names = new Map((f?.nodes ?? []).map((n) => [n.id, n.name]));
-  const drawnEdges = (f?.edges ?? []).filter((e) => e.kind !== "contains" && at.has(e.src) && at.has(e.dst));
+  const drawnEdges = edges.filter((e) => e.kind !== "contains" && at.has(e.src) && at.has(e.dst));
   return (
     <section className="cx-focus" aria-labelledby="cx-focus-title">
       <h2 id="cx-focus-title" className="cx-focus-title">
@@ -127,6 +133,11 @@ export function FocusGraph({
           {hops === "1"
             ? `This symbol has more direct links than can be shown; only the first ${f.nodes.length - 1} linked symbols are drawn.`
             : `Only the ${f.nodes.length} nearest symbols are shown. Choose fewer steps to see all of the nearest ones.`}
+        </p>
+      )}
+      {hidden > 0 && (
+        <p className="cx-faint">
+          {hidden} linked {hidden === 1 ? "symbol is" : "symbols are"} hidden by the Symbols or Language filter.
         </p>
       )}
       {drawn && drawnEdges.length === 0 && (
