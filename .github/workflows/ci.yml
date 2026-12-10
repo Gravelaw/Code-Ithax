@@ -4,9 +4,17 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "17 3 * * *" # nightly, so macOS is checked even on quiet days
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+# A newer push to the same PR makes the older run pointless. Runs on main are never cancelled.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint:
@@ -28,12 +36,9 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.13"
+          enable-cache: true
       - run: uv sync --locked
-      - run: uv run ruff check src tests scripts
-      - run: uv run ruff format --check src tests scripts
-      - run: uv run mypy src
-      - run: uv run python scripts/check_licenses.py
-      - run: uv run python scripts/check_traceability.py
+      - run: scripts/check.sh --lint
 
   test:
     strategy:
@@ -63,13 +68,17 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: ${{ matrix.python }}
+          enable-cache: true
       - run: uv sync --locked
       - run: uv run codeithax doctor
       - run: uv run pytest -q
 
   # macOS jobs run one after the other: this account only gets one macOS runner at a time,
-  # and a second parallel macOS job waited until GitHub cancelled it.
+  # and a second parallel macOS job waited until GitHub cancelled it. A macOS runner often takes
+  # longer to start than the rest of CI takes to finish, so macOS runs on main, nightly and on
+  # request, not on every PR; Linux and Windows cover each PR.
   test-macos:
+    if: github.event_name != 'pull_request'
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -95,6 +104,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: ${{ matrix.python }}
+          enable-cache: true
       - run: uv sync --locked
       - run: uv run codeithax doctor
       - run: uv run pytest -q
