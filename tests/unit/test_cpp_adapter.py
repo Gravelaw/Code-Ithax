@@ -206,6 +206,33 @@ def test_default_arguments_and_unseen_members() -> None:
     assert defs(facts)[f"Name::operator geo::Text#{tag(')', 'const')}"].name == "operator geo::Text"
 
 
+def test_overloads_this_file_does_not_show(tmp_path: Path) -> None:
+    store = _index(
+        tmp_path,
+        {
+            "include/vec.hpp": (
+                "namespace geo {\nclass Vec3 {\n public:\n  double dot(const Vec3& o) const;\n"
+                "  double dot(double k) const { return k; }\n  double norm() const;\n};\n"
+                "double length(const Vec3& v);\ndouble length(double x, double y);\n}\n"
+            ),
+            "src/v.cpp": (
+                '#include "vec.hpp"\nnamespace geo {\n'
+                "double Vec3::dot(const Vec3& o) const { return 0; }\n"
+                "double Vec3::norm() const { return dot(1.0); }\n"  # the header's dot(double)
+                "double length(double x, double y) { return length(Vec3{}); }\n"  # w.cpp's, not itself
+                "}\n"
+            ),
+            "src/w.cpp": '#include "vec.hpp"\nnamespace geo { double length(const Vec3& v) { return 1; } }\n',
+        },
+    )
+    try:
+        got = {(s, d, c) for s, d, k, c in store.edge_snapshot() if s.startswith("cpp:src/v.cpp") and k == "calls"}
+    finally:
+        store.close()
+    assert not any(c == "medium" for _, _, c in got)  # neither call can be told apart in v.cpp alone
+    assert ("cpp:src/v.cpp:geo::length#1f16", "cpp:src/v.cpp:geo::length#1f16", "medium") not in got
+
+
 def test_review_follow_ups_in_extraction() -> None:
     facts = cpp(
         "struct E : public std::exception, Base {};\n"

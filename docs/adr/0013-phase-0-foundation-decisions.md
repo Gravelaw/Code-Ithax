@@ -407,15 +407,18 @@ candidates and the name fallback binds none of them, and overloads in one file c
   with the name decides (a declaration counts), and the one candidate whose parameter count fits the
   argument count is bound if it is a definition (medium confidence); otherwise the name fallback decides.
   The lookup stops at a class with a base class or one defined in another file, whose members it cannot
-  all see. Default arguments count from the file's declarations; a free function defined with no
-  declaration in the file may have defaults in a header, so it fits any smaller argument count.
+  all see, and binds nothing at a class defined in another file. Default arguments count from the file's
+  declarations; a free function defined with no declaration in the file may have defaults in a header,
+  so it fits any smaller argument count when ruling candidates out, but is bound only for an argument
+  count its own parameters take.
   Calls and base classes qualified by `std` are not recorded.
 - The name fallback passes over a C++ function or method with a NULL `body_hash` when a C++ definition
   with the same name and qualified name exists, so a header declaration and its definition count once.
 - `#include` is an IMPORTS reference named as written (`geo/vec.hpp`, `<vector>`). The import tier binds
   a quoted include next to the including file first, then either kind to the one project file whose path
   ends with it; two such files are ambiguous and left unbound; none means a system or library header and
-  the ref is external.
+  the ref is external. A project file named like a system header (`time.h`) captures `<time.h>` until
+  the compilation database's include folders are used.
 
 **Consequences.**
 - Changing a parameter type changes the function's ID. Notes re-anchor by body fingerprint and name as

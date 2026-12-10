@@ -115,9 +115,10 @@ def _join(*parts: str | None) -> str:
 @dataclass(slots=True)
 class _Callable:
     key: str
-    least: int  # arguments it needs
+    least: int  # arguments it may need: lower when a declaration we cannot see may give defaults
     most: int | None  # arguments it takes; None when variadic
     defined: bool  # False for a declaration: it stops the scope lookup but is not a local target
+    needs: int  # arguments it needs by the defaults this file shows
 
 
 def _params(fdecl: Node) -> tuple[list[str], int, int | None]:
@@ -256,7 +257,7 @@ class _Extractor:
         parent: str | None,
         signature: str,
         overload: str | None = None,
-        arity: tuple[int, int | None] = (0, None),
+        arity: tuple[int, int | None, int] = (0, None, 0),
         body: bool = True,
         name: str = "",
     ) -> str:
@@ -276,7 +277,7 @@ class _Extractor:
             return key
         # A declaration hides outer names like a definition, but a call is bound only to a definition; one
         # that finds a declaration is left to the name fallback (ADR-29).
-        self._names.setdefault(base, []).append(_Callable(key, *arity, body))
+        self._names.setdefault(base, []).append(_Callable(key, arity[0], arity[1], body, arity[2]))
         self.facts.definitions.append(
             Definition(
                 qualname=qual,
@@ -438,10 +439,13 @@ class _Extractor:
             return None  # declared again, or defined, in this file: one symbol
         start = item.child_by_field_name("body")
         sig = _text(item)[: start.start_byte - item.start_byte] if start is not None else _text(item).rstrip(";")
+        needs = least
         if body and not cls:
             # Default arguments may be on a declaration: one in this file, or one we cannot see (a header).
-            least = min(least, self._declared.get(f"{qual}#{tag}", 0))
-        return self._define(item, outer, qual, kind, parent, sig, tag, (least, most), body, parts[-1])
+            declared = self._declared.get(f"{qual}#{tag}")
+            needs = least if declared is None else min(least, declared)
+            least = 0 if declared is None else needs
+        return self._define(item, outer, qual, kind, parent, sig, tag, (least, most, needs), body, parts[-1])
 
     def _declaration(self, item: Node, outer: Node, scope: str | None, cls: str | None) -> None:
         kind = item.child_by_field_name("type")
@@ -529,12 +533,16 @@ class _Extractor:
             name = _join(ref.qualifier, ref.name)
             parts = scope.split("::") if scope else []
             for i in range(len(parts), -1, -1):
-                found = self._names.get(_join(*parts[:i], name))
-                if found:
-                    fits = [c for c in found if c.least <= nargs and (c.most is None or nargs <= c.most)]
-                    ref.local_target = fits[0].key if len(fits) == 1 and fits[0].defined else None
-                    break
                 here = _join(*parts[:i])
+                found = self._names.get(_join(here, name))
+                if found:
+                    # A class defined in another file may have overloads this file does not show.
+                    seen = not i or here in self._classes or here in self._namespaces
+                    fits = [c for c in found if c.least <= nargs and (c.most is None or nargs <= c.most)]
+                    one = fits[0] if len(fits) == 1 else None
+                    ok = seen and one is not None and one.defined and one.needs <= nargs
+                    ref.local_target = one.key if ok and one is not None else None
+                    break
                 if i and (here in self._based or (here not in self._classes and here not in self._namespaces)):
                     break  # members we cannot see (a base class, or a class defined in another file) may hide it
 
