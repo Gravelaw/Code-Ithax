@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { CONFIDENCE_MARK, ConfidenceLegend, Evidence, RESOLVER_WORDS } from "./Evidence.tsx";
-import { type Filters, isNarrowed, kindsParam, showsSymbol } from "./FocusFilters.tsx";
+import { type Filters, kindsParam, listNarrowed, showsSymbol } from "./FocusFilters.tsx";
 import { layout, SIZE } from "./focus/layout.ts";
 import "../overview/overview.css";
 import "./focus/focus.css";
@@ -16,6 +16,18 @@ const PAD = 24;
 export function fitPath(path: string, room = 27): string {
   return path.length <= room ? path : `…${path.slice(path.length - room + 1)}`;
 }
+/** The focus graph after the Symbols and Language filters, which the client applies: the server walks
+ * every kind of symbol. The symbol in focus always stays. `hidden` counts every symbol the filters
+ * took out of the drawing, including those whose only link ran through a hidden one. */
+export function filterFocus(f: Focus, filters: Filters) {
+  const nodes = f.nodes.filter((n) => n.id === f.root || showsSymbol(filters, n.kind, n.id));
+  const kept = new Set(nodes.map((n) => n.id));
+  const edges = f.edges.filter((e) => kept.has(e.src) && kept.has(e.dst));
+  const drawn = layout(f.root, nodes, edges);
+  const unfiltered = nodes.length === f.nodes.length ? drawn : layout(f.root, f.nodes, f.edges);
+  return { edges, drawn, hidden: unfiltered.placed.length - drawn.placed.length };
+}
+
 // Drawn per kind: line style and end marker (design/system/components/GraphEdge/README.md). Kinds the
 // table draws alike share a style.
 const STYLE: Record<string, string> = {
@@ -97,13 +109,10 @@ export function FocusGraph({
       ),
   });
   const f = focus.data;
-  // The Symbols and Language filters apply here: the server walks every kind of symbol. The symbol in
-  // focus always stays.
-  const nodes = (f?.nodes ?? []).filter((n) => n.id === f?.root || showsSymbol(filters, n.kind, n.id));
-  const kept = new Set(nodes.map((n) => n.id));
-  const edges = (f?.edges ?? []).filter((e) => kept.has(e.src) && kept.has(e.dst));
-  const hidden = (f?.nodes.length ?? 0) - nodes.length;
-  const drawn = f ? layout(f.root, nodes, edges) : undefined;
+  const shown = f ? filterFocus(f, filters) : undefined;
+  const drawn = shown?.drawn;
+  const edges = shown?.edges ?? [];
+  const hidden = shown?.hidden ?? 0;
   const at = new Map((drawn?.placed ?? []).map((p) => [p.id, p]));
   const names = new Map((f?.nodes ?? []).map((n) => [n.id, n.name]));
   const drawnEdges = edges.filter((e) => e.kind !== "contains" && at.has(e.src) && at.has(e.dst));
@@ -142,7 +151,7 @@ export function FocusGraph({
       )}
       {drawn && drawnEdges.length === 0 && (
         <p className="cx-empty">
-          {!isNarrowed(filters)
+          {!listNarrowed(filters) && hidden === 0
             ? "Nothing calls, reads or tests this symbol."
             : "No links match these filters. Clear filters to see them all."}
         </p>

@@ -43,6 +43,12 @@ export function isNarrowed(f: Filters): boolean {
 
 /** Whether a symbol shows under the Symbols and Language filters. Its language is the first part of
  * its id (`py:app/area.py:total_area`), as the index writes it. */
+/** Whether a filter the inspector lists apply (Edges or Confidence) is on: only then may an empty list
+ * blame the filters. */
+export function listNarrowed(f: Filters): boolean {
+  return f.kinds.length < ALL_KINDS.length || f.minConfidence !== "low";
+}
+
 /** Whether the Symbols or Language filter is on; those two do not reach the inspector lists yet. */
 export function graphOnlyNarrowed(f: Filters): boolean {
   return f.symbols.length < ALL_SYMBOLS.length || f.hideLangs.length > 0;

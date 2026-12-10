@@ -4,6 +4,7 @@ import {
   ALL_SYMBOLS,
   isNarrowed,
   kindsParam,
+  listNarrowed,
   NO_FILTERS,
   passes,
   referenceKindsParam,
@@ -51,5 +52,8 @@ describe("focus filter kinds", () => {
     expect(showsSymbol(f, "module", "py:a.py")).toBe(true);
     expect(isNarrowed({ ...NO_FILTERS, symbols: [...ALL_SYMBOLS] })).toBe(false);
     expect(isNarrowed({ ...NO_FILTERS, hideLangs: ["js"] })).toBe(true);
+    // Only Edges and Confidence narrow the inspector lists, so only they may explain an empty list.
+    expect(listNarrowed({ ...NO_FILTERS, hideLangs: ["js"], symbols: ["class"] })).toBe(false);
+    expect(listNarrowed({ ...NO_FILTERS, minConfidence: "high" })).toBe(true);
   });
 });

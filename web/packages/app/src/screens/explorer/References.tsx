@@ -3,7 +3,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
-import { type Filters, isNarrowed, referenceKindsParam } from "./FocusFilters.tsx";
+import { type Filters, listNarrowed, referenceKindsParam } from "./FocusFilters.tsx";
 
 const PAGE = 50;
 type Page = components["schemas"]["ReferencesOut"];
@@ -73,7 +73,7 @@ export function References({
   if (total === 0)
     return (
       <p className="cx-empty">
-        {isNarrowed(filters)
+        {listNarrowed(filters)
           ? "No uses match these filters. Clear filters to see them all."
           : "Nothing in the index uses this symbol."}
       </p>
