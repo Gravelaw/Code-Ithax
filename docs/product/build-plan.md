@@ -60,7 +60,7 @@ check (#50), review minors (#56).
 1. Filter bar, rest of VIEW-05: Symbols, Language and Tests filters, the F shortcut, and the filters
    over the file tree (Edges and Confidence over the Focus graph and the inspector lists are built).
    Symbols and Language need `/graph/focus` to filter by symbol kind and language, or the client to
-   filter nodes; References needs a `kinds` parameter so the Edges filter can page on the server.
+   filter nodes.
 
 ## Repository layout
 
