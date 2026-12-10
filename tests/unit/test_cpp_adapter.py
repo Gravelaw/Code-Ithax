@@ -1,0 +1,407 @@
+"""C++ adapter (IDX-02, IDX-03): definitions, overload tags, local resolution, includes, the name fallback."""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+import pytest
+
+from codeithax.core.ids import overload_tag
+from codeithax.core.models import Definition, EdgeKind, FileFacts, SymbolKind
+from codeithax.index.indexer import index_workspace
+from codeithax.lang.cpp.adapter import CppAdapter, find_compile_commands, is_test_path
+from codeithax.store.repo import Store
+
+FIXTURE = Path(__file__).parents[1] / "fixtures" / "cpp_small"
+
+
+def cpp(src: str, path: str = "src/m.cpp") -> FileFacts:
+    return CppAdapter().extract(path, src.encode())
+
+
+def defs(facts: FileFacts) -> dict[str, Definition]:
+    return {d.key: d for d in facts.definitions}
+
+
+def tag(*types: str) -> str:
+    return overload_tag(list(types))
+
+
+def test_definitions_and_overload_tags() -> None:
+    facts = cpp(
+        "namespace geo {\n"
+        "namespace detail { int helper(int x = 2); }\n"
+        "/// A vector.\n/// In space.\n"
+        "template <typename T>\nclass Vec3 : public Base<T>, private ns::Other {\n"
+        " public:\n  Vec3(double x);\n  ~Vec3();\n  double dot(const Vec3& o) const;\n"
+        "  double dot(const Vec3& o, int n) const;\n"
+        "  Vec3 operator+(const Vec3&) const;\n  operator bool() const;\n"
+        "  using value_type = T;\n  static int count;\n};\n"
+        "double Vec3::dot(const Vec3 &o) const { return 0; }\n"
+        "struct P { int a; };\nunion U { int a; float b; };\nenum class Color { Red };\ntypedef int Int;\n"
+        "const int MAX = 3;\nint counter = 0;\nextern int elsewhere;\n"
+        "}\n"
+        "namespace a::b { void f(void); void v(int, ...); }\n"
+        'extern "C" { void c_fn(); }\n'
+        "namespace geo { int again(); }\n"
+        "#ifdef FAST\nint fast();\n#else\nint slow();\n#endif\n"
+    )
+    got = {k: d.kind for k, d in defs(facts).items()}
+    assert got == {
+        "<module>": SymbolKind.MODULE,
+        "geo": SymbolKind.NAMESPACE,  # reopened at the end: one symbol
+        "geo::detail": SymbolKind.NAMESPACE,
+        f"geo::detail::helper#{tag('int', ')')}": SymbolKind.FUNCTION,  # the default value is not a type
+        "geo::Vec3": SymbolKind.CLASS,
+        f"geo::Vec3::Vec3#{tag('double', ')')}": SymbolKind.METHOD,
+        f"geo::Vec3::~Vec3#{tag(')')}": SymbolKind.METHOD,
+        f"geo::Vec3::dot#{tag('const Vec3&', ')', 'const')}": SymbolKind.METHOD,
+        f"geo::Vec3::dot#{tag('const Vec3&', 'int', ')', 'const')}": SymbolKind.METHOD,
+        f"geo::Vec3::operator+#{tag('const Vec3&', ')', 'const')}": SymbolKind.METHOD,
+        f"geo::Vec3::operator bool#{tag(')', 'const')}": SymbolKind.METHOD,
+        "geo::Vec3::value_type": SymbolKind.TYPE_ALIAS,
+        "geo::P": SymbolKind.STRUCT,
+        "geo::U": SymbolKind.STRUCT,
+        "geo::Color": SymbolKind.ENUM,
+        "geo::Int": SymbolKind.TYPE_ALIAS,
+        "geo::MAX": SymbolKind.CONSTANT,
+        "geo::counter": SymbolKind.VARIABLE,  # `extern int elsewhere;` only declares
+        "a": SymbolKind.NAMESPACE,
+        "a::b": SymbolKind.NAMESPACE,
+        f"a::b::f#{tag(')')}": SymbolKind.FUNCTION,  # (void) is ()
+        f"a::b::v#{tag('int', '...', ')')}": SymbolKind.FUNCTION,
+        f"c_fn#{tag(')')}": SymbolKind.FUNCTION,
+        f"geo::again#{tag(')')}": SymbolKind.FUNCTION,
+        f"fast#{tag(')')}": SymbolKind.FUNCTION,  # both #ifdef branches, not their conditions
+        f"slow#{tag(')')}": SymbolKind.FUNCTION,
+    }
+    d = defs(facts)
+    dot = d[f"geo::Vec3::dot#{tag('const Vec3&', ')', 'const')}"]
+    # Declared in the class and defined below it: one symbol, the definition, a member of the class.
+    assert dot.body_hash is not None and dot.parent_qualname == "geo::Vec3" and dot.start_line == 17
+    assert d[f"geo::Vec3::~Vec3#{tag(')')}"].body_hash is None  # a declaration only
+    vec = d["geo::Vec3"]
+    assert vec.docstring == "A vector.\nIn space." and vec.start_line == 5  # the template line starts it
+    assert vec.signature == "class Vec3 : public Base<T>, private ns::Other"
+    bases = {(r.qualifier, r.name) for r in facts.references if r.kind == EdgeKind.INHERITS}
+    assert bases == {(None, "Base"), ("ns", "Other")}
+
+
+def test_out_of_line_definitions() -> None:
+    facts = cpp(
+        "namespace geo { struct V { void f(); }; void g(); }\n"
+        "void geo::V::f() {}\n"  # a class of this file
+        "void geo::g() {}\n"  # a namespace of this file
+        "int Other::h(int a) { return a; }\n"  # a class declared elsewhere: a method of the file
+        "Other::Other() {}\nOther::~Other() {}\n"
+    )
+    d = defs(facts)
+    assert (d[f"geo::V::f#{tag(')')}"].parent_qualname, d[f"geo::V::f#{tag(')')}"].kind) == (
+        "geo::V",
+        SymbolKind.METHOD,
+    )
+    assert (d[f"geo::g#{tag(')')}"].parent_qualname, d[f"geo::g#{tag(')')}"].kind) == ("geo", SymbolKind.FUNCTION)
+    assert d[f"Other::h#{tag('int', ')')}"].parent_qualname == "<module>"
+    assert {k for k in d if k.startswith("Other::")} == {
+        f"Other::h#{tag('int', ')')}",
+        f"Other::Other#{tag(')')}",
+        f"Other::~Other#{tag(')')}",
+    }
+    assert sum(1 for k in d if k.startswith("geo::V::f")) == 1  # the declaration in the class is not a second
+
+
+def test_the_tag_ignores_names_spacing_and_defaults() -> None:
+    a = cpp("double dot(const Vec3 &o, int n = 1) const;", "geo.hpp").definitions[1]
+    b = cpp("double dot(const Vec3& other, int) const {}", "geo.cpp").definitions[1]
+    c = cpp("double dot(const Vec3& other, long) const {}", "geo.cpp").definitions[1]
+    assert a.overload == b.overload != c.overload
+    variadic = cpp("template <class... A> void w(A... args);").definitions[1]
+    assert variadic.overload == tag("A...", ")")
+    both = cpp("namespace lg { void log(const char* msg); void log(const char* fmt, ...); }", "lg.hpp")
+    assert sorted(k for k in defs(both) if "log" in k) == sorted(
+        [f"lg::log#{tag('const char*', ')')}", f"lg::log#{tag('const char*', '...', ')')}"]
+    )  # a C-style variadic is an overload of its own
+
+
+def test_duplicates_get_a_suffix() -> None:
+    d = defs(cpp("#if A\nint f() { return 1; }\n#else\nint f() { return 2; }\n#endif\n"))
+    assert set(d) == {"<module>", f"f#{tag(')')}", f"f~2#{tag(')')}"}
+    assert d[f"f~2#{tag(')')}"].name == "f"
+
+
+def test_calls_are_resolved_in_scope() -> None:
+    facts = cpp(
+        "namespace geo {\n"
+        "int helper(int a);\nint helper(int a, int b);\n"  # declared here: no default arguments elsewhere
+        "int helper(int a) { return a; }\n"
+        "int helper(int a, int b) { return a + b; }\n"
+        "struct Vec {\n"
+        "  int len() const { return helper(1) + size() + this->size() + geo::helper(1, 2); }\n"
+        "  int size() const { return 0; }\n"
+        "};\n"
+        "int use(Vec v, Vec* p) { std::sort(v); v.len(); p->size(); new Vec(); missing(); return helper(); }\n"
+        "}\n"
+        "int top() { return geo::helper(1); }\n"
+    )
+    h1, h2 = f"geo::helper#{tag('int', ')')}", f"geo::helper#{tag('int', 'int', ')')}"
+    size = f"geo::Vec::size#{tag(')', 'const')}"
+    calls = [(r.src_qualname.split("#")[0], r.qualifier, r.name, r.local_target) for r in facts.references]
+    assert calls == [
+        ("geo::Vec::len", None, "helper", h1),  # the overload that takes one argument
+        ("geo::Vec::len", None, "size", size),  # a member, defined after the call
+        ("geo::Vec::len", None, "size", size),  # this->size()
+        ("geo::Vec::len", "geo", "helper", h2),
+        ("geo::use", "v", "len", None),  # the type of v is not known here: the name fallback decides
+        ("geo::use", "p", "size", None),
+        ("geo::use", None, "Vec", "geo::Vec"),  # new Vec(): the class
+        ("geo::use", None, "missing", None),
+        ("geo::use", None, "helper", None),  # no overload takes no arguments
+        ("top", "geo", "helper", h1),
+    ]  # std::sort is never project code
+    assert facts.references[0].args == "(1)"
+
+
+def test_a_declaration_hides_outer_names_and_arity_counts() -> None:
+    facts = cpp(
+        "static int helper() { return 0; }\n"
+        "struct A { int helper(); int g() { return helper(); } };\n"  # A::helper, defined elsewhere
+        "namespace a { void f(int); void g() { f(1); } }\n"
+        "void f(int);\nvoid f(int) {}\n"
+        "void h() { f(); f(1, 2); f(1); }\n"
+    )
+    got = [(r.src_qualname.split("#")[0], r.name, r.local_target) for r in facts.references]
+    assert got == [
+        ("A::g", "helper", None),  # never the global helper: left to the name fallback
+        ("a::g", "f", None),
+        ("h", "f", None),  # no f takes no arguments
+        ("h", "f", None),
+        ("h", "f", f"f#{tag('int', ')')}"),
+    ]
+
+
+def test_default_arguments_and_unseen_members() -> None:
+    facts = cpp(
+        "struct L {\n  void log(int level, int flags = 0);\n"
+        "  void log(const char* a, const char* b) { log(1); }\n};\n"  # log(int, int), through the default
+        "void L::log(int level, int flags) {}\n"
+        "void log(const char* msg) { log(1); }\n"  # this one, or log(int) declared in a header with a default
+        "void log(int level, int flags) {}\n"
+        "int pick(int a) { return a; }\nint pick(int a, int b) { return pick(a); }\n"  # defaults may be in a header
+        "struct B { void reset(); };\nvoid reset() {}\n"
+        "struct D : B { void run() { reset(); } };\n"  # B::reset, not ::reset
+        "double scale(double k) { return k; }\n"
+        "double Vec3::norm() const { return scale(2.0); }\n"  # Vec3 is defined elsewhere: it may have scale
+        "struct Name { operator geo::Text() const { return {}; } };\n"
+    )
+    got = [(r.src_qualname.split("#")[0], r.name, r.local_target) for r in facts.references]
+    assert got == [
+        ("L::log", "log", f"L::log#{tag('int', 'int', ')')}"),
+        ("log", "log", None),
+        ("pick", "pick", None),
+        ("D", "B", "B"),
+        ("D::run", "reset", None),
+        ("Vec3::norm", "scale", None),
+    ]
+    assert defs(facts)[f"Name::operator geo::Text#{tag(')', 'const')}"].name == "operator geo::Text"
+
+
+def test_overloads_this_file_does_not_show(tmp_path: Path) -> None:
+    store = _index(
+        tmp_path,
+        {
+            "include/vec.hpp": (
+                "namespace geo {\nclass Vec3 {\n public:\n  double dot(const Vec3& o) const;\n"
+                "  double dot(double k) const { return k; }\n  double norm() const;\n};\n"
+                "double length(const Vec3& v);\ndouble length(double x, double y);\n}\n"
+            ),
+            "src/v.cpp": (
+                '#include "vec.hpp"\nnamespace geo {\n'
+                "double Vec3::dot(const Vec3& o) const { return 0; }\n"
+                "double Vec3::norm() const { return dot(1.0); }\n"  # the header's dot(double)
+                "double length(double x, double y) { return length(Vec3{}); }\n"  # w.cpp's, not itself
+                "}\n"
+            ),
+            "src/w.cpp": '#include "vec.hpp"\nnamespace geo { double length(const Vec3& v) { return 1; } }\n',
+        },
+    )
+    try:
+        got = {(s, d, c) for s, d, k, c in store.edge_snapshot() if s.startswith("cpp:src/v.cpp") and k == "calls"}
+    finally:
+        store.close()
+    assert not any(c == "medium" for _, _, c in got)  # neither call can be told apart in v.cpp alone
+    assert ("cpp:src/v.cpp:geo::length#1f16", "cpp:src/v.cpp:geo::length#1f16", "medium") not in got
+
+
+def test_review_follow_ups_in_extraction() -> None:
+    facts = cpp(
+        "struct E : public std::exception, Base {};\n"
+        "struct A { explicit operator bool() const; };\n"
+        "A::operator bool() const { return check(); }\n"
+        "void f();\nvoid f();\n"
+        "typedef struct S { int a; } S;\n"
+        "#if X\nstruct T { void m() {} };\n#else\nstruct T { void m() {} };\n#endif\n"
+    )
+    d = defs(facts)
+    cast = d[f"A::operator bool#{tag(')', 'const')}"]
+    assert cast.body_hash is not None and cast.parent_qualname == "A"  # out of line, one symbol
+    assert [(r.src_qualname.split("#")[0], r.name) for r in facts.references if r.kind == EdgeKind.CALLS] == [
+        ("A::operator bool", "check")
+    ]
+    assert [r.name for r in facts.references if r.kind == EdgeKind.INHERITS] == ["Base"]  # not std::exception
+    assert sum(1 for k in d if k.startswith("f")) == 1  # declared twice: one symbol
+    assert d["S"].kind == SymbolKind.STRUCT and "S~2" not in d
+    assert d[f"T~2::m#{tag(')')}"].parent_qualname == "T~2"
+
+
+def test_a_globally_qualified_call_names_the_global_function() -> None:
+    facts = cpp("int f() { return 0; }\nnamespace ns { int f() { return 1; } int g() { return ::f() + f(); } }\n")
+    assert [r.local_target for r in facts.references] == [f"f#{tag(')')}", f"ns::f#{tag(')')}"]
+
+
+def test_lambdas_and_initializers_belong_to_their_owner() -> None:
+    facts = cpp(
+        "int f(int);\n"
+        "int g() { auto h = [](int a) { return f(a); }; return h(1); }\n"
+        "struct S { S() : v(make()) {} int v = init(); };\n"
+        "int x = compute();\n"
+    )
+    calls = {(r.src_qualname.split("#")[0], r.name) for r in facts.references}
+    assert calls == {("g", "f"), ("g", "h"), ("S::S", "make"), ("S", "init"), ("<module>", "compute")}
+
+
+def test_includes_lines_and_flags() -> None:
+    facts = cpp(
+        '#include "geo/vec.hpp"\n#include <vector>\n\n// a comment\n'
+        'const char* s = R"(\n\n)";\n/* generated by hand */\n',
+        "tests/vec_test.cpp",
+    )
+    assert [(r.kind, r.name) for r in facts.references] == [
+        (EdgeKind.IMPORTS, "geo/vec.hpp"),
+        (EdgeKind.IMPORTS, "<vector>"),
+    ]
+    assert (facts.loc_code, facts.loc_comment, facts.loc_blank) == (5, 2, 1)  # blank lines in a raw string are code
+    assert facts.is_test_file and not facts.is_generated
+    assert cpp("// Generated by the protocol buffer compiler.  DO NOT EDIT!\n").is_generated
+    assert cpp("int x;", "src/msg.pb.cc").is_generated
+    broken = cpp("int f( {\n")
+    assert broken.parse_errors > 0 and broken.parse_error is not None
+
+
+def test_test_paths() -> None:
+    assert all(map(is_test_path, ["a/vec_test.cc", "test_vec.cpp", "tests/x.cpp", "vec_unittest.cc"]))
+    assert not any(map(is_test_path, ["src/latest.cpp", "src/contest.hpp"]))
+
+
+def test_compile_commands_detection(tmp_path: Path) -> None:
+    ad = CppAdapter()
+    assert find_compile_commands(tmp_path) is None and ad.detect_projects(tmp_path) == []
+    (tmp_path / "cmake-build-debug").mkdir()
+    (tmp_path / "cmake-build-debug" / "compile_commands.json").write_text("[]")
+    assert find_compile_commands(tmp_path) == tmp_path / "cmake-build-debug" / "compile_commands.json"
+    assert [p.kind for p in ad.detect_projects(tmp_path)] == ["compile_commands"]
+    (tmp_path / "compile_commands.json").write_text("[]")
+    assert find_compile_commands(tmp_path) == tmp_path / "compile_commands.json"
+    (tmp_path / "CMakeLists.txt").write_text("project(x)")
+    assert [p.kind for p in ad.detect_projects(tmp_path)] == ["cmake"]
+
+
+def _index(tmp_path: Path, files: dict[str, str]) -> Store:
+    for rel, text in files.items():
+        (tmp_path / "p" / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "p" / rel).write_text(text)
+    store = Store(tmp_path / "data")
+    index_workspace(tmp_path / "p", store)
+    return store
+
+
+def test_include_resolution(tmp_path: Path) -> None:
+    store = _index(
+        tmp_path,
+        {
+            "src/app/util.h": "int u();\n",
+            "src/util.h": "int v();\n",
+            "lib/a/config.h": "int a();\n",
+            "lib/b/config.h": "int b();\n",
+            "include/geo/vec.hpp": "int w();\n",
+            "src/app/main.cpp": (
+                '#include "util.h"\n'  # next to main.cpp, though src/util.h also ends with util.h
+                '#include "../util.h"\n'
+                "#include <geo/vec.hpp>\n"  # by suffix, as -Iinclude finds it
+                '#include "config.h"\n'  # two files: ambiguous, not a library
+                "#include <vector>\n"  # a system header
+            ),
+        },
+    )
+    try:
+        got = {(s, d) for s, d, k, _ in store.edge_snapshot() if k == "imports"}
+        hows = store._own(
+            "SELECT n.s, r.how FROM idx.refs r JOIN idx.strs n ON n.id=r.name_sid WHERE r.kind=?",
+            (int(EdgeKind.IMPORTS),),
+        )
+        how = {str(name): h for name, h in hows}
+    finally:
+        store.close()
+    m = "cpp:src/app/main.cpp:<module>"
+    assert got == {
+        (m, "cpp:src/app/util.h:<module>"),
+        (m, "cpp:src/util.h:<module>"),
+        (m, "cpp:include/geo/vec.hpp:<module>"),
+    }
+    assert how["config.h"] is None and how["<vector>"] == "external"
+
+
+def test_the_name_fallback_prefers_a_definition(tmp_path: Path) -> None:
+    store = _index(
+        tmp_path,
+        {
+            "a.hpp": "int f(int);\nint g(int);\nint g(double);\nstruct S { virtual int area() const = 0; };\n",
+            "a.cpp": "int f(int x) { return x; }\nint g(int) { return 1; }\nint g(double) { return 2; }\n",
+            "b.hpp": "int k();\nstruct stat { int a; };\nint stat(const char* p);\n",  # declared only
+            "main.cpp": 'int main(S& s) { f(1); g(1); k(); s.area(); stat("x"); return 0; }\n',
+        },
+    )
+    try:
+        got = {(d, c) for s, d, k, c in store.edge_snapshot() if s.startswith("cpp:main.cpp:main") and k == "calls"}
+    finally:
+        store.close()
+    assert got == {
+        (f"cpp:a.cpp:f#{tag('int', ')')}", "low"),  # not the declaration in a.hpp
+        (f"cpp:b.hpp:k#{tag(')')}", "low"),  # no definition anywhere: the declaration
+        (f"cpp:a.hpp:S::area#{tag(')', 'const')}", "low"),
+    }  # g has two overloads: ambiguous; stat is a struct and a declared function: ambiguous
+
+
+@pytest.mark.parametrize("change", ["edit", "delete_source", "add_overload", "move_header"])
+def test_incremental_equals_full(tmp_path: Path, change: str) -> None:
+    root = tmp_path / "cpp_small"
+    shutil.copytree(FIXTURE, root)
+    inc = Store(tmp_path / "inc")
+    index_workspace(root, inc)
+    vec = root / "src" / "vec.cpp"
+    if change == "edit":
+        vec.write_text(vec.read_text().replace("return v.norm();", "return v.dot(v);"))
+    elif change == "delete_source":
+        vec.unlink()
+    elif change == "add_overload":
+        (root / "src" / "more.cpp").write_text("namespace geo { class Vec3 { double norm(int) const {} }; }\n")
+    elif change == "move_header":
+        (root / "include" / "shapes.hpp").rename(root / "src" / "shapes.hpp")
+    index_workspace(root, inc)
+    full = Store(tmp_path / "full")
+    index_workspace(root, full)
+    try:
+        assert inc.edge_snapshot() == full.edge_snapshot()
+    finally:
+        inc.close()
+        full.close()
+
+
+def test_services_take_cpp() -> None:
+    from codeithax.services.core import Services
+
+    services = Services(workers=1)
+    try:
+        assert "cpp" in services.langs and services.LANG_ALIASES["c++"] == "cpp"
+    finally:
+        services.close()

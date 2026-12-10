@@ -164,11 +164,20 @@ class JobRow:
     attempt: int
 
 
+_CALLABLE = f"({int(SymbolKind.FUNCTION)}, {int(SymbolKind.METHOD)})"  # constants, not values
 # Symbols a name fallback may bind to: the same name in the same language (JavaScript and TypeScript are
-# one, since each imports the other). A TypeScript call never lands on a Python function.
-_SAME_LANGUAGE = """FROM idx.symbols s JOIN idx.files sf ON sf.id=s.file_id
+# one, since each imports the other). A TypeScript call never lands on a Python function. A C++ function or
+# method declared with no body (body_hash NULL) is passed over when a C++ function or method with the same
+# qualified name is defined, so a header's declaration and its definition count once (ADR-29).
+_SAME_LANGUAGE = f"""FROM idx.symbols s JOIN idx.files sf ON sf.id=s.file_id
                     WHERE s.name_sid=r.name_sid
-                      AND (sf.lang=f.lang OR (sf.lang IN ('js', 'ts') AND f.lang IN ('js', 'ts')))"""
+                      AND (sf.lang=f.lang OR (sf.lang IN ('js', 'ts') AND f.lang IN ('js', 'ts')))
+                      AND NOT (sf.lang='cpp' AND s.body_hash IS NULL
+                               AND s.kind IN {_CALLABLE}
+                               AND EXISTS (SELECT 1 FROM idx.symbols d JOIN idx.files df ON df.id=d.file_id
+                                           WHERE d.name_sid=s.name_sid AND d.qualname_sid=s.qualname_sid
+                                             AND d.kind IN {_CALLABLE} AND d.body_hash IS NOT NULL
+                                             AND df.lang='cpp'))"""
 
 
 class Store:
@@ -440,7 +449,7 @@ class Store:
             psid = self._intern(c, facts.path)
             sub = self._intern(c, subproject) if subproject else None
             new_sids = {
-                d.qualname: self._intern(c, make_id(facts.lang, facts.path, d.qualname, d.overload))
+                d.key: self._intern(c, make_id(facts.lang, facts.path, d.qualname, d.overload))
                 for d in facts.definitions
             }
             old = c.execute("SELECT id FROM idx.files WHERE path_sid=?", (psid,)).fetchone()
@@ -494,7 +503,7 @@ class Store:
 
             new_names: set[int] = set()
             for d in facts.definitions:
-                sid = new_sids[d.qualname]
+                sid = new_sids[d.key]
                 parent = new_sids.get(d.parent_qualname) if d.parent_qualname else None
                 name_sid = self._intern(c, d.name)
                 new_names.add(name_sid)

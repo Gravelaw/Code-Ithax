@@ -19,6 +19,7 @@ from codeithax.index.ignore import IgnoreRules
 from codeithax.index.js_config import JsConfig, read_js_config
 from codeithax.index.resolver import resolve_imports
 from codeithax.lang.base import LanguageAdapter
+from codeithax.lang.cpp.adapter import CppAdapter
 from codeithax.lang.javascript.adapter import JavaScriptAdapter, TypeScriptAdapter
 from codeithax.lang.python.adapter import PythonAdapter
 from codeithax.store.repo import Store
@@ -33,7 +34,7 @@ IN_FLIGHT = 8  # files queued per pool worker
 
 
 def default_adapters() -> list[LanguageAdapter]:
-    return [PythonAdapter(), JavaScriptAdapter(), TypeScriptAdapter()]
+    return [PythonAdapter(), JavaScriptAdapter(), TypeScriptAdapter(), CppAdapter()]
 
 
 @dataclass

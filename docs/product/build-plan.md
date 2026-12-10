@@ -43,8 +43,12 @@ check (#50), review minors (#56).
 1. JS/TS minors (IDX-03, IDX-06): `_jsdoc` and `**bold**`, a test reading `store._own`, an
    incremental-equals-full test for JS and TS, project references, and the two #61 review minors
    (a missing extended config created later; computing the extended-config set off the watcher thread).
-2. C++ adapter (IDX-02, IDX-03): includes, namespaces, classes, overload tags; `compile_commands.json`
-   detection. The last language for G1.
+2. In review: C++ adapter (IDX-02, IDX-03; ADR-29; #55): includes, namespaces, classes, overload tags;
+   `compile_commands.json` detection. The last language for G1. Follow-ups: the #55 review minors (name
+   fallback compares overload tags; local names hide namespace functions; out-of-line free functions of
+   an unseen namespace are methods; self-includes; architecture C++ row); use the compilation
+   database's include folders to break ties between headers with the same path suffix; `using`
+   declarations and directives; C++ in the dogfood and benchmark scripts.
 3. Owner-approved CI changes: a CI job on the minimum SQLite version (3.43); a timed check of the 1 s
    re-index budget. (The role-review follow-ups are dropped: Codex replaced it, ADR-26.)
 4. In review: `kinds` on `references` in MCP and REST, filtered before paging (IDX-05; confidence filters
