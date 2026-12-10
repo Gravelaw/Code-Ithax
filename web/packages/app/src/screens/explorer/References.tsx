@@ -3,6 +3,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
+import { type Filters, passes } from "./FocusFilters.tsx";
 
 const PAGE = 50;
 type Page = components["schemas"]["ReferencesOut"];
@@ -31,10 +32,22 @@ function withKeys<T extends { kind: string; user_id: string; path: string; line:
 }
 
 /** Every place that uses the symbol (find references, NAV-02), grouped by how it uses it. */
-export function References({ ws, id, onSelect }: { ws: string; id: string; onSelect: (id: string) => void }) {
+export function References({
+  ws,
+  id,
+  filters,
+  onSelect,
+}: {
+  ws: string;
+  id: string;
+  filters: Filters;
+  onSelect: (id: string) => void;
+}) {
   const api = useApi();
+  const minConfidence = filters.minConfidence;
   const pages = useInfiniteQuery({
-    queryKey: ["references", ws, id],
+    // The server applies the confidence floor, so `total` counts what the floor lets through.
+    queryKey: ["references", ws, id, minConfidence],
     initialPageParam: 0,
     getNextPageParam: (last: Page, all: Page[]) => {
       const loaded = all.reduce((n, p) => n + p.items.length, 0);
@@ -44,16 +57,26 @@ export function References({ ws, id, onSelect }: { ws: string; id: string; onSel
       must(
         (
           await api.GET("/api/v1/ws/{ws}/references", {
-            params: { path: { ws }, query: { id, limit: PAGE, offset: pageParam } },
+            params: { path: { ws }, query: { id, limit: PAGE, offset: pageParam, min_confidence: minConfidence } },
           })
         ).data,
       ),
   });
   if (pages.isError) return <p className="cx-empty">Could not load the references. {pages.error.message}</p>;
   if (!pages.data) return <p className="cx-empty">Loading the references.</p>;
-  const sites = pages.data.pages.flatMap((p) => p.items);
+  const loaded = pages.data.pages.flatMap((p) => p.items);
   const total = pages.data.pages[0]?.total ?? 0;
-  if (total === 0) return <p className="cx-empty">Nothing in the index uses this symbol.</p>;
+  if (total === 0)
+    return (
+      <p className="cx-empty">
+        {minConfidence === "low"
+          ? "Nothing in the index uses this symbol."
+          : `Nothing uses this symbol with ${minConfidence} confidence or better. Clear filters to see every use.`}
+      </p>
+    );
+  // The Edges filter is applied here, to the uses loaded so far: the server pages by confidence only.
+  const sites = loaded.filter((s) => passes(filters, s.kind, s.confidence));
+  const hidden = loaded.length - sites.length;
   const known = new Set(KIND_LABEL.map(([k]) => k));
   const groups = [
     ...KIND_LABEL.map(([kind, label]) => ({ label, sites: sites.filter((s) => s.kind === kind) })),
@@ -63,6 +86,7 @@ export function References({ ws, id, onSelect }: { ws: string; id: string; onSel
     <>
       <p className="cx-faint">
         {total} {total === 1 ? "use" : "uses"}
+        {hidden > 0 ? ` · ${hidden} of those loaded hidden by the Edges filter` : ""}
       </p>
       {groups.map((g) => (
         <section key={g.label} className="cx-rel" aria-label={g.label}>
