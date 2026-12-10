@@ -1978,7 +1978,7 @@
     },
     "/api/v1/ws/{ws}/references": {
       "get": {
-        "description": "Every place that uses a symbol.",
+        "description": "Every place that uses a symbol, at min_confidence or above.",
         "operationId": "references_api_v1_ws__ws__references_get",
         "parameters": [
           {
@@ -2013,6 +2013,15 @@
             "schema": {
               "default": 0,
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_confidence",
+            "required": false,
+            "schema": {
+              "default": "low",
+              "type": "string"
             }
           }
         ],
@@ -2366,6 +2375,15 @@
             "required": false,
             "schema": {
               "default": "calls",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_confidence",
+            "required": false,
+            "schema": {
+              "default": "low",
               "type": "string"
             }
           }

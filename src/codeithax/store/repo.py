@@ -953,11 +953,13 @@ class Store:
             for r in rows
         ]
 
-    def references(self, symbol_id: str, limit: int, offset: int) -> tuple[int, list[SiteRow]]:
+    def references(
+        self, symbol_id: str, limit: int, offset: int, min_confidence: Confidence = Confidence.LOW
+    ) -> tuple[int, list[SiteRow]]:
         """Every place that uses a symbol (calls, imports, inherits; not containment), by file and
-        line, and how many there are in all."""
-        target = "e.dst=(SELECT id FROM idx.strs WHERE s=?) AND e.kind<>? AND e.state=0"
-        params = (symbol_id, int(EdgeKind.CONTAINS))
+        line, at ``min_confidence`` or above, and how many there are in all."""
+        target = "e.dst=(SELECT id FROM idx.strs WHERE s=?) AND e.kind<>? AND e.state=0 AND ev.confidence>=?"
+        params = (symbol_id, int(EdgeKind.CONTAINS), int(min_confidence))
         with self.snapshot():
             total = int(
                 self._read(
@@ -1003,7 +1005,14 @@ class Store:
         )
         return [self._symbol(r) for r in rows]
 
-    def edges(self, symbol_id: str, direction: str, kinds: Iterable[EdgeKind] = (EdgeKind.CALLS,)) -> list[EdgeRow]:
+    def edges(
+        self,
+        symbol_id: str,
+        direction: str,
+        kinds: Iterable[EdgeKind] = (EdgeKind.CALLS,),
+        min_confidence: Confidence = Confidence.LOW,
+    ) -> list[EdgeRow]:
+        """A symbol's edges of these kinds, one way, at ``min_confidence`` or above, by first line."""
         mine, other = ("src", "dst") if direction == "out" else ("dst", "src")
         kind_list = [int(k) for k in kinds]
         marks = ",".join("?" * len(kind_list))
@@ -1021,8 +1030,9 @@ class Store:
                 JOIN idx.files f ON f.id=sy.file_id
                 JOIN idx.strs fp ON fp.id=f.path_sid
                 WHERE e.{mine}=(SELECT id FROM idx.strs WHERE s=?) AND e.kind IN ({marks}) AND e.state=0
+                  AND e.confidence>=?
                 ORDER BY line""",
-            (symbol_id, *kind_list),
+            (symbol_id, *kind_list, int(min_confidence)),
         )
         return [
             EdgeRow(

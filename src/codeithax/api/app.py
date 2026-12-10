@@ -183,8 +183,10 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         return await call(services.get_symbol, ws, id)
 
     @app.get("/api/v1/ws/{ws}/symbol/edges", response_model=m.EdgesOut)
-    async def edges(ws: str, id: str, dir: str = "out", kinds: str = "calls") -> dict[str, Any]:
-        return await call(services.symbol_edges, ws, id, dir, [k for k in kinds.split(",") if k])
+    async def edges(
+        ws: str, id: str, dir: str = "out", kinds: str = "calls", min_confidence: str = "low"
+    ) -> dict[str, Any]:
+        return await call(services.symbol_edges, ws, id, dir, [k for k in kinds.split(",") if k], min_confidence)
 
     @app.get("/api/v1/ws/{ws}/outline", response_model=m.OutlineOut)
     async def outline(ws: str, path: str) -> dict[str, Any]:
@@ -213,9 +215,11 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         return await call(services.go_to_definition, ws, path, line, column)
 
     @app.get("/api/v1/ws/{ws}/references", response_model=m.ReferencesOut)
-    async def references(ws: str, id: str, limit: int = 50, offset: int = 0) -> dict[str, Any]:
-        """Every place that uses a symbol."""
-        return await call(services.find_references, ws, id, limit, offset)
+    async def references(
+        ws: str, id: str, limit: int = 50, offset: int = 0, min_confidence: str = "low"
+    ) -> dict[str, Any]:
+        """Every place that uses a symbol, at min_confidence or above."""
+        return await call(services.find_references, ws, id, limit, offset, min_confidence)
 
     @app.get("/api/v1/ws/{ws}/symbol/calls", response_model=m.CallHierarchyOut)
     async def calls(
