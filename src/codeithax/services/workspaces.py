@@ -64,6 +64,12 @@ class Workspace:
     # queued twice. A job that ended without running (dropped at shutdown) no longer counts.
     full_pass_job: str | None = None
     full_pass_lock: threading.Lock = field(default_factory=threading.Lock)
+    # Files waiting for the precise (Jedi) upgrade, all of them when precise_all, and the job that
+    # drains them; requests while it runs add to what it takes next (IDX-07).
+    precise_paths: set[str] = field(default_factory=set)
+    precise_all: bool = False
+    precise_job: str | None = None
+    precise_lock: threading.Lock = field(default_factory=threading.Lock)
 
     @property
     def trusted(self) -> bool:

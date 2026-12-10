@@ -9,7 +9,7 @@ import os
 from collections import deque
 from collections.abc import Callable, Collection, Iterator
 from concurrent.futures import Future, ProcessPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from codeithax.core.ids import normalize_path
@@ -43,6 +43,7 @@ class IndexReport:
     failed: int = 0
     resolved: int = 0
     cancelled: bool = False
+    written: list[str] = field(default_factory=list)  # files whose facts this pass wrote
 
 
 def _extract(ad: LanguageAdapter, rel: str, src: bytes) -> FileFacts | str:
@@ -259,6 +260,7 @@ def index_workspace(
     # Added or removed files change module names and packages, which any import may depend on.
     layout = new_module or interrupted or report.removed > 0 or len(written) > MAX_CHANGED_FOR_PARTIAL
     report.resolved = resolve_imports(store, None if layout else written) + store.resolve_pending()
+    report.written = sorted(written)
     if marked:
         store.set_facts_unresolved(False)
     store.checkpoint()

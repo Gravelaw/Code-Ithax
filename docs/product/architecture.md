@@ -117,6 +117,9 @@ Edges come from five static resolvers of rising precision, plus three other kind
 
 ### Upgrade rules
 
+The Jedi tier runs as a `precise` job after each index pass, for the files the pass wrote. Each file is analysed outside the index lock and its answers are written under it, only if the file still has the content analysed. Jedi runs in the server process against the server's own interpreter and reads Python files as text. It imports compiled extension modules only from the server's own import path, never from the workspace. So the server never has the workspace on that path: it starts with `python -P`, and `__main__` drops a leading current-folder entry. A workspace that still overlaps the path (an entry inside it, or it inside an entry) is upgraded only once trusted (ADR-18). Jedi's one import function is also wrapped: it refuses any module that an import finder would load from the workspace (an editable install of the project into the server's environment, say), trusted or not. A precise answer replaces the ref's lower-tier evidence, so a confirmed call is still one site.
+
+
 - Edge key is (source ID, target ID, kind). A new result with the same key updates resolver and confidence only if its tier is higher.
 - When a precise indexer finishes for a file, low-confidence call edges from that file that it did not confirm are marked "disputed" and hidden by default.
 - Coverage edges never delete static edges. They add runtime evidence: a call that ran is shown as confirmed.

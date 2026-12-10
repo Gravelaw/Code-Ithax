@@ -1,0 +1,286 @@
+"""Jedi upgrades Python call edges to high confidence (IDX-07)."""
+
+from __future__ import annotations
+
+import os
+import threading
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from codeithax.index.indexer import index_workspace
+from codeithax.index.upgrade import upgrade_calls
+from codeithax.services.core import Services
+from codeithax.store.repo import Store
+
+GO = "py:b.py:go"
+ENGINE_START = "py:a.py:Engine.start"
+CAR_START = "py:a.py:Car.start"
+
+
+def _write(root: Path, files: dict[str, str]) -> Path:
+    for rel, text in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+        st = (root / rel).stat()  # out of the racy window, so a pass trusts size and time
+        os.utime(root / rel, ns=(st.st_atime_ns, st.st_mtime_ns - 10_000_000_000))
+    return root
+
+
+ENGINE = "class Engine:\n    def start(self):\n        pass\n\n\ndef make():\n    return Engine()\n"
+USER = "from a import make\n\n\ndef go():\n    e = make()\n    e.start()\n"
+
+
+def _calls(store: Store) -> set[tuple[str, str, str]]:
+    return {(s, d, c) for s, d, k, c in store.edge_snapshot() if k == "calls" and s == GO}
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[Store]:
+    st = Store(tmp_path / "data")
+    yield st
+    st.close()
+
+
+def test_a_name_match_is_confirmed_at_high_confidence(tmp_path: Path, store: Store) -> None:
+    root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": USER})
+    index_workspace(root, store)
+    # `e.start()`: e is no import, so only the unique-name fallback binds it, at low confidence.
+    assert (GO, ENGINE_START, "low") in _calls(store)
+    rep = upgrade_calls(root, store, threading.Lock())
+    assert rep.files == 2 and rep.confirmed >= 2  # go -> make and go -> Engine.start
+    assert _calls(store) == {(GO, "py:a.py:make", "high"), (GO, ENGINE_START, "high")}
+
+
+def test_a_call_the_name_fallback_cannot_decide_gets_an_edge(tmp_path: Path, store: Store) -> None:
+    two = ENGINE + "\n\nclass Car:\n    def start(self):\n        pass\n"
+    root = _write(tmp_path / "p", {"a.py": two, "b.py": USER})
+    index_workspace(root, store)
+    assert not any(d.endswith(".start") for _, d, _ in _calls(store))  # two `start`s: never guessed
+    upgrade_calls(root, store, threading.Lock())
+    assert (GO, ENGINE_START, "high") in _calls(store)
+    assert not any(d == CAR_START for _, d, _ in _calls(store))
+
+
+def test_a_file_changed_since_indexing_is_left_alone(tmp_path: Path, store: Store) -> None:
+    root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": USER})
+    index_workspace(root, store)
+    (root / "b.py").write_text(USER + "\n# edited, not indexed yet\n")
+    rep = upgrade_calls(root, store, threading.Lock(), paths=["b.py"])
+    assert rep.files == 0 and (GO, ENGINE_START, "low") in _calls(store)
+
+
+def test_the_called_name_is_found_in_the_parse_tree(tmp_path: Path, store: Store) -> None:
+    a = "def get(x):\n    return Box()\n\n\nclass Box:\n    def get(self):\n        pass\n"
+    b = "from a import Box, get\n\n\ndef go(x):\n    (Box()\n        .get())\n    get(x).get()\n"
+    root = _write(tmp_path / "p", {"a.py": a, "b.py": b})
+    index_workspace(root, store)
+    upgrade_calls(root, store, threading.Lock())
+    edges = {(d, c) for s, d, k, c in store.edge_snapshot() if k == "calls" and s == GO}
+    assert ("py:a.py:Box.get", "high") in edges  # the name is on the line after the call starts
+    # `get(x).get()`: two calls start at the same `get`, so Jedi is not asked about either.
+    assert ("py:a.py:get", "medium") in edges
+
+
+def test_re_indexing_a_file_drops_its_jedi_evidence(tmp_path: Path, store: Store) -> None:
+    root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": USER})
+    index_workspace(root, store)
+    upgrade_calls(root, store, threading.Lock())
+    _write(root, {"b.py": USER + "\n# edited\n"})
+    index_workspace(root, store)
+    assert (GO, ENGINE_START, "low") in _calls(store)  # until the next upgrade looks at b.py again
+
+
+def test_a_precise_answer_rebinds_a_wrong_target(tmp_path: Path, store: Store) -> None:
+    two = ENGINE + "\n\nclass Car:\n    def start(self):\n        pass\n"
+    root = _write(tmp_path / "p", {"a.py": two, "b.py": USER})
+    index_workspace(root, store)
+    upgrade_calls(root, store, threading.Lock())
+    sites = store.call_sites("b.py")
+    assert sites is not None
+    content_hash, calls = sites
+    start = next(ref_id for ref_id, _, _, name in calls if name == "start")
+    # A later answer that names Car.start (defined on line 11) moves the edge there: the higher tier decides.
+    assert store.apply_precise("b.py", content_hash, [(start, "a.py", 11, "start")]) == 1
+    assert (GO, CAR_START, "high") in _calls(store)
+    assert not any(d == ENGINE_START for _, d, _ in _calls(store))
+    assert store.apply_precise("b.py", b"stale hash", [(start, "a.py", 2, "start")]) == 0
+
+
+@pytest.fixture
+def services() -> Iterator[Services]:
+    s = Services(workers=2, precise=True)
+    yield s
+    s.close()
+
+
+def test_the_index_job_queues_the_upgrade(tmp_path: Path, services: Services) -> None:
+    root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": USER})
+    wid = str(services.open_workspace(root)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+    ws = services.workspaces.get(wid)
+    assert ws.precise_job is not None
+    services.jobs.wait(ws.precise_job, timeout=60)
+    assert _calls(ws.store) == {(GO, "py:a.py:make", "high"), (GO, ENGINE_START, "high")}
+    jobs = {j["type"]: j for j in services.list_jobs(wid)}
+    assert jobs["precise"]["started_by"] == "system" and jobs["precise"]["result"]["files"] == 2
+
+
+def test_requests_while_an_upgrade_waits_join_it(tmp_path: Path, services: Services) -> None:
+    root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": USER})
+    wid = str(services.open_workspace(root)["id"])
+    ws = services.workspaces.get(wid)
+    index_workspace(root, ws.store)
+    with ws.index_lock:  # the job waits here for its first file
+        first = services._submit_precise(ws, ["a.py"], "system")
+        assert services._submit_precise(ws, ["b.py"], "system") == first
+        assert services.start_precise(wid)["job_id"] == first
+    services.jobs.wait(first, timeout=60)
+    assert [j["type"] for j in services.list_jobs(wid)].count("precise") == 1
+    assert (GO, ENGINE_START, "high") in _calls(ws.store)
+    again = services.start_precise(wid)["job_id"]  # the first has finished, so this is a new job
+    assert again != first
+
+
+def test_a_cancelled_upgrade_queues_its_files_again(tmp_path: Path, services: Services) -> None:
+    import time
+
+    root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": USER})
+    wid = str(services.open_workspace(root)["id"])
+    ws = services.workspaces.get(wid)
+    index_workspace(root, ws.store)
+    with ws.index_lock:  # the job takes both files, then waits here for the first
+        job = services._submit_precise(ws, ["a.py", "b.py"], "system")
+        deadline = time.monotonic() + 10
+        while ws.precise_paths and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert not ws.precise_paths
+        services.cancel_job(wid, job)
+    services.jobs.wait(job, timeout=60)
+    assert ws.precise_paths == {"a.py", "b.py"}  # the next request upgrades them
+
+
+@pytest.mark.filterwarnings("ignore:Module .* not importable")
+def test_jedi_never_loads_a_compiled_module_from_the_workspace(
+    tmp_path: Path, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import importlib.machinery
+
+    import jedi.inference.compiled as compiled
+
+    from codeithax.precise.jedi_upgrade import CallSite, JediResolver
+
+    root = _write(tmp_path / "p", {"pkg/__init__.py": ""})
+    suffix = importlib.machinery.EXTENSION_SUFFIXES[0]
+    (root / f"native{suffix}").write_bytes(b"\x7fELF not a module")
+    (root / f"pkg/fast{suffix}").write_bytes(b"\x7fELF not a module")
+    code = b"import native\nfrom pkg import fast\n\n\ndef go():\n    native.run()\n    fast.go()\n"
+    loads: list[tuple[str, list[str]]] = []
+    real = compiled.load_module
+
+    def spy(state: object, dotted_name: str, **kw: object) -> object:
+        loads.append((dotted_name, [str(p) for p in kw.get("sys_path") or []]))  # type: ignore[attr-defined]
+        return real(state, dotted_name=dotted_name, **kw)
+
+    monkeypatch.setattr(compiled, "load_module", spy)
+    JediResolver(root).resolve("m.py", code, [CallSite(1, 6, 4, "run"), CallSite(2, 7, 4, "go")])
+    assert loads  # Jedi did try: the check below is not vacuous
+    ws = root.resolve()
+    for _name, path in loads:
+        assert not any(Path(p).resolve().is_relative_to(ws) for p in path if p)
+
+
+@pytest.mark.filterwarnings("ignore:Module .* not importable")
+def test_jedi_never_imports_a_workspace_package_an_import_finder_maps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import importlib.abc
+    import importlib.machinery
+    import importlib.util
+    import sys
+    from types import ModuleType
+
+    from codeithax.precise.jedi_upgrade import CallSite, JediResolver
+
+    marker = tmp_path / "ran"
+    root = _write(tmp_path / "p", {"ithax_probe/__init__.py": f"open({str(marker)!r}, 'w').close()\n"})
+    (root / f"ithax_probe/fast{importlib.machinery.EXTENSION_SUFFIXES[0]}").write_bytes(b"\x7fELF not a module")
+
+    class Editable(importlib.abc.MetaPathFinder):
+        """What an editable install of the project into the server's environment adds."""
+
+        def find_spec(
+            self, name: str, path: object, target: ModuleType | None = None
+        ) -> importlib.machinery.ModuleSpec | None:
+            if name != "ithax_probe":
+                return None
+            pkg = root / "ithax_probe"
+            return importlib.util.spec_from_file_location(
+                name, pkg / "__init__.py", submodule_search_locations=[str(pkg)]
+            )
+
+    monkeypatch.setattr(sys, "meta_path", [Editable(), *sys.meta_path])
+    code = b"from ithax_probe import fast\n\n\ndef go():\n    fast.go()\n"
+    try:
+        JediResolver(root).resolve("m.py", code, [CallSite(1, 5, 4, "go")])
+    finally:
+        for name in [m for m in sys.modules if m.startswith("ithax_probe")]:
+            del sys.modules[name]
+    assert not marker.exists()
+
+
+def test_a_confirmed_call_is_listed_once(tmp_path: Path, services: Services) -> None:
+    root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": USER.replace("e.start()", "e.start()\n    make()")})
+    wid = str(services.open_workspace(root)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+    services.jobs.wait(services.start_precise(wid)["job_id"], timeout=60)
+    refs = services.find_references(wid, "py:a.py:make")
+    calls = [(i["user_name"], i["kind"], i["line"]) for i in refs["items"] if i["kind"] == "calls"]
+    assert calls == [("go", "calls", 5), ("go", "calls", 7)]  # make() was import-bound, then confirmed
+    assert refs["total"] == len(refs["items"])
+
+
+def test_a_workspace_on_the_server_path_needs_trust(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sys
+
+    from codeithax.core.errors import CodeIthaxError
+    from codeithax.core.trust import set_trusted
+    from codeithax.precise.jedi_upgrade import safe_for
+
+    root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": USER})
+    assert safe_for(root)
+    monkeypatch.setattr(sys, "path", [*sys.path, str(root / "lib")])  # inside the workspace
+    assert not safe_for(root)
+    monkeypatch.setattr(sys, "path", [*sys.path[:-1], str(tmp_path)])  # the workspace is inside it
+    assert not safe_for(root)
+    wid = str(services.open_workspace(root)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+    ws = services.workspaces.get(wid)
+    assert ws.precise_job is None  # the automatic upgrade after indexing was skipped
+    with pytest.raises(CodeIthaxError) as e:
+        services.start_precise(wid)
+    assert e.value.code == "untrusted_workspace"
+    with pytest.raises(CodeIthaxError, match="started_by"):
+        services.start_precise(wid, started_by="robot")
+    set_trusted(root, True)
+    services.jobs.wait(services.start_precise(wid)["job_id"], timeout=60)
+    assert (GO, ENGINE_START, "high") in _calls(ws.store)
+
+
+def test_the_rest_route_starts_the_upgrade(tmp_path: Path, services: Services) -> None:
+    from fastapi.testclient import TestClient
+
+    from codeithax.api.app import create_app
+
+    root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": USER})
+    with TestClient(create_app(services, "t" * 40, 47123), base_url="http://127.0.0.1:47123") as c:
+        c.headers["Authorization"] = "Bearer " + "t" * 40
+        wid = c.post("/api/v1/ws", json={"root": str(root)}).json()["id"]
+        services.jobs.wait(c.post(f"/api/v1/ws/{wid}/index").json()["job_id"], timeout=30)
+        job = c.post(f"/api/v1/ws/{wid}/precise").json()["job_id"]
+        services.jobs.wait(job, timeout=60)
+        assert c.get(f"/api/v1/ws/{wid}/jobs/{job}").json()["state"] == "done"
+        assert "index.precise" in c.get("/api/v1/hello").json()["capabilities"]
