@@ -26,41 +26,43 @@ The ordered list agents work from (AGENTS.md, "The loop"). The top item is next.
 request; update this list in the PR that changes it. Reproduced correctness bugs come before features,
 because the file watcher and every later phase build on the index being right.
 
+**Done so far:** NAV-01 filters (#14); index integrity (#16); incremental edge refresh and the
+unchanged-file skip (#21); Explorer API, typed REST and `/source` (#23); consistent reads (#24); file
+watcher with nested `.gitignore` (#25). Frontend: design fixes (#17), web workspace and shell (#18,
+#19), Explorer search (#22), inspector Code and Relations tabs (#27).
+
 **Backend lane**
 
-1. Index integrity (IDX-03, IDX-06, IDX-09): a cancelled index must not delete files it did not reach;
-   clear the string cache when a transaction rolls back; definitions inside `except`, `elif`, `else`,
-   `finally` and `match`/`case` blocks are extracted; WebSocket requests that are not JSON objects get
-   `bad_request` instead of closing the socket; queued or running jobs left by a stopped server are
-   marked failed on start. Carries the NAV-01 review minors (string or list for MCP filters, the
-   `symbols.search.filters` capability under test, repeated query parameters).
-2. Incremental edge refresh (IDX-06, NFR-01): recompute only edges whose evidence changed, not the
-   whole table after every file; add a 2,000-file benchmark to CI with a time budget; measure
-   `import_candidates` per pass and check with EXPLAIN QUERY PLAN that `refs_how` is used.
-3. Consistent reads (IDX-06): API reads during an index job must not see a half-written file (a
-   separate read connection, or reads under the store lock).
-4. File watcher (IDX-06): debounce, `.gitignore` (nested files too), trust rules (ADR-18), re-index
-   within one second of save on the fixture.
-5. Import resolution follow-ups (IDX-03): `import a.b` prefers the submodule over a symbol named `b`;
-   plain-folder sibling imports keep their low-confidence edge.
-6. Search tokens (NAV-01): split identifiers on `_` and camelCase so `area` finds `total_area`
-   (bumps INDEX_SCHEMA_VERSION).
-7. Review-system tidy-ups (ADR-25; a person approves the merge): a dedicated exception in `review()`,
-   `httpx.Response` typing in the test fake, a renamed protected file is reviewed under its old path
-   too, "usually" wording in ADR-25.
+1. In review: index accuracy, which covers submodule imports, plain-folder siblings and identifier
+   search words (IDX-03, NAV-01; #26); go to definition and find references (NAV-02; #28); call
+   hierarchy and module graph for agents and the graph views (VIEW-01, VIEW-08; `claude/graph-tools`,
+   after #28).
+2. Project stats (STATS-01, STATS-02, STATS-03): code, comment and blank lines per file from the parse
+   tree; language share; symbol counts by kind; largest files and functions. REST and MCP
+   `get_project_stats`. Bumps INDEX_SCHEMA_VERSION.
+3. Indexing speed (NFR-01): parse in a process pool and batch the writes; an incremental import tier
+   that re-decides only references whose modules changed. One changed file in 4,000 takes 0.32 s,
+   most of it in the import tier.
+4. Reads and writes (IDX-03): variable reads and writes become references, so go to definition works
+   on names like `PI`.
+5. Watcher follow-ups (IDX-06): a job with a progress bar for large full passes; an event when the OS
+   refuses more watches.
+6. Jedi upgrade (IDX-07): a background job that confirms Python call edges at high confidence.
+7. Owner-approved CI and review changes:
+   - a CI job on the minimum SQLite version (3.43);
+   - a timed check of the 1 s re-index budget;
+   - the review-system tidy-ups (ADR-25): a dedicated exception in `review()`, `httpx.Response`
+     typing in the test fake, a renamed protected file reviewed under its old path too, and
+     "usually" wording in ADR-25.
 
-**Frontend lane** (G0 lists the UI shell; it has not been started)
+**Frontend lane**
 
-1. Design fixes before the shell builds on them (NFR-16, VIEW-05, VIEW-06, IDX-09): `edge`, `line`
-   and Paper `chart-2` tokens reach 3:1; a focus-ring token; selection and coverage marks get a cue
-   beyond colour; a 12px type floor; one edge-style table (resolve VIEW-06 against the zoom-levels
-   section); boards for the filter bar, search facets and per-file index status; self-hosted fonts
-   (NFR-09); `skipped` added to the IDX-09 spec row.
-2. Frontend shell (G0): `web/` pnpm workspace, API client generated from the OpenAPI schema, design
-   tokens from `design/system/tokens.json`, three-pane layout, theme, command palette.
-3. Explorer (NAV-01, NAV-02, VIEW-05): tree, symbol search with kind and language filters, inspector
-   Code and Relations tabs.
-4. Index status screen (IDX-09): fresh, stale, failed and skipped files with the parser error.
+1. In review: file tree in the Explorer rail (VIEW-03; #29).
+2. Index status screen (IDX-09): fresh, stale, failed and skipped files with the parser error.
+3. Code view navigation (NAV-02, after #28): click a name to go to its definition (`/definition`); a
+   references list (`/references`).
+4. Call tree view (VIEW-08) and overview graph (VIEW-01), on `/symbol/calls` and `/graph/modules`.
+5. Focus graph (VIEW-02): the N-hop neighbourhood of a symbol.
 
 ## Repository layout
 
