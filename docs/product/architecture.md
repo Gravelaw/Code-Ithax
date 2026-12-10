@@ -96,7 +96,7 @@ FileFacts holds definitions, unresolved references, imports, blocks and test mar
 | --- | --- | --- |
 | Python | import, from-import, relative imports, **init**.py packages, **all** | getattr, decorators that wrap, dynamic imports, monkey-patching |
 | JavaScript | ES import and export, re-exports, require, dynamic import() | Callbacks, prototype methods, object spread, bundler aliases |
-| TypeScript | As JavaScript, plus tsconfig paths, baseUrl, project references, type-only imports | Overloads, generics, declaration merging, path aliases in workspaces |
+| TypeScript | As JavaScript, plus tsconfig paths, baseUrl and `extends`, workspace packages, type-only imports (project references not yet read) | Overloads, generics, declaration merging, path aliases in workspaces |
 | C++ | #include graph, namespaces, using declarations and directives | Overloads, templates, macros, argument-dependent lookup; precise mode needs compile\_commands.json |
 | Notebooks (.ipynb) | As Python, on code cells read in file order; %run and %load recorded as imports | Magics and shell lines, cells run out of order, names defined in one cell and used in another |
 

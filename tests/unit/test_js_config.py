@@ -186,6 +186,37 @@ def test_exports_conditions_without_a_dot_key(tmp_path: Path) -> None:
     assert read_js_config(root).packages["pkg"][1][:3] == ["dist/esm.mjs", "src/esm.mjs", "x.cjs"]
 
 
+def test_exports_string_and_dot_object(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        {
+            "a/package.json": '{"name": "a", "exports": "./lib/a.js"}',
+            "b/package.json": '{"name": "b", "exports": {".": {"types": "./b.d.ts", "default": "./out/b.js"}}}',
+        },
+    )
+    packages = read_js_config(tmp_path).packages
+    assert packages["a"][1][0] == "lib/a.js"
+    assert packages["b"][1][:3] == ["b.d.ts", "out/b.js", "src/b.js"]
+
+
+def test_jsconfig_and_an_extends_list(tmp_path: Path) -> None:
+    """jsconfig.json is read like tsconfig.json, and in an ``extends`` list a later base wins."""
+    _write(
+        tmp_path,
+        {
+            "js/jsconfig.json": '{"compilerOptions": {"paths": {"~/*": ["lib/*"]}}}',
+            "ts/one.json": '{"compilerOptions": {"baseUrl": "one", "paths": {"x/*": ["one/*"]}}}',
+            "ts/two.json": '{"compilerOptions": {"paths": {"x/*": ["two/*"]}}}',
+            "ts/tsconfig.json": '{"extends": ["./one.json", "./two"]}',
+        },
+    )
+    cfg = read_js_config(tmp_path)
+    assert cfg.scopes["js"][1] == [("~/*", ["lib/*"])]
+    base, paths, base_url = cfg.scopes["ts"]
+    # two.json's paths win; with a baseUrl (from one.json) the targets are relative to it, as in tsc.
+    assert (base, paths, base_url) == ("ts/one", [("x/*", ["two/*"])], "ts/one")
+
+
 def test_a_config_change_makes_the_watcher_run_a_full_pass(tmp_path: Path) -> None:
     root = tmp_path / "p"
     _write(root, {"a.ts": "", "tsconfig.json": "{}"})
