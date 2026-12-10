@@ -229,3 +229,15 @@ def test_missing_verdict_without_text_asks_again_and_still_fails_closed() -> Non
     assert api.bodies[1]["messages"] == [{"role": "user", "content": "review this"}]
     assert not rr.parse_verdict(rr.Role("r", "R", "r.md", []), response, ["a"]).approved
     assert len(api.bodies) == 2  # one reminder only
+
+
+def test_no_retry_or_reminder_after_the_time_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(rr, "_started", rr.time.monotonic() - rr.RETRY_BUDGET_SECONDS - 1)
+    api = _FakeApi((529, {}))
+    import httpx
+
+    with pytest.raises(httpx.HTTPStatusError):
+        _ask(api, [])
+    silent = _FakeApi((200, {"stop_reason": "end_turn", "content": []}))
+    assert not rr.parse_verdict(rr.Role("r", "R", "r.md", []), _ask(silent, []), ["a"]).approved
+    assert len(api.bodies) == 1 and len(silent.bodies) == 1

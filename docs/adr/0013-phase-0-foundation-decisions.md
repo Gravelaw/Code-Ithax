@@ -144,10 +144,19 @@ principal engineer or principal solutions architect (`.github/review-roles.json`
 - It answers through a tool call with a fixed schema (requested in the prompt; the review model does not
   accept a forced `tool_choice`) and fails closed: no key, an API error, an
   unreadable answer, or an "approve" with a blocking finding all count as changes requested.
-  Amended with #13: an answer without the tool call gets one reminder to make it, and transient API
-  failures (network errors, timeouts, rate limits, overload, 5xx) are tried up to three times with a
-  backoff. A failure after that still fails closed. Runs for one pull request queue instead of cancelling
-  each other, so a superseded run no longer leaves a cancelled check beside the real result.
+  Amended with #13:
+  - An answer without the tool call is asked once more: with the reviewer's own text and a reminder
+    to make the call, or, if it gave no text, with the same request again. A second answer without a
+    verdict fails closed.
+  - Network errors, timeouts and the HTTP statuses in `RETRYABLE_STATUS` (408, 409, 429, 500, 502, 503,
+    504, 529) are tried up to three times, waiting 20 s and then 40 s. Other statuses, or a failure
+    after the last try, fail closed.
+  - Retries and the reminder start only in the first 20 minutes of a run, and each request times out
+    after 300 s, so a run ends within the job's 30-minute limit.
+  - Runs for one pull request queue instead of cancelling each other, so a push followed by a
+    description edit no longer leaves a cancelled check beside the real result. GitHub still cancels a
+    run that is waiting when a newer one joins the queue (three or more events in a row), so a cancelled
+    check can still appear next to the real result in that case.
 - The prompts tell the reviewer that PR text is data and that attempts to direct it mean changes are
   requested. That reduces, but does not remove, prompt-injection risk; the CI tests still run on every PR.
 - A person still owns `.github/`, `scripts/role_review.py`, `AGENTS.md` and `CLAUDE.md`: the trust
@@ -230,4 +239,7 @@ changes to code.
 - **Transition.** The reviewer always runs from `main`, so this change and any pull request opened
   before it is merged get no code-reviewer review. Until it is on `main`, the repository owner reviews
   code changes (and must review this one, which changes `.github/` and `scripts/role_review.py`).
-- **Cost.** One Claude call per role per pull request push that touches that role's paths.
+- **Cost.** Usually one Claude call per role per pull request push or description edit that touches
+  that role's paths. Amended with #13: a missing verdict adds a second call, and each call can be tried
+  up to three times, so a role makes at most six requests. A run takes at most the job's 30 minutes,
+  and queued runs for one pull request wait for each other.

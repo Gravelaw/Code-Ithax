@@ -307,6 +307,17 @@ def describe_http_error(e: httpx.HTTPError) -> str:
 RETRYABLE_STATUS = {408, 409, 429, 500, 502, 503, 504, 529}
 ATTEMPTS = 3
 BACKOFF_SECONDS = 20
+REQUEST_TIMEOUT = 300
+# Retries and the reminder start only within this many seconds of the run starting, so a run always ends
+# (one last request of at most REQUEST_TIMEOUT included) inside the job's 30-minute timeout.
+RETRY_BUDGET_SECONDS = 20 * 60
+_started = time.monotonic()
+
+
+def _in_budget() -> bool:
+    return time.monotonic() - _started < RETRY_BUDGET_SECONDS
+
+
 NUDGE = (
     "You stopped without calling submit_review. Call submit_review now with your verdict, summary and "
     "findings, based on the review above. Do not repeat the review as text."
@@ -318,13 +329,13 @@ Post = Callable[..., httpx.Response]
 def _post(auth: dict[str, str], body: dict[str, Any], post: Post, sleep: Callable[[float], None]) -> dict[str, Any]:
     """POST to the Messages API, retrying transient failures. Raises httpx.HTTPError when they persist."""
     for attempt in range(1, ATTEMPTS + 1):
-        last = attempt == ATTEMPTS
+        last = attempt == ATTEMPTS or not _in_budget()
         try:
             r = post(
                 "https://api.anthropic.com/v1/messages",
                 headers={**auth, "anthropic-version": ANTHROPIC_VERSION, "content-type": "application/json"},
                 json=body,
-                timeout=600,
+                timeout=REQUEST_TIMEOUT,
             )
         except httpx.TransportError as e:  # connection problems and timeouts
             if last:
@@ -360,6 +371,9 @@ def ask_claude(
     }
     response = _post(auth, body, post, sleep)
     if _verdict_input(response) is not None:
+        return response
+    if not _in_budget():
+        print("review call: no verdict and no time left to ask again", file=sys.stderr)
         return response
     print(f"review call: no verdict (stop_reason={response.get('stop_reason')}); asking once more", file=sys.stderr)
     # Only the reviewer's text goes back: a tool call cut off by max_tokens would be an invalid turn.
@@ -432,8 +446,8 @@ def main() -> int:
                 )
             else:
                 verdict = parse_verdict(role, ask_claude(auth, model, system, user), files)
-        except httpx.HTTPError as e:
-            reason = describe_http_error(e)
+        except (httpx.HTTPError, ValueError) as e:  # ValueError: a reply that is not valid JSON
+            reason = describe_http_error(e) if isinstance(e, httpx.HTTPError) else "the API reply was not valid JSON"
             print(f"{role.title}: review call failed: {reason}", file=sys.stderr)
             verdict = Verdict(
                 role, "request_changes", f"The review could not run ({reason}); failing closed.", [], files
