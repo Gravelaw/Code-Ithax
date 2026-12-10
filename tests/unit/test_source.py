@@ -61,6 +61,7 @@ def test_stale_when_changed_on_disk(services: Services, py_small: Path) -> None:
         ("/etc/passwd", {}, "bad_request"),
         ("pkg/../pkg/app.py", {}, "bad_request"),
         ("C:/x.py", {}, "bad_request"),
+        ("pkg\\app.py", {}, "bad_request"),
         ("", {}, "bad_request"),
         ("pyproject.toml", {}, "not_found"),  # exists, but not an indexed file
         ("pkg/nope.py", {}, "not_found"),
@@ -83,6 +84,19 @@ def test_size_cap(services: Services, tmp_path: Path) -> None:
     with pytest.raises(CodeIthaxError, match="at most 5000 lines"):
         services.file_source(wid, "gen.py")
     assert len(services.file_source(wid, "gen.py", 1, 5000)["lines"]) == 5000
+
+
+def test_byte_cap_and_file_size_cap(services: Services, tmp_path: Path) -> None:
+    root = tmp_path / "wide"
+    root.mkdir()
+    (root / "w.py").write_text("".join(f"x{i} = '{'a' * 300}'\n" for i in range(4000)))  # about 1.2 MB
+    wid = _ws(services, root)
+    with pytest.raises(CodeIthaxError, match="kB at a time"):
+        services.file_source(wid, "w.py")
+    assert len(services.file_source(wid, "w.py", 1, 100)["lines"]) == 100
+    (root / "w.py").write_text("y = 1\n" * 800_000)  # grew past 4 MB after it was indexed
+    with pytest.raises(CodeIthaxError, match="too large"):
+        services.file_source(wid, "w.py", 1, 1)
 
 
 def test_symlink_out_of_the_root_is_refused(services: Services, tmp_path: Path) -> None:
