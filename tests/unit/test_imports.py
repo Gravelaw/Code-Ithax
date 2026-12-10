@@ -1,0 +1,256 @@
+"""Import resolution tier (IDX-03): bindings from import statements decide call and import edges."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from codeithax.index.indexer import index_workspace
+from codeithax.lang.python.adapter import PythonAdapter, module_name
+from codeithax.store.repo import Store
+
+
+def _project(root: Path, files: dict[str, str]) -> Path:
+    for rel, text in files.items():
+        f = root / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text)
+    return root
+
+
+def _edges(root: Path, data: Path) -> set[tuple[str, str, str, str]]:
+    st = Store(data)
+    index_workspace(root, st)
+    snap = st.edge_snapshot()
+    st.close()
+    return snap
+
+
+@pytest.mark.parametrize(
+    ("path", "name"),
+    [("pkg/geometry.py", "pkg.geometry"), ("pkg/__init__.py", "pkg"), ("top.py", "top"), ("a/b/c.pyi", "a.b.c")],
+)
+def test_module_name(path: str, name: str) -> None:
+    assert module_name(path) == name
+
+
+def test_relative_imports_become_absolute() -> None:
+    src = b"from ..base import Thing as T\nfrom . import util\nfrom .m import f\n"
+    imports = PythonAdapter().extract("pkg/sub/x.py", src).imports
+    assert [(i.alias, i.module, i.name) for i in imports] == [
+        ("T", "pkg.base", "Thing"),
+        ("util", "pkg.sub", "util"),
+        ("f", "pkg.sub.m", "f"),
+    ]
+    init = PythonAdapter().extract("pkg/sub/__init__.py", b"from . import m\n").imports
+    assert (init[0].module, init[0].name) == ("pkg.sub", "m")
+
+
+def test_every_import_form_resolves(tmp_path: Path) -> None:
+    root = _project(
+        tmp_path / "p",
+        {
+            "pkg/__init__.py": "",
+            "pkg/shapes.py": "def area(r):\n    return r\n\nclass Base:\n    pass\n",
+            "pkg/app.py": (
+                "import pkg.shapes as s\n"
+                "from pkg import shapes\n"
+                "from .shapes import area as a2\n"
+                "from pkg.shapes import Base\n"
+                "\n"
+                "class Thing(Base):\n    pass\n"
+                "\n"
+                "def run():\n    s.area(1)\n    shapes.area(2)\n    a2(3)\n"
+            ),
+        },
+    )
+    edges = _edges(root, tmp_path / "d")
+    area, run = "py:pkg/shapes.py:area", "py:pkg/app.py:run"
+    assert (run, area, "calls", "medium") in edges
+    assert ("py:pkg/app.py:Thing", "py:pkg/shapes.py:Base", "inherits", "medium") in edges
+    assert ("py:pkg/app.py:<module>", "py:pkg/shapes.py:<module>", "imports", "medium") in edges
+    assert ("py:pkg/app.py:<module>", area, "imports", "medium") in edges
+
+
+def test_library_import_never_binds_by_name(tmp_path: Path) -> None:
+    """``join`` comes from os.path, so it must not bind to an unrelated local ``join``."""
+    root = _project(
+        tmp_path / "p",
+        {
+            "util.py": "def join(a, b):\n    return a\n",
+            "app.py": "from os.path import join\n\ndef run():\n    join('a', 'b')\n",
+        },
+    )
+    edges = _edges(root, tmp_path / "d")
+    assert not any(e[0] == "py:app.py:run" and e[1] == "py:util.py:join" for e in edges)
+
+
+def test_src_layout_resolves_from_the_source_root(tmp_path: Path) -> None:
+    root = _project(
+        tmp_path / "p",
+        {
+            "src/lib/__init__.py": "",
+            "src/lib/core.py": "def go():\n    pass\n",
+            "src/lib/cli.py": "from lib.core import go\n\ndef main():\n    go()\n",
+        },
+    )
+    assert ("py:src/lib/cli.py:main", "py:src/lib/core.py:go", "calls", "medium") in _edges(root, tmp_path / "d")
+
+
+def test_stdlib_names_do_not_bind_to_nested_project_modules(tmp_path: Path) -> None:
+    """``import logging`` is the library, not ``src/app/core/logging.py`` (module ``app.core.logging``)."""
+    root = _project(
+        tmp_path / "p",
+        {
+            "src/app/__init__.py": "",
+            "src/app/core/__init__.py": "",
+            "src/app/core/logging.py": "def getLogger(n):\n    pass\n",
+            "src/app/main.py": "import logging\nfrom json import dumps\n\ndef run():\n    logging.getLogger('x')\n",
+        },
+    )
+    edges = _edges(root, tmp_path / "d")
+    assert not any(
+        e[1].startswith("py:src/app/core/logging.py") for e in edges if e[0].startswith("py:src/app/main.py")
+    )
+
+
+def test_scripts_folder_does_not_capture_library_names(tmp_path: Path) -> None:
+    """``scripts/json.py`` is not a package module, so ``import json`` stays the library."""
+    root = _project(
+        tmp_path / "p",
+        {"scripts/json.py": "def dumps(x):\n    pass\n", "app.py": "import json\n\ndef run():\n    json.dumps(1)\n"},
+    )
+    assert not any(e[0] == "py:app.py:run" for e in _edges(root, tmp_path / "d"))
+
+
+def test_relative_import_beyond_top_level_is_dropped() -> None:
+    imports = PythonAdapter().extract("pkg/x.py", b"from ...far import y\nfrom . import ok\n").imports
+    assert [(i.alias, i.module) for i in imports] == [("ok", "pkg")]
+
+
+def test_calls_through_an_imported_class_resolve(tmp_path: Path) -> None:
+    root = _project(
+        tmp_path / "p",
+        {
+            "pkg/__init__.py": "",
+            "pkg/geometry.py": "class Circle:\n    @classmethod\n    def create(cls):\n        return cls()\n",
+            "app.py": (
+                "from pkg.geometry import Circle\nimport pkg.geometry as g\n\n"
+                "def run():\n    Circle.create()\n    g.Circle.create()\n"
+            ),
+        },
+    )
+    edges = _edges(root, tmp_path / "d")
+    assert ("py:app.py:run", "py:pkg/geometry.py:Circle.create", "calls", "medium") in edges
+
+
+def test_reexports_are_followed(tmp_path: Path) -> None:
+    root = _project(
+        tmp_path / "p",
+        {
+            "pkg/__init__.py": "from ._impl import Thing\n",
+            "pkg/_impl.py": "class Thing:\n    pass\n",
+            "app.py": "from pkg import Thing\n\ndef run():\n    Thing()\n",
+        },
+    )
+    assert ("py:app.py:run", "py:pkg/_impl.py:Thing", "calls", "medium") in _edges(root, tmp_path / "d")
+
+
+def test_ambiguous_module_is_not_guessed(tmp_path: Path) -> None:
+    # src/ and lib/ are both source roots, so each gives its util.py the bare name "util"
+    files = {
+        "src/util.py": "def f():\n    pass\n",
+        "app.py": "from util import f\n\ndef run():\n    f()\n",
+    }
+    one = _project(tmp_path / "one", files)
+    assert ("py:app.py:run", "py:src/util.py:f", "calls", "medium") in _edges(one, tmp_path / "d1")
+    two = _project(tmp_path / "two", {**files, "lib/util.py": "def f():\n    pass\n"})
+    assert not any(e[0] == "py:app.py:run" for e in _edges(two, tmp_path / "d2"))
+
+
+def test_module_added_later_resolves_on_next_index(tmp_path: Path) -> None:
+    root = _project(tmp_path / "p", {"app.py": "from shapes import area\n\ndef run():\n    area(1)\n"})
+    st = Store(tmp_path / "d")
+    index_workspace(root, st)
+    assert not any(e[0] == "py:app.py:run" for e in st.edge_snapshot())
+    (root / "shapes.py").write_text("def area(r):\n    return r\n")
+    index_workspace(root, st)
+    assert ("py:app.py:run", "py:shapes.py:area", "calls", "medium") in st.edge_snapshot()
+    st.close()
+
+
+@pytest.mark.parametrize(
+    ("start", "added"),
+    [
+        # a module name becomes ambiguous when a second source root has a module with that name
+        (
+            {"src/util.py": "def f():\n    pass\n", "app.py": "from util import f\n\ndef run():\n    f()\n"},
+            {"lib/util.py": "def f():\n    pass\n"},
+        ),
+        # a package under src/ gains a twin at the repository root, so lib.core becomes ambiguous
+        (
+            {
+                "src/lib/__init__.py": "",
+                "src/lib/core.py": "def go():\n    pass\n",
+                "app.py": "from lib.core import go\n\ndef run():\n    go()\n",
+            },
+            {"lib/__init__.py": "", "lib/core.py": "def go():\n    pass\n"},
+        ),
+        # a re-export in another file is pointed elsewhere
+        (
+            {
+                "pkg/__init__.py": "from ._impl import Thing\n",
+                "pkg/_impl.py": "class Thing:\n    pass\n",
+                "pkg/_other.py": "class Thing:\n    pass\n",
+                "app.py": "from pkg import Thing\n\ndef run():\n    Thing()\n",
+            },
+            {"pkg/__init__.py": "from ._other import Thing\n"},
+        ),
+        # a folder stops being a package, which changes the module names under it
+        (
+            {
+                "src/lib/__init__.py": "",
+                "src/lib/core.py": "def go():\n    pass\n",
+                "app.py": "from lib.core import go\n\ndef run():\n    go()\n",
+            },
+            {"src/lib/__init__.py": None},
+        ),
+        # a re-export added later takes over a call the name fallback had bound
+        (
+            {
+                "pkg/__init__.py": "",
+                "pkg/_impl.py": "class Thing:\n    pass\n",
+                "app.py": "from pkg import Thing\n\ndef run():\n    Thing()\n",
+            },
+            {"pkg/__init__.py": "from ._impl import Thing\n"},
+        ),
+        # a submodule binding is replaced by a name the package itself defines
+        (
+            {"pkg/__init__.py": "", "pkg/x.py": "", "app.py": "from pkg import x\n"},
+            {"pkg/__init__.py": "def x():\n    pass\n"},
+        ),
+    ],
+    ids=[
+        "add_ambiguous_module",
+        "add_twin_package",
+        "reexport_changes",
+        "package_marker_removed",
+        "reexport_added_later",
+        "package_name_shadows_submodule",
+    ],
+)
+def test_incremental_equals_full_when_modules_change(
+    tmp_path: Path, start: dict[str, str], added: dict[str, str | None]
+) -> None:
+    root = _project(tmp_path / "p", start)
+    st = Store(tmp_path / "inc")
+    index_workspace(root, st)
+    for rel, text in added.items():
+        if text is None:
+            (root / rel).unlink()
+        else:
+            _project(root, {rel: text})
+    index_workspace(root, st)
+    assert st.edge_snapshot() == _edges(root, tmp_path / "full")
+    st.close()

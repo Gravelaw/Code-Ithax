@@ -109,11 +109,23 @@ CREATE TABLE IF NOT EXISTS refs (
   kind INTEGER NOT NULL,
   line INTEGER, col INTEGER, args TEXT,
   dst INTEGER,                                   -- resolved target sid, NULL while unresolved
-  how TEXT                                       -- local|import|name|precise, how dst was found
+  how TEXT                                       -- local|import|name|precise: how dst was found;
+                                                 -- external: names an import whose target is not indexed
 );
 CREATE INDEX IF NOT EXISTS refs_name ON refs(name_sid);
 CREATE INDEX IF NOT EXISTS refs_dst ON refs(dst);
 CREATE INDEX IF NOT EXISTS refs_file ON refs(file_id);
+CREATE INDEX IF NOT EXISTS refs_how ON refs(how);   -- the import tier reads refs by how on every pass
+
+-- Names a file's import statements bind (file scope). Read by the import resolution tier.
+CREATE TABLE IF NOT EXISTS imports (
+  file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+  alias TEXT NOT NULL,                           -- local name the import binds
+  module TEXT NOT NULL,                          -- absolute dotted module
+  name TEXT,                                     -- imported name for "from m import name", else NULL
+  line INTEGER
+);
+CREATE INDEX IF NOT EXISTS imports_file ON imports(file_id);
 
 CREATE TABLE IF NOT EXISTS agg_edges (
   level TEXT NOT NULL, src_sid INTEGER NOT NULL, dst_sid INTEGER NOT NULL, kind INTEGER NOT NULL,

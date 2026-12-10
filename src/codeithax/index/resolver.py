@@ -1,0 +1,167 @@
+"""Import resolution tier (System Architecture, "Symbol resolution tiers").
+
+Runs after a file batch is written and before the unique-name fallback. For each unresolved reference
+it looks at the import bindings of the referring file:
+
+- an IMPORTS reference names ``module.name``: bind it to the symbol ``name`` in ``module``, or to the
+  module ``module.name`` itself;
+- a qualified reference (``geometry.square()``) whose first part is an import binding: bind it to the
+  symbol in the module the qualifier spells out;
+- a plain reference (``square()``) whose name is an import binding: bind it to the imported symbol.
+
+References that use an import binding but whose target is not indexed (a library) are marked
+external, so the name fallback never binds them to an unrelated symbol with the same name.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from codeithax.core.models import EdgeKind
+from codeithax.lang.python.adapter import module_name
+from codeithax.store.repo import Store
+
+MODULE_NAMERS: dict[str, Callable[[str], str]] = {"py": module_name}
+SOURCE_ROOTS = {"src", "lib", "source", "python"}
+
+
+class ModuleIndex:
+    """Module name -> module symbol, the way Python would find the module.
+
+    A file's module name counts from its source root: the nearest folder above it that is not a
+    package (has no ``__init__.py``). So ``src/codeithax/core/logging.py`` is ``codeithax.core.logging``,
+    never ``logging``, and a library import like ``import logging`` is not bound to it. The name from the
+    repository root (``src.codeithax.core.logging``) is kept too. Two files with the same name are
+    ambiguous and never guessed.
+    """
+
+    def __init__(self, entries: list[tuple[str, int, int]], namer: Callable[[str], str]) -> None:
+        packages = {
+            p.rsplit("/", 1)[0] for p, _, _ in entries if p.rsplit("/", 1)[-1] in {"__init__.py", "__init__.pyi"}
+        }
+        self.by_name: dict[str, set[int]] = {}
+        self.file_of: dict[int, int] = {}
+        for path, sid, file_id in entries:
+            self.file_of[sid] = file_id
+            names = {namer(path)}
+            folder = path.rsplit("/", 1)[0] if "/" in path else ""
+            root = folder
+            while root and root in packages:
+                root = root.rsplit("/", 1)[0] if "/" in root else ""
+            # A file outside any package only gets a bare name under a conventional source root, so
+            # scripts/json.py never captures `import json`.
+            if root and (root != folder or root.rsplit("/", 1)[-1] in SOURCE_ROOTS):
+                names.add(namer(path[len(root) + 1 :]))
+            for name in names - {""}:
+                self.by_name.setdefault(name, set()).add(sid)
+
+    def find(self, module: str) -> int | None:
+        hits = self.by_name.get(module, set())
+        return next(iter(hits)) if len(hits) == 1 else None
+
+
+def _target(
+    symbol: Callable[[int, str], int | None],
+    modules: ModuleIndex,
+    bindings: dict[int, dict[str, tuple[str, str | None]]],
+    module: str,
+    name: str,
+    depth: int = 0,
+) -> tuple[int | None, bool]:
+    """Symbol ``name`` in ``module`` (following re-exports), else the module ``module.name``.
+
+    Returns the target and whether ``module`` is project code. A name a project module does not define
+    or re-export is left to the name fallback rather than marked external.
+    """
+    msid = modules.find(module) if module else None
+    if msid is not None:
+        sid = symbol(msid, name)
+        if sid is not None:
+            return sid, True
+        sub = modules.find(f"{module}.{name}")
+        if sub is not None:
+            return sub, True
+        reexport = bindings.get(modules.file_of[msid], {}).get(name)
+        if reexport is not None and depth < 5:
+            mod, imported = reexport
+            if imported:
+                return _target(symbol, modules, bindings, mod, imported, depth + 1)
+            return modules.find(mod), True
+        return None, True
+    sub = modules.find(f"{module}.{name}" if module else name)
+    if sub is not None:
+        return sub, True
+    # The dotted path may run through a class: `from m import C; C.make()` gives module "m.C".
+    parts = module.split(".") if module else []
+    for i in range(len(parts) - 1, 0, -1):
+        msid = modules.find(".".join(parts[:i]))
+        if msid is not None:
+            return symbol(msid, ".".join([*parts[i:], name])), True
+    return None, False
+
+
+def resolve_imports(store: Store) -> int:
+    """Bind what the import tables can bind. Returns the number of references bound."""
+    pending = store.import_candidates()
+    if not pending:
+        return 0
+    lookup = store.symbol_in_module
+    cache: dict[tuple[int, str], int | None] = {}
+
+    def cached(msid: int, qualname: str) -> int | None:
+        key = (msid, qualname)
+        if key not in cache:
+            cache[key] = lookup(msid, qualname)
+        return cache[key]
+
+    bindings = store.import_bindings()
+    indexes: dict[str, ModuleIndex] = {}
+    bound: list[tuple[int, int]] = []
+    external: list[int] = []
+    release: list[int] = []
+    for ref in pending:
+        namer = MODULE_NAMERS.get(ref["lang"])
+        if namer is None:
+            continue
+        modules = indexes.get(ref["lang"])
+        if modules is None:
+            modules = indexes[ref["lang"]] = ModuleIndex(store.module_symbols(ref["lang"]), namer)
+        file_bindings = bindings.get(ref["file_id"], {})
+        name, qualifier = ref["name"], ref["qualifier"]
+        target: int | None
+        local: bool
+        if ref["kind"] == int(EdgeKind.IMPORTS):
+            target, local = _target(cached, modules, bindings, qualifier or "", name)
+        elif qualifier:
+            head, _, rest = qualifier.partition(".")
+            if head not in file_bindings:
+                target, local = None, True  # a local object (self.x, obj.method): left to the name fallback
+            else:
+                mod, imported = file_bindings[head]
+                base = f"{mod}.{imported}" if imported else mod
+                module = f"{base}.{rest}" if rest else base
+                target, local = _target(cached, modules, bindings, module, name)
+        elif name in file_bindings:
+            mod, imported = file_bindings[name]
+            if imported:
+                target, local = _target(cached, modules, bindings, mod, imported)
+            else:
+                target = modules.find(mod)
+                local = target is not None
+        else:
+            target, local = None, True  # no import binding: not this tier's ref
+        if target is not None and target == ref["src"]:
+            target, local = None, False  # an import naming the referring symbol itself: nothing to bind
+        # Write only answers that differ from what is stored. A name-bound ref is only taken over when
+        # the import tier has an answer of its own.
+        current = ref["dst"] if ref["how"] == "import" else None
+        if target is not None:
+            if current != target:
+                bound.append((ref["id"], target))
+        elif not local:
+            if ref["how"] != "external":
+                external.append(ref["id"])  # a library: never bound by name
+        elif local and ref["how"] in ("import", "external"):
+            release.append(ref["id"])  # project code we could not follow: left to the name fallback
+    store.bind_refs(bound, external, release)
+    return len(bound)  # answers that changed to a binding this pass

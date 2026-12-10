@@ -46,7 +46,7 @@ def _full_snapshot(root: Path, data: Path) -> set[tuple[str, str, str, str]]:
     return snap
 
 
-@pytest.mark.parametrize("change", ["edit", "rename_target", "delete_file", "add_duplicate_name"])
+@pytest.mark.parametrize("change", ["edit", "rename_target", "delete_file", "add_duplicate_name", "move_module"])
 def test_incremental_equals_full(py_small: Path, tmp_path: Path, change: str) -> None:
     """The index after an incremental update equals a fresh index of the same files."""
     inc = Store(tmp_path / "inc")
@@ -61,6 +61,10 @@ def test_incremental_equals_full(py_small: Path, tmp_path: Path, change: str) ->
         )
     elif change == "delete_file":
         geo.unlink()
+    elif change == "move_module":
+        geo.rename(py_small / "pkg" / "shapes.py")
+        app = py_small / "pkg" / "app.py"
+        app.write_text(app.read_text().replace("pkg.geometry", "pkg.shapes"))
     elif change == "add_duplicate_name":
         (py_small / "pkg" / "other.py").write_text("def square(v):\n    return v\n")
     else:  # pragma: no cover

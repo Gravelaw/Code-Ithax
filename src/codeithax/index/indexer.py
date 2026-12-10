@@ -14,6 +14,7 @@ import pathspec
 
 from codeithax.core.ids import normalize_path
 from codeithax.core.logging import get_logger
+from codeithax.index.resolver import resolve_imports
 from codeithax.lang.base import LanguageAdapter
 from codeithax.lang.python.adapter import PythonAdapter
 from codeithax.store.repo import Store
@@ -128,7 +129,7 @@ def index_workspace(
         report.removed += 1
     if progress:
         progress(0.95, "Resolving references")
-    report.resolved = store.resolve_pending()
+    report.resolved = resolve_imports(store) + store.resolve_pending()
     store.checkpoint()
     if progress:
         progress(1.0, "Done")
