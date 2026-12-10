@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../../App.tsx";
 import type { FileItem } from "../../model.ts";
+import { buildCallTree } from "./CallTree.tsx";
 import { buildTree } from "./FileTree.tsx";
 import { IDENT } from "./SymbolInspector.tsx";
 
@@ -143,6 +144,27 @@ function setup(path = "/explorer", opts: Options = {}) {
           });
           const all = [site("run", "calls", 4), site("report", "reads", 9), site("setup", "writes", 2)];
           return { symbol_id: "x", total: 3, limit: 2, offset, items: offset === 0 ? all.slice(0, 2) : all.slice(2) };
+        }
+        case "/api/v1/ws/w1/symbol/calls": {
+          const dir = url.searchParams.get("dir");
+          const node = (name: string, depth: number) => ({ id: `py:m.py:${name}`, name, path: "m.py", depth });
+          const edge = (src: string, dst: string, confidence: string) => ({
+            src: `py:m.py:${src}`,
+            dst: `py:m.py:${dst}`,
+            confidence,
+            resolver: "jedi",
+            line: 3,
+          });
+          return dir === "in"
+            ? {
+                root: "py:m.py:total_area",
+                direction: "in",
+                depth: 2,
+                nodes: [node("total_area", 0), node("report", 1), node("main", 2)],
+                edges: [edge("report", "total_area", "high"), edge("main", "report", "low")],
+                truncated: true,
+              }
+            : { root: "py:m.py:total_area", direction: "out", depth: 1, nodes: [], edges: [], truncated: false };
         }
         default:
           return { status: 404 };
@@ -364,6 +386,32 @@ describe("code navigation", () => {
   });
 });
 
+describe("call tree", () => {
+  it("shows callers as a tree, and sends direction, depth and confidence", async () => {
+    const user = userEvent.setup();
+    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "Call tree" }));
+    const report = await within(inspector).findByText("report");
+    // main calls report, so it sits in report's nested list
+    expect(within(report.closest("li") as HTMLElement).getByText("main")).toBeTruthy();
+    expect(within(inspector).getByText(/low · jedi/)).toBeTruthy();
+    expect(within(inspector).getByText(/cut off here/)).toBeTruthy();
+    await user.selectOptions(within(inspector).getByLabelText("Depth"), "4");
+    await user.click(within(inspector).getByRole("radio", { name: "high" }));
+    await user.click(within(inspector).getByRole("radio", { name: "Callees" }));
+    await waitFor(() => {
+      const last = requests.filter((u) => u.pathname.endsWith("/symbol/calls")).at(-1);
+      expect([
+        last?.searchParams.get("dir"),
+        last?.searchParams.get("depth"),
+        last?.searchParams.get("min_confidence"),
+      ]).toEqual(["out", "4", "high"]);
+    });
+    expect(await within(inspector).findByText(/calls nothing the index resolved with high confidence/)).toBeTruthy();
+  });
+});
+
 describe("tree outline states", () => {
   it.each([
     ["empty", "No symbols."],
@@ -389,5 +437,24 @@ describe("buildTree", () => {
     const a = root.folders.get("a");
     expect(a?.files.map((x) => x.path)).toEqual(["a/d.py"]);
     expect(a?.folders.get("b")?.files.map((x) => x.path)).toEqual(["a/b/c.py"]);
+  });
+});
+
+describe("buildCallTree", () => {
+  it("stops at a symbol it already expanded, so recursion ends", () => {
+    const n = (id: string) => ({ id, name: id, path: "m.py", depth: 0 });
+    const e = (src: string, dst: string) => ({ src, dst, confidence: "high" as const, resolver: "jedi", line: 1 });
+    const tree = buildCallTree({
+      root: "a",
+      direction: "out",
+      depth: 3,
+      nodes: [n("a"), n("b")],
+      edges: [e("a", "b"), e("b", "a")],
+      truncated: false,
+    });
+    expect(tree[0]?.node.id).toBe("b");
+    expect(tree[0]?.children[0]?.node.id).toBe("a");
+    expect(tree[0]?.children[0]?.seen).toBe(true);
+    expect(tree[0]?.children[0]?.children).toEqual([]);
   });
 });

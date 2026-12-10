@@ -1,29 +1,4 @@
 /* Index status (design/system/Screens.md, "Index status"). Every value is a token. */
-.cx-segmented {
-  display: inline-flex;
-  gap: 2px;
-  margin: var(--space-5) 0 var(--space-4);
-  padding: 3px;
-  border-radius: var(--radius-lg);
-  background: var(--soft);
-}
-.cx-seg-item {
-  padding: 4px 10px;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: none;
-  color: var(--text-muted);
-  font: inherit;
-  font-size: var(--type-label-size);
-  cursor: pointer;
-}
-.cx-seg-item[data-selected] {
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: var(--shadow-segment);
-  font-weight: 500;
-}
-.cx-seg-item[data-focus-visible],
 .cx-row[data-focus-visible] {
   outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: var(--focus-ring-offset);

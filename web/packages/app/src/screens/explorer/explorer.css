@@ -232,3 +232,54 @@
   text-decoration: underline;
   text-decoration-color: var(--accent);
 }
+.cx-calltree-panel .cx-segmented {
+  margin: 0 0 var(--space-3);
+}
+.cx-calltree-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  margin-bottom: var(--space-3);
+}
+.cx-calltree-controls .cx-input {
+  height: 26px;
+  margin-left: var(--space-1);
+}
+.cx-radios {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.cx-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.cx-radio::before {
+  content: "";
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--line-control);
+  border-radius: 50%;
+  background: var(--surface);
+}
+.cx-radio[data-selected]::before {
+  border: 4px solid var(--accent);
+}
+.cx-radio[data-focus-visible] {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+.cx-calltree {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cx-calltree .cx-calltree {
+  margin-left: var(--space-3);
+  padding-left: var(--space-2);
+  border-left: 1px solid var(--soft);
+}

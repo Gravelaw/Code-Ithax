@@ -4,6 +4,7 @@ import { type ReactNode, useRef, useState } from "react";
 import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { CONFIDENCE_MARK, type Edge, KIND_TAG, RELATIONS, type SymbolDetail } from "../../model.ts";
+import { CallTree } from "./CallTree.tsx";
 import { References } from "./References.tsx";
 
 function EdgeRow({ edge, showKind, onSelect }: { edge: Edge; showKind: boolean; onSelect: (id: string) => void }) {
@@ -220,6 +221,9 @@ export function SymbolInspector({ ws, id, onSelect }: { ws: string; id?: string;
           <Tab id="references" className="cx-tab">
             References
           </Tab>
+          <Tab id="calls" className="cx-tab">
+            Call tree
+          </Tab>
         </TabList>
         <TabPanel id="code">
           {s.docstring && <p className="cx-reading">{s.docstring}</p>}
@@ -227,6 +231,9 @@ export function SymbolInspector({ ws, id, onSelect }: { ws: string; id?: string;
         </TabPanel>
         <TabPanel id="references">
           <References ws={ws} id={s.id} onSelect={onSelect} />
+        </TabPanel>
+        <TabPanel id="calls">
+          <CallTree ws={ws} id={s.id} onSelect={onSelect} />
         </TabPanel>
         <TabPanel id="relations">
           <Relations detail={s} onSelect={onSelect} />
