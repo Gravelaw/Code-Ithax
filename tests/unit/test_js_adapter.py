@@ -292,6 +292,26 @@ def test_a_module_name_two_files_share(tmp_path: Path) -> None:
     assert got == {("ts:src/foo.ts:x", "medium"), ("ts:src/bar/index.ts:z", "low")}
 
 
+def test_module_declarations_rank_below_their_sources(tmp_path: Path) -> None:
+    store = _index(
+        tmp_path,
+        {
+            "src/t.d.mts": "export declare function x(): void;\n",
+            "src/t.mjs": "export function x() {}\n",
+            "src/t.mts": "export function x() {}\n",
+            "src/u.d.cts": "export declare function y(): void;\n",
+            "src/u.cjs": "export function y() {}\n",
+            "src/app.mts": 'import { x } from "./t";\nimport { y } from "./u";\nexport function run() { x(); y(); }\n',
+        },
+    )
+    try:
+        got = {(d, c) for s, d, k, c in store.edge_snapshot() if s == "ts:src/app.mts:run" and k == "calls"}
+    finally:
+        store.close()
+    # .mts before .mjs before .d.mts; with no TypeScript source the JavaScript file beats .d.cts.
+    assert got == {("ts:src/t.mts:x", "medium"), ("js:src/u.cjs:y", "medium")}
+
+
 def test_services_list_the_languages() -> None:
     from codeithax.services.core import Services
 

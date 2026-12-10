@@ -17,7 +17,7 @@ from codeithax.core.ids import normalize_path
 from codeithax.core.logging import get_logger
 from codeithax.index.ignore import IGNORE_FILES, IgnoreRules
 from codeithax.index.indexer import adapter_for, default_adapters
-from codeithax.index.js_config import is_config_file
+from codeithax.index.js_config import extended_configs, is_config_file
 from codeithax.lang.base import LanguageAdapter
 
 log = get_logger("watch")
@@ -53,6 +53,7 @@ class Watcher:
         self.state = "watching"  # watching | polling | stopped
         self.adapters = adapters or default_adapters()
         self.rules = IgnoreRules(root)
+        self._extended: set[str] | None = None  # base configs with other names, read when first needed
         self._stop = threading.Event()
         self._ready = threading.Event()
         self._thread = threading.Thread(target=self._run, name=f"watch:{root.name}", daemon=True)
@@ -87,6 +88,8 @@ class Watcher:
             return not folder or not self.rules.ignored(folder, is_dir=True)
         if adapter_for(name, self.adapters) is not None or is_config_file(name):
             return not self.rules.ignored(rel)
+        if name.endswith(".json") and rel in self._extended_configs():
+            return True  # a base config that a tsconfig extends, wherever it is
         # Anything else matters only if it is a folder that appeared, or a path that went away and may
         # have been a folder of source files. Editors' temporary files are dropped here or cost a
         # lookup in the index; they never cause a full pass.
@@ -105,11 +108,17 @@ class Watcher:
             if name in IGNORE_FILES:
                 self.rules = IgnoreRules(self.root)
                 full = True
-            elif is_config_file(name):
+            elif is_config_file(name) or (name.endswith(".json") and rel in self._extended_configs()):
                 full = True  # tsconfig paths or a workspace package: a full pass reads them again
+                self._extended = None  # the configs may now extend other files
             else:
                 paths.add(rel)
         return None if full or len(paths) > self.BATCH_LIMIT else paths
+
+    def _extended_configs(self) -> set[str]:
+        if self._extended is None:
+            self._extended = extended_configs(self.root, self.rules)
+        return self._extended
 
     def _set_state(self, state: str, reason: str) -> None:
         # Report first, so whoever reads the new state can already find the event that explains it.

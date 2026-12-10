@@ -469,7 +469,27 @@ describe("focus graph", () => {
     // Every edge is named in words on hover, with its line, resolver and confidence.
     expect(within(graph).getByText("run calls total_area at line 4 · name match · low")).toBeTruthy();
     // At 1 step there are no fewer steps to choose, so the cap note says so plainly.
-    expect(screen.getByText(/This symbol has more than 4 direct links/)).toBeTruthy();
+    expect(screen.getByText(/only the first 3 linked symbols are drawn/)).toBeTruthy();
+    // Each kind gets the end marker of the edge table: a test edge ends in a bar.
+    const testEdge = graph.querySelector('path[data-kind="tests"]');
+    expect(testEdge?.getAttribute("marker-end")).toBe("url(#cx-mk-bar)");
+
+    // Filters narrow the walk on the server, and say so in words.
+    const lastFocus = () => requests.filter((u) => u.pathname.endsWith("/graph/focus")).at(-1);
+    await user.click(screen.getByRole("button", { name: /^Edges/ }));
+    await user.click(screen.getByRole("checkbox", { name: "Tests" }));
+    await waitFor(() =>
+      expect(lastFocus()?.searchParams.get("kinds")).toBe("calls,reads,writes,references,inherits,overrides,imports"),
+    );
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: /Edges · 6 of 7/ })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /^Confidence/ }));
+    await user.click(screen.getByRole("radio", { name: "High only" }));
+    await waitFor(() => expect(lastFocus()?.searchParams.get("min_confidence")).toBe("high"));
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() => expect(lastFocus()?.searchParams.get("kinds")).toBeNull());
+    expect(lastFocus()?.searchParams.get("min_confidence")).toBe("low");
 
     await user.click(screen.getByRole("radio", { name: "2 steps" }));
     await waitFor(() =>

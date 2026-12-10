@@ -70,6 +70,9 @@ Sits under the Explorer toolbar, one row, `control-height` 30, on `ground`.
   applies when a filter hides the selected item.
 - Empty result: "No symbols match these filters. Clear filters".
 - Keyboard: F focuses the bar; arrows move between filters; Enter or Space opens one; Esc closes it.
+- Built so far: Edges and Confidence, over the Focus graph only, sent to the server; the empty
+  result there reads "No links match these filters. Clear filters to see them all." Symbols, Language,
+  Tests and the F shortcut are still to build.
 
 ### Symbol search with facets (NAV-01)
 

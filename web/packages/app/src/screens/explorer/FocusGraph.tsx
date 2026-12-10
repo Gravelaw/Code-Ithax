@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { CONFIDENCE_MARK, ConfidenceLegend, Evidence, RESOLVER_WORDS } from "./Evidence.tsx";
+import { type Filters, FocusFilters, kindsParam, NO_FILTERS } from "./FocusFilters.tsx";
 import { layout, SIZE } from "./focus/layout.ts";
 import "../overview/overview.css";
 import "./focus/focus.css";
@@ -15,8 +16,27 @@ const PAD = 24;
 export function fitPath(path: string, room = 27): string {
   return path.length <= room ? path : `…${path.slice(path.length - room + 1)}`;
 }
-// Drawn per kind: line style and end marker (design/system/components/GraphEdge/README.md).
-const KINDS = new Set(["calls", "reads", "writes", "references", "tests", "inherits", "imports"]);
+// Drawn per kind: line style and end marker (design/system/components/GraphEdge/README.md). Kinds the
+// table draws alike share a style.
+const STYLE: Record<string, string> = {
+  calls: "calls",
+  reads: "reads",
+  writes: "writes",
+  references: "references",
+  tests: "tests",
+  covers: "tests",
+  inherits: "inherits",
+  overrides: "inherits",
+  imports: "imports",
+};
+const MARKER: Record<string, string | undefined> = {
+  calls: "cx-mk-arrow",
+  reads: "cx-mk-open-dot",
+  writes: "cx-mk-dot",
+  tests: "cx-mk-bar",
+  inherits: "cx-mk-triangle",
+  imports: "cx-mk-open-arrow",
+};
 
 function Segmented<T extends string>(props: {
   label: string;
@@ -49,15 +69,20 @@ export function FocusGraph({ ws, id, onSelect }: { ws: string; id: string; onSel
   const api = useApi();
   const [hops, setHops] = useState<Hops>("1"); // Screens.md: the focus graph opens at 1 step
   const [asTable, setAsTable] = useState(false);
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const kinds = kindsParam(filters.kinds);
   const focus = useQuery({
-    queryKey: ["focus", ws, id, hops],
+    queryKey: ["focus", ws, id, hops, kinds, filters.minConfidence],
     // Keep the old picture only while the hop count changes, not when another symbol is focused.
     placeholderData: (previous, query) => (query?.queryKey[2] === id ? previous : undefined),
     queryFn: async (): Promise<Focus> =>
       must(
         (
           await api.GET("/api/v1/ws/{ws}/graph/focus", {
-            params: { path: { ws }, query: { id, hops: Number(hops) } },
+            params: {
+              path: { ws },
+              query: { id, hops: Number(hops), min_confidence: filters.minConfidence, ...(kinds ? { kinds } : {}) },
+            },
           })
         ).data,
       ),
@@ -87,22 +112,30 @@ export function FocusGraph({ ws, id, onSelect }: { ws: string; id: string; onSel
           {asTable ? "Show as graph" : "Show as table"}
         </ToggleButton>
       </div>
+      <FocusFilters value={filters} onChange={setFilters} />
       {focus.isError && <p className="cx-empty">Could not load the focus graph. {focus.error.message}</p>}
       {f?.truncated && (
         <p className="cx-empty">
           {hops === "1"
-            ? `This symbol has more than ${f.nodes.length} direct links; only the first ${f.nodes.length} symbols are shown.`
+            ? `This symbol has more direct links than can be shown; only the first ${f.nodes.length - 1} linked symbols are drawn.`
             : `Only the ${f.nodes.length} nearest symbols are shown. Choose fewer steps to see all of the nearest ones.`}
         </p>
       )}
-      {drawn && drawnEdges.length === 0 && <p className="cx-empty">Nothing calls, reads or tests this symbol.</p>}
+      {drawn && drawnEdges.length === 0 && (
+        <p className="cx-empty">
+          {filters === NO_FILTERS
+            ? "Nothing calls, reads or tests this symbol."
+            : "No links match these filters. Clear filters to see them all."}
+        </p>
+      )}
       {drawn && drawnEdges.length > 0 && !asTable && (
         <figure className="cx-overview-canvas" aria-label="Focus graph: callers on the left, callees on the right">
           <svg width={drawn.width + PAD * 2} height={drawn.height + PAD * 2}>
             <title>{`${drawn.placed.length} symbols and ${drawnEdges.length} links; the table view lists them`}</title>
             <defs>
+              {/* End markers from the edge table; ids are per kind, drawn in the edge colour. */}
               <marker
-                id="cx-arrow-f"
+                id="cx-mk-arrow"
                 viewBox="0 0 8 8"
                 refX="7"
                 refY="4"
@@ -111,6 +144,45 @@ export function FocusGraph({ ws, id, onSelect }: { ws: string; id: string; onSel
                 orient="auto"
               >
                 <path d="M0 0 L8 4 L0 8 z" className="cx-mk" />
+              </marker>
+              <marker
+                id="cx-mk-open-arrow"
+                viewBox="0 0 8 8"
+                refX="7"
+                refY="4"
+                markerWidth="7"
+                markerHeight="7"
+                orient="auto"
+              >
+                <path d="M0 0 L8 4 L0 8" className="cx-mk-open" />
+              </marker>
+              <marker
+                id="cx-mk-triangle"
+                viewBox="0 0 10 10"
+                refX="9"
+                refY="5"
+                markerWidth="9"
+                markerHeight="9"
+                orient="auto"
+              >
+                <path d="M1 1 L9 5 L1 9 z" className="cx-mk-open" />
+              </marker>
+              <marker id="cx-mk-dot" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="6" markerHeight="6">
+                <circle cx="4" cy="4" r="3" className="cx-mk" />
+              </marker>
+              <marker id="cx-mk-open-dot" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="6" markerHeight="6">
+                <circle cx="4" cy="4" r="3" className="cx-mk-open" />
+              </marker>
+              <marker
+                id="cx-mk-bar"
+                viewBox="0 0 4 10"
+                refX="2"
+                refY="5"
+                markerWidth="3"
+                markerHeight="9"
+                orient="auto"
+              >
+                <path d="M2 0 L2 10" className="cx-mk-open" />
               </marker>
             </defs>
             <g transform={`translate(${PAD} ${PAD})`}>
@@ -135,7 +207,7 @@ export function FocusGraph({ ws, id, onSelect }: { ws: string; id: string; onSel
                 const y2 = b.y + SIZE.row / 2 - 2;
                 const bend = a.x === b.x ? 40 : 0; // two symbols in one column: loop out to the side
                 const d = `M${x1} ${y1} C${x1 + (forward ? 50 : -50) + bend} ${y1}, ${x2 + (forward ? -50 : 50) + bend} ${y2}, ${x2} ${y2}`;
-                const kind = KINDS.has(e.kind) ? e.kind : "references";
+                const kind = STYLE[e.kind] ?? "references";
                 const hot = e.src === f?.root || e.dst === f?.root;
                 const mark = CONFIDENCE_MARK[e.confidence];
                 return (
@@ -143,7 +215,8 @@ export function FocusGraph({ ws, id, onSelect }: { ws: string; id: string; onSel
                     <path
                       d={d}
                       className={`cx-fedge cx-fedge-${kind}${hot ? " cx-fedge-sel" : ""}${e.confidence === "low" ? " cx-fedge-low" : ""}`}
-                      markerEnd={kind === "calls" ? "url(#cx-arrow-f)" : undefined}
+                      markerEnd={MARKER[kind] ? `url(#${MARKER[kind]})` : undefined}
+                      data-kind={kind}
                     >
                       <title>{`${names.get(e.src)} ${e.kind} ${names.get(e.dst)}${e.line ? ` at line ${e.line}` : ""} · ${RESOLVER_WORDS[e.resolver] ?? e.resolver} · ${e.confidence}`}</title>
                     </path>
