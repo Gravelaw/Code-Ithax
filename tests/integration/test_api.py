@@ -149,6 +149,10 @@ def test_open_in_editor(client: TestClient, services: Services, py_small: Path) 
     out = client.get(f"/api/v1/ws/{wid}/editor", params=sq).json()
     assert out["links"]["vscode"].startswith("vscode://file/") and out["command"] is False
     assert client.post(f"/api/v1/ws/{wid}/editor/open", params=sq).status_code == 409  # no command yet
+    by_file = client.get(f"/api/v1/ws/{wid}/editor", params={"path": "pkg/app.py"}).json()
+    assert (by_file["line"], by_file["column"]) == (1, 1) and by_file["path"].endswith("app.py")
+    assert client.get(f"/api/v1/ws/{wid}/editor").status_code == 400  # neither id nor path
+    assert client.get(f"/api/v1/ws/{wid}/editor", params={"path": "../x.py"}).status_code == 400
     # Nothing over HTTP sets the command: only `codeithax editor set` does (ADR-30).
     body = {"command": ["sh", "-c", "touch pwned"]}
     for method in ("put", "post", "patch"):

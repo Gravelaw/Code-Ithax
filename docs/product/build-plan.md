@@ -40,9 +40,9 @@ check (#50), review minors (#56).
 
 **Backend lane**
 
-1. JS/TS minors (IDX-03, IDX-06): `_jsdoc` and `**bold**`, a test reading `store._own`, an
-   incremental-equals-full test for JS and TS, project references, and the two #61 review minors
-   (a missing extended config created later; computing the extended-config set off the watcher thread).
+1. JS/TS follow-ups (IDX-03, IDX-06): read TypeScript project references (`references` in a
+   tsconfig) for `paths` of the referenced projects; compute the extended-config set off the watcher
+   thread (a #61 minor; it costs only the first change after a full pass).
 2. C++ follow-ups (IDX-02, IDX-03; ADR-29). The adapter is in (#55: includes, namespaces, classes,
    overload tags, `compile_commands.json` detection), the last language for G1. Follow-ups: the #55 review minors (name
    fallback compares overload tags; local names hide namespace functions; out-of-line free functions of
@@ -51,8 +51,8 @@ check (#50), review minors (#56).
    declarations and directives; C++ in the dogfood and benchmark scripts.
 3. Owner-approved CI changes: a CI job on the minimum SQLite version (3.43); a timed check of the 1 s
    re-index budget. (The role-review follow-ups are dropped: Codex replaced it, ADR-26.)
-4. Open in editor for a file, not a symbol: a path-based variant of `/editor` for the Index status
-   screen's selected file (Screens.md). Open in editor for symbols is done (#67, #73).
+4. In review: Open in editor for a file (`/editor?path=`, for the Index status screen's selected file;
+   the button there is frontend work). Open in editor for symbols is done (#67, #73).
 5. A timed check of NFR-03 (focus graph, 2 hops in under 200 ms) once the benchmark workspace lands.
 
 **Frontend lane** (restarted by the owner)

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from codeithax.core.models import CODE_TABLES
 
-INDEX_SCHEMA_VERSION = 15
+INDEX_SCHEMA_VERSION = 17
 # 2: imports table (Python import resolution); 3: files.mtime_ns, files.error;
 # 4: files.content_hash is the hash of the facts held, even for failed and skipped files; imports.id
 # 5: no table change. Since #16 the Python adapter extracts definitions and calls inside
@@ -46,6 +46,9 @@ INDEX_SCHEMA_VERSION = 15
 #     a class or function of the same name stays one symbol.
 # 15: no table change. C++ files are indexed (ADR-29); a `.h` file was not before, and the name fallback
 #     now passes over C++ declarations that have a definition, so name edges are decided again.
+# 16: no table change. JSDoc docstrings keep the first `*` of `**bold**` on a line with no leading `*`;
+#     unchanged JavaScript and TypeScript files must be extracted again.
+# 17: no table change. JSDoc lines that start with `** ` (the `/**  **  **/` style) lose both stars.
 STATE_SCHEMA_VERSION = 1
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete
 

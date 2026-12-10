@@ -20,19 +20,27 @@ from codeithax.runner import editor
 from codeithax.store.repo import Store
 
 
-def _target(root: Path, store: Store, symbol_id: str) -> tuple[Path, int, int]:
-    sym = store.get_symbol(symbol_id)
-    if sym is None:
-        raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
-    full = (root / sym.path).resolve()
+def _target(root: Path, store: Store, symbol_id: str = "", path: str = "") -> tuple[Path, int, int]:
+    """(absolute file, line, column) of a symbol, or of an indexed file's first line. ``path`` is
+    already checked to be workspace-relative without ``..`` (``Services._relative``)."""
+    if path:
+        if store.file_row(path) is None:
+            raise CodeIthaxError("not_found", f"no indexed file {path}")
+        rel, line, col = path, 1, 0
+    else:
+        sym = store.get_symbol(symbol_id)
+        if sym is None:
+            raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
+        rel, line, col = sym.path, sym.start_line, sym.start_col
+    full = (root / rel).resolve()
     if not full.is_relative_to(root.resolve()):
         raise CodeIthaxError("bad_request", "path leads outside the workspace root")
-    return full, sym.start_line, _column(full, sym.start_line, sym.start_col)
+    return full, line, _column(full, line, col)
 
 
 def _column(path: Path, line: int, byte_col: int) -> int:
     """The 1-based character column of a 0-based byte offset on a 1-based line, as editors count
-    columns; 1 when the file cannot be read or has changed since it was indexed."""
+    columns; 1 when the file cannot be read or has no such line."""
     if byte_col <= 0:
         return 1
     try:
@@ -45,8 +53,8 @@ def _column(path: Path, line: int, byte_col: int) -> int:
     return 1
 
 
-def links(root: Path, store: Store, symbol_id: str) -> dict[str, Any]:
-    full, line, column = _target(root, store, symbol_id)
+def links(root: Path, store: Store, symbol_id: str = "", path: str = "") -> dict[str, Any]:
+    full, line, column = _target(root, store, symbol_id, path)
     path = full.as_posix()
     return {
         "path": str(full),
@@ -60,11 +68,11 @@ def links(root: Path, store: Store, symbol_id: str) -> dict[str, Any]:
     }
 
 
-def open_symbol(root: Path, store: Store, symbol_id: str) -> dict[str, Any]:
+def open_symbol(root: Path, store: Store, symbol_id: str = "", path: str = "") -> dict[str, Any]:
     argv = editor_config.load_command()
     if not argv:
         raise CodeIthaxError("conflict", "no editor command is set: run `codeithax editor set -- PROGRAM ARGS`")
-    full, line, column = _target(root, store, symbol_id)
+    full, line, column = _target(root, store, symbol_id, path)
     values = {"path": str(full), "line": line, "column": column}
     args = [a.format(**values) for a in argv]
     if not any("path" in editor_config.fields(a) for a in argv):
