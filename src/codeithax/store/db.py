@@ -33,7 +33,8 @@ INDEX_SCHEMA_VERSION = 11
 # 10: no table change. The Python adapter records reads and writes of module names and imported names
 #     as references (READS and WRITES edges); unchanged files must be extracted again.
 # 11: no table change. The Python adapter now scans lambda bodies (their calls and reads belong to the
-#     enclosing symbol), reads a name through a function's own import, and records more reads and
+#     enclosing symbol), records imports nested in a function body (try/if/with) and reads names
+#     through them, scopes comprehension variables to the comprehension, and records more reads and
 #     writes (typed *args, tuple targets, `case ... as`); unchanged files must be extracted again.
 STATE_SCHEMA_VERSION = 1
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete

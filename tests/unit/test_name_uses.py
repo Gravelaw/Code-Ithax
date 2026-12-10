@@ -179,6 +179,13 @@ def test_nested_and_enclosing_imports_are_read_through_the_import() -> None:
     }
 
 
+def test_a_base_class_is_not_read_through_the_class_body_import() -> None:
+    src = "class Base:\n    pass\nclass C(Base):\n    from x import Base\n"
+    facts = PythonAdapter().extract("m.py", src.encode())
+    bases = [r.local_target for r in facts.references if r.kind == EdgeKind.INHERITS]
+    assert bases == ["Base"]  # the base is evaluated before the body's import runs
+
+
 def test_a_lambda_body_calls() -> None:
     facts = PythonAdapter().extract(
         "m.py", b"def score(x):\n    return x\ndef rank(xs):\n    return sorted(xs, key=lambda x: score(x))\n"

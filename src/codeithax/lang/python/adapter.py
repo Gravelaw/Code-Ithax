@@ -699,7 +699,9 @@ class _Extractor:
                 _, cls, attr = r.local_target.split(":", 2)
                 r.local_target = self._class_members.get(cls, {}).get(attr)
             elif r.local_target is None and r.qualifier is None and r.kind != EdgeKind.IMPORTS:
-                if r.src_qualname in self._scopes and r.name in self._imported_in.get(r.src_qualname, ()):
+                # Bases are evaluated outside the class body, so its imports do not apply to them.
+                own = r.kind != EdgeKind.INHERITS and r.src_qualname in self._scopes
+                if own and r.name in self._imported_in.get(r.src_qualname, ()):
                     continue  # the owner's own import binds the name: the import tier decides
                 r.local_target = self._module_names.get(r.name)
             if r.local_target == r.src_qualname and r.kind == EdgeKind.CALLS:
