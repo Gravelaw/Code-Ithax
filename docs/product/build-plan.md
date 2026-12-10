@@ -54,8 +54,8 @@ check (#50), review minors (#56).
 4. In review: `parent` on Focus graph nodes and edges (VIEW-04, for folding class boxes; frontend
    lane's ask). Open in editor is done for symbols and files (#67, #73, #78, #79).
 5. In review: NFR-01 to NFR-03 measured on the 5,300-file (106,000-line) benchmark
-   (`scripts/bench_index.py`); each under its target, the 2-hop focus graph on a hub at 131 ms of its
-   200 ms. A CI budget for them is part of item 3 (owner-approved CI changes).
+   (`scripts/bench_index.py`); each under its target; the 2-hop focus graph on a hub, at the 2,000-node
+   cap, takes 155 ms of its 200 ms, the closest margin. A CI budget for them is part of item 3 (owner-approved CI changes).
 
 **Frontend lane** (restarted by the owner)
 

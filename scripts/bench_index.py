@@ -92,12 +92,12 @@ def queries(root: Path, home: Path, n: int) -> tuple[float, float, float]:
         ws = services.workspaces.get(wid)
         index_workspace(ws.root, ws.store)
         mid = f"py:pkg/m{n // 2}.py:f{n // 2}_0"
-        hub = "py:pkg/m0.py:f0_2"  # called from every module: the 2-hop walk hits the 2,000-node cap
+        hub = "py:pkg/m0.py:f0_2"  # called from every module: the walk fills the 2,000-node cap (NFR-04)
         return (
             _median_ms(lambda: services.search_symbols(wid, f"f{n // 3}")),
             max(
                 _median_ms(lambda: services.focus_graph(wid, mid, hops=2)),
-                _median_ms(lambda: services.focus_graph(wid, hub, hops=2)),
+                _median_ms(lambda: services.focus_graph(wid, hub, hops=2, limit=2000)),
             ),
             _median_ms(lambda: services.project_stats(wid)),
         )

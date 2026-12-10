@@ -38,6 +38,12 @@ def now() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds")
 
 
+_EDGE_NAMES = {int(k): k.name.lower() for k in EdgeKind}
+_CONFIDENCE_NAMES = {int(c): c.name.lower() for c in Confidence}
+_RESOLVER_NAMES = {int(r): r.name.lower() for r in Resolver}
+_SYMBOL_NAMES = {int(k): k.name.lower() for k in SymbolKind}
+
+
 @dataclass(frozen=True, slots=True)
 class SymbolRow:
     id: str
@@ -1115,23 +1121,36 @@ class Store:
                     ORDER BY ms.s, line""",
                 (*chunk, *kind_list, int(min_confidence)),
             )
+        # A walk near the node cap reads tens of thousands of rows: plain lookups, not enum calls, name
+        # the codes (NFR-03).
         return [
             (
-                r["mine_id"],
+                mine_id,
                 EdgeRow(
-                    r["other_id"],
-                    r["other_name"],
-                    r["other_path"],
-                    EdgeKind(r["kind"]).name.lower(),
-                    Confidence(r["confidence"]).name.lower(),
-                    Resolver(r["resolver"]).name.lower(),
-                    r["line"],
+                    other_id,
+                    other_name,
+                    other_path,
+                    _EDGE_NAMES[kind],
+                    _CONFIDENCE_NAMES[confidence],
+                    _RESOLVER_NAMES[resolver],
+                    line,
                     None,
-                    SymbolKind(r["other_kind"]).name.lower(),
-                    r["other_parent"],
+                    _SYMBOL_NAMES[other_kind],
+                    other_parent,
                 ),
             )
-            for r in rows
+            for (
+                mine_id,
+                other_id,
+                other_name,
+                other_path,
+                other_kind,
+                other_parent,
+                kind,
+                confidence,
+                resolver,
+                line,
+            ) in map(tuple, rows)
         ]
 
     def file_links(self, kinds: Sequence[EdgeKind], min_confidence: Confidence) -> list[tuple[str, str, str, int]]:
