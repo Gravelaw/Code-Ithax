@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from codeithax.core.ids import make_id
 from codeithax.core.models import Confidence, EdgeKind, FileFacts, Resolver, SymbolKind
@@ -65,7 +65,30 @@ class FileRow:
     mtime_ns: int
     parse_errors: int
     error: str | None
-    indexed_at: str
+    indexed_at: str  # when the index last read the file and checked its content
+
+
+@dataclass(frozen=True, slots=True)
+class FileStamp:
+    content_hash: bytes
+    mtime_ns: int
+    state: str
+    size: int
+    indexed_ns: int  # when the file was recorded
+
+    # A file changed again within this long after it was read can keep its size and modification
+    # time on coarse clocks, so it is read again rather than trusted (git calls these "racy").
+    # indexed_ns is this machine's clock and mtime_ns the file system's; on a network file system
+    # with a skewed clock the window can be too short. A changed size still forces a read.
+    RACY_NS: ClassVar[int] = 2_000_000_000
+
+    def unchanged(self, size: int, mtime_ns: int) -> bool:
+        """True when the file on disk can be trusted to match what was indexed without reading it."""
+        return (
+            self.state == "indexed"
+            and (self.size, self.mtime_ns) == (size, mtime_ns)
+            and self.indexed_ns - mtime_ns >= self.RACY_NS
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +112,7 @@ class Store:
         self.data_dir = data_dir
         self._conn = open_workspace_db(data_dir)
         self._lock = threading.RLock()
+        self._track_dirty_edges()
         self._str_cache: dict[str, int] = {}
 
     def close(self) -> None:
@@ -131,20 +155,25 @@ class Store:
         ).fetchone()
         return bytes(row[0]) if row else None
 
-    def file_stamp(self, path: str) -> tuple[bytes, int, str] | None:
-        """The content hash, modification time and state recorded for a file, if the index has it."""
+    def file_stamp(self, path: str) -> FileStamp | None:
+        """What the index recorded about a file when it last read it, if it has the file."""
         row = self._conn.execute(
-            """SELECT f.content_hash, f.mtime_ns, f.state FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid
-               WHERE p.s=?""",
+            """SELECT f.content_hash, f.mtime_ns, f.state, f.size, f.indexed_at FROM idx.files f
+               JOIN idx.strs p ON p.id=f.path_sid WHERE p.s=?""",
             (path,),
         ).fetchone()
-        return (bytes(row[0]), int(row[1]), str(row[2])) if row else None
+        if not row:
+            return None
+        indexed_ns = int(datetime.fromisoformat(row[4]).timestamp() * 1_000_000_000)
+        return FileStamp(bytes(row[0]), int(row[1]), str(row[2]), int(row[3]), indexed_ns)
 
     def set_file_mtime(self, path: str, mtime_ns: int) -> None:
-        """Record a new modification time for a file whose content did not change."""
+        """Record that a file was read again and its content had not changed: its modification time
+        then, and ``indexed_at`` (when the index last checked the content) as now."""
         with self.tx() as c:
             c.execute(
-                "UPDATE idx.files SET mtime_ns=? WHERE path_sid=(SELECT id FROM idx.strs WHERE s=?)", (mtime_ns, path)
+                "UPDATE idx.files SET mtime_ns=?, indexed_at=? WHERE path_sid=(SELECT id FROM idx.strs WHERE s=?)",
+                (mtime_ns, now(), path),
             )
 
     def mark_file(self, path: str, lang: str, state: str, error: str, size: int, mtime_ns: int) -> None:
@@ -229,16 +258,45 @@ class Store:
         c.execute("DELETE FROM idx.imports WHERE file_id=?", (file_id,))
         c.execute("DELETE FROM idx.symbols WHERE file_id=?", (file_id,))
 
-    def _refresh_edges(self, c: sqlite3.Connection) -> None:
-        """Drop edges with no evidence left and recompute effective confidence from evidence."""
-        c.execute("DELETE FROM idx.edges WHERE id NOT IN (SELECT DISTINCT edge_id FROM idx.edge_evidence)")
+    def _track_dirty_edges(self) -> None:
+        """Record which edges gained or lost evidence, so a refresh touches only those (IDX-06).
+
+        The table and triggers are TEMP: they live on this connection only and are not part of the
+        index.db schema. Writes to the temp table roll back with the transaction that made them.
+        """
+        self._conn.executescript(
+            """CREATE TEMP TABLE IF NOT EXISTS dirty_edges(edge_id INTEGER PRIMARY KEY);
+            CREATE TEMP TRIGGER IF NOT EXISTS dirty_ev_ins AFTER INSERT ON idx.edge_evidence
+              BEGIN INSERT OR IGNORE INTO dirty_edges VALUES (new.edge_id); END;
+            CREATE TEMP TRIGGER IF NOT EXISTS dirty_ev_del AFTER DELETE ON idx.edge_evidence
+              BEGIN INSERT OR IGNORE INTO dirty_edges VALUES (old.edge_id); END;
+            CREATE TEMP TRIGGER IF NOT EXISTS dirty_ev_upd AFTER UPDATE ON idx.edge_evidence
+              BEGIN
+                INSERT OR IGNORE INTO dirty_edges VALUES (old.edge_id);
+                INSERT OR IGNORE INTO dirty_edges VALUES (new.edge_id);
+              END;"""
+        )
+
+    def _refresh_edges(self, c: sqlite3.Connection) -> int:
+        """For edges whose evidence changed: drop those with none left, and recompute effective
+        confidence, resolver and site count from evidence. Returns how many edges were looked at."""
+        n = int(c.execute("SELECT COUNT(*) FROM temp.dirty_edges").fetchone()[0])
+        if n == 0:
+            return 0
+        c.execute(
+            """DELETE FROM idx.edges WHERE id IN (SELECT edge_id FROM temp.dirty_edges)
+               AND NOT EXISTS (SELECT 1 FROM idx.edge_evidence ev WHERE ev.edge_id=edges.id)"""
+        )
         c.execute(
             """UPDATE idx.edges SET
                  confidence=(SELECT MAX(confidence) FROM idx.edge_evidence ev WHERE ev.edge_id=edges.id),
                  resolver=(SELECT resolver FROM idx.edge_evidence ev WHERE ev.edge_id=edges.id
                            ORDER BY confidence DESC, resolver DESC LIMIT 1),
-                 site_count=(SELECT COUNT(*) FROM idx.edge_evidence ev WHERE ev.edge_id=edges.id)"""
+                 site_count=(SELECT COUNT(*) FROM idx.edge_evidence ev WHERE ev.edge_id=edges.id)
+               WHERE id IN (SELECT edge_id FROM temp.dirty_edges)"""
         )
+        c.execute("DELETE FROM temp.dirty_edges")
+        return n
 
     def write_file_facts(
         self, facts: FileFacts, content_hash: bytes, size: int, subproject: str | None = None, *, mtime_ns: int

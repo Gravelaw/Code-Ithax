@@ -210,7 +210,7 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         except (TimeoutError, ValueError, WebSocketDisconnect):
             await ws.close(code=4400)
             return
-        if first.get("type") != "hello":
+        if not isinstance(first, dict) or first.get("type") != "hello":
             await ws.close(code=4400)
             return
         queue = services.bus.subscribe()
