@@ -9,11 +9,9 @@
               "medium",
               "low"
             ],
-            "title": "Confidence",
             "type": "string"
           },
           "dst": {
-            "title": "Dst",
             "type": "string"
           },
           "line": {
@@ -24,15 +22,12 @@
               {
                 "type": "null"
               }
-            ],
-            "title": "Line"
+            ]
           },
           "resolver": {
-            "title": "Resolver",
             "type": "string"
           },
           "src": {
-            "title": "Src",
             "type": "string"
           }
         },
@@ -43,13 +38,11 @@
           "resolver",
           "line"
         ],
-        "title": "CallEdgeOut",
         "type": "object"
       },
       "CallHierarchyOut": {
         "properties": {
           "depth": {
-            "title": "Depth",
             "type": "integer"
           },
           "direction": {
@@ -57,29 +50,24 @@
               "in",
               "out"
             ],
-            "title": "Direction",
             "type": "string"
           },
           "edges": {
             "items": {
               "$ref": "#/components/schemas/CallEdgeOut"
             },
-            "title": "Edges",
             "type": "array"
           },
           "nodes": {
             "items": {
               "$ref": "#/components/schemas/CallNodeOut"
             },
-            "title": "Nodes",
             "type": "array"
           },
           "root": {
-            "title": "Root",
             "type": "string"
           },
           "truncated": {
-            "title": "Truncated",
             "type": "boolean"
           }
         },
@@ -91,25 +79,20 @@
           "edges",
           "truncated"
         ],
-        "title": "CallHierarchyOut",
         "type": "object"
       },
       "CallNodeOut": {
         "properties": {
           "depth": {
-            "title": "Depth",
             "type": "integer"
           },
           "id": {
-            "title": "Id",
             "type": "string"
           },
           "name": {
-            "title": "Name",
             "type": "string"
           },
           "path": {
-            "title": "Path",
             "type": "string"
           }
         },
@@ -119,13 +102,11 @@
           "path",
           "depth"
         ],
-        "title": "CallNodeOut",
         "type": "object"
       },
       "DefinitionOut": {
         "properties": {
           "column": {
-            "title": "Column",
             "type": "integer"
           },
           "confidence": {
@@ -141,8 +122,7 @@
               {
                 "type": "null"
               }
-            ],
-            "title": "Confidence"
+            ]
           },
           "how": {
             "anyOf": [
@@ -152,8 +132,7 @@
               {
                 "type": "null"
               }
-            ],
-            "title": "How"
+            ]
           },
           "kind": {
             "anyOf": [
@@ -163,11 +142,9 @@
               {
                 "type": "null"
               }
-            ],
-            "title": "Kind"
+            ]
           },
           "line": {
-            "title": "Line",
             "type": "integer"
           },
           "match": {
@@ -177,7 +154,6 @@
               "enclosing",
               "none"
             ],
-            "title": "Match",
             "type": "string"
           },
           "name": {
@@ -188,11 +164,9 @@
               {
                 "type": "null"
               }
-            ],
-            "title": "Name"
+            ]
           },
           "path": {
-            "title": "Path",
             "type": "string"
           },
           "symbol": {
@@ -214,7 +188,6 @@
           "match",
           "symbol"
         ],
-        "title": "DefinitionOut",
         "type": "object"
       },
       "EdgeOut": {
@@ -227,8 +200,7 @@
               {
                 "type": "null"
               }
-            ],
-            "title": "Args"
+            ]
           },
           "confidence": {
             "enum": [
@@ -236,11 +208,9 @@
               "medium",
               "low"
             ],
-            "title": "Confidence",
             "type": "string"
           },
           "kind": {
-            "title": "Kind",
             "type": "string"
           },
           "line": {
@@ -251,23 +221,18 @@
               {
                 "type": "null"
               }
-            ],
-            "title": "Line"
+            ]
           },
           "other_id": {
-            "title": "Other Id",
             "type": "string"
           },
           "other_name": {
-            "title": "Other Name",
             "type": "string"
           },
           "other_path": {
-            "title": "Other Path",
             "type": "string"
           },
           "resolver": {
-            "title": "Resolver",
             "type": "string"
           }
         },
@@ -281,7 +246,6 @@
           "line",
           "args"
         ],
-        "title": "EdgeOut",
         "type": "object"
       },
       "EdgesOut": {
@@ -290,14 +254,12 @@
             "items": {
               "$ref": "#/components/schemas/EdgeOut"
             },
-            "title": "Items",
             "type": "array"
           }
         },
         "required": [
           "items"
         ],
-        "title": "EdgesOut",
         "type": "object"
       },
       "FileStatusItemOut": {
@@ -310,35 +272,27 @@
               {
                 "type": "null"
               }
-            ],
-            "title": "Error"
+            ]
           },
           "indexed_at": {
-            "title": "Indexed At",
             "type": "string"
           },
           "lang": {
-            "title": "Lang",
             "type": "string"
           },
           "mtime_ns": {
-            "title": "Mtime Ns",
             "type": "integer"
           },
           "parse_errors": {
-            "title": "Parse Errors",
             "type": "integer"
           },
           "path": {
-            "title": "Path",
             "type": "string"
           },
           "size": {
-            "title": "Size",
             "type": "integer"
           },
           "state": {
-            "title": "State",
             "type": "string"
           },
           "status": {
@@ -348,7 +302,6 @@
               "failed",
               "skipped"
             ],
-            "title": "Status",
             "type": "string"
           }
         },
@@ -363,7 +316,6 @@
           "error",
           "indexed_at"
         ],
-        "title": "FileStatusItemOut",
         "type": "object"
       },
       "FileStatusOut": {
@@ -372,22 +324,18 @@
             "additionalProperties": {
               "type": "integer"
             },
-            "title": "Counts",
             "type": "object"
           },
           "items": {
             "items": {
               "$ref": "#/components/schemas/FileStatusItemOut"
             },
-            "title": "Items",
             "type": "array"
           },
           "limit": {
-            "title": "Limit",
             "type": "integer"
           },
           "offset": {
-            "title": "Offset",
             "type": "integer"
           }
         },
@@ -397,7 +345,6 @@
           "limit",
           "offset"
         ],
-        "title": "FileStatusOut",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -406,33 +353,26 @@
             "items": {
               "$ref": "#/components/schemas/ValidationError"
             },
-            "title": "Detail",
             "type": "array"
           }
         },
-        "title": "HTTPValidationError",
         "type": "object"
       },
       "LanguageShareOut": {
         "properties": {
           "code": {
-            "title": "Code",
             "type": "integer"
           },
           "code_share": {
-            "title": "Code Share",
             "type": "number"
           },
           "file_share": {
-            "title": "File Share",
             "type": "number"
           },
           "files": {
-            "title": "Files",
             "type": "integer"
           },
           "lang": {
-            "title": "Lang",
             "type": "string"
           }
         },
@@ -443,21 +383,17 @@
           "file_share",
           "code_share"
         ],
-        "title": "LanguageShareOut",
         "type": "object"
       },
       "LargestFileOut": {
         "properties": {
           "code": {
-            "title": "Code",
             "type": "integer"
           },
           "lang": {
-            "title": "Lang",
             "type": "string"
           },
           "path": {
-            "title": "Path",
             "type": "string"
           }
         },
@@ -466,41 +402,32 @@
           "lang",
           "code"
         ],
-        "title": "LargestFileOut",
         "type": "object"
       },
       "LargestFunctionOut": {
         "properties": {
           "end_line": {
-            "title": "End Line",
             "type": "integer"
           },
           "id": {
-            "title": "Id",
             "type": "string"
           },
           "kind": {
-            "title": "Kind",
             "type": "string"
           },
           "lines": {
-            "title": "Lines",
             "type": "integer"
           },
           "name": {
-            "title": "Name",
             "type": "string"
           },
           "path": {
-            "title": "Path",
             "type": "string"
           },
           "qualname": {
-            "title": "Qualname",
             "type": "string"
           },
           "start_line": {
-            "title": "Start Line",
             "type": "integer"
           }
         },
@@ -514,25 +441,20 @@
           "end_line",
           "lines"
         ],
-        "title": "LargestFunctionOut",
         "type": "object"
       },
       "LineTotalsOut": {
         "properties": {
           "blank": {
-            "title": "Blank",
             "type": "integer"
           },
           "code": {
-            "title": "Code",
             "type": "integer"
           },
           "comment": {
-            "title": "Comment",
             "type": "integer"
           },
           "files": {
-            "title": "Files",
             "type": "integer"
           }
         },
@@ -542,25 +464,20 @@
           "comment",
           "blank"
         ],
-        "title": "LineTotalsOut",
         "type": "object"
       },
       "ModuleEdgeOut": {
         "properties": {
           "count": {
-            "title": "Count",
             "type": "integer"
           },
           "dst": {
-            "title": "Dst",
             "type": "string"
           },
           "kind": {
-            "title": "Kind",
             "type": "string"
           },
           "src": {
-            "title": "Src",
             "type": "string"
           }
         },
@@ -570,7 +487,6 @@
           "kind",
           "count"
         ],
-        "title": "ModuleEdgeOut",
         "type": "object"
       },
       "ModuleGraphOut": {
@@ -579,7 +495,6 @@
             "items": {
               "$ref": "#/components/schemas/ModuleEdgeOut"
             },
-            "title": "Edges",
             "type": "array"
           },
           "level": {
@@ -587,22 +502,18 @@
               "file",
               "folder"
             ],
-            "title": "Level",
             "type": "string"
           },
           "nodes": {
             "items": {
               "$ref": "#/components/schemas/ModuleNodeOut"
             },
-            "title": "Nodes",
             "type": "array"
           },
           "path_prefix": {
-            "title": "Path Prefix",
             "type": "string"
           },
           "truncated": {
-            "title": "Truncated",
             "type": "boolean"
           }
         },
@@ -613,29 +524,23 @@
           "edges",
           "truncated"
         ],
-        "title": "ModuleGraphOut",
         "type": "object"
       },
       "ModuleNodeOut": {
         "properties": {
           "external_in": {
-            "title": "External In",
             "type": "integer"
           },
           "external_out": {
-            "title": "External Out",
             "type": "integer"
           },
           "files": {
-            "title": "Files",
             "type": "integer"
           },
           "id": {
-            "title": "Id",
             "type": "string"
           },
           "symbols": {
-            "title": "Symbols",
             "type": "integer"
           }
         },
@@ -646,20 +551,17 @@
           "external_out",
           "external_in"
         ],
-        "title": "ModuleNodeOut",
         "type": "object"
       },
       "OpenWorkspace": {
         "properties": {
           "root": {
-            "title": "Root",
             "type": "string"
           }
         },
         "required": [
           "root"
         ],
-        "title": "OpenWorkspace",
         "type": "object"
       },
       "OutlineItemOut": {
@@ -668,7 +570,6 @@
             "items": {
               "$ref": "#/components/schemas/SymbolOut"
             },
-            "title": "Children",
             "type": "array"
           },
           "docstring": {
@@ -679,31 +580,24 @@
               {
                 "type": "null"
               }
-            ],
-            "title": "Docstring"
+            ]
           },
           "end_line": {
-            "title": "End Line",
             "type": "integer"
           },
           "id": {
-            "title": "Id",
             "type": "string"
           },
           "is_test": {
-            "title": "Is Test",
             "type": "boolean"
           },
           "kind": {
-            "title": "Kind",
             "type": "string"
           },
           "lang": {
-            "title": "Lang",
             "type": "string"
           },
           "name": {
-            "title": "Name",
             "type": "string"
           },
           "parent_id": {
@@ -714,15 +608,12 @@
               {
                 "type": "null"
               }
-            ],
-            "title": "Parent Id"
+            ]
           },
           "path": {
-            "title": "Path",
             "type": "string"
           },
           "qualname": {
-            "title": "Qualname",
             "type": "string"
           },
           "signature": {
@@ -733,11 +624,9 @@
               {
                 "type": "null"
               }
-            ],
-            "title": "Signature"
+            ]
           },
           "start_line": {
-            "title": "Start Line",
             "type": "integer"
           }
         },
@@ -756,7 +645,6 @@
           "is_test",
           "children"
         ],
-        "title": "OutlineItemOut",
         "type": "object"
       },
       "OutlineOut": {
@@ -765,11 +653,9 @@
             "items": {
               "$ref": "#/components/schemas/OutlineItemOut"
             },
-            "title": "Items",
             "type": "array"
           },
           "path": {
-            "title": "Path",
             "type": "string"
           }
         },
@@ -777,7 +663,6 @@
           "path",
           "items"
         ],
-        "title": "OutlineOut",
         "type": "object"
       },
       "ProjectStatsOut": {
@@ -786,7 +671,6 @@
             "$ref": "#/components/schemas/LineTotalsOut"
           },
           "generated_files": {
-            "title": "Generated Files",
             "type": "integer"
           },
           "group_by": {
@@ -796,61 +680,51 @@
               "folder",
               "file"
             ],
-            "title": "Group By",
             "type": "string"
           },
           "groups": {
             "items": {
               "$ref": "#/components/schemas/StatsGroupOut"
             },
-            "title": "Groups",
             "type": "array"
           },
           "include_generated": {
-            "title": "Include Generated",
             "type": "boolean"
           },
           "include_tests": {
-            "title": "Include Tests",
             "type": "boolean"
           },
           "languages": {
             "items": {
               "$ref": "#/components/schemas/LanguageShareOut"
             },
-            "title": "Languages",
             "type": "array"
           },
           "largest_files": {
             "items": {
               "$ref": "#/components/schemas/LargestFileOut"
             },
-            "title": "Largest Files",
             "type": "array"
           },
           "largest_functions": {
             "items": {
               "$ref": "#/components/schemas/LargestFunctionOut"
             },
-            "title": "Largest Functions",
             "type": "array"
           },
           "path_prefix": {
-            "title": "Path Prefix",
             "type": "string"
           },
           "symbol_kinds": {
             "additionalProperties": {
               "type": "integer"
             },
-            "title": "Symbol Kinds",
             "type": "object"
           },
           "tests": {
             "$ref": "#/components/schemas/LineTotalsOut"
           },
           "truncated": {
-            "title": "Truncated",
             "type": "boolean"
           }
         },
@@ -869,7 +743,6 @@
           "largest_files",
           "largest_functions"
         ],
-        "title": "ProjectStatsOut",
         "type": "object"
       },
       "ReferencesOut": {
@@ -878,23 +751,18 @@
             "items": {
               "$ref": "#/components/schemas/SiteOut"
             },
-            "title": "Items",
             "type": "array"
           },
           "limit": {
-            "title": "Limit",
             "type": "integer"
           },
           "offset": {
-            "title": "Offset",
             "type": "integer"
           },
           "symbol_id": {
-            "title": "Symbol Id",
             "type": "string"
           },
           "total": {
-            "title": "Total",
             "type": "integer"
           }
         },
@@ -905,7 +773,6 @@
           "offset",
           "items"
         ],
-        "title": "ReferencesOut",
         "type": "object"
       },
       "SiteOut": {
@@ -916,11 +783,9 @@
               "medium",
               "low"
             ],
-            "title": "Confidence",
             "type": "string"
           },
           "kind": {
-            "title": "Kind",
             "type": "string"
           },
           "line": {
@@ -931,23 +796,18 @@
               {
                 "type": "null"
               }
-            ],
-            "title": "Line"
+            ]
           },
           "path": {
-            "title": "Path",
             "type": "string"
           },
           "resolver": {
-            "title": "Resolver",
             "type": "string"
           },
           "user_id": {
-            "title": "User Id",
             "type": "string"
           },
           "user_name": {
-            "title": "User Name",
             "type": "string"
           }
         },
@@ -960,40 +820,32 @@
           "confidence",
           "resolver"
         ],
-        "title": "SiteOut",
         "type": "object"
       },
       "SourceOut": {
         "properties": {
           "end_line": {
-            "title": "End Line",
             "type": "integer"
           },
           "lang": {
-            "title": "Lang",
             "type": "string"
           },
           "lines": {
             "items": {
               "type": "string"
             },
-            "title": "Lines",
             "type": "array"
           },
           "path": {
-            "title": "Path",
             "type": "string"
           },
           "stale": {
-            "title": "Stale",
             "type": "boolean"
           },
           "start_line": {
-            "title": "Start Line",
             "type": "integer"
           },
           "total_lines": {
-            "title": "Total Lines",
             "type": "integer"
           }
         },
@@ -1006,40 +858,32 @@
           "lines",
           "stale"
         ],
-        "title": "SourceOut",
         "type": "object"
       },
       "StatsGroupOut": {
         "properties": {
           "blank": {
-            "title": "Blank",
             "type": "integer"
           },
           "code": {
-            "title": "Code",
             "type": "integer"
           },
           "comment": {
-            "title": "Comment",
             "type": "integer"
           },
           "files": {
-            "title": "Files",
             "type": "integer"
           },
           "key": {
-            "title": "Key",
             "type": "string"
           },
           "languages": {
             "additionalProperties": {
               "type": "integer"
             },
-            "title": "Languages",
             "type": "object"
           },
           "symbols": {
-            "title": "Symbols",
             "type": "integer"
           }
         },
@@ -1052,7 +896,6 @@
           "symbols",
           "languages"
         ],
-        "title": "StatsGroupOut",
         "type": "object"
       },
       "SymbolDetailOut": {
@@ -1061,21 +904,18 @@
             "items": {
               "$ref": "#/components/schemas/EdgeOut"
             },
-            "title": "Callees",
             "type": "array"
           },
           "callers": {
             "items": {
               "$ref": "#/components/schemas/EdgeOut"
             },
-            "title": "Callers",
             "type": "array"
           },
           "children": {
             "items": {
               "$ref": "#/components/schemas/SymbolOut"
             },
-            "title": "Children",
             "type": "array"
           },
           "docstring": {
@@ -1086,31 +926,24 @@
               {
                 "type": "null"
               }
-            ],
-            "title": "Docstring"
+            ]
           },
           "end_line": {
-            "title": "End Line",
             "type": "integer"
           },
           "id": {
-            "title": "Id",
             "type": "string"
           },
           "is_test": {
-            "title": "Is Test",
             "type": "boolean"
           },
           "kind": {
-            "title": "Kind",
             "type": "string"
           },
           "lang": {
-            "title": "Lang",
             "type": "string"
           },
           "name": {
-            "title": "Name",
             "type": "string"
           },
           "parent_id": {
@@ -1121,15 +954,12 @@
               {
                 "type": "null"
               }
-            ],
-            "title": "Parent Id"
+            ]
           },
           "path": {
-            "title": "Path",
             "type": "string"
           },
           "qualname": {
-            "title": "Qualname",
             "type": "string"
           },
           "signature": {
@@ -1140,11 +970,9 @@
               {
                 "type": "null"
               }
-            ],
-            "title": "Signature"
+            ]
           },
           "start_line": {
-            "title": "Start Line",
             "type": "integer"
           }
         },
@@ -1165,7 +993,6 @@
           "callers",
           "callees"
         ],
-        "title": "SymbolDetailOut",
         "type": "object"
       },
       "SymbolOut": {
@@ -1178,31 +1005,24 @@
               {
                 "type": "null"
               }
-            ],
-            "title": "Docstring"
+            ]
           },
           "end_line": {
-            "title": "End Line",
             "type": "integer"
           },
           "id": {
-            "title": "Id",
             "type": "string"
           },
           "is_test": {
-            "title": "Is Test",
             "type": "boolean"
           },
           "kind": {
-            "title": "Kind",
             "type": "string"
           },
           "lang": {
-            "title": "Lang",
             "type": "string"
           },
           "name": {
-            "title": "Name",
             "type": "string"
           },
           "parent_id": {
@@ -1213,15 +1033,12 @@
               {
                 "type": "null"
               }
-            ],
-            "title": "Parent Id"
+            ]
           },
           "path": {
-            "title": "Path",
             "type": "string"
           },
           "qualname": {
-            "title": "Qualname",
             "type": "string"
           },
           "signature": {
@@ -1232,11 +1049,9 @@
               {
                 "type": "null"
               }
-            ],
-            "title": "Signature"
+            ]
           },
           "start_line": {
-            "title": "Start Line",
             "type": "integer"
           }
         },
@@ -1254,7 +1069,6 @@
           "parent_id",
           "is_test"
         ],
-        "title": "SymbolOut",
         "type": "object"
       },
       "SymbolSearchOut": {
@@ -1263,29 +1077,24 @@
             "items": {
               "$ref": "#/components/schemas/SymbolOut"
             },
-            "title": "Items",
             "type": "array"
           },
           "kind": {
             "items": {
               "type": "string"
             },
-            "title": "Kind",
             "type": "array"
           },
           "lang": {
             "items": {
               "type": "string"
             },
-            "title": "Lang",
             "type": "array"
           },
           "limit": {
-            "title": "Limit",
             "type": "integer"
           },
           "offset": {
-            "title": "Offset",
             "type": "integer"
           }
         },
@@ -1296,18 +1105,14 @@
           "kind",
           "lang"
         ],
-        "title": "SymbolSearchOut",
         "type": "object"
       },
       "ValidationError": {
         "properties": {
           "ctx": {
-            "title": "Context",
             "type": "object"
           },
-          "input": {
-            "title": "Input"
-          },
+          "input": {},
           "loc": {
             "items": {
               "anyOf": [
@@ -1319,15 +1124,12 @@
                 }
               ]
             },
-            "title": "Location",
             "type": "array"
           },
           "msg": {
-            "title": "Message",
             "type": "string"
           },
           "type": {
-            "title": "Error Type",
             "type": "string"
           }
         },
@@ -1336,7 +1138,6 @@
           "msg",
           "type"
         ],
-        "title": "ValidationError",
         "type": "object"
       },
       "WorkspaceOut": {
@@ -1345,23 +1146,18 @@
             "additionalProperties": {
               "type": "integer"
             },
-            "title": "Counts",
             "type": "object"
           },
           "id": {
-            "title": "Id",
             "type": "string"
           },
           "name": {
-            "title": "Name",
             "type": "string"
           },
           "root": {
-            "title": "Root",
             "type": "string"
           },
           "trusted": {
-            "title": "Trusted",
             "type": "boolean"
           }
         },
@@ -1372,7 +1168,6 @@
           "trusted",
           "counts"
         ],
-        "title": "WorkspaceOut",
         "type": "object"
       }
     }
@@ -1392,7 +1187,6 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
-                  "title": "Response Hello Api V1 Hello Get",
                   "type": "object"
                 }
               }
@@ -1414,7 +1208,6 @@
                   "items": {
                     "$ref": "#/components/schemas/WorkspaceOut"
                   },
-                  "title": "Response List Ws Api V1 Ws Get",
                   "type": "array"
                 }
               }
@@ -1470,7 +1263,6 @@
             "name": "ws",
             "required": true,
             "schema": {
-              "title": "Ws",
               "type": "string"
             }
           }
@@ -1510,7 +1302,6 @@
             "name": "ws",
             "required": true,
             "schema": {
-              "title": "Ws",
               "type": "string"
             }
           },
@@ -1519,7 +1310,6 @@
             "name": "path",
             "required": true,
             "schema": {
-              "title": "Path",
               "type": "string"
             }
           },
@@ -1528,7 +1318,6 @@
             "name": "line",
             "required": true,
             "schema": {
-              "title": "Line",
               "type": "integer"
             }
           },
@@ -1537,7 +1326,6 @@
             "name": "column",
             "required": true,
             "schema": {
-              "title": "Column",
               "type": "integer"
             }
           }
@@ -1576,7 +1364,6 @@
             "name": "ws",
             "required": true,
             "schema": {
-              "title": "Ws",
               "type": "string"
             }
           },
@@ -1592,8 +1379,7 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Status"
+              ]
             }
           },
           {
@@ -1602,7 +1388,6 @@
             "required": false,
             "schema": {
               "default": 100,
-              "title": "Limit",
               "type": "integer"
             }
           },
@@ -1612,7 +1397,6 @@
             "required": false,
             "schema": {
               "default": 0,
-              "title": "Offset",
               "type": "integer"
             }
           }
@@ -1652,7 +1436,6 @@
             "name": "ws",
             "required": true,
             "schema": {
-              "title": "Ws",
               "type": "string"
             }
           },
@@ -1662,7 +1445,6 @@
             "required": false,
             "schema": {
               "default": "",
-              "title": "Prefix",
               "type": "string"
             }
           },
@@ -1672,7 +1454,6 @@
             "required": false,
             "schema": {
               "default": "folder",
-              "title": "Level",
               "type": "string"
             }
           },
@@ -1682,7 +1463,6 @@
             "required": false,
             "schema": {
               "default": "low",
-              "title": "Min Confidence",
               "type": "string"
             }
           },
@@ -1692,7 +1472,6 @@
             "required": false,
             "schema": {
               "default": 200,
-              "title": "Limit",
               "type": "integer"
             }
           }
@@ -1731,7 +1510,6 @@
             "name": "ws",
             "required": true,
             "schema": {
-              "title": "Ws",
               "type": "string"
             }
           },
@@ -1741,7 +1519,6 @@
             "required": false,
             "schema": {
               "default": "user",
-              "title": "Started By",
               "type": "string"
             }
           }
@@ -1752,7 +1529,6 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
-                  "title": "Response Index Api V1 Ws  Ws  Index Post",
                   "type": "object"
                 }
               }
@@ -1782,7 +1558,6 @@
             "name": "ws",
             "required": true,
             "schema": {
-              "title": "Ws",
               "type": "string"
             }
           }
@@ -1796,7 +1571,6 @@
                     "additionalProperties": true,
                     "type": "object"
                   },
-                  "title": "Response Jobs Api V1 Ws  Ws  Jobs Get",
                   "type": "array"
                 }
               }
@@ -1826,7 +1600,6 @@
             "name": "ws",
             "required": true,
             "schema": {
-              "title": "Ws",
               "type": "string"
             }
           },
@@ -1835,7 +1608,6 @@
             "name": "job_id",
             "required": true,
             "schema": {
-              "title": "Job Id",
               "type": "string"
             }
           }
@@ -1846,7 +1618,6 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
-                  "title": "Response Job Api V1 Ws  Ws  Jobs  Job Id  Get",
                   "type": "object"
                 }
               }
@@ -1876,7 +1647,6 @@
             "name": "ws",
             "required": true,
             "schema": {
-              "title": "Ws",
               "type": "string"
             }
           },
@@ -1885,7 +1655,6 @@
             "name": "job_id",
             "required": true,
             "schema": {
-              "title": "Job Id",
               "type": "string"
             }
           }
@@ -1896,7 +1665,6 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
-                  "title": "Response Cancel Api V1 Ws  Ws  Jobs  Job Id  Cancel Post",
                   "type": "object"
                 }
               }
@@ -1926,7 +1694,6 @@
             "name": "ws",
             "required": true,
             "schema": {
-              "title": "Ws",
               "type": "string"
             }
           },
@@ -1935,7 +1702,6 @@
             "name": "path",
             "required": true,
             "schema": {
-              "title": "Path",
               "type": "string"
             }
           }
@@ -1975,7 +1741,6 @@
             "name": "ws",
             "required": true,
             "schema": {
-              "title": "Ws",
               "type": "string"
             }
           },
@@ -1984,7 +1749,6 @@
             "name": "id",
             "required": true,
             "schema": {
-              "title": "Id",
               "type": "string"
             }
           },
@@ -1994,7 +1758,6 @@
             "required": false,
             "schema": {
               "default": 50,
-              "title": "Limit",
               "type": "integer"
             }
           },
@@ -2004,7 +1767,6 @@
             "required": false,
             "schema": {
               "default": 0,
-              "title": "Offset",
               "type": "integer"
             }
           }
@@ -2044,7 +1806,6 @@
             "name": "ws",
             "required": true,
             "schema": {
-              "title": "Ws",
               "type": "string"
             }
           },
@@ -2053,7 +1814,6 @@
             "name": "path",
             "required": true,
             "schema": {
-              "title": "Path",
               "type": "string"
             }
           },
@@ -2069,8 +1829,7 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Start"
+              ]
             }
           },
           {
@@ -2085,8 +1844,7 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "End"
+              ]
             }
           }
         ],
@@ -2125,7 +1883,6 @@
             "name": "ws",
             "required": true,
             "schema": {
-              "title": "Ws",
               "type": "string"
             }
           },
@@ -2135,7 +1892,6 @@
             "required": false,
             "schema": {
               "default": "language",
-              "title": "Group By",
               "type": "string"
             }
           },
@@ -2145,7 +1901,6 @@
             "required": false,
             "schema": {
               "default": "",
-              "title": "Prefix",
               "type": "string"
             }
           },
@@ -2155,7 +1910,6 @@
             "required": false,
             "schema": {
               "default": true,
-              "title": "Include Tests",
               "type": "boolean"
             }
           },
@@ -2165,7 +1919,6 @@
             "required": false,
             "schema": {
               "default": false,
-              "title": "Include Generated",
               "type": "boolean"
             }
           },
@@ -2175,7 +1928,6 @@
             "required": false,
             "schema": {
               "default": 100,
-              "title": "Limit",
               "type": "integer"
             }
           }
@@ -2214,7 +1966,6 @@
             "name": "ws",
             "required": true,
             "schema": {
-              "title": "Ws",
               "type": "string"
             }
           },
@@ -2223,7 +1974,6 @@
             "name": "id",
             "required": true,
             "schema": {
-              "title": "Id",
               "type": "string"
             }
           }
@@ -2263,7 +2013,6 @@
             "name": "ws",
             "required": true,
             "schema": {
-              "title": "Ws",
               "type": "string"
             }
           },
@@ -2272,7 +2021,6 @@
             "name": "id",
             "required": true,
             "schema": {
-              "title": "Id",
               "type": "string"
             }
           },
@@ -2282,7 +2030,6 @@
             "required": false,
             "schema": {
               "default": "in",
-              "title": "Dir",
               "type": "string"
             }
           },
@@ -2292,7 +2039,6 @@
             "required": false,
             "schema": {
               "default": 1,
-              "title": "Depth",
               "type": "integer"
             }
           },
@@ -2302,7 +2048,6 @@
             "required": false,
             "schema": {
               "default": "low",
-              "title": "Min Confidence",
               "type": "string"
             }
           },
@@ -2312,7 +2057,6 @@
             "required": false,
             "schema": {
               "default": 200,
-              "title": "Limit",
               "type": "integer"
             }
           }
@@ -2351,7 +2095,6 @@
             "name": "ws",
             "required": true,
             "schema": {
-              "title": "Ws",
               "type": "string"
             }
           },
@@ -2360,7 +2103,6 @@
             "name": "id",
             "required": true,
             "schema": {
-              "title": "Id",
               "type": "string"
             }
           },
@@ -2370,7 +2112,6 @@
             "required": false,
             "schema": {
               "default": "out",
-              "title": "Dir",
               "type": "string"
             }
           },
@@ -2380,7 +2121,6 @@
             "required": false,
             "schema": {
               "default": "calls",
-              "title": "Kinds",
               "type": "string"
             }
           }
@@ -2420,7 +2160,6 @@
             "name": "ws",
             "required": true,
             "schema": {
-              "title": "Ws",
               "type": "string"
             }
           },
@@ -2429,7 +2168,6 @@
             "name": "q",
             "required": true,
             "schema": {
-              "title": "Q",
               "type": "string"
             }
           },
@@ -2439,7 +2177,6 @@
             "required": false,
             "schema": {
               "default": 50,
-              "title": "Limit",
               "type": "integer"
             }
           },
@@ -2449,7 +2186,6 @@
             "required": false,
             "schema": {
               "default": 0,
-              "title": "Offset",
               "type": "integer"
             }
           },
@@ -2468,8 +2204,7 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Kind"
+              ]
             }
           },
           {
@@ -2487,8 +2222,7 @@
                 {
                   "type": "null"
                 }
-              ],
-              "title": "Lang"
+              ]
             }
           }
         ],
@@ -2527,7 +2261,6 @@
             "name": "token",
             "required": true,
             "schema": {
-              "title": "Token",
               "type": "string"
             }
           }

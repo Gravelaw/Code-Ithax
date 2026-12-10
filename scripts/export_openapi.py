@@ -26,8 +26,22 @@ def schema() -> dict[str, Any]:
         services.close()
 
 
+def _drop_titles(node: Any) -> Any:
+    """Remove the titles FastAPI and pydantic derive from names ("Path", "SymbolOut"). They repeat the
+    key they sit under, the generated client does not use them, and they were a sixth of the file."""
+    if isinstance(node, dict):
+        return {k: _drop_titles(v) for k, v in node.items() if not (k == "title" and isinstance(v, str))}
+    if isinstance(node, list):
+        return [_drop_titles(v) for v in node]
+    return node
+
+
 def render() -> str:
-    return json.dumps(schema(), indent=2, sort_keys=True) + "\n"
+    doc = schema()
+    info = doc.get("info", {})
+    doc = _drop_titles(doc)
+    doc["info"] = info  # the API's own title stays
+    return json.dumps(doc, indent=2, sort_keys=True) + "\n"
 
 
 def main() -> int:
