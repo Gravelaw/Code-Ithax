@@ -21,6 +21,18 @@
    "high"
   ],
   [
+   "py:pkg/app.py:<module>",
+   "py:pkg/geometry.py:Circle",
+   "imports",
+   "medium"
+  ],
+  [
+   "py:pkg/app.py:<module>",
+   "py:pkg/geometry.py:square",
+   "imports",
+   "medium"
+  ],
+  [
    "py:pkg/app.py:main",
    "py:pkg/app.py:total_area",
    "calls",
@@ -30,13 +42,13 @@
    "py:pkg/app.py:main",
    "py:pkg/geometry.py:square",
    "calls",
-   "low"
+   "medium"
   ],
   [
    "py:pkg/app.py:total_area",
    "py:pkg/geometry.py:Circle",
    "calls",
-   "low"
+   "medium"
   ],
   [
    "py:pkg/app.py:total_area",

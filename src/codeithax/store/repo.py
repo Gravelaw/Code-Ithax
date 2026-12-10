@@ -156,6 +156,7 @@ class Store:
             (file_id, int(Resolver.NAMING), int(Resolver.TREESITTER)),
         )
         c.execute("DELETE FROM idx.refs WHERE file_id=?", (file_id,))
+        c.execute("DELETE FROM idx.imports WHERE file_id=?", (file_id,))
         c.execute("DELETE FROM idx.symbols WHERE file_id=?", (file_id,))
 
     def _refresh_edges(self, c: sqlite3.Connection) -> None:
@@ -281,7 +282,7 @@ class Store:
                         file_id,
                         src,
                         self._intern(c, r.name),
-                        None,
+                        r.qualifier,
                         int(r.kind),
                         r.line,
                         r.col,
@@ -304,6 +305,10 @@ class Store:
                         content_hash,
                         ref_id=int(cur.lastrowid or 0),
                     )
+            c.executemany(
+                "INSERT INTO idx.imports(file_id, alias, module, name, line) VALUES (?,?,?,?,?)",
+                [(file_id, i.alias, i.module, i.name, i.line) for i in facts.imports],
+            )
             self._refresh_edges(c)
 
     def _add_evidence(
@@ -334,6 +339,76 @@ class Store:
             (edge_id, int(resolver), int(confidence), file_id, line, args, file_hash, ref_id, now()),
         )
 
+    # ------------------------------------------------------------------ resolution inputs and outputs
+    def pending_refs(self) -> list[dict[str, Any]]:
+        """Unresolved refs that the import tier may bind (never-tried and previously external ones)."""
+        rows = self._conn.execute(
+            """SELECT r.id, r.file_id, p.s AS path, f.lang, n.s AS name, r.qualifier, r.kind
+               FROM idx.refs r JOIN idx.files f ON f.id=r.file_id JOIN idx.strs p ON p.id=f.path_sid
+               JOIN idx.strs n ON n.id=r.name_sid
+               WHERE r.dst IS NULL AND (r.how IS NULL OR r.how='external')"""
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def import_bindings(self) -> dict[int, dict[str, tuple[str, str | None]]]:
+        """file_id -> {alias: (module, name)}; the last binding of an alias in a file wins."""
+        out: dict[int, dict[str, tuple[str, str | None]]] = {}
+        for fid, alias, module, name in self._conn.execute(
+            "SELECT file_id, alias, module, name FROM idx.imports ORDER BY file_id, line"
+        ):
+            out.setdefault(int(fid), {})[alias] = (module, name)
+        return out
+
+    def module_symbols(self, lang: str) -> list[tuple[str, int]]:
+        """(file path, sid of its module symbol) for every indexed file of a language."""
+        rows = self._conn.execute(
+            """SELECT p.s, sy.sid FROM idx.symbols sy JOIN idx.files f ON f.id=sy.file_id
+               JOIN idx.strs p ON p.id=f.path_sid WHERE f.lang=? AND sy.kind=?""",
+            (lang, int(SymbolKind.MODULE)),
+        )
+        return [(str(r[0]), int(r[1])) for r in rows]
+
+    def symbol_in_module(self, module_sid: int, qualname: str) -> int | None:
+        """sid of a top-level-or-nested symbol by qualname in the same file as a module symbol."""
+        row = self._conn.execute(
+            """SELECT sy.sid FROM idx.symbols sy JOIN idx.strs q ON q.id=sy.qualname_sid
+               WHERE sy.file_id=(SELECT file_id FROM idx.symbols WHERE sid=?) AND q.s=?""",
+            (module_sid, qualname),
+        ).fetchone()
+        return int(row[0]) if row else None
+
+    def bind_refs(self, bound: list[tuple[int, int]], external: list[int]) -> None:
+        """Bind refs to targets found by import resolution (medium confidence); mark the rest external.
+
+        External refs name an import binding whose target is not in the index (a library, or a module
+        not written yet); the name fallback skips them, and the import tier retries them each pass.
+        """
+        with self.tx() as c:
+            for ref_id, dst in bound:
+                row = c.execute(
+                    """SELECT r.file_id, r.src, r.kind, r.line, r.args, f.content_hash
+                       FROM idx.refs r JOIN idx.files f ON f.id=r.file_id WHERE r.id=?""",
+                    (ref_id,),
+                ).fetchone()
+                if row is None or row[1] == dst:
+                    continue
+                c.execute("UPDATE idx.refs SET dst=?, how='import' WHERE id=?", (dst, ref_id))
+                self._add_evidence(
+                    c,
+                    row[1],
+                    dst,
+                    EdgeKind(row[2]),
+                    Resolver.TREESITTER,
+                    Confidence.MEDIUM,
+                    row[0],
+                    row[3],
+                    row[4],
+                    row[5],
+                    ref_id=ref_id,
+                )
+            c.executemany("UPDATE idx.refs SET how='external' WHERE id=? AND dst IS NULL", [(i,) for i in external])
+            self._refresh_edges(c)
+
     def resolve_pending(self) -> int:
         """Bind unresolved refs to a unique symbol with the same name (low confidence).
 
@@ -345,7 +420,9 @@ class Store:
                 """SELECT r.id, r.file_id, r.src, r.kind, r.line, r.args, f.content_hash,
                           (SELECT MIN(s.sid) FROM idx.symbols s WHERE s.name_sid=r.name_sid) AS target,
                           (SELECT COUNT(*) FROM idx.symbols s WHERE s.name_sid=r.name_sid) AS n
-                   FROM idx.refs r JOIN idx.files f ON f.id=r.file_id WHERE r.dst IS NULL"""
+                   FROM idx.refs r JOIN idx.files f ON f.id=r.file_id
+                   WHERE r.dst IS NULL AND r.how IS NULL AND r.kind<>?""",
+                (int(EdgeKind.IMPORTS),),
             ).fetchall()
             for ref_id, file_id, src, kind, line, args, fhash, target, n in rows:
                 if n == 1 and target != src:

@@ -14,7 +14,7 @@ from pathlib import Path
 import tree_sitter_python
 from tree_sitter import Language, Node, Parser
 
-from codeithax.core.models import Definition, EdgeKind, FileFacts, Reference, SymbolKind
+from codeithax.core.models import Definition, EdgeKind, FileFacts, ImportFact, Reference, SymbolKind
 from codeithax.lang.base import SubProject
 
 _LANGUAGE = Language(tree_sitter_python.language())
@@ -51,6 +51,28 @@ def _count_lines(src: bytes) -> tuple[int, int, int]:
         else:
             code += 1
     return code, comment, blank
+
+
+def module_name(path: str) -> str:
+    """Dotted module name of a file path: ``pkg/geometry.py`` -> ``pkg.geometry``, ``pkg/__init__.py`` -> ``pkg``."""
+    stem = path.rsplit(".", 1)[0] if path.endswith((".py", ".pyi")) else path
+    parts = [p for p in stem.split("/") if p]
+    if parts and parts[-1] == "__init__":
+        parts.pop()
+    return ".".join(parts)
+
+
+def _dotted(node: Node | None) -> str | None:
+    """Text of an identifier or a chain of attributes on identifiers (``a.b.c``); None for anything else."""
+    if node is None:
+        return None
+    if node.type == "identifier":
+        return _text(node)
+    if node.type == "attribute":
+        obj = _dotted(node.child_by_field_name("object"))
+        attr = node.child_by_field_name("attribute")
+        return f"{obj}.{_text(attr)}" if obj is not None and attr is not None else None
+    return None
 
 
 def _count_errors(node: Node) -> int:
@@ -100,7 +122,9 @@ class _Extractor:
             target = child
             if child.type == "decorated_definition":
                 target = child.child_by_field_name("definition") or child
-            if target.type == "function_definition":
+            if child.type in {"import_statement", "import_from_statement"}:
+                self._import(child, owner_q)
+            elif target.type == "function_definition":
                 self._function(target, child, parent_q, class_q)
             elif target.type == "class_definition":
                 self._class(target, child, parent_q)
@@ -175,7 +199,9 @@ class _Extractor:
             target = child
             if child.type == "decorated_definition":
                 target = child.child_by_field_name("definition") or child
-            if target.type == "function_definition":
+            if child.type in {"import_statement", "import_from_statement"}:
+                self._import(child, owner_q)
+            elif target.type == "function_definition":
                 self._function(target, child, owner_q, None)
             elif target.type == "class_definition":
                 self._class(target, child, owner_q)
@@ -206,18 +232,67 @@ class _Extractor:
         if bases is not None:
             for b in bases.named_children:
                 if b.type in {"identifier", "attribute"}:
-                    self.facts.references.append(
-                        Reference(
-                            qual,
-                            _text(b).split(".")[-1],
-                            EdgeKind.INHERITS,
-                            b.start_point[0] + 1,
-                            b.start_point[1],
-                        )
-                    )
+                    q, _, last = _text(b).rpartition(".")
+                    ref = Reference(qual, last, EdgeKind.INHERITS, b.start_point[0] + 1, b.start_point[1])
+                    ref.qualifier = q or None
+                    self.facts.references.append(ref)
         body = node.child_by_field_name("body")
         if body is not None:
             self._scan_block(body, parent_q=qual, class_q=qual, owner_q=qual)
+
+    def _import(self, stmt: Node, owner_q: str) -> None:
+        """Record import bindings (file scope) and an IMPORTS reference from the importing symbol."""
+        line = stmt.start_point[0] + 1
+        if stmt.type == "import_statement":
+            for item in stmt.children_by_field_name("name"):
+                dotted = item.child_by_field_name("name") if item.type == "aliased_import" else item
+                full = _text(dotted)
+                if not full:
+                    continue
+                alias_node = item.child_by_field_name("alias") if item.type == "aliased_import" else None
+                if alias_node is not None:
+                    self.facts.imports.append(ImportFact(_text(alias_node), full, None, line))
+                else:
+                    head = full.split(".")[0]
+                    self.facts.imports.append(ImportFact(head, head, None, line))
+                mod, _, last = full.rpartition(".")
+                self.facts.references.append(
+                    Reference(owner_q, last, EdgeKind.IMPORTS, line, 0, None, None, mod or None)
+                )
+            return
+        module = self._from_module(stmt.child_by_field_name("module_name"))
+        if module is None:
+            return
+        for item in stmt.children_by_field_name("name"):
+            dotted = item.child_by_field_name("name") if item.type == "aliased_import" else item
+            name = _text(dotted)
+            if not name:
+                continue
+            alias_node = item.child_by_field_name("alias") if item.type == "aliased_import" else None
+            alias = _text(alias_node) if alias_node is not None else name.split(".")[0]
+            self.facts.imports.append(ImportFact(alias, module, name, line))
+            self.facts.references.append(
+                Reference(owner_q, name, EdgeKind.IMPORTS, line, 0, None, None, module or None)
+            )
+
+    def _from_module(self, node: Node | None) -> str | None:
+        """Absolute module of a ``from`` import; relative imports are resolved against this file's package."""
+        if node is None:
+            return None
+        if node.type == "dotted_name":
+            return _text(node)
+        if node.type != "relative_import":
+            return None
+        prefix = next((c for c in node.children if c.type == "import_prefix"), None)
+        level = len(_text(prefix)) if prefix is not None else 0
+        rest = next((_text(c) for c in node.children if c.type == "dotted_name"), "")
+        package = module_name(self.path).split(".")
+        if not self.path.endswith(("__init__.py", "__init__.pyi")):
+            package = package[:-1]  # a plain module's package is its parent
+        if level - 1 > len(package):
+            return None  # goes above the project root
+        base = package[: len(package) - (level - 1)]
+        return ".".join([*base, rest] if rest else base)
 
     def _assignment(self, stmt: Node) -> None:
         for expr in stmt.named_children:
@@ -278,6 +353,8 @@ class _Extractor:
                     ref = Reference(owner_q, attr, EdgeKind.CALLS, n.start_point[0] + 1, n.start_point[1], arg_text)
                     if obj is not None and _text(obj) in {"self", "cls"} and class_q is not None:
                         ref.local_target = f"__member__:{class_q}:{attr}"
+                    else:
+                        ref.qualifier = _dotted(obj)
                     self.facts.references.append(ref)
             stack.extend(reversed(n.named_children))
 
@@ -286,7 +363,7 @@ class _Extractor:
             if r.local_target and r.local_target.startswith("__member__:"):
                 _, cls, attr = r.local_target.split(":", 2)
                 r.local_target = self._class_members.get(cls, {}).get(attr)
-            elif r.local_target is None:
+            elif r.local_target is None and r.qualifier is None and r.kind != EdgeKind.IMPORTS:
                 r.local_target = self._module_names.get(r.name)
             if r.local_target == r.src_qualname and r.kind == EdgeKind.CALLS:
                 pass  # recursion is a real edge; keep it

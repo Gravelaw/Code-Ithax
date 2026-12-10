@@ -92,13 +92,21 @@ class Reference:
     col: int = 0
     args: str | None = None
     local_target: str | None = None  # qualname in the same file, when local resolution found one
+    qualifier: str | None = None  # dotted name before the attribute, e.g. "geometry" in geometry.square()
 
 
 @dataclass(slots=True)
 class ImportFact:
+    """One name an import statement binds in a file.
+
+    ``import a.b`` binds ``a`` to module ``a``; ``import a.b as c`` binds ``c`` to module ``a.b``;
+    ``from a.b import f as g`` binds ``g`` to name ``f`` in module ``a.b``. Relative imports are made
+    absolute by the adapter, so ``module`` is always a full dotted name.
+    """
+
+    alias: str
     module: str
-    names: list[str] = field(default_factory=list)
-    alias: str | None = None
+    name: str | None = None
     line: int = 0
 
 
