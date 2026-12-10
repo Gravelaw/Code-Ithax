@@ -1,6 +1,7 @@
 """Fail when an installed runtime dependency has a licence outside the allowlist (ADR-17).
 
-Run: uv run python scripts/check_licenses.py
+Run: uv run python scripts/check_licenses.py          (Python runtime dependencies)
+     uv run python scripts/check_licenses.py --web    (npm production dependencies of web/, via pnpm)
 """
 
 from __future__ import annotations
@@ -8,6 +9,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 ALLOWED = ("MIT", "BSD", "Apache", "ISC", "PSF", "Python Software Foundation", "Unlicense", "0BSD", "Zlib")
 # Exceptions with a reason. Keep this list short and reviewed.
@@ -16,6 +18,11 @@ EXCEPTIONS = {
     "certifi": "MPL-2.0, CA bundle used unmodified",
     "pygit2": "GPLv2 with linking exception (Phase 4, history); used unmodified",
 }
+NPM_EXCEPTIONS = {
+    "@fontsource/inter": "OFL-1.1 font, bundled unmodified so the UI makes no font request (NFR-09)",
+    "@fontsource/jetbrains-mono": "OFL-1.1 font, bundled unmodified so the UI makes no font request (NFR-09)",
+}
+WEB = Path(__file__).resolve().parents[1] / "web"
 
 
 def runtime_closure(root: str = "codeithax") -> set[str]:
@@ -43,7 +50,30 @@ def runtime_closure(root: str = "codeithax") -> set[str]:
     return seen
 
 
+def web_violations(listing: dict[str, list[dict[str, str]]]) -> list[str]:
+    """``pnpm licenses list --json --prod`` output -> packages outside the allowlist."""
+    bad = []
+    for lic, pkgs in listing.items():
+        for pkg in pkgs:
+            if pkg["name"] in NPM_EXCEPTIONS or any(a.lower() in lic.lower() for a in ALLOWED):
+                continue
+            bad.append(f"{pkg['name']} {', '.join(pkg.get('versions', []))}: {lic}")
+    return bad
+
+
+def check_web() -> list[str]:
+    out = subprocess.run(
+        ["pnpm", "licenses", "list", "--json", "--prod"], cwd=WEB, check=True, capture_output=True, text=True
+    ).stdout
+    return web_violations(json.loads(out))
+
+
 def main() -> int:
+    if "--web" in sys.argv[1:]:
+        bad = check_web()
+        for b in bad:
+            print("not allowed:", b, file=sys.stderr)
+        return 1 if bad else 0
     out = subprocess.run(
         [sys.executable, "-m", "piplicenses", "--format=json", "--from=mixed", "--with-system"],
         check=True,

@@ -190,3 +190,27 @@ async def _tool(mcp: Any, name: str, args: dict[str, Any]) -> Any:
         sc = res.structuredContent
         return sc.get("result", sc)
     return json.loads(res.content[0].text)
+
+
+def test_serves_web_app_with_deep_links(services: Services, tmp_path: Path) -> None:
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("<div id=root></div>", "utf-8")
+    (tmp_path / "assets" / "app.js").write_text("console.log(1)", "utf-8")
+    (tmp_path.parent / "secret.txt").write_text("no", "utf-8")
+    with TestClient(create_app(services, TOKEN, PORT, webui=tmp_path), base_url=BASE) as c:
+        assert c.get("/").status_code == 401  # the page needs the /launch cookie too
+        c.headers["Authorization"] = f"Bearer {TOKEN}"
+        assert c.get("/").text == "<div id=root></div>"
+        js = c.get("/assets/app.js")
+        assert js.text == "console.log(1)" and "immutable" in js.headers["cache-control"]
+        assert c.get("/ws/w1/explorer").text == "<div id=root></div>"  # client-side route
+        assert c.get("/..%2Fsecret.txt").text == "<div id=root></div>"  # never leaves the folder
+        missing = c.get("/api/v1/nope")
+        assert missing.status_code == 404 and missing.json()["code"] == "not_found"
+
+
+def test_explains_when_web_app_is_not_built(services: Services, tmp_path: Path) -> None:
+    with TestClient(create_app(services, TOKEN, PORT, webui=tmp_path), base_url=BASE) as c:
+        c.headers["Authorization"] = f"Bearer {TOKEN}"
+        r = c.get("/")
+        assert r.status_code == 503 and "not built" in r.text
