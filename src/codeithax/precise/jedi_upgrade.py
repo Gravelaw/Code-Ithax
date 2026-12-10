@@ -1,22 +1,34 @@
 """Jedi: precise targets for Python calls (IDX-07, resolver tier 2).
 
-An adapter: it returns facts and never touches the store. Jedi runs in this process against our own
-interpreter (``InterpreterEnvironment``) and reads Python files as text; it never starts the project's
-interpreter. To inspect compiled modules (.so, .pyd) it imports them in this process, through one
-function, ``jedi.inference.compiled.load_module``, and only from our interpreter's own path
-(``load_unsafe_extensions=False``); the workspace is on the path Jedi searches for source only.
+An adapter: it returns facts and never touches the store. Jedi parses Python files as text in this
+process; it never starts the project's interpreter. To find modules and inspect compiled ones (.so, .pyd)
+it uses a helper process of our own interpreter (``create_environment(sys.executable)``), because doing
+that in this process swaps the process-wide ``sys.path`` for Jedi's search path, which holds the
+workspace: another server thread importing meanwhile would search the workspace too. Compiled modules
+are loaded through one function, ``jedi.inference.compiled.load_module``, which runs here before the
+helper does the import, and only from our interpreter's own path (``load_unsafe_extensions=False``);
+the workspace is on the path Jedi searches for source only.
 
 Two checks keep workspace code from running without trust (ADR-18):
 - ``safe_for``: no entry of our own path lies inside the workspace or contains it, else the caller asks
   for trust;
 - ``_guarded_load`` wraps that function and refuses, trusted or not, a module whose top-level package
   any import finder would load from the workspace (an editable install of the project into our
-  environment, say). Jedi treats a refused module as one it cannot import.
+  environment, say). Jedi treats a refused module as one it cannot import. The helper imports afresh,
+  on the path Jedi passes, so the check ignores what the server has imported and asks every finder about
+  that path. The finders come from the server's ``sys.meta_path``: the helper runs the same interpreter
+  with the same site setup (``.pth`` finders, the same user site), and a finder the server has but the
+  helper lacks can only refuse more. The site setup can change while the server runs (``pip install -e``
+  adds a ``.pth`` file), and a helper started after that would have finders the server lacks; so the
+  ``.pth`` files of every site folder are fingerprinted when this module loads, and while they differ no
+  compiled module is loaded at all.
 """
 
 from __future__ import annotations
 
 import importlib.machinery
+import os
+import site as pysite
 import sys
 import threading
 from dataclasses import dataclass
@@ -33,6 +45,45 @@ log = get_logger("precise")
 
 # Jedi keeps process-wide caches and is not documented as thread-safe; jobs for two workspaces share it.
 _JEDI = threading.Lock()
+_env: jedi.api.environment.Environment | None = None
+# All the helper is given of the server's environment: what an interpreter needs to start, and what picks
+# its user site (whose .pth files install import finders). Not tokens or keys, and not PYTHONPATH, which
+# could put the workspace on the helper's path.
+_HELPER_ENV = (
+    *("PATH", "HOME", "USERPROFILE", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE"),
+    *("PYTHONHOME", "PYTHONUSERBASE", "PYTHONNOUSERSITE"),
+)
+_HELPER_ENV_WINDOWS = ("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "APPDATA")
+
+
+def helper_env() -> dict[str, str]:
+    keep: tuple[str, ...] = (*_HELPER_ENV, *_HELPER_ENV_WINDOWS)
+    if sys.flags.ignore_environment:  # the server ignored PYTHON* (-E); the helper must not use them
+        keep = tuple(k for k in keep if not k.startswith("PYTHON"))
+    env = {k: v for k, v in os.environ.items() if k.upper() in keep}
+    if sys.flags.no_user_site:
+        env["PYTHONNOUSERSITE"] = "1"  # the server runs without its user site (-s); so must the helper
+    return env
+
+
+def _environment() -> jedi.api.environment.Environment:
+    """Jedi's helper process, started once (under _JEDI) and shared by every workspace."""
+    global _env
+    if _env is None:
+        # safe=False: Jedi's check guards against running an unknown interpreter; this is our own, and the
+        # check refuses user-owned ones (uv tool, pyenv), which would silently confirm nothing.
+        _env = jedi.create_environment(sys.executable, safe=False, env_vars=helper_env())
+    return _env
+
+
+def close_helper() -> None:
+    """Stop the helper process; the next resolve starts a new one."""
+    global _env
+    with _JEDI:
+        helper = getattr(_env, "_subprocess", None) if _env is not None else None
+        if helper is not None and not helper.is_crashed:
+            helper._kill()  # Jedi has no public way to stop it
+        _env = None
 
 
 def safe_for(root: Path) -> bool:
@@ -56,17 +107,12 @@ def _inside(place: str, ws: Path) -> bool:
         return True  # cannot tell: treat it as the workspace
 
 
-def loads_from(top: str, ws: Path, search: list[str] | None = None) -> bool:
-    """Whether importing the top-level module ``top`` here would run a file from ``ws``.
-
-    An imported module is judged by its file and package path. Otherwise every finder on
-    ``sys.meta_path`` is asked, as ``import`` would ask it; for a top-level name finding a spec imports
-    nothing. ``search`` is the path the path-based finder searches (Jedi passes its own).
-    """
-    mod = sys.modules.get(top)
-    if mod is not None:
-        places = [getattr(mod, "__file__", None) or "", *list(getattr(mod, "__path__", None) or [])]
-        return any(_inside(p, ws) for p in places if p)
+def loads_from(top: str, ws: Path, search: list[str]) -> bool:
+    """Whether a fresh import of the top-level module ``top`` on the path ``search`` could run a file
+    from ``ws``. Every finder on ``sys.meta_path`` is asked (the path-based one about ``search``), not
+    only the first that answers, so a finder order that differs in the helper cannot hide one; for a
+    top-level name, finding a spec imports nothing. What the server itself has imported is ignored: the
+    helper may not see the same path."""
     for finder in sys.meta_path:
         find = getattr(finder, "find_spec", None)
         if find is None:
@@ -77,8 +123,31 @@ def loads_from(top: str, ws: Path, search: list[str] | None = None) -> bool:
             return True
         if spec is not None:
             places = [spec.origin or "", *list(spec.submodule_search_locations or [])]
-            return any(_inside(p, ws) for p in places if p and p not in ("built-in", "frozen"))
+            if any(_inside(p, ws) for p in places if p and p not in ("built-in", "frozen")):
+                return True
     return False
+
+
+def site_fingerprint() -> frozenset[tuple[str, int, int]]:
+    """The ``.pth`` files of this interpreter's site folders (name, size, mtime): they install the
+    import finders a newly started interpreter, such as the helper, gets."""
+    folders = [*pysite.getsitepackages()]
+    if pysite.ENABLE_USER_SITE:
+        folders.append(pysite.getusersitepackages())
+    found: set[tuple[str, int, int]] = set()
+    for folder in folders:
+        try:
+            with os.scandir(folder) as entries:
+                for e in entries:
+                    if e.name.endswith(".pth"):
+                        st = e.stat()
+                        found.add((os.path.join(folder, e.name), st.st_size, st.st_mtime_ns))
+        except OSError:
+            continue
+    return frozenset(found)
+
+
+_SITE_AT_START = site_fingerprint()  # the site setup the server's own finders came from
 
 
 _real_load = jedi_compiled.load_module
@@ -87,6 +156,9 @@ _workspace: Path | None = None  # the root being analysed; set only under _JEDI
 
 def _guarded_load(inference_state: object, *, dotted_name: str, sys_path: list[str], **kw: object) -> object:
     ws = _workspace
+    if ws is not None and site_fingerprint() != _SITE_AT_START:
+        log.info("jedi: not importing %s: the site's .pth files changed since the server started", dotted_name)
+        return None
     if ws is not None and loads_from(dotted_name.partition(".")[0], ws, sys_path):
         log.info("jedi: not importing %s, which would load from the workspace", dotted_name)
         return None
@@ -147,7 +219,6 @@ class JediResolver:
         self.project = jedi.Project(
             self.root, load_unsafe_extensions=False, smart_sys_path=False, added_sys_path=[str(self.root)]
         )
-        self.environment = jedi.InterpreterEnvironment()
 
     def resolve(self, path: str, data: bytes, sites: list[CallSite]) -> list[Target]:
         """Targets for the calls in one file whose definitions are in the project; calls into the
@@ -163,7 +234,7 @@ class JediResolver:
     def _resolve(self, path: str, data: bytes, sites: list[CallSite]) -> list[Target]:
         code = data.decode("utf-8", "replace")
         try:
-            script = jedi.Script(code, path=str(self.root / path), project=self.project, environment=self.environment)
+            script = jedi.Script(code, path=str(self.root / path), project=self.project, environment=_environment())
         except Exception:
             log.warning("jedi could not read %s", path, exc_info=True)
             return []
