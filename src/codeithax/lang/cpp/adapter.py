@@ -513,7 +513,9 @@ class _Extractor:
                             self._call(owner, None, n, fparts, args, _text(obj) if obj.type == "identifier" else None)
                         kids.append(obj)
                 elif (parts := _name_parts(fn)) is not None:
-                    top = fn.type == "qualified_identifier" and fn.child_by_field_name("scope") is None
+                    top = (
+                        fn is not None and fn.type == "qualified_identifier" and fn.child_by_field_name("scope") is None
+                    )
                     self._call(owner, "" if top else scope, n, parts, args)  # ::f() names the global f
                 elif fn is not None and n.type == "call_expression":
                     kids.append(fn)  # make()(), (*fp)()
