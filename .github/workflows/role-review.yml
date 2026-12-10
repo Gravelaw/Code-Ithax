@@ -13,9 +13,12 @@ permissions:
   pull-requests: write
   id-token: write   # GitHub OIDC token, exchanged for a short-lived Anthropic token (no stored API key)
 
+# Runs for one pull request queue instead of cancelling each other: a push followed by a description
+# edit would otherwise leave a cancelled role-review check beside the real result. Each run reviews the
+# head at the time it starts, so the last run to finish reviews the latest head.
 concurrency:
   group: role-review-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   role-review:
