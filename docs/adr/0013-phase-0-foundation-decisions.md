@@ -151,7 +151,7 @@ principal engineer or principal solutions architect (`.github/review-roles.json`
   only this repository's `role-review.yml` on the default branch (`job_workflow_ref`). An
   `ANTHROPIC_API_KEY` secret still works as a fallback.
 - Enforcement needs branch protection on `main` that requires the `role-review` check (and code-owner
-  review for `.github/`, `AGENTS.md` and `CLAUDE.md`).
+  review for `.github/`, `scripts/role_review.py`, `AGENTS.md` and `CLAUDE.md`).
 
 ### ADR-25 addendum: a code-reviewer role for code changes
 
@@ -190,7 +190,9 @@ changes to code.
   status check, so the only way through is a bypass of the branch protection rule, held only by the
   repository owner (admin). Using it is a deliberate weakening of enforcement for that one pull
   request: GitHub shows the bypass on the pull request, and the owner should say why in a comment.
-  Agents never use it.
+  Agents never use it. Large lockfile diffs from routine dependency upgrades will hit this often; the
+  expected fix is a follow-up that reviews lockfiles from a package-level summary instead of the raw
+  diff, so routine upgrades do not depend on a bypass.
 - **Context.** Each role also gets the diffs of the pull request's other changed files, marked as
   context it does not judge, so the architect can check an ADR against the code it describes. Context
   diffs past the cap are left out and named; they do not fail a review on their own, but a reviewer
