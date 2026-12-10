@@ -114,4 +114,16 @@ describe("explorer", () => {
     expect(await within(inspector).findByText("total_area")).toBeTruthy();
     expect(within(inspector).getByText("Area of a rectangle.")).toBeTruthy();
   });
+
+  it("deep links to a symbol and lists relations with confidence", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "Relations" }));
+    const calledBy = within(inspector).getByRole("region", { name: "Called by" });
+    expect(within(calledBy).getByText("run")).toBeTruthy();
+    expect(within(calledBy).getByText(/low · treesitter/)).toBeTruthy();
+    expect(within(calledBy).getByText("?")).toBeTruthy();
+    expect(within(within(inspector).getByRole("region", { name: "Calls" })).getByText(/high · jedi/)).toBeTruthy();
+  });
 });

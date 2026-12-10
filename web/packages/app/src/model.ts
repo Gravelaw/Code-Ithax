@@ -58,3 +58,19 @@ export const KIND_TAG: Record<string, string> = {
   block: "blk",
   cell: "cell",
 };
+
+/** Confidence marker from the edge table: none for high, ~ for medium, ? for low. */
+export const CONFIDENCE_MARK: Record<Edge["confidence"], string> = { high: "", medium: "~", low: "?" };
+
+/** Relation groups for the inspector, in reading order: who uses this, then what it uses. */
+export const RELATIONS: { dir: "in" | "out"; kinds: string[]; label: string }[] = [
+  { dir: "in", kinds: ["calls"], label: "Called by" },
+  { dir: "in", kinds: ["references", "reads", "writes"], label: "Referenced by" },
+  { dir: "in", kinds: ["tests", "covers"], label: "Tests" },
+  { dir: "in", kinds: ["inherits", "overrides"], label: "Subclasses and overrides" },
+  { dir: "in", kinds: ["imports"], label: "Imported by" },
+  { dir: "out", kinds: ["calls"], label: "Calls" },
+  { dir: "out", kinds: ["reads", "writes", "references"], label: "Reads and writes" },
+  { dir: "out", kinds: ["inherits", "overrides"], label: "Inherits from" },
+  { dir: "out", kinds: ["imports"], label: "Imports" },
+];

@@ -43,7 +43,7 @@ export function ExplorerScreen() {
     <Panes
       title="Explorer"
       meta={files.data ? `${files.data.length} files indexed · ${paletteKey} for commands` : undefined}
-      inspector={ws ? <SymbolInspector ws={ws} id={symbol} /> : null}
+      inspector={ws ? <SymbolInspector ws={ws} id={symbol} onSelect={select} /> : null}
     >
       {ws ? (
         <SymbolSearch ws={ws} langs={langs} selected={symbol} onSelect={select} />
