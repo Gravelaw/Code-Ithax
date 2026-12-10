@@ -4,6 +4,7 @@ import { type ReactNode, useMemo } from "react";
 import { Button, Tree, TreeItem, TreeItemContent } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { type CodeSymbol, type FileItem, KIND_TAG } from "../../model.ts";
+import { type Filters, NO_FILTERS, showsSymbol } from "./FocusFilters.tsx";
 
 type Folder = { name: string; path: string; folders: Map<string, Folder>; files: FileItem[] };
 
@@ -42,6 +43,18 @@ function Label({ caret, tag, children }: { caret: boolean; tag?: string; childre
   );
 }
 
+type OutlineItem = CodeSymbol & { children: CodeSymbol[] };
+
+/** The outline rows that show under the Symbols and Language filters. A hidden symbol takes its own
+ * row away, not its members: a shown method of a hidden class moves up to the file's level. */
+export function filterOutline(items: OutlineItem[], filters: Filters): OutlineItem[] {
+  return items.flatMap((s) => {
+    const children = s.children.filter((c) => showsSymbol(filters, c.kind, c.id));
+    if (showsSymbol(filters, s.kind, s.id)) return [{ ...s, children }];
+    return children.map((c) => ({ ...c, children: [] }));
+  });
+}
+
 function SymbolNode({ symbol, children }: { symbol: CodeSymbol; children?: ReactNode[] }) {
   return (
     <TreeItem id={symbol.id} textValue={symbol.name}>
@@ -55,7 +68,17 @@ function SymbolNode({ symbol, children }: { symbol: CodeSymbol; children?: React
   );
 }
 
-function FileNode({ ws, file, expanded }: { ws: string; file: FileItem; expanded: boolean }) {
+function FileNode({
+  ws,
+  file,
+  expanded,
+  filters,
+}: {
+  ws: string;
+  file: FileItem;
+  expanded: boolean;
+  filters: Filters;
+}) {
   const api = useApi();
   const outline = useQuery({
     queryKey: ["outline", ws, file.path],
@@ -64,6 +87,7 @@ function FileNode({ ws, file, expanded }: { ws: string; file: FileItem; expanded
       must((await api.GET("/api/v1/ws/{ws}/outline", { params: { path: { ws }, query: { path: file.path } } })).data),
   });
   const name = file.path.split("/").pop() ?? file.path;
+  const items = outline.data ? filterOutline(outline.data.items, filters) : [];
   return (
     <TreeItem id={`#file:${file.path}`} textValue={name}>
       <TreeItemContent>
@@ -75,8 +99,14 @@ function FileNode({ ws, file, expanded }: { ws: string; file: FileItem; expanded
             <span className="cx-empty">No symbols.</span>
           </TreeItemContent>
         </TreeItem>
+      ) : outline.data && items.length === 0 ? (
+        <TreeItem key="filtered" id={`#filtered:${file.path}`} textValue="No symbols match the filters">
+          <TreeItemContent>
+            <span className="cx-empty">No symbols match the Symbols filter.</span>
+          </TreeItemContent>
+        </TreeItem>
       ) : outline.data ? (
-        outline.data.items.map((s) => (
+        items.map((s) => (
           <SymbolNode key={s.id} symbol={s}>
             {s.children.map((c) => (
               <SymbolNode key={c.id} symbol={c} />
@@ -100,55 +130,74 @@ function FileNode({ ws, file, expanded }: { ws: string; file: FileItem; expanded
   );
 }
 
-function FolderNode({ ws, folder, expanded }: { ws: string; folder: Folder; expanded: Set<string> }) {
+type Rows = { ws: string; folder: Folder; expanded: Set<string>; filters: Filters };
+
+function FolderNode({ ws, folder, expanded, filters }: Rows) {
   return (
     <TreeItem id={`#dir:${folder.path}`} textValue={folder.name}>
       <TreeItemContent>
         <Label caret>{`${folder.name}/`}</Label>
       </TreeItemContent>
-      <Children ws={ws} folder={folder} expanded={expanded} />
+      <Children ws={ws} folder={folder} expanded={expanded} filters={filters} />
     </TreeItem>
   );
 }
 
-function Children({ ws, folder, expanded }: { ws: string; folder: Folder; expanded: Set<string> }) {
+function Children({ ws, folder, expanded, filters }: Rows) {
   return (
     <>
       {[...folder.folders.values()].map((f) => (
-        <FolderNode key={f.path} ws={ws} folder={f} expanded={expanded} />
+        <FolderNode key={f.path} ws={ws} folder={f} expanded={expanded} filters={filters} />
       ))}
       {folder.files.map((f) => (
-        <FileNode key={f.path} ws={ws} file={f} expanded={expanded.has(`#file:${f.path}`)} />
+        <FileNode key={f.path} ws={ws} file={f} expanded={expanded.has(`#file:${f.path}`)} filters={filters} />
       ))}
     </>
   );
 }
 
-/** Folders, files and their symbols (VIEW-03). Symbols load when a file opens. */
+/** Folders, files and their symbols (VIEW-03). Symbols load when a file opens. The Language filter
+ * hides files (and folders left empty), the Symbols filter hides outline rows (VIEW-05). */
 export function FileTree(props: {
   ws: string;
   files: FileItem[];
+  filters?: Filters;
   expanded: Set<string>;
   onExpandedChange: (keys: Set<string>) => void;
   selected?: string;
   onSelectSymbol: (id: string) => void;
 }) {
-  const root = useMemo(() => buildTree(props.files), [props.files]);
+  const filters = props.filters ?? NO_FILTERS;
+  const shown = useMemo(
+    () => props.files.filter((f) => !filters.hideLangs.includes(f.lang)),
+    [props.files, filters.hideLangs],
+  );
+  const root = useMemo(() => buildTree(shown), [shown]);
+  const hidden = props.files.length - shown.length;
   return (
-    <Tree
-      aria-label="Files"
-      className="cx-tree"
-      selectionMode="single"
-      selectedKeys={props.selected ? [props.selected] : []}
-      expandedKeys={props.expanded}
-      onExpandedChange={(keys) => props.onExpandedChange(new Set([...keys].map(String)))}
-      onSelectionChange={(keys) => {
-        const id = [...(keys as Set<string>)][0];
-        if (id && !id.startsWith("#")) props.onSelectSymbol(id); // # marks folder, file and status rows
-      }}
-      renderEmptyState={() => <p className="cx-empty">No indexed files yet.</p>}
-    >
-      <Children ws={props.ws} folder={root} expanded={props.expanded} />
-    </Tree>
+    <>
+      {hidden > 0 && (
+        <p className="cx-faint">
+          {hidden} {hidden === 1 ? "file is" : "files are"} hidden by the Language filter.
+        </p>
+      )}
+      <Tree
+        aria-label="Files"
+        className="cx-tree"
+        selectionMode="single"
+        selectedKeys={props.selected ? [props.selected] : []}
+        expandedKeys={props.expanded}
+        onExpandedChange={(keys) => props.onExpandedChange(new Set([...keys].map(String)))}
+        onSelectionChange={(keys) => {
+          const id = [...(keys as Set<string>)][0];
+          if (id && !id.startsWith("#")) props.onSelectSymbol(id); // # marks folder, file and status rows
+        }}
+        renderEmptyState={() => (
+          <p className="cx-empty">{hidden > 0 ? "No files match the Language filter." : "No indexed files yet."}</p>
+        )}
+      >
+        <Children ws={props.ws} folder={root} expanded={props.expanded} filters={filters} />
+      </Tree>
+    </>
   );
 }
