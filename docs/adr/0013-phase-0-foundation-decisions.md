@@ -152,11 +152,33 @@ principal engineer or principal solutions architect (`.github/review-roles.json`
 - Enforcement needs branch protection on `main` that requires the `role-review` check (and code-owner
   review for `.github/`, `AGENTS.md` and `CLAUDE.md`).
 
-### ADR-25 addendum: a code-reviewer role for every code change
+### ADR-25 addendum: a code-reviewer role for code changes
 
 The three protected-file roles left ordinary code changes with only CI and an external reviewer (Codex),
-which was often unavailable. A fourth role, the code reviewer, reviews every change to `src/**`,
-`scripts/**`, `tests/**` and `pyproject.toml`. It gets `AGENTS.md` from the base branch as its rules and
-checks correctness, security, layering, tests and data safety. Only blocking findings fail the check;
-style is left to ruff and mypy. Codex review is no longer needed and can be turned off in its own
-settings. Cost: one Claude call per pull request that touches code, more when protected files change.
+which was often unavailable because of its usage limits. A fourth role, the code reviewer, now reviews
+changes to code.
+
+- **Scope.** `src/**`, `scripts/**`, `tests/**` and `pyproject.toml`. Not covered: `.github/`,
+  `AGENTS.md` and `CLAUDE.md` (owned by a person, CODEOWNERS), lockfiles, docs other than ADRs, and
+  any future source tree outside these paths (for example `web/`), which must be added to
+  `.github/review-roles.json` when it appears.
+- **Rules it applies.** Each role in `.github/review-roles.json` may list `context` files. The code
+  reviewer lists `AGENTS.md`. Like the role prompts, context files are read from the base branch
+  checkout, never from the pull request head, so a pull request cannot change the rules it is judged by.
+- **Pass and fail.** The same fail-closed rule as the other roles. The role passes only when the verdict
+  is "approve" and no finding is marked blocking. A "request_changes" verdict fails even if every
+  finding is minor. No credentials, an API error and an unreadable answer all fail. The prompt tells
+  the reviewer to mark style and naming as minor and to use "request_changes" only for real defects
+  and rule breaks; ruff and mypy cover style.
+- **Large pull requests.** File contents past 400,000 characters are left out and named in the prompt,
+  which tells the reviewer to request changes if it cannot review properly. This is a judgement by the
+  reviewer, not an automatic failure; the AGENTS.md limit of about 400 changed lines per PR keeps
+  ordinary PRs far below the cap.
+- **Required check.** The code reviewer runs inside the same `role-review` job, so it is part of that
+  check wherever branch protection requires it.
+- **What is given up.** Codex ran a model from another vendor, so its blind spots differed from
+  Claude's. Dropping it leaves one LLM reviewer plus CI for ordinary code, and the prompt-injection
+  risk noted above now applies to all code review, not only protected files. CI tests, the
+  CODEOWNERS-owned reviewer config and the fail-closed rule limit the damage. Codex can be kept as an
+  extra, non-required reviewer if its cost and availability allow; this repository turns it off.
+- **Cost.** One Claude call per role per pull request push that touches that role's paths.

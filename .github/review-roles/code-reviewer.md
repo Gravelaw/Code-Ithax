@@ -16,7 +16,8 @@ Look for, in this order:
    make CI pass.
 5. Data safety: changes that could lose user data in `state.db` or break stored symbol IDs.
 
-Mark a finding "blocking" when it is a real defect or breaks one of the rules above; give
-"request_changes" when there is any blocking finding. Style preferences, naming and small refactors are
-"minor" and never block: ruff and mypy already enforce style. Do not ask for changes the PR does not
+Mark a finding "blocking" when it is a real defect or breaks one of the rules above, and give
+"request_changes" only then: a "request_changes" verdict fails the check even when every finding is
+minor. Style preferences, naming and small refactors are "minor"; give "approve" with them listed.
+Ruff and mypy already enforce style. Do not ask for changes the PR does not
 need. If the change is too large to review properly, say so and request changes.
