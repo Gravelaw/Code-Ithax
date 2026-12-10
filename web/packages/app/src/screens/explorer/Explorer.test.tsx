@@ -5,11 +5,13 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../../App.tsx";
+import { ApiContext } from "../../api.tsx";
 import type { FileItem } from "../../model.ts";
 import { buildCallTree, pruneCalls } from "./CallTree.tsx";
 import { buildTree, filterOutline } from "./FileTree.tsx";
 import { NO_FILTERS } from "./FocusFilters.tsx";
 import { showCommand } from "./OpenInEditor.tsx";
+import { References } from "./References.tsx";
 import { IDENT } from "./SymbolInspector.tsx";
 
 const sym = (name: string, kind = "function") => ({
@@ -35,7 +37,7 @@ type Options = {
   outline?: "empty" | 404 | 500;
   editorCommand?: string[];
   editorOpen?: 422;
-  editorLinks?: 500;
+  editorLinks?: 404 | 500;
   editorSettings?: 500;
 };
 
@@ -803,6 +805,12 @@ describe("open in editor", () => {
     const failed = await screen.findByRole("dialog", { name: "Open in editor" });
     expect(await within(failed).findByText("Could not get the editor links. Reload to try again.")).toBeTruthy();
     cleanup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { editorLinks: 404 });
+    const again = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(again).findByRole("button", { name: "Open in editor" }));
+    const gone = await screen.findByRole("dialog", { name: "Open in editor" });
+    expect(await within(gone).findByText("This symbol is not in the index any more. Search again.")).toBeTruthy();
+    cleanup();
     const { dialog } = await open({ editorCommand: ["code"], editorSettings: 500 });
     expect(await within(dialog).findByText("Could not read your editor command.")).toBeTruthy();
   });
@@ -838,6 +846,31 @@ describe("buildTree", () => {
     const a = root.folders.get("a");
     expect(a?.files.map((x) => x.path)).toEqual(["a/d.py"]);
     expect(a?.folders.get("b")?.files.map((x) => x.path)).toEqual(["a/b/c.py"]);
+  });
+});
+
+describe("References with every language hidden", () => {
+  it("shows no uses and asks the server nothing, rather than dropping the language filter", async () => {
+    const requests: string[] = [];
+    const fetch = (async (req: Request) => {
+      requests.push(req.url);
+      return new Response("{}", { status: 500 });
+    }) as unknown as typeof globalThis.fetch;
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiContext.Provider value={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })}>
+          <References
+            ws="w1"
+            id="py:app/area.py:total_area"
+            filters={{ ...NO_FILTERS, hideLangs: ["py"] }}
+            langs={["py"]}
+            onSelect={() => {}}
+          />
+        </ApiContext.Provider>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText("No uses match these filters. Clear filters to see them all.")).toBeTruthy();
+    expect(requests).toEqual([]);
   });
 });
 

@@ -73,5 +73,6 @@ describe("reference symbol and language params", () => {
   it("sends the languages left when one is hidden", () => {
     expect(langsParam(["py", "ts"], [])).toBeUndefined();
     expect(langsParam(["cpp", "py", "ts"], ["py"])).toBe("cpp,ts");
+    expect(langsParam(["py"], ["py"])).toBe("");
   });
 });

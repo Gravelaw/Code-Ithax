@@ -50,7 +50,9 @@ export function References({
   const kinds = referenceKindsParam(filters.kinds);
   const symbolKinds = symbolKindsParam(filters.symbols);
   const langs = langsParam(present, filters.hideLangs);
+  const noLanguage = langs === ""; // every known language is hidden: nothing can match
   const pages = useInfiniteQuery({
+    enabled: !noLanguage,
     // The server applies both filters before paging, so `total` counts only the uses they let through.
     queryKey: ["references", ws, id, minConfidence, kinds, symbolKinds, langs],
     initialPageParam: 0,
@@ -78,6 +80,7 @@ export function References({
         ).data,
       ),
   });
+  if (noLanguage) return <p className="cx-empty">No uses match these filters. Clear filters to see them all.</p>;
   if (pages.isError) return <p className="cx-empty">Could not load the references. {pages.error.message}</p>;
   if (!pages.data) return <p className="cx-empty">Loading the references.</p>;
   const sites = pages.data.pages.flatMap((p) => p.items);

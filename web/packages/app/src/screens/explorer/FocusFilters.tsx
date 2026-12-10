@@ -76,7 +76,8 @@ export function symbolKindsParam(symbols: string[]): string | undefined {
 }
 
 /** The `langs` query parameter of /references: the languages present and not hidden; none when no
- * language is hidden. */
+ * language is hidden. An empty string means every known language is hidden: the caller shows no uses
+ * rather than sending no filter, so a filter that is on never widens the list. */
 export function langsParam(present: string[], hideLangs: string[]): string | undefined {
   if (hideLangs.length === 0) return undefined;
   return present.filter((l) => !hideLangs.includes(l)).join(",");
