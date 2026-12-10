@@ -7,6 +7,7 @@ import { type Edge, KIND_TAG, RELATIONS, type SymbolDetail } from "../../model.t
 import { CallTree } from "./CallTree.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
 import { type Filters, graphOnlyNarrowed, listNarrowed, passes } from "./FocusFilters.tsx";
+import { OpenInEditor } from "./OpenInEditor.tsx";
 import { References } from "./References.tsx";
 
 function EdgeRow({ edge, showKind, onSelect }: { edge: Edge; showKind: boolean; onSelect: (id: string) => void }) {
@@ -231,7 +232,10 @@ export function SymbolInspector({
       <p className="cx-faint">
         <span className="cx-tag">{KIND_TAG[s.kind] ?? s.kind}</span> {s.path}:{s.start_line}–{s.end_line}
       </p>
-      <h2 className="cx-symbol-name">{s.qualname}</h2>
+      <div className="cx-symbol-head">
+        <h2 className="cx-symbol-name">{s.qualname}</h2>
+        <OpenInEditor ws={ws} id={s.id} />
+      </div>
       {graphOnlyNarrowed(filters) && (
         <p className="cx-faint">
           The Symbols and Language filters narrow the focus graph and the file tree, not these lists.

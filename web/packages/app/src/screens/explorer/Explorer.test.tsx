@@ -9,6 +9,7 @@ import type { FileItem } from "../../model.ts";
 import { buildCallTree } from "./CallTree.tsx";
 import { buildTree, filterOutline } from "./FileTree.tsx";
 import { NO_FILTERS } from "./FocusFilters.tsx";
+import { showCommand } from "./OpenInEditor.tsx";
 import { IDENT } from "./SymbolInspector.tsx";
 
 const sym = (name: string, kind = "function") => ({
@@ -32,6 +33,8 @@ type Options = {
   symbolStatus?: number;
   extraEdge?: boolean;
   outline?: "empty" | 404 | 500;
+  editorCommand?: string[];
+  editorOpen?: 422;
 };
 
 function setup(path = "/explorer", opts: Options = {}) {
@@ -204,6 +207,21 @@ function setup(path = "/explorer", opts: Options = {}) {
               }
             : { root: "py:m.py:total_area", direction: "out", depth: 1, nodes: [], edges: [], truncated: false };
         }
+        case "/api/v1/ws/w1/editor":
+          return {
+            path: "/src/shapes/app/area.py",
+            line: 3,
+            column: 1,
+            links: {
+              vscode: "vscode://file/src/shapes/app/area.py:3:1",
+              jetbrains: "idea://open?file=%2Fsrc%2Fshapes%2Fapp%2Farea.py&line=3&column=1",
+            },
+            command: Boolean(opts.editorCommand),
+          };
+        case "/api/v1/ws/w1/editor/open":
+          return { launched: true, path: "/src/shapes/app/area.py", line: 3 };
+        case "/api/v1/settings/editor":
+          return { command: opts.editorCommand ?? [] };
         default:
           return { status: 404 };
       }
@@ -213,8 +231,11 @@ function setup(path = "/explorer", opts: Options = {}) {
         ? opts.symbolStatus
         : url.pathname.endsWith("/outline") && typeof opts.outline === "number"
           ? opts.outline
-          : 200;
-    return new Response(JSON.stringify(status === 200 ? body : { status }), {
+          : url.pathname.endsWith("/editor/open") && opts.editorOpen
+            ? opts.editorOpen
+            : 200;
+    const problem = status === 422 ? { status, detail: "cannot start 'nano-x': not found" } : { status };
+    return new Response(JSON.stringify(status === 200 ? body : problem), {
       status,
       headers: { "content-type": "application/json" },
     });
@@ -675,6 +696,12 @@ describe("file tree under the Symbols filter", () => {
   });
 });
 
+describe("showCommand", () => {
+  it("quotes arguments with spaces", () => {
+    expect(showCommand(["/Applications/My Editor", "{path}"])).toBe('"/Applications/My Editor" {path}');
+  });
+});
+
 describe("filterOutline", () => {
   const item = (name: string, kind: string, children: ReturnType<typeof sym>[] = []) => ({
     ...sym(name, kind),
@@ -691,6 +718,41 @@ describe("filterOutline", () => {
     expect(out.map((s) => [s.name, s.children.length])).toEqual([["area", 0]]);
     const kept = filterOutline(items, { ...NO_FILTERS, symbols: ["class", "method"] });
     expect(kept.map((s) => [s.name, s.children.map((c) => c.name)])).toEqual([["Shape", ["area"]]]);
+  });
+});
+
+describe("open in editor", () => {
+  const open = async (opts: Options) => {
+    const user = userEvent.setup();
+    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", opts);
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("button", { name: "Open in editor" }));
+    const dialog = await screen.findByRole("dialog", { name: "Open in editor" });
+    return { user, requests, dialog };
+  };
+  it("offers the VS Code and JetBrains links, and how to set a command when none is set", async () => {
+    const { requests, dialog } = await open({});
+    expect(within(dialog).getByRole("link", { name: "VS Code" }).getAttribute("href")).toBe(
+      "vscode://file/src/shapes/app/area.py:3:1",
+    );
+    expect(within(dialog).getByRole("link", { name: "JetBrains IDE" }).getAttribute("href")).toContain("idea://open");
+    expect(within(dialog).getByText("codeithax editor set -- PROGRAM ARGS")).toBeTruthy();
+    expect(within(dialog).queryByRole("button", { name: "Your command" })).toBeNull();
+    expect(within(dialog).queryByRole("textbox")).toBeNull(); // the command is never edited here (ADR-30)
+    const asked = requests.find((u) => u.pathname === "/api/v1/ws/w1/editor");
+    expect(asked?.searchParams.get("id")).toBe("py:app/area.py:total_area");
+  });
+  it("shows the person's command and runs it on the server", async () => {
+    const { user, requests, dialog } = await open({ editorCommand: ["code", "-g", "{path}:{line}"] });
+    expect(await within(dialog).findByText("code -g {path}:{line}")).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "Your command" }));
+    expect(await within(dialog).findByText("Started.")).toBeTruthy();
+    expect(requests.some((u) => u.pathname === "/api/v1/ws/w1/editor/open")).toBe(true);
+  });
+  it("says why the command could not start", async () => {
+    const { user, dialog } = await open({ editorCommand: ["nano-x"], editorOpen: 422 });
+    await user.click(await within(dialog).findByRole("button", { name: "Your command" }));
+    expect(await within(dialog).findByText("cannot start 'nano-x': not found")).toBeTruthy();
   });
 });
 
