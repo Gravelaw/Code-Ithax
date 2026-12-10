@@ -44,6 +44,7 @@ class EdgeOut(BaseModel):
     line: int | None
     args: str | None
     other_kind: str
+    other_parent: str | None
 
 
 class SymbolSearchOut(BaseModel):
@@ -154,6 +155,7 @@ class FocusNodeOut(BaseModel):
     name: str
     kind: str
     path: str
+    parent: str | None  # the symbol it is a member of (class, namespace, function); None at top level
     hop: int
 
 

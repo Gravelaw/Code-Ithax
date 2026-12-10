@@ -180,6 +180,19 @@ def test_edges_and_call_nodes_carry_the_other_symbols_kind(nav: tuple[Services, 
     assert kinds["py:pkg/app.py:<module>"] == "module"
 
 
+def test_focus_nodes_and_edges_name_their_parent(nav: tuple[Services, str, Path]) -> None:
+    services, wid, _ = nav
+    nodes = {n["id"]: n["parent"] for n in services.focus_graph(wid, SQUARE, hops=2)["nodes"]}
+    assert nodes[SQUARE] == "py:pkg/geometry.py:<module>"  # the focus itself
+    assert nodes["py:pkg/geometry.py:Circle.area"] == "py:pkg/geometry.py:Circle"  # a method: its class
+    assert nodes["py:pkg/app.py:<module>"] is None  # a module is top level
+    callers = services.symbol_edges(wid, SQUARE, "in")["items"]
+    assert {(e["other_id"], e["other_parent"]) for e in callers} == {
+        ("py:pkg/app.py:main", "py:pkg/app.py:<module>"),
+        ("py:pkg/geometry.py:Circle.area", "py:pkg/geometry.py:Circle"),
+    }
+
+
 async def test_remote_backend_routes() -> None:
     seen: list[httpx.URL] = []
 

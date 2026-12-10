@@ -604,7 +604,16 @@ class Services:
             root = store.get_symbol(symbol_id)
             if root is None:
                 raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
-            nodes = {root.id: {"id": root.id, "name": root.name, "kind": root.kind, "path": root.path, "hop": 0}}
+            nodes = {
+                root.id: {
+                    "id": root.id,
+                    "name": root.name,
+                    "kind": root.kind,
+                    "path": root.path,
+                    "parent": root.parent_id,
+                    "hop": 0,
+                }
+            }
             edges: dict[tuple[str, str, str], dict[str, Any]] = {}
             frontier, truncated = [root.id], False
             for hop in range(1, hops + 1):
@@ -620,6 +629,7 @@ class Services:
                                 "name": e.other_name,
                                 "kind": e.other_kind,
                                 "path": e.other_path,
+                                "parent": e.other_parent,
                                 "hop": hop,
                             }
                             reached.append(e.other_id)
@@ -723,7 +733,7 @@ class Services:
 
     def _editor_target(self, symbol_id: str, path: str) -> None:
         if bool(symbol_id) == bool(path):
-            raise CodeIthaxError("bad_request", "give a symbol id or a file path, not both")
+            raise CodeIthaxError("bad_request", "give exactly one of id and path")
         if symbol_id:
             self._check_id(symbol_id)
         else:

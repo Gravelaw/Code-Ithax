@@ -236,6 +236,16 @@
           "other_name": {
             "type": "string"
           },
+          "other_parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "other_path": {
             "type": "string"
           },
@@ -252,7 +262,8 @@
           "resolver",
           "line",
           "args",
-          "other_kind"
+          "other_kind",
+          "other_parent"
         ],
         "type": "object"
       },
@@ -508,6 +519,16 @@
           "name": {
             "type": "string"
           },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "path": {
             "type": "string"
           }
@@ -517,6 +538,7 @@
           "name",
           "kind",
           "path",
+          "parent",
           "hop"
         ],
         "type": "object"
