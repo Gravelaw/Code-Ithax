@@ -384,6 +384,8 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/tree?path= | Tree children for a folder, file or class |
 | GET /ws/{ws}/symbols?q=&kind=&lang= | Full-text symbol search; kind and lang take comma-separated lists |
 | GET /ws/{ws}/symbols/{id} | Symbol detail, source span and counts |
+| GET /ws/{ws}/symbol/edges?id=&dir=&kinds=&min_confidence= | A symbol's edges of some kinds, one way (MCP `symbol_edges`) |
+| GET /ws/{ws}/references?id=&min_confidence=&limit=&offset= | Reference sites with confidence and resolver (MCP `find_references`) |
 | GET /ws/{ws}/graph/overview?level=module | Aggregated overview graph |
 | GET /ws/{ws}/graph/focus?id=&hops=2&min_confidence=&limit=&kinds= | Neighbourhood graph: 1 to 3 hops both ways, capped at 2,000 nodes (MCP `focus_graph`) |
 | GET /ws/{ws}/graph/calltree/{id}?dir=out | Layered call tree |
