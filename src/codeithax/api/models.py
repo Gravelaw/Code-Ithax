@@ -14,6 +14,9 @@ class WorkspaceOut(BaseModel):
     name: str
     trusted: bool
     counts: dict[str, int]
+    # off: not watched (serve --no-watch); polling: the OS refused more watches, so the folder is
+    # scanned every second instead; stopped: watching failed, so saved files are not re-indexed.
+    watch: Literal["off", "watching", "polling", "stopped"]
 
 
 class SymbolOut(BaseModel):

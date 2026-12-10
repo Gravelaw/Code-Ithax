@@ -59,6 +59,10 @@ class Workspace:
     lock: OwnerLock
     # Held by every index pass, a job or the watcher's, so two never write the same files at once.
     index_lock: threading.Lock = field(default_factory=threading.Lock)
+    # Whether a full pass the watcher asked for is waiting to start. Its job clears this once it holds
+    # index_lock, so a change after that asks for another pass, and one before it is not queued twice.
+    full_pass_queued: bool = False
+    pass_flag_lock: threading.Lock = field(default_factory=threading.Lock)
 
     @property
     def trusted(self) -> bool:

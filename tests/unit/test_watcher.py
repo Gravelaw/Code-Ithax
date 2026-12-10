@@ -6,6 +6,7 @@ import shutil
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 import watchfiles
@@ -208,8 +209,70 @@ def test_a_changed_gitignore_takes_effect(watching: tuple[Services, str, Path]) 
 def test_no_watch_by_default(tmp_path: Path) -> None:
     services = Services(workers=1)
     try:
-        services.open_workspace(tmp_path)
+        assert services.open_workspace(tmp_path)["watch"] == "off"
         assert "index.watch" not in services.hello()["capabilities"]
         assert not services._watchers
+    finally:
+        services.close()
+
+
+def _system_jobs(services: Services, wid: str) -> list[dict[str, object]]:
+    return [j for j in services.list_jobs(wid) if j["started_by"] == "system"]
+
+
+def test_a_full_pass_runs_as_a_job(watching: tuple[Services, str, Path]) -> None:
+    """A changed ignore file needs a full pass: it runs as an index job, with progress and cancel."""
+    services, wid, root = watching
+    _write(root, ".gitignore", "pkg/shapes.py\n")
+    _until(lambda: services.workspaces.get(wid).store.file_row("pkg/shapes.py") is None)
+    jobs = _system_jobs(services, wid)
+    assert [(j["type"], j["state"]) for j in jobs] == [("index", "done")]
+
+
+def test_full_pass_requests_wait_as_one_job(watching: tuple[Services, str, Path]) -> None:
+    services, wid, _root = watching
+    ws = services.workspaces.get(wid)
+    with ws.index_lock:  # an index is running: requests queue behind it, as one pass
+        for _ in range(3):
+            services._on_files_changed(ws, None)
+        assert len(_system_jobs(services, wid)) == 1
+    _until(lambda: _system_jobs(services, wid)[0]["state"] == "done")
+    services._on_files_changed(ws, None)  # the first pass has started, so a new change needs a new one
+    _until(lambda: len(_system_jobs(services, wid)) == 2)
+
+
+def test_the_os_watch_limit_falls_back_to_polling(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[bool | None] = []
+
+    def fake_watch(*paths: Path, force_polling: bool | None = None, stop_event: Any = None, **kw: Any) -> Any:
+        calls.append(force_polling)
+        if not force_polling:
+            raise OSError('OS file watch limit reached. about ["/p"]')
+        yield {(watchfiles.Change.modified, str(paths[0] / "a.py"))}
+        stop_event.wait()
+
+    monkeypatch.setattr(watchfiles, "watch", fake_watch)
+    states: list[tuple[str, str]] = []
+    seen: list[set[str] | None] = []
+    watcher = Watcher(tmp_path, seen.append, on_state=lambda state, reason: states.append((state, reason)))
+    watcher.start()
+    _until(lambda: bool(seen))
+    watcher.stop()
+    assert calls == [None, True] and seen == [{"a.py"}]
+    assert watcher.state == "polling" and states[0][0] == "polling" and "max_user_watches" in states[0][1]
+
+
+def test_watching_that_fails_is_reported_stopped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_watch(*paths: Path, **kw: Any) -> Any:
+        raise RuntimeError("no such folder")
+        yield set()
+
+    monkeypatch.setattr(watchfiles, "watch", fake_watch)
+    services = Services(workers=1, watch=True)
+    try:
+        wid = str(services.open_workspace(tmp_path)["id"])
+        _until(lambda: services.workspace(wid)["watch"] == "stopped")
+        events = [e for e in services.bus.since(0) or [] if e.type == "watch.state"]
+        assert events[-1].data["state"] == "stopped" and "no such folder" in events[-1].data["reason"]
     finally:
         services.close()

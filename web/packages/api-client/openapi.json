@@ -682,6 +682,16 @@
           "trusted": {
             "title": "Trusted",
             "type": "boolean"
+          },
+          "watch": {
+            "enum": [
+              "off",
+              "watching",
+              "polling",
+              "stopped"
+            ],
+            "title": "Watch",
+            "type": "string"
           }
         },
         "required": [
@@ -689,7 +699,8 @@
           "root",
           "name",
           "trusted",
-          "counts"
+          "counts",
+          "watch"
         ],
         "title": "WorkspaceOut",
         "type": "object"
