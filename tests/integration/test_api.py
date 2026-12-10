@@ -113,6 +113,19 @@ def test_source_and_typed_schema(client: TestClient, services: Services, py_smal
     assert search["schema"]["$ref"].endswith("/SymbolSearchOut")
 
 
+def test_definition_and_references(client: TestClient, services: Services, py_small: Path) -> None:
+    wid = _open_and_index(client, services, py_small)
+    out = client.get(f"/api/v1/ws/{wid}/definition", params={"path": "pkg/app.py", "line": 10, "column": 12}).json()
+    assert out["match"] == "reference" and out["symbol"]["id"] == "py:pkg/geometry.py:square"
+    assert out["confidence"] == "medium" and out["kind"] == "calls"
+    refs = client.get(f"/api/v1/ws/{wid}/references", params={"id": "py:pkg/geometry.py:square", "limit": 2}).json()
+    assert refs["total"] == 3 and len(refs["items"]) == 2 and refs["items"][0]["path"] == "pkg/app.py"
+    r = client.get(f"/api/v1/ws/{wid}/definition", params={"path": "pkg/app.py", "line": 0, "column": 1})
+    assert r.status_code == 400
+    names = set(client.get("/openapi.json").json()["components"]["schemas"])
+    assert {"DefinitionOut", "ReferencesOut", "SiteOut"} <= names
+
+
 def test_file_status(client: TestClient, services: Services, py_small: Path) -> None:
     wid = _open_and_index(client, services, py_small)
     out = client.get(f"/api/v1/ws/{wid}/files").json()
@@ -140,7 +153,7 @@ def test_websocket_hello_request_and_events(client: TestClient, services: Servic
         ws.send_text(json.dumps({"type": "hello", "since": 0}))
         hello = ws.receive_json()
         assert hello["type"] == "hello"
-        assert {"symbols.search", "symbols.search.filters", "files.status", "files.source"} <= set(
+        assert {"symbols.search", "symbols.search.filters", "files.status", "files.source", "nav.definition"} <= set(
             hello["capabilities"]
         )
         replay = [ws.receive_json() for _ in range(hello["seq"])]

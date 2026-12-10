@@ -88,6 +88,36 @@ class FileStatusOut(BaseModel):
     offset: int
 
 
+class DefinitionOut(BaseModel):
+    path: str
+    line: int
+    column: int
+    name: str | None
+    match: Literal["reference", "definition", "enclosing", "none"]
+    symbol: SymbolOut | None
+    kind: str | None = None
+    confidence: Literal["high", "medium", "low"] | None = None
+    how: str | None = None
+
+
+class SiteOut(BaseModel):
+    user_id: str
+    user_name: str
+    path: str
+    line: int | None
+    kind: str
+    confidence: Literal["high", "medium", "low"]
+    resolver: str
+
+
+class ReferencesOut(BaseModel):
+    symbol_id: str
+    total: int
+    limit: int
+    offset: int
+    items: list[SiteOut]
+
+
 class SourceOut(BaseModel):
     path: str
     lang: str

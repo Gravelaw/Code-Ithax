@@ -65,6 +65,8 @@ class RemoteBackend:
         "file_outline": ("GET", "/api/v1/ws/{workspace}/outline"),
         "file_source": ("GET", "/api/v1/ws/{workspace}/source"),
         "project_stats": ("GET", "/api/v1/ws/{workspace}/stats"),
+        "go_to_definition": ("GET", "/api/v1/ws/{workspace}/definition"),
+        "find_references": ("GET", "/api/v1/ws/{workspace}/references"),
         "file_status": ("GET", "/api/v1/ws/{workspace}/files"),
         "start_index": ("POST", "/api/v1/ws/{workspace}/index"),
         "job_status": ("GET", "/api/v1/ws/{workspace}/jobs/{job_id}"),
@@ -190,6 +192,25 @@ def build_mcp(backend: Backend) -> MCPServer:
             include_tests=include_tests,
             include_generated=include_generated,
             limit=limit,
+        )
+
+    @mcp.tool(
+        description="What the name at a line and column of a file refers to: its definition, with how "
+        "sure the index is (confidence) and how it was found. line and column are 1-based. match is "
+        "'reference', 'definition' (you are on the symbol's own name), 'enclosing' (no name there: the "
+        "symbol around the line) or 'none'. A reference with no symbol is unresolved, or a library "
+        "when how is 'external'."
+    )
+    async def go_to_definition(workspace: str, path: str, line: int, column: int) -> Any:
+        return await backend.call("go_to_definition", workspace=workspace, path=path, line=line, column=column)
+
+    @mcp.tool(
+        description="Every place that uses a symbol (calls, imports, subclasses), by file and line, "
+        "with confidence and resolver. total counts them all; page with offset."
+    )
+    async def find_references(workspace: str, symbol_id: str, limit: int = 50, offset: int = 0) -> Any:
+        return await backend.call(
+            "find_references", workspace=workspace, symbol_id=symbol_id, limit=limit, offset=offset
         )
 
     @mcp.tool(

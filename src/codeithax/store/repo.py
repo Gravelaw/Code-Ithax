@@ -67,6 +67,32 @@ class EdgeRow:
 
 
 @dataclass(frozen=True, slots=True)
+class RefRow:
+    """A name used on one line, and what the index resolved it to."""
+
+    name: str
+    qualifier: str | None
+    kind: str
+    col: int  # 0-based byte column where the call or import starts
+    target_id: str | None  # None while unresolved, or for a library name
+    how: str | None  # local, import, name or precise; external for a library name
+    confidence: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class SiteRow:
+    """One place that uses a symbol: the user, and the file and line of the use."""
+
+    user_id: str
+    user_name: str
+    path: str
+    line: int | None
+    kind: str
+    confidence: str
+    resolver: str
+
+
+@dataclass(frozen=True, slots=True)
 class FileRow:
     """One file as the index last saw it. ``state`` is indexed, failed or skipped.
 
@@ -755,6 +781,78 @@ class Store:
             (*params, limit, offset),
         )
         return [self._symbol(r) for r in rows]
+
+    def symbols_around(self, path: str, line: int) -> list[SymbolRow]:
+        """Symbols of a file whose span holds ``line``, outermost first."""
+        rows = self._read(
+            self._SYMBOL_SELECT + " WHERE fp.s=? AND sy.start_line<=? AND sy.end_line>=? ORDER BY sy.start_line, "
+            "sy.end_line DESC",
+            (path, line, line),
+        )
+        return [self._symbol(r) for r in rows]
+
+    def refs_on_line(self, path: str, line: int) -> list[RefRow]:
+        """Names used on one line of a file, with what each resolved to."""
+        rows = self._read(
+            """SELECT n.s AS name, r.qualifier, r.kind, r.col, ds.s AS target, r.how,
+                      (SELECT MAX(ev.confidence) FROM idx.edge_evidence ev WHERE ev.ref_id=r.id) AS confidence
+               FROM idx.refs r JOIN idx.files f ON f.id=r.file_id JOIN idx.strs p ON p.id=f.path_sid
+               JOIN idx.strs n ON n.id=r.name_sid LEFT JOIN idx.strs ds ON ds.id=r.dst
+               WHERE p.s=? AND r.line=? ORDER BY r.col""",
+            (path, line),
+        )
+        return [
+            RefRow(
+                r["name"],
+                r["qualifier"],
+                EdgeKind(r["kind"]).name.lower(),
+                int(r["col"] or 0),
+                r["target"],
+                r["how"],
+                Confidence(r["confidence"]).name.lower() if r["confidence"] else None,
+            )
+            for r in rows
+        ]
+
+    def references(self, symbol_id: str, limit: int, offset: int) -> tuple[int, list[SiteRow]]:
+        """Every place that uses a symbol (calls, imports, inherits; not containment), by file and
+        line, and how many there are in all."""
+        target = "e.dst=(SELECT id FROM idx.strs WHERE s=?) AND e.kind<>? AND e.state=0"
+        params = (symbol_id, int(EdgeKind.CONTAINS))
+        with self.snapshot():
+            total = int(
+                self._read(
+                    "SELECT COUNT(*) FROM idx.edges e JOIN idx.edge_evidence ev ON ev.edge_id=e.id "
+                    f"JOIN idx.files f ON f.id=ev.file_id WHERE {target}",
+                    params,
+                )[0][0]
+            )
+            rows = self._read(
+                f"""SELECT us.s AS user_id, un.s AS user_name, fp.s AS path, ev.line, e.kind, ev.confidence,
+                           ev.resolver
+                    FROM idx.edges e
+                    JOIN idx.edge_evidence ev ON ev.edge_id=e.id
+                    JOIN idx.strs us ON us.id=e.src
+                    JOIN idx.symbols u ON u.sid=e.src
+                    JOIN idx.strs un ON un.id=u.name_sid
+                    JOIN idx.files f ON f.id=ev.file_id
+                    JOIN idx.strs fp ON fp.id=f.path_sid
+                    WHERE {target}
+                    ORDER BY fp.s, ev.line LIMIT ? OFFSET ?""",
+                (*params, limit, offset),
+            )
+        return total, [
+            SiteRow(
+                r["user_id"],
+                r["user_name"],
+                r["path"],
+                r["line"],
+                EdgeKind(r["kind"]).name.lower(),
+                Confidence(r["confidence"]).name.lower(),
+                Resolver(r["resolver"]).name.lower(),
+            )
+            for r in rows
+        ]
 
     def children(self, symbol_id: str) -> list[SymbolRow]:
         rows = self._read(self._SYMBOL_SELECT + " WHERE ps.s=? ORDER BY sy.start_line", (symbol_id,))

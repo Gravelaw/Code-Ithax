@@ -376,8 +376,8 @@ The MCP server gives agents the same index the UI uses, through 24 tools, 6 reso
 | get\_symbol | symbol\_id | Source, docstring, span, kind, note count, index freshness | None |
 | file\_outline | path | Symbols in the file as a tree | None |
 | module\_graph | path\_prefix, level (module or file) | Aggregated nodes and edges with counts | None |
-| go\_to\_definition | path, line, column | Symbol ID and location | None |
-| find\_references | symbol\_id, limit | Reference sites with confidence | None |
+| go\_to\_definition | path, line, column (1-based) | What the name there refers to: target symbol and location, confidence and how it was resolved; or the symbol's own definition, or the enclosing symbol | None |
+| find\_references | symbol\_id, limit, offset | Reference sites (user, file, line, kind) with confidence and resolver, and the total | None |
 | get\_callers | symbol\_id, depth, min\_confidence | Caller edges with resolver and confidence | None |
 | get\_callees | symbol\_id, depth, min\_confidence | Callee edges with resolver and confidence | None |
 | get\_tests\_for | symbol\_id | Tests with link type and last result | None |
