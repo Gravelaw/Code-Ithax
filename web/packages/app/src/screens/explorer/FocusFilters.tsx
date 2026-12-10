@@ -34,6 +34,15 @@ export function kindsParam(kinds: string[]): string | undefined {
     .join(",");
 }
 
+/** The `kinds` query parameter of /references for the picked kinds; none when all are picked. Uses of
+ * a symbol include coverage, so Tests sends `covers` here. */
+export function referenceKindsParam(kinds: string[]): string | undefined {
+  if (kinds.length === ALL_KINDS.length) return undefined;
+  return EDGE_KINDS.filter(([k]) => kinds.includes(k))
+    .flatMap(([, , sent]) => sent)
+    .join(",");
+}
+
 /** Whether one edge or use shows under the filters, for lists the client filters itself. A kind no
  * filter names (such as `contains`) always shows. */
 export function passes(f: Filters, kind: string, confidence: string): boolean {

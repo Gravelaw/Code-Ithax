@@ -175,8 +175,12 @@ function setup(path = "/explorer", opts: Options = {}) {
             confidence: "high",
             resolver: "jedi",
           });
-          const all = [site("run", "calls", 4), site("report", "reads", 9), site("setup", "writes", 2)];
-          return { symbol_id: "x", total: 3, limit: 2, offset, items: offset === 0 ? all.slice(0, 2) : all.slice(2) };
+          const kinds = url.searchParams.get("kinds")?.split(",");
+          const all = [site("run", "calls", 4), site("report", "reads", 9), site("setup", "writes", 2)].filter(
+            (s) => !kinds || kinds.includes(s.kind),
+          );
+          const items = offset === 0 ? all.slice(0, 2) : all.slice(2);
+          return { symbol_id: "x", total: all.length, limit: 2, offset, items };
         }
         case "/api/v1/ws/w1/symbol/calls": {
           const dir = url.searchParams.get("dir");
@@ -494,27 +498,33 @@ describe("filter bar over the inspector lists", () => {
     expect(within(inspector).getByRole("region", { name: "Called by" })).toBeTruthy();
   });
 
-  it("sends the confidence floor for references and hides the kinds left out", async () => {
+  it("sends the kinds and the confidence floor for references, and says when no use is left", async () => {
     const user = userEvent.setup();
     const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await user.click(await within(inspector).findByRole("tab", { name: "References" }));
     expect(await within(inspector).findByText("3 uses")).toBeTruthy();
+    const lastRefs = () => requests.filter((u) => u.pathname.endsWith("/references")).at(-1);
     await user.click(screen.getByRole("button", { name: /^Edges/ }));
     await user.click(screen.getByRole("checkbox", { name: /Reads/ }));
     await user.keyboard("{Escape}");
+    // The server pages by kind, so the count and the pages hold only the kinds still picked.
+    expect(await within(inspector).findByText("2 uses")).toBeTruthy();
     expect(within(inspector).queryByRole("region", { name: "Reads" })).toBeNull();
-    expect(within(inspector).getByText(/1 of those loaded hidden by the Edges filter/)).toBeTruthy();
+    expect(within(inspector).getByRole("region", { name: "Writes" })).toBeTruthy();
+    expect(lastRefs()?.searchParams.get("kinds")).toBe(
+      "calls,writes,references,tests,covers,inherits,overrides,imports",
+    );
     await user.click(screen.getByRole("button", { name: /^Confidence/ }));
     await user.click(screen.getByRole("radio", { name: "Medium or high" }));
-    await waitFor(() =>
-      expect(
-        requests
-          .filter((u) => u.pathname.endsWith("/references"))
-          .at(-1)
-          ?.searchParams.get("min_confidence"),
-      ).toBe("medium"),
-    );
+    await waitFor(() => expect(lastRefs()?.searchParams.get("min_confidence")).toBe("medium"));
+    await user.keyboard("{Escape}");
+    // Leave only Imports: no use is of that kind, so the tab says the filters left nothing.
+    await user.click(screen.getByRole("button", { name: /^Edges/ }));
+    for (const name of ["Calls", "Writes", "References", "Tests", "Inherits"])
+      await user.click(screen.getByRole("checkbox", { name: new RegExp(name) }));
+    await user.keyboard("{Escape}");
+    expect(await within(inspector).findByText(/No uses match these filters/)).toBeTruthy();
   });
 });
 
