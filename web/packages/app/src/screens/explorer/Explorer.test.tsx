@@ -5,6 +5,8 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../../App.tsx";
+import type { FileItem } from "../../model.ts";
+import { buildTree } from "./FileTree.tsx";
 
 const sym = (name: string, kind = "function") => ({
   id: `py:app/area.py:${name}`,
@@ -158,5 +160,23 @@ describe("explorer", () => {
     expect(within(calledBy).getByText(/low · treesitter/)).toBeTruthy();
     expect(within(calledBy).getByText("?")).toBeTruthy();
     expect(within(within(inspector).getByRole("region", { name: "Calls" })).getByText(/high · jedi/)).toBeTruthy();
+  });
+
+  it("shows the file tree in the rail", async () => {
+    setup();
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    expect(within(tree).getByText("app/")).toBeTruthy();
+    expect(within(tree).getByText("web/")).toBeTruthy();
+  });
+});
+
+describe("buildTree", () => {
+  it("nests files under their folders", () => {
+    const f = (path: string) => ({ path, lang: "py" }) as FileItem;
+    const root = buildTree([f("a/b/c.py"), f("a/d.py"), f("e.py")]);
+    expect(root.files.map((x) => x.path)).toEqual(["e.py"]);
+    const a = root.folders.get("a");
+    expect(a?.files.map((x) => x.path)).toEqual(["a/d.py"]);
+    expect(a?.folders.get("b")?.files.map((x) => x.path)).toEqual(["a/b/c.py"]);
   });
 });
