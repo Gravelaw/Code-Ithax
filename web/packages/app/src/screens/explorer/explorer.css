@@ -180,3 +180,25 @@
   color: var(--text-muted);
   font-weight: 600;
 }
+.cx-figure {
+  margin: 0;
+}
+.cx-source {
+  overflow-x: auto;
+  white-space: pre;
+  line-height: var(--type-code-sm-line);
+}
+.cx-source-n {
+  display: inline-block;
+  width: 4ch;
+  margin-right: var(--space-3);
+  color: var(--text-faint);
+  text-align: right;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.cx-banner {
+  padding: 10px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--soft);
+}

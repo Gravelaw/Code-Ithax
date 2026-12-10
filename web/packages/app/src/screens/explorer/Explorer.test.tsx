@@ -21,6 +21,8 @@ const sym = (name: string, kind = "function") => ({
   is_test: false,
 });
 
+let staleSource = false;
+
 function setup(path = "/explorer") {
   const requests: URL[] = [];
   const fetch = (async (req: Request) => {
@@ -71,6 +73,16 @@ function setup(path = "/explorer") {
               },
             ],
           };
+        case "/api/v1/ws/w1/source":
+          return {
+            path: "app/area.py",
+            lang: "py",
+            start_line: 3,
+            end_line: 4,
+            total_lines: 9,
+            lines: ["def total_area(w, h):", "    return w * h"],
+            stale: url.searchParams.get("start") === "3" && staleSource,
+          };
         default:
           return { status: 404 };
       }
@@ -106,7 +118,23 @@ describe("explorer", () => {
     await user.click(within(screen.getByRole("listbox", { name: "Search results" })).getByRole("option"));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     expect(await within(inspector).findByText("total_area")).toBeTruthy();
-    expect(within(inspector).getByText("def total_area(w, h)")).toBeTruthy();
+    expect((await within(inspector).findByLabelText(/app\/area\.py, lines 3/)).textContent).toContain("total_area");
+  });
+
+  it("shows the symbol's source lines, numbered, and warns when the file is stale", async () => {
+    staleSource = true;
+    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const pre = await within(inspector).findByLabelText("app/area.py, lines 3 to 4");
+    expect(pre.textContent).toBe("3def total_area(w, h):\n4    return w * h\n");
+    expect(within(inspector).getByRole("status").textContent).toMatch(/changed on disk/);
+    const src = requests.find((u) => u.pathname.endsWith("/source"));
+    expect([src?.searchParams.get("path"), src?.searchParams.get("start"), src?.searchParams.get("end")]).toEqual([
+      "app/area.py",
+      "3",
+      "9",
+    ]);
+    staleSource = false;
   });
 
   it("deep links to a symbol", async () => {

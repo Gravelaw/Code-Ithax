@@ -1,7 +1,7 @@
 import { ApiError } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
-import { useApi } from "../../api.tsx";
+import { must, useApi } from "../../api.tsx";
 import { CONFIDENCE_MARK, type Edge, KIND_TAG, RELATIONS, type SymbolDetail } from "../../model.ts";
 
 function EdgeRow({ edge, onSelect }: { edge: Edge; onSelect: (id: string) => void }) {
@@ -51,6 +51,51 @@ function Relations({ detail, onSelect }: { detail: SymbolDetail; onSelect: (id: 
   );
 }
 
+/** The symbol's own lines from the file (GET /source), numbered as in the editor. */
+function SourceView({ ws, symbol }: { ws: string; symbol: SymbolDetail }) {
+  const api = useApi();
+  const source = useQuery({
+    queryKey: ["source", ws, symbol.path, symbol.start_line, symbol.end_line],
+    queryFn: async () => {
+      const query = { path: symbol.path, start: symbol.start_line, end: symbol.end_line };
+      return must((await api.GET("/api/v1/ws/{ws}/source", { params: { path: { ws }, query } })).data);
+    },
+  });
+  if (source.isError) {
+    return (
+      <>
+        {symbol.signature && <pre className="cx-code">{symbol.signature}</pre>}
+        <p className="cx-empty">Could not load the source. {source.error.message}</p>
+      </>
+    );
+  }
+  if (!source.data) return <p className="cx-empty">Loading the source.</p>;
+  const src = source.data;
+  const numbered = src.lines.map((text, i) => ({ n: src.start_line + i, text }));
+  return (
+    <>
+      {src.stale && (
+        <p className="cx-banner" role="status">
+          This file changed on disk since it was indexed, so lines may be off. Re-index to update it.
+        </p>
+      )}
+      <figure className="cx-figure" aria-label={`${symbol.path}, lines ${src.start_line} to ${src.end_line}`}>
+        <pre className="cx-code cx-source">
+          {numbered.map(({ n, text }) => (
+            <span key={n} className="cx-source-line">
+              <span className="cx-source-n" aria-hidden="true">
+                {n}
+              </span>
+              {text}
+              {"\n"}
+            </span>
+          ))}
+        </pre>
+      </figure>
+    </>
+  );
+}
+
 /** The selected symbol: name, then Code and Relations tabs (spec: Inspector tabs; NAV-02). */
 export function SymbolInspector({ ws, id, onSelect }: { ws: string; id?: string; onSelect: (id: string) => void }) {
   const api = useApi();
@@ -58,8 +103,7 @@ export function SymbolInspector({ ws, id, onSelect }: { ws: string; id?: string;
     queryKey: ["symbol", ws, id],
     enabled: Boolean(id),
     queryFn: async () =>
-      (await api.GET("/api/v1/ws/{ws}/symbol", { params: { path: { ws }, query: { id: id ?? "" } } }))
-        .data as SymbolDetail,
+      must((await api.GET("/api/v1/ws/{ws}/symbol", { params: { path: { ws }, query: { id: id ?? "" } } })).data),
   });
   if (!id) return <p className="cx-empty">Select a symbol to see its code and relations.</p>;
   if (detail.isError) {
@@ -90,9 +134,8 @@ export function SymbolInspector({ ws, id, onSelect }: { ws: string; id?: string;
           </Tab>
         </TabList>
         <TabPanel id="code">
-          {s.signature && <pre className="cx-code">{s.signature}</pre>}
           {s.docstring && <p className="cx-reading">{s.docstring}</p>}
-          <p className="cx-empty">The source view needs a newer server.</p>
+          <SourceView ws={ws} symbol={s} />
         </TabPanel>
         <TabPanel id="relations">
           <Relations detail={s} onSelect={onSelect} />

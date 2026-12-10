@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
-import { useApi } from "../api.tsx";
+import { must, useApi } from "../api.tsx";
 import type { FileItem } from "../model.ts";
 import { paletteKey } from "../shell/Shell.tsx";
 import { useWorkspace } from "../workspace.ts";
@@ -23,9 +23,9 @@ export function useFiles(ws: string | undefined) {
         const res = await api.GET("/api/v1/ws/{ws}/files", {
           params: { path: { ws: ws ?? "" }, query: { limit: 500, offset } },
         });
-        const data = res.data as { items: FileItem[]; counts: Record<string, number> };
+        const data = must(res.data);
         all.push(...data.items);
-        const total = Object.values(data.counts).reduce((a, b) => a + b, 0);
+        const total = Object.values(data.counts).reduce((a: number, b: number) => a + b, 0);
         if (all.length >= total || data.items.length === 0) return all;
       }
     },
