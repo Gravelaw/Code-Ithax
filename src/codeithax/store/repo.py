@@ -659,6 +659,15 @@ class Store:
             else:
                 c.execute("DELETE FROM idx.meta WHERE key='facts_unresolved'")
 
+    def index_meta(self, key: str) -> str | None:
+        """A value the indexer keeps in index.db between passes (``js_config``)."""
+        row = _first(self._own("SELECT value FROM idx.meta WHERE key=?", (key,)))
+        return str(row[0]) if row else None
+
+    def set_index_meta(self, key: str, value: str) -> None:
+        with self.tx() as c:
+            c.execute("INSERT OR REPLACE INTO idx.meta(key, value) VALUES (?, ?)", (key, value))
+
     def import_bindings(self) -> dict[int, dict[str, tuple[str, str | None]]]:
         """file_id -> {alias: (module, name)}; the last binding of an alias in a file wins."""
         out: dict[int, dict[str, tuple[str, str | None]]] = {}
