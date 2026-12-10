@@ -2,8 +2,8 @@
 
 ADR-1 to ADR-12 are in the Architecture doc. Decisions made from Phase 0 on live in this folder.
 A new decision gets the next number; a decision that replaces an earlier one says which, and the
-earlier one gets a "Replaced by" line. Changes here are approved by the principal solutions
-architect role review (ADR-25).
+earlier one gets a "Replaced by" line. Changes here are reviewed against the ADR
+checks in AGENTS.md "Code Review Rules" (ADR-26).
 
 | ADR | Decision | File |
 |---|---|---|
@@ -19,4 +19,5 @@ architect role review (ADR-25).
 | 22 | References are stored; edges are derived from them | [0013](0013-phase-0-foundation-decisions.md#adr-22-references-are-stored-edges-are-derived-from-them) |
 | 23 | Logging and error codes | [0013](0013-phase-0-foundation-decisions.md#adr-23-logging-and-error-codes) |
 | 24 | Resource limits, not a sandbox | [0013](0013-phase-0-foundation-decisions.md#adr-24-resource-limits-not-a-sandbox) |
-| 25 | Role-review agents approve protected files | [0013](0013-phase-0-foundation-decisions.md#adr-25-role-review-agents-approve-protected-files) |
+| 25 | Role-review agents approve protected files (replaced by ADR-26) | [0013](0013-phase-0-foundation-decisions.md#adr-25-role-review-agents-approve-protected-files) |
+| 26 | Codex reviews pull requests; the role-review agents are removed | [0013](0013-phase-0-foundation-decisions.md#adr-26-codex-reviews-pull-requests-the-role-review-agents-are-removed) |
