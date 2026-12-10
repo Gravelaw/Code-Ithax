@@ -6,7 +6,7 @@ import type { FileItem } from "../model.ts";
 import { paletteKey } from "../shell/Shell.tsx";
 import { useWorkspace } from "../workspace.ts";
 import { FileTree } from "./explorer/FileTree.tsx";
-import { type Filters, FocusFilters, NO_FILTERS } from "./explorer/FocusFilters.tsx";
+import { type Filters, FocusFilters, isNarrowed, NO_FILTERS } from "./explorer/FocusFilters.tsx";
 import { FocusGraph } from "./explorer/FocusGraph.tsx";
 import { SymbolInspector } from "./explorer/SymbolInspector.tsx";
 import { SymbolSearch } from "./explorer/SymbolSearch.tsx";
@@ -84,12 +84,9 @@ export function ExplorerScreen() {
       {ws ? (
         <>
           <SymbolSearch ws={ws} langs={langs} selected={symbol} onSelect={select} />
-          {symbol && (
-            <>
-              <FocusFilters value={filters} langs={langCounts} onChange={setFilters} />
-              <FocusGraph ws={ws} id={symbol} filters={filters} onSelect={select} />
-            </>
-          )}
+          {/* The bar stays while a filter is on, so the tree it narrows can always be cleared. */}
+          {(symbol || isNarrowed(filters)) && <FocusFilters value={filters} langs={langCounts} onChange={setFilters} />}
+          {symbol && <FocusGraph ws={ws} id={symbol} filters={filters} onSelect={select} />}
         </>
       ) : failed ? (
         <p className="cx-empty">Could not load the workspace list. Reload to try again.</p>

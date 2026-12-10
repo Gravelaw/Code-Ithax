@@ -88,6 +88,8 @@ function FileNode({
   });
   const name = file.path.split("/").pop() ?? file.path;
   const items = outline.data ? filterOutline(outline.data.items, filters) : [];
+  const rows = (list: OutlineItem[]) => list.reduce((n, s) => n + 1 + s.children.length, 0);
+  const hiddenRows = outline.data ? rows(outline.data.items) - rows(items) : 0;
   return (
     <TreeItem id={`#file:${file.path}`} textValue={name}>
       <TreeItemContent>
@@ -100,19 +102,32 @@ function FileNode({
           </TreeItemContent>
         </TreeItem>
       ) : outline.data && items.length === 0 ? (
-        <TreeItem key="filtered" id={`#filtered:${file.path}`} textValue="No symbols match the filters">
+        <TreeItem key="filtered" id={`#filtered:${file.path}`} textValue="No symbols match these filters">
           <TreeItemContent>
-            <span className="cx-empty">No symbols match the Symbols filter.</span>
+            <span className="cx-empty">No symbols match these filters. Clear filters to see them all.</span>
           </TreeItemContent>
         </TreeItem>
       ) : outline.data ? (
-        items.map((s) => (
-          <SymbolNode key={s.id} symbol={s}>
-            {s.children.map((c) => (
-              <SymbolNode key={c.id} symbol={c} />
-            ))}
-          </SymbolNode>
-        ))
+        [
+          ...items.map((s) => (
+            <SymbolNode key={s.id} symbol={s}>
+              {s.children.map((c) => (
+                <SymbolNode key={c.id} symbol={c} />
+              ))}
+            </SymbolNode>
+          )),
+          ...(hiddenRows > 0
+            ? [
+                <TreeItem key="hidden" id={`#hidden:${file.path}`} textValue="Hidden by the filters">
+                  <TreeItemContent>
+                    <span className="cx-empty">
+                      {hiddenRows} {hiddenRows === 1 ? "symbol is" : "symbols are"} hidden by the Symbols filter.
+                    </span>
+                  </TreeItemContent>
+                </TreeItem>,
+              ]
+            : []),
+        ]
       ) : (
         <TreeItem key="loading" id={`#loading:${file.path}`} textValue="Loading">
           <TreeItemContent>
@@ -174,11 +189,14 @@ export function FileTree(props: {
   );
   const root = useMemo(() => buildTree(shown), [shown]);
   const hidden = props.files.length - shown.length;
+  // The selected symbol stays in focus when the tree hides it, as the Focus graph keeps its focus.
+  const selectedHidden = Boolean(props.selected && filters.hideLangs.includes(props.selected.split(":", 1)[0] ?? ""));
   return (
     <>
       {hidden > 0 && (
         <p className="cx-faint">
           {hidden} {hidden === 1 ? "file is" : "files are"} hidden by the Language filter.
+          {selectedHidden && " The selected symbol is among them; it stays in focus."}
         </p>
       )}
       <Tree
@@ -193,7 +211,9 @@ export function FileTree(props: {
           if (id && !id.startsWith("#")) props.onSelectSymbol(id); // # marks folder, file and status rows
         }}
         renderEmptyState={() => (
-          <p className="cx-empty">{hidden > 0 ? "No files match the Language filter." : "No indexed files yet."}</p>
+          <p className="cx-empty">
+            {hidden > 0 ? "No files match these filters. Clear filters to see them all." : "No indexed files yet."}
+          </p>
         )}
       >
         <Children ws={props.ws} folder={root} expanded={props.expanded} filters={filters} />
