@@ -533,7 +533,7 @@ The hardest part of incremental indexing is inbound edges: when file A changes, 
 2. Files whose content hash did not change are dropped.
 3. Changed files are parsed and extracted in the process pool.
 4. In one write transaction: replace the files' symbols and outgoing edges; compute the set of names added and removed.
-5. Look up references in other files that point to those names (via unresolved\_refs and edges.dst). Re-resolve only those.
+5. Look up references in other files that point to those names (via unresolved\_refs and edges.dst). Re-resolve only those. The import tier records, per reference, the files its answer was read from (`ref_deps`: the module the reference goes through and any module that re-exports the name on the way). After edits to existing files it re-decides only references in those files and references that depend on them. A file added or removed can change module names and packages, so then every import is decided again.
 6. Update agg\_edges for touched files and modules, re-anchor notes on touched symbols, mark linked coverage as stale.
 7. Emit events. The UI refreshes only visible parts.
 
