@@ -161,8 +161,11 @@ changes to code.
 - **Scope.** `src/**`, `scripts/**` and `tests/**`; the manifests `pyproject.toml` (repository root)
   and `package.json` (any depth, for example `web/package.json`); the lockfiles `uv.lock` (root),
   `pnpm-lock.yaml` and `package-lock.json` (any depth). Lockfiles are judged from their diff only,
-  against any manifest change in the same PR. The code reviewer does not cover: `.github/`, `AGENTS.md`
-  and `CLAUDE.md` (owned by a person, CODEOWNERS); ADRs (the principal solutions architect role);
+  against any manifest change in the same PR. `scripts/role_review.py` is inside `scripts/**`, so the
+  code reviewer reviews it, but that is not enough: it decides how every review runs, so it also needs
+  the repository owner's review (CODEOWNERS), like `.github/` (the review workflow, `review-roles.json`
+  and the role prompts), `AGENTS.md` and `CLAUDE.md`. An LLM approval never replaces a person for these
+  trust-anchor files. The code reviewer does not cover `.github/`, `AGENTS.md` or `CLAUDE.md`; ADRs (the principal solutions architect role);
   other docs; and any future source tree outside these paths, which must be added to
   `.github/review-roles.json` when it appears.
 - **Rules it applies.** Each role in `.github/review-roles.json` may list `context` files. The code
@@ -179,10 +182,15 @@ changes to code.
   400,000-character cap on the pull request data. The answer is to split the pull request. Role prompts
   and context files are instructions and do not count toward the cap. AGENTS.md asks for about 400
   changed lines per pull request (The loop, step 2), but a small edit to a large file still sends the
-  whole file, so the cap does not depend on that limit.
+  whole file, so the cap does not depend on that limit. Some files cannot be split: a lockfile diff or
+  a golden file over 60,000 characters always fails. The way through is the repository owner's review:
+  a code owner can merge with the check failing, and that override is the owner's decision, never an
+  agent's.
 - **Context.** Each role also gets the diffs of the pull request's other changed files, marked as
   context it does not judge, so the architect can check an ADR against the code it describes. Context
-  diffs past the cap are left out and named; they never make a review fail.
+  diffs past the cap are left out and named; they do not fail a review on their own, but a reviewer
+  that needs them to check its files (for example an ADR describing code it cannot see) must request
+  changes.
 - **Required check.** The code reviewer runs inside the same `role-review` job, so it is part of that
   check wherever branch protection requires it.
 - **What is given up.** Codex ran a model from another vendor, so its blind spots differed from
