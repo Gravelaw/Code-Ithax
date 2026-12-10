@@ -64,6 +64,7 @@ class EdgeRow:
     resolver: str
     line: int | None
     args: str | None
+    other_kind: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -668,6 +669,15 @@ class Store:
             else:
                 c.execute("DELETE FROM idx.meta WHERE key='facts_unresolved'")
 
+    def index_meta(self, key: str) -> str | None:
+        """A value the indexer keeps in index.db between passes (``js_config``)."""
+        row = _first(self._own("SELECT value FROM idx.meta WHERE key=?", (key,)))
+        return str(row[0]) if row else None
+
+    def set_index_meta(self, key: str, value: str) -> None:
+        with self.tx() as c:
+            c.execute("INSERT OR REPLACE INTO idx.meta(key, value) VALUES (?, ?)", (key, value))
+
     def import_bindings(self) -> dict[int, dict[str, tuple[str, str | None]]]:
         """file_id -> {alias: (module, name)}; the last binding of an alias in a file wins."""
         out: dict[int, dict[str, tuple[str, str | None]]] = {}
@@ -1007,7 +1017,8 @@ class Store:
         kind_list = [int(k) for k in kinds]
         marks = ",".join("?" * len(kind_list))
         rows = self._read(
-            f"""SELECT os.s AS other_id, n.s AS other_name, fp.s AS other_path, e.kind, e.confidence, e.resolver,
+            f"""SELECT os.s AS other_id, n.s AS other_name, fp.s AS other_path, sy.kind AS other_kind,
+                       e.kind, e.confidence, e.resolver,
                        (SELECT ev.line FROM idx.edge_evidence ev WHERE ev.edge_id=e.id
                         ORDER BY ev.line LIMIT 1) AS line,
                        (SELECT ev.args FROM idx.edge_evidence ev WHERE ev.edge_id=e.id
@@ -1032,6 +1043,53 @@ class Store:
                 Resolver(r["resolver"]).name.lower(),
                 r["line"],
                 r["args"],
+                SymbolKind(r["other_kind"]).name.lower(),
+            )
+            for r in rows
+        ]
+
+    def edges_of(
+        self, symbol_ids: Sequence[str], direction: str, kinds: Iterable[EdgeKind], min_confidence: Confidence
+    ) -> list[tuple[str, EdgeRow]]:
+        """Edges of many symbols in one query, as (symbol id, edge) pairs, at ``min_confidence`` or above:
+        a breadth-first walk asks once per hop instead of once per node."""
+        if not symbol_ids:
+            return []
+        mine, other = ("src", "dst") if direction == "out" else ("dst", "src")
+        kind_list = [int(k) for k in kinds]
+        rows: list[sqlite3.Row] = []
+        for i in range(0, len(symbol_ids), 500):  # stay under SQLite's bound-parameter limit
+            chunk = symbol_ids[i : i + 500]
+            rows += self._read(
+                f"""SELECT ms.s AS mine_id, os.s AS other_id, n.s AS other_name, fp.s AS other_path,
+                           sy.kind AS other_kind, e.kind, e.confidence, e.resolver,
+                           (SELECT MIN(ev.line) FROM idx.edge_evidence ev WHERE ev.edge_id=e.id) AS line
+                    FROM idx.strs ms
+                    JOIN idx.edges e ON e.{mine}=ms.id
+                    JOIN idx.strs os ON os.id=e.{other}
+                    JOIN idx.symbols sy ON sy.sid=e.{other}
+                    JOIN idx.strs n ON n.id=sy.name_sid
+                    JOIN idx.files f ON f.id=sy.file_id
+                    JOIN idx.strs fp ON fp.id=f.path_sid
+                    WHERE ms.s IN ({",".join("?" * len(chunk))}) AND e.kind IN ({",".join("?" * len(kind_list))})
+                      AND e.state=0 AND e.confidence>=?
+                    ORDER BY ms.s, line""",
+                (*chunk, *kind_list, int(min_confidence)),
+            )
+        return [
+            (
+                r["mine_id"],
+                EdgeRow(
+                    r["other_id"],
+                    r["other_name"],
+                    r["other_path"],
+                    EdgeKind(r["kind"]).name.lower(),
+                    Confidence(r["confidence"]).name.lower(),
+                    Resolver(r["resolver"]).name.lower(),
+                    r["line"],
+                    None,
+                    SymbolKind(r["other_kind"]).name.lower(),
+                ),
             )
             for r in rows
         ]

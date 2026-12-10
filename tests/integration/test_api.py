@@ -137,6 +137,15 @@ def test_call_hierarchy_and_module_graph(client: TestClient, services: Services,
     graph = client.get(f"/api/v1/ws/{wid}/graph/modules", params={"level": "file"}).json()
     assert ("pkg/app.py", "pkg/geometry.py", "calls") in {(e["src"], e["dst"], e["kind"]) for e in graph["edges"]}
     assert client.get(f"/api/v1/ws/{wid}/symbol/calls", params={**params, "depth": 9}).status_code == 400
+    focus = client.get(f"/api/v1/ws/{wid}/graph/focus", params={"id": "py:pkg/geometry.py:square", "hops": 1})
+    assert focus.status_code == 200, focus.text
+    body = focus.json()
+    assert {"py:pkg/app.py:main", "py:pkg/geometry.py:Circle.area"} <= {n["id"] for n in body["nodes"]}
+    assert all({"kind", "confidence", "resolver"} <= set(e) for e in body["edges"])
+    assert (
+        client.get(f"/api/v1/ws/{wid}/graph/focus", params={"id": "py:pkg/geometry.py:square", "hops": 4}).status_code
+        == 400
+    )
 
 
 def test_file_status(client: TestClient, services: Services, py_small: Path) -> None:
@@ -242,7 +251,15 @@ def test_websocket_needs_token(services: Services) -> None:
 async def test_mcp_tools_local(services: Services, py_small: Path) -> None:
     mcp = build_mcp(LocalBackend(services))
     names = {t.name for t in await mcp.list_tools()}
-    assert {"search_symbols", "get_symbol", "symbol_edges", "job_status", "index_workspace", "index_status"} <= names
+    assert {
+        "search_symbols",
+        "get_symbol",
+        "symbol_edges",
+        "job_status",
+        "index_workspace",
+        "index_status",
+        "focus_graph",
+    } <= names
 
     started = await _tool(mcp, "index_workspace", {"workspace": str(py_small)})
     wid = services.list_workspaces()[0]["id"]

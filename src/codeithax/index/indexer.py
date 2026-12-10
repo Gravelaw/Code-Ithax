@@ -16,6 +16,7 @@ from codeithax.core.ids import normalize_path
 from codeithax.core.logging import get_logger
 from codeithax.core.models import FileFacts
 from codeithax.index.ignore import IgnoreRules
+from codeithax.index.js_config import JsConfig, read_js_config
 from codeithax.index.resolver import resolve_imports
 from codeithax.lang.base import LanguageAdapter
 from codeithax.lang.cpp.adapter import CppAdapter
@@ -162,9 +163,12 @@ def index_workspace(
     default = adapters is None  # only the default adapters can be rebuilt in a pool process
     adapters = adapters or default_adapters()
     report = IndexReport()
+    stored_js = store.index_meta("js_config")
+    js_text = stored_js
     if paths is None:
         files = list(iter_source_files(root, adapters))
         known = store.indexed_paths()
+        js_text = read_js_config(root).to_json()  # a pass over named files maps as the last full pass did
     else:
         files = _listed_files(root, paths, adapters)
         known = _under(store.indexed_paths(), paths)
@@ -261,7 +265,11 @@ def index_workspace(
         progress(0.95, "Resolving references")
     # Added or removed files change module names and packages, which any import may depend on.
     layout = new_module or interrupted or report.removed > 0 or len(written) > MAX_CHANGED_FOR_PARTIAL
-    report.resolved = resolve_imports(store, None if layout else written) + store.resolve_pending()
+    remap = js_text != stored_js  # tsconfig paths or workspace packages changed: any JS import may differ
+    js = JsConfig.from_json(js_text)
+    report.resolved = resolve_imports(store, None if layout or remap else written, js) + store.resolve_pending()
+    if remap and js_text is not None:
+        store.set_index_meta("js_config", js_text)  # after resolving, so a pass killed before repeats it
     report.written = sorted(written)
     if marked:
         store.set_facts_unresolved(False)

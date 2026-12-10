@@ -31,6 +31,13 @@ _MEMBER = re.compile(r"#?[\w$][\w$-]*")  # a member name safe in a symbol ID: no
 
 _FUNCTIONS = frozenset({"function_declaration", "generator_function_declaration"})
 _FUNCTION_VALUES = frozenset({"arrow_function", "function_expression", "function", "generator_function"})
+# Nodes that bind their own `this` inside a body that is walked for calls.
+_OWN_THIS = frozenset(
+    {
+        *("function_expression", "function", "generator_function", "function_declaration"),
+        *("generator_function_declaration", "method_definition", "class", "class_declaration"),
+    }
+)
 _CLASSES = frozenset({"class_declaration", "abstract_class_declaration"})
 _TYPES = {
     "interface_declaration": SymbolKind.INTERFACE,
@@ -120,7 +127,7 @@ class _Extractor:
         self._seen: Counter[str] = Counter()
         self._module_names: dict[str, str] = {}
         self._class_members: dict[str, dict[str, str]] = {}
-        self._namespaces: set[str] = set()
+        self._namespaces: dict[str, str] = {}  # requested namespace qualname -> the one defined
         self._local_aliases: set[str] = set()  # names this file's imports bind
 
     def run(self, root: Node) -> FileFacts:
@@ -213,10 +220,11 @@ class _Extractor:
                 ns = parent_q
                 for part in name.split("."):  # `namespace A.B {}` is B inside A; a namespace may be reopened
                     inner = f"{ns}.{part}" if ns else part
-                    if inner not in self._namespaces:
-                        inner = self._define(stmt, child, part, SymbolKind.NAMESPACE, ns, f"namespace {name}")
-                        self._namespaces.add(inner)
-                    ns = inner
+                    if inner not in self._namespaces:  # after a class or function `A`, it is defined as `A~2`
+                        self._namespaces[inner] = self._define(
+                            stmt, child, part, SymbolKind.NAMESPACE, ns, f"namespace {name}"
+                        )
+                    ns = self._namespaces[inner]
                 body = stmt.child_by_field_name("body")
                 if body is not None and ns is not None:
                     self._block(body, ns, None, ns)
@@ -241,7 +249,7 @@ class _Extractor:
         if name and value is not None and value.type == "class":
             self._class(value, outer, name, parent_q)
             return
-        if name and owner_q == (parent_q or "<module>") and (parent_q is None or parent_q in self._namespaces):
+        if name and owner_q == (parent_q or "<module>") and (parent_q is None or parent_q in self._namespaces.values()):
             const = stmt.type == "lexical_declaration" and _text(stmt).startswith("const")
             kind = SymbolKind.CONSTANT if const and name.isupper() else SymbolKind.VARIABLE
             self._define(decl, outer, name, kind, parent_q, _text(decl)[:200])
@@ -394,8 +402,11 @@ class _Extractor:
         stack: list[tuple[Node, str | None]] = [(node, class_q)]
         while stack:
             n, this_q = stack.pop()
-            if n.type in {"function_expression", "function", "generator_function"}:
-                this_q = None  # a `function` callback has its own `this`; an arrow keeps the outer one
+            if n.type in _OWN_THIS and (n is not node or n.type != "method_definition"):
+                # A `function`, method or class has its own `this`; an arrow keeps the outer one. The one
+                # exception is a method _class walks from its own node (a computed name): its `this` is
+                # the class.
+                this_q = None
             if n.type in _NOT_WALKED:
                 continue
             kids = list(n.named_children)

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from codeithax.core.models import CODE_TABLES
 
-INDEX_SCHEMA_VERSION = 14
+INDEX_SCHEMA_VERSION = 15
 # 2: imports table (Python import resolution); 3: files.mtime_ns, files.error;
 # 4: files.content_hash is the hash of the facts held, even for failed and skipped files; imports.id
 # 5: no table change. Since #16 the Python adapter extracts definitions and calls inside
@@ -41,7 +41,10 @@ INDEX_SCHEMA_VERSION = 14
 # 13: no table change. The JavaScript and TypeScript adapter extracts different facts (nested namespaces,
 #     safe member names, re-exports and `this`), and the name fallback binds only within one language,
 #     so existing name edges across languages must go; unchanged files must be extracted again.
-# 14: no table change. C++ files are indexed (ADR-28); a `.h` file was not before, and the name fallback
+# 14: no table change. The JavaScript and TypeScript adapter extracts different facts: `this` inside a
+#     nested function, method or class no longer names the enclosing class, and a namespace reopened after
+#     a class or function of the same name stays one symbol.
+# 15: no table change. C++ files are indexed (ADR-28); a `.h` file was not before, and the name fallback
 #     now passes over C++ declarations that have a definition, so name edges are decided again.
 STATE_SCHEMA_VERSION = 1
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete

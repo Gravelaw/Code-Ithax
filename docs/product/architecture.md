@@ -96,7 +96,7 @@ FileFacts holds definitions, unresolved references, imports, blocks and test mar
 | --- | --- | --- |
 | Python | import, from-import, relative imports, **init**.py packages, **all** | getattr, decorators that wrap, dynamic imports, monkey-patching |
 | JavaScript | ES import and export, re-exports, require, dynamic import() | Callbacks, prototype methods, object spread, bundler aliases |
-| TypeScript | As JavaScript, plus tsconfig paths, baseUrl, project references, type-only imports | Overloads, generics, declaration merging, path aliases in workspaces |
+| TypeScript | As JavaScript, plus tsconfig paths, baseUrl and `extends`, workspace packages, type-only imports (project references not yet read) | Overloads, generics, declaration merging, path aliases in workspaces |
 | C++ | #include graph, namespaces, using declarations and directives | Overloads, templates, macros, argument-dependent lookup; precise mode needs compile\_commands.json |
 | Notebooks (.ipynb) | As Python, on code cells read in file order; %run and %load recorded as imports | Magics and shell lines, cells run out of order, names defined in one cell and used in another |
 
@@ -117,7 +117,7 @@ Edges come from five static resolvers of rising precision, plus three other kind
 
 ### Module names for the import tier
 
-The import tier binds names through each language's module names. A Python module is its dotted name from its source root (`pkg.geometry`). A JavaScript or TypeScript module is its workspace path without the extension, with a leading slash so it never equals a package name (`/src/geometry`); an `index` file is its folder. A relative specifier (`./geometry.js`) is turned into that path by the adapter, and JavaScript and TypeScript files share one module space, so each can import the other. Any other specifier names a package: its references are external, so the name fallback never binds them to a project symbol with the same name. `export default` is recorded as a binding of the file's own module, so `import D from` follows it like a re-export. `tsconfig.json` paths and workspace packages come next.
+The import tier binds names through each language's module names. A Python module is its dotted name from its source root (`pkg.geometry`). A JavaScript or TypeScript module is its workspace path without the extension, with a leading slash so it never equals a package name (`/src/geometry`); an `index` file is its folder. A relative specifier (`./geometry.js`) is turned into that path by the adapter, and JavaScript and TypeScript files share one module space, so each can import the other. A bare specifier is mapped to a project module when the project says so (`index/js_config.py`): the nearest `tsconfig.json` or `jsconfig.json` (with `extends` to other workspace files followed) maps it through `paths`, the longest matching prefix first, then `baseUrl`; a `package.json` with a `name` (npm, Yarn and pnpm workspaces) maps the package and its subpaths to its entry and `src/` files. The mapping is read on full passes and kept in index.db meta, so a pass over a few files maps as the last full pass did, and a changed mapping decides every import again. Any other specifier names a package: its references are external, so the name fallback never binds them to a project symbol with the same name. `export default` is recorded as a binding of the file's own module, so `import D from` follows it like a re-export.
 
 ### Upgrade rules
 
@@ -385,7 +385,7 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/symbols?q=&kind=&lang= | Full-text symbol search; kind and lang take comma-separated lists |
 | GET /ws/{ws}/symbols/{id} | Symbol detail, source span and counts |
 | GET /ws/{ws}/graph/overview?level=module | Aggregated overview graph |
-| GET /ws/{ws}/graph/focus/{id}?depth=2&kinds= | Neighbourhood graph |
+| GET /ws/{ws}/graph/focus?id=&hops=2&min_confidence=&limit=&kinds= | Neighbourhood graph: 1 to 3 hops both ways, capped at 2,000 nodes (MCP `focus_graph`) |
 | GET /ws/{ws}/graph/calltree/{id}?dir=out | Layered call tree |
 | GET /ws/{ws}/tests, GET /ws/{ws}/tests/for/{id} | Tests, and tests linked to a symbol |
 | POST /ws/{ws}/runs | Start a test run or coverage job |
@@ -553,7 +553,7 @@ A branch switch or a large pull can change thousands of files at once. Above 500
 - Parse in a process pool sized to CPU cores minus one (at most 8), started with spawn once more than 64 files need parsing in one pass, so a save never pays for it. Send file bytes, not trees, between processes; return plain FileFacts. If the pool breaks, parsing continues in the indexing process.
 - Write 200 files per transaction: one commit per file was a third of the full-index time.
 - Keep hot queries on indexed columns: edges(src, kind), edges(dst, kind), symbols(file\_id), symbols(parent\_id).
-- Overview never touches raw edges. Focus queries use recursive CTEs with a depth cap, or the cached in-memory graph.
+- Overview never touches raw edges. Focus queries walk one batched edge query per hop with a hop cap of 3 and a node cap; the cached in-memory graph can take over later.
 - The UI never renders more than the limit for a view. Above it, the server returns clusters (by folder or by graph community) instead.
 
 ### Scale limits and fallbacks

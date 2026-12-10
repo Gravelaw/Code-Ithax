@@ -525,6 +525,77 @@ class Services:
         }
 
     GRAPH_KINDS = (EdgeKind.CALLS, EdgeKind.IMPORTS, EdgeKind.INHERITS)
+    FOCUS_KINDS = tuple(k for k in EdgeKind if k not in (EdgeKind.CONTAINS, EdgeKind.COVERS))
+    MAX_HOPS = 3
+
+    def focus_graph(
+        self,
+        wid: str,
+        symbol_id: str,
+        hops: int = 2,
+        min_confidence: str = "low",
+        limit: int = 500,
+        kinds: str = "",
+    ) -> dict[str, Any]:
+        """The neighbourhood of a symbol (VIEW-02): every symbol within ``hops`` edges of it, following
+        edges both ways (callers and callees, references, reads and writes, subclassing, imports, tests),
+        at ``min_confidence`` or above. Each node carries the hop it was first reached at. Edges are those
+        walked from a node closer than ``hops``, so links between two nodes on the last hop are not
+        shown. ``kinds`` (comma-separated edge kinds) narrows the walk. ``truncated`` is set when ``limit``
+        nodes (at most 2,000, NFR-04) cut the walk short."""
+        self._check_id(symbol_id)
+        if not 1 <= hops <= self.MAX_HOPS:
+            raise CodeIthaxError("bad_request", f"hops must be 1 to {self.MAX_HOPS}")
+        try:
+            names = [k.strip() for k in kinds.split(",") if k.strip()]
+            ks = [EdgeKind[k.upper()] for k in names] if names else list(self.FOCUS_KINDS)
+        except KeyError as exc:
+            raise CodeIthaxError("bad_request", f"unknown edge kind {exc.args[0]!r}") from None
+        floor, limit = self._confidence(min_confidence), max(1, min(limit, 2000))
+        store = self.workspaces.get(wid).store
+        with store.snapshot():
+            root = store.get_symbol(symbol_id)
+            if root is None:
+                raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
+            nodes = {root.id: {"id": root.id, "name": root.name, "kind": root.kind, "path": root.path, "hop": 0}}
+            edges: dict[tuple[str, str, str], dict[str, Any]] = {}
+            frontier, truncated = [root.id], False
+            for hop in range(1, hops + 1):
+                reached: list[str] = []
+                for direction in ("out", "in"):
+                    for sid, e in store.edges_of(frontier, direction, ks, floor):
+                        if e.other_id not in nodes:
+                            if len(nodes) >= limit:
+                                truncated = True
+                                continue
+                            nodes[e.other_id] = {
+                                "id": e.other_id,
+                                "name": e.other_name,
+                                "kind": e.other_kind,
+                                "path": e.other_path,
+                                "hop": hop,
+                            }
+                            reached.append(e.other_id)
+                        src, dst = (sid, e.other_id) if direction == "out" else (e.other_id, sid)
+                        edges.setdefault(
+                            (src, dst, e.kind),
+                            {
+                                "src": src,
+                                "dst": dst,
+                                "kind": e.kind,
+                                "confidence": e.confidence,
+                                "resolver": e.resolver,
+                                "line": e.line,
+                            },
+                        )
+                frontier = reached
+        return {
+            "root": root.id,
+            "hops": hops,
+            "nodes": list(nodes.values()),
+            "edges": list(edges.values()),
+            "truncated": truncated,
+        }
 
     def module_graph(
         self, wid: str, path_prefix: str = "", level: str = "folder", min_confidence: str = "low", limit: int = 200
