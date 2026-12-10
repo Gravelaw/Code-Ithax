@@ -127,7 +127,7 @@ def test_a_pass_that_changes_nothing_skips_resolution(tmp_path: Path, monkeypatc
     _write(root, "a.py")
     store = Store(tmp_path / "data")
     index_workspace(root, store)
-    monkeypatch.setattr(indexer, "resolve_imports", lambda _store: pytest.fail("resolved again"))
+    monkeypatch.setattr(indexer, "resolve_imports", lambda *_args: pytest.fail("resolved again"))
     rep = index_workspace(root, store, paths={"4913", "a.py~"})  # an editor's probe and backup files
     assert (rep.seen, rep.changed, rep.removed) == (0, 0, 0)
 
