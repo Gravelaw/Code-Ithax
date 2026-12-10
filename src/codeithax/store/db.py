@@ -14,13 +14,16 @@ from pathlib import Path
 
 from codeithax.core.models import CODE_TABLES
 
-INDEX_SCHEMA_VERSION = 5
+INDEX_SCHEMA_VERSION = 6
 # 2: imports table (Python import resolution); 3: files.mtime_ns, files.error;
 # 4: files.content_hash is the hash of the facts held, even for failed and skipped files; imports.id
 # 5: no table change. Since #16 the Python adapter extracts definitions and calls inside
 #    except/elif/else/finally/case clauses; an older index lacks them for every file that has not
 #    changed since, because unchanged files are never parsed again. Since #21 edges are recomputed
 #    only where their evidence changes, so an older index would also keep any edge it got wrong.
+# 6: symbols_fts gains a `words` column (identifier parts, so `area` finds total_area); no regular
+#    table changes. The IMPORTS reference of `import a.b` now names the whole dotted module, so it binds
+#    the submodule a.b, not a name `b` in a/__init__.py; unchanged files must be extracted again.
 STATE_SCHEMA_VERSION = 1
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete
 

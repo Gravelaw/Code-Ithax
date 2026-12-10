@@ -11,7 +11,9 @@ that is unresolved, marked external, or bound by import or by name on an earlier
 - a plain reference (``square()``) whose name is an import binding: bind it to the imported symbol.
 
 References that use an import binding but whose target is not indexed (a library) are marked
-external, so the name fallback never binds them to an unrelated symbol with the same name.
+external, so the name fallback never binds them to an unrelated symbol with the same name. The one
+exception is a module next to the referring file in a plain folder: a script may import it, so the name
+fallback keeps its low-confidence edge.
 """
 
 from __future__ import annotations
@@ -42,8 +44,11 @@ class ModuleIndex:
         }
         self.by_name: dict[str, set[int]] = {}
         self.file_of: dict[int, int] = {}
+        self.path_of: dict[int, str] = {}  # file id -> path
+        self.paths = {p for p, _, _ in entries}
         for path, sid, file_id in entries:
             self.file_of[sid] = file_id
+            self.path_of[file_id] = path
             names = {namer(path)}
             folder = path.rsplit("/", 1)[0] if "/" in path else ""
             root = folder
@@ -59,6 +64,19 @@ class ModuleIndex:
     def find(self, module: str) -> int | None:
         hits = self.by_name.get(module, set())
         return next(iter(hits)) if len(hits) == 1 else None
+
+    def sibling(self, file_id: int, module: str) -> bool:
+        """Whether ``module`` may be a file next to the referring one in a plain folder (no
+        ``__init__.py``). A script run from there imports its neighbours by bare name, but only when
+        run that way, so such a module is neither bound nor called a library."""
+        path = self.path_of.get(file_id, "")
+        if "/" not in path or not module:
+            return False
+        folder = path.rsplit("/", 1)[0]
+        top = module.split(".")[0]
+        if f"{folder}/__init__.py" in self.paths or f"{folder}/__init__.pyi" in self.paths:
+            return False
+        return any(f"{folder}/{top}{end}" in self.paths for end in (".py", ".pyi", "/__init__.py"))
 
 
 def _target(
@@ -131,7 +149,9 @@ def resolve_imports(store: Store) -> int:
         name, qualifier = ref["name"], ref["qualifier"]
         target: int | None
         local: bool
+        via = ""  # the module the ref goes through, if any
         if ref["kind"] == int(EdgeKind.IMPORTS):
+            via = qualifier or name
             target, local = _target(cached, modules, bindings, qualifier or "", name)
         elif qualifier:
             head, _, rest = qualifier.partition(".")
@@ -139,11 +159,13 @@ def resolve_imports(store: Store) -> int:
                 target, local = None, True  # a local object (self.x, obj.method): left to the name fallback
             else:
                 mod, imported = file_bindings[head]
+                via = mod
                 base = f"{mod}.{imported}" if imported else mod
                 module = f"{base}.{rest}" if rest else base
                 target, local = _target(cached, modules, bindings, module, name)
         elif name in file_bindings:
             mod, imported = file_bindings[name]
+            via = mod
             if imported:
                 target, local = _target(cached, modules, bindings, mod, imported)
             else:
@@ -153,6 +175,8 @@ def resolve_imports(store: Store) -> int:
             target, local = None, True  # no import binding: not this tier's ref
         if target is not None and target == ref["src"]:
             target, local = None, False  # an import naming the referring symbol itself: nothing to bind
+        elif target is None and not local and modules.sibling(ref["file_id"], via):
+            local = True  # a neighbour in a plain folder: left to the name fallback
         # Write only answers that differ from what is stored. A name-bound ref is only taken over when
         # the import tier has an answer of its own.
         current = ref["dst"] if ref["how"] == "import" else None

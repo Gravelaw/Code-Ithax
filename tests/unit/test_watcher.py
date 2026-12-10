@@ -143,6 +143,9 @@ def test_temporary_files_never_force_a_full_pass(tmp_path: Path) -> None:
     assert w._wanted(watchfiles.Change.deleted, str(probe))  # it might have been a folder
     assert w._batch({(watchfiles.Change.deleted, str(probe))}) == {"4913"}
     assert w._batch({(watchfiles.Change.modified, str(root / ".gitignore"))}) is None
+    cache = root / ".pytest_cache" / ".gitignore"  # a tool's own cache: not a rule change
+    assert not w._wanted(watchfiles.Change.added, str(cache))
+    assert w._wanted(watchfiles.Change.added, str(root / "sub" / ".gitignore"))
 
 
 # ---------------------------------------------------------------- the watcher
