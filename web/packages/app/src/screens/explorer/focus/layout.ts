@@ -1,15 +1,33 @@
 // Layout for the Focus graph (VIEW-02, ADR-28): the selected symbol in the middle column, what reaches
 // it in columns to the left (callers, then their callers) and what it reaches to the right (callees,
 // then theirs). Inside a column, symbols are grouped in boxes by the file they live in, so where a
-// symbol lives is always visible (design: UI Mockups, "Graph zoom levels", level 3).
+// symbol lives is always visible (design: UI Mockups, "Graph zoom levels", level 3). Inside a file box,
+// members of a class (or namespace, or function) sit in a box of their own under its name (ADR-31).
 
-export type FocusNode = { id: string; name: string; kind: string; path: string; hop: number };
+export type FocusNode = { id: string; name: string; kind: string; path: string; parent?: string | null; hop: number };
 export type FocusEdge = { src: string; dst: string; kind: string; confidence: string; resolver: string };
 
 export type FileBox = { path: string; column: number; x: number; y: number; h: number; nodes: string[] };
-export type PlacedNode = FocusNode & { column: number; x: number; y: number };
+/** The members of one parent (class, namespace or function) inside a file box. */
+export type ClassBox = {
+  parent: string;
+  label: string;
+  path: string;
+  column: number;
+  x: number;
+  y: number;
+  h: number;
+  nodes: string[];
+};
+export type PlacedNode = FocusNode & { column: number; x: number; y: number; w: number };
 
-export const SIZE = { colW: 220, colGap: 72, head: 28, row: 32, boxGap: 16, pad: 8 };
+export const SIZE = { colW: 220, colGap: 72, head: 28, sub: 24, row: 32, boxGap: 16, pad: 8 };
+
+/** A parent's name as a person reads it: its id without the language and file in front. */
+export function parentLabel(parent: string, path: string): string {
+  const at = parent.indexOf(`:${path}:`);
+  return at >= 0 ? parent.slice(at + path.length + 2) : parent;
+}
 
 /** Signed column of each symbol: negative for symbols that reach the focus, positive for those it
  * reaches, by distance (the nearer side, and the callee side on a tie). The server walks edges both
@@ -71,13 +89,13 @@ export function columns(focus: string, edges: FocusEdge[]): Map<string, number> 
   return col;
 }
 
-/** Places file boxes in their columns and symbols in rows inside them. Columns run from the most
- * negative to the most positive; files and symbols are sorted by name so the picture is stable. */
-export function layout(
-  focus: string,
-  nodes: FocusNode[],
-  edges: FocusEdge[],
-): { boxes: FileBox[]; placed: PlacedNode[]; width: number; height: number } {
+export type Drawn = { boxes: FileBox[]; classes: ClassBox[]; placed: PlacedNode[]; width: number; height: number };
+
+/** Places file boxes in their columns and symbols in rows inside them: top-level symbols first, then
+ * one box per parent for the members of a class, namespace or function. Columns run from the most
+ * negative to the most positive; files, parents and symbols are sorted by name so the picture is
+ * stable. */
+export function layout(focus: string, nodes: FocusNode[], edges: FocusEdge[]): Drawn {
   const ids = new Set(nodes.map((n) => n.id));
   const col = columns(
     focus,
@@ -94,7 +112,9 @@ export function layout(
   const keys = [...byCol.keys()].sort((a, b) => a - b);
   const first = keys[0] ?? 0;
   const boxes: FileBox[] = [];
+  const classes: ClassBox[] = [];
   const placed: PlacedNode[] = [];
+  const byName = (a: FocusNode, b: FocusNode) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
   let height = 0;
   for (const c of keys) {
     const x = (c - first) * (SIZE.colW + SIZE.colGap);
@@ -103,18 +123,48 @@ export function layout(
       a.localeCompare(b),
     );
     for (const [path, members] of files) {
-      members.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-      const h = SIZE.head + members.length * SIZE.row + SIZE.pad;
-      boxes.push({ path, column: c, x, y, h, nodes: members.map((m) => m.id) });
-      members.forEach((m, i) => {
-        placed.push({ ...m, column: c, x: x + SIZE.pad, y: y + SIZE.head + i * SIZE.row });
-      });
+      const top = members.filter((m) => !m.parent).sort(byName);
+      const groups = new Map<string, FocusNode[]>();
+      for (const m of members) if (m.parent) groups.set(m.parent, [...(groups.get(m.parent) ?? []), m]);
+      let row = y + SIZE.head;
+      const ids: string[] = [];
+      for (const m of top) {
+        placed.push({ ...m, column: c, x: x + SIZE.pad, y: row, w: SIZE.colW - SIZE.pad * 2 });
+        ids.push(m.id);
+        row += SIZE.row;
+      }
+      const parents = [...groups.keys()]
+        .map((parent) => ({ parent, label: parentLabel(parent, path) }))
+        .sort((a, b) => a.label.localeCompare(b.label) || a.parent.localeCompare(b.parent));
+      for (const { parent, label } of parents) {
+        const inner = (groups.get(parent) ?? []).sort(byName);
+        const start = row;
+        row += SIZE.sub;
+        for (const m of inner) {
+          placed.push({ ...m, column: c, x: x + SIZE.pad * 2, y: row, w: SIZE.colW - SIZE.pad * 4 });
+          ids.push(m.id);
+          row += SIZE.row;
+        }
+        row += SIZE.pad / 2;
+        classes.push({
+          parent,
+          label,
+          path,
+          column: c,
+          x: x + SIZE.pad,
+          y: start,
+          h: row - start,
+          nodes: inner.map((m) => m.id),
+        });
+      }
+      const h = row - y + SIZE.pad;
+      boxes.push({ path, column: c, x, y, h, nodes: ids });
       y += h + SIZE.boxGap;
     }
     height = Math.max(height, y - SIZE.boxGap);
   }
   const width = keys.length === 0 ? 0 : keys.length * (SIZE.colW + SIZE.colGap) - SIZE.colGap;
-  return { boxes, placed, width, height: Math.max(0, height) };
+  return { boxes, classes, placed, width, height: Math.max(0, height) };
 }
 
 /** Where an edge meets a symbol: its own row, or the header of the file box it is folded into. */
@@ -122,40 +172,63 @@ export type Anchor = { x: number; y: number; box?: string };
 
 /** The key of a file box: a file can have a box in more than one column. */
 export const boxKey = (b: FileBox) => `${b.column}:${b.path}`;
+/** The key of a class box: its file box's key and its parent. */
+export const classKey = (b: ClassBox) => `${b.column}:${b.path}#${b.parent}`;
 
-/** Folds the file boxes named in `collapsed` to their header (VIEW-04, ADR-31). The box holding the
- * focus never folds. Boxes below a folded one in its column move up, symbols in a folded box are not
- * drawn, and every symbol gets an anchor: its row, or the folded box's header, where its edges meet. */
+export type FoldedFile = FileBox & { folded: boolean };
+export type FoldedClass = ClassBox & { folded: boolean };
+
+/** Folds the file and class boxes named in `collapsed` to their header (VIEW-04, ADR-31). A box that
+ * holds the focus never folds. Boxes and rows below a folded one move up, symbols in a folded box are
+ * not drawn, and every symbol gets an anchor: its row, or the header of the outermost folded box it is
+ * in, where its edges meet. Class boxes inside a folded file box are not drawn. */
 export function collapse(
   focus: string,
-  drawn: { boxes: FileBox[]; placed: PlacedNode[]; width: number; height: number },
+  drawn: Drawn,
   collapsed: Set<string>,
-): { boxes: (FileBox & { folded: boolean })[]; placed: PlacedNode[]; anchors: Map<string, Anchor>; height: number } {
-  const folded = (b: FileBox) => collapsed.has(boxKey(b)) && !b.nodes.includes(focus);
-  const shift = new Map<string, number>(); // box key: how far it moves up
+): { boxes: FoldedFile[]; classes: FoldedClass[]; placed: PlacedNode[]; anchors: Map<string, Anchor>; height: number } {
+  const holdsFocus = (nodes: string[]) => nodes.includes(focus);
   const lift = new Map<number, number>(); // column: total height folded away so far
-  const boxes = drawn.boxes.map((b) => {
-    const up = lift.get(b.column) ?? 0;
-    shift.set(boxKey(b), up);
-    const f = folded(b);
-    const h = f ? SIZE.head + SIZE.pad : b.h;
-    lift.set(b.column, up + (b.h - h));
-    return { ...b, y: b.y - up, h, folded: f };
-  });
-  const byNode = new Map<string, FileBox & { folded: boolean }>();
-  for (const b of boxes) for (const id of b.nodes) byNode.set(`${b.column}:${id}`, b);
+  const boxes: FoldedFile[] = [];
+  const classes: FoldedClass[] = [];
   const anchors = new Map<string, Anchor>();
   const placed: PlacedNode[] = [];
-  for (const p of drawn.placed) {
-    const b = byNode.get(`${p.column}:${p.id}`);
-    if (b?.folded) {
-      anchors.set(p.id, { x: b.x + SIZE.pad, y: b.y + 4, box: boxKey(b) });
+  const rows = new Map<string, PlacedNode>();
+  for (const p of drawn.placed) rows.set(`${p.column}:${p.id}`, p);
+  for (const b of drawn.boxes) {
+    const up = lift.get(b.column) ?? 0;
+    const key = boxKey(b);
+    const inside = drawn.classes.filter((k) => k.column === b.column && k.path === b.path);
+    if (collapsed.has(key) && !holdsFocus(b.nodes)) {
+      const h = SIZE.head + SIZE.pad;
+      boxes.push({ ...b, y: b.y - up, h, folded: true });
+      for (const id of b.nodes) anchors.set(id, { x: b.x + SIZE.pad, y: b.y - up + 4, box: key });
+      lift.set(b.column, up + (b.h - h));
       continue;
     }
-    const y = p.y - (b ? (shift.get(boxKey(b)) ?? 0) : 0);
-    anchors.set(p.id, { x: p.x, y });
-    placed.push({ ...p, y });
+    let shrink = 0; // height folded away inside this box so far
+    const moved = (id: string, by: number) => {
+      const p = rows.get(`${b.column}:${id}`);
+      if (!p) return;
+      anchors.set(id, { x: p.x, y: p.y - by });
+      placed.push({ ...p, y: p.y - by });
+    };
+    for (const id of b.nodes) if (!inside.some((k) => k.nodes.includes(id))) moved(id, up);
+    for (const k of inside) {
+      const ck = classKey(k);
+      const y = k.y - up - shrink;
+      if (collapsed.has(ck) && !holdsFocus(k.nodes)) {
+        classes.push({ ...k, y, h: SIZE.sub, folded: true });
+        for (const id of k.nodes) anchors.set(id, { x: k.x + SIZE.pad, y: y + 2, box: ck });
+        shrink += k.h - SIZE.sub;
+      } else {
+        classes.push({ ...k, y, folded: false });
+        for (const id of k.nodes) moved(id, up + shrink);
+      }
+    }
+    boxes.push({ ...b, y: b.y - up, h: b.h - shrink, folded: false });
+    lift.set(b.column, up + shrink);
   }
   const height = Math.max(0, ...boxes.map((b) => b.y + b.h));
-  return { boxes, placed, anchors, height };
+  return { boxes, classes, placed, anchors, height };
 }

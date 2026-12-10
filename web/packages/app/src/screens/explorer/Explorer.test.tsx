@@ -40,6 +40,7 @@ type Options = {
   editorLinks?: 404 | 500;
   editorSettings?: 500;
   history?: ReturnType<typeof createMemoryHistory>;
+  classCase?: boolean; // class Cli in main.py, whose start and stop call the focus
   foldCase?: boolean; // main.py holds run and cli; every link is high but cli -> run, inside main.py
 };
 
@@ -133,47 +134,75 @@ function setup(path = "/explorer", opts: Options = {}) {
               node("py:app/area.py:area", "area", "app/area.py", 1),
               node("py:tests/test_area.py:test_total", "test_total", "tests/test_area.py", 1, "test"),
               ...(opts.foldCase ? [node("py:main.py:cli", "cli", "main.py", 1)] : []),
+              ...(opts.classCase
+                ? [
+                    { ...node("py:main.py:Cli.start", "start", "main.py", 1, "method"), parent: "py:main.py:Cli" },
+                    { ...node("py:main.py:Cli.stop", "stop", "main.py", 1, "method"), parent: "py:main.py:Cli" },
+                  ]
+                : []),
             ],
-            edges: opts.foldCase
-              ? [
-                  { src: "py:main.py:run", dst: root, kind: "calls", confidence: "high", resolver: "jedi", line: 4 },
-                  { src: "py:main.py:cli", dst: root, kind: "calls", confidence: "high", resolver: "jedi", line: 9 },
-                  {
-                    src: "py:main.py:cli",
-                    dst: "py:main.py:run",
-                    kind: "calls",
-                    confidence: "low",
-                    resolver: "naming",
-                    line: 8,
-                  },
-                  {
-                    src: root,
-                    dst: "py:app/area.py:area",
-                    kind: "calls",
-                    confidence: "high",
-                    resolver: "jedi",
-                    line: 7,
-                  },
-                ]
-              : [
-                  { src: "py:main.py:run", dst: root, kind: "calls", confidence: "low", resolver: "naming", line: 4 },
-                  {
-                    src: root,
-                    dst: "py:app/area.py:area",
-                    kind: "calls",
-                    confidence: "high",
-                    resolver: "jedi",
-                    line: 7,
-                  },
-                  {
-                    src: "py:tests/test_area.py:test_total",
-                    dst: root,
-                    kind: "tests",
-                    confidence: "medium",
-                    resolver: "treesitter",
-                    line: 2,
-                  },
-                ],
+            edges: [
+              ...(opts.foldCase
+                ? [
+                    { src: "py:main.py:run", dst: root, kind: "calls", confidence: "high", resolver: "jedi", line: 4 },
+                    { src: "py:main.py:cli", dst: root, kind: "calls", confidence: "high", resolver: "jedi", line: 9 },
+                    {
+                      src: "py:main.py:cli",
+                      dst: "py:main.py:run",
+                      kind: "calls",
+                      confidence: "low",
+                      resolver: "naming",
+                      line: 8,
+                    },
+                    {
+                      src: root,
+                      dst: "py:app/area.py:area",
+                      kind: "calls",
+                      confidence: "high",
+                      resolver: "jedi",
+                      line: 7,
+                    },
+                  ]
+                : [
+                    { src: "py:main.py:run", dst: root, kind: "calls", confidence: "low", resolver: "naming", line: 4 },
+                    {
+                      src: root,
+                      dst: "py:app/area.py:area",
+                      kind: "calls",
+                      confidence: "high",
+                      resolver: "jedi",
+                      line: 7,
+                    },
+                    {
+                      src: "py:tests/test_area.py:test_total",
+                      dst: root,
+                      kind: "tests",
+                      confidence: "medium",
+                      resolver: "treesitter",
+                      line: 2,
+                    },
+                  ]),
+              ...(opts.classCase
+                ? [
+                    {
+                      src: "py:main.py:Cli.start",
+                      dst: root,
+                      kind: "calls",
+                      confidence: "high",
+                      resolver: "jedi",
+                      line: 3,
+                    },
+                    {
+                      src: "py:main.py:Cli.stop",
+                      dst: root,
+                      kind: "calls",
+                      confidence: "medium",
+                      resolver: "imports",
+                      line: 5,
+                    },
+                  ]
+                : []),
+            ],
             truncated: (url.searchParams.get("hops") ?? "1") === "1",
           };
         }
@@ -713,7 +742,7 @@ describe("focus graph", () => {
     // cli -> run is the only low link, so it brings the legend while main.py is open.
     expect(screen.getByText(legend)).toBeTruthy();
     await user.click(within(graph).getByRole("button", { name: "Collapse main.py (2 symbols)" }));
-    expect(within(graph).getByText("2 calls links between a folded file and total_area · weakest: high")).toBeTruthy();
+    expect(within(graph).getByText("2 calls links between a folded box and total_area · weakest: high")).toBeTruthy();
     // The low link is inside the folded box, so it is not drawn and the legend goes with it.
     expect(screen.queryByText(legend)).toBeNull();
     // The table still lists every link, so the legend comes back there.
@@ -724,6 +753,27 @@ describe("focus graph", () => {
     const redrawn = screen.getByRole("figure", { name: /Focus graph/ }); // the table view replaced the figure
     await user.click(within(redrawn).getByRole("button", { name: "Expand main.py (2 symbols)" }));
     expect(screen.getByText(legend)).toBeTruthy();
+  });
+
+  it("draws a class's members in a box under its name, which folds to its name", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { classCase: true });
+    const graph = await screen.findByRole("figure", { name: /Focus graph/ });
+    expect(within(graph).getAllByText("Cli").length).toBeGreaterThan(0); // the class box's name
+    expect(within(graph).getByRole("button", { name: "method start in main.py" })).toBeTruthy();
+    const fold = within(graph).getByRole("button", { name: "Collapse Cli in main.py (2 symbols)" });
+    expect(fold.getAttribute("aria-expanded")).toBe("true");
+    await user.click(fold);
+    expect(within(graph).queryByRole("button", { name: "method start in main.py" })).toBeNull();
+    expect(within(graph).getByRole("button", { name: /run in main.py/ })).toBeTruthy(); // top level stays
+    expect(within(graph).getByText(/Cli · 2$/)).toBeTruthy();
+    expect(within(graph).getByText("2 calls links between a folded box and total_area · weakest: medium")).toBeTruthy();
+    // Folding the file hides the class box with it.
+    await user.click(within(graph).getByRole("button", { name: "Collapse main.py (3 symbols)" }));
+    expect(within(graph).queryByText(/Cli · 2$/)).toBeNull();
+    await user.click(within(graph).getByRole("button", { name: "Expand main.py (3 symbols)" }));
+    await user.click(within(graph).getByRole("button", { name: "Expand Cli in main.py (2 symbols)" }));
+    expect(within(graph).getByRole("button", { name: "method stop in main.py" })).toBeTruthy();
   });
 
   it("opens every box again when another symbol is focused and then the first one again", async () => {

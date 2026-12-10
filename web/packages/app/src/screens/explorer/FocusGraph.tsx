@@ -5,7 +5,7 @@ import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { CONFIDENCE_MARK, ConfidenceLegend, Evidence, RESOLVER_WORDS } from "./Evidence.tsx";
 import { type Filters, kindsParam, listNarrowed, showsSymbol } from "./FocusFilters.tsx";
-import { type Anchor, boxKey, collapse, layout, SIZE } from "./focus/layout.ts";
+import { type Anchor, boxKey, classKey, collapse, layout, SIZE } from "./focus/layout.ts";
 import "../overview/overview.css";
 import "./focus/focus.css";
 
@@ -272,6 +272,40 @@ export function FocusGraph({
                   )}
                 </g>
               ))}
+              {(view?.classes ?? [])
+                .filter((k) => !view?.boxes.some((b) => b.folded && b.column === k.column && b.path === k.path))
+                .map((k) => {
+                  const n = `${k.nodes.length} ${k.nodes.length === 1 ? "symbol" : "symbols"}`;
+                  return (
+                    <g key={classKey(k)}>
+                      <rect
+                        x={k.x}
+                        y={k.y}
+                        width={SIZE.colW - SIZE.pad * 2}
+                        height={k.h - 2}
+                        rx={6}
+                        className="cx-classbox"
+                      />
+                      <text x={k.x + SIZE.pad} y={k.y + 16} className="cx-filebox-path">
+                        <title>{k.label}</title>
+                        {k.folded ? `${fitPath(k.label, 15)} · ${k.nodes.length}` : fitPath(k.label, 21)}
+                      </text>
+                      {!k.nodes.includes(f?.root ?? "") && (
+                        <foreignObject x={k.x + SIZE.colW - SIZE.pad * 2 - 28} y={k.y + 2} width={24} height={20}>
+                          <button
+                            type="button"
+                            className="cx-fold"
+                            aria-expanded={!k.folded}
+                            aria-label={`${k.folded ? "Expand" : "Collapse"} ${k.label} in ${k.path} (${n})`}
+                            onClick={() => toggle(classKey(k))}
+                          >
+                            {k.folded ? "+" : "−"}
+                          </button>
+                        </foreignObject>
+                      )}
+                    </g>
+                  );
+                })}
               {lines.map(({ edge: e, a, b, count }) => {
                 const w = SIZE.colW - SIZE.pad * 2;
                 const forward = a.x <= b.x;
@@ -294,7 +328,7 @@ export function FocusGraph({
                     >
                       <title>
                         {count > 1
-                          ? `${count} ${e.kind} links between ${a.box ? "a folded file" : names.get(e.src)} and ${b.box ? "a folded file" : names.get(e.dst)} · weakest: ${e.confidence}`
+                          ? `${count} ${e.kind} links between ${a.box ? "a folded box" : names.get(e.src)} and ${b.box ? "a folded box" : names.get(e.dst)} · weakest: ${e.confidence}`
                           : `${names.get(e.src)} ${e.kind} ${names.get(e.dst)}${e.line ? ` at line ${e.line}` : ""} · ${RESOLVER_WORDS[e.resolver] ?? e.resolver} · ${e.confidence}`}
                       </title>
                     </path>
@@ -309,7 +343,7 @@ export function FocusGraph({
                 );
               })}
               {(view?.placed ?? []).map((n) => (
-                <foreignObject key={n.id} x={n.x} y={n.y} width={SIZE.colW - SIZE.pad * 2} height={SIZE.row - 4}>
+                <foreignObject key={n.id} x={n.x} y={n.y} width={n.w} height={SIZE.row - 4}>
                   <button
                     type="button"
                     className={n.id === f?.root ? "cx-fnode cx-fnode-root" : "cx-fnode"}

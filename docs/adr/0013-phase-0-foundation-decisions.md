@@ -482,7 +482,7 @@ HTTP MCP clients hold the same session token as the UI, so the token alone canno
   on most systems); where it is missing, the custom command (`idea`, `pycharm`, `clion` with
   `--line {line} {path}`) does the same.
 
-## ADR-31 The Focus graph folds file boxes in place
+## ADR-31 The Focus graph folds file and class boxes in place
 
 Status: accepted 2026-12-10 (VIEW-04). Narrows ADR-28, which ruled out in-place expand and collapse.
 
@@ -505,11 +505,19 @@ a column, and a person who only cares about one file's links has no way to set t
 - Folds belong to the symbol in focus: focusing another symbol, or coming back to an earlier one,
   starts with every box open.
 - A file is a module in Python, JavaScript and TypeScript, so folding a file box covers modules there.
+- Class boxes (amended 2026-12-10, after `/graph/focus` nodes gained `parent`, #80): inside a file
+  box, the top-level symbols come first, then one box per parent (a class, a C++ namespace, or a
+  function with nested functions) holding its members, under the parent's name and sorted by it. A
+  class box folds the same way as a file box ("Collapse NAME in PATH (N symbols)"): to its name, with
+  its members anchored there and what is below moving up. The class box that holds the focus does not
+  fold, and folding the file hides its class boxes with it. Nesting is one level: a member of a member
+  sits in its own parent's box, not inside the outer one.
 
 **Consequences.**
-- No server change, no new dependency, and the layout stays the one ADR-28 describes.
-- Class boxes (members drawn inside their class) and C++ namespaces are not folded yet: the focus graph
-  draws symbols, not classes as containers, and that needs the member-of relation in `/graph/focus`.
-  VIEW-04 stays partial until then.
-- Replaces only ADR-28's "rules out in-place expand and collapse" for file boxes; clicking a symbol still
+- No new dependency, and the layout stays the one ADR-28 describes. The only server change is the
+  `parent` field on Focus graph nodes (#80).
+- Class boxes are drawn from the members the server returns: a class whose members are not in the
+  graph has no box, and the class symbol itself, when it is in the graph, is a row of its file like
+  any other symbol.
+- Replaces only ADR-28's "rules out in-place expand and collapse" for file and class boxes; clicking a symbol still
   focuses it.

@@ -13,6 +13,11 @@
   fill: var(--sidebar);
   stroke: var(--line);
 }
+/* Members of one class, namespace or function inside a file box (ADR-31). */
+.cx-classbox {
+  fill: var(--surface);
+  stroke: var(--line);
+}
 .cx-filebox-path {
   fill: var(--text-faint);
   font-family: var(--font-mono);
