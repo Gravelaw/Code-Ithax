@@ -437,7 +437,7 @@ class Store:
         """file_id -> {alias: (module, name)}; the last binding of an alias in a file wins."""
         out: dict[int, dict[str, tuple[str, str | None]]] = {}
         for fid, alias, module, name in self._conn.execute(
-            "SELECT file_id, alias, module, name FROM idx.imports ORDER BY file_id, line, rowid"
+            "SELECT file_id, alias, module, name FROM idx.imports ORDER BY file_id, line, id"
         ):
             out.setdefault(int(fid), {})[alias] = (module, name)
         return out

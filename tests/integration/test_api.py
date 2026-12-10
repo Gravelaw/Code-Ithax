@@ -88,6 +88,8 @@ def test_file_status(client: TestClient, services: Services, py_small: Path) -> 
     out = client.get(f"/api/v1/ws/{wid}/files").json()
     assert out["counts"]["fresh"] == len(out["items"]) > 0 and out["counts"]["failed"] == 0
     assert all(i["status"] == "fresh" and i["error"] is None for i in out["items"])
+    page = client.get(f"/api/v1/ws/{wid}/files", params={"limit": 1, "offset": 1}).json()
+    assert page["offset"] == 1 and page["items"] == out["items"][1:2]
     r = client.get(f"/api/v1/ws/{wid}/files", params={"status": "nope"})
     assert r.status_code == 400 and r.json()["code"] == "bad_request"
 

@@ -120,8 +120,8 @@ CREATE INDEX IF NOT EXISTS refs_file ON refs(file_id);
 CREATE INDEX IF NOT EXISTS refs_how ON refs(how);   -- the import tier reads refs by how on every pass
 
 -- Names a file's import statements bind (file scope). Read by the import resolution tier.
--- Keep the implicit rowid: import_bindings orders by it, so never make this table WITHOUT ROWID.
 CREATE TABLE IF NOT EXISTS imports (
+  id INTEGER PRIMARY KEY,                        -- insertion order; breaks ties between imports on one line
   file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
   alias TEXT NOT NULL,                           -- local name the import binds
   module TEXT NOT NULL,                          -- absolute dotted module
