@@ -6,6 +6,7 @@ import type { FileItem } from "../model.ts";
 import { paletteKey } from "../shell/Shell.tsx";
 import { useWorkspace } from "../workspace.ts";
 import { FileTree } from "./explorer/FileTree.tsx";
+import { type Filters, FocusFilters, NO_FILTERS } from "./explorer/FocusFilters.tsx";
 import { FocusGraph } from "./explorer/FocusGraph.tsx";
 import { SymbolInspector } from "./explorer/SymbolInspector.tsx";
 import { SymbolSearch } from "./explorer/SymbolSearch.tsx";
@@ -41,6 +42,8 @@ export function ExplorerScreen() {
   const { workspace, isSuccess: loaded, isError: failed } = useWorkspace();
   const files = useFiles(workspace?.id);
   const [expanded, setExpanded] = useState(new Set<string>());
+  // One set of filters for the focus graph and the inspector lists (Screens.md "Filter bar").
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const select = (id: string) => navigate({ to: "/explorer", search: { symbol: id } });
   const ws = workspace?.id;
   const langs = [...new Set((files.data ?? []).map((f) => f.lang))].sort();
@@ -48,7 +51,7 @@ export function ExplorerScreen() {
     <Panes
       title="Explorer"
       meta={files.data ? `${files.data.length} files indexed · ${paletteKey} for commands` : undefined}
-      inspector={ws ? <SymbolInspector ws={ws} id={symbol} onSelect={select} /> : null}
+      inspector={ws ? <SymbolInspector ws={ws} id={symbol} filters={filters} onSelect={select} /> : null}
       rail={
         ws && files.data ? (
           <FileTree
@@ -65,7 +68,12 @@ export function ExplorerScreen() {
       {ws ? (
         <>
           <SymbolSearch ws={ws} langs={langs} selected={symbol} onSelect={select} />
-          {symbol && <FocusGraph ws={ws} id={symbol} onSelect={select} />}
+          {symbol && (
+            <>
+              <FocusFilters value={filters} onChange={setFilters} />
+              <FocusGraph ws={ws} id={symbol} filters={filters} onSelect={select} />
+            </>
+          )}
         </>
       ) : failed ? (
         <p className="cx-empty">Could not load the workspace list. Reload to try again.</p>

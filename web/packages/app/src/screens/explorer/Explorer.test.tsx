@@ -440,7 +440,10 @@ describe("call tree", () => {
     expect(within(inspector).getByText(/low · Jedi/)).toBeTruthy();
     expect(within(inspector).getByText(/cut off here/)).toBeTruthy();
     await user.selectOptions(within(inspector).getByLabelText("Depth"), "4");
-    await user.click(within(inspector).getByRole("radio", { name: "high" }));
+    // The confidence floor comes from the filter bar, shared with the graph and the other lists.
+    await user.click(screen.getByRole("button", { name: /^Confidence/ }));
+    await user.click(screen.getByRole("radio", { name: "High only" }));
+    await user.keyboard("{Escape}");
     await user.click(within(inspector).getByRole("radio", { name: "Callees" }));
     await waitFor(() => {
       const last = requests.filter((u) => u.pathname.endsWith("/symbol/calls")).at(-1);
@@ -451,6 +454,67 @@ describe("call tree", () => {
       ]).toEqual(["out", "4", "high"]);
     });
     expect(await within(inspector).findByText(/calls nothing the index resolved with high confidence/)).toBeTruthy();
+  });
+
+  it("says when the Edges filter hides calls, and asks the server nothing", async () => {
+    const user = userEvent.setup();
+    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await screen.findByRole("button", { name: /^Edges/ }));
+    await user.click(screen.getByRole("checkbox", { name: /Calls/ }));
+    await user.keyboard("{Escape}");
+    await user.click(await within(inspector).findByRole("tab", { name: "Call tree" }));
+    expect(within(inspector).getByText(/The Edges filter hides calls/)).toBeTruthy();
+    expect(requests.some((u) => u.pathname.endsWith("/symbol/calls"))).toBe(false);
+  });
+});
+
+describe("filter bar over the inspector lists", () => {
+  it("narrows relations by confidence and kind, and says so when nothing is left", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "Relations" }));
+    expect(within(inspector).getByRole("region", { name: "Called by" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /^Confidence/ }));
+    await user.click(screen.getByRole("radio", { name: "High only" }));
+    await user.keyboard("{Escape}");
+    // run calls total_area with low confidence: it leaves; the high call out stays.
+    expect(within(inspector).queryByRole("region", { name: "Called by" })).toBeNull();
+    expect(within(inspector).getByRole("region", { name: "Calls" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /^Edges/ }));
+    for (const name of ["Calls", "Reads", "Writes", "References", "Tests", "Inherits"])
+      await user.click(screen.getByRole("checkbox", { name: new RegExp(name) }));
+    // The last kind cannot be unchecked: a graph of nothing is not a filter.
+    await user.click(screen.getByRole("checkbox", { name: /Imports/ }));
+    expect((screen.getByRole("checkbox", { name: /Imports/ }) as HTMLInputElement).checked).toBe(true);
+    await user.keyboard("{Escape}");
+    expect(within(inspector).getByText(/No relations match these filters/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(within(inspector).getByRole("region", { name: "Called by" })).toBeTruthy();
+  });
+
+  it("sends the confidence floor for references and hides the kinds left out", async () => {
+    const user = userEvent.setup();
+    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "References" }));
+    expect(await within(inspector).findByText("3 uses")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /^Edges/ }));
+    await user.click(screen.getByRole("checkbox", { name: /Reads/ }));
+    await user.keyboard("{Escape}");
+    expect(within(inspector).queryByRole("region", { name: "Reads" })).toBeNull();
+    expect(within(inspector).getByText(/1 of those loaded hidden by the Edges filter/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /^Confidence/ }));
+    await user.click(screen.getByRole("radio", { name: "Medium or high" }));
+    await waitFor(() =>
+      expect(
+        requests
+          .filter((u) => u.pathname.endsWith("/references"))
+          .at(-1)
+          ?.searchParams.get("min_confidence"),
+      ).toBe("medium"),
+    );
   });
 });
 

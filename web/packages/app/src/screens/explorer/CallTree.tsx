@@ -1,9 +1,10 @@
 import type { components } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Label, Radio, RadioGroup, ToggleButton, ToggleButtonGroup } from "react-aria-components";
+import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
+import type { Filters } from "./FocusFilters.tsx";
 
 type Hierarchy = components["schemas"]["CallHierarchyOut"];
 type CallEdge = components["schemas"]["CallEdgeOut"];
@@ -56,13 +57,26 @@ function Rows({ branches, onSelect }: { branches: Branch[]; onSelect: (id: strin
 }
 
 /** Calls into or out of one symbol, as a layered tree (VIEW-08). */
-export function CallTree({ ws, id, onSelect }: { ws: string; id: string; onSelect: (id: string) => void }) {
+export function CallTree({
+  ws,
+  id,
+  filters,
+  onSelect,
+}: {
+  ws: string;
+  id: string;
+  filters: Filters;
+  onSelect: (id: string) => void;
+}) {
   const api = useApi();
   const [dir, setDir] = useState<"in" | "out">("in");
   const [depth, setDepth] = useState(2);
-  const [minConfidence, setMinConfidence] = useState<"low" | "medium" | "high">("low");
+  // The confidence floor is the Explorer's filter bar's, shared with the graph and the other lists.
+  const minConfidence = filters.minConfidence;
+  const callsOff = !filters.kinds.includes("calls");
   const tree = useQuery({
     queryKey: ["calls", ws, id, dir, depth, minConfidence],
+    enabled: !callsOff,
     // Keep the old tree while changing direction, depth or confidence, not when the symbol changes.
     placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[2] === id ? previous : undefined),
     queryFn: async () =>
@@ -103,21 +117,10 @@ export function CallTree({ ws, id, onSelect }: { ws: string; id: string; onSelec
             ))}
           </select>
         </label>
-        <RadioGroup
-          className="cx-radios"
-          orientation="horizontal"
-          value={minConfidence}
-          onChange={(v) => setMinConfidence(v as "low" | "medium" | "high")}
-        >
-          <Label className="cx-field-label">At least</Label>
-          {(["low", "medium", "high"] as const).map((c) => (
-            <Radio key={c} value={c} className="cx-radio">
-              {c}
-            </Radio>
-          ))}
-        </RadioGroup>
       </div>
-      {tree.isError ? (
+      {callsOff ? (
+        <p className="cx-empty">The Edges filter hides calls. Check Calls in the filter bar to see the call tree.</p>
+      ) : tree.isError ? (
         <p className="cx-empty">Could not load the call tree. {tree.error.message}</p>
       ) : !tree.data ? (
         <p className="cx-empty">Loading the call tree.</p>

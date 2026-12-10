@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { CONFIDENCE_MARK, ConfidenceLegend, Evidence, RESOLVER_WORDS } from "./Evidence.tsx";
-import { type Filters, FocusFilters, kindsParam, NO_FILTERS } from "./FocusFilters.tsx";
+import { type Filters, isNarrowed, kindsParam } from "./FocusFilters.tsx";
 import { layout, SIZE } from "./focus/layout.ts";
 import "../overview/overview.css";
 import "./focus/focus.css";
@@ -65,11 +65,20 @@ function Segmented<T extends string>(props: {
 /** The neighbourhood of one symbol (VIEW-02): what reaches it on the left, what it reaches on the
  * right, each symbol inside its file's box, with a table of the same edges. Clicking a symbol
  * focuses it (ADR-28). */
-export function FocusGraph({ ws, id, onSelect }: { ws: string; id: string; onSelect: (id: string) => void }) {
+export function FocusGraph({
+  ws,
+  id,
+  filters,
+  onSelect,
+}: {
+  ws: string;
+  id: string;
+  filters: Filters;
+  onSelect: (id: string) => void;
+}) {
   const api = useApi();
   const [hops, setHops] = useState<Hops>("1"); // Screens.md: the focus graph opens at 1 step
   const [asTable, setAsTable] = useState(false);
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const kinds = kindsParam(filters.kinds);
   const focus = useQuery({
     queryKey: ["focus", ws, id, hops, kinds, filters.minConfidence],
@@ -112,7 +121,6 @@ export function FocusGraph({ ws, id, onSelect }: { ws: string; id: string; onSel
           {asTable ? "Show as graph" : "Show as table"}
         </ToggleButton>
       </div>
-      <FocusFilters value={filters} onChange={setFilters} />
       {focus.isError && <p className="cx-empty">Could not load the focus graph. {focus.error.message}</p>}
       {f?.truncated && (
         <p className="cx-empty">
@@ -123,7 +131,7 @@ export function FocusGraph({ ws, id, onSelect }: { ws: string; id: string; onSel
       )}
       {drawn && drawnEdges.length === 0 && (
         <p className="cx-empty">
-          {filters === NO_FILTERS
+          {!isNarrowed(filters)
             ? "Nothing calls, reads or tests this symbol."
             : "No links match these filters. Clear filters to see them all."}
         </p>

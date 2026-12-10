@@ -57,11 +57,10 @@ check (#50), review minors (#56).
 
 **Frontend lane** (restarted by the owner)
 
-1. UI Mockups boards redrawn for token version 2 (12px floor, focus ring, 3:1 edges), with boards for
-   the built Overview and Focus graph.
-2. Filter bar, rest of VIEW-05: Symbols, Language and Tests filters, and the same filters over the
-   tree and inspector lists (Edges and Confidence over the Focus graph are built). Symbols and
-   Language need `/graph/focus` to filter by symbol kind and language, or the client to filter nodes.
+1. Filter bar, rest of VIEW-05: Symbols, Language and Tests filters, the F shortcut, and the filters
+   over the file tree (Edges and Confidence over the Focus graph and the inspector lists are built).
+   Symbols and Language need `/graph/focus` to filter by symbol kind and language, or the client to
+   filter nodes; References needs a `kinds` parameter so the Edges filter can page on the server.
 
 ## Repository layout
 
