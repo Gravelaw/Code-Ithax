@@ -287,11 +287,21 @@ the Codex code review that the owner's other projects already use.
   that edits `AGENTS.md` could change the rules it is reviewed by. CODEOWNERS and the owner's approval
   for changes to `AGENTS.md` (step 7) are what guard that now.
 - Codex's review is not a status check. Nothing blocks a merge mechanically; agents check readiness by
-  the rule above before merging. When Codex is unavailable (its own usage limits), pull requests wait,
-  and only the owner merges one without a review.
+  the rule above before merging. When Codex is unavailable (its own usage limits), a Claude review
+  stands in (addendum below); without either, pull requests wait and only the owner merges one.
 - The per-role fail-closed behaviour, the random data markers and the size caps of ADR-25 go with it.
   Prompt injection through pull request text remains a risk for any LLM reviewer; CI still runs every
   test on every pull request.
 - Enabling Codex review for this repository is a manual step in Codex's settings; nothing in this
   repository can switch it on or off.
+
+**Addendum (2026-12-10, by the repository owner): Claude review while Codex is at its usage limit.**
+Codex reached its usage limit on the day ADR-26 was adopted, which left every pull request waiting.
+The owner decided that a Claude review stands in for Codex while its limit holds (AGENTS.md, "The loop",
+step 6). It runs in a fresh agent that did not write the change and sees only the diff and the
+repository's rules, so it is not the author grading its own work; it uses the author's Claude session,
+not an API key or workflow, so no credential returns to this repository. Its findings are posted as one
+PR comment naming the head SHA and are handled like Codex's. What it gives up: the reviewer and the
+author share a model family, so their blind spots overlap more than with Codex; the owner can still
+review any PR, and Codex resumes once its limit resets.
 
