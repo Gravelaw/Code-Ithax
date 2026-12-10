@@ -109,12 +109,13 @@ class Watcher:
         return None if full or len(paths) > self.BATCH_LIMIT else paths
 
     def _set_state(self, state: str, reason: str) -> None:
-        self.state = state
+        # Report first, so whoever reads the new state can already find the event that explains it.
         if self.on_state is not None:
             try:
                 self.on_state(state, reason)
             except Exception:
                 log.exception("reporting the watch state of %s failed", self.root)
+        self.state = state
 
     def _run(self) -> None:
         polling = False

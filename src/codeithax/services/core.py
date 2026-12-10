@@ -131,7 +131,7 @@ class Services:
             "name": ws.root.name,
             "trusted": ws.trusted,
             "counts": ws.store.counts(),
-            "watch": self._watchers[ws.id].state if ws.id in self._watchers else "off",
+            "watch": watcher.state if (watcher := self._watchers.get(ws.id)) else "off",
         }
 
     # -- indexing ------------------------------------------------------------------
