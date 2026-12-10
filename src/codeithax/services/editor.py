@@ -55,7 +55,7 @@ def open_symbol(root: Path, store: Store, symbol_id: str) -> dict[str, Any]:
     if not any("path" in editor_config.fields(a) for a in argv):
         args.append(str(full))  # a command without {path} gets the file as its last argument
     try:
-        editor.launch(args, root)
+        editor.launch(args)
     except OSError as e:
         raise CodeIthaxError("unsupported", f"cannot start {args[0]!r}: {e.strerror or e}") from None
     return {"launched": True, "path": str(full), "line": line}

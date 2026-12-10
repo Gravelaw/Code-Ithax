@@ -23,7 +23,7 @@ _CMD_META = re.compile(r'[&|<>^%!"()\r\n]')
 
 def resolve(program: str, path_var: str | None) -> str:
     """The program as an absolute path, looked up only in the absolute entries of ``path_var``: an
-    empty or relative entry would find a file in the workspace, since the editor starts there."""
+    empty or relative entry would depend on the server's own working folder."""
     if os.path.isabs(program):
         return program
     if os.sep in program or (os.altsep and os.altsep in program):
@@ -41,8 +41,10 @@ def check_batch(program: str, args: Sequence[str], windows: bool) -> None:
         raise OSError(f"{os.path.basename(program)} is a batch file and an argument holds a cmd metacharacter")
 
 
-def launch(argv: Sequence[str], cwd: Path) -> None:
-    """Start ``argv`` in ``cwd`` and return without waiting. Raises OSError when it cannot start."""
+def launch(argv: Sequence[str]) -> None:
+    """Start ``argv`` and return without waiting. Raises OSError when it cannot start. It starts in the
+    user's home folder, never the workspace: cmd.exe, DLL loading and editors' own start-up files look
+    in the working folder, so a repository could otherwise slip its own code in."""
     windows = sys.platform == "win32"
     env = safe_env({k: v for k in GUI_ENV if (v := os.environ.get(k))})
     program = resolve(argv[0], env.get("PATH"))
@@ -51,7 +53,7 @@ def launch(argv: Sequence[str], cwd: Path) -> None:
     flags = 0x00000008 | 0x00000200 if windows else 0
     subprocess.Popen(  # argv from the user's own setting, never a shell
         [program, *argv[1:]],
-        cwd=cwd,
+        cwd=Path.home(),
         env=env,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,

@@ -407,7 +407,9 @@ HTTP MCP clients hold the same session token as the UI, so the token alone canno
   which Python does not escape for, so an argument holding a cmd metacharacter (`& | < > ^ % ! " ( )`)
   is refused rather than passed on. Then: no shell, the `safe_env` allow-list plus
   the display variables an editor needs (`DISPLAY`, `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, `XAUTHORITY`,
-  `DBUS_SESSION_BUS_ADDRESS`, `LANG`), the workspace root as working folder, detached, output dropped.
+  `DBUS_SESSION_BUS_ADDRESS`, `LANG`), detached, output dropped. It starts in the user's home folder,
+  never the workspace: cmd.exe (for a batch program), DLL loading and editors' start-up files look in
+  the working folder first.
   The path is always an indexed file under the root.
 - Opening a file runs no project code, so it does not ask for workspace trust (ADR-18).
 

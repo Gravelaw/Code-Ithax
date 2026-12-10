@@ -96,7 +96,7 @@ def test_the_command_runs_without_a_shell_and_with_a_filtered_environment(
     assert got == {"launched": True, "path": str(full), "line": got["line"]}
     assert seen["argv"] == [f"{full}:{got['line']}", "$HOME;echo 1 {x}"]  # passed as is: no shell
     assert "CODEITHAX_TEST_SECRET" not in seen["env"]
-    assert Path(seen["cwd"]).resolve() == root.resolve()
+    assert Path(seen["cwd"]).resolve() == Path.home().resolve() != root.resolve()  # never the workspace
     assert save_command([]) == []  # removed
     assert services.editor_links(wid, SQUARE)["command"] is False
 
@@ -156,3 +156,21 @@ def test_a_batch_program_never_gets_a_cmd_metacharacter(name: str) -> None:
     check_batch(r"C:\Tools\code.exe", ["-g", rf"C:\repo\{name}:3"], windows=True)  # not run by cmd.exe
     check_batch("/usr/bin/code.cmd", [name], windows=False)
     check_batch(r"C:\Tools\code.CMD", [r"C:\repo\plain_name.py:3"], windows=True)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
+def test_a_file_that_leads_outside_the_workspace_is_refused(ws: tuple[Services, str, Path], tmp_path: Path) -> None:
+    services, wid, root = ws
+    outside = tmp_path / "outside.py"
+    outside.write_text("def far():\n    pass\n")
+    (root / "pkg" / "far.py").symlink_to(outside)
+    w = services.workspaces.get(wid)
+    index_workspace(w.root, w.store)
+    far = "py:pkg/far.py:far"
+    if services.get_symbol(wid, far) is None:  # pragma: no cover - the indexer skipped the link
+        pytest.skip("symlinked files are not indexed")
+    save_command([sys.executable, "-c", "pass"])
+    for call in (services.editor_links, services.open_in_editor):
+        with pytest.raises(CodeIthaxError) as e:
+            call(wid, far)
+        assert e.value.code == "bad_request"
