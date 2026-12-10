@@ -77,6 +77,9 @@ def _listed_files(
     return sorted(out.values())
 
 
+MAX_CHANGED_FOR_PARTIAL = 2000  # beyond this many changed files, decide every import again
+
+
 def _under(indexed: set[str], paths: Collection[str]) -> set[str]:
     """Indexed files named in ``paths`` or inside a folder named there."""
     named = {normalize_path(p) for p in paths}
@@ -102,6 +105,8 @@ def index_workspace(
         files = _listed_files(root, paths, adapters)
         known = _under(store.indexed_paths(), paths)
     total = max(len(files), 1)
+    written: set[str] = set()
+    new_module = False  # a file gained facts it did not have, so module names may have changed
     for i, (rel, path, ad) in enumerate(files):
         if cancelled and cancelled():
             report.cancelled = True
@@ -139,6 +144,8 @@ def index_workspace(
             report.failed += 1
             continue
         store.write_file_facts(facts, digest, len(src), mtime_ns=st.st_mtime_ns)
+        written.add(rel)
+        new_module = new_module or not (stamp and stamp.state == "indexed")
         report.changed += 1
         if progress and (i % 25 == 0):
             progress(0.9 * (i + 1) / total, f"Parsed {i + 1} of {len(files)} files")
@@ -152,7 +159,9 @@ def index_workspace(
         return report  # no facts changed, so no reference can resolve differently
     if progress:
         progress(0.95, "Resolving references")
-    report.resolved = resolve_imports(store) + store.resolve_pending()
+    # Added or removed files change module names and packages, which any import may depend on.
+    layout = new_module or report.removed > 0 or len(written) > MAX_CHANGED_FOR_PARTIAL
+    report.resolved = resolve_imports(store, None if layout else written) + store.resolve_pending()
     store.checkpoint()
     if progress:
         progress(1.0, "Done")

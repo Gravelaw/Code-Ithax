@@ -1,8 +1,9 @@
 """Import resolution tier (System Architecture, "Symbol resolution tiers").
 
-Runs after a file batch is written and before the unique-name fallback. It re-decides every reference
-that is unresolved, marked external, or bound by import or by name on an earlier pass (see
-``Store.import_candidates``), looking at the import bindings of the referring file:
+Runs after a file batch is written and before the unique-name fallback. It re-decides references that
+are unresolved, marked external, or bound by import or by name on an earlier pass (see
+``Store.import_candidates``): all of them, or after edits to existing files only those the edits can
+affect. It looks at the import bindings of the referring file:
 
 - an IMPORTS reference names ``module.name``: bind it to the symbol ``name`` in ``module``, or to the
   module ``module.name`` itself;
@@ -18,7 +19,7 @@ fallback keeps its low-confidence edge.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
 from codeithax.core.models import EdgeKind
 from codeithax.lang.python.adapter import module_name
@@ -85,15 +86,19 @@ def _target(
     bindings: dict[int, dict[str, tuple[str, str | None]]],
     module: str,
     name: str,
+    read: set[int],
     depth: int = 0,
 ) -> tuple[int | None, bool]:
     """Symbol ``name`` in ``module`` (following re-exports), else the module ``module.name``.
 
     Returns the target and whether ``module`` is project code. A name a project module does not define
-    or re-export is left to the name fallback rather than marked external.
+    or re-export is left to the name fallback rather than marked external. Adds to ``read`` the file of
+    every module whose content the answer depends on; module names alone depend only on which files
+    exist, which a pass with added or removed files decides again for every ref.
     """
     msid = modules.find(module) if module else None
     if msid is not None:
+        read.add(modules.file_of[msid])
         sid = symbol(msid, name)
         if sid is not None:
             return sid, True
@@ -104,7 +109,7 @@ def _target(
         if reexport is not None and depth < 5:
             mod, imported = reexport
             if imported:
-                return _target(symbol, modules, bindings, mod, imported, depth + 1)
+                return _target(symbol, modules, bindings, mod, imported, read, depth + 1)
             return modules.find(mod), True
         return None, True
     sub = modules.find(f"{module}.{name}" if module else name)
@@ -115,13 +120,18 @@ def _target(
     for i in range(len(parts) - 1, 0, -1):
         msid = modules.find(".".join(parts[:i]))
         if msid is not None:
+            read.add(modules.file_of[msid])
             return symbol(msid, ".".join([*parts[i:], name])), True
     return None, False
 
 
-def resolve_imports(store: Store) -> int:
-    """Bind what the import tables can bind. Returns the number of references bound."""
-    pending = store.import_candidates()
+def resolve_imports(store: Store, changed: Collection[str] | None = None) -> int:
+    """Bind what the import tables can bind. Returns the number of references bound.
+
+    ``changed`` lists the files whose facts were rewritten, when no file was added or removed; only the
+    refs they can affect are decided again (``Store.import_candidates``). None decides every ref.
+    """
+    pending = store.import_candidates(changed)
     if not pending:
         return 0
     lookup = store.symbol_in_module
@@ -138,6 +148,7 @@ def resolve_imports(store: Store) -> int:
     bound: list[tuple[int, int]] = []
     external: list[int] = []
     release: list[int] = []
+    deps: list[tuple[int, int]] = []
     for ref in pending:
         namer = MODULE_NAMERS.get(ref["lang"])
         if namer is None:
@@ -149,10 +160,11 @@ def resolve_imports(store: Store) -> int:
         name, qualifier = ref["name"], ref["qualifier"]
         target: int | None
         local: bool
+        read: set[int] = set()  # files whose content this answer depends on
         via = ""  # the module the ref goes through, if any
         if ref["kind"] == int(EdgeKind.IMPORTS):
             via = qualifier or name
-            target, local = _target(cached, modules, bindings, qualifier or "", name)
+            target, local = _target(cached, modules, bindings, qualifier or "", name, read)
         elif qualifier:
             head, _, rest = qualifier.partition(".")
             if head not in file_bindings:
@@ -162,12 +174,12 @@ def resolve_imports(store: Store) -> int:
                 via = mod
                 base = f"{mod}.{imported}" if imported else mod
                 module = f"{base}.{rest}" if rest else base
-                target, local = _target(cached, modules, bindings, module, name)
+                target, local = _target(cached, modules, bindings, module, name, read)
         elif name in file_bindings:
             mod, imported = file_bindings[name]
             via = mod
             if imported:
-                target, local = _target(cached, modules, bindings, mod, imported)
+                target, local = _target(cached, modules, bindings, mod, imported, read)
             else:
                 target = modules.find(mod)
                 local = target is not None
@@ -188,5 +200,7 @@ def resolve_imports(store: Store) -> int:
                 external.append(ref["id"])  # a library: never bound by name
         elif local and ref["how"] in ("import", "external"):
             release.append(ref["id"])  # project code we could not follow: left to the name fallback
-    store.bind_refs(bound, external, release)
+        deps.extend((ref["id"], f) for f in read)
+    decided = None if changed is None else [ref["id"] for ref in pending]
+    store.bind_refs(bound, external, release, deps, decided)
     return len(bound)  # answers that changed to a binding this pass

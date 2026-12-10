@@ -6,7 +6,7 @@ import json
 import re
 import sqlite3
 import threading
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -591,21 +591,34 @@ class Store:
         )
 
     # ------------------------------------------------------------------ resolution inputs and outputs
-    def import_candidates(self) -> list[dict[str, Any]]:
-        """Every ref the import tier decides: unresolved, external, import-bound and name-bound ones.
+    def import_candidates(self, changed: Collection[str] | None = None) -> list[dict[str, Any]]:
+        """The refs the import tier decides: unresolved, external, import-bound and name-bound ones.
 
         Name-bound refs are included because a re-export added later can give them an import binding.
 
-        Import results depend on other files (their names, re-exports, which folders are packages), so
-        the tier re-decides all of them on every pass and only changed answers are written. That keeps
-        an incremental index equal to a full one without tracking which file each answer came from.
+        Import results depend on other files (their names, re-exports, which folders are packages).
+        Without ``changed`` every such ref is returned, so a full pass re-decides all of them. With
+        ``changed`` (paths whose facts were rewritten, when no file was added or removed, so module
+        names and packages are the same) only refs in those files and refs whose answer was read from
+        one of them (``ref_deps``) are returned. Either way only changed answers are written, which
+        keeps an incremental index equal to a full one.
         """
-        rows = self._own(
-            """SELECT r.id, r.file_id, r.src, f.lang, n.s AS name, r.qualifier, r.kind, r.dst, r.how
+        sql = """SELECT r.id, r.file_id, r.src, f.lang, n.s AS name, r.qualifier, r.kind, r.dst, r.how
                FROM idx.refs r JOIN idx.files f ON f.id=r.file_id JOIN idx.strs n ON n.id=r.name_sid
-               WHERE (r.dst IS NULL AND (r.how IS NULL OR r.how='external')) OR r.how IN ('import', 'name')"""
-        )
-        return [dict(r) for r in rows]
+               WHERE ((r.dst IS NULL AND (r.how IS NULL OR r.how='external')) OR r.how IN ('import', 'name'))"""
+        params: list[str] = []
+        if changed is not None:
+            params = list(changed)
+            marks = ",".join("?" * len(params))
+            sql = (
+                f"""WITH ch(id) AS (SELECT f.id FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid
+                                    WHERE p.s IN ({marks}))
+                """
+                + sql
+                + """ AND (r.file_id IN (SELECT id FROM ch)
+                           OR r.id IN (SELECT d.ref_id FROM idx.ref_deps d WHERE d.file_id IN (SELECT id FROM ch)))"""
+            )
+        return [dict(r) for r in self._own(sql, params)]
 
     def import_bindings(self) -> dict[int, dict[str, tuple[str, str | None]]]:
         """file_id -> {alias: (module, name)}; the last binding of an alias in a file wins."""
@@ -636,13 +649,29 @@ class Store:
         )
         return int(row[0]) if row else None
 
-    def bind_refs(self, bound: list[tuple[int, int]], external: list[int], release: list[int] | None = None) -> None:
+    def bind_refs(
+        self,
+        bound: list[tuple[int, int]],
+        external: list[int],
+        release: list[int] | None = None,
+        deps: list[tuple[int, int]] | None = None,
+        decided: list[int] | None = None,
+    ) -> None:
         """Apply import-tier answers: bind (medium confidence), mark external, or release to other tiers.
 
         External refs name an import binding whose target is not in the index (a library, or a module
         not written yet); the name fallback skips them. Refs that change answer are unbound first.
+        ``deps`` are (ref id, file id) pairs: the files each decided ref's answer was read from. They
+        replace the stored ones of the refs in ``decided``, or of every ref when ``decided`` is None.
         """
         with self.tx() as c:
+            if decided is None:
+                c.execute("DELETE FROM idx.ref_deps")
+            else:
+                for i in range(0, len(decided), 500):
+                    chunk = decided[i : i + 500]
+                    c.execute(f"DELETE FROM idx.ref_deps WHERE ref_id IN ({','.join('?' * len(chunk))})", chunk)
+            c.executemany("INSERT OR IGNORE INTO idx.ref_deps(ref_id, file_id) VALUES (?,?)", deps or [])
             changed = [ref_id for ref_id, _ in bound] + list(external) + list(release or [])
             for i in range(0, len(changed), 500):
                 chunk = changed[i : i + 500]

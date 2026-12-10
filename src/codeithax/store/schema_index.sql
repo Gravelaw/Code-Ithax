@@ -122,6 +122,16 @@ CREATE INDEX IF NOT EXISTS refs_dst ON refs(dst);
 CREATE INDEX IF NOT EXISTS refs_file ON refs(file_id);
 CREATE INDEX IF NOT EXISTS refs_how ON refs(how);   -- the import tier reads refs by how on every pass
 
+-- The files an import-tier answer was read from: the module a reference goes through, and each module
+-- that re-exports the name on the way. When files change but none is added or removed, only refs in
+-- those files and refs that depend on them are decided again (NFR-01). A full pass rewrites them all.
+CREATE TABLE IF NOT EXISTS ref_deps (
+  ref_id INTEGER NOT NULL REFERENCES refs(id) ON DELETE CASCADE,
+  file_id INTEGER NOT NULL,
+  PRIMARY KEY (ref_id, file_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ref_deps_file ON ref_deps(file_id);
+
 -- Names a file's import statements bind (file scope). Read by the import resolution tier.
 CREATE TABLE IF NOT EXISTS imports (
   id INTEGER PRIMARY KEY,                        -- insertion order; breaks ties between imports on one line

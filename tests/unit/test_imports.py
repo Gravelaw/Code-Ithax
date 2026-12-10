@@ -225,6 +225,25 @@ def test_module_added_later_resolves_on_next_index(tmp_path: Path) -> None:
             },
             {"pkg/__init__.py": "from ._impl import Thing\n"},
         ),
+        # the end of a re-export chain gains the name, so the import tier takes over from the name fallback
+        (
+            {
+                "pkg/__init__.py": "from ._impl import helper\n",
+                "pkg/_impl.py": "",
+                "other.py": "def helper():\n    pass\n",
+                "app.py": "from pkg import helper\n\ndef run():\n    helper()\n",
+            },
+            {"pkg/_impl.py": "def helper():\n    pass\n"},
+        ),
+        # a module the import goes through loses the name
+        (
+            {
+                "pkg/__init__.py": "",
+                "pkg/core.py": "def go():\n    pass\n\ndef stay():\n    pass\n",
+                "app.py": "from pkg import core\n\ndef run():\n    core.go()\n    core.stay()\n",
+            },
+            {"pkg/core.py": "def stay():\n    pass\n"},
+        ),
         # a submodule binding is replaced by a name the package itself defines
         (
             {"pkg/__init__.py": "", "pkg/x.py": "", "app.py": "from pkg import x\n"},
@@ -250,6 +269,8 @@ def test_module_added_later_resolves_on_next_index(tmp_path: Path) -> None:
         "reexport_changes",
         "package_marker_removed",
         "reexport_added_later",
+        "reexport_chain_end_gains_the_name",
+        "module_loses_a_name",
         "package_name_shadows_submodule",
         "plain_folder_sibling_added_later",
         "plain_folder_becomes_a_package",

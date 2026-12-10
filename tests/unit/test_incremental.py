@@ -60,6 +60,33 @@ def test_one_changed_file_refreshes_only_its_edges(tmp_path: Path, monkeypatch: 
     store.close()
 
 
+def test_one_changed_file_re_decides_only_the_imports_it_can_affect(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _project(tmp_path / "p", 60)
+    store = Store(tmp_path / "data")
+    index_workspace(root, store)
+    everything = len(store.import_candidates())
+    decided: list[int] = []
+    original = Store.import_candidates
+
+    def spy(self: Store, changed: object = None) -> list[dict[str, object]]:
+        rows = original(self, changed)  # type: ignore[arg-type]
+        decided.append(len(rows))
+        return rows
+
+    monkeypatch.setattr(Store, "import_candidates", spy)
+    target = root / "pkg" / "m30.py"
+    target.write_text(target.read_text().replace("+ 0", "+ 100"))
+    index_workspace(root, store)
+    # m30's own refs, and refs in m31 and m37, which import from it; not the 60 modules' refs.
+    assert 0 < decided[0] < everything // 5
+    (root / "pkg" / "m60.py").write_text("def f60_0(x):\n    return x\n")
+    index_workspace(root, store)
+    assert decided[1] >= everything  # a new file can change module names: every ref again
+    store.close()
+
+
 def test_dirty_edges_roll_back_with_the_transaction(tmp_path: Path) -> None:
     root = _project(tmp_path / "p", 5)
     store = Store(tmp_path / "data")
