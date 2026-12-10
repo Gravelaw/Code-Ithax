@@ -110,10 +110,14 @@ describe("explorer", () => {
     await user.click(screen.getByRole("button", { name: "method" }));
     await user.click(screen.getByRole("button", { name: "py" }));
     await screen.findByRole("listbox", { name: "Search results" });
-    const last = requests.filter((u) => u.pathname.endsWith("/symbols")).at(-1);
-    expect(last?.searchParams.get("q")).toBe("area");
-    expect(last?.searchParams.get("kind")).toBe("method");
-    expect(last?.searchParams.get("lang")).toBe("py");
+    await waitFor(() => {
+      const last = requests.filter((u) => u.pathname.endsWith("/symbols")).at(-1);
+      expect([last?.searchParams.get("q"), last?.searchParams.get("kind"), last?.searchParams.get("lang")]).toEqual([
+        "area",
+        "method",
+        "py",
+      ]);
+    });
     await waitFor(() => expect(screen.getByTestId("results").getAttribute("aria-busy")).toBe("false"));
     await user.click(within(screen.getByRole("listbox", { name: "Search results" })).getByRole("option"));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
