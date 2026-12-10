@@ -31,17 +31,19 @@ unchanged-file skip (#21); Explorer API, typed REST and `/source` (#23); consist
 watcher with nested `.gitignore` (#25); index accuracy (#26); go to definition and find references
 (#28); project stats (#30); watcher jobs and polling fallback (#31); call hierarchy and module graph
 (#32); incremental import tier (#33); parse pool and batch writes (#34); reads and writes (#35, #39);
-Jedi upgrade of Python calls (#38). Frontend: design fixes (#17), web workspace and shell (#18, #19),
+Jedi upgrade of Python calls (#38); JS and TS adapters (#40, #49). Frontend: design fixes (#17), web workspace and shell (#18, #19),
 Explorer search (#22), inspector Code and Relations tabs (#27), file tree (#29), Index status screen
-(#36), re-index error handling (#37).
+(#36), re-index error handling (#37), live index and WebSocket (#44), go to definition and references
+(#45), call tree (#46), Overview graph (#47), Project stats screen (#48), edge confidence and the Jedi
+check (#50).
 
 **Backend lane**
 
-1. In review: JavaScript and TypeScript adapters with relative imports (IDX-02, IDX-03; #40); Jedi
-   finds and loads modules in a helper process (IDX-07; #41).
-2. `tsconfig.json` paths and workspace packages (IDX-03), with #40's follow-ups: the name fallback
-   stays within one language, ambiguous module names, `require` edge cases, an incremental-equals-full
-   test for JS and TS.
+1. In review: Jedi finds and loads modules in a helper process (IDX-07; #41); `tsconfig.json` paths,
+   `baseUrl` and workspace packages (IDX-03).
+2. JS/TS adapter follow-ups from the #49 review (IDX-02, IDX-03): `this` inside nested functions and
+   object methods, a namespace reopened after a class of the same name, re-export call binding, one
+   shared JS/TS language-space constant; an incremental-equals-full test for JS and TS.
 3. C++ adapter (IDX-02, IDX-03): includes, namespaces, classes, overload tags; `compile_commands.json`
    detection. The last language for G1.
 4. Owner-approved CI changes: a CI job on the minimum SQLite version (3.43); a timed check of the 1 s
@@ -52,12 +54,12 @@ Explorer search (#22), inspector Code and Relations tabs (#27), file tree (#29),
 
 **Frontend lane** (restarted by the owner)
 
-1. Watcher state in the status line and Index status; live refresh from `index.updated` paths (IDX-06).
-2. Code tab: definition and references (NAV-02, #28), including reads and writes.
-3. Call tree view (VIEW-08) and overview graph (VIEW-01), on `/symbol/calls` and `/graph/modules`.
-4. Project Stats screen (STATS-01 to STATS-03, #30).
-5. Edge confidence and the precise job's progress (IDX-07).
-6. Focus graph (VIEW-02): the N-hop neighbourhood of a symbol, on `/graph/focus`.
+1. Review minors carried over from #47, #48 and #50: Overview drill-down to a folder's own files, a
+   typed folder path, truncation notes per view; Stats labels, no inspector; legend wording; job list
+   retry.
+2. Focus graph (VIEW-02): the N-hop neighbourhood of a symbol, on `/graph/focus` (backend lane), with
+   its graph library chosen in an ADR (ADR-27).
+3. Design System and UI Mockups artifacts brought in line with the shipped screens.
 
 ## Repository layout
 
@@ -178,7 +180,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] Open in editor (VS Code, JetBrains, custom command)
 
-- [ ] Line counts per file (code, comment, blank); Project Stats screen with language share, size by folder and symbol counts (counts, REST and MCP `get_project_stats` done; screen not yet)
+- [ ] Line counts per file (code, comment, blank); Project Stats screen with language share, size by folder and symbol counts (counts, REST, MCP `get_project_stats` and the screen done, #48)
 
 - [ ] Adopted features, part 1 (clean-room): combined graph and code view, module clusters for the overview, bookmarks, custom node labels, colours and tooltips
 
