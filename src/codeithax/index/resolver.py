@@ -22,6 +22,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection
 
 from codeithax.core.models import EdgeKind
+from codeithax.index.js_config import JsConfig
 from codeithax.lang.javascript.adapter import module_name as js_module_name
 from codeithax.lang.python.adapter import module_name
 from codeithax.store.repo import Store
@@ -149,11 +150,13 @@ def _target(
     return None, False
 
 
-def resolve_imports(store: Store, changed: Collection[str] | None = None) -> int:
+def resolve_imports(store: Store, changed: Collection[str] | None = None, js: JsConfig | None = None) -> int:
     """Bind what the import tables can bind. Returns the number of references bound.
 
     ``changed`` lists the files whose facts were rewritten, when no file was added or removed; only the
     refs they can affect are decided again (``Store.import_candidates``). None decides every ref.
+    ``js`` maps JavaScript and TypeScript bare specifiers to project modules (tsconfig paths, workspace
+    packages); a change to it must decide every ref again.
     """
     pending = store.import_candidates(changed)
     if not pending:
@@ -168,7 +171,7 @@ def resolve_imports(store: Store, changed: Collection[str] | None = None) -> int
         return cache[key]
 
     bindings = store.import_bindings()
-    indexes: dict[str, ModuleIndex] = {}
+    indexes: dict[tuple[str, ...], ModuleIndex] = {}  # one per space, so bindings are remapped once
     bound: list[tuple[int, int]] = []
     external: list[int] = []
     release: list[int] = []
@@ -177,11 +180,17 @@ def resolve_imports(store: Store, changed: Collection[str] | None = None) -> int
         namer = MODULE_NAMERS.get(ref["lang"])
         if namer is None:
             continue
-        modules = indexes.get(ref["lang"])
+        space = MODULE_SPACES[ref["lang"]]
+        modules = indexes.get(space)
         if modules is None:
-            space = MODULE_SPACES[ref["lang"]]
             entries = [e for lang in space for e in store.module_symbols(lang)]
-            modules = indexes[ref["lang"]] = ModuleIndex(entries, namer, python=space == ("py",))
+            modules = indexes[space] = ModuleIndex(entries, namer, python=space == ("py",))
+            if js is not None and not modules.python:  # bare specifiers the project maps to its own files
+                for fid, path in modules.path_of.items():
+                    if fid in bindings:
+                        bindings[fid] = {
+                            a: (js.resolve(path, m, modules.by_name), n) for a, (m, n) in bindings[fid].items()
+                        }
         file_bindings = bindings.get(ref["file_id"], {})
         name, qualifier = ref["name"], ref["qualifier"]
         target: int | None
@@ -189,6 +198,12 @@ def resolve_imports(store: Store, changed: Collection[str] | None = None) -> int
         read: set[int] = set()  # files whose content this answer depends on
         via = ""  # the module the ref goes through, if any
         if ref["kind"] == int(EdgeKind.IMPORTS):
+            if js is not None and not modules.python:
+                importer = modules.path_of.get(ref["file_id"], "")
+                if qualifier:
+                    qualifier = js.resolve(importer, qualifier, modules.by_name)
+                else:
+                    name = js.resolve(importer, name, modules.by_name)
             via = qualifier or name
             target, local = _target(cached, modules, bindings, qualifier or "", name, read)
         elif qualifier:

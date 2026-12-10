@@ -31,7 +31,7 @@ unchanged-file skip (#21); Explorer API, typed REST and `/source` (#23); consist
 watcher with nested `.gitignore` (#25); index accuracy (#26); go to definition and find references
 (#28); project stats (#30); watcher jobs and polling fallback (#31); call hierarchy and module graph
 (#32); incremental import tier (#33); parse pool and batch writes (#34); reads and writes (#35, #39);
-Jedi upgrade of Python calls (#38). Frontend: design fixes (#17), web workspace and shell (#18, #19),
+Jedi upgrade of Python calls (#38); JS and TS adapters (#40, #49). Frontend: design fixes (#17), web workspace and shell (#18, #19),
 Explorer search (#22), inspector Code and Relations tabs (#27), file tree (#29), Index status screen
 (#36), re-index error handling (#37), live index and WebSocket (#44), go to definition and references
 (#45), call tree (#46), Overview graph (#47), Project stats screen (#48), edge confidence and the Jedi
@@ -39,11 +39,11 @@ check (#50).
 
 **Backend lane**
 
-1. In review: JavaScript and TypeScript adapters with relative imports (IDX-02, IDX-03; #40); Jedi
-   finds and loads modules in a helper process (IDX-07; #41).
-2. `tsconfig.json` paths and workspace packages (IDX-03), with #40's follow-ups: the name fallback
-   stays within one language, ambiguous module names, `require` edge cases, an incremental-equals-full
-   test for JS and TS.
+1. In review: Jedi finds and loads modules in a helper process (IDX-07; #41); `tsconfig.json` paths,
+   `baseUrl` and workspace packages (IDX-03).
+2. JS/TS adapter follow-ups from the #49 review (IDX-02, IDX-03): `this` inside nested functions and
+   object methods, a namespace reopened after a class of the same name, re-export call binding, one
+   shared JS/TS language-space constant; an incremental-equals-full test for JS and TS.
 3. C++ adapter (IDX-02, IDX-03): includes, namespaces, classes, overload tags; `compile_commands.json`
    detection. The last language for G1.
 4. Owner-approved CI changes: a CI job on the minimum SQLite version (3.43); a timed check of the 1 s

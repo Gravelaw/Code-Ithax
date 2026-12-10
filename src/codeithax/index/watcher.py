@@ -17,6 +17,7 @@ from codeithax.core.ids import normalize_path
 from codeithax.core.logging import get_logger
 from codeithax.index.ignore import IGNORE_FILES, IgnoreRules
 from codeithax.index.indexer import adapter_for, default_adapters
+from codeithax.index.js_config import is_config_file
 from codeithax.lang.base import LanguageAdapter
 
 log = get_logger("watch")
@@ -84,7 +85,7 @@ class Watcher:
         folder, _, name = rel.rpartition("/")
         if name in IGNORE_FILES:  # tools write one into their own caches (.pytest_cache/.gitignore)
             return not folder or not self.rules.ignored(folder, is_dir=True)
-        if adapter_for(name, self.adapters) is not None:
+        if adapter_for(name, self.adapters) is not None or is_config_file(name):
             return not self.rules.ignored(rel)
         # Anything else matters only if it is a folder that appeared, or a path that went away and may
         # have been a folder of source files. Editors' temporary files are dropped here or cost a
@@ -104,6 +105,8 @@ class Watcher:
             if name in IGNORE_FILES:
                 self.rules = IgnoreRules(self.root)
                 full = True
+            elif is_config_file(name):
+                full = True  # tsconfig paths or a workspace package: a full pass reads them again
             else:
                 paths.add(rel)
         return None if full or len(paths) > self.BATCH_LIMIT else paths
