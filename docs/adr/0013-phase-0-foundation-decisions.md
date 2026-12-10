@@ -431,3 +431,46 @@ candidates and the name fallback binds none of them, and overloads in one file c
   declarations and directives, and argument-dependent lookup are not modelled.
 - It keeps the layering rules: the adapter returns facts only, include resolution is in `index/`, and SQL
   stays in `store/`. Symbol ID format and escaping are unchanged (ADR-16).
+
+## ADR-30 Open in editor: links for VS Code and JetBrains, and the user's own command run without a shell
+
+Status: accepted 2026-12-10 (NAV-03).
+
+**Problem.** NAV-03 asks to open a symbol in the user's editor: VS Code, a JetBrains IDE or a custom
+command. The UI runs in a browser, which cannot start programs. The server can, but a command that the
+server runs is a way to run code, so it must not be settable by a repository, a web page or an agent.
+HTTP MCP clients hold the same session token as the UI, so the token alone cannot be what allows it.
+
+**Decision.**
+- `GET /ws/{ws}/editor?id=` returns the symbol's absolute path, line and column and two links the
+  browser opens: `vscode://file/<path>:<line>:<column>` and `idea://open?file=<path>&line=&column=`
+  (the JetBrains IDE protocol handler). These need no setup and the server starts nothing.
+- A custom command is a list of arguments, the first naming the program, with plain `{path}`, `{line}`
+  and `{column}` placeholders (no format spec or conversion; `{{` for a literal brace); a command with
+  no `{path}` gets the file as its last argument. It is the user's, in `~/.codeithax/editor.json` next
+  to `trust.json` (`core/editor_config.py`), never in a repository, and only the CLI writes it
+  (`codeithax editor set -- code -g {path}:{line}`), as only the CLI grants trust (ADR-18). The server
+  reads it (`GET /settings/editor`) and has no route that writes it; MCP has no tool for either.
+- `POST /ws/{ws}/editor/open?id=` runs it (`runner/editor.py`). The program is a bare name looked up
+  only in the absolute `PATH` entries (an empty or relative entry would find a file in the workspace),
+  or an absolute path. On Windows a `.bat` or `.cmd` program (such as `code.cmd`) runs through cmd.exe,
+  which Python does not escape for, so an argument holding a cmd metacharacter (`& | < > ^ % ! " ( )`)
+  is refused rather than passed on. Then: no shell, the `safe_env` allow-list plus
+  the display variables an editor needs (`DISPLAY`, `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, `XAUTHORITY`,
+  `DBUS_SESSION_BUS_ADDRESS`, `LANG`), detached, output dropped. It starts in the user's home folder,
+  never the workspace: cmd.exe (for a batch program), DLL loading and editors' start-up files look in
+  the working folder first.
+  The path is always an indexed file under the root.
+- Opening a file runs no project code, so it does not ask for workspace trust (ADR-18).
+
+**Consequences.**
+- The common editors work with no settings; a custom editor is one settings call.
+- Rules out shell command strings (no pipes, `&&` or variable expansion) and setting the command over
+  HTTP or MCP or from a cloned repository: a client with the session token can only start the program
+  the user chose, on an indexed file. Something that can already run the CLI on the user's machine can
+  set it, as it can grant trust. The editor starts on the machine that runs the server, which is the
+  user's own (the server is local only, NFR-08).
+- The settings screen shows the command and how to set it; it cannot edit it.
+- The JetBrains link needs the IDE's protocol handler registered (the Toolbox App or the IDE does this
+  on most systems); where it is missing, the custom command (`idea`, `pycharm`, `clion` with
+  `--line {line} {path}`) does the same.

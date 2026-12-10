@@ -9,6 +9,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, ClassVar
 
 from codeithax import API_VERSION, __version__
+from codeithax.core import editor_config
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.events import EventBus
 from codeithax.core.ids import SymbolId, SymbolIdError
@@ -18,7 +19,7 @@ from codeithax.index.upgrade import UpgradeReport, upgrade_calls
 from codeithax.index.watcher import Watcher
 from codeithax.precise.jedi_upgrade import close_helper, safe_for
 from codeithax.runner.jobs import JobContext, JobFailed, JobManager
-from codeithax.services import stats
+from codeithax.services import editor, stats
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
 from codeithax.store.repo import FileRow
 
@@ -40,6 +41,7 @@ CAPABILITIES = [
     "jobs",
     "index.precise",
     "events.seq",
+    "nav.editor",
 ]
 
 
@@ -693,3 +695,21 @@ class Services:
     ) -> dict[str, Any]:
         store = self.workspaces.get(wid).store
         return stats.project_stats(store, group_by, path_prefix, include_tests, include_generated, limit)
+
+    # -- open in editor (NAV-03, ADR-30) ------------------------------------------------------------
+
+    def editor_links(self, wid: str, symbol_id: str) -> dict[str, Any]:
+        """Where a symbol is on disk, and links that open it in VS Code or a JetBrains IDE."""
+        self._check_id(symbol_id)
+        ws = self.workspaces.get(wid)
+        return editor.links(ws.root, ws.store, symbol_id)
+
+    def open_in_editor(self, wid: str, symbol_id: str) -> dict[str, Any]:
+        """Run the user's editor command on a symbol's file and line."""
+        self._check_id(symbol_id)
+        ws = self.workspaces.get(wid)
+        return editor.open_symbol(ws.root, ws.store, symbol_id)
+
+    def editor_command(self) -> dict[str, Any]:
+        """The user's editor command, read only: the CLI sets it (ADR-30)."""
+        return {"command": editor_config.load_command()}

@@ -209,6 +209,21 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         """Line counts, language share, symbol counts by kind, and the largest files and functions."""
         return await call(services.project_stats, ws, group_by, prefix, include_tests, include_generated, limit)
 
+    @app.get("/api/v1/ws/{ws}/editor", response_model=m.EditorLinksOut)
+    async def editor_links(ws: str, id: str) -> dict[str, Any]:
+        """Where a symbol is on disk, and links that open it in VS Code or a JetBrains IDE."""
+        return await call(services.editor_links, ws, id)
+
+    @app.post("/api/v1/ws/{ws}/editor/open", response_model=m.EditorOpenOut)
+    async def editor_open(ws: str, id: str) -> dict[str, Any]:
+        """Run the user's editor command on a symbol (409 when none is set)."""
+        return await call(services.open_in_editor, ws, id)
+
+    @app.get("/api/v1/settings/editor", response_model=m.EditorCommand)
+    async def editor_command() -> dict[str, Any]:
+        """The user's editor command, read only: `codeithax editor set` sets it (ADR-30)."""
+        return await call(services.editor_command)
+
     @app.get("/api/v1/ws/{ws}/definition", response_model=m.DefinitionOut)
     async def definition(ws: str, path: str, line: int, column: int) -> dict[str, Any]:
         """What the name at a 1-based line and column refers to."""
