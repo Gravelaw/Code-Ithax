@@ -435,8 +435,10 @@ class _Extractor:
         stack: list[tuple[Node, str | None]] = [(node, class_q)]
         while stack:
             n, this_q = stack.pop()
-            if n.type in _OWN_THIS:
-                this_q = None  # a `function`, method or class has its own `this`; an arrow keeps the outer one
+            if n.type in _OWN_THIS and n is not node:
+                # A nested `function`, method or class has its own `this`; an arrow keeps the outer one. The
+                # root keeps class_q: it is the method itself when _class walks one with a computed name.
+                this_q = None
             if n.type in _NOT_WALKED:
                 continue
             kids = list(n.named_children)

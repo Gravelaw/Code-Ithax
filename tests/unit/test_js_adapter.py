@@ -343,10 +343,12 @@ def test_this_inside_nested_functions_methods_and_classes() -> None:
         "    const o = { k() { this.ok(); } };\n"  # an object-literal method
         "    const K = class { z() { this.ok(); } };\n"  # a class expression
         "    this.ok();\n"  # the method's own `this`
-        "  }\n}\n"
+        "  }\n"
+        "  [Symbol.iterator]() { this.ok(); }\n"  # a computed name: walked from the method node itself
+        "}\n"
     )
     oks = [(r.src_qualname, r.local_target) for r in facts.references if r.name == "ok"]
-    assert [t for _q, t in oks].count("C.ok") == 1  # only the method's own this.ok()
+    assert [t for _q, t in oks].count("C.ok") == 2  # the two methods' own this.ok(), nothing nested
     assert ("C.m", "C.ok") in oks
 
 
