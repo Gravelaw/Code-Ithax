@@ -61,7 +61,7 @@ class Services:
         self._watchers.clear()
         self.jobs.shutdown()
         self.workspaces.close_all()
-        close_helper()
+        close_helper()  # Jedi's helper is process-wide; any later upgrade starts a new one
 
     # -- server ------------------------------------------------------------------
     def hello(self) -> dict[str, Any]:

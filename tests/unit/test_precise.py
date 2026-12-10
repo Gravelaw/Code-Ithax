@@ -293,10 +293,27 @@ def test_the_helper_gets_no_secrets_and_stops_on_close(tmp_path: Path, monkeypat
     monkeypatch.setattr(jedi, "create_environment", spy)
     root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": USER})
     JediResolver(root).resolve("b.py", USER.encode(), [CallSite(1, 6, 4, "start")])
-    assert len(created) == 1 and created[0] is not None and "CODEITHAX_TEST_SECRET" not in created[0]
+    assert len(created) == 1 and created[0] is not None
+    assert "CODEITHAX_TEST_SECRET" not in created[0] and "PYTHONPATH" not in created[0]
     helper = jedi_upgrade._env._subprocess  # type: ignore[union-attr]
     close_helper()
     assert jedi_upgrade._env is None and helper._get_process().poll() is not None  # stopped
+
+
+def test_the_helper_starts_for_an_interpreter_jedi_calls_unsafe(
+    tmp_path: Path, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import jedi.api.environment
+
+    from codeithax.precise.jedi_upgrade import close_helper
+
+    close_helper()
+    # Jedi's check refuses user-owned interpreters (uv tool, pyenv); ours must start anyway.
+    monkeypatch.setattr(jedi.api.environment, "_is_safe", lambda path: False)
+    root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": USER})
+    index_workspace(root, store)
+    assert upgrade_calls(root, store, threading.Lock()).confirmed > 0
+    close_helper()
 
 
 def test_a_workspace_on_the_server_path_needs_trust(

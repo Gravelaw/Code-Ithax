@@ -55,7 +55,9 @@ def _environment() -> jedi.api.environment.Environment:
     """Jedi's helper process, started once (under _JEDI) and shared by every workspace."""
     global _env
     if _env is None:
-        _env = jedi.create_environment(sys.executable, env_vars=helper_env())
+        # safe=False: Jedi's check guards against running an unknown interpreter; this is our own, and the
+        # check refuses user-owned ones (uv tool, pyenv), which would silently confirm nothing.
+        _env = jedi.create_environment(sys.executable, safe=False, env_vars=helper_env())
     return _env
 
 
