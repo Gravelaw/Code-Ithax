@@ -278,6 +278,34 @@ async def _tool(mcp: Any, name: str, args: dict[str, Any]) -> Any:
     return json.loads(res.content[0].text)
 
 
+async def test_project_stats_over_rest_and_mcp(services: Services, py_small: Path) -> None:
+    """The REST route and both MCP backends give the same stats; path_prefix travels as ?prefix=."""
+    import httpx
+
+    from codeithax.mcp.server import RemoteBackend
+
+    app = create_app(services, TOKEN, PORT)
+    wid = services.open_workspace(py_small)["id"]
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+    local = await _tool(
+        build_mcp(LocalBackend(services)), "get_project_stats", {"workspace": wid, "path_prefix": "pkg"}
+    )
+    remote = RemoteBackend(BASE, TOKEN)
+    await remote.client.aclose()
+    remote.client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url=BASE, headers={"Authorization": f"Bearer {TOKEN}"}
+    )
+    over_rest = await remote.call(
+        "project_stats", workspace=wid, group_by="file", path_prefix="pkg", include_tests=False, limit=2
+    )
+    await remote.client.aclose()
+    assert local["path_prefix"] == "pkg" and local["app"]["files"] == 3 and local["tests"]["files"] == 0
+    assert local["languages"][0]["lang"] == "py" and local["symbol_kinds"]["class"] >= 1
+    assert over_rest["group_by"] == "file" and over_rest["include_tests"] is False
+    assert len(over_rest["groups"]) == 2 and over_rest["truncated"] is True
+    assert over_rest["app"] == local["app"]
+
+
 def test_serves_web_app_with_deep_links(services: Services, tmp_path: Path) -> None:
     (tmp_path / "assets").mkdir()
     (tmp_path / "index.html").write_text("<div id=root></div>", "utf-8")
