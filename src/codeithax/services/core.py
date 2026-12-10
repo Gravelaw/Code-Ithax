@@ -482,6 +482,8 @@ class Services:
             ks = [EdgeKind[k.strip().upper()] for k in kinds.split(",") if k.strip()]
         except KeyError as exc:
             raise CodeIthaxError("bad_request", f"unknown edge kind {exc.args[0]!r}") from None
+        if EdgeKind.CONTAINS in ks:  # containment is structure, never a use (it would always give 0)
+            raise CodeIthaxError("bad_request", "contains is not a reference kind; see symbol edges")
         user_kinds, lang_codes = self._symbol_filters(symbol_kinds, langs)
         limit, offset = max(1, min(limit, 500)), max(0, offset)
         store = self.workspaces.get(wid).store

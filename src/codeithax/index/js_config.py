@@ -147,9 +147,11 @@ def _compiler_options(
     for parent in [parents] if isinstance(parents, str) else parents if isinstance(parents, list) else []:
         if isinstance(parent, str) and parent.startswith(("./", "../")):
             target = _rel(folder, parent if parent.endswith(".json") else parent + ".json")
-            if not target.startswith("..") and (root / target).is_file():
-                if extended is not None:
-                    extended.add(target)
+            if target.startswith(".."):
+                continue
+            if extended is not None:
+                extended.add(target)  # even while missing: creating it changes the mappings
+            if (root / target).is_file():
                 b, pb, p = _compiler_options(root, target, depth + 1, extended)
                 if b is not None:
                     base_url = b

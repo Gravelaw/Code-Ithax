@@ -27,7 +27,22 @@ def _target(root: Path, store: Store, symbol_id: str) -> tuple[Path, int, int]:
     full = (root / sym.path).resolve()
     if not full.is_relative_to(root.resolve()):
         raise CodeIthaxError("bad_request", "path leads outside the workspace root")
-    return full, sym.start_line, 1
+    return full, sym.start_line, _column(full, sym.start_line, sym.start_col)
+
+
+def _column(path: Path, line: int, byte_col: int) -> int:
+    """The 1-based character column of a 0-based byte offset on a 1-based line, as editors count
+    columns; 1 when the file cannot be read or has changed since it was indexed."""
+    if byte_col <= 0:
+        return 1
+    try:
+        with path.open("rb") as f:
+            for n, raw in enumerate(f, start=1):
+                if n == line:
+                    return len(raw[:byte_col].decode("utf-8", errors="replace")) + 1
+    except OSError:
+        pass
+    return 1
 
 
 def links(root: Path, store: Store, symbol_id: str) -> dict[str, Any]:

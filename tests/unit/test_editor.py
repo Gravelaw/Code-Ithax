@@ -53,6 +53,26 @@ def test_links_name_the_file_and_line(ws: tuple[Services, str, Path]) -> None:
     assert e.value.code == "not_found"
 
 
+def test_the_column_is_where_the_definition_starts(ws: tuple[Services, str, Path], tmp_path: Path) -> None:
+    services, wid, root = ws
+    area = "py:pkg/geometry.py:Circle.area"
+    line = services.get_symbol(wid, area)["start_line"]
+    text = (root / "pkg/geometry.py").read_text().splitlines()[line - 1]
+    out = services.editor_links(wid, area)
+    assert out["column"] == len(text) - len(text.lstrip()) + 1 > 1  # an indented method
+    assert out["links"]["vscode"].endswith(f":{line}:{out['column']}")
+    # Editors count characters, the index counts bytes: "é" is two bytes and one column.
+    (tmp_path / "m.js").write_text('const é = "é"; function later() {}\n', encoding="utf-8")
+    other = Services(workers=1)
+    try:
+        oid = str(other.open_workspace(tmp_path)["id"])
+        w = other.workspaces.get(oid)
+        index_workspace(w.root, w.store)
+        assert other.editor_links(oid, "js:m.js:later")["column"] == len('const é = "é"; ') + 1
+    finally:
+        other.close()
+
+
 @pytest.mark.parametrize(
     "command",
     [

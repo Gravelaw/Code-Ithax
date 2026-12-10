@@ -137,6 +137,7 @@ def test_references_and_edges_filtered_by_confidence(nav: tuple[Services, str, P
         lambda: services.find_references(wid, area, min_confidence="sure"),
         lambda: services.symbol_edges(wid, total, min_confidence="sure"),
         lambda: services.find_references(wid, SQUARE, kinds="callz"),
+        lambda: services.find_references(wid, SQUARE, kinds="calls,contains"),
     ):
         with pytest.raises(CodeIthaxError) as e:
             call()
