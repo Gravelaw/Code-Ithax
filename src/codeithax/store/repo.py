@@ -488,7 +488,8 @@ class Store:
                     )
 
             # A new definition can make a unique-name match ambiguous: re-check those refs. (The import
-            # tier re-checks every import-bound ref on each pass, so it needs nothing here.)
+            # tier re-decides every import-bound ref whose answer was read from this file, so it needs
+            # nothing here; see ref_deps.)
             names = sorted(new_names)
             for i in range(0, len(names), 500):
                 chunk = names[i : i + 500]
