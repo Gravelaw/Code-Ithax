@@ -3,7 +3,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
-import { type Filters, listNarrowed, referenceKindsParam } from "./FocusFilters.tsx";
+import { type Filters, isNarrowed, langsParam, referenceKindsParam, symbolKindsParam } from "./FocusFilters.tsx";
 
 const PAGE = 50;
 type Page = components["schemas"]["ReferencesOut"];
@@ -36,19 +36,25 @@ export function References({
   ws,
   id,
   filters,
+  langs: present,
   onSelect,
 }: {
   ws: string;
   id: string;
   filters: Filters;
+  langs: string[];
   onSelect: (id: string) => void;
 }) {
   const api = useApi();
   const minConfidence = filters.minConfidence;
   const kinds = referenceKindsParam(filters.kinds);
+  const symbolKinds = symbolKindsParam(filters.symbols);
+  const langs = langsParam(present, filters.hideLangs);
+  const noLanguage = langs === ""; // every known language is hidden: nothing can match
   const pages = useInfiniteQuery({
+    enabled: !noLanguage,
     // The server applies both filters before paging, so `total` counts only the uses they let through.
-    queryKey: ["references", ws, id, minConfidence, kinds],
+    queryKey: ["references", ws, id, minConfidence, kinds, symbolKinds, langs],
     initialPageParam: 0,
     getNextPageParam: (last: Page, all: Page[]) => {
       const loaded = all.reduce((n, p) => n + p.items.length, 0);
@@ -60,12 +66,21 @@ export function References({
           await api.GET("/api/v1/ws/{ws}/references", {
             params: {
               path: { ws },
-              query: { id, limit: PAGE, offset: pageParam, min_confidence: minConfidence, ...(kinds ? { kinds } : {}) },
+              query: {
+                id,
+                limit: PAGE,
+                offset: pageParam,
+                min_confidence: minConfidence,
+                ...(kinds ? { kinds } : {}),
+                ...(symbolKinds ? { symbol_kinds: symbolKinds } : {}),
+                ...(langs ? { langs } : {}),
+              },
             },
           })
         ).data,
       ),
   });
+  if (noLanguage) return <p className="cx-empty">No uses match these filters. Clear filters to see them all.</p>;
   if (pages.isError) return <p className="cx-empty">Could not load the references. {pages.error.message}</p>;
   if (!pages.data) return <p className="cx-empty">Loading the references.</p>;
   const sites = pages.data.pages.flatMap((p) => p.items);
@@ -73,7 +88,7 @@ export function References({
   if (total === 0)
     return (
       <p className="cx-empty">
-        {listNarrowed(filters)
+        {isNarrowed(filters)
           ? "No uses match these filters. Clear filters to see them all."
           : "Nothing in the index uses this symbol."}
       </p>

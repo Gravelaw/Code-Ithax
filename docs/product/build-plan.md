@@ -58,10 +58,8 @@ check (#50), review minors (#56).
 **Frontend lane** (restarted by the owner)
 
 1. Filter bar, rest of VIEW-05: the Tests filter (passing, failing, not run, untested), which needs
-   test status per symbol from the Tests work (TEST-*); Symbols and Language over the inspector lists
-   (the server side is in: `symbol_kinds` and `langs` on `/references`, `user_kind` and `lang` on its
-   rows, `other_kind` on edges and `kind` on call-tree nodes). Everything else in the bar is built, the
-   file tree included.
+   test status per symbol from the Tests work (TEST-*), not started. Everything else in the bar is
+   built, over the graph, the file tree and the inspector lists.
 2. Open in editor on Index status, for the selected file, once `/editor` takes a path (backend item 4).
 
 ## Repository layout

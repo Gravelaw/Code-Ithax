@@ -5,11 +5,13 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../../App.tsx";
+import { ApiContext } from "../../api.tsx";
 import type { FileItem } from "../../model.ts";
-import { buildCallTree } from "./CallTree.tsx";
+import { buildCallTree, pruneCalls } from "./CallTree.tsx";
 import { buildTree, filterOutline } from "./FileTree.tsx";
 import { NO_FILTERS } from "./FocusFilters.tsx";
 import { showCommand } from "./OpenInEditor.tsx";
+import { References } from "./References.tsx";
 import { IDENT } from "./SymbolInspector.tsx";
 
 const sym = (name: string, kind = "function") => ({
@@ -35,6 +37,8 @@ type Options = {
   outline?: "empty" | 404 | 500;
   editorCommand?: string[];
   editorOpen?: 422;
+  editorLinks?: 404 | 500;
+  editorSettings?: 500;
 };
 
 function setup(path = "/explorer", opts: Options = {}) {
@@ -72,6 +76,7 @@ function setup(path = "/explorer", opts: Options = {}) {
                 other_id: "py:main.py:run",
                 other_name: "run",
                 other_path: "main.py",
+                other_kind: "function",
                 kind: "calls",
                 confidence: "low",
                 resolver: "treesitter",
@@ -84,6 +89,7 @@ function setup(path = "/explorer", opts: Options = {}) {
                 other_id: "py:app/area.py:area",
                 other_name: "area",
                 other_path: "app/area.py",
+                other_kind: "method",
                 kind: "calls",
                 confidence: "high",
                 resolver: "jedi",
@@ -96,6 +102,7 @@ function setup(path = "/explorer", opts: Options = {}) {
                       other_id: "py:app/deco.py:cached",
                       other_name: "cached",
                       other_path: "app/deco.py",
+                      other_kind: "function",
                       kind: "decorated_by",
                       confidence: "medium",
                       resolver: "treesitter",
@@ -188,7 +195,13 @@ function setup(path = "/explorer", opts: Options = {}) {
         }
         case "/api/v1/ws/w1/symbol/calls": {
           const dir = url.searchParams.get("dir");
-          const node = (name: string, depth: number) => ({ id: `py:m.py:${name}`, name, path: "m.py", depth });
+          const node = (name: string, depth: number, kind = "function") => ({
+            id: `py:m.py:${name}`,
+            name,
+            path: "m.py",
+            kind,
+            depth,
+          });
           const edge = (src: string, dst: string, confidence: string) => ({
             src: `py:m.py:${src}`,
             dst: `py:m.py:${dst}`,
@@ -201,7 +214,7 @@ function setup(path = "/explorer", opts: Options = {}) {
                 root: "py:m.py:total_area",
                 direction: "in",
                 depth: 2,
-                nodes: [node("total_area", 0), node("report", 1), node("main", 2)],
+                nodes: [node("total_area", 0), node("report", 1, "method"), node("main", 2)],
                 edges: [edge("report", "total_area", "high"), edge("main", "report", "low")],
                 truncated: true,
               }
@@ -233,7 +246,11 @@ function setup(path = "/explorer", opts: Options = {}) {
           ? opts.outline
           : url.pathname.endsWith("/editor/open") && opts.editorOpen
             ? opts.editorOpen
-            : 200;
+            : url.pathname.endsWith("/w1/editor") && opts.editorLinks
+              ? opts.editorLinks
+              : url.pathname.endsWith("/settings/editor") && opts.editorSettings
+                ? opts.editorSettings
+                : 200;
     const problem = status === 422 ? { status, detail: "cannot start 'nano-x': not found" } : { status };
     return new Response(JSON.stringify(status === 200 ? body : problem), {
       status,
@@ -550,6 +567,40 @@ describe("filter bar over the inspector lists", () => {
   });
 });
 
+describe("filter bar: symbols and language over the inspector lists", () => {
+  it("narrows relations, references and the call tree by the other symbol's kind and language", async () => {
+    const user = userEvent.setup();
+    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "Relations" }));
+    expect(within(inspector).getByRole("region", { name: "Calls" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /^Symbols/ }));
+    await user.click(screen.getByRole("checkbox", { name: "Methods" }));
+    await user.keyboard("{Escape}");
+    // area is a method: the call out to it leaves; run, a function, still calls in.
+    expect(within(inspector).queryByRole("region", { name: "Calls" })).toBeNull();
+    expect(within(inspector).getByRole("region", { name: "Called by" })).toBeTruthy();
+    // References asks the server for the kinds still shown, so it pages on them.
+    await user.click(within(inspector).getByRole("tab", { name: "References" }));
+    const lastRefs = () => requests.filter((u) => u.pathname.endsWith("/references")).at(-1);
+    await waitFor(() => expect(lastRefs()?.searchParams.get("symbol_kinds")).toBeTruthy());
+    expect(lastRefs()?.searchParams.get("symbol_kinds")?.split(",")).not.toContain("method");
+    expect(lastRefs()?.searchParams.get("symbol_kinds")?.split(",")).toContain("module");
+    expect(lastRefs()?.searchParams.get("langs")).toBeNull();
+    // The call tree drops report (a method) and main, which reaches the symbol only through it.
+    await user.click(within(inspector).getByRole("tab", { name: "Call tree" }));
+    expect(await within(inspector).findByText(/No calls match these filters/)).toBeTruthy();
+    // Language: hiding py sends the languages left, and empties Relations.
+    await user.click(screen.getByRole("button", { name: /^Language/ }));
+    await user.click(screen.getByRole("checkbox", { name: "py · 1 file" }));
+    await user.keyboard("{Escape}");
+    await user.click(within(inspector).getByRole("tab", { name: "References" }));
+    await waitFor(() => expect(lastRefs()?.searchParams.get("langs")).toBe("ts"));
+    await user.click(within(inspector).getByRole("tab", { name: "Relations" }));
+    expect(within(inspector).getByText(/No relations match these filters/)).toBeTruthy();
+  });
+});
+
 describe("filter bar: symbols, language and the F key", () => {
   it("hides symbols by kind and by language in the graph, says how many, and F moves to the bar", async () => {
     const user = userEvent.setup();
@@ -573,9 +624,6 @@ describe("filter bar: symbols, language and the F key", () => {
       within(screen.getByRole("figure", { name: /Focus graph/ })).queryByRole("button", { name: /test_total/ }),
     ).toBeNull();
     expect(screen.getByText("1 linked symbol is hidden by the Symbols or Language filter.")).toBeTruthy();
-    // The inspector lists are not narrowed by Symbols or Language, and say so.
-    const inspector = screen.getByRole("complementary", { name: "Inspector" });
-    expect(within(inspector).getByText(/narrow the focus graph and the file tree, not these lists/)).toBeTruthy();
     // Language lists only the languages present, with file counts; hiding py leaves only the focus.
     await user.click(screen.getByRole("button", { name: /^Language/ }));
     expect(screen.getByRole("checkbox", { name: "ts · 2 files" })).toBeTruthy();
@@ -749,6 +797,23 @@ describe("open in editor", () => {
     expect(await within(dialog).findByText("Started.")).toBeTruthy();
     expect(requests.some((u) => u.pathname === "/api/v1/ws/w1/editor/open")).toBe(true);
   });
+  it("tells a server failure from a missing symbol, and says when the command cannot be read", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { editorLinks: 500 });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("button", { name: "Open in editor" }));
+    const failed = await screen.findByRole("dialog", { name: "Open in editor" });
+    expect(await within(failed).findByText("Could not get the editor links. Reload to try again.")).toBeTruthy();
+    cleanup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { editorLinks: 404 });
+    const again = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(again).findByRole("button", { name: "Open in editor" }));
+    const gone = await screen.findByRole("dialog", { name: "Open in editor" });
+    expect(await within(gone).findByText("This symbol is not in the index any more. Search again.")).toBeTruthy();
+    cleanup();
+    const { dialog } = await open({ editorCommand: ["code"], editorSettings: 500 });
+    expect(await within(dialog).findByText("Could not read your editor command.")).toBeTruthy();
+  });
   it("says why the command could not start", async () => {
     const { user, dialog } = await open({ editorCommand: ["nano-x"], editorOpen: 422 });
     await user.click(await within(dialog).findByRole("button", { name: "Your command" }));
@@ -781,6 +846,56 @@ describe("buildTree", () => {
     const a = root.folders.get("a");
     expect(a?.files.map((x) => x.path)).toEqual(["a/d.py"]);
     expect(a?.folders.get("b")?.files.map((x) => x.path)).toEqual(["a/b/c.py"]);
+  });
+});
+
+describe("References with every language hidden", () => {
+  it("shows no uses and asks the server nothing, rather than dropping the language filter", async () => {
+    const requests: string[] = [];
+    const fetch = (async (req: Request) => {
+      requests.push(req.url);
+      return new Response("{}", { status: 500 });
+    }) as unknown as typeof globalThis.fetch;
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiContext.Provider value={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })}>
+          <References
+            ws="w1"
+            id="py:app/area.py:total_area"
+            filters={{ ...NO_FILTERS, hideLangs: ["py"] }}
+            langs={["py"]}
+            onSelect={() => {}}
+          />
+        </ApiContext.Provider>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText("No uses match these filters. Clear filters to see them all.")).toBeTruthy();
+    expect(requests).toEqual([]);
+  });
+});
+
+describe("pruneCalls", () => {
+  it("drops a hidden symbol's whole branch and counts what it hid", () => {
+    const n = (id: string, kind: string) => ({ id: `py:m.py:${id}`, name: id, path: "m.py", kind, depth: 0 });
+    const e = (src: string, dst: string) => ({
+      src: `py:m.py:${src}`,
+      dst: `py:m.py:${dst}`,
+      confidence: "high" as const,
+      resolver: "jedi",
+      line: 1,
+    });
+    const tree = buildCallTree({
+      root: "py:m.py:a",
+      direction: "out",
+      depth: 3,
+      nodes: [n("a", "function"), n("b", "method"), n("c", "function"), n("d", "function")],
+      edges: [e("a", "b"), e("b", "c"), e("a", "d")],
+      truncated: false,
+    });
+    expect(pruneCalls(tree, NO_FILTERS)).toEqual({ kept: tree, hidden: 0 });
+    const { kept, hidden } = pruneCalls(tree, { ...NO_FILTERS, symbols: ["function"] });
+    expect(kept.map((b) => b.node.name)).toEqual(["d"]);
+    expect(hidden).toBe(2);
   });
 });
 
