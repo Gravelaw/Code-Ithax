@@ -193,6 +193,95 @@ def _split_compound(node: Node) -> tuple[list[Node], list[Node]]:
     return blocks, heads
 
 
+_PATTERNS = frozenset(
+    {"pattern_list", "tuple_pattern", "list_pattern", "tuple", "list", "list_splat_pattern", "parenthesized_expression"}
+)
+_COMPREHENSIONS = frozenset(
+    {"list_comprehension", "set_comprehension", "dictionary_comprehension", "generator_expression"}
+)
+
+
+def _targets(node: Node | None, out: set[str]) -> None:
+    """Names an assignment target binds: ``x``, ``(a, b)``, ``[a, *b]``; never attributes or subscripts."""
+    if node is None:
+        return
+    if node.type == "identifier":
+        out.add(_text(node))
+    elif node.type in _PATTERNS:
+        for c in node.named_children:
+            _targets(c, out)
+
+
+def _bound_names(block: Node) -> tuple[set[str], set[str]]:
+    """Names a function or class body binds (its locals), and the names it declares ``global``.
+
+    Nested functions and classes bind their own name only; lambdas bind nothing here. Comprehension
+    variables are counted as locals, which only ever hides a read, never invents one.
+    """
+    bound: set[str] = set()
+    glob: set[str] = set()
+    stack = [block]
+    while stack:
+        n = stack.pop()
+        t = n.type
+        if t in {"function_definition", "class_definition"}:
+            _targets(n.child_by_field_name("name"), bound)
+            continue
+        if t == "lambda":
+            continue
+        if t == "global_statement":
+            glob.update(_text(c) for c in n.named_children if c.type == "identifier")
+            continue
+        if t in {"assignment", "augmented_assignment", "for_statement", "for_in_clause"}:
+            _targets(n.child_by_field_name("left"), bound)
+        elif t == "named_expression":
+            _targets(n.child_by_field_name("name"), bound)
+        elif t == "as_pattern_target" or t == "nonlocal_statement":
+            for c in n.named_children:
+                _targets(c, bound)
+        elif t == "aliased_import":
+            _targets(n.child_by_field_name("alias"), bound)
+            continue
+        elif t == "dotted_name" and n.parent is not None and n.parent.type == "import_statement":
+            bound.add(_text(n).split(".")[0])
+            continue
+        elif t == "dotted_name" and n.parent is not None and n.parent.type == "import_from_statement":
+            if n != n.parent.child_by_field_name("module_name"):
+                bound.add(_text(n).split(".")[-1])
+            continue
+        stack.extend(n.named_children)
+    return bound - glob, glob
+
+
+def _parameters(node: Node | None) -> set[str]:
+    out: set[str] = set()
+    for p in node.named_children if node is not None else []:
+        if p.type == "identifier":
+            out.add(_text(p))
+        else:
+            name = p.child_by_field_name("name")
+            first = name or next((c for c in p.named_children if c.type == "identifier"), None)
+            _targets(first, out)
+    return out
+
+
+def _is_target(node: Node) -> bool:
+    """Whether an identifier is bound here (a loop or ``with``/``except`` target, a walrus name) rather
+    than read."""
+    child, p = node, node.parent
+    while p is not None and p.type in _PATTERNS:
+        child, p = p, p.parent
+    if p is None:
+        return False
+    if p.type in {"for_statement", "for_in_clause"}:
+        return child == p.child_by_field_name("left")
+    if p.type == "named_expression":
+        return child == p.child_by_field_name("name")
+    return p.type in {"as_pattern_target", "global_statement", "nonlocal_statement", "keyword_argument"} and (
+        p.type != "keyword_argument" or child == p.child_by_field_name("name")
+    )
+
+
 class _Extractor:
     def __init__(self, path: str, src: bytes) -> None:
         self.path = path
@@ -202,6 +291,8 @@ class _Extractor:
         self._anon: Counter[str] = Counter()
         self._module_names: dict[str, str] = {}  # top-level name -> qualname
         self._class_members: dict[str, dict[str, str]] = {}
+        # owner qualname -> (names local to it, names it declares global); module code has neither
+        self._scopes: dict[str, tuple[set[str], set[str]]] = {}
 
     def _unique(self, qualname: str) -> str:
         """Second and later definitions with the same qualname get ~N (ADR-16)."""
@@ -296,6 +387,11 @@ class _Extractor:
         if class_q is not None:
             self._class_members.setdefault(class_q, {}).setdefault(name, qual)
         if body is not None:
+            local, glob = _bound_names(body)
+            local |= _parameters(node.child_by_field_name("parameters"))
+            if parent_q in self._scopes and class_q is None:
+                local |= self._scopes[parent_q][0] - glob  # a closure sees its enclosing function's names
+            self._scopes[qual] = (local - glob, glob)
             self._scan_function_body(body, qual, class_q)
 
     def _scan_function_body(self, body: Node, owner_q: str, class_q: str | None) -> None:
@@ -342,6 +438,7 @@ class _Extractor:
                     self.facts.references.append(ref)
         body = node.child_by_field_name("body")
         if body is not None:
+            self._scopes[qual] = _bound_names(body)
             self._scan_block(body, parent_q=qual, class_q=qual, owner_q=qual)
 
     def _import(self, stmt: Node, owner_q: str) -> None:
@@ -422,41 +519,108 @@ class _Extractor:
 
     # -- references ----------------------------------------------------------------
     def _calls(self, node: Node, owner_q: str, class_q: str | None) -> None:
-        stack = [node]
+        """References in an expression or statement: calls, reads of names and writes to them.
+
+        Reads and writes are kept only when they can resolve (``_resolve_locals``): a module-level name
+        of this file, or a name an import binds. Names local to the owner hide module names.
+        """
+        local, glob = self._scopes.get(owner_q, (set(), set()))
+        module_code = owner_q not in self._scopes
+        stack: list[tuple[Node, frozenset[str]]] = [(node, frozenset())]
         while stack:
-            n = stack.pop()
-            if n.type in {"function_definition", "class_definition"}:
+            n, hidden = stack.pop()
+            t = n.type
+            if t in {"function_definition", "class_definition", "import_statement", "import_from_statement"}:
                 continue
-            if n.type == "lambda":
+            if t in {"global_statement", "nonlocal_statement"}:
+                continue
+            if t == "lambda":
                 self._anon[owner_q] += 1
                 continue
-            if n.type == "call":
+
+            def shadowed(name: str, hidden: frozenset[str] = hidden) -> bool:
+                return name in hidden or (name in local and name not in glob)
+
+            def ref(kind: EdgeKind, at: Node, name: str, qualifier: str | None = None) -> None:
+                r = Reference(owner_q, name, kind, at.start_point[0] + 1, at.start_point[1])
+                r.qualifier = qualifier
+                self.facts.references.append(r)
+
+            def use(target: Node, kind: EdgeKind, hidden: frozenset[str] = hidden) -> bool:
+                """Record a name or a dotted name; False when it is neither."""
+                dotted = _dotted(target)
+                if dotted is None:
+                    return False
+                head, _, _ = dotted.partition(".")
+                if not shadowed(head):
+                    qual, _, last = dotted.rpartition(".")
+                    ref(kind, target, last, qual or None)
+                return True
+
+            kids = [(c, hidden) for c in n.named_children]
+            if t == "call":
                 fn = n.child_by_field_name("function")
                 args = n.child_by_field_name("arguments")
                 arg_text = " ".join(_text(args).split())[:200] if args is not None else None
                 if fn is not None and fn.type == "identifier":
                     self.facts.references.append(
-                        Reference(
-                            owner_q,
-                            _text(fn),
-                            EdgeKind.CALLS,
-                            n.start_point[0] + 1,
-                            n.start_point[1],
-                            arg_text,
-                        )
+                        Reference(owner_q, _text(fn), EdgeKind.CALLS, n.start_point[0] + 1, n.start_point[1], arg_text)
                     )
+                    kids = [(c, hidden) for c in n.named_children if c != fn]
                 elif fn is not None and fn.type == "attribute":
                     obj = fn.child_by_field_name("object")
                     attr = _text(fn.child_by_field_name("attribute"))
-                    ref = Reference(owner_q, attr, EdgeKind.CALLS, n.start_point[0] + 1, n.start_point[1], arg_text)
+                    call = Reference(owner_q, attr, EdgeKind.CALLS, n.start_point[0] + 1, n.start_point[1], arg_text)
                     if obj is not None and _text(obj) in {"self", "cls"} and class_q is not None:
-                        ref.local_target = f"__member__:{class_q}:{attr}"
+                        call.local_target = f"__member__:{class_q}:{attr}"
                     else:
-                        ref.qualifier = _dotted(obj)
-                    self.facts.references.append(ref)
-            stack.extend(reversed(n.named_children))
+                        call.qualifier = _dotted(obj)
+                    self.facts.references.append(call)
+                    # The object is read through the call's qualifier; only a computed one is walked.
+                    kids = [(c, hidden) for c in n.named_children if c != fn]
+                    if obj is not None and _dotted(obj) is None:
+                        kids.append((obj, hidden))
+            elif t == "identifier":
+                if not _is_target(n) and not shadowed(_text(n)):
+                    ref(EdgeKind.READS, n, _text(n))
+                continue
+            elif t == "attribute":
+                if use(n, EdgeKind.READS):
+                    continue
+                kids = [(c, hidden) for c in n.named_children if c != n.child_by_field_name("attribute")]
+            elif t in {"assignment", "augmented_assignment"}:
+                left = n.child_by_field_name("left")
+                kids = [(c, hidden) for c in n.named_children if c != left]
+                if left is not None and left.type == "identifier":
+                    name = _text(left)
+                    # A plain assignment in module code is the definition itself; elsewhere a name is
+                    # written only if declared global.
+                    if name in glob or (module_code and t == "augmented_assignment"):
+                        ref(EdgeKind.WRITES, left, name)
+                elif left is not None and left.type == "attribute":
+                    if not use(left, EdgeKind.WRITES):
+                        kids.append((left, hidden))
+                elif left is not None and left.type == "subscript":
+                    kids.append((left, hidden))  # CONFIG["k"] = v reads CONFIG to change it
+            elif t in _COMPREHENSIONS:
+                names: set[str] = set()
+                for c in n.named_children:
+                    if c.type == "for_in_clause":
+                        _targets(c.child_by_field_name("left"), names)
+                kids = [(c, hidden | names) for c in n.named_children]
+            stack.extend(reversed(kids))
 
     def _resolve_locals(self) -> None:
+        aliases = {i.alias for i in self.facts.imports}
+
+        def resolvable(r: Reference) -> bool:
+            if r.kind not in (EdgeKind.READS, EdgeKind.WRITES):
+                return True
+            if r.qualifier:
+                return r.qualifier.split(".")[0] in aliases
+            return r.name in self._module_names or r.name in aliases
+
+        self.facts.references = [r for r in self.facts.references if resolvable(r)]
         for r in self.facts.references:
             if r.local_target and r.local_target.startswith("__member__:"):
                 _, cls, attr = r.local_target.split(":", 2)

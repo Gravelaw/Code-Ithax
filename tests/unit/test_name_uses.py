@@ -1,0 +1,120 @@
+"""Reads and writes of names become references, so navigation works on variables and constants (IDX-03)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from codeithax.core.models import EdgeKind
+from codeithax.lang.python.adapter import PythonAdapter
+from codeithax.services.core import Services
+
+
+def uses(src: str) -> set[tuple[str, str, str, str | None, str | None]]:
+    """(owner, kind, name, qualifier, local target) of every read and write in a file."""
+    facts = PythonAdapter().extract("m.py", src.encode())
+    return {
+        (r.src_qualname, r.kind.name.lower(), r.name, r.qualifier, r.local_target)
+        for r in facts.references
+        if r.kind in (EdgeKind.READS, EdgeKind.WRITES)
+    }
+
+
+def test_reads_of_module_names() -> None:
+    src = "PI = 3.14\ndef area(r):\n    return PI * r * r\ndef half():\n    return area(1) / 2, area\nTAU = PI * 2\n"
+    assert uses(src) == {
+        ("area", "reads", "PI", None, "PI"),
+        ("half", "reads", "area", None, "area"),  # the function as a value; area(1) is a call
+        ("<module>", "reads", "PI", None, "PI"),
+    }
+
+
+def test_local_names_hide_module_names() -> None:
+    src = (
+        "PI = 3.14\n"
+        "def param(PI):\n    return PI\n"
+        "def assigned():\n    PI = 3\n    return PI\n"
+        "def looped(xs):\n    return [PI for PI in xs]\n"
+        "def outer():\n    PI = 1\n    def inner():\n        return PI\n    return inner\n"
+        "def walrus(x):\n    if (PI := x):\n        return PI\n"
+        "def keyword():\n    return dict(PI=1)\n"
+        "class Shape:\n    PI = 3\n    double = PI * 2\n    def area(self):\n        return PI\n"
+        "for PI2 in range(3):\n    pass\n"
+    )
+    # Only the method sees the module PI: a class body's names are not visible inside its methods.
+    assert uses(src) == {("Shape.area", "reads", "PI", None, "PI")}
+
+
+def test_writes() -> None:
+    src = (
+        "import pkg.config as config\n"
+        "COUNT = 0\n"
+        "def bump():\n    global COUNT\n    COUNT += 1\n    COUNT = COUNT + 1\n"
+        "def configure():\n    config.DEBUG = True\n"
+        "COUNT += 1\n"
+        "def local_only():\n    COUNT = 5\n    return COUNT\n"
+    )
+    assert uses(src) == {
+        ("bump", "writes", "COUNT", None, "COUNT"),
+        ("bump", "reads", "COUNT", None, "COUNT"),
+        ("configure", "writes", "DEBUG", "config", None),
+        ("<module>", "writes", "COUNT", None, "COUNT"),
+    }
+
+
+def test_only_names_that_can_resolve_are_kept() -> None:
+    src = (
+        "import os\n"
+        "from pkg.consts import LIMIT\n"
+        "class Box:\n"
+        "    def size(self, other):\n"
+        "        return self.width, other.height, os.sep, LIMIT, len, undefined_name\n"
+    )
+    # self.width and other.height have no import behind them; len and undefined_name are not
+    # defined in the file. Keeping them would let the name fallback bind them to anything.
+    assert uses(src) == {("Box.size", "reads", "sep", "os", None), ("Box.size", "reads", "LIMIT", None, None)}
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Iterator[tuple[Services, str]]:
+    root = tmp_path / "p"
+    files = {
+        "pkg/__init__.py": "",
+        "pkg/consts.py": "LIMIT = 10\nRATE = 0.5\n",
+        "pkg/use.py": (
+            "from pkg.consts import LIMIT\n"
+            "import pkg.consts as c\n"
+            "\n"
+            "def check(n):\n"
+            "    return n < LIMIT and n * c.RATE\n"
+        ),
+    }
+    for rel, text in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    services = Services(workers=1)
+    wid = str(services.open_workspace(root)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+    yield services, wid
+    services.close()
+
+
+def test_go_to_definition_on_a_constant(project: tuple[Services, str]) -> None:
+    services, wid = project
+    line = "    return n < LIMIT and n * c.RATE"
+    on_limit = services.go_to_definition(wid, "pkg/use.py", 5, line.index("LIMIT") + 1)
+    assert on_limit["match"] == "reference" and on_limit["kind"] == "reads"
+    assert on_limit["symbol"]["id"] == "py:pkg/consts.py:LIMIT" and on_limit["how"] == "import"
+    on_rate = services.go_to_definition(wid, "pkg/use.py", 5, line.index("RATE") + 1)
+    assert on_rate["symbol"]["id"] == "py:pkg/consts.py:RATE"
+
+
+def test_find_references_lists_reads(project: tuple[Services, str]) -> None:
+    services, wid = project
+    refs = services.find_references(wid, "py:pkg/consts.py:LIMIT")
+    assert [(i["user_name"], i["kind"], i["line"]) for i in refs["items"]] == [
+        ("use", "imports", 1),  # a module symbol is named after its file
+        ("check", "reads", 5),
+    ]

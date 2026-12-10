@@ -151,7 +151,7 @@ def build_mcp(backend: Backend) -> MCPServer:
 
     @mcp.tool(
         description="Edges of a symbol. direction 'in' (who uses it) or 'out' (what it uses); "
-        "kinds from calls, inherits, imports, contains."
+        "kinds from calls, reads, writes, inherits, imports, contains."
     )
     async def symbol_edges(
         workspace: str, symbol_id: str, direction: str = "out", kinds: list[str] | None = None
