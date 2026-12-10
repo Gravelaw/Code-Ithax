@@ -1,5 +1,5 @@
 import type { components } from "@codeithax/api-client";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Label, Radio, RadioGroup, ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
@@ -8,7 +8,7 @@ import { CONFIDENCE_MARK } from "../../model.ts";
 type Hierarchy = components["schemas"]["CallHierarchyOut"];
 type CallEdge = components["schemas"]["CallEdgeOut"];
 type CallNode = components["schemas"]["CallNodeOut"];
-type Branch = { node: CallNode; edge: CallEdge; seen: boolean; children: Branch[] };
+type Branch = { key: string; node: CallNode; edge: CallEdge; seen: boolean; children: Branch[] };
 
 /** Turns the flat node and edge lists into a tree from the root. A symbol reached a second time is
  * shown once more but not expanded again, so cycles (recursion) end. */
@@ -20,29 +20,31 @@ export function buildCallTree(h: Hierarchy): Branch[] {
     next.set(from, [...(next.get(from) ?? []), e]);
   }
   const expanded = new Set<string>([h.root]);
-  const grow = (id: string): Branch[] =>
-    (next.get(id) ?? []).flatMap((edge) => {
+  const grow = (id: string, path: string): Branch[] =>
+    (next.get(id) ?? []).flatMap((edge, i) => {
       const otherId = h.direction === "out" ? edge.dst : edge.src;
       const node = nodes.get(otherId);
       if (!node) return [];
       const seen = expanded.has(otherId);
       expanded.add(otherId);
-      return [{ node, edge, seen, children: seen ? [] : grow(otherId) }];
+      // The path from the root plus the position keeps keys unique even for repeated calls.
+      const key = `${path}/${i}:${otherId}`;
+      return [{ key, node, edge, seen, children: seen ? [] : grow(otherId, key) }];
     });
-  return grow(h.root);
+  return grow(h.root, "");
 }
 
 function Rows({ branches, onSelect }: { branches: Branch[]; onSelect: (id: string) => void }) {
   return (
     <ul className="cx-calltree">
       {branches.map((b) => (
-        <li key={`${b.edge.src}>${b.edge.dst}:${b.edge.line ?? ""}`}>
+        <li key={b.key}>
           <button type="button" className="cx-edge-row" onClick={() => onSelect(b.node.id)}>
             <span className="cx-mono">{b.node.name}</span>
             <span className="cx-faint">
               {b.node.path}
               {b.edge.line ? `:${b.edge.line}` : ""}
-              {b.seen ? " · shown above" : ""}
+              {b.seen ? " · already listed" : ""}
             </span>
             <span className="cx-faint cx-evidence">
               {CONFIDENCE_MARK[b.edge.confidence] && (
@@ -68,7 +70,8 @@ export function CallTree({ ws, id, onSelect }: { ws: string; id: string; onSelec
   const [minConfidence, setMinConfidence] = useState<"low" | "medium" | "high">("low");
   const tree = useQuery({
     queryKey: ["calls", ws, id, dir, depth, minConfidence],
-    placeholderData: keepPreviousData,
+    // Keep the old tree while changing direction, depth or confidence, not when the symbol changes.
+    placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[2] === id ? previous : undefined),
     queryFn: async () =>
       must(
         (
