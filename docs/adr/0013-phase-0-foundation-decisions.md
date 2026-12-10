@@ -317,8 +317,9 @@ candidates and the name fallback binds none of them, and overloads in one file c
   of a class in the same file is that class's member. A declaration with no definition in the file is a
   symbol whose `body_hash` is NULL.
 - Local resolution follows C++ scope: from the enclosing class and namespaces outwards, the first scope
-  with the name decides, and among overloads the one whose parameter count fits the argument count;
-  only definitions are local targets (medium confidence). Calls qualified by `std` are not recorded.
+  with the name decides (a declaration counts), and the one candidate whose parameter count fits the
+  argument count is bound if it is a definition (medium confidence); otherwise the name fallback decides.
+  Calls and base classes qualified by `std` are not recorded.
 - The name fallback passes over a C++ function or method with a NULL `body_hash` when a C++ definition
   with the same name and qualified name exists, so a header declaration and its definition count once.
 - `#include` is an IMPORTS reference named as written (`geo/vec.hpp`, `<vector>`). The import tier binds

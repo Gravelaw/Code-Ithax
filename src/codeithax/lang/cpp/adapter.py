@@ -117,6 +117,7 @@ class _Callable:
     key: str
     least: int  # arguments it needs
     most: int | None  # arguments it takes; None when variadic
+    defined: bool  # False for a declaration: it stops the scope lookup but is not a local target
 
 
 def _params(fdecl: Node) -> tuple[list[str], int, int | None]:
@@ -162,6 +163,11 @@ def _function_declarator(node: Node | None) -> Node | None:
     while node is not None:
         if node.type in {"function_declarator", "operator_cast"}:
             return node
+        if node.type == "qualified_identifier":  # A::operator bool() const
+            name = node.child_by_field_name("name")
+            while name is not None and name.type == "qualified_identifier":
+                name = name.child_by_field_name("name")
+            return node if name is not None and name.type == "operator_cast" else None
         if node.type not in _WRAPPERS:
             return None
         node = node.child_by_field_name("declarator") or next(
@@ -262,8 +268,9 @@ class _Extractor:
             if body:
                 self._bodies.add(key)
             return key
-        if body:  # a call is bound to a definition; a declaration is left to the name fallback (ADR-28)
-            self._names.setdefault(base, []).append(_Callable(key, *arity))
+        # A declaration hides outer names like a definition, but a call is bound only to a definition; one
+        # that finds a declaration is left to the name fallback (ADR-28).
+        self._names.setdefault(base, []).append(_Callable(key, *arity, body))
         self.facts.definitions.append(
             Definition(
                 qualname=qual,
@@ -320,10 +327,16 @@ class _Extractor:
             self._type(item, outer, scope)
         elif t == "type_definition":
             kind = item.child_by_field_name("type")
+            tag_name = ""  # typedef struct S {...} S; names the struct once
             if kind is not None and (kind.type in _CLASSES or kind.type == "enum_specifier"):
                 self._type(kind, kind, scope)
+                tag_name = (_name_parts(kind.child_by_field_name("name")) or [""])[-1]
             for i, d in enumerate(item.children):
-                if item.field_name_for_child(i) == "declarator" and d.type == "type_identifier":
+                if (
+                    item.field_name_for_child(i) == "declarator"
+                    and d.type == "type_identifier"
+                    and _text(d) != tag_name
+                ):
                     self._define(item, outer, _join(scope, _text(d)), SymbolKind.TYPE_ALIAS, scope, _text(item))
         elif t == "alias_declaration":
             name = _text(item.child_by_field_name("name"))
@@ -358,19 +371,19 @@ class _Extractor:
         if node.type == "enum_specifier":
             self._define(node, outer, qual, SymbolKind.ENUM, parent, _text(node).split("{")[0])
             return
-        self._classes.add(qual)
         key = self._define(node, outer, qual, _CLASSES[node.type], parent, _text(node).split("{")[0])
+        self._classes.update({qual, key})  # a second class with one name (#if branches) is S~2
         for clause in node.named_children if not self._collect else []:
             if clause.type != "base_class_clause":
                 continue
             for base in clause.named_children:
                 bparts = _name_parts(base)
-                if bparts:
+                if bparts and bparts[0] != "std":  # the standard library is never project code
                     ref = Reference(key, bparts[-1], EdgeKind.INHERITS, base.start_point[0] + 1, base.start_point[1])
                     ref.qualifier = _join(*bparts[:-1]) or None
                     self.facts.references.append(ref)
                     self._pending.append((ref, container, 0))
-        self._block(body, qual, qual)
+        self._block(body, key, key)
 
     def _function(self, item: Node, outer: Node, scope: str | None, cls: str | None) -> None:
         fdecl = _function_declarator(item.child_by_field_name("declarator"))
@@ -391,8 +404,13 @@ class _Extractor:
         self, item: Node, outer: Node, fdecl: Node, scope: str | None, cls: str | None, body: bool
     ) -> str | None:
         """Define a function or method; returns its key, or None when it has no name we can use."""
+        prefix: list[str] = []
+        while fdecl.type == "qualified_identifier":  # A::operator bool() const
+            prefix += _name_parts(fdecl.child_by_field_name("scope")) or []
+            fdecl = fdecl.child_by_field_name("name") or fdecl
         if fdecl.type == "operator_cast":  # operator int() const
-            parts: list[str] | None = [_squeeze(f"operator {_text(fdecl.child_by_field_name('type'))}")]
+            cast = _squeeze(f"operator {_text(fdecl.child_by_field_name('type'))}")
+            parts: list[str] | None = [*prefix, cast]
             fdecl = fdecl.child_by_field_name("declarator") or fdecl
         else:
             parts = _name_parts(fdecl.child_by_field_name("declarator"))
@@ -408,8 +426,8 @@ class _Extractor:
             kind = SymbolKind.FUNCTION if container in self._namespaces else SymbolKind.METHOD
         else:
             parent, kind = scope, SymbolKind.METHOD if cls else SymbolKind.FUNCTION
-        if not body and f"{qual}#{tag}" in self._bodies:
-            return None  # declared and defined in this file: the definition is the symbol
+        if not body and (f"{qual}#{tag}" in self._bodies or self._seen[f"{qual}#{tag}"]):
+            return None  # declared again, or defined, in this file: one symbol
         start = item.child_by_field_name("body")
         sig = _text(item)[: start.start_byte - item.start_byte] if start is not None else _text(item).rstrip(";")
         return self._define(item, outer, qual, kind, parent, sig, tag, (least, most), body)
@@ -499,8 +517,7 @@ class _Extractor:
                 found = self._names.get(_join(*parts[:i], name))
                 if found:
                     fits = [c for c in found if c.least <= nargs and (c.most is None or nargs <= c.most)]
-                    pick = found if len(found) == 1 else fits
-                    ref.local_target = pick[0].key if len(pick) == 1 else None
+                    ref.local_target = fits[0].key if len(fits) == 1 and fits[0].defined else None
                     break
 
 

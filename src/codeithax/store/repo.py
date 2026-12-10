@@ -163,19 +163,20 @@ class JobRow:
     attempt: int
 
 
+_CALLABLE = f"({int(SymbolKind.FUNCTION)}, {int(SymbolKind.METHOD)})"  # constants, not values
 # Symbols a name fallback may bind to: the same name in the same language (JavaScript and TypeScript are
-# one, since each imports the other). A TypeScript call never lands on a Python function.
-# Candidates for the name fallback: symbols with the ref's name in its language. A C++ function or method
-# declared with no body (body_hash NULL) is passed over when a definition with the same qualified name
-# exists, so a header's declaration and its source file's definition count once (ADR-28).
+# one, since each imports the other). A TypeScript call never lands on a Python function. A C++ function or
+# method declared with no body (body_hash NULL) is passed over when a C++ function or method with the same
+# qualified name is defined, so a header's declaration and its definition count once (ADR-28).
 _SAME_LANGUAGE = f"""FROM idx.symbols s JOIN idx.files sf ON sf.id=s.file_id
                     WHERE s.name_sid=r.name_sid
                       AND (sf.lang=f.lang OR (sf.lang IN ('js', 'ts') AND f.lang IN ('js', 'ts')))
                       AND NOT (sf.lang='cpp' AND s.body_hash IS NULL
-                               AND s.kind IN ({int(SymbolKind.FUNCTION)}, {int(SymbolKind.METHOD)})
+                               AND s.kind IN {_CALLABLE}
                                AND EXISTS (SELECT 1 FROM idx.symbols d JOIN idx.files df ON df.id=d.file_id
                                            WHERE d.name_sid=s.name_sid AND d.qualname_sid=s.qualname_sid
-                                             AND d.body_hash IS NOT NULL AND df.lang='cpp'))"""
+                                             AND d.kind IN {_CALLABLE} AND d.body_hash IS NOT NULL
+                                             AND df.lang='cpp'))"""
 
 
 class Store:

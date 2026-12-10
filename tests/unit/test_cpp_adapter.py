@@ -157,6 +157,45 @@ def test_calls_are_resolved_in_scope() -> None:
     assert facts.references[0].args == "(1)"
 
 
+def test_a_declaration_hides_outer_names_and_arity_counts() -> None:
+    facts = cpp(
+        "static int helper() { return 0; }\n"
+        "struct A { int helper(); int g() { return helper(); } };\n"  # A::helper, defined elsewhere
+        "namespace a { void f(int); void g() { f(1); } }\n"
+        "void f(int) {}\n"
+        "void h() { f(); f(1, 2); f(1); }\n"
+    )
+    got = [(r.src_qualname.split("#")[0], r.name, r.local_target) for r in facts.references]
+    assert got == [
+        ("A::g", "helper", None),  # never the global helper: left to the name fallback
+        ("a::g", "f", None),
+        ("h", "f", None),  # no f takes no arguments
+        ("h", "f", None),
+        ("h", "f", f"f#{tag('int', ')')}"),
+    ]
+
+
+def test_review_follow_ups_in_extraction() -> None:
+    facts = cpp(
+        "struct E : public std::exception, Base {};\n"
+        "struct A { explicit operator bool() const; };\n"
+        "A::operator bool() const { return check(); }\n"
+        "void f();\nvoid f();\n"
+        "typedef struct S { int a; } S;\n"
+        "#if X\nstruct T { void m() {} };\n#else\nstruct T { void m() {} };\n#endif\n"
+    )
+    d = defs(facts)
+    cast = d[f"A::operator bool#{tag(')', 'const')}"]
+    assert cast.body_hash is not None and cast.parent_qualname == "A"  # out of line, one symbol
+    assert [(r.src_qualname.split("#")[0], r.name) for r in facts.references if r.kind == EdgeKind.CALLS] == [
+        ("A::operator bool", "check")
+    ]
+    assert [r.name for r in facts.references if r.kind == EdgeKind.INHERITS] == ["Base"]  # not std::exception
+    assert sum(1 for k in d if k.startswith("f")) == 1  # declared twice: one symbol
+    assert d["S"].kind == SymbolKind.STRUCT and "S~2" not in d
+    assert d[f"T~2::m#{tag(')')}"].parent_qualname == "T~2"
+
+
 def test_lambdas_and_initializers_belong_to_their_owner() -> None:
     facts = cpp(
         "int f(int);\n"
@@ -255,8 +294,8 @@ def test_the_name_fallback_prefers_a_definition(tmp_path: Path) -> None:
         {
             "a.hpp": "int f(int);\nint g(int);\nint g(double);\nstruct S { virtual int area() const = 0; };\n",
             "a.cpp": "int f(int x) { return x; }\nint g(int) { return 1; }\nint g(double) { return 2; }\n",
-            "b.hpp": "int k();\n",  # declared only
-            "main.cpp": "int main(S& s) { f(1); g(1); k(); s.area(); return 0; }\n",
+            "b.hpp": "int k();\nstruct stat { int a; };\nint stat(const char* p);\n",  # declared only
+            "main.cpp": 'int main(S& s) { f(1); g(1); k(); s.area(); stat("x"); return 0; }\n',
         },
     )
     try:
@@ -267,7 +306,7 @@ def test_the_name_fallback_prefers_a_definition(tmp_path: Path) -> None:
         (f"cpp:a.cpp:f#{tag('int', ')')}", "low"),  # not the declaration in a.hpp
         (f"cpp:b.hpp:k#{tag(')')}", "low"),  # no definition anywhere: the declaration
         (f"cpp:a.hpp:S::area#{tag(')', 'const')}", "low"),
-    }  # g has two overloads: ambiguous
+    }  # g has two overloads: ambiguous; stat is a struct and a declared function: ambiguous
 
 
 @pytest.mark.parametrize("change", ["edit", "delete_source", "add_overload", "move_header"])
