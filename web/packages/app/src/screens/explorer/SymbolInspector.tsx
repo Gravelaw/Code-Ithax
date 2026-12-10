@@ -1,3 +1,4 @@
+import { ApiError } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { useApi } from "../../api.tsx";
@@ -61,7 +62,16 @@ export function SymbolInspector({ ws, id, onSelect }: { ws: string; id?: string;
         .data as SymbolDetail,
   });
   if (!id) return <p className="cx-empty">Select a symbol to see its code and relations.</p>;
-  if (detail.isError) return <p className="cx-empty">This symbol is not in the index any more. Search again.</p>;
+  if (detail.isError) {
+    const gone = detail.error instanceof ApiError && detail.error.problem.status === 404;
+    return (
+      <p className="cx-empty">
+        {gone
+          ? "This symbol is not in the index any more. Search again."
+          : "Could not load this symbol. Reload to try again."}
+      </p>
+    );
+  }
   if (!detail.data) return <p className="cx-empty">Loading.</p>;
   const s = detail.data;
   return (

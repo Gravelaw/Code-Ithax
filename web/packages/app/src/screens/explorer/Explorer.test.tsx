@@ -34,6 +34,7 @@ function setup(path = "/explorer") {
           return [{ id: "w1", name: "shapes", root: "/src/shapes" }];
         case "/api/v1/ws/w1/files":
           return {
+            counts: { fresh: 2, stale: 0, failed: 0, skipped: 0 },
             items: [
               { path: "app/area.py", lang: "py", status: "fresh" },
               { path: "web/area.ts", lang: "ts", status: "fresh" },
