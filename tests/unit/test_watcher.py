@@ -225,8 +225,8 @@ def test_a_full_pass_runs_as_a_job(watching: tuple[Services, str, Path]) -> None
     services, wid, root = watching
     _write(root, ".gitignore", "pkg/shapes.py\n")
     _until(lambda: services.workspaces.get(wid).store.file_row("pkg/shapes.py") is None)
-    jobs = _system_jobs(services, wid)
-    assert [(j["type"], j["state"]) for j in jobs] == [("index", "done")]
+    # The job is marked done just after its index commits, so wait for that too.
+    _until(lambda: [(j["type"], j["state"]) for j in _system_jobs(services, wid)] == [("index", "done")])
 
 
 def test_full_pass_requests_wait_as_one_job(watching: tuple[Services, str, Path]) -> None:
@@ -239,6 +239,24 @@ def test_full_pass_requests_wait_as_one_job(watching: tuple[Services, str, Path]
     _until(lambda: _system_jobs(services, wid)[0]["state"] == "done")
     services._on_files_changed(ws, None)  # the first pass has started, so a new change needs a new one
     _until(lambda: len(_system_jobs(services, wid)) == 2)
+
+
+def test_a_waiting_pass_that_is_cancelled_or_dropped_does_not_block_later_ones(
+    watching: tuple[Services, str, Path],
+) -> None:
+    services, wid, _root = watching
+    ws = services.workspaces.get(wid)
+    with ws.index_lock:
+        services._on_files_changed(ws, None)
+        first = _system_jobs(services, wid)[0]["id"]
+        services.cancel_job(wid, str(first))
+    _until(lambda: _system_jobs(services, wid)[0]["state"] == "cancelled")
+    services._on_files_changed(ws, None)
+    _until(lambda: len(_system_jobs(services, wid)) == 2)
+    # A pass dropped without running (the server stopped first) is recorded as failed, not waiting.
+    ws.full_pass_job = "never-ran"
+    services._on_files_changed(ws, None)
+    _until(lambda: len(_system_jobs(services, wid)) == 3)
 
 
 def test_the_os_watch_limit_falls_back_to_polling(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -91,25 +91,28 @@ class Services:
             self.bus.publish("index.updated", ws.id, counts=ws.store.counts(), paths=sorted(paths))
 
     def _submit_full_pass(self, ws: Workspace) -> None:
-        with ws.pass_flag_lock:
-            if ws.full_pass_queued or self._closing:
-                return  # the pass that is waiting will see this change too
-            ws.full_pass_queued = True
-
         def run(ctx: JobContext) -> dict[str, Any]:
             with ws.index_lock:
-                with ws.pass_flag_lock:
-                    ws.full_pass_queued = False
+                with ws.full_pass_lock:
+                    if ws.full_pass_job == ctx.job_id:
+                        ws.full_pass_job = None  # the walk starts now: later changes need a new pass
+                if self._closing:
+                    return {}
                 rep = index_workspace(ws.root, ws.store, progress=ctx.progress, cancelled=ctx.cancelled)
             self.bus.publish("index.updated", ws.id, counts=ws.store.counts())
             return asdict(rep)
 
-        try:
-            self.jobs.submit(ws.id, ws.store, "index", run, {"reason": "files changed"}, "system", exclusive=False)
-        except BaseException:
-            with ws.pass_flag_lock:
-                ws.full_pass_queued = False
-            raise
+        with ws.full_pass_lock:
+            if self._closing:
+                return
+            if ws.full_pass_job is not None:
+                waiting = ws.store.get_job(ws.full_pass_job)
+                if waiting is not None and waiting.state in ("queued", "running"):
+                    return  # that pass has not started its walk, so it will see this change too
+            # Submitted under the lock, so the job cannot look for its id before it is recorded.
+            ws.full_pass_job = self.jobs.submit(
+                ws.id, ws.store, "index", run, {"reason": "files changed"}, "system", exclusive=False
+            )
 
     def list_workspaces(self) -> list[dict[str, Any]]:
         return [self._ws_info(w) for w in self.workspaces.all()]

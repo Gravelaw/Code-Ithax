@@ -124,8 +124,9 @@ class Watcher:
                     self._watch(polling)
                     return
                 except OSError as e:
-                    # notify reports "OS file watch limit reached" when inotify (or another OS
-                    # facility) has no watches left; scanning still works, at some CPU cost.
+                    # watchfiles raises OSError("OS file watch limit reached. about [...]") for notify's
+                    # MaxFilesWatch error, when inotify (or another OS facility) has no watches left.
+                    # Scanning still works, at some CPU cost.
                     if polling or "limit" not in str(e).lower():
                         raise
                     log.warning("%s: %s; polling instead", self.root, e)
