@@ -54,6 +54,7 @@ class IndexReport:
     skipped_large: int = 0
     failed: int = 0
     resolved: int = 0
+    cancelled: bool = False
 
 
 def _ignore_spec(root: Path) -> pathspec.PathSpec[Any]:
@@ -99,6 +100,7 @@ def index_workspace(
     total = max(len(files), 1)
     for i, (rel, path, ad) in enumerate(files):
         if cancelled and cancelled():
+            report.cancelled = True
             break
         report.seen += 1
         known.discard(rel)
@@ -133,9 +135,12 @@ def index_workspace(
         report.changed += 1
         if progress and (i % 25 == 0):
             progress(0.9 * (i + 1) / total, f"Parsed {i + 1} of {len(files)} files")
-    for gone in known:
-        store.remove_file(gone)
-        report.removed += 1
+    # A file is gone only if the walk reached its end without finding it. After a cancel, the files
+    # not reached yet are still in ``known`` but may well exist, so nothing is removed.
+    if not report.cancelled:
+        for gone in known:
+            store.remove_file(gone)
+            report.removed += 1
     if progress:
         progress(0.95, "Resolving references")
     report.resolved = resolve_imports(store) + store.resolve_pending()

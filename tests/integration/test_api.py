@@ -83,6 +83,8 @@ def test_search_symbol_and_edges(client: TestClient, services: Services, py_smal
     assert [i["id"] for i in classes["items"]] == ["py:pkg/geometry.py:Circle"]
     both = client.get(f"/api/v1/ws/{wid}/symbols", params={"q": "r", "kind": "function,method"}).json()
     assert {i["kind"] for i in both["items"]} == {"function", "method"}
+    repeated = client.get(f"/api/v1/ws/{wid}/symbols", params=[("q", "r"), ("kind", "function"), ("kind", "method")])
+    assert repeated.json()["kind"] == ["function", "method"] and repeated.json()["items"] == both["items"]
     r = client.get(f"/api/v1/ws/{wid}/symbols", params={"q": "circle", "kind": "nope"})
     assert r.status_code == 400 and r.json()["code"] == "bad_request"
     outline = client.get(f"/api/v1/ws/{wid}/outline", params={"path": "pkg/geometry.py"}).json()
@@ -115,7 +117,8 @@ def test_websocket_hello_request_and_events(client: TestClient, services: Servic
     with client.websocket_connect(f"ws://127.0.0.1:{PORT}/api/v1/events") as ws:
         ws.send_text(json.dumps({"type": "hello", "since": 0}))
         hello = ws.receive_json()
-        assert hello["type"] == "hello" and {"symbols.search", "files.status"} <= set(hello["capabilities"])
+        assert hello["type"] == "hello"
+        assert {"symbols.search", "symbols.search.filters", "files.status"} <= set(hello["capabilities"])
         replay = [ws.receive_json() for _ in range(hello["seq"])]
         assert [e["seq"] for e in replay] == list(range(1, hello["seq"] + 1))
         assert any(e["type"] == "index.updated" for e in replay)
@@ -144,6 +147,19 @@ def test_websocket_hello_request_and_events(client: TestClient, services: Servic
         assert resp["id"] == 9 and resp["result"]["items"] == [] and resp["result"]["counts"]["fresh"] > 0
         ws.send_text(json.dumps({"type": "request", "id": 8, "method": "nope", "params": {}}))
         assert ws.receive_json()["error"]["code"] == "bad_request"
+        # Malformed messages get an error and the connection stays usable.
+        for bad in (
+            "[]",
+            "not json",
+            json.dumps({"type": "request", "id": 11, "method": "search_symbols", "params": []}),
+        ):
+            ws.send_text(bad)
+            assert ws.receive_json()["error"]["code"] == "bad_request"
+        params = {"wid": wid, "started_by": "robot"}
+        ws.send_text(json.dumps({"type": "request", "id": 12, "method": "start_index", "params": params}))
+        assert ws.receive_json()["error"]["detail"] == "started_by must be user or agent"
+        ws.send_text(json.dumps({"type": "request", "id": 13, "method": "list_workspaces", "params": {}}))
+        assert ws.receive_json()["id"] == 13
 
 
 def test_websocket_needs_token(services: Services) -> None:
@@ -176,6 +192,8 @@ async def test_mcp_tools_local(services: Services, py_small: Path) -> None:
     args = {"workspace": wid, "query": "circle", "kind": ["class"], "lang": ["py"]}
     classes = await _tool(mcp, "search_symbols", args)
     assert [i["id"] for i in classes["items"]] == ["py:pkg/geometry.py:Circle"]
+    one = await _tool(mcp, "search_symbols", {"workspace": wid, "query": "circle", "kind": "class"})
+    assert [i["id"] for i in one["items"]] == ["py:pkg/geometry.py:Circle"]
     with pytest.raises(ToolError, match="unknown kind"):
         await mcp.call_tool("search_symbols", {"workspace": wid, "query": "circle", "kind": ["nope"]})
     # Called directly the SDK raises; over the protocol it becomes an isError result.
@@ -207,6 +225,9 @@ def test_serves_web_app_with_deep_links(services: Services, tmp_path: Path) -> N
         assert c.get("/..%2Fsecret.txt").text == "<div id=root></div>"  # never leaves the folder
         missing = c.get("/api/v1/nope")
         assert missing.status_code == 404 and missing.json()["code"] == "not_found"
+        wrong_method = c.get("/api/v1/ws/w1/index")  # a POST route
+        assert wrong_method.status_code == 405 and wrong_method.json()["code"] == "method_not_allowed"
+        assert wrong_method.headers["allow"] == "POST"
 
 
 def test_explains_when_web_app_is_not_built(services: Services, tmp_path: Path) -> None:

@@ -15,13 +15,15 @@ import json
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Annotated, Any, TypeVar
 
 import anyio
 from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.routing import APIRoute
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel
+from starlette.routing import Match
 
 from codeithax.core import logging as clog
 from codeithax.core.errors import CodeIthaxError
@@ -138,8 +140,6 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
 
     @app.post("/api/v1/ws/{ws}/index")
     async def index(ws: str, started_by: str = "user") -> dict[str, Any]:
-        if started_by not in {"user", "agent"}:
-            raise CodeIthaxError("bad_request", "started_by must be user or agent")
         return await call(services.start_index, ws, started_by)
 
     @app.get("/api/v1/ws/{ws}/files")
@@ -160,10 +160,17 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
 
     @app.get("/api/v1/ws/{ws}/symbols")
     async def search(
-        ws: str, q: str, limit: int = 50, offset: int = 0, kind: str | None = None, lang: str | None = None
+        ws: str,
+        q: str,
+        limit: int = 50,
+        offset: int = 0,
+        kind: Annotated[list[str] | None, Query()] = None,
+        lang: Annotated[list[str] | None, Query()] = None,
     ) -> dict[str, Any]:
-        """Symbol search. ``kind`` and ``lang`` take one value or a comma-separated list."""
-        return await call(services.search_symbols, ws, q, limit, offset, kind, lang)
+        """Symbol search. ``kind`` and ``lang`` may repeat, and each value may be a comma-separated list."""
+        kinds = ",".join(kind) if kind else None
+        langs = ",".join(lang) if lang else None
+        return await call(services.search_symbols, ws, q, limit, offset, kinds, langs)
 
     @app.get("/api/v1/ws/{ws}/symbol")
     async def symbol(ws: str, id: str) -> dict[str, Any]:
@@ -223,21 +230,29 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
                     ev = await queue.get()
                     await ws.send_json({"type": "event", **ev.to_json()})
 
+            async def reply_error(rid: Any, detail: str) -> None:
+                problem = CodeIthaxError("bad_request", detail).problem()
+                await ws.send_json({"type": "response", "id": rid, "error": problem})
+
             async def serve_requests() -> None:
                 while True:
-                    msg = json.loads(await ws.receive_text())
+                    try:
+                        msg = json.loads(await ws.receive_text())
+                    except ValueError:
+                        await reply_error(None, "message is not JSON")
+                        continue
+                    if not isinstance(msg, dict):
+                        await reply_error(None, "message must be a JSON object")
+                        continue
                     if msg.get("type") != "request":
                         continue
                     rid, method, params = msg.get("id"), msg.get("method"), msg.get("params") or {}
+                    if not isinstance(params, dict):
+                        await reply_error(rid, "params must be a JSON object")
+                        continue
                     fn = RPC.get(str(method))
                     if fn is None:
-                        await ws.send_json(
-                            {
-                                "type": "response",
-                                "id": rid,
-                                "error": CodeIthaxError("bad_request", f"no method {method}").problem(),
-                            }
-                        )
+                        await reply_error(rid, f"no method {method}")
                         continue
                     try:
                         result = await call(fn, **params)
@@ -245,13 +260,7 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
                     except CodeIthaxError as e:
                         await ws.send_json({"type": "response", "id": rid, "error": e.problem()})
                     except TypeError as e:
-                        await ws.send_json(
-                            {
-                                "type": "response",
-                                "id": rid,
-                                "error": CodeIthaxError("bad_request", str(e)).problem(),
-                            }
-                        )
+                        await reply_error(rid, str(e))
 
             async with anyio.create_task_group() as tg:
 
@@ -273,6 +282,21 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
     @app.get("/{path:path}", include_in_schema=False)
     async def web_app(path: str) -> Response:
         if path == "api" or path.startswith("api/"):
+            scope = {"type": "http", "path": f"/{path}", "method": "GET"}
+            allowed = sorted(
+                m
+                for r in app.router.routes
+                if isinstance(r, APIRoute) and r.matches(scope)[0] == Match.PARTIAL
+                for m in r.methods or ()
+            )
+            if allowed:
+                err = CodeIthaxError("method_not_allowed", f"GET is not allowed on /{path}")
+                return JSONResponse(
+                    err.problem(f"/{path}"),
+                    err.status,
+                    headers={"allow": ", ".join(allowed)},
+                    media_type="application/problem+json",
+                )
             raise CodeIthaxError("not_found", f"no route /{path}")
         index = root / "index.html"
         if not index.is_file():

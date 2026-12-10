@@ -69,6 +69,8 @@ class Services:
 
     # -- indexing ------------------------------------------------------------------
     def start_index(self, wid: str, started_by: str = "user") -> dict[str, Any]:
+        if started_by not in {"user", "agent"}:
+            raise CodeIthaxError("bad_request", "started_by must be user or agent")
         ws = self.workspaces.get(wid)
 
         def run(ctx: JobContext) -> dict[str, Any]:

@@ -1,20 +1,14 @@
-import { type ApiClient, ApiError } from "@codeithax/api-client";
-import { useQuery } from "@tanstack/react-query";
+import type { ApiClient } from "@codeithax/api-client";
+import { type RouterHistory, RouterProvider } from "@tanstack/react-router";
+import { useState } from "react";
+import { ApiContext } from "./api.tsx";
+import { makeRouter } from "./router.tsx";
 
-/** Placeholder until the three-pane shell lands: proves the bundle, tokens, fonts and auth work. */
-export function App({ api }: { api: ApiClient }) {
-  const hello = useQuery({
-    queryKey: ["hello"],
-    queryFn: async () => (await api.GET("/api/v1/hello")).data,
-  });
-  const signedOut = hello.error instanceof ApiError && hello.error.problem.status === 401;
+export function App({ api, history }: { api: ApiClient; history?: RouterHistory }) {
+  const [router] = useState(() => makeRouter(history));
   return (
-    <main style={{ padding: "var(--space-8)" }}>
-      <h1 style={{ fontSize: "var(--type-title-lg-size)", lineHeight: "var(--type-title-lg-line)" }}>Code-Ithax</h1>
-      {hello.isPending && <p>Connecting to the local server.</p>}
-      {signedOut && <p>Not signed in. Open the link that `codeithax serve` printed.</p>}
-      {hello.error && !signedOut && <p>The local server did not answer. Is `codeithax serve` running?</p>}
-      {hello.data && <p>Server {String((hello.data as Record<string, unknown>).version)} is running.</p>}
-    </main>
+    <ApiContext.Provider value={api}>
+      <RouterProvider router={router} />
+    </ApiContext.Provider>
   );
 }

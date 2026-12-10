@@ -125,8 +125,8 @@ def build_mcp(backend: Backend) -> MCPServer:
     async def search_symbols(
         workspace: str,
         query: str,
-        kind: list[str] | None = None,
-        lang: list[str] | None = None,
+        kind: str | list[str] | None = None,
+        lang: str | list[str] | None = None,
         limit: int = 20,
         offset: int = 0,
     ) -> Any:
