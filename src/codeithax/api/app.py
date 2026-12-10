@@ -221,7 +221,7 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
 
     @app.get("/api/v1/settings/editor", response_model=m.EditorCommand)
     async def editor_command() -> dict[str, Any]:
-        """The user's editor command, read only: `codeithax editor set` sets it (ADR-29)."""
+        """The user's editor command, read only: `codeithax editor set` sets it (ADR-30)."""
         return await call(services.editor_command)
 
     @app.get("/api/v1/ws/{ws}/definition", response_model=m.DefinitionOut)

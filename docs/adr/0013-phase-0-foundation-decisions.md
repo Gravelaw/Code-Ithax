@@ -382,7 +382,57 @@ level 3) puts callers on the left, callees on the right and each symbol inside i
   because the server does not walk them.
 - `docs/product/architecture.md` (the Focus graph and Layout rows, the Graph pane) points to this ADR.
 
-## ADR-29 Open in editor: links for VS Code and JetBrains, and the user's own command run without a shell
+## ADR-29 C++ symbols: overload tags, declarations and includes
+
+Status: accepted 2026-12-10.
+
+**Problem.** C++ splits one function into a declaration in a header and a definition in a source file,
+overloads one name with different parameters, and finds headers through `#include` and include folders
+rather than module names. Without rules for these, every call to a method declared in a header has two
+candidates and the name fallback binds none of them, and overloads in one file collide on one ID.
+
+**Decision.**
+- Qualified names use `::` (`geo::Vec3::dot`). Every C++ function and method has an overload tag
+  (`core.ids.overload_tag`, already in the ID format) hashed from its parameter types as written, without
+  names or default values and with spacing removed (a C-style `...` counts as one), followed by `)` and
+  its cv and ref qualifiers. A
+  declaration and its definition therefore have the same qualified name and tag, in whichever file each
+  is. Classes, namespaces, types and variables have no tag.
+- Inside a file, facts name a definition by its key: the qualified name plus `#<tag>` when it has one
+  (`Definition.key`); the store maps keys to IDs.
+- A function declared and defined in one file is one symbol, the definition; an out-of-line definition
+  of a class in the same file is that class's member. A declaration with no definition in the file is a
+  symbol whose `body_hash` is NULL.
+- Local resolution follows C++ scope: from the enclosing class and namespaces outwards, the first scope
+  with the name decides (a declaration counts), and the one candidate whose parameter count fits the
+  argument count is bound if it is a definition (medium confidence); otherwise the name fallback decides.
+  The lookup stops at a class with a base class or one defined in another file, whose members it cannot
+  all see, and binds nothing at a class defined in another file. Default arguments count from the file's
+  declarations; a free function defined with no declaration in the file may have defaults in a header,
+  so it fits any smaller argument count when ruling candidates out, but is bound only for an argument
+  count its own parameters take.
+  Calls and base classes qualified by `std` are not recorded.
+- The name fallback passes over a C++ function or method with a NULL `body_hash` when a C++ definition
+  with the same name and qualified name exists, so a header declaration and its definition count once.
+- `#include` is an IMPORTS reference named as written (`geo/vec.hpp`, `<vector>`). The import tier binds
+  a quoted include next to the including file first, then either kind to the one project file whose path
+  ends with it; two such files are ambiguous and left unbound; none means a system or library header and
+  the ref is external. A project file named like a system header (`time.h`) captures `<time.h>` until
+  the compilation database's include folders are used.
+
+**Consequences.**
+- Changing a parameter type changes the function's ID. Notes re-anchor by body fingerprint and name as
+  for any other change; overloads never share an ID.
+- Overloads in different files and virtual overrides stay ambiguous for the name fallback (no edge) until
+  clangd or scip-clang upgrades edges (IDX-07). Calls on objects (`v.norm()`) are only bound by the name
+  fallback, as in Python and JavaScript.
+- `compile_commands.json` is detected (`lang/cpp/adapter.py::find_compile_commands`), but its include
+  folders are not yet used to break ties between headers with the same suffix. Macros, `using`
+  declarations and directives, and argument-dependent lookup are not modelled.
+- It keeps the layering rules: the adapter returns facts only, include resolution is in `index/`, and SQL
+  stays in `store/`. Symbol ID format and escaping are unchanged (ADR-16).
+
+## ADR-30 Open in editor: links for VS Code and JetBrains, and the user's own command run without a shell
 
 Status: accepted 2026-12-10 (NAV-03).
 

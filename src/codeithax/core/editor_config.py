@@ -1,4 +1,4 @@
-"""The user's own editor command (NAV-03, ADR-29), kept in ``~/.codeithax/editor.json`` next to
+"""The user's own editor command (NAV-03, ADR-30), kept in ``~/.codeithax/editor.json`` next to
 ``trust.json``. Only the CLI writes it (``codeithax editor set``): no HTTP route and no MCP tool can, so
 holding the server's session token is not enough to choose a program that the server will start.
 """

@@ -210,7 +210,7 @@ def cmd_trust(args: argparse.Namespace) -> int:
 
 
 def cmd_editor(args: argparse.Namespace) -> int:
-    """Set, clear or show the editor command that "Open in editor" runs (NAV-03, ADR-29)."""
+    """Set, clear or show the editor command that "Open in editor" runs (NAV-03, ADR-30)."""
     from codeithax.core.editor_config import load_command, save_command
     from codeithax.core.errors import CodeIthaxError
 

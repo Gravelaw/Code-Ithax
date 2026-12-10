@@ -43,20 +43,24 @@ check (#50), review minors (#56).
 1. JS/TS minors (IDX-03, IDX-06): `_jsdoc` and `**bold**`, a test reading `store._own`, an
    incremental-equals-full test for JS and TS, project references, and the two #61 review minors
    (a missing extended config created later; computing the extended-config set off the watcher thread).
-2. C++ adapter (IDX-02, IDX-03): includes, namespaces, classes, overload tags; `compile_commands.json`
-   detection. The last language for G1.
+2. In review: C++ adapter (IDX-02, IDX-03; ADR-29; #55): includes, namespaces, classes, overload tags;
+   `compile_commands.json` detection. The last language for G1. Follow-ups: the #55 review minors (name
+   fallback compares overload tags; local names hide namespace functions; out-of-line free functions of
+   an unseen namespace are methods; self-includes; architecture C++ row); use the compilation
+   database's include folders to break ties between headers with the same path suffix; `using`
+   declarations and directives; C++ in the dogfood and benchmark scripts.
 3. Owner-approved CI changes: a CI job on the minimum SQLite version (3.43); a timed check of the 1 s
    re-index budget. (The role-review follow-ups are dropped: Codex replaced it, ADR-26.)
-4. In review: open in editor (NAV-03, ADR-29): VS Code and JetBrains links, and a custom command. The
+4. In review: open in editor (NAV-03, ADR-30): VS Code and JetBrains links, and a custom command. The
    Explorer button that uses it is frontend work. (Confidence and kind filters came with #63 and #65.)
 5. A timed check of NFR-03 (focus graph, 2 hops in under 200 ms) once the benchmark workspace lands.
 
 **Frontend lane** (restarted by the owner)
 
-1. Filter bar, rest of VIEW-05: Symbols, Language and Tests filters, the F shortcut, and the filters
-   over the file tree (Edges and Confidence over the Focus graph and the inspector lists are built).
-   Symbols and Language need `/graph/focus` to filter by symbol kind and language, or the client to
-   filter nodes.
+1. Filter bar, rest of VIEW-05: the Tests filter (passing, failing, not run, untested), which needs
+   test status per symbol from the Tests work (TEST-*); Symbols and Language over the file tree and
+   the inspector lists (the inspector rows carry no symbol kind yet). Everything else in the bar is
+   built.
 
 ## Repository layout
 

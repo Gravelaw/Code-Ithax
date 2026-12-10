@@ -6,7 +6,7 @@ import { must, useApi } from "../../api.tsx";
 import { type Edge, KIND_TAG, RELATIONS, type SymbolDetail } from "../../model.ts";
 import { CallTree } from "./CallTree.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
-import { type Filters, isNarrowed, passes } from "./FocusFilters.tsx";
+import { type Filters, graphOnlyNarrowed, isNarrowed, passes } from "./FocusFilters.tsx";
 import { References } from "./References.tsx";
 
 function EdgeRow({ edge, showKind, onSelect }: { edge: Edge; showKind: boolean; onSelect: (id: string) => void }) {
@@ -232,6 +232,9 @@ export function SymbolInspector({
         <span className="cx-tag">{KIND_TAG[s.kind] ?? s.kind}</span> {s.path}:{s.start_line}–{s.end_line}
       </p>
       <h2 className="cx-symbol-name">{s.qualname}</h2>
+      {graphOnlyNarrowed(filters) && (
+        <p className="cx-faint">The Symbols and Language filters narrow the focus graph only, not these lists.</p>
+      )}
       <Tabs className="cx-tabs">
         <TabList aria-label="Symbol views" className="cx-tablist">
           <Tab id="code" className="cx-tab">

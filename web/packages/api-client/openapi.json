@@ -1375,7 +1375,7 @@
     },
     "/api/v1/settings/editor": {
       "get": {
-        "description": "The user's editor command, read only: `codeithax editor set` sets it (ADR-29).",
+        "description": "The user's editor command, read only: `codeithax editor set` sets it (ADR-30).",
         "operationId": "editor_command_api_v1_settings_editor_get",
         "responses": {
           "200": {

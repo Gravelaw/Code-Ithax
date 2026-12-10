@@ -1,4 +1,4 @@
-"""Start the user's own editor command (NAV-03, ADR-29). No shell, a filtered environment, detached:
+"""Start the user's own editor command (NAV-03, ADR-30). No shell, a filtered environment, detached:
 the editor outlives the request and its output is not kept."""
 
 from __future__ import annotations

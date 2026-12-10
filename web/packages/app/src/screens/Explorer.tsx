@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { must, useApi } from "../api.tsx";
 import type { FileItem } from "../model.ts";
 import { paletteKey } from "../shell/Shell.tsx";
@@ -47,6 +47,21 @@ export function ExplorerScreen() {
   const select = (id: string) => navigate({ to: "/explorer", search: { symbol: id } });
   const ws = workspace?.id;
   const langs = [...new Set((files.data ?? []).map((f) => f.lang))].sort();
+  const langCounts: [string, number][] = langs.map((l) => [l, (files.data ?? []).filter((f) => f.lang === l).length]);
+  // F moves to the filter bar (Screens.md "Filter bar"), unless the person is typing somewhere.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "f" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.closest("input, textarea, select, [contenteditable='true']") || t.isContentEditable)) return;
+      const first = document.querySelector<HTMLElement>(".cx-filterbar button");
+      if (!first) return;
+      e.preventDefault();
+      first.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   return (
     <Panes
       title="Explorer"
@@ -70,7 +85,7 @@ export function ExplorerScreen() {
           <SymbolSearch ws={ws} langs={langs} selected={symbol} onSelect={select} />
           {symbol && (
             <>
-              <FocusFilters value={filters} onChange={setFilters} />
+              <FocusFilters value={filters} langs={langCounts} onChange={setFilters} />
               <FocusGraph ws={ws} id={symbol} filters={filters} onSelect={select} />
             </>
           )}

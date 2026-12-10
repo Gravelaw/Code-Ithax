@@ -1,4 +1,4 @@
-"""Open a symbol in the user's editor (NAV-03, ADR-29)."""
+"""Open a symbol in the user's editor (NAV-03, ADR-30)."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Open a symbol in the user's editor (NAV-03, ADR-29).
+"""Open a symbol in the user's editor (NAV-03, ADR-30).
 
 The server builds links that the browser opens (VS Code's ``vscode://file`` and JetBrains'
 ``idea://open``), so the common editors need nothing set up. A custom command is an argument list

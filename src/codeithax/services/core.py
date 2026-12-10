@@ -277,7 +277,7 @@ class Services:
             raise CodeIthaxError("bad_symbol_id", str(e)) from e
 
     SYMBOL_KINDS = tuple(k.name.lower() for k in SymbolKind)
-    LANG_ALIASES: ClassVar[dict[str, str]] = {"python": "py", "javascript": "js", "typescript": "ts"}
+    LANG_ALIASES: ClassVar[dict[str, str]] = {"python": "py", "javascript": "js", "typescript": "ts", "c++": "cpp"}
 
     @staticmethod
     def _names(value: str | list[str] | None) -> list[str]:
@@ -696,7 +696,7 @@ class Services:
         store = self.workspaces.get(wid).store
         return stats.project_stats(store, group_by, path_prefix, include_tests, include_generated, limit)
 
-    # -- open in editor (NAV-03, ADR-29) ------------------------------------------------------------
+    # -- open in editor (NAV-03, ADR-30) ------------------------------------------------------------
 
     def editor_links(self, wid: str, symbol_id: str) -> dict[str, Any]:
         """Where a symbol is on disk, and links that open it in VS Code or a JetBrains IDE."""
@@ -711,5 +711,5 @@ class Services:
         return editor.open_symbol(ws.root, ws.store, symbol_id)
 
     def editor_command(self) -> dict[str, Any]:
-        """The user's editor command, read only: the CLI sets it (ADR-29)."""
+        """The user's editor command, read only: the CLI sets it (ADR-30)."""
         return {"command": editor_config.load_command()}
