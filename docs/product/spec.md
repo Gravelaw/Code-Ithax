@@ -96,7 +96,7 @@ Requirements are grouped by feature area. Priority: **Must** = needed for 1.0, *
 | IDX-06 | Re-index changed files within 1 second of save, using file watching and content hashes. | Must |
 | IDX-07 | Run precise indexers (Jedi, SCIP, clangd) as background jobs that upgrade existing edges in place. | Must |
 | IDX-08 | Detect sub-projects in a monorepo and let users include or exclude each one. | Must |
-| IDX-09 | Show index status per file: fresh, stale, failed, with the parser error. | Must |
+| IDX-09 | Show index status per file: fresh, stale, failed or skipped, with the parser error. | Must |
 
 ### Graph and tree views (VIEW)
 
@@ -107,7 +107,7 @@ Requirements are grouped by feature area. Priority: **Must** = needed for 1.0, *
 | VIEW-03 | Tree view: project, folder, file, class, function, inner block. Virtualised for large trees. | Must |
 | VIEW-04 | Expand and collapse nodes by file, class and module. | Must |
 | VIEW-05 | Filter by edge kind, symbol kind, language, confidence and test status. | Must |
-| VIEW-06 | Draw heuristic edges dashed and precise edges solid. | Must |
+| VIEW-06 | Tell edges apart without colour: edge kind by line style and end marker, confidence by a marker (none for high, ~ for medium, ? for low), as in the edge table under "Zoom levels and edges". | Must |
 | VIEW-07 | Show cycles, orphan code and untested functions as overlays. | Must |
 | VIEW-08 | Call tree view: a layered tree of calls from or to one symbol. | Must |
 | VIEW-09 | Save and share named views (filters, layout, selection) as files in the repo. | Must |
@@ -302,14 +302,28 @@ Zooming the graph changes what a node is (semantic zoom). The user goes in by cl
 | File | The selected file opens in place: its functions, classes, methods, constants and variables, each with a kind tag (fn, class, const, var). Other files stay as boxes that show only the symbols this file uses. | Symbol to symbol. An edge that leaves the file box is a call or read into another file. |
 | Function | One function with its callers, callees, values it reads and tests that cover it. Every card names its file. | Callee cards show the exact call: line number and arguments passed. |
 
-Edge kinds are told apart by line style, never by colour alone:
+Edges are told apart by line style, never by colour alone. This is the one edge-style table; the design
+system's `GraphEdge` component and the `graph` tokens implement it.
 
-- **Calls:** solid line, arrow pointing to the function being called.
-- **Reads or writes a value** (constant, variable, argument, attribute): dotted line ending in a dot.
-- **Covered by a test:** dashed line.
-- **Uses a library:** thin solid line into the library box.
-- **Inferred, not confirmed** (heuristic or LLM-suggested): faint dotted line with a ? marker; hovering explains the evidence.
-- The selected node's edges are drawn in the accent colour; hovering any edge names it in words ("compute\_total calls apply\_discount at line 121").
+| Edge kind | Line | End marker |
+| --- | --- | --- |
+| calls | solid | filled arrow at the function being called |
+| reads | dotted | open dot at the value (constant, variable, argument, attribute) |
+| writes | dotted | filled dot at the value |
+| references | dotted | none |
+| tests, covers | dashed | short bar at the symbol under test |
+| inherits, overrides | solid | hollow triangle at the parent |
+| imports, library use | thin solid | open arrow into the file or library box |
+| contains | not drawn: nesting in file and class boxes shows it | |
+
+| Confidence | Marker at the midpoint |
+| --- | --- |
+| High (precise, coverage, runtime) | none |
+| Medium (heuristic, resolved through imports) | ~ |
+| Low (heuristic guess, LLM suggestion) | ? and a thinner line; hovering explains the evidence |
+
+- All edges use the `edge` colour, which meets 3:1 on every ground. Low confidence is never drawn fainter.
+- The selected node's edges are drawn in the accent colour; hovering any edge names it in words, with its resolver and confidence ("compute\_total calls apply\_discount at line 121 · jedi · high").
 
 ### Inspector tabs (for the selected symbol)
 
@@ -341,7 +355,7 @@ Users read code here for hours. The UI must keep strain low and focus high, and 
 | Colour | Warm, low-saturation neutrals. One accent colour, used only for selection and focus. No neon, glow, gradient or glass effects. |
 | Grounds | No pure black or pure white backgrounds. Paper ground #F7F6F3, Ink ground #1B1B1D. |
 | Chrome | Content leads. Few borders, soft dividers, a dimmer sidebar, text navigation with few icons. |
-| Type | Interface text 13–14 px. Reading text (notes, summaries) 15 px with 1.6 line height and at most 75 characters per line. Code 13.5 px. Numbers use tabular figures. |
+| Type | Interface text 13 px, labels 12.5 px, meta text 12 px; nothing below 12 px. Reading text (notes, summaries) 15 px with 1.6 line height and at most 75 characters per line. Code 13.5 px. Numbers use tabular figures. |
 | Disclosure | Each view opens with the summary and what needs attention. Detail (relations, evidence, history) opens on request. The focus graph opens at depth 1. |
 | Motion | Only to show a change of state, 150 ms or less, and off when the OS asks for reduced motion. |
 | Charts | One measure per axis, thin marks, direct labels, a table view for every chart. Category colours pass a colour-blind check. |
@@ -419,7 +433,7 @@ The numbers below are design targets, measured on a laptop with 8 cores and 16 G
 | NFR-13 | Extensions | VS Code stable releases from the last 6 months; JupyterLab 4.x and Notebook 7.x. Each extension adds under 200 ms to editor start-up and does no indexing in the editor process. |
 | NFR-14 | Index size | Index on disk smaller than half the size of the indexed source, not counting coverage and history. All storage encodings are lossless. |
 | NFR-15 | UI response | Local UI actions (select, switch tab, expand, move with the keyboard) respond in under 100 ms. A view shows content or a skeleton in under 1 second. Work over 10 seconds runs in the background with progress in the status line. |
-| NFR-16 | Visual comfort | All text meets 4.5:1 contrast in both themes. Dark-theme body text stays at or below APCA Lc 90 to limit glare. No pure black or white grounds. Motion follows the reduced-motion setting. |
+| NFR-16 | Visual comfort | All text meets 4.5:1 contrast in both themes; control borders, graph edges, chart marks and focus rings meet 3:1. Focus is always visible. Colour is never the only signal (selection, coverage, status, edge confidence). Dark-theme body text stays at or below APCA Lc 90 to limit glare. No pure black or white grounds. Motion follows the reduced-motion setting. |
 
 ## Data concepts and glossary
 
