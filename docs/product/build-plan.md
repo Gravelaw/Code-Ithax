@@ -20,6 +20,43 @@ We build the full product from the ground up in seven phases, with AI coding age
 
 6.  **Pin and verify.** Exact versions for tree-sitter, grammars and the MCP SDK. Upgrades go through golden-file tests.
 
+## Work queue
+
+The ordered list agents work from (AGENTS.md, "The loop"). The top item is next. Each line is one pull
+request; update this list in the PR that changes it. Reproduced correctness bugs come before features,
+because the file watcher and every later phase build on the index being right.
+
+**Backend lane**
+
+1. Index integrity (IDX-03, IDX-06, IDX-09): a cancelled index must not delete files it did not reach;
+   clear the string cache when a transaction rolls back; definitions inside `except`, `elif`, `else`,
+   `finally` and `match`/`case` blocks are extracted; WebSocket requests that are not JSON objects get
+   `bad_request` instead of closing the socket; queued or running jobs left by a stopped server are
+   marked failed on start. Carries the NAV-01 review minors (string or list for MCP filters, the
+   `symbols.search.filters` capability under test, repeated query parameters).
+2. Incremental edge refresh (IDX-06, NFR-01): recompute only edges whose evidence changed, not the
+   whole table after every file; add a 2,000-file benchmark to CI with a time budget; measure
+   `import_candidates` per pass and check with EXPLAIN QUERY PLAN that `refs_how` is used.
+3. Consistent reads (IDX-06): API reads during an index job must not see a half-written file (a
+   separate read connection, or reads under the store lock).
+4. File watcher (IDX-06): debounce, `.gitignore` (nested files too), trust rules (ADR-18), re-index
+   within one second of save on the fixture.
+5. Import resolution follow-ups (IDX-03): `import a.b` prefers the submodule over a symbol named `b`;
+   plain-folder sibling imports keep their low-confidence edge.
+6. Search tokens (NAV-01): split identifiers on `_` and camelCase so `area` finds `total_area`
+   (bumps INDEX_SCHEMA_VERSION).
+7. Review-system tidy-ups (ADR-25; a person approves the merge): a dedicated exception in `review()`,
+   `httpx.Response` typing in the test fake, a renamed protected file is reviewed under its old path
+   too, "usually" wording in ADR-25.
+
+**Frontend lane** (G0 lists the UI shell; it has not been started)
+
+1. Frontend shell (G0): `web/` pnpm workspace, API client generated from the OpenAPI schema, design
+   tokens from `design/system/tokens.json`, three-pane layout, theme, command palette.
+2. Explorer (NAV-01, NAV-02, VIEW-05): tree, symbol search with kind and language filters, inspector
+   Code and Relations tabs.
+3. Index status screen (IDX-09): fresh, stale, failed and skipped files with the parser error.
+
 ## Repository layout
 
 One monorepo holds the Python engine, the frontend, the adapters and the test fixtures. Each adapter is its own package folder so it can be tested alone.
