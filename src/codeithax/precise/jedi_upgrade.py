@@ -1,10 +1,13 @@
 """Jedi: precise targets for Python calls (IDX-07, resolver tier 2).
 
-An adapter: it returns facts and never touches the store. Jedi runs in this process against our own
-interpreter (``InterpreterEnvironment``) and reads Python files as text; it never starts the project's
-interpreter. To inspect compiled modules (.so, .pyd) it imports them in this process, through one
-function, ``jedi.inference.compiled.load_module``, and only from our interpreter's own path
-(``load_unsafe_extensions=False``); the workspace is on the path Jedi searches for source only.
+An adapter: it returns facts and never touches the store. Jedi parses Python files as text in this
+process; it never starts the project's interpreter. To find modules and inspect compiled ones (.so, .pyd)
+it uses a helper process of our own interpreter (``create_environment(sys.executable)``), because doing
+that in this process swaps the process-wide ``sys.path`` for Jedi's search path, which holds the
+workspace: another server thread importing meanwhile would search the workspace too. Compiled modules
+are loaded through one function, ``jedi.inference.compiled.load_module``, which runs here before the
+helper does the import, and only from our interpreter's own path (``load_unsafe_extensions=False``);
+the workspace is on the path Jedi searches for source only.
 
 Two checks keep workspace code from running without trust (ADR-18):
 - ``safe_for``: no entry of our own path lies inside the workspace or contains it, else the caller asks
@@ -33,6 +36,15 @@ log = get_logger("precise")
 
 # Jedi keeps process-wide caches and is not documented as thread-safe; jobs for two workspaces share it.
 _JEDI = threading.Lock()
+_env: jedi.api.environment.Environment | None = None
+
+
+def _environment() -> jedi.api.environment.Environment:
+    """Jedi's helper process, started once (under _JEDI) and shared by every workspace."""
+    global _env
+    if _env is None:
+        _env = jedi.create_environment(sys.executable)
+    return _env
 
 
 def safe_for(root: Path) -> bool:
@@ -147,7 +159,6 @@ class JediResolver:
         self.project = jedi.Project(
             self.root, load_unsafe_extensions=False, smart_sys_path=False, added_sys_path=[str(self.root)]
         )
-        self.environment = jedi.InterpreterEnvironment()
 
     def resolve(self, path: str, data: bytes, sites: list[CallSite]) -> list[Target]:
         """Targets for the calls in one file whose definitions are in the project; calls into the
@@ -163,7 +174,7 @@ class JediResolver:
     def _resolve(self, path: str, data: bytes, sites: list[CallSite]) -> list[Target]:
         code = data.decode("utf-8", "replace")
         try:
-            script = jedi.Script(code, path=str(self.root / path), project=self.project, environment=self.environment)
+            script = jedi.Script(code, path=str(self.root / path), project=self.project, environment=_environment())
         except Exception:
             log.warning("jedi could not read %s", path, exc_info=True)
             return []

@@ -241,6 +241,35 @@ def test_a_confirmed_call_is_listed_once(tmp_path: Path, services: Services) -> 
     assert refs["total"] == len(refs["items"])
 
 
+def test_jedi_never_puts_the_workspace_on_the_server_path(tmp_path: Path) -> None:
+    import sys
+
+    from codeithax.precise.jedi_upgrade import CallSite, JediResolver
+
+    code = (
+        "import json, os, collections\n\n\ndef go():\n"
+        "    json.dumps(1)\n    os.path.join('a')\n    collections.Counter()\n"
+    )
+    root = _write(tmp_path / "p", {"m.py": code}).resolve()
+    seen: list[bool] = []
+    stop = threading.Event()
+
+    def watch() -> None:  # another server thread, looking at the path imports use
+        while not stop.is_set():
+            if str(root) in list(sys.path):
+                seen.append(True)
+
+    t = threading.Thread(target=watch)
+    t.start()
+    try:
+        sites = [CallSite(1, 5, 4, "dumps"), CallSite(2, 6, 4, "join"), CallSite(3, 7, 4, "Counter")]
+        JediResolver(root).resolve("m.py", code.encode(), sites)
+    finally:
+        stop.set()
+        t.join()
+    assert not seen
+
+
 def test_a_workspace_on_the_server_path_needs_trust(
     tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
 ) -> None:
