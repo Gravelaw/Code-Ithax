@@ -39,9 +39,9 @@ Explorer search (#22), inspector Code and Relations tabs (#27), file tree (#29),
 
 1. In review: Jedi finds and loads modules in a helper process (IDX-07; #41); `tsconfig.json` paths,
    `baseUrl` and workspace packages (IDX-03).
-2. JS/TS adapter follow-ups from the #49 review (IDX-02, IDX-03): `this` inside nested functions and
-   object methods, a namespace reopened after a class of the same name, re-export call binding, one
-   shared JS/TS language-space constant; an incremental-equals-full test for JS and TS.
+2. In review: JS/TS follow-ups from the #49 and #53 reviews (IDX-02, IDX-03). Still open after it:
+   re-export call binding, `.d.mts`/`.d.cts` ranking test, `_jsdoc` and `**bold**`, a test reading
+   `store._own`, an incremental-equals-full test for JS and TS.
 3. C++ adapter (IDX-02, IDX-03): includes, namespaces, classes, overload tags; `compile_commands.json`
    detection. The last language for G1.
 4. Owner-approved CI changes: a CI job on the minimum SQLite version (3.43); a timed check of the 1 s

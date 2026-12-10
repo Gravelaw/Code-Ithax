@@ -169,6 +169,23 @@ def test_pattern_choice_and_jsonc() -> None:
     assert not is_config_file("package-lock.json") and not is_config_file("config.json")
 
 
+def test_jsonc_trailing_comma_before_a_comment(tmp_path: Path) -> None:
+    (tmp_path / "tsconfig.json").write_text('{"compilerOptions": {"baseUrl": ".", // root\n}, /* end */\n}')
+    assert read_js_config(tmp_path).scopes[""][2] == ""  # read, not dropped as invalid JSON
+
+
+def test_exports_conditions_without_a_dot_key(tmp_path: Path) -> None:
+    root = tmp_path / "p"
+    _write(
+        root,
+        {
+            "pkg/package.json": '{"name": "pkg", "exports": {"import": "./dist/esm.mjs", "require": "./x.cjs"}}',
+            "pkg/src/esm.ts": "export function f() {}\n",
+        },
+    )
+    assert read_js_config(root).packages["pkg"][1][:3] == ["dist/esm.mjs", "src/esm.mjs", "x.cjs"]
+
+
 def test_a_config_change_makes_the_watcher_run_a_full_pass(tmp_path: Path) -> None:
     root = tmp_path / "p"
     _write(root, {"a.ts": "", "tsconfig.json": "{}"})
