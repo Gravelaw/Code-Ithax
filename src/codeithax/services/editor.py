@@ -32,7 +32,7 @@ def _target(root: Path, store: Store, symbol_id: str) -> tuple[Path, int, int]:
 
 def _column(path: Path, line: int, byte_col: int) -> int:
     """The 1-based character column of a 0-based byte offset on a 1-based line, as editors count
-    columns; 1 when the file cannot be read or has changed since it was indexed."""
+    columns; 1 when the file cannot be read or has no such line."""
     if byte_col <= 0:
         return 1
     try:

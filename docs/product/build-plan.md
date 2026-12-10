@@ -40,9 +40,9 @@ check (#50), review minors (#56).
 
 **Backend lane**
 
-1. JS/TS minors (IDX-03, IDX-06): `_jsdoc` and `**bold**`, a test reading `store._own`, an
-   incremental-equals-full test for JS and TS, project references, and the two #61 review minors
-   (a missing extended config created later; computing the extended-config set off the watcher thread).
+1. JS/TS follow-ups (IDX-03, IDX-06): read TypeScript project references (`references` in a
+   tsconfig) for `paths` of the referenced projects; compute the extended-config set off the watcher
+   thread (a #61 minor; it costs only the first change after a full pass).
 2. C++ follow-ups (IDX-02, IDX-03; ADR-29). The adapter is in (#55: includes, namespaces, classes,
    overload tags, `compile_commands.json` detection), the last language for G1. Follow-ups: the #55 review minors (name
    fallback compares overload tags; local names hide namespace functions; out-of-line free functions of

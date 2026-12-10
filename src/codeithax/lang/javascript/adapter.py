@@ -99,7 +99,11 @@ def _member_name(key: Node | None) -> str:
 def _jsdoc(comment: str) -> str:
     """The text of a ``/** ... */`` comment, without the markers and the ``*`` that starts each line."""
     lines = comment.removeprefix("/**").removesuffix("*/").splitlines()
-    return "\n".join(line.strip().removeprefix("*").strip() for line in lines).strip()
+    return "\n".join(_LEAD_STAR.sub("", line.strip()).strip() for line in lines).strip()
+
+
+# The ``*`` that starts a JSDoc line, but not the first of ``**bold**`` on a line written without one.
+_LEAD_STAR = re.compile(r"^\*(?!\*)")
 
 
 def _dotted(node: Node | None) -> str | None:
