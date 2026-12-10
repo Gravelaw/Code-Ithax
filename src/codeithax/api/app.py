@@ -277,12 +277,12 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
                     await ws.send_json({"type": "resync", "seq": services.bus.seq})
                 else:
                     for ev in missed:
-                        await ws.send_json({"type": "event", **ev.to_json()})
+                        await ws.send_json(ev.to_json())  # an event: its own type, with a seq
 
             async def pump() -> None:
                 while True:
                     ev = await queue.get()
-                    await ws.send_json({"type": "event", **ev.to_json()})
+                    await ws.send_json(ev.to_json())
 
             async def reply_error(rid: Any, detail: str) -> None:
                 problem = CodeIthaxError("bad_request", detail).problem()

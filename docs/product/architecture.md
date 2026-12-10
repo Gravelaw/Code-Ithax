@@ -400,6 +400,8 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 
 **WebSocket /api/v1/events** pushes: index.progress, index.file\_updated, job.progress, test.result, note.anchor\_changed, error.traced, hypothesis.checked, stats.updated. The UI invalidates cached queries based on these events.
 
+Messages on the socket (ADR-19) are JSON objects told apart by `type`. The client starts with `{"type": "hello", "since": n}`; the server answers `hello` (API version, capabilities, current `seq`), then replays missed events or sends `resync`. A request is `{"type": "request", "id", "method", "params"}` and its answer `{"type": "response", "id", "result"}` or `{..., "error"}`. An event is sent as itself: `{"type": "<event name>", "seq", "workspace", "data", "at"}`, for example `job.created` or `index.updated`. The server needs a WebSocket library (`websockets`); `codeithax doctor` checks for it.
+
 **API contract.** FastAPI publishes an OpenAPI schema. The TypeScript client used by the web app and both extensions is generated from it. Clients send their API version; the server rejects an incompatible major version with a clear upgrade message.
 
 ### Frontend

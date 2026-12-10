@@ -81,7 +81,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
     if not args.headless:
         print(f"Open http://127.0.0.1:{port}/launch?token={token}", file=sys.stderr)
     try:
-        uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning", log_config=None)
+        # ws="websockets": fail at start, not on every connect, if the WebSocket library is missing.
+        uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning", log_config=None, ws="websockets")
     finally:
         services.close()
         try:
@@ -171,6 +172,12 @@ def doctor_checks() -> list[dict[str, Any]]:
     except Exception:
         ts = False
     checks.append({"check": "tree-sitter python grammar", "ok": ts})
+    import importlib.util
+
+    ws_ok = importlib.util.find_spec("websockets") is not None
+    checks.append(
+        {"check": "websocket library", "ok": ws_ok, "fix": None if ws_ok else "reinstall codeithax (websockets)"}
+    )
     checks.append({"check": "home", "ok": True, "value": str(home())})
     checks.append({"check": "server", "ok": True, "value": "running" if _read_discovery() else "not running"})
     return checks
