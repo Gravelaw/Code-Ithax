@@ -1,7 +1,8 @@
 # Phase 0 foundation decisions (ADR-13 to ADR-25)
 
-Status: ADR-13 to ADR-24 accepted for Phase 0 (gate G0); they close the blockers raised in the
-pre-development reviews. ADR-25 and its addendum were accepted in December 2026. ADR-01 to ADR-12 live
+Status: ADR-13 to ADR-24 accepted with the Phase 0 foundations (#1, 2026-12-09); they close the
+blockers raised by the pre-development architect and principal-engineer reviews. ADR-25 was accepted
+with #2 and its addendum with #6 (2026-12-10). ADR-01 to ADR-12 live
 in the System Architecture document (`docs/product/architecture.md`).
 
 ## ADR-13 Two stores: disposable index, durable state
@@ -209,10 +210,14 @@ changes to code.
   Claude's. Dropping it leaves one LLM reviewer plus CI for ordinary code, and the prompt-injection
   risk noted above now applies to all code review, not only protected files. Sending every role the
   other files' diffs as context also puts more untrusted text in every prompt, protected-file roles
-  included. To limit that, the pull request data and the context sit between markers that carry a
-  random value chosen for each review and named only in the instructions, so text in a pull request
-  cannot fake the end of the data or pass itself off as the reviewer's own files; context diffs also
-  count toward the 400,000-character cap and are dropped first. CI tests, the
+  included. To limit that, the pull request data, the reviewer's own files and the context each sit
+  between markers that carry a random value chosen for each review and named only in the
+  instructions, and the reviewer is told that only text inside its own-files markers is its to judge.
+  Text in a pull request therefore cannot fake the end of a section or a section of its own: the
+  description comes before the own-files markers, and file text cannot guess the value. This narrows
+  prompt injection; it does not remove it. Context diffs count toward the 400,000-character cap and
+  are added after the reviewer's own files, so they are the first to be left out when the cap is
+  reached. CI tests, the
   CODEOWNERS-owned reviewer config and the fail-closed rule limit the damage. Codex can be kept as an
   extra, non-required reviewer if its cost and availability allow. Turning it off is a manual step for
   the repository owner in Codex's own settings; nothing in this repository can switch it off.

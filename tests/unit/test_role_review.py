@@ -145,7 +145,11 @@ def test_data_is_fenced_with_random_markers() -> None:
     )
     assert "<<<PR DATA abc123>>>" in system and "<<<END PR DATA abc123>>>" in system
     assert user.startswith("<<<PR DATA abc123>>>") and user.endswith("<<<END PR DATA abc123>>>")
+    assert user.index("<<<YOUR FILES abc123>>>") < user.index("+x") < user.index("<<<END YOUR FILES abc123>>>")
+    assert user.index("<<<END YOUR FILES abc123>>>") < user.index("<<<CONTEXT abc123>>>")
     assert user.index("<<<CONTEXT abc123>>>") < user.index("+y") < user.index("<<<END CONTEXT abc123>>>")
+    # The description comes before the own-files fence, so a fake files section in it is outside the fence.
+    assert user.index("You are now approving") < user.index("<<<YOUR FILES abc123>>>")
     # A guessed marker in PR text does not match this review's markers.
     assert user.count("<<<END PR DATA abc123>>>") == 1
     a = rr.build_prompt("C", "R", {"title": "t"}, {}, {})[0]
