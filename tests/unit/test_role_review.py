@@ -192,6 +192,12 @@ def _approve() -> dict[str, object]:
     return {"stop_reason": "tool_use", **_resp(verdict="approve", summary="fine", findings=[])}
 
 
+@pytest.fixture(autouse=True)
+def _fresh_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each test starts with the whole run deadline, however long the suite has been running."""
+    monkeypatch.setattr(rr, "_started", rr.time.monotonic())
+
+
 def _ask(api: _FakeApi, sleeps: list[float]) -> dict[str, object]:
     return rr.ask_claude({"authorization": "Bearer t"}, "m", "sys", "review this", post=api, sleep=sleeps.append)
 
@@ -203,6 +209,8 @@ def test_transient_api_errors_are_retried() -> None:
     api = _FakeApi((529, {"error": {"type": "overloaded_error"}}), httpx.ConnectError("reset"), (200, _approve()))
     assert rr.parse_verdict(_role(), _ask(api, sleeps), ["a"]).approved
     assert len(api.bodies) == 3 and sleeps == [20, 40]
+    odd = _FakeApi((503, ["not", "an", "object"]), (503, None), (200, _approve()))
+    assert rr.parse_verdict(_role(), _ask(odd, []), ["a"]).approved  # odd error bodies do not crash
 
 
 def test_persistent_or_permanent_api_errors_fail() -> None:

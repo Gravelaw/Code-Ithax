@@ -302,9 +302,13 @@ def describe_http_error(e: httpx.HTTPError) -> str:
     if isinstance(e, httpx.HTTPStatusError):
         r = e.response
         try:
-            err = r.json().get("error") or {}
-            detail = f"{err.get('type', '')}: {err.get('message', '')}".strip(": ")
+            data = r.json()
         except ValueError:
+            data = None
+        err = data.get("error") if isinstance(data, dict) else None
+        if isinstance(err, dict):
+            detail = f"{err.get('type', '')}: {err.get('message', '')}".strip(": ")
+        else:
             detail = r.text[:300]
         return f"HTTP {r.status_code} from {r.request.url.host}" + (f", {detail}" if detail else "")
     return type(e).__name__

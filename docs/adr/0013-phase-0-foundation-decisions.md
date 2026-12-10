@@ -155,7 +155,9 @@ principal engineer or principal solutions architect (`.github/review-roles.json`
     request (a first one, a retry or the reminder) starts only if at least 60 s are left. Its timeout
     is at most 420 s and is set to end 30 s before the deadline. httpx applies a timeout to each phase
     of a request (connect, write, read), not to the whole request, so this bound is best effort. That
-    leaves the rest of the job's 30-minute limit for checkout, setup and comments. When the deadline
+    leaves the rest of the job's 30-minute limit (`timeout-minutes` in `role-review.yml`; change
+    `RUN_SECONDS` with it) for checkout, setup and comments. All roles share the deadline, so a slow
+    early role can leave a later one without time, and that role then fails closed. When the deadline
     stops a request, the role fails closed with a comment. The reason is "the run ran out of time" for
     a first request, the last HTTP error for a retry, and "no readable verdict" for the reminder. If
     the job is still killed by its timeout, the check fails with no comment, which is also closed.
