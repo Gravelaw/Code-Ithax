@@ -102,6 +102,61 @@ def test_only_names_that_can_resolve_are_kept() -> None:
     assert uses(src) == {("Box.size", "reads", "sep", "os", None), ("Box.size", "reads", "LIMIT", None, None)}
 
 
+def test_more_binding_forms() -> None:
+    src = (
+        "from __future__ import annotations\n"
+        "annotations = 1\n"
+        "ARGS = 1\n"
+        "KW = 2\n"
+        "P = 3\n"
+        "xs = [4]\n"
+        "def typed(*ARGS: int, **KW: str):\n    return ARGS, KW\n"  # typed splats are parameters
+        "def captured(v):\n    match v:\n        case [1] as P:\n            return P\n"
+        "def same_name():\n    return [xs for xs in xs]\n"  # the first iterable is the outer xs
+        "def keyed(items):\n    return sorted(items, key=lambda P: P + KW)\n"
+    )
+    assert uses(src) == {
+        ("same_name", "reads", "xs", None, "xs"),
+        ("keyed", "reads", "KW", None, "KW"),  # in a lambda body; the lambda's P hides the module P
+    }
+
+
+def test_tuple_writes_to_globals() -> None:
+    src = (
+        "import cfg\n"
+        "A = 0\nB = 0\n"
+        "def swap():\n    global A, B\n    A, B = B, A\n"
+        "def unpack(pair):\n    cfg.LOW, *rest = pair\n"
+    )
+    assert uses(src) == {
+        ("swap", "writes", "A", None, "A"),
+        ("swap", "writes", "B", None, "B"),
+        ("swap", "reads", "A", None, "A"),
+        ("swap", "reads", "B", None, "B"),
+        ("unpack", "writes", "LOW", "cfg", None),
+    }
+
+
+def test_a_function_import_is_read_through_the_import() -> None:
+    src = (
+        "LIMIT = 1\n"
+        "def check(n):\n"
+        "    from pkg.consts import LIMIT\n"
+        "    import json\n"
+        "    return n < LIMIT, json.JSONDecodeError\n"
+    )
+    # Neither name is a local that hides a read, and LIMIT is the imported one, not this file's.
+    assert uses(src) == {("check", "reads", "LIMIT", None, None), ("check", "reads", "JSONDecodeError", "json", None)}
+
+
+def test_a_lambda_body_calls() -> None:
+    facts = PythonAdapter().extract(
+        "m.py", b"def score(x):\n    return x\ndef rank(xs):\n    return sorted(xs, key=lambda x: score(x))\n"
+    )
+    calls = {(r.src_qualname, r.name, r.local_target) for r in facts.references if r.kind == EdgeKind.CALLS}
+    assert ("rank", "score", "score") in calls
+
+
 @pytest.fixture
 def project(tmp_path: Path) -> Iterator[tuple[Services, str]]:
     root = tmp_path / "p"

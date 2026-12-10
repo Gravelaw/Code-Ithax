@@ -205,6 +205,7 @@ _NOT_WALKED = frozenset(
         "class_definition",
         "import_statement",
         "import_from_statement",
+        "future_import_statement",
         "global_statement",
         "nonlocal_statement",
         "splat_pattern",
@@ -228,14 +229,22 @@ def _targets(node: Node | None, out: set[str]) -> None:
             _targets(c, out)
 
 
+def _as_capture(node: Node) -> Node | None:
+    """The name ``case P() as name:`` binds: in a match pattern the alias is a bare identifier."""
+    last = node.named_children[-1] if node.named_children else None
+    return last if last is not None and last.type == "identifier" and node.named_child_count > 1 else None
+
+
 def _bound_names(block: Node) -> tuple[set[str], set[str]]:
     """Names a function or class body binds (its locals), and the names it declares ``global``.
 
-    Nested functions and classes bind their own name only; lambdas bind nothing here. Comprehension
-    variables are counted as locals, which only ever hides a read, never invents one.
+    Nested functions and classes bind their own name only; lambdas bind nothing here, and comprehension
+    variables are scoped to their comprehension (``_calls`` hides them there). A name only an
+    import binds is left out: a read of it resolves through that import, like a module-level one.
     """
     bound: set[str] = set()
     glob: set[str] = set()
+    imported: set[str] = set()
     stack = [block]
     while stack:
         n = stack.pop()
@@ -248,13 +257,15 @@ def _bound_names(block: Node) -> tuple[set[str], set[str]]:
         if t == "global_statement":
             glob.update(_text(c) for c in n.named_children if c.type == "identifier")
             continue
-        if t in {"assignment", "augmented_assignment", "for_statement", "for_in_clause"}:
+        if t in {"assignment", "augmented_assignment", "for_statement"}:
             _targets(n.child_by_field_name("left"), bound)
         elif t == "named_expression":
             _targets(n.child_by_field_name("name"), bound)
         elif t == "as_pattern_target" or t == "nonlocal_statement":
             for c in n.named_children:
                 _targets(c, bound)
+        elif t == "as_pattern" and (alias := _as_capture(n)) is not None:
+            bound.add(_text(alias))
         elif t == "dotted_name" and n.parent is not None and n.parent.type in _CAPTURE_PARENTS:
             if n.named_child_count == 1:
                 bound.add(_text(n))  # `case name:` captures
@@ -264,14 +275,14 @@ def _bound_names(block: Node) -> tuple[set[str], set[str]]:
                 _targets(c, bound)
             continue
         elif t == "aliased_import":
-            _targets(n.child_by_field_name("alias"), bound)
+            _targets(n.child_by_field_name("alias"), imported)
             continue
         elif t == "dotted_name" and n.parent is not None and n.parent.type == "import_statement":
-            bound.add(_text(n).split(".")[0])
+            imported.add(_text(n).split(".")[0])
             continue
         elif t == "dotted_name" and n.parent is not None and n.parent.type == "import_from_statement":
             if n != n.parent.child_by_field_name("module_name"):
-                bound.add(_text(n).split(".")[-1])
+                imported.add(_text(n).split(".")[-1])
             continue
         stack.extend(n.named_children)
     return bound - glob, glob
@@ -282,9 +293,10 @@ def _parameters(node: Node | None) -> set[str]:
     for p in node.named_children if node is not None else []:
         if p.type == "identifier":
             out.add(_text(p))
-        else:
-            name = p.child_by_field_name("name")
-            first = name or next((c for c in p.named_children if c.type == "identifier"), None)
+        else:  # `x=1`, `x: int`, `*args`, `*args: int`, `**kw`
+            first = p.child_by_field_name("name") or (p.named_children[0] if p.named_children else None)
+            if first is not None and first.type == "dictionary_splat_pattern":
+                first = first.named_children[0] if first.named_children else None
             _targets(first, out)
     return out
 
@@ -301,6 +313,8 @@ def _is_target(node: Node) -> bool:
         return child == p.child_by_field_name("left")
     if p.type == "named_expression":
         return child == p.child_by_field_name("name")
+    if p.type == "as_pattern":
+        return child == _as_capture(p)
     return p.type in {"as_pattern_target", "global_statement", "nonlocal_statement", "keyword_argument"} and (
         p.type != "keyword_argument" or child == p.child_by_field_name("name")
     )
@@ -317,6 +331,7 @@ class _Extractor:
         self._class_members: dict[str, dict[str, str]] = {}
         # owner qualname -> (names local to it, names it declares global); module code has neither
         self._scopes: dict[str, tuple[set[str], set[str]]] = {}
+        self._imported_in: dict[str, set[str]] = {}  # owner -> names its own import statements bind
         # owner qualname -> names of enclosing functions that its nested functions and classes see
         self._closures: dict[str, set[str]] = {}
 
@@ -486,6 +501,7 @@ class _Extractor:
                 else:
                     head = full.split(".")[0]
                     self.facts.imports.append(ImportFact(head, head, None, line))
+                self._imported_in.setdefault(owner_q, set()).add(self.facts.imports[-1].alias)
                 # The whole dotted name, unqualified: `import a.b` loads the module a.b, never a name `b`
                 # defined in a/__init__.py, which `from a import b` would take first.
                 self.facts.references.append(Reference(owner_q, full, EdgeKind.IMPORTS, line))
@@ -501,6 +517,7 @@ class _Extractor:
             alias_node = item.child_by_field_name("alias") if item.type == "aliased_import" else None
             alias = _text(alias_node) if alias_node is not None else name.split(".")[0]
             self.facts.imports.append(ImportFact(alias, module, name, line))
+            self._imported_in.setdefault(owner_q, set()).add(alias)
             self.facts.references.append(
                 Reference(owner_q, name, EdgeKind.IMPORTS, line, 0, None, None, module or None)
             )
@@ -567,6 +584,17 @@ class _Extractor:
                 Reference(owner_q, last, kind, at.start_point[0] + 1, at.start_point[1], None, None, qual or None)
             )
 
+        def write(target: Node, hidden: frozenset[str]) -> None:
+            """An assignment target: a global name, an attribute or a subscript, or a tuple of them."""
+            if target.type == "identifier":
+                if _text(target) in glob:
+                    ref(EdgeKind.WRITES, target, _text(target))
+            elif target.type in _PATTERNS:
+                for c in target.named_children:
+                    write(c, hidden)
+            elif target.type != "attribute" or not use(target, EdgeKind.WRITES, hidden):
+                stack.append((target, hidden))  # CONFIG["k"] = v reads CONFIG to change it
+
         def use(target: Node, kind: EdgeKind, hidden: frozenset[str]) -> bool:
             """Record a name or a dotted name, unless a local hides it; False when it is neither."""
             dotted = _dotted(target)
@@ -582,8 +610,11 @@ class _Extractor:
             t = n.type
             if t in _NOT_WALKED:
                 continue
-            if t == "lambda":
+            if t == "lambda":  # not a symbol: its uses belong to the owner, its parameters hide names
                 self._anon[owner_q] += 1
+                body = n.child_by_field_name("body")
+                if body is not None:
+                    stack.append((body, hidden | _parameters(n.child_by_field_name("parameters"))))
                 continue
             kids = n.named_children
             if t == "call":
@@ -626,22 +657,22 @@ class _Extractor:
             elif t in {"assignment", "augmented_assignment"}:
                 left = n.child_by_field_name("left")
                 kids = [c for c in kids if c != left]
-                if left is not None and left.type == "identifier":
-                    name = _text(left)
-                    # A plain assignment in module code is the definition itself; elsewhere a name is
-                    # written only if declared global.
-                    if name in glob or (module_code and t == "augmented_assignment"):
-                        ref(EdgeKind.WRITES, left, name)
-                elif left is not None and left.type == "attribute":
-                    if not use(left, EdgeKind.WRITES, hidden):
-                        kids.append(left)
-                elif left is not None and left.type == "subscript":
-                    kids.append(left)  # CONFIG["k"] = v reads CONFIG to change it
+                # A plain assignment in module code is the definition itself; elsewhere a name is
+                # written only if declared global.
+                if left is not None and module_code and t == "augmented_assignment" and left.type == "identifier":
+                    ref(EdgeKind.WRITES, left, _text(left))
+                elif left is not None:
+                    write(left, hidden)
             elif t in _COMPREHENSIONS:
+                clauses = [c for c in kids if c.type == "for_in_clause"]
                 names: set[str] = set()
-                for c in kids:
-                    if c.type == "for_in_clause":
-                        _targets(c.child_by_field_name("left"), names)
+                for c in clauses:
+                    _targets(c.child_by_field_name("left"), names)
+                if clauses:  # the first iterable is evaluated outside: `[x for x in x]` reads the outer x
+                    outside = clauses[0].children_by_field_name("right")
+                    stack.extend((c, hidden) for c in reversed(outside))
+                    inside = [c for c in clauses[0].named_children if c not in outside]
+                    kids = [c for c in kids if c != clauses[0]] + inside
                 hidden = hidden | names
             stack.extend((c, hidden) for c in reversed(kids))
 
@@ -661,6 +692,8 @@ class _Extractor:
                 _, cls, attr = r.local_target.split(":", 2)
                 r.local_target = self._class_members.get(cls, {}).get(attr)
             elif r.local_target is None and r.qualifier is None and r.kind != EdgeKind.IMPORTS:
+                if r.src_qualname in self._scopes and r.name in self._imported_in.get(r.src_qualname, ()):
+                    continue  # the owner's own import binds the name: the import tier decides
                 r.local_target = self._module_names.get(r.name)
             if r.local_target == r.src_qualname and r.kind == EdgeKind.CALLS:
                 pass  # recursion is a real edge; keep it

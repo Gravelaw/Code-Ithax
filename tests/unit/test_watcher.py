@@ -253,10 +253,20 @@ def test_a_waiting_pass_that_is_cancelled_or_dropped_does_not_block_later_ones(
     _until(lambda: _system_jobs(services, wid)[0]["state"] == "cancelled")
     services._on_files_changed(ws, None)
     _until(lambda: len(_system_jobs(services, wid)) == 2)
-    # A pass dropped without running (the server stopped first) is recorded as failed, not waiting.
-    ws.full_pass_job = "never-ran"
+
+    # A pass that failed, or one whose record is gone, is not waiting either.
+    def broken(ctx: object) -> dict[str, object]:
+        raise RuntimeError("the walk failed")
+
+    failed = services.jobs.submit(wid, ws.store, "index", broken, {}, "system", exclusive=False)
+    services.jobs.wait(failed, timeout=10)
+    assert ws.store.get_job(failed).state == "failed"  # type: ignore[union-attr]
+    ws.full_pass_job = failed
     services._on_files_changed(ws, None)
-    _until(lambda: len(_system_jobs(services, wid)) == 3)
+    _until(lambda: len(_system_jobs(services, wid)) == 4)
+    ws.full_pass_job = "no-such-job"
+    services._on_files_changed(ws, None)
+    _until(lambda: len(_system_jobs(services, wid)) == 5)
 
 
 def test_the_os_watch_limit_falls_back_to_polling(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
