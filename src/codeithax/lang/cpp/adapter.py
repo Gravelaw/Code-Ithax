@@ -1,4 +1,4 @@
-"""C++ adapter: structural extraction with tree-sitter (Build Plan, Phase 1; ADR-28).
+"""C++ adapter: structural extraction with tree-sitter (Build Plan, Phase 1; ADR-29).
 
 Definitions: namespaces, classes, structs and unions, enums, type aliases, functions and methods
 (constructors, destructors and operators included; a template is the declaration it wraps), and
@@ -10,7 +10,7 @@ a source file.
 A function declared and defined in one file is one symbol, the definition; an out-of-line definition
 (``double Vec3::dot(...) const {}``) of a class in the same file is that class's method. A declaration
 with no definition in the file is a symbol with no body fingerprint (``body_hash`` is None), which the
-name fallback passes over when a definition with the same qualified name exists (ADR-28).
+name fallback passes over when a definition with the same qualified name exists (ADR-29).
 
 References: calls (``f()``, ``ns::f()``, ``obj.f()``, ``p->f()``, ``this->f()``), ``new``, base classes
 and ``#include``. Calls are resolved in the file by C++ scope rules: the enclosing class and namespaces
@@ -275,7 +275,7 @@ class _Extractor:
                 self._bodies.add(key)
             return key
         # A declaration hides outer names like a definition, but a call is bound only to a definition; one
-        # that finds a declaration is left to the name fallback (ADR-28).
+        # that finds a declaration is left to the name fallback (ADR-29).
         self._names.setdefault(base, []).append(_Callable(key, *arity, body))
         self.facts.definitions.append(
             Definition(

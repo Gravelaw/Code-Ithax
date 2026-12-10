@@ -168,7 +168,7 @@ _CALLABLE = f"({int(SymbolKind.FUNCTION)}, {int(SymbolKind.METHOD)})"  # constan
 # Symbols a name fallback may bind to: the same name in the same language (JavaScript and TypeScript are
 # one, since each imports the other). A TypeScript call never lands on a Python function. A C++ function or
 # method declared with no body (body_hash NULL) is passed over when a C++ function or method with the same
-# qualified name is defined, so a header's declaration and its definition count once (ADR-28).
+# qualified name is defined, so a header's declaration and its definition count once (ADR-29).
 _SAME_LANGUAGE = f"""FROM idx.symbols s JOIN idx.files sf ON sf.id=s.file_id
                     WHERE s.name_sid=r.name_sid
                       AND (sf.lang=f.lang OR (sf.lang IN ('js', 'ts') AND f.lang IN ('js', 'ts')))

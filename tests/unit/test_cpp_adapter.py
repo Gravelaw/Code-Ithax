@@ -70,7 +70,7 @@ def test_definitions_and_overload_tags() -> None:
         "a": SymbolKind.NAMESPACE,
         "a::b": SymbolKind.NAMESPACE,
         f"a::b::f#{tag(')')}": SymbolKind.FUNCTION,  # (void) is ()
-        f"a::b::v#{tag('int', ')')}": SymbolKind.FUNCTION,
+        f"a::b::v#{tag('int', '...', ')')}": SymbolKind.FUNCTION,
         f"c_fn#{tag(')')}": SymbolKind.FUNCTION,
         f"geo::again#{tag(')')}": SymbolKind.FUNCTION,
         f"fast#{tag(')')}": SymbolKind.FUNCTION,  # both #ifdef branches, not their conditions

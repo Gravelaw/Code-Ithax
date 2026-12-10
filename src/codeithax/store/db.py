@@ -44,7 +44,7 @@ INDEX_SCHEMA_VERSION = 15
 # 14: no table change. The JavaScript and TypeScript adapter extracts different facts: `this` inside a
 #     nested function, method or class no longer names the enclosing class, and a namespace reopened after
 #     a class or function of the same name stays one symbol.
-# 15: no table change. C++ files are indexed (ADR-28); a `.h` file was not before, and the name fallback
+# 15: no table change. C++ files are indexed (ADR-29); a `.h` file was not before, and the name fallback
 #     now passes over C++ declarations that have a definition, so name edges are decided again.
 STATE_SCHEMA_VERSION = 1
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete

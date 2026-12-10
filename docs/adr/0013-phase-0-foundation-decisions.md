@@ -259,7 +259,8 @@ changes to code.
 
 ## ADR-26 Codex reviews pull requests; the role-review agents are removed
 
-Status: accepted 2026-12-10, by the repository owner. Replaces ADR-25 and its addendum.
+Status: accepted 2026-12-10, by the repository owner. Replaces ADR-25 and its addendum. Addendum
+below; amended with #59 (the reviewer reads the rules from `main`; the comment fallback).
 
 **Problem.** The `role-review` workflow (ADR-25) called the Anthropic API through workload identity
 federation. On 2026-12-10 the organisation reached its API usage limit until 2027-01-01, and because the
@@ -303,8 +304,11 @@ also turned Codex's automatic reviews off: the author requests one with `@codex 
 push. It runs in a new agent that did not write the change and sees only the diff and the
 repository's rules, so it is not the author grading its own work; it uses the author's Claude session,
 not an API key or workflow, so no credential returns to this repository. Each head gets one review, posted
-word for word with its prompt as a PR review whose inline comments are threads; they are handled and
-resolved like Codex's, so an open P1 still blocks the merge. The author still starts the reviewer and
+word for word with its prompt as a PR review whose inline comments are threads (or, if GitHub refuses
+the review, as one comment with numbered findings answered by number); they are handled and resolved
+like Codex's, so an open P1 still blocks the merge. (Amended with #59: the reviewer reads AGENTS.md and
+the docs it names from `main`, so a pull request that changes the rules is reviewed against the rules it
+changes.) The author still starts the reviewer and
 posts its result: the prompt in the review and the owner's ability to re-review are the check on that. What it gives up: the reviewer and the
 author share a model family, so their blind spots overlap more than with Codex; the owner can still
 review any PR, and Codex resumes once its limit resets.
@@ -345,7 +349,40 @@ shipped as plain DOM.
 - `docs/product/architecture.md` (the Graph pane, the libraries table and ADR-05's row) and
   `docs/product/spec.md` (NFR-04) are updated in the same change.
 
-## ADR-28 C++ symbols: overload tags, declarations and includes
+
+## ADR-28 The Focus graph draws its own column layout in SVG; no graph library
+
+Status: accepted 2026-12-10. Settles what ADR-27 left open for the Focus graph (VIEW-02).
+
+**Problem.** ADR-27 left the Focus graph to pick a graph library (ADR-05 had chosen Cytoscape.js with ELK
+in a web worker). The server now answers `/graph/focus` with at most `limit` symbols (500 by default,
+2,000 at most, NFR-04) within 1 to 3 steps of one symbol. The design (UI Mockups, "Graph zoom levels",
+level 3) puts callers on the left, callees on the right and each symbol inside its file's box.
+
+**Decision.**
+- The Focus graph is drawn as SVG by a layout of our own
+  (`web/packages/app/src/screens/explorer/focus/layout.ts`): a symbol's column is its signed distance
+  from the focus (negative for what reaches it, positive for what it reaches, the nearer side and then
+  the callee side on a tie), and inside a column symbols sit in file boxes sorted by path and name. The
+  server walks edges both ways at every step, so it also returns symbols with no directed path to or
+  from the focus (another caller of a callee, another callee of a caller): each goes one column beside
+  the nearest placed symbol it is linked to, left of it if it calls that symbol, right if it is called.
+  Every symbol the server returns is drawn. Breadth-first walks: linear in nodes and edges.
+- Edges follow the one edge table (`design/system/components/GraphEdge/README.md`): line style for the
+  kind, `~` and `?` at the midpoint for confidence, words on hover. A table view lists the same edges.
+- Clicking a symbol focuses it (the Explorer's `?symbol=` selection), so the graph never needs
+  expand and collapse in place.
+- No graph library, worker or layout engine is added. Compound layouts with free placement (Test map,
+  Flows) decide again in their own ADR.
+
+**Consequences.**
+- No new dependency or licence review; nodes are real buttons, keyboard-focusable and testable.
+- Rules out free-form force layouts and in-place expand and collapse for the Focus graph; drawing more
+  than the server cap needs another ADR. Edges between two symbols on the last step are not shown,
+  because the server does not walk them.
+- `docs/product/architecture.md` (the Focus graph and Layout rows, the Graph pane) points to this ADR.
+
+## ADR-29 C++ symbols: overload tags, declarations and includes
 
 Status: accepted 2026-12-10.
 
@@ -357,7 +394,8 @@ candidates and the name fallback binds none of them, and overloads in one file c
 **Decision.**
 - Qualified names use `::` (`geo::Vec3::dot`). Every C++ function and method has an overload tag
   (`core.ids.overload_tag`, already in the ID format) hashed from its parameter types as written, without
-  names or default values and with spacing removed, followed by `)` and its cv and ref qualifiers. A
+  names or default values and with spacing removed (a C-style `...` counts as one), followed by `)` and
+  its cv and ref qualifiers. A
   declaration and its definition therefore have the same qualified name and tag, in whichever file each
   is. Classes, namespaces, types and variables have no tag.
 - Inside a file, facts name a definition by its key: the qualified name plus `#<tag>` when it has one

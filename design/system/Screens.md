@@ -27,6 +27,8 @@ How the components come together in each screen. Every web screen uses the same 
 | Workspaces | Workspace table with index state | Facts (`KeyValue`), sub-project `Checkbox`es, Re-index and Remove |
 | Settings | Section list, then fields: `TextField`, `Checkbox`, `RadioGroup`, Save | none |
 | Command palette | `CommandPalette` over the `scrim`, 110px from the top | none |
+| Overview (built, ADR-27) | Path breadcrumbs and a folder path field; `SegmentedControl`s for level (Folders, Files) and minimum confidence; Show as table. SVG of `FileBox`-style folder or file boxes, dependencies left to right with counted edges; a truncation note per view | Hint: what a click does and what edge width means |
+| Focus graph (built, ADR-28) | Under the Explorer search when a symbol is selected: steps (1, 2, 3; opens at 1), Show as table. Callers in columns to the left, callees to the right, each `SymbolChip` inside its file's box; edges per the `GraphEdge` table; `EdgeLegend` line under it. Clicking a symbol focuses it | The Explorer's symbol inspector |
 | Index status | Counts per status as a `SegmentedControl` filter (All, Fresh, Stale, Failed, Skipped, each with its count), then a `DataTable` of files: path, language, status (`StatusDot` + word), parse errors, indexed time | Selected file: status word and why, the parser `error` in a `code-bg` block, `parse_errors` count, Re-index file, Open in editor |
 
 ## Patterns
@@ -104,6 +106,6 @@ the inspector ("Fixed it? Re-index to check"). Empty state: "All 412 files are f
 - **Relations with evidence:** each row in the inspector's Called by, Calls, Reads and Tests lists ends
   with the confidence word and resolver in `text-faint` ("medium · imports"), and the `~` or `?` marker
   from the edge table.
-- **Focus depth:** the toolbar shows "Depth 1" with − and + (the focus graph opens at depth 1).
+- **Focus depth:** built as a steps control (1, 2, 3) above the focus graph, opening at 1.
 - **Open in editor:** a secondary `Button` in the inspector header for any symbol or file.
 - **Coverage gaps:** a section on Tests listing untested functions by caller count, with "Show on graph".

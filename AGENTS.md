@@ -26,8 +26,9 @@ that safe to review.
    limit is reached, or has not answered about 15 minutes after the `@codex review` comment, a Claude
    review stands in for that head and counts as Codex's in step 7. The author starts a new agent with
    the Agent tool (not a skill loaded into the author's own session), whose prompt gives only the PR
-   number, the diff command, this file and the docs it names, and none of the author's reasoning. One
-   review per head; a second run only if the first returned nothing usable. The author posts its
+   number, the diff command, and this file and the docs it names as they are on `main` (so a PR that
+   edits them is reviewed against the rules it changes), and none of the author's reasoning. One review
+   per head; a second run only if the first failed or returned no parseable result. The author posts its
    findings word for word as one PR review whose body starts `Claude review of <head sha> (Codex at
    usage limit)` and quotes the prompt, with one inline comment per P0, P1 or P2 finding (a finding
    outside the diff goes in the body), or the body "no major issues". If GitHub refuses the review, post
@@ -39,7 +40,9 @@ that safe to review.
    - the last review refers to that commit (a review, or its "no major issues" reply), or to an
      earlier commit C that it differs from only by merges of `main` that leave the PR's own diff
      unchanged: `git diff $(git merge-base C <main parent>) C | git patch-id` equals
-     `git diff <main parent> <head> | git patch-id` (name both IDs in the merge comment);
+     `git diff <main parent> <head> | git patch-id`; when the merged commits of `main` touch none of
+     the PR's files outside `docs/`, the same with `git diff -U0` will do (name both IDs in the merge
+     comment);
    - no review thread is unresolved;
    - `main` has not moved since that commit's base. If it has, merge `main` in, run the checks, push
      and wait for CI again.
@@ -81,7 +84,7 @@ that safe to review.
   file, because unchanged files are never parsed again. `state.db` holds user data: a change to
   `schema_state.sql` bumps `STATE_SCHEMA_VERSION` with a forward-only migration in `STATE_MIGRATIONS`;
   it is backed up first.
-- **Symbol IDs** are frozen at G0. Changing their format needs an ADR.
+- **Symbol IDs** are frozen at G0. Changing their format, escaping or collision suffixes needs an ADR.
 
 ## Code Review Rules
 
@@ -117,8 +120,8 @@ review.
   two modules with one name are ambiguous and get no import edge. A changed fixture must still test
   what its tests claim.
 - **`store/*.sql`, `store/db.py`, `core/ids.py`.** Beyond the Schema and Symbol ID rules above: a
-  `state.db` migration keeps every row and the backup before it stays; a symbol ID change (format,
-  escaping or collision suffixes) also plans for IDs stored in notes. Check indexes the queries need,
+  `state.db` migration keeps every row and the backup before it stays; a symbol ID change also
+  plans for IDs stored in notes. Check indexes the queries need,
   foreign keys and NULL handling.
 - **`docs/adr/**`.** A decision states the problem, the decision and its consequences, including what it
   rules out; one that replaces another says so; it keeps the layering rules and the security baseline
