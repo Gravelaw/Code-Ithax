@@ -401,7 +401,11 @@ HTTP MCP clients hold the same session token as the UI, so the token alone canno
   to `trust.json` (`core/editor_config.py`), never in a repository, and only the CLI writes it
   (`codeithax editor set -- code -g {path}:{line}`), as only the CLI grants trust (ADR-18). The server
   reads it (`GET /settings/editor`) and has no route that writes it; MCP has no tool for either.
-- `POST /ws/{ws}/editor/open?id=` runs it (`runner/editor.py`): no shell, the `safe_env` allow-list plus
+- `POST /ws/{ws}/editor/open?id=` runs it (`runner/editor.py`). The program is a bare name looked up
+  only in the absolute `PATH` entries (an empty or relative entry would find a file in the workspace),
+  or an absolute path. On Windows a `.bat` or `.cmd` program (such as `code.cmd`) runs through cmd.exe,
+  which Python does not escape for, so an argument holding a cmd metacharacter (`& | < > ^ % ! " ( )`)
+  is refused rather than passed on. Then: no shell, the `safe_env` allow-list plus
   the display variables an editor needs (`DISPLAY`, `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, `XAUTHORITY`,
   `DBUS_SESSION_BUS_ADDRESS`, `LANG`), the workspace root as working folder, detached, output dropped.
   The path is always an indexed file under the root.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 from collections.abc import Iterator
@@ -124,3 +125,34 @@ def test_only_the_cli_sets_the_command(capsys: pytest.CaptureFixture[str]) -> No
     assert load_command() == ["code", "-g", "{path}:{line}"]
     assert main(["editor", "clear"]) == 0 and load_command() == []
     capsys.readouterr()
+
+
+def test_the_program_is_never_found_in_the_workspace(tmp_path: Path) -> None:
+    from codeithax.runner.editor import resolve
+
+    bindir, repo = tmp_path / "bin", tmp_path / "repo"
+    bindir.mkdir()
+    repo.mkdir()
+    exe_name = "myeditor.exe" if sys.platform == "win32" else "myeditor"
+    for d in (bindir, repo):
+        exe = d / exe_name
+        exe.write_text("#!/bin/sh\n")
+        exe.chmod(0o755)
+    path_var = os.pathsep.join(["", ".", "repo", str(bindir)])  # empty and relative entries are skipped
+    assert os.path.normcase(resolve("myeditor", path_var)) == os.path.normcase(str(bindir / exe_name))
+    with pytest.raises(FileNotFoundError):
+        resolve("myeditor", os.pathsep.join(["", ".", "repo"]))
+    with pytest.raises(OSError, match="bare program name"):
+        resolve("repo/myeditor", path_var)
+    assert resolve(str(repo / exe_name), None) == str(repo / exe_name)  # the user named it in full
+
+
+@pytest.mark.parametrize("name", ["a&calc&.py", "a|b.py", "a%PATH%.py", "a^b.py", 'a".py', "a(b).py"])
+def test_a_batch_program_never_gets_a_cmd_metacharacter(name: str) -> None:
+    from codeithax.runner.editor import check_batch
+
+    with pytest.raises(OSError, match="batch file"):
+        check_batch(r"C:\Tools\code.cmd", ["-g", rf"C:\repo\{name}:3"], windows=True)
+    check_batch(r"C:\Tools\code.exe", ["-g", rf"C:\repo\{name}:3"], windows=True)  # not run by cmd.exe
+    check_batch("/usr/bin/code.cmd", [name], windows=False)
+    check_batch(r"C:\Tools\code.CMD", [r"C:\repo\plain_name.py:3"], windows=True)
