@@ -10,6 +10,7 @@ import "./shell.css";
 
 const NAV = [
   { to: "/explorer", label: "Explorer" },
+  { to: "/overview", label: "Overview" },
   { to: "/index-status", label: "Index status" },
 ] as const;
 

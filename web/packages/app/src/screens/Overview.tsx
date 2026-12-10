@@ -1,0 +1,218 @@
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
+import { must, useApi } from "../api.tsx";
+import { useWorkspace } from "../workspace.ts";
+import { BOX, layout, type Placed } from "./overview/layout.ts";
+import "./overview/overview.css";
+import { Panes } from "./Panes.tsx";
+
+type Level = "folder" | "file";
+type Confidence = "low" | "medium" | "high";
+const PAD = 24;
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** A node's name under the current folder, so two "adapters" folders stay tell-apart. */
+function relative(id: string, prefix: string) {
+  return prefix && id.startsWith(`${prefix}/`) ? id.slice(prefix.length + 1) : id;
+}
+
+function edgeWidth(count: number) {
+  return Math.min(1 + Math.log2(count), 6);
+}
+
+function Segmented<T extends string>(props: {
+  label: string;
+  value: T;
+  options: [T, string][];
+  onChange: (v: T) => void;
+}) {
+  return (
+    <ToggleButtonGroup
+      aria-label={props.label}
+      className="cx-segmented"
+      selectionMode="single"
+      disallowEmptySelection
+      selectedKeys={[props.value]}
+      onSelectionChange={(keys) => props.onChange([...keys][0] as T)}
+    >
+      {props.options.map(([v, text]) => (
+        <ToggleButton key={v} id={v} className="cx-seg-item">
+          {text}
+        </ToggleButton>
+      ))}
+    </ToggleButtonGroup>
+  );
+}
+
+/** Folders or files and the dependencies between them (VIEW-01), with a table view of the same edges. */
+export function OverviewScreen() {
+  const api = useApi();
+  const { workspace } = useWorkspace();
+  const ws = workspace?.id ?? "";
+  const [prefix, setPrefix] = useState("");
+  const [level, setLevel] = useState<Level>("folder");
+  const [minConfidence, setMinConfidence] = useState<Confidence>("low");
+  const [asTable, setAsTable] = useState(false);
+  const [selected, setSelected] = useState<string>();
+  const graph = useQuery({
+    queryKey: ["modules", ws, prefix, level, minConfidence],
+    enabled: Boolean(ws),
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      must(
+        (
+          await api.GET("/api/v1/ws/{ws}/graph/modules", {
+            params: { path: { ws }, query: { prefix, level, min_confidence: minConfidence } },
+          })
+        ).data,
+      ),
+  });
+  const drawn = graph.data ? layout(graph.data.nodes, graph.data.edges) : undefined;
+  const at = new Map((drawn?.placed ?? []).map((p) => [p.id, p]));
+  const open = (n: Placed) => {
+    if (level === "folder") {
+      setPrefix(n.id === "." ? "" : n.id);
+      setLevel("file");
+      setSelected(undefined);
+    } else setSelected(n.id === selected ? undefined : n.id);
+  };
+  const crumbs = prefix ? prefix.split("/") : [];
+  return (
+    <Panes
+      title="Overview"
+      meta={
+        graph.data
+          ? `${graph.data.nodes.length} ${level === "folder" ? "folders" : "files"} · ${drawn?.links.length ?? 0} dependencies`
+          : undefined
+      }
+      inspector={<p className="cx-empty">Click a folder to see its files. Edge width grows with the number of uses.</p>}
+    >
+      <nav aria-label="Path" className="cx-crumbs">
+        <button type="button" className="cx-link" onClick={() => setPrefix("")}>
+          Project
+        </button>
+        {crumbs.map((c, i) => (
+          <span key={crumbs.slice(0, i + 1).join("/")}>
+            {" / "}
+            <button type="button" className="cx-link" onClick={() => setPrefix(crumbs.slice(0, i + 1).join("/"))}>
+              {c}
+            </button>
+          </span>
+        ))}
+      </nav>
+      <div className="cx-overview-controls">
+        <Segmented<Level>
+          label="Level"
+          value={level}
+          options={[
+            ["folder", "Folders"],
+            ["file", "Files"],
+          ]}
+          onChange={setLevel}
+        />
+        <Segmented<Confidence>
+          label="Minimum confidence"
+          value={minConfidence}
+          options={[
+            ["low", "All edges"],
+            ["medium", "Medium or high"],
+            ["high", "High only"],
+          ]}
+          onChange={setMinConfidence}
+        />
+        <ToggleButton isSelected={asTable} onChange={setAsTable} className="cx-button">
+          {asTable ? "Show as graph" : "Show as table"}
+        </ToggleButton>
+      </div>
+      {graph.isError && <p className="cx-empty">Could not load the overview. {graph.error.message}</p>}
+      {drawn && drawn.placed.length === 0 && <p className="cx-empty">Nothing indexed under this path.</p>}
+      {graph.data?.truncated && (
+        <p className="cx-empty">Only the largest {graph.data.nodes.length} are shown. Open a folder to see the rest.</p>
+      )}
+      {drawn && drawn.placed.length > 0 && !asTable && (
+        <figure
+          className="cx-overview-canvas"
+          aria-label={`Dependencies between ${level === "folder" ? "folders" : "files"}`}
+        >
+          <svg width={drawn.width + PAD * 2} height={drawn.height + PAD * 2}>
+            <title>{`${drawn.placed.length} ${level === "folder" ? "folders" : "files"} and ${drawn.links.length} dependencies; the table view lists them`}</title>
+            <defs>
+              <marker id="cx-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+                <path d="M0 0 L8 4 L0 8 z" className="cx-mk" />
+              </marker>
+            </defs>
+            <g transform={`translate(${PAD} ${PAD})`}>
+              {drawn.links.map((l) => {
+                const a = at.get(l.src);
+                const b = at.get(l.dst);
+                if (!a || !b) return null;
+                const x1 = a.x + BOX.w;
+                const y1 = a.y + BOX.h / 2;
+                const x2 = b.x;
+                const y2 = b.y + BOX.h / 2;
+                const bend = l.back ? BOX.h * 2 : 0; // backwards edges curve below the row
+                const d = `M${x1} ${y1} C${x1 + 60} ${y1 + bend}, ${x2 - 60} ${y2 + bend}, ${x2} ${y2}`;
+                const hot = selected !== undefined && (l.src === selected || l.dst === selected);
+                return (
+                  <path
+                    key={`${l.src}>${l.dst}`}
+                    d={d}
+                    className={hot ? "cx-mod-edge cx-mod-edge-sel" : "cx-mod-edge"}
+                    strokeWidth={edgeWidth(l.count)}
+                    markerEnd="url(#cx-arrow)"
+                  >
+                    <title>{`${l.src} uses ${l.dst}: ${l.count} (${l.kinds.join(", ")})`}</title>
+                  </path>
+                );
+              })}
+              {drawn.placed.map((n) => (
+                <foreignObject key={n.id} x={n.x} y={n.y} width={BOX.w} height={BOX.h}>
+                  <button
+                    type="button"
+                    className={n.id === selected ? "cx-mod cx-mod-sel" : "cx-mod"}
+                    aria-label={`${n.id}: ${plural(n.files, "file")}, ${plural(n.symbols, "symbol")}`}
+                    aria-pressed={level === "file" ? n.id === selected : undefined}
+                    title={n.id}
+                    onClick={() => open(n)}
+                  >
+                    <span className="cx-mod-name">{relative(n.id, prefix)}</span>
+                    <span className="cx-mod-meta">
+                      {plural(n.files, "file")} · {plural(n.symbols, "symbol")}
+                    </span>
+                  </button>
+                </foreignObject>
+              ))}
+            </g>
+          </svg>
+        </figure>
+      )}
+      {drawn && drawn.links.length > 0 && asTable && (
+        <table className="cx-table">
+          <caption className="cx-faint">Dependencies, most used first</caption>
+          <thead>
+            <tr>
+              <th>From</th>
+              <th>To</th>
+              <th>Kinds</th>
+              <th className="cx-num">Uses</th>
+            </tr>
+          </thead>
+          <tbody>
+            {[...drawn.links]
+              .sort((x, y) => y.count - x.count)
+              .map((l) => (
+                <tr key={`${l.src}>${l.dst}`}>
+                  <td className="cx-mono">{l.src}</td>
+                  <td className="cx-mono">{l.dst}</td>
+                  <td>{l.kinds.join(", ")}</td>
+                  <td className="cx-num">{l.count}</td>
+                </tr>
+              ))}
+          </tbody>
+        </table>
+      )}
+    </Panes>
+  );
+}

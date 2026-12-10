@@ -1,6 +1,7 @@
 import { createRootRoute, createRoute, createRouter, type RouterHistory, redirect } from "@tanstack/react-router";
 import { ExplorerScreen } from "./screens/Explorer.tsx";
 import { IndexStatusScreen } from "./screens/IndexStatus.tsx";
+import { OverviewScreen } from "./screens/Overview.tsx";
 import { Shell } from "./shell/Shell.tsx";
 
 const root = createRootRoute({ component: Shell });
@@ -19,9 +20,10 @@ const explorer = createRoute({
   validateSearch: (s: Record<string, unknown>): { symbol?: string } =>
     typeof s.symbol === "string" ? { symbol: s.symbol } : {},
 });
+const overview = createRoute({ getParentRoute: () => root, path: "/overview", component: OverviewScreen });
 const indexStatus = createRoute({ getParentRoute: () => root, path: "/index-status", component: IndexStatusScreen });
 
-export const routeTree = root.addChildren([home, explorer, indexStatus]);
+export const routeTree = root.addChildren([home, explorer, overview, indexStatus]);
 
 export function makeRouter(history?: RouterHistory) {
   return createRouter({ routeTree, ...(history ? { history } : {}) });

@@ -26,6 +26,7 @@ export function CommandPalette({ isOpen, onOpenChange }: { isOpen: boolean; onOp
   });
   const commands: Command[] = [
     { id: "go-explorer", label: "Go to Explorer", run: () => navigate({ to: "/explorer" }) },
+    { id: "go-overview", label: "Go to Overview", run: () => navigate({ to: "/overview" }) },
     { id: "go-index-status", label: "Go to Index status", run: () => navigate({ to: "/index-status" }) },
     theme("paper", "Use the Paper theme (light)"),
     theme("ink", "Use the Ink theme (dark)"),
