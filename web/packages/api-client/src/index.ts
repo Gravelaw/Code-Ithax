@@ -41,3 +41,11 @@ export function createApiClient(options: { baseUrl?: string; fetch?: typeof fetc
 }
 
 export type ApiClient = ReturnType<typeof createApiClient>;
+
+export {
+  type EventStreamOptions,
+  openEventStream,
+  type ServerEvent,
+  type SocketLike,
+  type StreamStatus,
+} from "./events.ts";
