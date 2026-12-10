@@ -22,7 +22,7 @@ content running code the user did not expect.
 | Two processes write one database | Owner lock per workspace; stdio MCP is a proxy | `services/workspaces.py` | `test_owner_lock_is_exclusive` |
 | Secrets end up in logs or LLM prompts | Redaction filter on every log handler; same patterns for LLM payloads (Phase 5) | `core/logging.py` | `test_logs_are_json_and_redacted` |
 | An agent over MCP does something unexpected | Agent jobs are tagged `started_by=agent`; approvals queue and per-tool policy arrive in Phase 3 | `runner/jobs.py` | `test_mcp_tools_local` |
-| An agent re-blesses a golden or weakens the schema to pass CI | Codex reviews every PR against AGENTS.md "Code Review Rules" (goldens worked out from the fixture source); humans own `.github/` and `AGENTS.md` (ADR-26) | `AGENTS.md`, `.github/CODEOWNERS` | `tests/integration/test_ts_golden.py` |
+| An agent re-blesses a golden or weakens the schema to pass CI | Codex (or a Claude review standing in when Codex is unavailable) reviews every PR against AGENTS.md "Code Review Rules" (goldens worked out from the fixture source); humans own `.github/` and `AGENTS.md` (ADR-26) | `AGENTS.md`, `.github/CODEOWNERS` | `tests/integration/test_ts_golden.py` |
 | Malicious file crashes the parser | Adapters never raise; one bad file is logged and skipped; 2 MB file cap | `index/indexer.py` | Phase 1 fuzz test |
 
 ## Not covered yet
