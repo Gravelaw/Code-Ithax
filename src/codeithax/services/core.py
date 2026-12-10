@@ -562,35 +562,32 @@ class Services:
             frontier, truncated = [root.id], False
             for hop in range(1, hops + 1):
                 reached: list[str] = []
-                for sid in frontier:
-                    for direction in ("out", "in"):
-                        for e in store.edges(sid, direction, ks):
-                            if Confidence[e.confidence.upper()] < floor:
+                for direction in ("out", "in"):
+                    for sid, e in store.edges_of(frontier, direction, ks, floor):
+                        if e.other_id not in nodes:
+                            if len(nodes) >= limit:
+                                truncated = True
                                 continue
-                            if e.other_id not in nodes:
-                                if len(nodes) >= limit:
-                                    truncated = True
-                                    continue
-                                nodes[e.other_id] = {
-                                    "id": e.other_id,
-                                    "name": e.other_name,
-                                    "kind": e.other_kind,
-                                    "path": e.other_path,
-                                    "hop": hop,
-                                }
-                                reached.append(e.other_id)
-                            src, dst = (sid, e.other_id) if direction == "out" else (e.other_id, sid)
-                            edges.setdefault(
-                                (src, dst, e.kind),
-                                {
-                                    "src": src,
-                                    "dst": dst,
-                                    "kind": e.kind,
-                                    "confidence": e.confidence,
-                                    "resolver": e.resolver,
-                                    "line": e.line,
-                                },
-                            )
+                            nodes[e.other_id] = {
+                                "id": e.other_id,
+                                "name": e.other_name,
+                                "kind": e.other_kind,
+                                "path": e.other_path,
+                                "hop": hop,
+                            }
+                            reached.append(e.other_id)
+                        src, dst = (sid, e.other_id) if direction == "out" else (e.other_id, sid)
+                        edges.setdefault(
+                            (src, dst, e.kind),
+                            {
+                                "src": src,
+                                "dst": dst,
+                                "kind": e.kind,
+                                "confidence": e.confidence,
+                                "resolver": e.resolver,
+                                "line": e.line,
+                            },
+                        )
                 frontier = reached
         return {
             "root": root.id,
