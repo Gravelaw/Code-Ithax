@@ -41,7 +41,7 @@ def test_local_names_hide_module_names() -> None:
         "def walrus(x):\n    if (PI := x):\n        return PI\n"
         "def keyword():\n    return dict(PI=1)\n"
         "class Shape:\n    PI = 3\n    double = PI * 2\n    def area(self):\n        return PI\n"
-        "for PI2 in range(3):\n    pass\n"
+        "for PI in range(3):\n    pass\n"  # a loop target binds PI; it does not read it
     )
     # Only the method sees the module PI: a class body's names are not visible inside its methods.
     assert uses(src) == {("Shape.area", "reads", "PI", None, "PI")}

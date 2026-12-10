@@ -175,6 +175,7 @@ class Store:
         self.data_dir = data_dir
         self._conn = open_workspace_db(data_dir)
         self._lock = threading.RLock()
+        self._in_tx = False
         self._reader = open_reader(data_dir)
         self._rlock = threading.RLock()
         self._rdepth = 0
@@ -220,8 +221,15 @@ class Store:
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
+        """One write transaction. A nested call joins the open one, so a batch commits once; an error
+        anywhere inside rolls back the whole batch. A nested block is not a savepoint: catching its error
+        inside the outer block keeps whatever it wrote before failing."""
         with self._lock:
+            if self._in_tx:
+                yield self._conn
+                return
             self._conn.execute("BEGIN IMMEDIATE")
+            self._in_tx = True
             try:
                 yield self._conn
             except BaseException:
@@ -231,6 +239,8 @@ class Store:
                 raise
             else:
                 self._conn.execute("COMMIT")
+            finally:
+                self._in_tx = False
 
     # ------------------------------------------------------------------ strings
     def _intern(self, conn: sqlite3.Connection, s: str) -> int:
@@ -406,6 +416,13 @@ class Store:
         )
         c.execute("DELETE FROM temp.dirty_edges")
         return n
+
+    def write_files(self, batch: Sequence[tuple[FileFacts, bytes, int, int]]) -> None:
+        """Write several files' facts, (facts, content hash, size, mtime_ns) each, in one transaction.
+        Committing once per batch instead of once per file is most of the write cost of a full index."""
+        with self.tx():
+            for facts, content_hash, size, mtime_ns in batch:
+                self.write_file_facts(facts, content_hash, size, mtime_ns=mtime_ns)
 
     def write_file_facts(
         self, facts: FileFacts, content_hash: bytes, size: int, subproject: str | None = None, *, mtime_ns: int

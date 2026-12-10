@@ -207,7 +207,7 @@ def build_mcp(backend: Backend) -> MCPServer:
         return await backend.call("go_to_definition", workspace=workspace, path=path, line=line, column=column)
 
     @mcp.tool(
-        description="Every place that uses a symbol (calls, imports, subclasses), by file and line, "
+        description="Every place that uses a symbol (calls, reads, writes, imports, subclasses), by file and line, "
         "with confidence and resolver. total counts them all; page with offset."
     )
     async def find_references(workspace: str, symbol_id: str, limit: int = 50, offset: int = 0) -> Any:

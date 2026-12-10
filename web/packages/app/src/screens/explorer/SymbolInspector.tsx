@@ -4,7 +4,7 @@ import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { CONFIDENCE_MARK, type Edge, KIND_TAG, RELATIONS, type SymbolDetail } from "../../model.ts";
 
-function EdgeRow({ edge, onSelect }: { edge: Edge; onSelect: (id: string) => void }) {
+function EdgeRow({ edge, showKind, onSelect }: { edge: Edge; showKind: boolean; onSelect: (id: string) => void }) {
   const mark = CONFIDENCE_MARK[edge.confidence];
   return (
     <li>
@@ -20,6 +20,7 @@ function EdgeRow({ edge, onSelect }: { edge: Edge; onSelect: (id: string) => voi
               {mark}
             </span>
           )}
+          {showKind && `${edge.kind} · `}
           {edge.confidence} · {edge.resolver}
         </span>
       </button>
@@ -28,10 +29,14 @@ function EdgeRow({ edge, onSelect }: { edge: Edge; onSelect: (id: string) => voi
 }
 
 function Relations({ detail, onSelect }: { detail: SymbolDetail; onSelect: (id: string) => void }) {
-  const groups = RELATIONS.map((g) => ({
+  const grouped = RELATIONS.map((g) => ({
     ...g,
     edges: (g.dir === "in" ? detail.callers : detail.callees).filter((e) => g.kinds.includes(e.kind)),
-  })).filter((g) => g.edges.length > 0);
+  }));
+  // Kinds no group names (contains is shown by nesting, not listed) still appear, under Other.
+  const known = new Set(RELATIONS.flatMap((g) => g.kinds).concat("contains"));
+  const other = [...detail.callers, ...detail.callees].filter((e) => !known.has(e.kind));
+  const groups = [...grouped, { label: "Other", edges: other }].filter((g) => g.edges.length > 0);
   if (groups.length === 0) return <p className="cx-empty">No relations found by the index yet.</p>;
   return (
     <>
@@ -42,7 +47,12 @@ function Relations({ detail, onSelect }: { detail: SymbolDetail; onSelect: (id: 
           </h3>
           <ul className="cx-rel-list">
             {g.edges.map((e) => (
-              <EdgeRow key={`${e.kind}:${e.other_id}:${e.line ?? ""}`} edge={e} onSelect={onSelect} />
+              <EdgeRow
+                key={`${e.kind}:${e.other_id}:${e.line ?? ""}`}
+                edge={e}
+                showKind={g.label === "Other"}
+                onSelect={onSelect}
+              />
             ))}
           </ul>
         </section>

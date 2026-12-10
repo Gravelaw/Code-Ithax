@@ -6,10 +6,12 @@ import os
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from codeithax.index.indexer import index_workspace
+from codeithax.index import indexer
+from codeithax.index.indexer import default_adapters, index_workspace
 from codeithax.store import repo
 from codeithax.store.repo import Store
 
@@ -83,7 +85,64 @@ def test_one_changed_file_re_decides_only_the_imports_it_can_affect(
     assert 0 < decided[0] < everything // 5
     (root / "pkg" / "m60.py").write_text("def f60_0(x):\n    return x\n")
     index_workspace(root, store)
-    assert decided[1] >= everything  # a new file can change module names: every ref again
+    assert decided[1] == everything  # a new file can change module names: every ref again
+    store.close()
+
+
+def test_a_parse_pool_gives_the_same_index(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Files parsed in pool processes and written in batches give the index one process gives."""
+    root = _project(tmp_path / "p", 30)
+    (root / "pkg" / "broken.py").write_text("def broken(:\n    pass\n")
+    alone = Store(tmp_path / "alone")
+    index_workspace(root, alone, adapters=default_adapters())  # given adapters: never a pool
+    monkeypatch.setattr(indexer, "POOL_AFTER", 2)
+    monkeypatch.setattr(indexer, "WRITE_BATCH", 7)
+    started: list[int] = []
+
+    class Pool(indexer.ProcessPoolExecutor):
+        def __init__(self, workers: int, **kw: Any) -> None:
+            started.append(workers)
+            super().__init__(workers, **kw)
+
+    monkeypatch.setattr(indexer, "ProcessPoolExecutor", Pool)
+    pooled = Store(tmp_path / "pooled")
+    report = index_workspace(root, pooled)
+    assert len(started) == (1 if (os.cpu_count() or 1) > 1 else 0)
+    assert report.changed == 32 and report.failed == 0
+    assert pooled.edge_snapshot() == alone.edge_snapshot() and pooled.counts() == alone.counts()
+    assert pooled.file_row("pkg/broken.py").parse_errors > 0  # type: ignore[union-attr]
+    alone.close()
+    pooled.close()
+
+
+def test_a_broken_parse_pool_falls_back_to_this_process(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from concurrent.futures import Future
+    from concurrent.futures.process import BrokenProcessPool
+
+    class Broken:
+        """A pool whose worker died: its first file fails, and it then refuses new files."""
+
+        def __init__(self, workers: int, **kw: Any) -> None:
+            self.submitted = 0
+
+        def submit(self, *args: Any) -> Future[Any]:
+            self.submitted += 1
+            if self.submitted > 1:
+                raise BrokenProcessPool("refused")
+            died: Future[Any] = Future()
+            died.set_exception(BrokenProcessPool("died"))
+            return died
+
+        def shutdown(self, **kw: Any) -> None:
+            pass
+
+    root = _project(tmp_path / "p", 12)
+    monkeypatch.setattr(indexer, "POOL_AFTER", 2)
+    monkeypatch.setattr(indexer.os, "cpu_count", lambda: 4)
+    monkeypatch.setattr(indexer, "ProcessPoolExecutor", Broken)
+    store = Store(tmp_path / "data")
+    report = index_workspace(root, store)
+    assert report.changed == 13 and report.failed == 0 and store.counts()["files"] == 13
     store.close()
 
 

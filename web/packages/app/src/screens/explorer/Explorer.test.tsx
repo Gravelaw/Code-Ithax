@@ -5,6 +5,8 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../../App.tsx";
+import type { FileItem } from "../../model.ts";
+import { buildTree } from "./FileTree.tsx";
 
 const sym = (name: string, kind = "function") => ({
   id: `py:app/area.py:${name}`,
@@ -21,9 +23,9 @@ const sym = (name: string, kind = "function") => ({
   is_test: false,
 });
 
-let staleSource = false;
+type Options = { stale?: boolean; symbolStatus?: number; extraEdge?: boolean };
 
-function setup(path = "/explorer") {
+function setup(path = "/explorer", opts: Options = {}) {
   const requests: URL[] = [];
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
@@ -34,19 +36,24 @@ function setup(path = "/explorer") {
           return { version: "0.1.0" };
         case "/api/v1/ws":
           return [{ id: "w1", name: "shapes", root: "/src/shapes" }];
-        case "/api/v1/ws/w1/files":
+        case "/api/v1/ws/w1/files": {
+          // Three files over two pages: the client must follow the server's counts, not page size.
+          const all = [
+            { path: "app/area.py", lang: "py", status: "fresh" },
+            { path: "web/area.ts", lang: "ts", status: "fresh" },
+            { path: "web/more.ts", lang: "ts", status: "fresh" },
+          ];
+          const offset = Number(url.searchParams.get("offset") ?? 0);
           return {
-            counts: { fresh: 2, stale: 0, failed: 0, skipped: 0 },
-            items: [
-              { path: "app/area.py", lang: "py", status: "fresh" },
-              { path: "web/area.ts", lang: "ts", status: "fresh" },
-            ],
+            counts: { fresh: 3, stale: 0, failed: 0, skipped: 0 },
+            items: offset === 0 ? all.slice(0, 2) : all.slice(2),
           };
+        }
         case "/api/v1/ws/w1/symbols":
           return { items: [sym("total_area")] };
         case "/api/v1/ws/w1/symbol":
           return {
-            ...sym("total_area"),
+            ...sym(url.searchParams.get("id")?.split(":").pop() ?? "total_area"),
             children: [],
             callers: [
               {
@@ -71,6 +78,20 @@ function setup(path = "/explorer") {
                 line: 7,
                 args: null,
               },
+              ...(opts.extraEdge
+                ? [
+                    {
+                      other_id: "py:app/deco.py:cached",
+                      other_name: "cached",
+                      other_path: "app/deco.py",
+                      kind: "decorated_by",
+                      confidence: "medium",
+                      resolver: "treesitter",
+                      line: 2,
+                      args: null,
+                    },
+                  ]
+                : []),
             ],
           };
         case "/api/v1/ws/w1/source":
@@ -81,13 +102,25 @@ function setup(path = "/explorer") {
             end_line: 4,
             total_lines: 9,
             lines: ["def total_area(w, h):", "    return w * h"],
-            stale: url.searchParams.get("start") === "3" && staleSource,
+            stale: Boolean(opts.stale),
+          };
+        case "/api/v1/ws/w1/outline":
+          return {
+            path: "app/area.py",
+            items: [
+              { ...sym("Shape", "class"), children: [{ ...sym("area", "method"), parent_id: sym("Shape").id }] },
+              { ...sym("total_area"), children: [] },
+            ],
           };
         default:
           return { status: 404 };
       }
     })();
-    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    const status = url.pathname.endsWith("/symbol") && opts.symbolStatus ? opts.symbolStatus : 200;
+    return new Response(JSON.stringify(status === 200 ? body : { status }), {
+      status,
+      headers: { "content-type": "application/json" },
+    });
   }) as unknown as typeof globalThis.fetch;
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -126,8 +159,7 @@ describe("explorer", () => {
   });
 
   it("shows the symbol's source lines, numbered, and warns when the file is stale", async () => {
-    staleSource = true;
-    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { stale: true });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     const pre = await within(inspector).findByLabelText("app/area.py, lines 3 to 4");
     expect(pre.textContent).toBe("3def total_area(w, h):\n4    return w * h\n");
@@ -138,7 +170,34 @@ describe("explorer", () => {
       "3",
       "9",
     ]);
-    staleSource = false;
+  });
+
+  it("says a symbol is gone only on 404, and shows a load error otherwise", async () => {
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Agone", { symbolStatus: 404 });
+    expect(await screen.findByText(/not in the index any more/)).toBeTruthy();
+    cleanup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Abroken", { symbolStatus: 500 });
+    expect(await screen.findByText(/Could not load this symbol/)).toBeTruthy();
+  });
+
+  it("lists edge kinds no group names under Other, with their kind", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { extraEdge: true });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "Relations" }));
+    const other = within(inspector).getByRole("region", { name: "Other" });
+    expect(within(other).getByText(/decorated_by · medium · treesitter/)).toBeTruthy();
+  });
+
+  it("loads every page of files, following the server's counts", async () => {
+    const requests = setup();
+    await waitFor(() =>
+      expect(requests.filter((u) => u.pathname.endsWith("/files")).map((u) => u.searchParams.get("offset"))).toEqual([
+        "0",
+        "500",
+      ]),
+    );
+    expect(await screen.findByText("3 files indexed · Ctrl K for commands")).toBeTruthy();
   });
 
   it("deep links to a symbol", async () => {
@@ -158,5 +217,51 @@ describe("explorer", () => {
     expect(within(calledBy).getByText(/low · treesitter/)).toBeTruthy();
     expect(within(calledBy).getByText("?")).toBeTruthy();
     expect(within(within(inspector).getByRole("region", { name: "Calls" })).getByText(/high · jedi/)).toBeTruthy();
+  });
+
+  it("shows the file tree in the rail", async () => {
+    setup();
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    expect(within(tree).getByText("app/")).toBeTruthy();
+    expect(within(tree).getByText("web/")).toBeTruthy();
+  });
+
+  it("loads a file's symbols only when it opens, nests members, and selects a symbol", async () => {
+    const user = userEvent.setup();
+    const requests = setup();
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    const row = (name: string) => within(tree).getByText(name).closest('[role="row"]') as HTMLElement;
+    await user.click(row("app/")); // selecting a folder row does not navigate
+    await user.keyboard("{ArrowRight}");
+    expect(requests.some((u) => u.pathname.endsWith("/outline"))).toBe(false);
+    await user.click(await within(tree).findByText("area.py"));
+    await user.keyboard("{ArrowRight}");
+    await waitFor(() =>
+      expect(requests.find((u) => u.pathname.endsWith("/outline"))?.searchParams.get("path")).toBe("app/area.py"),
+    );
+    await user.click(await within(tree).findByText("Shape"));
+    await user.keyboard("{ArrowRight}");
+    expect(await within(tree).findByText("area")).toBeTruthy(); // the method, nested under its class
+    await waitFor(() =>
+      expect(
+        requests
+          .filter((u) => u.pathname.endsWith("/symbol"))
+          .at(-1)
+          ?.searchParams.get("id"),
+      ).toBe("py:app/area.py:Shape"),
+    );
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    expect(await within(inspector).findByText("Shape")).toBeTruthy();
+  });
+});
+
+describe("buildTree", () => {
+  it("nests files under their folders", () => {
+    const f = (path: string) => ({ path, lang: "py" }) as FileItem;
+    const root = buildTree([f("a/b/c.py"), f("a/d.py"), f("e.py")]);
+    expect(root.files.map((x) => x.path)).toEqual(["e.py"]);
+    const a = root.folders.get("a");
+    expect(a?.files.map((x) => x.path)).toEqual(["a/d.py"]);
+    expect(a?.folders.get("b")?.files.map((x) => x.path)).toEqual(["a/b/c.py"]);
   });
 });
