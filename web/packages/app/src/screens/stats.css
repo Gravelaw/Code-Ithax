@@ -4,18 +4,6 @@
   gap: var(--space-5);
   margin: var(--space-4) 0;
 }
-.cx-check {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  cursor: pointer;
-}
-.cx-check input {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  accent-color: var(--accent);
-}
 .cx-kpis {
   display: flex;
   flex-wrap: wrap;
