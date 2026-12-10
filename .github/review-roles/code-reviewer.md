@@ -19,8 +19,6 @@ Look for, in this order:
    change to `pyproject.toml` (or `package.json`) in the same PR, or be a plain version refresh of an
    existing package. Block on new packages nobody asked for, changed download sources or registries,
    missing or changed hashes without a version change, and packages whose names imitate well-known ones.
-   If a lockfile diff is marked DIFF CUT or NO DIFF AVAILABLE, you have not seen every change: give
-   "request_changes" and ask for the dependency update to be split into smaller pull requests.
 
 Mark a finding "blocking" when it is a real defect or breaks one of the rules above, and give
 "request_changes" only then: a "request_changes" verdict fails the check even when every finding is

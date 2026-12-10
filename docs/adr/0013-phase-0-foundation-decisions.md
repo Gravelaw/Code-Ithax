@@ -158,15 +158,13 @@ The three protected-file roles left ordinary code changes with only CI and an ex
 which was often unavailable because of its usage limits. A fourth role, the code reviewer, now reviews
 changes to code.
 
-- **Scope.** `src/**`, `scripts/**`, `tests/**`, the manifests `pyproject.toml` and `package.json`,
-  and the lockfiles `uv.lock`, `pnpm-lock.yaml` and `package-lock.json`. Lockfiles are reviewed from
-  their diff only, against any manifest change in the same PR. A diff longer than 60,000 characters is
-  cut, and GitHub returns no diff at all for very large changes; the prompt marks both, and the reviewer
-  must then request changes and ask for a smaller update, so a dependency change is never approved
-  unseen. The code reviewer does not cover: `.github/`, `AGENTS.md` and `CLAUDE.md` (owned by a person,
-  CODEOWNERS); ADRs (the principal solutions architect role); other docs; and any future source tree
-  outside these paths (for example `web/src`), which must be added to `.github/review-roles.json` when
-  it appears.
+- **Scope.** `src/**`, `scripts/**` and `tests/**`; the manifests `pyproject.toml` (repository root)
+  and `package.json` (any depth, for example `web/package.json`); the lockfiles `uv.lock` (root),
+  `pnpm-lock.yaml` and `package-lock.json` (any depth). Lockfiles are judged from their diff only,
+  against any manifest change in the same PR. The code reviewer does not cover: `.github/`, `AGENTS.md`
+  and `CLAUDE.md` (owned by a person, CODEOWNERS); ADRs (the principal solutions architect role);
+  other docs; and any future source tree outside these paths, which must be added to
+  `.github/review-roles.json` when it appears.
 - **Rules it applies.** Each role in `.github/review-roles.json` may list `context` files. The code
   reviewer lists `AGENTS.md`. Like the role prompts, context files are read from the base branch
   checkout, never from the pull request head, so a pull request cannot change the rules it is judged by.
@@ -175,12 +173,16 @@ changes to code.
   finding is minor. No credentials, an API error and an unreadable answer all fail. The prompt tells
   the reviewer to mark style and naming as minor and to use "request_changes" only for real defects
   and rule breaks; ruff and mypy cover style.
-- **Large pull requests.** The cap counts the pull request data: title, description, diffs (each cut at
-  60,000 characters) and full file contents. Role prompts and context files such as `AGENTS.md` sit in
-  the instructions and do not count. Once the data passes 400,000 characters, further file contents are
-  left out and named in the prompt, which tells the reviewer to request changes if it cannot review
-  properly. That is the reviewer's judgement, not an automatic failure. A small edit to a large file
-  still sends the whole file, so the cap can be reached by PRs well under the AGENTS.md line limit.
+- **Nothing is approved unseen.** Every role, not only this one, fails without calling the model when
+  any of its own files cannot be shown in full: a diff longer than 60,000 characters, a diff GitHub does
+  not return (very large or binary changes), a file over 60,000 characters, or file contents past the
+  400,000-character cap on the pull request data. The answer is to split the pull request. Role prompts
+  and context files are instructions and do not count toward the cap. AGENTS.md asks for about 400
+  changed lines per pull request (The loop, step 2), but a small edit to a large file still sends the
+  whole file, so the cap does not depend on that limit.
+- **Context.** Each role also gets the diffs of the pull request's other changed files, marked as
+  context it does not judge, so the architect can check an ADR against the code it describes. Context
+  diffs past the cap are left out and named; they never make a review fail.
 - **Required check.** The code reviewer runs inside the same `role-review` job, so it is part of that
   check wherever branch protection requires it.
 - **What is given up.** Codex ran a model from another vendor, so its blind spots differed from
@@ -189,4 +191,7 @@ changes to code.
   CODEOWNERS-owned reviewer config and the fail-closed rule limit the damage. Codex can be kept as an
   extra, non-required reviewer if its cost and availability allow. Turning it off is a manual step for
   the repository owner in Codex's own settings; nothing in this repository can switch it off.
+- **Transition.** The reviewer always runs from `main`, so this change and any pull request opened
+  before it is merged get no code-reviewer review. Until it is on `main`, the repository owner reviews
+  code changes (and must review this one, which changes `.github/` and `scripts/role_review.py`).
 - **Cost.** One Claude call per role per pull request push that touches that role's paths.
