@@ -143,6 +143,11 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
     async def index(ws: str, started_by: str = "user") -> dict[str, Any]:
         return await call(services.start_index, ws, started_by)
 
+    @app.post("/api/v1/ws/{ws}/precise")
+    async def precise(ws: str, started_by: str = "user") -> dict[str, Any]:
+        """Upgrade Python call edges with Jedi (high confidence) as a background job."""
+        return await call(services.start_precise, ws, started_by)
+
     @app.get("/api/v1/ws/{ws}/files", response_model=m.FileStatusOut)
     async def file_status(ws: str, status: str | None = None, limit: int = 100, offset: int = 0) -> dict[str, Any]:
         return await call(services.file_status, ws, status, limit, offset)
@@ -241,6 +246,7 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         "module_graph": services.module_graph,
         "file_status": services.file_status,
         "start_index": services.start_index,
+        "start_precise": services.start_precise,
         "job_status": services.job_status,
     }
 

@@ -13,9 +13,11 @@ from codeithax.core.errors import CodeIthaxError
 from codeithax.core.events import EventBus
 from codeithax.core.ids import SymbolId, SymbolIdError
 from codeithax.core.models import Confidence, EdgeKind, SymbolKind
-from codeithax.index.indexer import default_adapters, index_workspace
+from codeithax.index.indexer import IndexReport, default_adapters, index_workspace
+from codeithax.index.upgrade import UpgradeReport, upgrade_calls
 from codeithax.index.watcher import Watcher
-from codeithax.runner.jobs import JobContext, JobManager
+from codeithax.precise.jedi_upgrade import safe_for
+from codeithax.runner.jobs import JobContext, JobFailed, JobManager
 from codeithax.services import stats
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
 from codeithax.store.repo import FileRow
@@ -36,17 +38,19 @@ CAPABILITIES = [
     "graph.calls",
     "graph.modules",
     "jobs",
+    "index.precise",
     "events.seq",
 ]
 
 
 class Services:
-    def __init__(self, workers: int = 2, watch: bool = False) -> None:
+    def __init__(self, workers: int = 2, watch: bool = False, precise: bool = False) -> None:
         self.bus = EventBus()
         self.workspaces = WorkspaceRegistry()
         self.jobs = JobManager(self.bus, workers=workers)
         self.langs = sorted({a.lang_id for a in default_adapters()})
         self.watch = watch  # re-index saved files in every open workspace (IDX-06)
+        self.precise = precise  # after each index pass, upgrade changed files' Python calls with Jedi (IDX-07)
         self._watchers: dict[str, Watcher] = {}
         self._closing = False
 
@@ -63,7 +67,7 @@ class Services:
         return {
             "version": __version__,
             "api_version": API_VERSION,
-            "capabilities": [*CAPABILITIES, "index.watch"] if self.watch else CAPABILITIES,
+            "capabilities": [*CAPABILITIES, *(["index.watch"] if self.watch else [])],
             "seq": self.bus.seq,
         }
 
@@ -93,6 +97,7 @@ class Services:
             rep = index_workspace(ws.root, ws.store, paths=paths)
         if rep.changed or rep.removed or rep.failed or rep.skipped_large:
             self.bus.publish("index.updated", ws.id, counts=ws.store.counts(), paths=sorted(paths))
+        self._after_index(ws, rep)
 
     def _submit_full_pass(self, ws: Workspace) -> None:
         def run(ctx: JobContext) -> dict[str, Any]:
@@ -103,8 +108,9 @@ class Services:
                 if self._closing:
                     return {}
                 rep = index_workspace(ws.root, ws.store, progress=ctx.progress, cancelled=ctx.cancelled)
-            self.bus.publish("index.updated", ws.id, counts=ws.store.counts())
-            return asdict(rep)
+            if rep.changed or rep.removed or rep.failed or rep.skipped_large:
+                self.bus.publish("index.updated", ws.id, counts=ws.store.counts())
+            return self._after_index(ws, rep)
 
         with ws.full_pass_lock:
             if self._closing:
@@ -145,9 +151,71 @@ class Services:
             with ws.index_lock:
                 rep = index_workspace(ws.root, ws.store, progress=ctx.progress, cancelled=ctx.cancelled)
             self.bus.publish("index.updated", ws.id, counts=ws.store.counts())
-            return asdict(rep)
+            return self._after_index(ws, rep)
 
         return self.jobs.submit(ws.id, ws.store, "index", run, {}, started_by)
+
+    def _after_index(self, ws: Workspace, rep: IndexReport) -> dict[str, Any]:
+        """Queue the precise upgrade for the files a pass wrote; the pass's report as a job result."""
+        if self.precise and rep.written and not self._closing and self._precise_allowed(ws):
+            self._submit_precise(ws, rep.written, "system")
+        return {k: v for k, v in asdict(rep).items() if k != "written"}
+
+    def start_precise(self, wid: str, started_by: str = "user") -> dict[str, Any]:
+        """Upgrade every Python file's call edges with Jedi, as a background job (IDX-07)."""
+        if started_by not in {"user", "agent"}:
+            raise CodeIthaxError("bad_request", "started_by must be user or agent")
+        ws = self.workspaces.get(wid)
+        if not self._precise_allowed(ws):
+            ws.require_trust("The Jedi upgrade (this workspace overlaps the server's own import path)")
+        return {"job_id": self._submit_precise(ws, None, started_by)}
+
+    @staticmethod
+    def _precise_allowed(ws: Workspace) -> bool:
+        """Jedi imports compiled modules from the server's own import path, so a workspace that overlaps
+        that path needs trust first (ADR-18); any other workspace is only read."""
+        return ws.trusted or safe_for(ws.root)
+
+    def _submit_precise(self, ws: Workspace, paths: list[str] | None, started_by: str) -> str:
+        def run(ctx: JobContext) -> dict[str, Any]:
+            total = UpgradeReport()
+            while not ctx.cancelled():
+                if not self._precise_allowed(ws):  # trust may have been withdrawn since it was queued
+                    with ws.precise_lock:
+                        ws.precise_all, ws.precise_paths, ws.precise_job = False, set(), None
+                    raise JobFailed("the workspace is no longer trusted", "untrusted")
+                with ws.precise_lock:
+                    take_all, take = ws.precise_all, ws.precise_paths
+                    ws.precise_all, ws.precise_paths = False, set()
+                    if not take_all and not take:
+                        if ws.precise_job == ctx.job_id:
+                            ws.precise_job = None
+                        break
+                rep = upgrade_calls(
+                    ws.root, ws.store, ws.index_lock, None if take_all else take, ctx.progress, ctx.cancelled
+                )
+                total.files, total.calls = total.files + rep.files, total.calls + rep.calls
+                total.confirmed += rep.confirmed
+                total.cancelled = rep.cancelled
+                if rep.cancelled:  # what this pass took goes back in the queue for the next request
+                    with ws.precise_lock:
+                        ws.precise_all = ws.precise_all or take_all
+                        ws.precise_paths |= take
+            if total.confirmed:
+                self.bus.publish("index.updated", ws.id, counts=ws.store.counts())
+            return asdict(total)
+
+        with ws.precise_lock:
+            if paths is None:
+                ws.precise_all = True
+            else:
+                ws.precise_paths.update(paths)
+            if ws.precise_job is not None:
+                running = ws.store.get_job(ws.precise_job)
+                if running is not None and running.state in ("queued", "running"):
+                    return ws.precise_job  # it takes these paths before it finishes
+            ws.precise_job = self.jobs.submit(ws.id, ws.store, "precise", run, {}, started_by, exclusive=False)
+            return ws.precise_job
 
     FILE_STATUSES = ("fresh", "stale", "failed", "skipped")
 

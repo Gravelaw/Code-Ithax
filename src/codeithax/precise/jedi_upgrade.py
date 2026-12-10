@@ -1,0 +1,196 @@
+"""Jedi: precise targets for Python calls (IDX-07, resolver tier 2).
+
+An adapter: it returns facts and never touches the store. Jedi runs in this process against our own
+interpreter (``InterpreterEnvironment``) and reads Python files as text; it never starts the project's
+interpreter. To inspect compiled modules (.so, .pyd) it imports them in this process, through one
+function, ``jedi.inference.compiled.load_module``, and only from our interpreter's own path
+(``load_unsafe_extensions=False``); the workspace is on the path Jedi searches for source only.
+
+Two checks keep workspace code from running without trust (ADR-18):
+- ``safe_for``: no entry of our own path lies inside the workspace or contains it, else the caller asks
+  for trust;
+- ``_guarded_load`` wraps that function and refuses, trusted or not, a module whose top-level package
+  any import finder would load from the workspace (an editable install of the project into our
+  environment, say). Jedi treats a refused module as one it cannot import.
+"""
+
+from __future__ import annotations
+
+import importlib.machinery
+import sys
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+
+import jedi
+import jedi.inference.compiled as jedi_compiled
+import tree_sitter_python
+from tree_sitter import Language, Node, Parser
+
+from codeithax.core.logging import get_logger
+
+log = get_logger("precise")
+
+# Jedi keeps process-wide caches and is not documented as thread-safe; jobs for two workspaces share it.
+_JEDI = threading.Lock()
+
+
+def safe_for(root: Path) -> bool:
+    """Whether Jedi can analyse ``root`` without importing anything from it: no entry of this
+    interpreter's own path (where Jedi loads compiled modules from) lies inside the workspace, and the
+    workspace lies inside none of them."""
+    ws = root.resolve()
+    for entry in sys.path:
+        if not entry:
+            continue  # Jedi drops the empty entry (the current folder) itself
+        p = Path(entry).resolve()
+        if p.is_relative_to(ws) or ws.is_relative_to(p):
+            return False
+    return True
+
+
+def _inside(place: str, ws: Path) -> bool:
+    try:
+        return Path(place).resolve().is_relative_to(ws)
+    except (OSError, ValueError):
+        return True  # cannot tell: treat it as the workspace
+
+
+def loads_from(top: str, ws: Path, search: list[str] | None = None) -> bool:
+    """Whether importing the top-level module ``top`` here would run a file from ``ws``.
+
+    An imported module is judged by its file and package path. Otherwise every finder on
+    ``sys.meta_path`` is asked, as ``import`` would ask it; for a top-level name finding a spec imports
+    nothing. ``search`` is the path the path-based finder searches (Jedi passes its own).
+    """
+    mod = sys.modules.get(top)
+    if mod is not None:
+        places = [getattr(mod, "__file__", None) or "", *list(getattr(mod, "__path__", None) or [])]
+        return any(_inside(p, ws) for p in places if p)
+    for finder in sys.meta_path:
+        find = getattr(finder, "find_spec", None)
+        if find is None:
+            continue
+        try:
+            spec = find(top, search if finder is importlib.machinery.PathFinder else None)
+        except Exception:  # a finder that fails here would fail the import too; refuse to be safe
+            return True
+        if spec is not None:
+            places = [spec.origin or "", *list(spec.submodule_search_locations or [])]
+            return any(_inside(p, ws) for p in places if p and p not in ("built-in", "frozen"))
+    return False
+
+
+_real_load = jedi_compiled.load_module
+_workspace: Path | None = None  # the root being analysed; set only under _JEDI
+
+
+def _guarded_load(inference_state: object, *, dotted_name: str, sys_path: list[str], **kw: object) -> object:
+    ws = _workspace
+    if ws is not None and loads_from(dotted_name.partition(".")[0], ws, sys_path):
+        log.info("jedi: not importing %s, which would load from the workspace", dotted_name)
+        return None
+    return _real_load(inference_state, dotted_name=dotted_name, sys_path=sys_path, **kw)
+
+
+jedi_compiled.load_module = _guarded_load
+
+
+@dataclass(frozen=True, slots=True)
+class CallSite:
+    """A call to resolve: ``col`` is the byte column where the call starts (its object, for a method)."""
+
+    ref_id: int
+    line: int
+    col: int
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class Target:
+    """Where Jedi says a call goes: a definition in a project file (workspace-relative path)."""
+
+    ref_id: int
+    path: str
+    line: int
+    name: str
+
+
+_PARSER = Parser(Language(tree_sitter_python.language()))
+
+
+def _called_names(root: Node, sites: list[CallSite]) -> dict[int, tuple[int, int]]:
+    """ref id -> (row, byte column) of the name each call site calls, found in the parse tree by where
+    its call starts, so a name on a later line (``obj\\n.method()``) is found too. Calls that start at
+    the same place with the same name (``get(x).get()``) cannot be told apart and are left out."""
+    wanted: dict[tuple[int, int, str], list[int]] = {}
+    for s in sites:
+        wanted.setdefault((s.line - 1, s.col, s.name), []).append(s.ref_id)
+    found: dict[tuple[int, int, str], list[tuple[int, int]]] = {}
+    stack = [root]
+    while stack:
+        n = stack.pop()
+        stack.extend(n.children)
+        fn = n.child_by_field_name("function") if n.type == "call" else None
+        name = fn.child_by_field_name("attribute") if fn is not None and fn.type == "attribute" else fn
+        if name is not None and name.type == "identifier" and name.text is not None:
+            key = (n.start_point[0], n.start_point[1], name.text.decode("utf-8", "replace"))
+            if key in wanted:
+                found.setdefault(key, []).append((name.start_point[0], name.start_point[1]))
+    return {ids[0]: found[key][0] for key, ids in wanted.items() if len(ids) == 1 and len(found.get(key, [])) == 1}
+
+
+class JediResolver:
+    def __init__(self, root: Path) -> None:
+        self.root = root.resolve()
+        # The workspace root is the only extra import path; smart_sys_path would add guesses.
+        self.project = jedi.Project(
+            self.root, load_unsafe_extensions=False, smart_sys_path=False, added_sys_path=[str(self.root)]
+        )
+        self.environment = jedi.InterpreterEnvironment()
+
+    def resolve(self, path: str, data: bytes, sites: list[CallSite]) -> list[Target]:
+        """Targets for the calls in one file whose definitions are in the project; calls into the
+        standard library, installed packages or nowhere are left out."""
+        global _workspace
+        with _JEDI:
+            _workspace = self.root
+            try:
+                return self._resolve(path, data, sites)
+            finally:
+                _workspace = None
+
+    def _resolve(self, path: str, data: bytes, sites: list[CallSite]) -> list[Target]:
+        code = data.decode("utf-8", "replace")
+        try:
+            script = jedi.Script(code, path=str(self.root / path), project=self.project, environment=self.environment)
+        except Exception:
+            log.warning("jedi could not read %s", path, exc_info=True)
+            return []
+        lines = data.split(b"\n")  # the file's own bytes, so tree-sitter's byte columns line up
+        out: list[Target] = []
+        spots = _called_names(_PARSER.parse(data).root_node, sites)
+        for site in sites:
+            if site.ref_id not in spots:
+                continue
+            row, col = spots[site.ref_id]
+            column = len(lines[row][:col].decode("utf-8", "replace"))
+            try:
+                names = script.goto(row + 1, column, follow_imports=True)
+            except Exception:  # Jedi gives up on some code; the static edge stays as it is
+                log.debug("jedi could not resolve %s:%d", path, site.line, exc_info=True)
+                continue
+            for n in names:
+                rel = self._relative(n.module_path)
+                if rel is not None and n.line is not None and n.type in {"function", "class"}:
+                    out.append(Target(site.ref_id, rel, n.line, n.name))
+                    break
+        return out
+
+    def _relative(self, module_path: Path | None) -> str | None:
+        if module_path is None:
+            return None
+        try:
+            return Path(module_path).resolve().relative_to(self.root).as_posix()
+        except ValueError:
+            return None

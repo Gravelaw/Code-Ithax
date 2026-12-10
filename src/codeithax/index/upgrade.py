@@ -1,0 +1,74 @@
+"""Precise upgrade of Python call edges with Jedi (IDX-07; System Architecture, "Symbol resolution tiers").
+
+Runs after indexing, as a background job: each file is analysed without holding the index lock, and
+its answers are written under the lock only if the file's facts are still the ones analysed.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import threading
+from collections.abc import Callable, Collection
+from dataclasses import dataclass
+from pathlib import Path
+
+from codeithax.core.logging import get_logger
+from codeithax.precise.jedi_upgrade import CallSite, JediResolver
+from codeithax.store.repo import Store
+
+log = get_logger("precise")
+
+
+@dataclass
+class UpgradeReport:
+    files: int = 0
+    calls: int = 0
+    confirmed: int = 0
+    cancelled: bool = False
+
+
+def python_files(store: Store, paths: Collection[str] | None) -> list[str]:
+    """Indexed Python files, all of them or those named in ``paths`` (files or folders)."""
+    indexed = sorted(p for p in store.indexed_paths() if p.endswith((".py", ".pyi")))
+    if paths is None:
+        return indexed
+    named = {p.strip("/") for p in paths}
+    return [p for p in indexed if p in named or any(p.startswith(n + "/") for n in named)]
+
+
+def upgrade_calls(
+    root: Path,
+    store: Store,
+    lock: threading.Lock,
+    paths: Collection[str] | None = None,
+    progress: Callable[[float, str], None] | None = None,
+    cancelled: Callable[[], bool] | None = None,
+) -> UpgradeReport:
+    report = UpgradeReport()
+    files = python_files(store, paths)
+    resolver = JediResolver(root)
+    for i, path in enumerate(files):
+        if cancelled and cancelled():
+            report.cancelled = True
+            break
+        with lock:
+            sites = store.call_sites(path)
+        if not sites or not sites[1]:
+            continue
+        content_hash, calls = sites
+        try:
+            data = (root / path).read_bytes()
+        except OSError:
+            continue
+        if hashlib.blake2b(data, digest_size=16).digest() != content_hash:
+            continue  # changed since it was indexed; the next index pass asks again
+        found = resolver.resolve(path, data, [CallSite(r, line, col, name) for r, line, col, name in calls])
+        with lock:
+            report.confirmed += store.apply_precise(
+                path, content_hash, [(t.ref_id, t.path, t.line, t.name) for t in found]
+            )
+        report.files += 1
+        report.calls += len(calls)
+        if progress and i % 10 == 0:
+            progress((i + 1) / len(files), f"Checked calls in {i + 1} of {len(files)} files")
+    return report
