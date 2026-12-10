@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Label, Radio, RadioGroup, ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
-import { CONFIDENCE_MARK } from "../../model.ts";
+import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
 
 type Hierarchy = components["schemas"]["CallHierarchyOut"];
 type CallEdge = components["schemas"]["CallEdgeOut"];
@@ -46,14 +46,7 @@ function Rows({ branches, onSelect }: { branches: Branch[]; onSelect: (id: strin
               {b.edge.line ? `:${b.edge.line}` : ""}
               {b.seen ? " · already listed" : ""}
             </span>
-            <span className="cx-faint cx-evidence">
-              {CONFIDENCE_MARK[b.edge.confidence] && (
-                <span className="cx-conf-mark" aria-hidden="true">
-                  {CONFIDENCE_MARK[b.edge.confidence]}
-                </span>
-              )}
-              {b.edge.confidence} · {b.edge.resolver}
-            </span>
+            <Evidence confidence={b.edge.confidence} resolver={b.edge.resolver} />
           </button>
           {b.children.length > 0 && <Rows branches={b.children} onSelect={onSelect} />}
         </li>
@@ -136,6 +129,7 @@ export function CallTree({ ws, id, onSelect }: { ws: string; id: string; onSelec
       ) : (
         <>
           <Rows branches={branches} onSelect={onSelect} />
+          <ConfidenceLegend items={tree.data.edges} />
           {tree.data.truncated && (
             <p className="cx-empty">
               The tree is cut off here. Lower the depth or raise the confidence to see all of it.

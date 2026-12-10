@@ -42,7 +42,7 @@ Explorer search (#22), inspector Code and Relations tabs (#27), file tree (#29),
 2. `tsconfig.json` paths and workspace packages (IDX-03), with #40's follow-ups: the name fallback
    stays within one language, ambiguous module names, `require` edge cases, an incremental-equals-full
    test for JS and TS.
-3. In review: C++ adapter (IDX-02, IDX-03; ADR-28): includes, namespaces, classes, overload tags;
+3. In review: C++ adapter (IDX-02, IDX-03; ADR-28; #55): includes, namespaces, classes, overload tags;
    `compile_commands.json` detection. The last language for G1. Follow-ups: use the compilation
    database's include folders to break ties between headers with the same path suffix; `using`
    declarations and directives; C++ in the dogfood and benchmark scripts.
@@ -164,9 +164,9 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] Tree view, symbol search (FTS5), inspector Code and Relations tabs
 
-- [ ] Focus graph (Cytoscape + ELK, collapse by file and class) and call tree view
+- [ ] Focus graph (library chosen in its own ADR, collapse by file and class) and call tree view
 
-- [ ] Overview graph (Sigma.js), server-side aggregation and clustering
+- [ ] Overview graph: server-side aggregation (done) and an SVG view with drill-down (ADR-27, #47)
 
 - [ ] JavaScript and TypeScript adapters, tsconfig paths, workspaces (adapters, relative imports and `require` done; tsconfig paths, workspace packages, reads and writes not yet)
 

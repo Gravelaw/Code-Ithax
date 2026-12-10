@@ -2,7 +2,7 @@ import type { components } from "@codeithax/api-client";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
-import { CONFIDENCE_MARK } from "../../model.ts";
+import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
 
 const PAGE = 50;
 type Page = components["schemas"]["ReferencesOut"];
@@ -78,21 +78,18 @@ export function References({ ws, id, onSelect }: { ws: string; id: string; onSel
                     {s.path}
                     {s.line ? `:${s.line}` : ""}
                   </span>
-                  <span className="cx-faint cx-evidence">
-                    {CONFIDENCE_MARK[s.confidence] && (
-                      <span className="cx-conf-mark" aria-hidden="true">
-                        {CONFIDENCE_MARK[s.confidence]}
-                      </span>
-                    )}
-                    {g.label === "Other" && `${s.kind} · `}
-                    {s.confidence} · {s.resolver}
-                  </span>
+                  <Evidence
+                    confidence={s.confidence}
+                    resolver={s.resolver}
+                    {...(g.label === "Other" ? { kind: s.kind } : {})}
+                  />
                 </button>
               </li>
             ))}
           </ul>
         </section>
       ))}
+      <ConfidenceLegend items={groups.flatMap((g) => g.sites)} />
       {pages.hasNextPage && (
         <Button className="cx-button" onPress={() => pages.fetchNextPage()} isDisabled={pages.isFetchingNextPage}>
           Show more of {total}

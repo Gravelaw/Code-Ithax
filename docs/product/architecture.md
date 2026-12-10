@@ -42,8 +42,8 @@ The backend is Python 3.12+ and the frontend is TypeScript with React. Versions 
 | Structural diff | difftastic (CLI) | latest | tree-sitter-based diffs per symbol |
 | Python coverage | coverage.py + pytest-cov | latest | Per-test contexts in one run |
 | Frontend | React + TypeScript + Vite | latest | Standard, fast build |
-| Overview graph | Sigma.js + graphology | latest | WebGL; handles tens of thousands of nodes |
-| Focus and call tree | Cytoscape.js + cytoscape-elk + cytoscape-expand-collapse | latest | Nested boxes, collapse by file and class, layered layout |
+| Overview graph | none: SVG with our own layered layout (ADR-27) | n/a | The server aggregates and caps the graph |
+| Focus graph | chosen in its own ADR when VIEW-02 is built (ADR-27) | | Nested boxes, collapse by file and class; the call tree is a DOM tree |
 | Layout | ELK.js in a web worker | latest | Layered layouts for nested graphs |
 | Code view | CodeMirror 6 | latest | Gutters for notes and coverage, read-only by default |
 | State and data | TanStack Query + Zustand | latest | Server cache plus small client state |
@@ -412,7 +412,7 @@ Messages on the socket (ADR-19) are JSON objects told apart by `type`. The clien
 
 - **Shell:** React app with a left nav, the three-pane Explorer, and a command palette.
 - **Tree pane:** a virtualised tree that loads children on expand.
-- **Graph pane:** Sigma.js with graphology for Overview; Cytoscape.js with compound nodes, ELK layered layout and expand-collapse for Focus, Call tree and Test map. Layout runs in a web worker.
+- **Graph pane:** the Overview draws the server-capped module graph as SVG with a small layered layout on the main thread, and the call tree is a DOM tree (ADR-27). The Focus graph and Test map choose their library in their own ADR.
 - **Inspector:** CodeMirror 6 in read-only mode, with gutters for notes, coverage and test status.
 - **State:** TanStack Query for server data, Zustand for selection, filters and layout.
 - **Selection bus:** one selected symbol ID in shared state; every pane listens to it.
@@ -598,7 +598,7 @@ Code-Ithax runs other people's code (tests and blocks), so the local server is t
 | ADR-02 | tree-sitter for all structure; precise tools as upgrades | One fast pipeline for four languages | Per-language compiler APIs as the main path (four runtimes) |
 | ADR-03 | Stable symbol IDs from path and qualified name | Notes, history and links survive edits | Line-based or database row IDs |
 | ADR-04 | Resolver and confidence on every edge | Honest about dynamic languages; enables upgrades | Single "truth" graph |
-| ADR-05 | Two graph libraries: Sigma.js and Cytoscape.js | WebGL scale for overview, nested boxes for focus | One library for all views |
+| ADR-05 | Two graph libraries: Sigma.js and Cytoscape.js (replaced by ADR-27 for the Overview and call tree) | WebGL scale for overview, nested boxes for focus | One library for all views |
 | ADR-06 | Official MCP SDK 2.x | Current protocol, supported | Standalone fastmcp (version line unclear in 2026) |
 | ADR-07 | Build, not fork | GitNexus is PolyForm Noncommercial and NumbatUI is GPL-3.0; chosen features are rewritten clean-room in Python and improved | Fork or wrap GitNexus, NumbatUI or Code-Graph-RAG |
 | ADR-08 | Extensions are thin clients of the local server | One engine and one index; the same results in every front end | Indexing inside the editor process |

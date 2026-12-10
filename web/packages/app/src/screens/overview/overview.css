@@ -1,0 +1,90 @@
+/* Overview: the module graph (design/system/README.md, "The code graph"). Every colour is a token. */
+.cx-crumbs {
+  margin: var(--space-4) 0 var(--space-3);
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--type-code-sm-size);
+}
+.cx-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.cx-link:hover {
+  text-decoration: underline;
+}
+.cx-link:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+.cx-overview-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+.cx-overview-controls .cx-segmented,
+.cx-overview-controls .cx-button {
+  margin: 0;
+}
+.cx-overview-canvas {
+  margin: 0;
+  overflow: auto;
+  border: 1px solid var(--soft);
+  border-radius: var(--radius-xl);
+  background: var(--ground);
+}
+.cx-mod {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 0 10px;
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cx-mod:hover {
+  background: var(--hover);
+}
+.cx-mod:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.cx-mod-sel {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-focus);
+}
+.cx-mod-name {
+  overflow: hidden;
+  direction: rtl; /* long paths keep their last part visible */
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: var(--type-code-sm-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx-mod-meta {
+  color: var(--text-faint);
+  font-size: var(--type-meta-size);
+}
+.cx-mod-edge {
+  fill: none;
+  stroke: var(--edge);
+}
+.cx-mod-edge-sel {
+  stroke: var(--accent);
+}
+.cx-mk {
+  fill: var(--edge);
+}

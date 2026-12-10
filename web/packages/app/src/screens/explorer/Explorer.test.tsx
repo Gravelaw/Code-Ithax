@@ -245,7 +245,7 @@ describe("explorer", () => {
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await user.click(await within(inspector).findByRole("tab", { name: "Relations" }));
     const other = within(inspector).getByRole("region", { name: "Other" });
-    expect(within(other).getByText(/decorated_by \(out\) · medium · treesitter/)).toBeTruthy();
+    expect(within(other).getByText(/decorated_by \(out\) · medium · parse tree/)).toBeTruthy();
   });
 
   it("loads every page of files, following the server's counts", async () => {
@@ -273,9 +273,16 @@ describe("explorer", () => {
     await user.click(await within(inspector).findByRole("tab", { name: "Relations" }));
     const calledBy = within(inspector).getByRole("region", { name: "Called by" });
     expect(within(calledBy).getByText("run")).toBeTruthy();
-    expect(within(calledBy).getByText(/low · treesitter/)).toBeTruthy();
+    expect(within(calledBy).getByText(/low · parse tree/)).toBeTruthy();
     expect(within(calledBy).getByText("?")).toBeTruthy();
-    expect(within(within(inspector).getByRole("region", { name: "Calls" })).getByText(/high · jedi/)).toBeTruthy();
+    expect(within(within(inspector).getByRole("region", { name: "Calls" })).getByText(/high · Jedi/)).toBeTruthy();
+    // A low-confidence edge brings the legend, and each edge says what its confidence means.
+    expect(within(inspector).getByText(/\? low: matched by name only/)).toBeTruthy();
+    expect(
+      within(calledBy)
+        .getByText(/low · parse tree/)
+        .getAttribute("title"),
+    ).toBe("Low confidence: matched by name only. Found by: parse tree.");
   });
 
   it("shows the file tree in the rail", async () => {
@@ -379,7 +386,7 @@ describe("code navigation", () => {
     await user.click(await within(inspector).findByRole("tab", { name: "References" }));
     expect(await within(inspector).findByText("3 uses")).toBeTruthy();
     expect(within(within(inspector).getByRole("region", { name: "Calls" })).getByText("run")).toBeTruthy();
-    expect(within(within(inspector).getByRole("region", { name: "Reads" })).getByText(/high · jedi/)).toBeTruthy();
+    expect(within(within(inspector).getByRole("region", { name: "Reads" })).getByText(/high · Jedi/)).toBeTruthy();
     await user.click(within(inspector).getByRole("button", { name: "Show more of 3" }));
     const writes = await within(inspector).findByRole("region", { name: "Writes" });
     expect(within(writes).getByText("setup")).toBeTruthy();
@@ -395,7 +402,7 @@ describe("call tree", () => {
     const report = await within(inspector).findByText("report");
     // main calls report, so it sits in report's nested list
     expect(within(report.closest("li") as HTMLElement).getByText("main")).toBeTruthy();
-    expect(within(inspector).getByText(/low · jedi/)).toBeTruthy();
+    expect(within(inspector).getByText(/low · Jedi/)).toBeTruthy();
     expect(within(inspector).getByText(/cut off here/)).toBeTruthy();
     await user.selectOptions(within(inspector).getByLabelText("Depth"), "4");
     await user.click(within(inspector).getByRole("radio", { name: "high" }));

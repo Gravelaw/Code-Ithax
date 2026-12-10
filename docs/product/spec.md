@@ -31,11 +31,12 @@ Code-Ithax is a local-first tool that indexes a codebase and shows how its parts
 
 ## Users and use cases
 
-Code-Ithax serves six kinds of users. Developers and agents are the primary users; the others use the same views for review and planning.
+Code-Ithax serves seven kinds of users. Developers, learners and agents are the primary users; the others use the same views for review and planning.
 
 | User | Main need | Most used features |
 | --- | --- | --- |
 | Developer new to a codebase | Learn what calls what, and where to start | Overview graph, tree, symbol search, notes |
+| Learner new to programming or to a language | Understand how real code in that language is put together, one symbol at a time | Reading mode, call tree, Relations tab with kind tags, notes as a study log, block runner |
 | Maintainer or reviewer | Know what a change breaks and which tests to run | Impact view, change history, test map |
 | Test engineer | Find untested code and weak tests | Coverage gaps, test-to-code map, test runner |
 | Tech lead or architect | See module boundaries, cycles and hotspots | Module graph, dependency rules, hotspot view |
@@ -421,7 +422,7 @@ The numbers below are design targets, measured on a laptop with 8 cores and 16 G
 | NFR-01 | Initial index speed | 100,000 lines of code indexed in under 60 seconds in structural mode. |
 | NFR-02 | Incremental update | A saved file is re-indexed and visible in the UI in under 1 second. |
 | NFR-03 | Query speed | Symbol search under 50 ms. Focus graph (2 hops) under 200 ms. Project stats under 300 ms. |
-| NFR-04 | UI rendering | Overview graph stays smooth (above 30 frames per second) up to 20,000 visible nodes. Focus graph limited to 2,000 visible nodes. |
+| NFR-04 | UI rendering | The Overview shows a server-aggregated graph of at most 2,000 folders or files (200 by default) and stays smooth (above 30 frames per second) at that cap; a larger project is read by drilling into folders or narrowing the confidence filter (ADR-27). Focus graph limited to 2,000 visible nodes. |
 | NFR-05 | Memory | Under 1.5 GB for a 1 million line repository. |
 | NFR-06 | Reliability | A parser error in one file never stops indexing of other files. Crashed jobs can be retried. |
 | NFR-07 | Data safety | The index can always be rebuilt from source. Notes are never lost: they are backed up before migrations. |
