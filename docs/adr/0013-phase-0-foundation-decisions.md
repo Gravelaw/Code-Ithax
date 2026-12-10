@@ -471,6 +471,10 @@ HTTP MCP clients hold the same session token as the UI, so the token alone canno
   set it, as it can grant trust. The editor starts on the machine that runs the server, which is the
   user's own (the server is local only, NFR-08).
 - The settings screen shows the command and how to set it; it cannot edit it.
+- Amends ADR-18 and the architecture's security baseline for this one launcher: the editor is the
+  user's own program, not project code, so it runs outside `runner.sandbox`, in the home folder rather
+  than the workspace, detached and with no time or memory limit (an editor stays open). The environment
+  allow-list and the no-shell rule still apply. The threat model has a row for it.
 - The JetBrains link needs the IDE's protocol handler registered (the Toolbox App or the IDE does this
   on most systems); where it is missing, the custom command (`idea`, `pycharm`, `clion` with
   `--line {line} {path}`) does the same.

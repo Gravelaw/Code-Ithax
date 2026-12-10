@@ -384,8 +384,8 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/tree?path= | Tree children for a folder, file or class |
 | GET /ws/{ws}/symbols?q=&kind=&lang= | Full-text symbol search; kind and lang take comma-separated lists |
 | GET /ws/{ws}/symbols/{id} | Symbol detail, source span and counts |
-| GET /ws/{ws}/symbol/edges?id=&dir=&kinds=&min_confidence= | A symbol's edges of some kinds, one way (MCP `symbol_edges`) |
-| GET /ws/{ws}/references?id=&min_confidence=&kinds=&limit=&offset= | Reference sites with confidence and resolver, filtered before paging (MCP `find_references`) |
+| GET /ws/{ws}/symbol/edges?id=&dir=&kinds=&min_confidence= | A symbol's edges of some kinds, one way, each with the other symbol's kind (MCP `symbol_edges`) |
+| GET /ws/{ws}/references?id=&min_confidence=&kinds=&symbol_kinds=&langs=&limit=&offset= | Reference sites with confidence, resolver, the using symbol's kind and the file's language; edge kinds, using-symbol kinds and languages filter before paging (MCP `find_references`) |
 | GET /ws/{ws}/editor?id=, POST /ws/{ws}/editor/open?id= | Editor links for a symbol (VS Code, JetBrains), and running the user's editor command (ADR-30) |
 | GET /settings/editor | The user's editor command, read only; `codeithax editor set` sets it (ADR-30; not in MCP) |
 | GET /ws/{ws}/graph/overview?level=module | Aggregated overview graph |

@@ -91,6 +91,8 @@ class SiteRow:
     kind: str
     confidence: str
     resolver: str
+    user_kind: str = ""
+    lang: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -969,25 +971,36 @@ class Store:
         offset: int,
         min_confidence: Confidence = Confidence.LOW,
         kinds: Sequence[EdgeKind] = (),
+        user_kinds: Sequence[SymbolKind] = (),
+        langs: Sequence[str] = (),
     ) -> tuple[int, list[SiteRow]]:
         """Every place that uses a symbol (calls, imports, inherits; not containment), by file and
-        line, at ``min_confidence`` or above and of ``kinds`` when given, and how many there are in all."""
+        line, at ``min_confidence`` or above, and how many there are in all. ``kinds`` (edge kinds),
+        ``user_kinds`` (the kind of the using symbol) and ``langs`` (the language of the file the use
+        is in) narrow them when given, before paging."""
         target = "e.dst=(SELECT id FROM idx.strs WHERE s=?) AND e.kind<>? AND e.state=0 AND ev.confidence>=?"
         params: tuple[Any, ...] = (symbol_id, int(EdgeKind.CONTAINS), int(min_confidence))
         if kinds:
             target += f" AND e.kind IN ({','.join('?' * len(kinds))})"
             params += tuple(int(k) for k in kinds)
+        if user_kinds:
+            target += f" AND u.kind IN ({','.join('?' * len(user_kinds))})"
+            params += tuple(int(k) for k in user_kinds)
+        if langs:
+            target += f" AND f.lang IN ({','.join('?' * len(langs))})"
+            params += tuple(langs)
         with self.snapshot():
             total = int(
                 self._read(
                     "SELECT COUNT(*) FROM idx.edges e JOIN idx.edge_evidence ev ON ev.edge_id=e.id "
+                    "JOIN idx.symbols u ON u.sid=e.src "
                     f"JOIN idx.files f ON f.id=ev.file_id WHERE {target}",
                     params,
                 )[0][0]
             )
             rows = self._read(
                 f"""SELECT us.s AS user_id, un.s AS user_name, fp.s AS path, ev.line, e.kind, ev.confidence,
-                           ev.resolver
+                           ev.resolver, u.kind AS user_kind, f.lang
                     FROM idx.edges e
                     JOIN idx.edge_evidence ev ON ev.edge_id=e.id
                     JOIN idx.strs us ON us.id=e.src
@@ -1008,6 +1021,8 @@ class Store:
                 EdgeKind(r["kind"]).name.lower(),
                 Confidence(r["confidence"]).name.lower(),
                 Resolver(r["resolver"]).name.lower(),
+                SymbolKind(r["user_kind"]).name.lower(),
+                r["lang"],
             )
             for r in rows
         ]
