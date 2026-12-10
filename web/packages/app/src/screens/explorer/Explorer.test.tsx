@@ -564,7 +564,11 @@ describe("filter bar: symbols, language and the F key", () => {
     expect(screen.getByText(/No links match these filters/)).toBeTruthy();
     // The file tree hides the py file and its now empty folder, and says how many files it hid.
     const tree = screen.getByRole("treegrid", { name: "Files" });
-    expect(screen.getByText("1 file is hidden by the Language filter.")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "1 file is hidden by the Language filter. The selected symbol is among them; it stays in focus.",
+      ),
+    ).toBeTruthy();
     expect(within(tree).queryByText("app/")).toBeNull();
     expect(within(tree).getByText("web/")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
@@ -654,11 +658,20 @@ describe("file tree under the Symbols filter", () => {
     await user.keyboard("{ArrowRight}");
     expect(await within(tree).findByText("area")).toBeTruthy();
     expect(within(tree).queryByText("Shape")).toBeNull();
+    expect(within(tree).getByText("1 symbol is hidden by the Symbols filter.")).toBeTruthy();
     // With functions, methods and classes all off, the file says why it shows nothing.
     await user.click(screen.getByRole("button", { name: /^Symbols/ }));
     for (const name of ["Functions", "Methods"]) await user.click(screen.getByRole("checkbox", { name }));
     await user.keyboard("{Escape}");
-    expect(await within(tree).findByText("No symbols match the Symbols filter.")).toBeTruthy();
+    expect(
+      await within(tree).findByText("No symbols match these filters. Clear filters to see them all."),
+    ).toBeTruthy();
+    // Leaving the symbol keeps the bar while a filter is on, so the tree can still be cleared.
+    await user.click(screen.getByRole("link", { name: "Explorer" }));
+    await waitFor(() => expect(screen.queryByRole("figure", { name: /Focus graph/ })).toBeNull());
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.queryByRole("button", { name: /^Symbols/ })).toBeNull();
+    expect(await within(tree).findByText("Shape")).toBeTruthy();
   });
 });
 
