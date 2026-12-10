@@ -99,7 +99,7 @@ export function Shell() {
       </nav>
       <RailContext.Provider value={rail}>{hello.isSuccess ? <Outlet /> : null}</RailContext.Provider>
       <footer className="cx-status">
-        <span>{hello.data ? `Server ${hello.data.version}` : "Connecting"}</span>
+        <span>{hello.data ? (hello.data.version ? `Server ${hello.data.version}` : "Connected") : "Connecting"}</span>
         {events !== undefined && live.status === "reconnecting" && (
           <span role="status">Reconnecting to the server</span>
         )}

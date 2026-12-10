@@ -128,7 +128,9 @@ function WorkspaceActions({ ws }: { ws: string }) {
           {preciseJob?.detail && <p className="cx-faint">{preciseJob.detail}</p>}
           {done && (
             <p className="cx-faint" role="status">
-              {`Jedi confirmed ${done.confirmed ?? 0} of ${done.calls ?? 0} calls in ${done.files ?? 0} files.`}
+              {[done.confirmed, done.calls, done.files].every((n) => typeof n === "number")
+                ? `Jedi confirmed ${done.confirmed} of ${done.calls} calls in ${done.files} files.`
+                : "The Jedi check finished."}
             </p>
           )}
           {precise.error && (
