@@ -117,6 +117,9 @@ Edges come from five static resolvers of rising precision, plus three other kind
 
 ### Upgrade rules
 
+The Jedi tier runs as a `precise` job after each index pass, for the files the pass wrote. Each file is analysed outside the index lock and its answers are written under it, only if the file still has the content analysed. Jedi runs in the server process against the server's own interpreter and reads project files as text, so it runs no project code (ADR-18).
+
+
 - Edge key is (source ID, target ID, kind). A new result with the same key updates resolver and confidence only if its tier is higher.
 - When a precise indexer finishes for a file, low-confidence call edges from that file that it did not confirm are marked "disputed" and hidden by default.
 - Coverage edges never delete static edges. They add runtime evidence: a call that ran is shown as confirmed.

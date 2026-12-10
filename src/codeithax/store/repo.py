@@ -734,6 +734,66 @@ class Store:
             c.executemany("UPDATE idx.refs SET how='external' WHERE id=? AND dst IS NULL", [(i,) for i in external])
             self._refresh_edges(c)
 
+    def call_sites(self, path: str) -> tuple[bytes, list[tuple[int, int, int, str]]] | None:
+        """The content hash an indexed file's facts describe, and its calls as (ref id, line, byte column,
+        name). None for a file that is not indexed."""
+        rows = self._own(
+            """SELECT f.content_hash FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid
+               WHERE p.s=? AND f.state='indexed'""",
+            (path,),
+        )
+        if not rows:
+            return None
+        calls = self._own(
+            """SELECT r.id, r.line, r.col, n.s FROM idx.refs r JOIN idx.files f ON f.id=r.file_id
+               JOIN idx.strs p ON p.id=f.path_sid JOIN idx.strs n ON n.id=r.name_sid
+               WHERE p.s=? AND r.kind=? ORDER BY r.id""",
+            (path, int(EdgeKind.CALLS)),
+        )
+        return bytes(rows[0][0]), [(int(r[0]), int(r[1]), int(r[2] or 0), str(r[3])) for r in calls]
+
+    def apply_precise(self, path: str, content_hash: bytes, targets: list[tuple[int, str, int, str]]) -> int:
+        """Record a precise indexer's answers for calls in one file: (ref id, target path, target line,
+        target name), the target being the innermost symbol with that name around that line.
+
+        Each answer becomes high-confidence JEDI evidence; a ref bound to another target is rebound,
+        because a higher tier proves a lower one wrong (System Architecture, "Upgrade rules"). Nothing is
+        written if the file's facts no longer match ``content_hash``. Returns the refs it confirmed.
+        """
+        done = 0
+        with self.tx() as c:
+            f = c.execute(
+                "SELECT f.id FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid WHERE p.s=? AND f.content_hash=?",
+                (path, content_hash),
+            ).fetchone()
+            if f is None:
+                return 0
+            for ref_id, target_path, line, name in targets:
+                hit = c.execute(
+                    """SELECT sy.sid FROM idx.symbols sy JOIN idx.files tf ON tf.id=sy.file_id
+                       JOIN idx.strs tp ON tp.id=tf.path_sid JOIN idx.strs n ON n.id=sy.name_sid
+                       WHERE tp.s=? AND n.s=? AND sy.start_line<=? AND sy.end_line>=?
+                       ORDER BY sy.end_line - sy.start_line LIMIT 1""",
+                    (target_path, name, line, line),
+                ).fetchone()
+                ref = c.execute(
+                    "SELECT src, dst, kind, line, args FROM idx.refs WHERE id=? AND file_id=?", (ref_id, f[0])
+                ).fetchone()
+                if hit is None or ref is None:
+                    continue
+                target = int(hit[0])
+                if ref[1] != target:
+                    self._unresolve(c, "id=?", (ref_id,))
+                c.execute("DELETE FROM idx.edge_evidence WHERE ref_id=? AND resolver=?", (ref_id, int(Resolver.JEDI)))
+                c.execute("UPDATE idx.refs SET dst=?, how='precise' WHERE id=?", (target, ref_id))
+                self._add_evidence(
+                    c, ref[0], target, EdgeKind(ref[2]), Resolver.JEDI, Confidence.HIGH, f[0], ref[3], ref[4],
+                    content_hash, ref_id=ref_id,
+                )  # fmt: skip
+                done += 1
+            self._refresh_edges(c)
+        return done
+
     def resolve_pending(self) -> int:
         """Bind unresolved refs to a unique symbol with the same name (low confidence).
 
