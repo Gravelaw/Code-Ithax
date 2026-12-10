@@ -23,7 +23,7 @@ const sym = (name: string, kind = "function") => ({
   is_test: false,
 });
 
-type Options = { stale?: boolean; symbolStatus?: number; extraEdge?: boolean };
+type Options = { stale?: boolean; symbolStatus?: number; extraEdge?: boolean; outline?: "empty" | 404 | 500 };
 
 function setup(path = "/explorer", opts: Options = {}) {
   const requests: URL[] = [];
@@ -105,6 +105,7 @@ function setup(path = "/explorer", opts: Options = {}) {
             stale: Boolean(opts.stale),
           };
         case "/api/v1/ws/w1/outline":
+          if (opts.outline === "empty") return { path: "app/area.py", items: [] };
           return {
             path: "app/area.py",
             items: [
@@ -116,7 +117,12 @@ function setup(path = "/explorer", opts: Options = {}) {
           return { status: 404 };
       }
     })();
-    const status = url.pathname.endsWith("/symbol") && opts.symbolStatus ? opts.symbolStatus : 200;
+    const status =
+      url.pathname.endsWith("/symbol") && opts.symbolStatus
+        ? opts.symbolStatus
+        : url.pathname.endsWith("/outline") && typeof opts.outline === "number"
+          ? opts.outline
+          : 200;
     return new Response(JSON.stringify(status === 200 ? body : { status }), {
       status,
       headers: { "content-type": "application/json" },
@@ -186,7 +192,7 @@ describe("explorer", () => {
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await user.click(await within(inspector).findByRole("tab", { name: "Relations" }));
     const other = within(inspector).getByRole("region", { name: "Other" });
-    expect(within(other).getByText(/decorated_by · medium · treesitter/)).toBeTruthy();
+    expect(within(other).getByText(/decorated_by \(out\) · medium · treesitter/)).toBeTruthy();
   });
 
   it("loads every page of files, following the server's counts", async () => {
@@ -252,6 +258,23 @@ describe("explorer", () => {
     );
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     expect(await within(inspector).findByText("Shape")).toBeTruthy();
+  });
+});
+
+describe("tree outline states", () => {
+  it.each([
+    ["empty", "No symbols."],
+    [404, "Not indexed."],
+    [500, "Could not load symbols."],
+  ] as const)("outline %s shows %s", async (outline, text) => {
+    const user = userEvent.setup();
+    setup("/explorer", { outline });
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    await user.click(within(tree).getByText("app/"));
+    await user.keyboard("{ArrowRight}");
+    await user.click(await within(tree).findByText("area.py"));
+    await user.keyboard("{ArrowRight}");
+    expect(await within(tree).findByText(text)).toBeTruthy();
   });
 });
 

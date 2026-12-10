@@ -1,9 +1,199 @@
+import type { components } from "@codeithax/api-client";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import {
+  Button,
+  Cell,
+  Column,
+  Row,
+  Table,
+  TableBody,
+  TableHeader,
+  ToggleButton,
+  ToggleButtonGroup,
+} from "react-aria-components";
+import { must, useApi } from "../api.tsx";
+import type { FileItem, FileStatus } from "../model.ts";
+import { useWorkspace } from "../workspace.ts";
+import "./index-status.css";
 import { Panes } from "./Panes.tsx";
 
-export function IndexStatusScreen() {
+const PAGE = 100;
+const STATUSES: FileStatus[] = ["fresh", "stale", "failed", "skipped"];
+const WORD: Record<FileStatus, string> = { fresh: "Fresh", stale: "Stale", failed: "Failed", skipped: "Skipped" };
+const WHY: Record<FileStatus, string> = {
+  fresh: "Indexed and unchanged on disk.",
+  stale: "Changed or removed on disk since it was indexed. Re-index to update it.",
+  failed: "The parser or indexer failed on this file.",
+  skipped: "Not indexed on purpose.",
+};
+type Page = components["schemas"]["FileStatusOut"];
+
+/** Status dot plus a word, never colour alone. A fresh file with parse errors reads as a warning. */
+function StatusText({ file }: { file: FileItem }) {
+  const warn = file.status === "fresh" && file.parse_errors > 0;
+  const tone = warn
+    ? "warn"
+    : file.status === "fresh"
+      ? "pass"
+      : file.status === "skipped"
+        ? "neutral"
+        : file.status === "stale"
+          ? "warn"
+          : "fail";
   return (
-    <Panes title="Index status" inspector={<p className="cx-empty">Select a file to see why it has its status.</p>}>
-      <p className="cx-empty">Fresh, stale, failed and skipped files will be listed here.</p>
+    <span className="cx-status-text">
+      <span className={`cx-dot cx-dot-${tone}`} aria-hidden="true" />
+      {WORD[file.status]}
+      {warn && ` · ${file.parse_errors} parse error${file.parse_errors === 1 ? "" : "s"}`}
+    </span>
+  );
+}
+
+function useReindex(ws: string) {
+  const api = useApi();
+  const client = useQueryClient();
+  const [job, setJob] = useState<string>();
+  const start = useMutation({
+    mutationFn: async () =>
+      ((await api.POST("/api/v1/ws/{ws}/index", { params: { path: { ws } } })).data as { job_id: string }).job_id,
+    onSuccess: setJob,
+  });
+  const state = useQuery({
+    queryKey: ["job", ws, job],
+    enabled: Boolean(job),
+    refetchInterval: (q) => (["done", "failed", "cancelled"].includes(String(q.state.data?.state)) ? false : 500),
+    queryFn: async () => {
+      const res = await api.GET("/api/v1/ws/{ws}/jobs/{job_id}", { params: { path: { ws, job_id: job ?? "" } } });
+      const data = res.data as { state: string };
+      if (data.state === "done") await client.invalidateQueries({ queryKey: ["files"] });
+      return data;
+    },
+  });
+  const running =
+    start.isPending || (Boolean(job) && !["done", "failed", "cancelled"].includes(String(state.data?.state)));
+  return { run: () => start.mutate(), running, state: state.data?.state };
+}
+
+function Inspector({ ws, file }: { ws: string; file?: FileItem }) {
+  const reindex = useReindex(ws);
+  if (!file) return <p className="cx-empty">Select a file to see why it has its status.</p>;
+  return (
+    <div>
+      <h2 className="cx-file-name">{file.path}</h2>
+      <p>
+        <StatusText file={file} />
+      </p>
+      <p className="cx-reading">
+        {WHY[file.status]}
+        {file.status === "fresh" &&
+          file.parse_errors > 0 &&
+          " The parser indexed what it could around the errors below."}
+      </p>
+      {file.error && <pre className="cx-code">{file.error}</pre>}
+      {(file.status === "failed" || file.status === "skipped") && (
+        <p className="cx-empty">Fixed it? Re-index to check. The status stays until the next index.</p>
+      )}
+      <dl className="cx-kv">
+        <dt>Language</dt>
+        <dd>{file.lang}</dd>
+        <dt>Parse errors</dt>
+        <dd>{file.parse_errors}</dd>
+        <dt>Indexed</dt>
+        <dd>{file.indexed_at}</dd>
+      </dl>
+      <Button className="cx-button" onPress={reindex.run} isDisabled={reindex.running}>
+        {reindex.running ? "Re-indexing the workspace" : "Re-index the workspace"}
+      </Button>
+      {reindex.state === "failed" && <p className="cx-empty">The index job failed. See Jobs for its log.</p>}
+    </div>
+  );
+}
+
+/** Per-file index status: fresh, stale, failed or skipped, with the parser error (IDX-09). */
+export function IndexStatusScreen() {
+  const api = useApi();
+  const { workspace } = useWorkspace();
+  const ws = workspace?.id ?? "";
+  const [filter, setFilter] = useState<FileStatus | "all">("all");
+  const [selected, setSelected] = useState<string>();
+  const pages = useInfiniteQuery({
+    queryKey: ["files", ws, filter],
+    enabled: Boolean(ws),
+    placeholderData: keepPreviousData,
+    initialPageParam: 0,
+    getNextPageParam: (last: Page, all: Page[]) => (last.items.length < PAGE ? undefined : all.length * PAGE),
+    queryFn: async ({ pageParam }) => {
+      const query = { limit: PAGE, offset: pageParam, ...(filter === "all" ? {} : { status: filter }) };
+      return must((await api.GET("/api/v1/ws/{ws}/files", { params: { path: { ws }, query } })).data);
+    },
+  });
+  const counts = pages.data?.pages[0]?.counts;
+  const total = counts ? STATUSES.reduce((n, s) => n + (counts[s] ?? 0), 0) : 0;
+  const shown = filter === "all" ? total : (counts?.[filter] ?? 0);
+  const items = pages.data?.pages.flatMap((p) => p.items) ?? [];
+  return (
+    <Panes
+      title="Index status"
+      meta={counts ? `${total} files · ${counts.fresh} fresh` : undefined}
+      inspector={ws ? <Inspector ws={ws} file={items.find((f) => f.path === selected)} /> : null}
+    >
+      <ToggleButtonGroup
+        aria-label="Show files"
+        className="cx-segmented"
+        selectionMode="single"
+        disallowEmptySelection
+        selectedKeys={[filter]}
+        onSelectionChange={(keys) => setFilter([...keys][0] as FileStatus | "all")}
+      >
+        <ToggleButton id="all" className="cx-seg-item">
+          All <span className="cx-faint">{total}</span>
+        </ToggleButton>
+        {STATUSES.map((s) => (
+          <ToggleButton key={s} id={s} className="cx-seg-item">
+            {WORD[s]} <span className="cx-faint">{counts?.[s] ?? 0}</span>
+          </ToggleButton>
+        ))}
+      </ToggleButtonGroup>
+      {counts && total > 0 && counts.fresh === total && filter === "all" ? (
+        <p className="cx-empty">All {total} files are fresh.</p>
+      ) : null}
+      <Table
+        aria-label="Files"
+        className="cx-table"
+        selectionMode="single"
+        selectedKeys={selected ? [selected] : []}
+        onSelectionChange={(keys) => setSelected([...(keys as Set<string>)][0])}
+      >
+        <TableHeader>
+          <Column isRowHeader>Path</Column>
+          <Column>Language</Column>
+          <Column>Status</Column>
+          <Column>Parse errors</Column>
+        </TableHeader>
+        <TableBody
+          items={items}
+          renderEmptyState={() => (
+            <p className="cx-empty">{ws ? "No files with this status." : "No workspace is open."}</p>
+          )}
+        >
+          {(f) => (
+            <Row id={f.path} className="cx-row">
+              <Cell className="cx-mono">{f.path}</Cell>
+              <Cell>{f.lang}</Cell>
+              <Cell>
+                <StatusText file={f} />
+              </Cell>
+              <Cell className="cx-num">{f.parse_errors}</Cell>
+            </Row>
+          )}
+        </TableBody>
+      </Table>
+      {pages.hasNextPage && (
+        <Button className="cx-button" onPress={() => pages.fetchNextPage()} isDisabled={pages.isFetchingNextPage}>
+          Show {Math.min(PAGE, shown - items.length)} more of {shown - items.length}
+        </Button>
+      )}
     </Panes>
   );
 }

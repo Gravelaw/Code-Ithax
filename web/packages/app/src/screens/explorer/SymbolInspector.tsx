@@ -35,7 +35,10 @@ function Relations({ detail, onSelect }: { detail: SymbolDetail; onSelect: (id: 
   }));
   // Kinds no group names (contains is shown by nesting, not listed) still appear, under Other.
   const known = new Set(RELATIONS.flatMap((g) => g.kinds).concat("contains"));
-  const other = [...detail.callers, ...detail.callees].filter((e) => !known.has(e.kind));
+  const other = [
+    ...detail.callers.filter((e) => !known.has(e.kind)).map((e) => ({ ...e, kind: `${e.kind} (in)` })),
+    ...detail.callees.filter((e) => !known.has(e.kind)).map((e) => ({ ...e, kind: `${e.kind} (out)` })),
+  ];
   const groups = [...grouped, { label: "Other", edges: other }].filter((g) => g.edges.length > 0);
   if (groups.length === 0) return <p className="cx-empty">No relations found by the index yet.</p>;
   return (
