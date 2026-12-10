@@ -1373,6 +1373,25 @@
         "summary": "Hello"
       }
     },
+    "/api/v1/settings/editor": {
+      "get": {
+        "description": "The user's editor command, read only: `codeithax editor set` sets it (ADR-29).",
+        "operationId": "editor_command_api_v1_settings_editor_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorCommand"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Editor Command"
+      }
+    },
     "/api/v1/ws": {
       "get": {
         "operationId": "list_ws_api_v1_ws_get",
@@ -1580,7 +1599,7 @@
     },
     "/api/v1/ws/{ws}/editor/open": {
       "post": {
-        "description": "Run the workspace's editor command on a symbol (409 when none is set).",
+        "description": "Run the user's editor command on a symbol (409 when none is set).",
         "operationId": "editor_open_api_v1_ws__ws__editor_open_post",
         "parameters": [
           {
@@ -2214,91 +2233,6 @@
           }
         },
         "summary": "References"
-      }
-    },
-    "/api/v1/ws/{ws}/settings/editor": {
-      "get": {
-        "operationId": "editor_command_api_v1_ws__ws__settings_editor_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "ws",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EditorCommand"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Editor Command"
-      },
-      "put": {
-        "description": "Set the editor command: a program and its arguments, with {path}, {line} and {column}.",
-        "operationId": "set_editor_command_api_v1_ws__ws__settings_editor_put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "ws",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/EditorCommand"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EditorCommand"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Set Editor Command"
       }
     },
     "/api/v1/ws/{ws}/source": {

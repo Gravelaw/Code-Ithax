@@ -216,17 +216,13 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
 
     @app.post("/api/v1/ws/{ws}/editor/open", response_model=m.EditorOpenOut)
     async def editor_open(ws: str, id: str) -> dict[str, Any]:
-        """Run the workspace's editor command on a symbol (409 when none is set)."""
+        """Run the user's editor command on a symbol (409 when none is set)."""
         return await call(services.open_in_editor, ws, id)
 
-    @app.get("/api/v1/ws/{ws}/settings/editor", response_model=m.EditorCommand)
-    async def editor_command(ws: str) -> dict[str, Any]:
-        return await call(services.editor_command, ws)
-
-    @app.put("/api/v1/ws/{ws}/settings/editor", response_model=m.EditorCommand)
-    async def set_editor_command(ws: str, body: m.EditorCommand) -> dict[str, Any]:
-        """Set the editor command: a program and its arguments, with {path}, {line} and {column}."""
-        return await call(services.set_editor_command, ws, body.command)
+    @app.get("/api/v1/settings/editor", response_model=m.EditorCommand)
+    async def editor_command() -> dict[str, Any]:
+        """The user's editor command, read only: `codeithax editor set` sets it (ADR-29)."""
+        return await call(services.editor_command)
 
     @app.get("/api/v1/ws/{ws}/definition", response_model=m.DefinitionOut)
     async def definition(ws: str, path: str, line: int, column: int) -> dict[str, Any]:

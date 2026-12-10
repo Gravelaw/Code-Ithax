@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from codeithax.cli import main
+from codeithax.core.editor_config import load_command, save_command
 from codeithax.core.errors import CodeIthaxError
 from codeithax.index.indexer import index_workspace
 from codeithax.services.core import Services
@@ -60,14 +62,15 @@ def test_links_name_the_file_and_line(ws: tuple[Services, str, Path]) -> None:
         ["ed", "{path"],
         ["ed", 3],
         ["ed"] * 33,
+        ["ed", "{line:>999999999}"],  # a format spec could build a huge string
+        ["ed", "{path!r}"],
     ],
 )
-def test_bad_commands_are_refused(ws: tuple[Services, str, Path], command: object) -> None:
-    services, wid, _ = ws
+def test_bad_commands_are_refused(command: object) -> None:
     with pytest.raises(CodeIthaxError) as e:
-        services.set_editor_command(wid, command)
+        save_command(command)
     assert e.value.code == "bad_request"
-    assert services.editor_command(wid) == {"command": []}
+    assert load_command() == []
 
 
 def test_the_command_runs_without_a_shell_and_with_a_filtered_environment(
@@ -84,7 +87,7 @@ def test_the_command_runs_without_a_shell_and_with_a_filtered_environment(
         f"open({str(out)!r}, 'w').write(json.dumps(dict(argv=sys.argv[1:], env=sorted(os.environ), cwd=os.getcwd())))"
     )
     cmd = [sys.executable, "-c", script, "{path}:{line}", "$HOME;echo {column} {{x}}"]
-    assert services.set_editor_command(wid, cmd) == {"command": cmd}
+    assert save_command(cmd) == cmd and services.editor_command() == {"command": cmd}
     assert services.editor_links(wid, SQUARE)["command"] is True
     got = services.open_in_editor(wid, SQUARE)
     seen = json.loads(_wait_for(out))
@@ -93,7 +96,7 @@ def test_the_command_runs_without_a_shell_and_with_a_filtered_environment(
     assert seen["argv"] == [f"{full}:{got['line']}", "$HOME;echo 1 {x}"]  # passed as is: no shell
     assert "CODEITHAX_TEST_SECRET" not in seen["env"]
     assert Path(seen["cwd"]).resolve() == root.resolve()
-    assert services.set_editor_command(wid, []) == {"command": []}  # removed
+    assert save_command([]) == []  # removed
     assert services.editor_links(wid, SQUARE)["command"] is False
 
 
@@ -101,14 +104,23 @@ def test_a_command_without_a_path_gets_the_file_last(ws: tuple[Services, str, Pa
     services, wid, root = ws
     out = tmp_path / "argv.json"
     script = f"import json, sys; open({str(out)!r}, 'w').write(json.dumps(sys.argv[1:]))"
-    services.set_editor_command(wid, [sys.executable, "-c", script, "--line", "{line}"])
+    save_command([sys.executable, "-c", script, "--line", "{line}"])
     got = services.open_in_editor(wid, SQUARE)
     assert json.loads(_wait_for(out)) == ["--line", str(got["line"]), str((root / "pkg/geometry.py").resolve())]
 
 
 def test_a_missing_program_is_reported(ws: tuple[Services, str, Path]) -> None:
     services, wid, _ = ws
-    services.set_editor_command(wid, ["codeithax-no-such-editor-xyz", "{path}"])
+    save_command(["codeithax-no-such-editor-xyz", "{path}"])
     with pytest.raises(CodeIthaxError) as e:
         services.open_in_editor(wid, SQUARE)
     assert e.value.code == "unsupported" and "codeithax-no-such-editor-xyz" in e.value.detail
+
+
+def test_only_the_cli_sets_the_command(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["editor", "set", "--", "code", "-g", "{path}:{line}"]) == 0
+    assert load_command() == ["code", "-g", "{path}:{line}"]
+    assert main(["editor", "set", "--", "code", "{file}"]) == 2  # refused, the old command kept
+    assert load_command() == ["code", "-g", "{path}:{line}"]
+    assert main(["editor", "clear"]) == 0 and load_command() == []
+    capsys.readouterr()

@@ -9,6 +9,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, ClassVar
 
 from codeithax import API_VERSION, __version__
+from codeithax.core import editor_config
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.events import EventBus
 from codeithax.core.ids import SymbolId, SymbolIdError
@@ -704,14 +705,11 @@ class Services:
         return editor.links(ws.root, ws.store, symbol_id)
 
     def open_in_editor(self, wid: str, symbol_id: str) -> dict[str, Any]:
-        """Run the workspace's own editor command on a symbol's file and line."""
+        """Run the user's editor command on a symbol's file and line."""
         self._check_id(symbol_id)
         ws = self.workspaces.get(wid)
         return editor.open_symbol(ws.root, ws.store, symbol_id)
 
-    def editor_command(self, wid: str) -> dict[str, Any]:
-        return {"command": editor.get_command(self.workspaces.get(wid).store)}
-
-    def set_editor_command(self, wid: str, command: Any) -> dict[str, Any]:
-        """Set (or, with an empty list, remove) the workspace's editor command."""
-        return editor.set_command(self.workspaces.get(wid).store, command)
+    def editor_command(self) -> dict[str, Any]:
+        """The user's editor command, read only: the CLI sets it (ADR-29)."""
+        return {"command": editor_config.load_command()}

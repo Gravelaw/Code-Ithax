@@ -387,7 +387,7 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/symbol/edges?id=&dir=&kinds=&min_confidence= | A symbol's edges of some kinds, one way (MCP `symbol_edges`) |
 | GET /ws/{ws}/references?id=&min_confidence=&kinds=&limit=&offset= | Reference sites with confidence and resolver, filtered before paging (MCP `find_references`) |
 | GET /ws/{ws}/editor?id=, POST /ws/{ws}/editor/open?id= | Editor links for a symbol (VS Code, JetBrains), and running the user's editor command (ADR-29) |
-| GET, PUT /ws/{ws}/settings/editor | The workspace's editor command: a program and arguments with `{path}`, `{line}`, `{column}` (ADR-29; not in MCP) |
+| GET /settings/editor | The user's editor command, read only; `codeithax editor set` sets it (ADR-29; not in MCP) |
 | GET /ws/{ws}/graph/overview?level=module | Aggregated overview graph |
 | GET /ws/{ws}/graph/focus?id=&hops=2&min_confidence=&limit=&kinds= | Neighbourhood graph: 1 to 3 hops both ways, capped at 2,000 nodes (MCP `focus_graph`) |
 | GET /ws/{ws}/graph/calltree/{id}?dir=out | Layered call tree |

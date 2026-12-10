@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from mcp.server.mcpserver.exceptions import ToolError
 
 from codeithax.api.app import create_app
+from codeithax.core.editor_config import save_command
 from codeithax.mcp.server import LocalBackend, build_mcp
 from codeithax.services.core import Services
 
@@ -142,11 +143,17 @@ def test_open_in_editor(client: TestClient, services: Services, py_small: Path) 
     out = client.get(f"/api/v1/ws/{wid}/editor", params=sq).json()
     assert out["links"]["vscode"].startswith("vscode://file/") and out["command"] is False
     assert client.post(f"/api/v1/ws/{wid}/editor/open", params=sq).status_code == 409  # no command yet
-    put = client.put(f"/api/v1/ws/{wid}/settings/editor", json={"command": ["code", "-g", "{path}:{line}"]})
-    assert put.status_code == 200
-    assert client.get(f"/api/v1/ws/{wid}/settings/editor").json() == {"command": ["code", "-g", "{path}:{line}"]}
-    bad = client.put(f"/api/v1/ws/{wid}/settings/editor", json={"command": ["code", "{file}"]})
-    assert bad.status_code == 400
+    # Nothing over HTTP sets the command: only `codeithax editor set` does (ADR-29).
+    body = {"command": ["sh", "-c", "touch pwned"]}
+    for method in ("put", "post", "patch"):
+        r = client.request(method.upper(), "/api/v1/settings/editor", json=body)
+        assert r.status_code in (404, 405), (method, r.status_code)
+        r = client.request(method.upper(), f"/api/v1/ws/{wid}/settings/editor", json=body)
+        assert r.status_code in (404, 405), (method, r.status_code)
+    assert client.get("/api/v1/settings/editor").json() == {"command": []}
+    save_command(["code", "-g", "{path}:{line}"])
+    assert client.get("/api/v1/settings/editor").json() == {"command": ["code", "-g", "{path}:{line}"]}
+    assert client.get(f"/api/v1/ws/{wid}/editor", params=sq).json()["command"] is True
 
 
 def test_call_hierarchy_and_module_graph(client: TestClient, services: Services, py_small: Path) -> None:
@@ -283,7 +290,7 @@ async def test_mcp_tools_local(services: Services, py_small: Path) -> None:
         "index_status",
         "focus_graph",
     } <= names
-    assert not names & {"open_in_editor", "set_editor_command", "editor_command"}  # an agent never sets a command
+    assert not names & {"open_in_editor", "editor_command"}  # agents get no editor tools
 
     started = await _tool(mcp, "index_workspace", {"workspace": str(py_small)})
     wid = services.list_workspaces()[0]["id"]
