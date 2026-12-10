@@ -24,3 +24,4 @@ no code yet.
 | NFR-08 Local-only, authenticated API | done | `api/app.py` | `tests/integration/test_api.py::test_token_required` |
 | NFR-08 Security: workspace trust before running code (ADR-18) | done | `core/trust.py` | `tests/unit/test_core.py::test_untrusted_workspace_blocks_code_runs` |
 | NFR-10 Compatibility: doctor checks Python and SQLite | done | `cli.py` | `tests/unit/test_core.py::test_doctor_and_cli` |
+| NFR-16 Visual comfort: design tokens meet 4.5:1 for text and 3:1 for controls, edges, chart marks and focus ring (tokens v2; UI comes with the shell) | partial | `design/system/tokens.json`, `scripts/check_tokens.py` | `tests/unit/test_tokens.py::test_tokens_meet_contrast_rules` |

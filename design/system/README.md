@@ -34,8 +34,9 @@ Every colour is a token with a Paper and an Ink value. Never write a hex value i
 | --- | --- | --- |
 | Grounds | `ground`, `sidebar`, `surface`, `code-bg` | Panes sit on `ground`; navigation on `sidebar`; anything raised (cards, inputs, nodes) on `surface`. No pure black or white. |
 | Text | `text`, `text-muted`, `text-faint` | All three pass 4.5:1 on every ground, `hover`, `accent-soft` and `fail-soft` in both themes. |
-| Lines | `soft`, `line`, `line-control`, `edge` | `soft` divides rows; `line` borders cards; `line-control` (3:1) borders inputs, checkboxes and radios; `edge` draws graph edges. |
-| Selection | `accent`, `accent-soft`, `hover` | `accent` for focus rings, links and the focused node; `accent-soft` behind the selected row; `hover` for hover and the current nav item. |
+| Lines | `soft`, `line`, `line-control`, `edge` | `soft` divides rows; `line` borders cards, file boxes, KPI tiles, kbd hints and pills (decorative, about 1.2:1); `line-control` (3:1) borders every control: inputs, checkboxes, radios, secondary and zoom buttons, the search trigger, clickable chips; `edge` (3:1) draws graph edges. |
+| Selection | `accent`, `accent-soft`, `hover` | `accent` for links and the focused node; `accent-soft` behind the selected row, always with a `selection-bar` (2px `accent`) on its leading edge, because the fill alone is about 1.1:1; `hover` for hover and the current nav item. |
+| Focus | `focus-ring`, `focus-ring-width`, `focus-ring-offset` | A 2px outline, 2px away, on `:focus-visible` of every interactive element. Never `outline: none` without a replacement. |
 | Action | `action`, `on-action` | The one primary button per view. |
 | Status | `pass`, `fail`, `warn`, `fail-soft`, `add-soft` | Only where state matters, always with a word or sign (`StatusDot`, diff signs). Never decoration. |
 | Charts | `chart-1` … `chart-4` | Fixed order, never cycled; checked for colour-blind separation in both themes. A fifth series folds into "Other". |
@@ -45,7 +46,9 @@ Dark-theme text stays below pure white (`text` is #E6E3DD on #1B1B1D) to limit g
 
 ## Type
 
-Two families from Google Fonts: Inter (`--font-sans`) and JetBrains Mono (`--font-mono`).
+Two families, self-hosted: Inter (`--font-sans`) and JetBrains Mono (`--font-mono`), both SIL OFL 1.1, shipped as woff2 files in `web/ui-core` and loaded with `@font-face`. The app makes no font request to the network (NFR-09).
+
+**Type floor: 12px** (`type-floor`). Nothing is smaller: not kbd hints, pills, kind tags, table headers or graph meta. Components set sizes from the type tokens (`--type-body-size` and the like), never a hardcoded value.
 
 - Interface: `title-lg` 20/28 for screen titles, `title` 15/22 for panels, `body` 13/20, `label` 12.5/18, `meta` 12/16, `kpi` 26/32.
 - Reading: `reading` 15/24 for notes and summaries, `reading-sm` 14/22 in side panels. Cap the line at `measure` (70ch).
@@ -75,7 +78,7 @@ The graph is the heart of the Explorer, so it follows its own rules on top of ev
 
 - **Semantic zoom.** Zooming changes what a node is: **Project** (files in folder boxes, one edge per pair of files with a call count), **File** (the selected file opens in place with its functions, classes, constants and variables; other files stay as boxes showing only the symbols this file uses), **Function** (callers, callees, values read and tests for one function). Click a node or press + to go in; −, Esc or the location bar to come back. Neighbours stay in view at every level.
 - **Where code lives is always visible.** At the File level every symbol sits inside its file's `FileBox`; an edge that leaves a box is a link into another file. At the Function level every card names its file.
-- **Line style carries meaning, not colour.** `call` solid with an arrow at the callee; `read` dotted ending in a dot (constants, variables, arguments, attributes); `test` dashed; `library` thin; `inferred` faint dotted with a ? until a check confirms it. Only the selected node's edges use `accent`.
+- **Line style carries meaning, not colour.** Edge kind is the line style and end marker; confidence is a marker at the midpoint (`~` medium, `?` low). The one table is in `components/GraphEdge/README.md` and the `graph` group of `tokens.json`; the spec's "Zoom levels and edges" section points to it. Every edge is drawn in `edge` (3:1); low confidence is never drawn fainter. Only the selected node's edges use `accent`.
 - **Show what flows.** Callee cards carry the call line and arguments ("line 121 · (invoice, subtotal)"). Hovering any edge names it in words.
 - **Layout.** Left to right: callers, the subject, callees. Reads and tests sit below. Columns `space-6` apart or more so edges never cross nodes. Kind tags (fn, class, const, var, attr, test) sit before each name in `text-faint`.
 - **Accessible.** Every graph has a list alternative in the inspector (Called by, Calls, Reads, Tests), and the legend explains every line style.
@@ -88,7 +91,12 @@ One measure per axis, never two y-scales. Thin marks (2px lines, 12px bars), dir
 
 ## Accessibility
 
-WCAG 2.1 AA in both themes: text 4.5:1, control borders and focus rings 3:1. Focus is always visible: a 2px `accent` outline, 2px offset. Real `<button>`, `<a>`, `<input>` and `<label>` elements. The graph always has a list alternative. Colour is never the only signal.
+WCAG 2.1 AA in both themes: text 4.5:1; control borders, graph edges, chart marks and focus rings 3:1. `scripts/check_tokens.py` checks these pairs. Focus is always visible: `focus-ring` outline, 2px wide, 2px offset. Real `<button>`, `<a>`, `<input>` and `<label>` elements. The graph always has a list alternative. Colour is never the only signal:
+
+- Selection: `accent-soft` fill plus the `selection-bar` and `aria-selected`.
+- Coverage marks in the code gutter (4px): covered and passing is a solid bar, covered by a failing test is a broken bar, not covered is a hollow bar in `line-control`. The gutter has a legend and each line's mark is in its accessible name.
+- Edges: line style for kind, `~` and `?` for confidence, words on hover and in the inspector's Relations list.
+- Status: a dot plus a word (`StatusDot`).
 
 ## Performance budgets
 
@@ -100,4 +108,4 @@ Under 100ms for local actions (select, switch tab, expand, keyboard move, palett
 - **Components.** `components/bundle.js` defines `window.Ithax` (React 18). Production code lives in `web/ui-core` as typed React components with the same names and props as `components/index.d.ts`, styled by `components/bundle.css` or its CSS-module equivalent.
 - **VS Code.** Webview panels map tokens to the editor's theme variables (`--vscode-editor-background` for `ground`, `--vscode-foreground` for `text`, `--vscode-focusBorder` for `accent`) so the extension follows the user's editor theme. Keep the shapes, spacing and type from this system.
 - **JupyterLab.** The side panel maps tokens to `--jp-layout-color1`, `--jp-ui-font-color1`, `--jp-brand-color1` and the like, in the same way.
-- **Mockups.** The full set of screens is on the design canvas "Code-Ithax — UI Mockups", page "v2 · Calm workbench".
+- **Mockups.** The full set of screens is on the design canvas "Code-Ithax — UI Mockups", page "v2 · Calm workbench". The mockups predate token version 2: they use text below 12px, reset controls with `all: unset` and draw no focus ring, and use the old edge and line colours. Build from the tokens, this README and `Screens.md`, not from the mockups' CSS.
