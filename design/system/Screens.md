@@ -124,8 +124,8 @@ the inspector ("Fixed it? Re-index to check"). Empty state: "All 412 files are f
   with the confidence word and resolver in `text-faint` ("medium · imports"), and the `~` or `?` marker
   from the edge table.
 - **Focus depth:** built as a steps control (1, 2, 3) above the focus graph, opening at 1.
-- **Open in editor:** a secondary `Button` in the inspector header for any symbol or file. Built for symbols:
-  it opens a popover with the file and line, the VS Code and JetBrains IDE links, and the person's own
+- **Open in editor:** a secondary `Button` in the inspector header for any symbol or file. Built for symbols in
+  the Explorer and for the selected file on Index status (opening at its first line): it opens a popover with the file and line, the VS Code and JetBrains IDE links, and the person's own
   command with a "Your command" button when one is set; when none is, the hint
   `codeithax editor set -- PROGRAM ARGS`. The command is shown, never edited here (ADR-30).
 - **Coverage gaps:** a section on Tests listing untested functions by caller count, with "Show on graph".

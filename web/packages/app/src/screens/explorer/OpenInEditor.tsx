@@ -12,17 +12,20 @@ export function showCommand(argv: string[]): string {
   return argv.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
 }
 
-/** "Open in editor" (NAV-03, Screens.md: a secondary button in the inspector header). The browser opens
- * VS Code and JetBrains through their links; the person's own command runs on the server, which only
- * reads it (ADR-30), so this shows it and how to set it, never a field to edit it. */
-export function OpenInEditor({ ws, id }: { ws: string; id: string }) {
+/** What to open: a symbol by its id, or an indexed file by its path (at its first line). */
+export type EditorTarget = { id: string } | { path: string };
+
+/** "Open in editor" (NAV-03, Screens.md: a secondary button in the inspector header, for a symbol or a
+ * file). The browser opens VS Code and JetBrains through their links; the person's own command runs on
+ * the server, which only reads it (ADR-30), so this shows it and how to set it, never a field to edit it. */
+export function OpenInEditor({ ws, target }: { ws: string; target: EditorTarget }) {
   const api = useApi();
   const [open, setOpen] = useState(false);
+  const query = "id" in target ? { id: target.id } : { path: target.path };
   const links = useQuery({
-    queryKey: ["editor", ws, id],
+    queryKey: ["editor", ws, query],
     enabled: open,
-    queryFn: async () =>
-      must((await api.GET("/api/v1/ws/{ws}/editor", { params: { path: { ws }, query: { id } } })).data),
+    queryFn: async () => must((await api.GET("/api/v1/ws/{ws}/editor", { params: { path: { ws }, query } })).data),
   });
   const command = useQuery({
     queryKey: ["editor-command"],
@@ -31,7 +34,7 @@ export function OpenInEditor({ ws, id }: { ws: string; id: string }) {
   });
   const run = useMutation({
     mutationFn: async () =>
-      must((await api.POST("/api/v1/ws/{ws}/editor/open", { params: { path: { ws }, query: { id } } })).data),
+      must((await api.POST("/api/v1/ws/{ws}/editor/open", { params: { path: { ws }, query } })).data),
   });
   const failure =
     run.error instanceof ApiError
@@ -53,7 +56,9 @@ export function OpenInEditor({ ws, id }: { ws: string; id: string }) {
           {links.isError ? (
             <p className="cx-empty">
               {links.error instanceof ApiError && links.error.problem.status === 404
-                ? "This symbol is not in the index any more. Search again."
+                ? "id" in target
+                  ? "This symbol is not in the index any more. Search again."
+                  : "This file is not in the index any more. Re-index to check."
                 : "Could not get the editor links. Reload to try again."}
             </p>
           ) : !links.data ? (

@@ -60,8 +60,7 @@ check (#50), review minors (#56).
 1. Filter bar, rest of VIEW-05: the Tests filter (passing, failing, not run, untested), which needs
    test status per symbol from the Tests work (TEST-*), not started. Everything else in the bar is
    built, over the graph, the file tree and the inspector lists.
-2. Open in editor on Index status, for the selected file, once `/editor` takes a path (backend item 4).
-3. Fold class boxes in the Focus graph (rest of VIEW-04, ADR-31): needs the member-of relation (each
+2. Fold class boxes in the Focus graph (rest of VIEW-04, ADR-31): needs the member-of relation (each
    symbol's parent) in `/graph/focus` from the backend lane.
 
 ## Repository layout
@@ -181,7 +180,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] MCP tools: search_symbols, get_symbol, file_outline, module_graph, go_to_definition, find_references, get_callers, get_callees
 
-- [x] Open in editor (VS Code, JetBrains, custom command) for symbols (#67, #73); files on Index status to follow
+- [x] Open in editor (VS Code, JetBrains, custom command) for symbols (#67, #73) and for files on Index status (#78 and the frontend PR after #77)
 
 - [ ] Line counts per file (code, comment, blank); Project Stats screen with language share, size by folder and symbol counts (counts, REST, MCP `get_project_stats` and the screen done, #48)
 

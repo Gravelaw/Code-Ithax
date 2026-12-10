@@ -1,7 +1,7 @@
 import { createApiClient } from "@codeithax/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../../App.tsx";
@@ -39,6 +39,7 @@ type Options = {
   editorOpen?: 422;
   editorLinks?: 404 | 500;
   editorSettings?: 500;
+  history?: ReturnType<typeof createMemoryHistory>;
 };
 
 function setup(path = "/explorer", opts: Options = {}) {
@@ -265,7 +266,7 @@ function setup(path = "/explorer", opts: Options = {}) {
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <App
         api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })}
-        history={createMemoryHistory({ initialEntries: [path] })}
+        history={opts.history ?? createMemoryHistory({ initialEntries: [path] })}
       />
     </QueryClientProvider>,
   );
@@ -672,6 +673,23 @@ describe("focus graph", () => {
     expect(open.getAttribute("aria-expanded")).toBe("false");
     await user.click(open);
     expect(within(graph).getByRole("button", { name: /run in main.py/ })).toBeTruthy();
+  });
+
+  it("opens every box again when another symbol is focused and then the first one again", async () => {
+    const user = userEvent.setup();
+    const first = "/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area";
+    const history = createMemoryHistory({ initialEntries: [first] });
+    setup(first, { history });
+    const graph = await screen.findByRole("figure", { name: /Focus graph/ });
+    await user.click(within(graph).getByRole("button", { name: "Collapse main.py (1 symbol)" }));
+    expect(within(graph).getByRole("button", { name: "Expand main.py (1 symbol)" })).toBeTruthy();
+    act(() => history.push("/explorer?symbol=py%3Aapp%2Farea.py%3Aperimeter"));
+    await screen.findByRole("button", { name: /perimeter in app\/area.py \(in focus\)/ });
+    act(() => history.back());
+    const again = await screen.findByRole("button", { name: /total_area in app\/area.py \(in focus\)/ });
+    const back = again.closest("figure") as HTMLElement;
+    expect(within(back).getByRole("button", { name: "Collapse main.py (1 symbol)" })).toBeTruthy();
+    expect(within(back).getByRole("button", { name: /run in main.py/ })).toBeTruthy();
   });
 
   it("draws callers left and callees right, in file boxes, with a table view, and refocuses on click", async () => {
