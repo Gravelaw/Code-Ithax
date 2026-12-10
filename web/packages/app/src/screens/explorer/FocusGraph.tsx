@@ -51,6 +51,25 @@ export function foldLines(edges: DrawnEdge[], anchors: Map<string, Anchor>) {
   return [...lines.values()];
 }
 
+/** The path of a line from one anchor to another: from the right edge of its start to the left edge of
+ * its end, or the other way for a line going left; between two symbols in one column it loops out to
+ * the right, whatever their indent (rows of a class box sit further in). */
+export function edgePath(a: Anchor, b: Anchor): { d: string; mid: { x: number; y: number } } {
+  const same = a.column === b.column;
+  const forward = same || a.x <= b.x;
+  const x1 = forward ? a.x + a.w : a.x;
+  const x2 = same ? b.x + b.w : forward ? b.x : b.x + b.w;
+  const y1 = a.y + SIZE.row / 2 - 2;
+  const y2 = b.y + SIZE.row / 2 - 2;
+  if (same) {
+    const out = Math.max(x1, x2) + 40;
+    const d = `M${x1} ${y1} C${out} ${y1}, ${out} ${y2}, ${x2} ${y2}`;
+    return { d, mid: { x: (Math.max(x1, x2) + out) / 2 + 8, y: (y1 + y2) / 2 } };
+  }
+  const d = `M${x1} ${y1} C${x1 + (forward ? 50 : -50)} ${y1}, ${x2 + (forward ? -50 : 50)} ${y2}, ${x2} ${y2}`;
+  return { d, mid: { x: (x1 + x2) / 2, y: (y1 + y2) / 2 } };
+}
+
 // Drawn per kind: line style and end marker (design/system/components/GraphEdge/README.md). Kinds the
 // table draws alike share a style.
 const STYLE: Record<string, string> = {
@@ -307,14 +326,7 @@ export function FocusGraph({
                   );
                 })}
               {lines.map(({ edge: e, a, b, count }) => {
-                const w = SIZE.colW - SIZE.pad * 2;
-                const forward = a.x <= b.x;
-                const x1 = forward ? a.x + w : a.x;
-                const x2 = forward ? b.x : b.x + w;
-                const y1 = a.y + SIZE.row / 2 - 2;
-                const y2 = b.y + SIZE.row / 2 - 2;
-                const bend = a.x === b.x ? 40 : 0; // two symbols in one column: loop out to the side
-                const d = `M${x1} ${y1} C${x1 + (forward ? 50 : -50) + bend} ${y1}, ${x2 + (forward ? -50 : 50) + bend} ${y2}, ${x2} ${y2}`;
+                const { d, mid } = edgePath(a, b);
                 const kind = STYLE[e.kind] ?? "references";
                 const hot = e.src === f?.root || e.dst === f?.root;
                 const mark = CONFIDENCE_MARK[e.confidence];
@@ -334,7 +346,7 @@ export function FocusGraph({
                     </path>
                     {mark && (
                       <g>
-                        <text x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 4} className="cx-fedge-mark">
+                        <text x={mid.x} y={mid.y - 4} className="cx-fedge-mark">
                           {mark}
                         </text>
                       </g>
