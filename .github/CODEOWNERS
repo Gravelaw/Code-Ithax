@@ -1,6 +1,5 @@
-# Protected code paths are approved by role-review agents (.github/review-roles.json; AGENTS.md).
-# What stays with a person: the reviewers themselves and the rules they enforce.
+# Codex reviews every pull request against AGENTS.md "Code Review Rules" (ADR-26).
+# What stays with a person: the review rules and the workflows.
 /.github/   @Gravelaw
-/scripts/role_review.py  @Gravelaw
 /AGENTS.md  @Gravelaw
 /CLAUDE.md  @Gravelaw
