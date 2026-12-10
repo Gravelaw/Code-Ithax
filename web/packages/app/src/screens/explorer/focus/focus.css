@@ -1,0 +1,87 @@
+/* Focus graph (VIEW-02). Edge styles follow design/system/components/GraphEdge/README.md: line style
+   says the kind, a midpoint mark says the confidence, and every edge is drawn in `edge`. */
+.cx-focus {
+  margin-top: var(--space-6);
+}
+.cx-focus-title {
+  margin: 0 0 var(--space-3);
+  font-size: var(--type-title-size);
+  line-height: var(--type-title-line);
+  font-weight: var(--type-title-weight);
+}
+.cx-filebox {
+  fill: var(--sidebar);
+  stroke: var(--line);
+}
+.cx-filebox-path {
+  fill: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--type-meta-size);
+}
+.cx-fnode {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  padding: 0 8px;
+  overflow: hidden;
+  border: 1px solid var(--line-control);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--type-meta-size);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cx-fnode:hover {
+  background: var(--hover);
+}
+.cx-fnode:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.cx-fnode-root {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-focus);
+  cursor: default;
+}
+.cx-kind-tag {
+  color: var(--text-faint);
+  font-size: var(--type-meta-size);
+}
+.cx-fedge {
+  fill: none;
+  stroke: var(--edge);
+  stroke-width: 1.25;
+}
+.cx-fedge-reads,
+.cx-fedge-writes {
+  stroke-width: 1.5;
+  stroke-dasharray: 1 3;
+}
+.cx-fedge-references {
+  stroke-dasharray: 1 3;
+}
+.cx-fedge-tests {
+  stroke-dasharray: 6 4;
+}
+.cx-fedge-imports {
+  stroke-width: 1;
+}
+.cx-fedge-low {
+  stroke-width: 1;
+}
+.cx-fedge-sel {
+  stroke: var(--accent);
+  stroke-width: 1.75;
+}
+.cx-fedge-mark {
+  fill: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--type-meta-size);
+  text-anchor: middle;
+}

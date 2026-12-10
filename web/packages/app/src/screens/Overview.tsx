@@ -185,7 +185,7 @@ export function OverviewScreen() {
       {graph.data?.truncated && (
         <p className="cx-empty">
           {direct
-            ? `This folder has more than ${DIRECT_LIMIT} files below it, so some of its own files may be missing. Type a deeper path above to see them.`
+            ? `This folder has more than ${DIRECT_LIMIT} files below it, so some of its own files with the fewest symbols may not be listed.`
             : level === "folder"
               ? `Only the ${graph.data.nodes.length} folders with the most symbols are shown. Open a folder in the path, or type a path above, to see the rest.`
               : `Only the ${graph.data.nodes.length} files with the most symbols are shown. Open a folder box, or type a deeper path above, to see the rest.`}
