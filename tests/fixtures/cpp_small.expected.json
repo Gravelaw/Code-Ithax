@@ -195,12 +195,6 @@
    "high"
   ],
   [
-   "cpp:src/vec.cpp:geo::length#1f16",
-   "cpp:src/vec.cpp:geo::length#8b1d",
-   "calls",
-   "medium"
-  ],
-  [
    "cpp:src/vec.cpp:geo::length#8b1d",
    "cpp:include/geo/vec.hpp:geo::Vec3::norm#9a32",
    "calls",

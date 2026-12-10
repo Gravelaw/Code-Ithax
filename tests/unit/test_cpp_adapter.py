@@ -129,6 +129,7 @@ def test_duplicates_get_a_suffix() -> None:
 def test_calls_are_resolved_in_scope() -> None:
     facts = cpp(
         "namespace geo {\n"
+        "int helper(int a);\nint helper(int a, int b);\n"  # declared here: no default arguments elsewhere
         "int helper(int a) { return a; }\n"
         "int helper(int a, int b) { return a + b; }\n"
         "struct Vec {\n"
@@ -162,7 +163,7 @@ def test_a_declaration_hides_outer_names_and_arity_counts() -> None:
         "static int helper() { return 0; }\n"
         "struct A { int helper(); int g() { return helper(); } };\n"  # A::helper, defined elsewhere
         "namespace a { void f(int); void g() { f(1); } }\n"
-        "void f(int) {}\n"
+        "void f(int);\nvoid f(int) {}\n"
         "void h() { f(); f(1, 2); f(1); }\n"
     )
     got = [(r.src_qualname.split("#")[0], r.name, r.local_target) for r in facts.references]
@@ -173,6 +174,32 @@ def test_a_declaration_hides_outer_names_and_arity_counts() -> None:
         ("h", "f", None),
         ("h", "f", f"f#{tag('int', ')')}"),
     ]
+
+
+def test_default_arguments_and_unseen_members() -> None:
+    facts = cpp(
+        "struct L {\n  void log(int level, int flags = 0);\n"
+        "  void log(const char* a, const char* b) { log(1); }\n};\n"  # log(int, int), through the default
+        "void L::log(int level, int flags) {}\n"
+        "void log(const char* msg) { log(1); }\n"  # this one, or log(int) declared in a header with a default
+        "void log(int level, int flags) {}\n"
+        "int pick(int a) { return a; }\nint pick(int a, int b) { return pick(a); }\n"  # defaults may be in a header
+        "struct B { void reset(); };\nvoid reset() {}\n"
+        "struct D : B { void run() { reset(); } };\n"  # B::reset, not ::reset
+        "double scale(double k) { return k; }\n"
+        "double Vec3::norm() const { return scale(2.0); }\n"  # Vec3 is defined elsewhere: it may have scale
+        "struct Name { operator geo::Text() const { return {}; } };\n"
+    )
+    got = [(r.src_qualname.split("#")[0], r.name, r.local_target) for r in facts.references]
+    assert got == [
+        ("L::log", "log", f"L::log#{tag('int', 'int', ')')}"),
+        ("log", "log", None),
+        ("pick", "pick", None),
+        ("D", "B", "B"),
+        ("D::run", "reset", None),
+        ("Vec3::norm", "scale", None),
+    ]
+    assert defs(facts)[f"Name::operator geo::Text#{tag(')', 'const')}"].name == "operator geo::Text"
 
 
 def test_review_follow_ups_in_extraction() -> None:

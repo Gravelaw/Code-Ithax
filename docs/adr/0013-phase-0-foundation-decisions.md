@@ -354,6 +354,9 @@ candidates and the name fallback binds none of them, and overloads in one file c
 - Local resolution follows C++ scope: from the enclosing class and namespaces outwards, the first scope
   with the name decides (a declaration counts), and the one candidate whose parameter count fits the
   argument count is bound if it is a definition (medium confidence); otherwise the name fallback decides.
+  The lookup stops at a class with a base class or one defined in another file, whose members it cannot
+  all see. Default arguments count from the file's declarations; a free function defined with no
+  declaration in the file may have defaults in a header, so it fits any smaller argument count.
   Calls and base classes qualified by `std` are not recorded.
 - The name fallback passes over a C++ function or method with a NULL `body_hash` when a C++ definition
   with the same name and qualified name exists, so a header declaration and its definition count once.

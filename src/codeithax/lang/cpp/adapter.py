@@ -211,6 +211,8 @@ class _Extractor:
         self._collect = False  # the first pass only learns which classes and definitions the file has
         self._seen: Counter[str] = Counter()
         self._bodies: set[str] = set()  # keys of functions defined with a body
+        self._declared: dict[str, int] = {}  # keys of functions declared in the file: fewest arguments they take
+        self._based: set[str] = set()  # classes with a base class: lookup cannot see all their members
         self._classes: set[str] = set()
         self._namespaces: set[str] = set()
         self._opened: set[str] = set()  # namespaces already defined (a namespace may be reopened)
@@ -255,10 +257,13 @@ class _Extractor:
         overload: str | None = None,
         arity: tuple[int, int | None] = (0, None),
         body: bool = True,
+        name: str = "",
     ) -> str:
         tag = f"#{overload}" if overload else ""
-        base, name = qual, qual.rsplit("::", 1)[-1]
+        base, name = qual, name or qual.rsplit("::", 1)[-1]
         if self._collect and not body:
+            least = self._declared.get(qual + tag)
+            self._declared[qual + tag] = arity[0] if least is None else min(least, arity[0])
             return qual + tag  # the first pass counts only definitions, as the second does once it skips these
         self._seen[qual + tag] += 1
         if self._seen[qual + tag] > 1:
@@ -373,6 +378,8 @@ class _Extractor:
             return
         key = self._define(node, outer, qual, _CLASSES[node.type], parent, _text(node).split("{")[0])
         self._classes.update({qual, key})  # a second class with one name (#if branches) is S~2
+        if any(c.type == "base_class_clause" for c in node.named_children):
+            self._based.update({qual, key})
         for clause in node.named_children if not self._collect else []:
             if clause.type != "base_class_clause":
                 continue
@@ -430,7 +437,10 @@ class _Extractor:
             return None  # declared again, or defined, in this file: one symbol
         start = item.child_by_field_name("body")
         sig = _text(item)[: start.start_byte - item.start_byte] if start is not None else _text(item).rstrip(";")
-        return self._define(item, outer, qual, kind, parent, sig, tag, (least, most), body)
+        if body and not cls:
+            # Default arguments may be on a declaration: one in this file, or one we cannot see (a header).
+            least = min(least, self._declared.get(f"{qual}#{tag}", 0))
+        return self._define(item, outer, qual, kind, parent, sig, tag, (least, most), body, parts[-1])
 
     def _declaration(self, item: Node, outer: Node, scope: str | None, cls: str | None) -> None:
         kind = item.child_by_field_name("type")
@@ -509,7 +519,8 @@ class _Extractor:
 
     def _resolve_locals(self) -> None:
         """Bind calls and bases to a definition in this file, looking from the innermost scope out; the
-        first scope that has the name decides, as in C++."""
+        first scope that has the name decides, as in C++. The lookup stops at a class whose members it
+        cannot all see, and the name fallback decides instead."""
         for ref, scope, nargs in self._pending:
             name = _join(ref.qualifier, ref.name)
             parts = scope.split("::") if scope else []
@@ -519,6 +530,9 @@ class _Extractor:
                     fits = [c for c in found if c.least <= nargs and (c.most is None or nargs <= c.most)]
                     ref.local_target = fits[0].key if len(fits) == 1 and fits[0].defined else None
                     break
+                here = _join(*parts[:i])
+                if i and (here in self._based or (here not in self._classes and here not in self._namespaces)):
+                    break  # members we cannot see (a base class, or a class defined in another file) may hide it
 
 
 class CppAdapter:
