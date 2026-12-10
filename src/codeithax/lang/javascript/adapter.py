@@ -102,8 +102,9 @@ def _jsdoc(comment: str) -> str:
     return "\n".join(_LEAD_STAR.sub("", line.strip()).strip() for line in lines).strip()
 
 
-# The ``*`` that starts a JSDoc line, but not the first of ``**bold**`` on a line written without one.
-_LEAD_STAR = re.compile(r"^\*(?!\*)")
+# The ``*`` (or ``**`` before a space) that starts a JSDoc line, but not the first of ``**bold**`` on a
+# line written without one.
+_LEAD_STAR = re.compile(r"^\*\*(?=\s|$)|^\*(?!\*)")
 
 
 def _dotted(node: Node | None) -> str | None:

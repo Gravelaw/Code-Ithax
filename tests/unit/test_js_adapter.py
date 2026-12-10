@@ -462,3 +462,6 @@ def test_jsdoc_keeps_markdown_bold() -> None:
     facts = ts("/**\n * Adds.\n * **Fast** path.\n**Bold** without a star.\n */\nexport function add() {}\n")
     assert facts.definitions[-1].docstring == "Adds.\n**Fast** path.\n**Bold** without a star."
     assert ts("/** **One** line. */\nfunction f() {}\n").definitions[-1].docstring == "**One** line."
+    assert ts("/**\n ** Double stars.\n ** **Bold**.\n **/\nfunction g() {}\n").definitions[-1].docstring == (
+        "Double stars.\n**Bold**."
+    )

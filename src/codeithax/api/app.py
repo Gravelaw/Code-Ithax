@@ -210,14 +210,15 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         return await call(services.project_stats, ws, group_by, prefix, include_tests, include_generated, limit)
 
     @app.get("/api/v1/ws/{ws}/editor", response_model=m.EditorLinksOut)
-    async def editor_links(ws: str, id: str) -> dict[str, Any]:
-        """Where a symbol is on disk, and links that open it in VS Code or a JetBrains IDE."""
-        return await call(services.editor_links, ws, id)
+    async def editor_links(ws: str, id: str = "", path: str = "") -> dict[str, Any]:
+        """Where a symbol (id) or an indexed file (path, first line) is on disk, and links that open it
+        in VS Code or a JetBrains IDE. Give one of id and path."""
+        return await call(services.editor_links, ws, id, path)
 
     @app.post("/api/v1/ws/{ws}/editor/open", response_model=m.EditorOpenOut)
-    async def editor_open(ws: str, id: str) -> dict[str, Any]:
-        """Run the user's editor command on a symbol (409 when none is set)."""
-        return await call(services.open_in_editor, ws, id)
+    async def editor_open(ws: str, id: str = "", path: str = "") -> dict[str, Any]:
+        """Run the user's editor command on a symbol (id) or an indexed file (path); 409 when none is set."""
+        return await call(services.open_in_editor, ws, id, path)
 
     @app.get("/api/v1/settings/editor", response_model=m.EditorCommand)
     async def editor_command() -> dict[str, Any]:

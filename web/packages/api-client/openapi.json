@@ -1568,7 +1568,7 @@
     },
     "/api/v1/ws/{ws}/editor": {
       "get": {
-        "description": "Where a symbol is on disk, and links that open it in VS Code or a JetBrains IDE.",
+        "description": "Where a symbol (id) or an indexed file (path, first line) is on disk, and links that open it\nin VS Code or a JetBrains IDE. Give one of id and path.",
         "operationId": "editor_links_api_v1_ws__ws__editor_get",
         "parameters": [
           {
@@ -1582,8 +1582,18 @@
           {
             "in": "query",
             "name": "id",
-            "required": true,
+            "required": false,
             "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "default": "",
               "type": "string"
             }
           }
@@ -1615,7 +1625,7 @@
     },
     "/api/v1/ws/{ws}/editor/open": {
       "post": {
-        "description": "Run the user's editor command on a symbol (409 when none is set).",
+        "description": "Run the user's editor command on a symbol (id) or an indexed file (path); 409 when none is set.",
         "operationId": "editor_open_api_v1_ws__ws__editor_open_post",
         "parameters": [
           {
@@ -1629,8 +1639,18 @@
           {
             "in": "query",
             "name": "id",
-            "required": true,
+            "required": false,
             "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "default": "",
               "type": "string"
             }
           }
