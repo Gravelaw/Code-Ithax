@@ -315,7 +315,8 @@ def test_follow_ups_in_extraction() -> None:
         "namespace A.B { export function f() {} }\n"
         "namespace A { export function g() {} }\n"  # A reopened: one namespace A
         "class C {\n  'x~2'() {}\n  'a:b'() {}\n  'two words'() {}\n  ok() {}\n"
-        "  m() { const arrow = () => this.ok(); function plain() { this.ok(); } }\n}\n"
+        "  m() { const arrow = () => this.ok(); function plain() { this.ok(); }\n"
+        "    [1].map(function () { this.ok(); }); [2].map(() => this.ok()); }\n}\n"
         "function e() {}\n"
         'export { e } from "./z";\n'  # a re-export binds no local e
         "e();\n"
@@ -326,7 +327,8 @@ def test_follow_ups_in_extraction() -> None:
     doc = next(d.docstring for d in facts.definitions if d.qualname == "make")
     assert doc == "Makes boxes.\nTwo lines."
     oks = {(r.src_qualname, r.local_target) for r in facts.references if r.name == "ok"}
-    assert oks == {("C.m.arrow", "C.ok"), ("C.m.plain", None)}  # a `function` has its own `this`
+    # A `function` has its own `this`, declared or as a callback; an arrow keeps the method's.
+    assert oks == {("C.m.arrow", "C.ok"), ("C.m.plain", None), ("C.m", None), ("C.m", "C.ok")}
     assert ("<module>", "e") in {(r.src_qualname, r.local_target) for r in facts.references if r.name == "e"}
     for d in facts.definitions:
         assert SymbolId.parse(make_id("ts", "src/m.ts", d.qualname)).qualname == d.qualname

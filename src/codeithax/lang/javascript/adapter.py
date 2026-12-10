@@ -424,9 +424,11 @@ class _Extractor:
         """Calls and ``new`` in an expression or statement, nested functions included: a callback is not a
         symbol, so its calls belong to the owner."""
         refs = self.facts.references
-        stack = [node]
+        stack: list[tuple[Node, str | None]] = [(node, class_q)]
         while stack:
-            n = stack.pop()
+            n, this_q = stack.pop()
+            if n.type in {"function_expression", "function", "generator_function"}:
+                this_q = None  # a `function` callback has its own `this`; an arrow keeps the outer one
             if n.type in _NOT_WALKED:
                 continue
             kids = list(n.named_children)
@@ -445,17 +447,17 @@ class _Extractor:
                 elif obj is not None and fn is not None:
                     attr = _text(fn.child_by_field_name("property"))
                     call = Reference(owner_q, attr, EdgeKind.CALLS, line, col, arg_text)
-                    if obj.type == "this" and class_q is not None:
-                        call.local_target = f"__member__:{class_q}:{attr}"
+                    if obj.type == "this" and this_q is not None:
+                        call.local_target = f"__member__:{this_q}:{attr}"
                     elif obj.type != "super":
                         call.qualifier = _dotted(obj)
                     refs.append(call)
                     if _dotted(obj) is None:
-                        stack.append(obj)  # a computed object: `make().run()` calls make too
+                        stack.append((obj, this_q))  # a computed object: `make().run()` calls make too
                 elif fn is not None:
-                    stack.append(fn)
+                    stack.append((fn, this_q))
                 kids = [args] if args is not None else []
-            stack.extend(reversed(kids))
+            stack.extend((k, this_q) for k in reversed(kids))
 
     def _resolve_locals(self) -> None:
         aliases = self._local_aliases
