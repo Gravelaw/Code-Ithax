@@ -12,7 +12,7 @@ if (root) {
   createRoot(root).render(
     <StrictMode>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <App api={createApiClient()} />
+        <App api={createApiClient()} events="browser" />
       </QueryClientProvider>
     </StrictMode>,
   );
