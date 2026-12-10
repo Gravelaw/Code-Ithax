@@ -14,6 +14,8 @@ maps it to its own files:
 The configs are read once per full index pass and kept in index.db, so a pass over a few files maps
 imports the same way the last full pass did. A change to one of these files makes the watcher run a
 full pass (``is_config_file``), and a changed mapping decides every import again.
+A base config reached through ``extends`` whose name is not ``tsconfig*.json`` is read again only on
+the next full pass.
 """
 
 from __future__ import annotations
@@ -34,7 +36,8 @@ from codeithax.lang.javascript.adapter import module_name
 log = get_logger("index")
 
 _BUILD_DIRS = ("dist/", "lib/", "build/", "out/")
-_JSONC = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/|,(?=\s*[}\]])', re.S)
+_COMMENTS = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/', re.S)
+_TRAILING_COMMAS = re.compile(r'"(?:\\.|[^"\\])*"|,(?=\s*[}\]])', re.S)
 
 
 def is_config_file(name: str) -> bool:
@@ -42,11 +45,16 @@ def is_config_file(name: str) -> bool:
     return name in {"package.json", "jsconfig.json"} or (name.startswith("tsconfig") and name.endswith(".json"))
 
 
+def _strings_only(m: re.Match[str]) -> str:
+    return m.group(0) if m.group(0).startswith('"') else ""
+
+
 def _load_jsonc(path: Path) -> dict[str, Any] | None:
     """A JSON file that may hold comments and trailing commas, as tsconfig files do."""
     try:
         text = path.read_text(encoding="utf-8-sig")
-        data = json.loads(_JSONC.sub(lambda m: m.group(0) if m.group(0).startswith('"') else "", text))
+        # Comments first: a comma before a comment and then a brace is still a trailing comma.
+        data = json.loads(_TRAILING_COMMAS.sub(_strings_only, _COMMENTS.sub(_strings_only, text)))
     except (OSError, ValueError) as e:
         log.info("cannot read %s: %s", path, e)
         return None
@@ -90,10 +98,13 @@ class JsConfig:
                 out += [module_name(_rel(base, t.replace("*", star, 1))) for t in targets]
             if base_url is not None:
                 out.append(module_name(_rel(base_url, spec)))
-        for pkg, (pfolder, entries) in self.packages.items():
+        parts = spec.split("/")
+        pkg = "/".join(parts[:2] if spec.startswith("@") else parts[:1])  # a package name has no other "/"
+        if pkg in self.packages:
+            pfolder, entries = self.packages[pkg]
             if spec == pkg:
                 out += [module_name(_rel(pfolder, e)) for e in entries]
-            elif spec.startswith(pkg + "/"):
+            else:
                 sub = spec[len(pkg) + 1 :]
                 out += [module_name(_rel(pfolder, sub)), module_name(_rel(pfolder, "src", sub))]
         return [m for m in out if not m.startswith("/..")]
@@ -154,7 +165,10 @@ def _entries(data: dict[str, Any]) -> list[str]:
     """A package's entry files, best first, with their ``src/`` counterparts for built ones."""
     found: list[str] = []
     exports = data.get("exports")
-    dot = exports.get(".") if isinstance(exports, dict) else exports
+    if isinstance(exports, dict) and not any(k.startswith(".") for k in exports):
+        dot: Any = exports  # conditions without subpaths stand for ".": {"import": ..., "require": ...}
+    else:
+        dot = exports.get(".") if isinstance(exports, dict) else exports
     if isinstance(dot, dict):
         found += [v for k in ("source", "types", "import", "require", "default") if isinstance(v := dot.get(k), str)]
     elif isinstance(dot, str):

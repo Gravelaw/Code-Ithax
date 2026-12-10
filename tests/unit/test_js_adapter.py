@@ -335,6 +335,30 @@ def test_follow_ups_in_extraction() -> None:
     assert module_name("src/types.d.mts") == "/src/types"
 
 
+def test_this_inside_nested_functions_methods_and_classes() -> None:
+    facts = ts(
+        "class C {\n  ok() {}\n"
+        "  m() {\n"
+        "    [1].map(() => { function g() { this.ok(); } });\n"  # a declaration inside an arrow
+        "    const o = { k() { this.ok(); } };\n"  # an object-literal method
+        "    const K = class { z() { this.ok(); } };\n"  # a class expression
+        "    this.ok();\n"  # the method's own `this`
+        "  }\n"
+        "  [Symbol.iterator]() { this.ok(); }\n"  # a computed name: walked from the method node itself
+        "  [k] = function () { this.ok(); };\n"  # a computed-name field holding a function: its own this
+        "}\n"
+    )
+    oks = [(r.src_qualname, r.local_target) for r in facts.references if r.name == "ok"]
+    assert [t for _q, t in oks].count("C.ok") == 2  # the two methods' own this.ok(), nothing nested
+    assert ("C.m", "C.ok") in oks
+
+
+def test_a_namespace_reopened_after_a_class_of_its_name_stays_one() -> None:
+    facts = ts("class A {}\nnamespace A { export function f() {} }\nnamespace A { export function g() {} }\n")
+    names = [d.qualname for d in facts.definitions if d.qualname != "<module>"]
+    assert names == ["A", "A~2", "A~2.f", "A~2.g"]
+
+
 def test_require_edge_cases() -> None:
     facts = js('const [first] = require("./list");\nconst name = "x";\nrequire(name);\n')
     assert ("/src/list", EdgeKind.IMPORTS) in {(r.name, r.kind) for r in facts.references}
