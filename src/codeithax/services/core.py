@@ -275,7 +275,7 @@ class Services:
             raise CodeIthaxError("bad_symbol_id", str(e)) from e
 
     SYMBOL_KINDS = tuple(k.name.lower() for k in SymbolKind)
-    LANG_ALIASES: ClassVar[dict[str, str]] = {"python": "py"}
+    LANG_ALIASES: ClassVar[dict[str, str]] = {"python": "py", "javascript": "js", "typescript": "ts"}
 
     @staticmethod
     def _names(value: str | list[str] | None) -> list[str]:
