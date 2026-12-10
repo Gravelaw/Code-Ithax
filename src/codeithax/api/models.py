@@ -1,0 +1,98 @@
+"""Response models for the REST API. They document and check the shapes the service layer returns,
+so the OpenAPI schema (and the TypeScript client generated from it) names every field."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel
+
+
+class WorkspaceOut(BaseModel):
+    id: str
+    root: str
+    name: str
+    trusted: bool
+    counts: dict[str, int]
+
+
+class SymbolOut(BaseModel):
+    id: str
+    kind: str
+    name: str
+    qualname: str
+    path: str
+    lang: str
+    start_line: int
+    end_line: int
+    signature: str | None
+    docstring: str | None
+    parent_id: str | None
+    is_test: bool
+
+
+class EdgeOut(BaseModel):
+    other_id: str
+    other_name: str
+    other_path: str
+    kind: str
+    confidence: Literal["high", "medium", "low"]
+    resolver: str
+    line: int | None
+    args: str | None
+
+
+class SymbolSearchOut(BaseModel):
+    items: list[SymbolOut]
+    limit: int
+    offset: int
+    kind: list[str]
+    lang: list[str]
+
+
+class SymbolDetailOut(SymbolOut):
+    children: list[SymbolOut]
+    callers: list[EdgeOut]
+    callees: list[EdgeOut]
+
+
+class EdgesOut(BaseModel):
+    items: list[EdgeOut]
+
+
+class OutlineItemOut(SymbolOut):
+    children: list[SymbolOut]
+
+
+class OutlineOut(BaseModel):
+    path: str
+    items: list[OutlineItemOut]
+
+
+class FileStatusItemOut(BaseModel):
+    path: str
+    lang: str
+    status: Literal["fresh", "stale", "failed", "skipped"]
+    state: str
+    size: int
+    mtime_ns: int
+    parse_errors: int
+    error: str | None
+    indexed_at: str
+
+
+class FileStatusOut(BaseModel):
+    counts: dict[str, int]
+    items: list[FileStatusItemOut]
+    limit: int
+    offset: int
+
+
+class SourceOut(BaseModel):
+    path: str
+    lang: str
+    start_line: int
+    end_line: int
+    total_lines: int
+    lines: list[str]
+    stale: bool

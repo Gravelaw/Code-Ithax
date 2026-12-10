@@ -91,6 +91,28 @@ def test_search_symbol_and_edges(client: TestClient, services: Services, py_smal
     assert [i["name"] for i in outline["items"]] == ["geometry"]
 
 
+def test_source_and_typed_schema(client: TestClient, services: Services, py_small: Path) -> None:
+    wid = _open_and_index(client, services, py_small)
+    out = client.get(f"/api/v1/ws/{wid}/source", params={"path": "pkg/geometry.py", "start": 1, "end": 1}).json()
+    assert out == {
+        "path": "pkg/geometry.py",
+        "lang": "py",
+        "start_line": 1,
+        "end_line": 1,
+        "total_lines": out["total_lines"],
+        "lines": ['"""Shapes."""'],
+        "stale": False,
+    }
+    r = client.get(f"/api/v1/ws/{wid}/source", params={"path": "../x.py"})
+    assert r.status_code == 400 and r.json()["code"] == "bad_request"
+    # Every route the UI reads has a named response schema, so the generated client is typed.
+    schema = client.get("/openapi.json").json()
+    names = set(schema["components"]["schemas"])
+    assert {"WorkspaceOut", "SymbolSearchOut", "SymbolDetailOut", "EdgesOut", "FileStatusOut", "SourceOut"} <= names
+    search = schema["paths"]["/api/v1/ws/{ws}/symbols"]["get"]["responses"]["200"]["content"]["application/json"]
+    assert search["schema"]["$ref"].endswith("/SymbolSearchOut")
+
+
 def test_file_status(client: TestClient, services: Services, py_small: Path) -> None:
     wid = _open_and_index(client, services, py_small)
     out = client.get(f"/api/v1/ws/{wid}/files").json()
@@ -158,6 +180,9 @@ def test_websocket_hello_request_and_events(client: TestClient, services: Servic
         params = {"wid": wid, "started_by": "robot"}
         ws.send_text(json.dumps({"type": "request", "id": 12, "method": "start_index", "params": params}))
         assert ws.receive_json()["error"]["detail"] == "started_by must be user or agent"
+        params = {"wid": wid, "path": "pkg/app.py", "start": 1, "end": 1}
+        ws.send_text(json.dumps({"type": "request", "id": 14, "method": "file_source", "params": params}))
+        assert ws.receive_json()["result"]["lines"] == ["from pkg.geometry import Circle, square"]
         ws.send_text(json.dumps({"type": "request", "id": 13, "method": "list_workspaces", "params": {}}))
         assert ws.receive_json()["id"] == 13
 
@@ -205,6 +230,8 @@ async def test_mcp_tools_local(services: Services, py_small: Path) -> None:
     args = {"workspace": wid, "query": "circle", "kind": ["class"], "lang": ["py"]}
     classes = await _tool(mcp, "search_symbols", args)
     assert [i["id"] for i in classes["items"]] == ["py:pkg/geometry.py:Circle"]
+    src = await _tool(mcp, "file_source", {"workspace": wid, "path": "pkg/app.py", "start": 1, "end": 1})
+    assert src["lines"] == ["from pkg.geometry import Circle, square"]
     one = await _tool(mcp, "search_symbols", {"workspace": wid, "query": "circle", "kind": "class"})
     assert [i["id"] for i in one["items"]] == ["py:pkg/geometry.py:Circle"]
     with pytest.raises(ToolError, match="unknown kind"):
@@ -248,3 +275,13 @@ def test_explains_when_web_app_is_not_built(services: Services, tmp_path: Path) 
         c.headers["Authorization"] = f"Bearer {TOKEN}"
         r = c.get("/")
         assert r.status_code == 503 and "not built" in r.text
+
+
+def test_response_literals_match_the_enums() -> None:
+    """REST validates responses against the models, so a value outside a Literal would be a 500."""
+    from typing import get_args
+
+    from codeithax.api.models import EdgeOut
+    from codeithax.core.models import Confidence
+
+    assert set(get_args(EdgeOut.model_fields["confidence"].annotation)) == {c.name.lower() for c in Confidence}

@@ -18,6 +18,8 @@ no code yet.
 | IDX-01 Index a folder, respecting .gitignore and skipping build folders | partial | `index/indexer.py` | `tests/unit/test_store.py::test_gitignore_respected` |
 | IDX-04 Stable symbol IDs | done | `core/ids.py` | `tests/unit/test_ids.py` |
 | NAV-01 Symbol search by name, qualified name, kind and language (service, REST, WebSocket, MCP; UI search box comes with the tree view) | done | `store/repo.py`, `services/core.py`, `api/app.py`, `mcp/server.py` | `tests/unit/test_store.py::test_docstring_search`, `tests/unit/test_search.py`, `tests/integration/test_api.py::test_search_symbol_and_edges` |
+| NAV-02 Source text for the inspector's Code tab and agents (REST `/source`, WebSocket `file_source`, MCP `file_source`); go to definition and references come with the Explorer | partial | `services/core.py`, `api/app.py`, `mcp/server.py` | `tests/unit/test_source.py`, `tests/integration/test_api.py::test_source_and_typed_schema` |
+| (arch) Typed REST responses, so the generated TypeScript client is typed (architecture: API contract) | done | `api/models.py`, `api/app.py` | `tests/integration/test_api.py::test_source_and_typed_schema` |
 | (arch) MCP tools for agents (spec: MCP tools section) | partial | `mcp/server.py` | `tests/integration/test_api.py::test_mcp_tools_local` |
 | (arch) REST API with problem-details errors (ADR-23) | done | `api/app.py` | `tests/integration/test_api.py::test_errors_are_problem_details` |
 | (arch) Job runner: jobs never left queued or running after a stop (build plan, Phase 0) | done | `runner/jobs.py`, `services/workspaces.py` | `tests/unit/test_integrity.py::test_shutdown_records_jobs_that_never_started`, `tests/unit/test_integrity.py::test_jobs_left_by_a_stopped_server_are_marked_failed` |
