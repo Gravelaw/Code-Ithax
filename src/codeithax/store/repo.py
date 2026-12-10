@@ -879,6 +879,30 @@ class Store:
             for r in rows
         ]
 
+    def file_links(self, kinds: Sequence[EdgeKind], min_confidence: Confidence) -> list[tuple[str, str, str, int]]:
+        """Edges between symbols in different files, counted per (source file, target file, kind)."""
+        marks = ",".join("?" * len(kinds))
+        rows = self._read(
+            f"""SELECT sp.s, dp.s, e.kind, COUNT(*)
+                FROM idx.edges e
+                JOIN idx.symbols s ON s.sid=e.src JOIN idx.files sf ON sf.id=s.file_id
+                JOIN idx.strs sp ON sp.id=sf.path_sid
+                JOIN idx.symbols d ON d.sid=e.dst JOIN idx.files df ON df.id=d.file_id
+                JOIN idx.strs dp ON dp.id=df.path_sid
+                WHERE e.state=0 AND e.kind IN ({marks}) AND e.confidence>=? AND sf.id<>df.id
+                GROUP BY sp.s, dp.s, e.kind""",
+            (*[int(k) for k in kinds], int(min_confidence)),
+        )
+        return [(str(r[0]), str(r[1]), EdgeKind(r[2]).name.lower(), int(r[3])) for r in rows]
+
+    def symbol_counts(self) -> dict[str, int]:
+        """Path -> number of symbols in the file (its module symbol included)."""
+        rows = self._read(
+            """SELECT p.s, COUNT(sy.sid) FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid
+               LEFT JOIN idx.symbols sy ON sy.file_id=f.id GROUP BY f.id"""
+        )
+        return {str(r[0]): int(r[1]) for r in rows}
+
     def counts(self) -> dict[str, int]:
         row = self._read(
             """SELECT (SELECT COUNT(*) FROM idx.files) AS files, (SELECT COUNT(*) FROM idx.symbols) AS symbols,

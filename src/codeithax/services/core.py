@@ -12,7 +12,7 @@ from codeithax import API_VERSION, __version__
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.events import EventBus
 from codeithax.core.ids import SymbolId, SymbolIdError
-from codeithax.core.models import EdgeKind, SymbolKind
+from codeithax.core.models import Confidence, EdgeKind, SymbolKind
 from codeithax.index.indexer import default_adapters, index_workspace
 from codeithax.index.watcher import Watcher
 from codeithax.runner.jobs import JobContext, JobManager
@@ -31,6 +31,8 @@ CAPABILITIES = [
     "files.source",
     "nav.definition",
     "nav.references",
+    "graph.calls",
+    "graph.modules",
     "jobs",
     "events.seq",
 ]
@@ -355,6 +357,121 @@ class Services:
             "limit": limit,
             "offset": offset,
             "items": [asdict(r) for r in rows],
+        }
+
+    MAX_DEPTH = 5  # the spec caps graph depth at 5
+
+    @staticmethod
+    def _confidence(value: str) -> Confidence:
+        try:
+            return Confidence[value.upper()]
+        except KeyError:
+            raise CodeIthaxError("bad_request", "min_confidence must be low, medium or high") from None
+
+    def call_hierarchy(
+        self,
+        wid: str,
+        symbol_id: str,
+        direction: str = "in",
+        depth: int = 1,
+        min_confidence: str = "low",
+        limit: int = 200,
+    ) -> dict[str, Any]:
+        """Callers (direction "in") or callees ("out") of a symbol, breadth first to ``depth`` levels,
+        through call edges at ``min_confidence`` or above. ``nodes`` holds each symbol once with the
+        level it was first reached at; ``truncated`` is set when ``limit`` nodes cut the walk short."""
+        self._check_id(symbol_id)
+        if direction not in {"in", "out"}:
+            raise CodeIthaxError("bad_request", "direction must be 'in' or 'out'")
+        if not 1 <= depth <= self.MAX_DEPTH:
+            raise CodeIthaxError("bad_request", f"depth must be 1 to {self.MAX_DEPTH}")
+        floor, limit = self._confidence(min_confidence), max(1, min(limit, 1000))
+        store = self.workspaces.get(wid).store
+        with store.snapshot():
+            root = store.get_symbol(symbol_id)
+            if root is None:
+                raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
+            nodes = {root.id: {"id": root.id, "name": root.name, "path": root.path, "depth": 0}}
+            edges: list[dict[str, Any]] = []
+            frontier, truncated = [root.id], False
+            for level in range(1, depth + 1):
+                reached: list[str] = []
+                for sid in frontier:
+                    for e in store.edges(sid, direction):
+                        if Confidence[e.confidence.upper()] < floor:
+                            continue
+                        if e.other_id not in nodes:
+                            if len(nodes) >= limit:
+                                truncated = True
+                                continue
+                            nodes[e.other_id] = {"id": e.other_id, "name": e.other_name, "path": e.other_path}
+                            nodes[e.other_id]["depth"] = level
+                            reached.append(e.other_id)
+                        src, dst = (e.other_id, sid) if direction == "in" else (sid, e.other_id)
+                        edges.append(
+                            {"src": src, "dst": dst, "confidence": e.confidence, "resolver": e.resolver, "line": e.line}
+                        )
+                frontier = reached
+        return {
+            "root": root.id,
+            "direction": direction,
+            "depth": depth,
+            "nodes": list(nodes.values()),
+            "edges": edges,
+            "truncated": truncated,
+        }
+
+    GRAPH_KINDS = (EdgeKind.CALLS, EdgeKind.IMPORTS, EdgeKind.INHERITS)
+
+    def module_graph(
+        self, wid: str, path_prefix: str = "", level: str = "folder", min_confidence: str = "low", limit: int = 200
+    ) -> dict[str, Any]:
+        """Files or folders under ``path_prefix`` and the dependencies between them (calls, imports,
+        inherits), each link counting the symbol-level edges it stands for. Links that leave the
+        prefix are counted on their node as ``external_out``/``external_in``. With more than ``limit``
+        nodes, the ones with the most symbols are kept and ``truncated`` is set."""
+        if level not in {"file", "folder"}:
+            raise CodeIthaxError("bad_request", "level must be 'file' or 'folder'")
+        floor, limit = self._confidence(min_confidence), max(1, min(limit, 2000))
+        prefix = path_prefix.strip("/")
+        store = self.workspaces.get(wid).store
+
+        def node(path: str) -> str | None:
+            if prefix and path != prefix and not path.startswith(prefix + "/"):
+                return None
+            return path if level == "file" else (path.rsplit("/", 1)[0] if "/" in path else ".")
+
+        with store.snapshot():
+            sizes = store.symbol_counts()
+            links = store.file_links(self.GRAPH_KINDS, floor)
+        nodes: dict[str, dict[str, Any]] = {}
+        for path, n in sizes.items():
+            if (key := node(path)) is not None:
+                entry = nodes.setdefault(
+                    key, {"id": key, "files": 0, "symbols": 0, "external_out": 0, "external_in": 0}
+                )
+                entry["files"] += 1
+                entry["symbols"] += n
+        truncated = len(nodes) > limit
+        if truncated:
+            keep = sorted(nodes.values(), key=lambda x: (-x["symbols"], x["id"]))[:limit]
+            nodes = {x["id"]: x for x in keep}
+        counted: dict[tuple[str, str, str], int] = {}
+        for src_path, dst_path, kind, n in links:
+            a, b = node(src_path), node(dst_path)
+            if a is not None and b is not None:
+                if a != b and a in nodes and b in nodes:
+                    counted[(a, b, kind)] = counted.get((a, b, kind), 0) + n
+            elif a is not None and a in nodes:
+                nodes[a]["external_out"] += n
+            elif b is not None and b in nodes:
+                nodes[b]["external_in"] += n
+        return {
+            "path_prefix": prefix,
+            "level": level,
+            "nodes": sorted(nodes.values(), key=lambda x: x["id"]),
+            "edges": [{"src": a, "dst": b, "kind": k, "count": n} for (a, b, k), n in sorted(counted.items())],
+            "truncated": truncated,
         }
 
     def file_outline(self, wid: str, path: str) -> dict[str, Any]:
