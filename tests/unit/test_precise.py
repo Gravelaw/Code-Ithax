@@ -230,6 +230,115 @@ def test_jedi_never_imports_a_workspace_package_an_import_finder_maps(
     assert not marker.exists()
 
 
+def test_the_guard_ignores_what_the_server_imported_from_elsewhere(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The server imported ``ithax_probe2`` from a folder the helper does not search (PYTHONPATH, say),
+    and an editable install maps the same name to the workspace: the helper's import would run the
+    workspace's copy, so the guard must refuse."""
+    import importlib.abc
+    import importlib.machinery
+    import importlib.util
+    import sys
+    from types import ModuleType
+
+    from codeithax.precise.jedi_upgrade import loads_from
+
+    elsewhere = _write(tmp_path / "elsewhere", {"ithax_probe2/__init__.py": ""})
+    root = _write(tmp_path / "p", {"ithax_probe2/__init__.py": ""}).resolve()
+
+    class Editable(importlib.abc.MetaPathFinder):
+        def find_spec(
+            self, name: str, path: object, target: ModuleType | None = None
+        ) -> importlib.machinery.ModuleSpec | None:
+            if name != "ithax_probe2":
+                return None
+            pkg = root / "ithax_probe2"
+            return importlib.util.spec_from_file_location(
+                name, pkg / "__init__.py", submodule_search_locations=[str(pkg)]
+            )
+
+    monkeypatch.setattr(sys, "meta_path", [*sys.meta_path, Editable()])  # after the path finder
+    monkeypatch.syspath_prepend(str(elsewhere))
+    try:
+        importlib.import_module("ithax_probe2")  # the server's copy, from outside the workspace
+        helper_path = [p for p in sys.path if p != str(elsewhere)]
+        assert loads_from("ithax_probe2", root, helper_path)
+        assert not loads_from("json", root, helper_path)  # the check is not refusing everything
+    finally:
+        sys.modules.pop("ithax_probe2", None)
+
+
+def test_no_compiled_module_loads_once_the_site_pth_files_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``pip install -e .`` after the server started adds a .pth file; a helper started later would have
+    an import finder the server lacks, so the guard refuses every compiled load until they match."""
+    from codeithax.precise import jedi_upgrade
+
+    site_dir = tmp_path / "site"
+    site_dir.mkdir()
+    monkeypatch.setattr(jedi_upgrade.pysite, "getsitepackages", lambda: [str(site_dir)])
+    monkeypatch.setattr(jedi_upgrade.pysite, "ENABLE_USER_SITE", False)
+    monkeypatch.setattr(jedi_upgrade, "_SITE_AT_START", jedi_upgrade.site_fingerprint())
+    loaded: list[str] = []
+
+    def real(state: object, *, dotted_name: str, sys_path: list[str], **kw: object) -> object:
+        loaded.append(dotted_name)
+        return object()
+
+    monkeypatch.setattr(jedi_upgrade, "_real_load", real)
+    monkeypatch.setattr(jedi_upgrade, "_workspace", (tmp_path / "ws").resolve())
+    assert jedi_upgrade._guarded_load(None, dotted_name="json", sys_path=[]) is not None
+    (site_dir / "__editable__.proj-0.1.pth").write_text("import __editable___proj_finder\n")
+    assert jedi_upgrade._guarded_load(None, dotted_name="json", sys_path=[]) is None
+    assert loaded == ["json"]  # the second load never reached the import
+
+
+def test_every_finder_is_asked_not_only_the_first(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The path finder answers first with a copy outside the workspace; a later finder maps the same
+    name into it. The helper's finder order may differ, so the guard must refuse."""
+    import importlib.abc
+    import importlib.machinery
+    import importlib.util
+    import sys
+    from types import ModuleType
+
+    from codeithax.precise.jedi_upgrade import loads_from
+
+    elsewhere = _write(tmp_path / "elsewhere", {"ithax_probe3/__init__.py": ""})
+    root = _write(tmp_path / "p", {"ithax_probe3/__init__.py": ""}).resolve()
+
+    class Later(importlib.abc.MetaPathFinder):
+        def find_spec(
+            self, name: str, path: object, target: ModuleType | None = None
+        ) -> importlib.machinery.ModuleSpec | None:
+            if name != "ithax_probe3":
+                return None
+            pkg = root / "ithax_probe3"
+            return importlib.util.spec_from_file_location(
+                name, pkg / "__init__.py", submodule_search_locations=[str(pkg)]
+            )
+
+    monkeypatch.setattr(sys, "meta_path", [*sys.meta_path, Later()])
+    assert importlib.machinery.PathFinder.find_spec("ithax_probe3", [str(elsewhere)]) is not None
+    assert loads_from("ithax_probe3", root, [str(elsewhere)])
+
+
+def test_the_helper_drops_python_variables_the_server_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+    from types import SimpleNamespace
+
+    from codeithax.precise import jedi_upgrade
+
+    monkeypatch.setenv("PYTHONUSERBASE", "/elsewhere")
+    assert "PYTHONUSERBASE" in jedi_upgrade.helper_env()
+    flags = SimpleNamespace(ignore_environment=1, no_user_site=sys.flags.no_user_site)
+    monkeypatch.setattr(jedi_upgrade.sys, "flags", flags)
+    env = jedi_upgrade.helper_env()
+    assert "PYTHONUSERBASE" not in env and "PATH" in env
+
+
 def test_a_confirmed_call_is_listed_once(tmp_path: Path, services: Services) -> None:
     root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": USER.replace("e.start()", "e.start()\n    make()")})
     wid = str(services.open_workspace(root)["id"])
@@ -239,6 +348,84 @@ def test_a_confirmed_call_is_listed_once(tmp_path: Path, services: Services) -> 
     calls = [(i["user_name"], i["kind"], i["line"]) for i in refs["items"] if i["kind"] == "calls"]
     assert calls == [("go", "calls", 5), ("go", "calls", 7)]  # make() was import-bound, then confirmed
     assert refs["total"] == len(refs["items"])
+
+
+def test_jedi_never_puts_the_workspace_on_the_server_path(tmp_path: Path) -> None:
+    import sys
+    import time
+
+    from codeithax.precise.jedi_upgrade import CallSite, JediResolver
+
+    code = (
+        "import json, os, collections\n\n\ndef go():\n"
+        "    json.dumps(1)\n    os.path.join('a')\n    collections.Counter()\n"
+    )
+    root = _write(tmp_path / "p", {"m.py": code}).resolve()
+    seen: list[bool] = []
+    stop = threading.Event()
+
+    def watch() -> None:  # another server thread, looking at the path imports use
+        while not stop.is_set():
+            if str(root) in list(sys.path):
+                seen.append(True)
+            time.sleep(0)  # yield the GIL, or Jedi crawls while this thread spins
+
+    t = threading.Thread(target=watch)
+    t.start()
+    try:
+        sites = [CallSite(1, 5, 4, "dumps"), CallSite(2, 6, 4, "join"), CallSite(3, 7, 4, "Counter")]
+        JediResolver(root).resolve("m.py", code.encode(), sites)
+    finally:
+        stop.set()
+        t.join()
+    assert not seen
+
+
+def test_the_helper_gets_no_secrets_and_stops_on_close(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import jedi
+
+    from codeithax.precise import jedi_upgrade
+    from codeithax.precise.jedi_upgrade import CallSite, JediResolver, close_helper
+
+    monkeypatch.setenv("CODEITHAX_TEST_SECRET", "s3cret")
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    env = jedi_upgrade.helper_env()
+    assert "CODEITHAX_TEST_SECRET" not in env and "PYTHONPATH" not in env and "PATH" in env
+    close_helper()
+    created: list[dict[str, str] | None] = []
+    real = jedi.create_environment
+
+    def spy(path: str, **kw: object) -> object:
+        created.append(kw.get("env_vars"))  # type: ignore[arg-type]
+        return real(path, **kw)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(jedi, "create_environment", spy)
+    root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": USER})
+    JediResolver(root).resolve("b.py", USER.encode(), [CallSite(1, 6, 4, "start")])
+    assert len(created) == 1 and created[0] is not None
+    assert "CODEITHAX_TEST_SECRET" not in created[0] and "PYTHONPATH" not in created[0]
+    try:
+        # Jedi has no public way to stop its helper; if these private names change, this fails.
+        helper = jedi_upgrade._env._subprocess  # type: ignore[union-attr]
+    finally:
+        close_helper()
+    assert jedi_upgrade._env is None and helper._get_process().poll() is not None  # stopped
+
+
+def test_the_helper_starts_for_an_interpreter_jedi_calls_unsafe(
+    tmp_path: Path, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import jedi.api.environment
+
+    from codeithax.precise.jedi_upgrade import close_helper
+
+    close_helper()
+    # Jedi's check refuses user-owned interpreters (uv tool, pyenv); ours must start anyway.
+    monkeypatch.setattr(jedi.api.environment, "_is_safe", lambda path: False)
+    root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": USER})
+    index_workspace(root, store)
+    assert upgrade_calls(root, store, threading.Lock()).confirmed > 0
+    close_helper()
 
 
 def test_a_workspace_on_the_server_path_needs_trust(
