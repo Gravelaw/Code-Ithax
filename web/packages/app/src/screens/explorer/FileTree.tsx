@@ -1,6 +1,6 @@
 import { ApiError } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 import { Button, Tree, TreeItem, TreeItemContent } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { type CodeSymbol, type FileItem, KIND_TAG } from "../../model.ts";
@@ -65,12 +65,12 @@ function FileNode({ ws, file, expanded }: { ws: string; file: FileItem; expanded
   });
   const name = file.path.split("/").pop() ?? file.path;
   return (
-    <TreeItem id={`file:${file.path}`} textValue={name}>
+    <TreeItem id={`#file:${file.path}`} textValue={name}>
       <TreeItemContent>
         <Label caret>{name}</Label>
       </TreeItemContent>
       {outline.data && outline.data.items.length === 0 ? (
-        <TreeItem id={`loading:${file.path}`} textValue="No symbols">
+        <TreeItem id={`#loading:${file.path}`} textValue="No symbols">
           <TreeItemContent>
             <span className="cx-empty">No symbols.</span>
           </TreeItemContent>
@@ -84,7 +84,7 @@ function FileNode({ ws, file, expanded }: { ws: string; file: FileItem; expanded
           </SymbolNode>
         ))
       ) : (
-        <TreeItem id={`loading:${file.path}`} textValue="Loading">
+        <TreeItem id={`#loading:${file.path}`} textValue="Loading">
           <TreeItemContent>
             <span className="cx-empty">
               {!outline.isError
@@ -102,7 +102,7 @@ function FileNode({ ws, file, expanded }: { ws: string; file: FileItem; expanded
 
 function FolderNode({ ws, folder, expanded }: { ws: string; folder: Folder; expanded: Set<string> }) {
   return (
-    <TreeItem id={`dir:${folder.path}`} textValue={folder.name}>
+    <TreeItem id={`#dir:${folder.path}`} textValue={folder.name}>
       <TreeItemContent>
         <Label caret>{`${folder.name}/`}</Label>
       </TreeItemContent>
@@ -118,7 +118,7 @@ function Children({ ws, folder, expanded }: { ws: string; folder: Folder; expand
         <FolderNode key={f.path} ws={ws} folder={f} expanded={expanded} />
       ))}
       {folder.files.map((f) => (
-        <FileNode key={f.path} ws={ws} file={f} expanded={expanded.has(`file:${f.path}`)} />
+        <FileNode key={f.path} ws={ws} file={f} expanded={expanded.has(`#file:${f.path}`)} />
       ))}
     </>
   );
@@ -133,7 +133,7 @@ export function FileTree(props: {
   selected?: string;
   onSelectSymbol: (id: string) => void;
 }) {
-  const root = buildTree(props.files);
+  const root = useMemo(() => buildTree(props.files), [props.files]);
   return (
     <Tree
       aria-label="Files"
@@ -144,7 +144,7 @@ export function FileTree(props: {
       onExpandedChange={(keys) => props.onExpandedChange(new Set([...keys].map(String)))}
       onSelectionChange={(keys) => {
         const id = [...(keys as Set<string>)][0];
-        if (id && !/^(dir|file|loading):/.test(id)) props.onSelectSymbol(id);
+        if (id && !id.startsWith("#")) props.onSelectSymbol(id); // # marks folder, file and status rows
       }}
       renderEmptyState={() => <p className="cx-empty">No indexed files yet.</p>}
     >
