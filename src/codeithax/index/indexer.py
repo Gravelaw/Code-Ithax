@@ -5,15 +5,13 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import os
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
-
-import pathspec
 
 from codeithax.core.ids import normalize_path
 from codeithax.core.logging import get_logger
+from codeithax.index.ignore import IgnoreRules
 from codeithax.index.resolver import resolve_imports
 from codeithax.lang.base import LanguageAdapter
 from codeithax.lang.python.adapter import PythonAdapter
@@ -21,24 +19,6 @@ from codeithax.store.repo import Store
 
 log = get_logger("index")
 
-ALWAYS_SKIP = {
-    ".git",
-    ".hg",
-    ".svn",
-    "node_modules",
-    "__pycache__",
-    ".venv",
-    "venv",
-    ".tox",
-    ".mypy_cache",
-    ".pytest_cache",
-    ".ruff_cache",
-    "dist",
-    "build",
-    ".codeithax",
-    ".idea",
-    ".vscode",
-}
 MAX_FILE_BYTES = 2_000_000
 
 
@@ -57,33 +37,41 @@ class IndexReport:
     cancelled: bool = False
 
 
-def _ignore_spec(root: Path) -> pathspec.PathSpec[Any]:
-    lines: list[str] = []
-    for name in (".gitignore", ".codeithaxignore"):
-        f = root / name
-        if f.is_file():
-            lines += f.read_text("utf-8", "replace").splitlines()
-    return pathspec.PathSpec.from_lines("gitignore", lines)
+def adapter_for(name: str, adapters: list[LanguageAdapter]) -> LanguageAdapter | None:
+    """The adapter that reads a file with this name, if any."""
+    for ad in adapters:
+        if any(fnmatch.fnmatch(name, g) for g in ad.file_globs):
+            return ad
+    return None
 
 
-def iter_source_files(root: Path, adapters: list[LanguageAdapter]) -> Iterator[tuple[str, Path, LanguageAdapter]]:
-    spec = _ignore_spec(root)
+def iter_source_files(
+    root: Path, adapters: list[LanguageAdapter], rules: IgnoreRules | None = None
+) -> Iterator[tuple[str, Path, LanguageAdapter]]:
+    rules = rules or IgnoreRules(root)
     for dirpath, dirnames, filenames in os.walk(root):
         rel_dir = Path(dirpath).relative_to(root).as_posix()
         rel_dir = "" if rel_dir == "." else rel_dir + "/"
-        dirnames[:] = sorted(
-            d
-            for d in dirnames
-            if d not in ALWAYS_SKIP and not d.startswith(".") and not spec.match_file(rel_dir + d + "/")
-        )
+        dirnames[:] = sorted(d for d in dirnames if not rules.match(rel_dir + d, is_dir=True))
         for fn in sorted(filenames):
             rel = rel_dir + fn
-            if spec.match_file(rel):
-                continue
-            for ad in adapters:
-                if any(fnmatch.fnmatch(fn, g) for g in ad.file_globs):
-                    yield normalize_path(rel), Path(dirpath) / fn, ad
-                    break
+            ad = adapter_for(fn, adapters)
+            if ad is not None and not rules.match(rel, is_dir=False):
+                yield normalize_path(rel), Path(dirpath) / fn, ad
+
+
+def _listed_files(
+    root: Path, paths: Collection[str], adapters: list[LanguageAdapter]
+) -> list[tuple[str, Path, LanguageAdapter]]:
+    """The named files that exist and would be indexed by a full walk; the rest count as gone."""
+    rules = IgnoreRules(root)
+    out = []
+    for rel in sorted(set(paths)):
+        full = root / rel
+        ad = adapter_for(full.name, adapters)
+        if ad is not None and full.is_file() and not rules.ignored(rel):
+            out.append((normalize_path(rel), full, ad))
+    return out
 
 
 def index_workspace(
@@ -92,11 +80,18 @@ def index_workspace(
     adapters: list[LanguageAdapter] | None = None,
     progress: Callable[[float, str], None] | None = None,
     cancelled: Callable[[], bool] | None = None,
+    paths: Collection[str] | None = None,
 ) -> IndexReport:
+    """Index the workspace, or with ``paths`` only those files (workspace-relative): each is
+    re-indexed if it changed, or removed from the index if it is gone or now ignored."""
     adapters = adapters or default_adapters()
     report = IndexReport()
-    files = list(iter_source_files(root, adapters))
-    known = store.indexed_paths()
+    if paths is None:
+        files = list(iter_source_files(root, adapters))
+        known = store.indexed_paths()
+    else:
+        files = _listed_files(root, paths, adapters)
+        known = store.indexed_paths() & {normalize_path(p) for p in paths}
     total = max(len(files), 1)
     for i, (rel, path, ad) in enumerate(files):
         if cancelled and cancelled():

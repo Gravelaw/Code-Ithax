@@ -27,6 +27,7 @@ dependencies = [
   "pathspec>=1.1,<2",
   "psutil>=7,<9",
   "httpx>=0.28,<1",
+  "watchfiles>=1.1,<2",
 ]
 
 [project.scripts]

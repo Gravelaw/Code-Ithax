@@ -529,7 +529,7 @@ The hardest part of incremental indexing is inbound edges: when file A changes, 
 
 ### Incremental update flow
 
-1. watchfiles reports changes. Events are debounced for 150 ms and grouped.
+1. watchfiles reports changes (`index/watcher.py`, on by default in `codeithax serve`, off with `--no-watch`). A batch is reported once no change arrived for 150 ms, and at most 800 ms after its first change. Paths ignored by `.gitignore` at any depth or `.codeithaxignore` are dropped. A changed ignore file, a folder added, moved or deleted, or more than 500 files fall back to a full pass, which still reads only files whose size or modification time changed. Watching and parsing run no project code, so untrusted workspaces are watched too (ADR-18).
 2. Files whose content hash did not change are dropped.
 3. Changed files are parsed and extracted in the process pool.
 4. In one write transaction: replace the files' symbols and outgoing edges; compute the set of names added and removed.
@@ -537,7 +537,7 @@ The hardest part of incremental indexing is inbound edges: when file A changes, 
 6. Update agg\_edges for touched files and modules, re-anchor notes on touched symbols, mark linked coverage as stale.
 7. Emit events. The UI refreshes only visible parts.
 
-A branch switch or a large pull can change thousands of files at once. Above 500 changed files, the flow switches to a batch re-index job with a progress bar.
+A branch switch or a large pull can change thousands of files at once. Above 500 changed files, the flow switches to a full pass; showing it as a job with a progress bar is still to do.
 
 ### Performance tactics
 
