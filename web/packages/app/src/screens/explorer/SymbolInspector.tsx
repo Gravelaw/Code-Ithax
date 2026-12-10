@@ -6,7 +6,7 @@ import { must, useApi } from "../../api.tsx";
 import { type Edge, KIND_TAG, RELATIONS, type SymbolDetail } from "../../model.ts";
 import { CallTree } from "./CallTree.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
-import { type Filters, graphOnlyNarrowed, listNarrowed, passes } from "./FocusFilters.tsx";
+import { type Filters, isNarrowed, passes, showsSymbol } from "./FocusFilters.tsx";
 import { OpenInEditor } from "./OpenInEditor.tsx";
 import { References } from "./References.tsx";
 
@@ -34,7 +34,8 @@ function Relations({
   filters: Filters;
   onSelect: (id: string) => void;
 }) {
-  const shown = (e: Edge) => passes(filters, e.kind, e.confidence);
+  // Edges and Confidence by the edge; Symbols and Language by the symbol at its other end.
+  const shown = (e: Edge) => passes(filters, e.kind, e.confidence) && showsSymbol(filters, e.other_kind, e.other_id);
   const callers = detail.callers.filter(shown);
   const callees = detail.callees.filter(shown);
   const grouped = RELATIONS.map((g) => ({
@@ -51,7 +52,7 @@ function Relations({
   if (groups.length === 0)
     return (
       <p className="cx-empty">
-        {listNarrowed(filters)
+        {isNarrowed(filters)
           ? "No relations match these filters. Clear filters to see them all."
           : "No relations found by the index yet."}
       </p>
@@ -200,11 +201,14 @@ export function SymbolInspector({
   ws,
   id,
   filters,
+  langs = [],
   onSelect,
 }: {
   ws: string;
   id?: string;
   filters: Filters;
+  /** The languages present in the workspace, for the References language filter. */
+  langs?: string[];
   onSelect: (id: string) => void;
 }) {
   const api = useApi();
@@ -236,11 +240,6 @@ export function SymbolInspector({
         <h2 className="cx-symbol-name">{s.qualname}</h2>
         <OpenInEditor ws={ws} id={s.id} />
       </div>
-      {graphOnlyNarrowed(filters) && (
-        <p className="cx-faint">
-          The Symbols and Language filters narrow the focus graph and the file tree, not these lists.
-        </p>
-      )}
       <Tabs className="cx-tabs">
         <TabList aria-label="Symbol views" className="cx-tablist">
           <Tab id="code" className="cx-tab">
@@ -261,7 +260,7 @@ export function SymbolInspector({
           <SourceView key={s.id} ws={ws} symbol={s} onSelect={onSelect} />
         </TabPanel>
         <TabPanel id="references">
-          <References ws={ws} id={s.id} filters={filters} onSelect={onSelect} />
+          <References ws={ws} id={s.id} filters={filters} langs={langs} onSelect={onSelect} />
         </TabPanel>
         <TabPanel id="calls">
           <CallTree ws={ws} id={s.id} filters={filters} onSelect={onSelect} />

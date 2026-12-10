@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
-import type { Filters } from "./FocusFilters.tsx";
+import { type Filters, showsSymbol } from "./FocusFilters.tsx";
 
 type Hierarchy = components["schemas"]["CallHierarchyOut"];
 type CallEdge = components["schemas"]["CallEdgeOut"];
@@ -33,6 +33,24 @@ export function buildCallTree(h: Hierarchy): Branch[] {
       return [{ key, node, edge, seen, children: seen ? [] : grow(otherId, key) }];
     });
   return grow(h.root, "");
+}
+
+/** The branches whose symbol shows under the Symbols and Language filters. A hidden symbol takes its
+ * branch with it, since lifting its callers up would show calls that do not exist; `hidden` counts
+ * every symbol left out that way. */
+export function pruneCalls(branches: Branch[], filters: Filters): { kept: Branch[]; hidden: number } {
+  let hidden = 0;
+  const size = (b: Branch): number => 1 + b.children.reduce((n, c) => n + size(c), 0);
+  const walk = (list: Branch[]): Branch[] =>
+    list.flatMap((b) => {
+      if (!showsSymbol(filters, b.node.kind, b.node.id)) {
+        hidden += size(b);
+        return [];
+      }
+      return [{ ...b, children: walk(b.children) }];
+    });
+  const kept = walk(branches);
+  return { kept, hidden };
 }
 
 function Rows({ branches, onSelect }: { branches: Branch[]; onSelect: (id: string) => void }) {
@@ -88,7 +106,7 @@ export function CallTree({
         ).data,
       ),
   });
-  const branches = tree.data ? buildCallTree(tree.data) : [];
+  const { kept: branches, hidden } = pruneCalls(tree.data ? buildCallTree(tree.data) : [], filters);
   return (
     <div className="cx-calltree-panel">
       <ToggleButtonGroup
@@ -126,12 +144,20 @@ export function CallTree({
         <p className="cx-empty">Loading the call tree.</p>
       ) : branches.length === 0 ? (
         <p className="cx-empty">
-          {dir === "in" ? "Nothing in the index calls this" : "This calls nothing the index resolved"}
-          {minConfidence !== "low" ? ` with ${minConfidence} confidence or better.` : "."}
+          {hidden > 0
+            ? "No calls match these filters. Clear filters to see them all."
+            : `${dir === "in" ? "Nothing in the index calls this" : "This calls nothing the index resolved"}${
+                minConfidence !== "low" ? ` with ${minConfidence} confidence or better.` : "."
+              }`}
         </p>
       ) : (
         <>
           <Rows branches={branches} onSelect={onSelect} />
+          {hidden > 0 && (
+            <p className="cx-faint">
+              {hidden} {hidden === 1 ? "call is" : "calls are"} hidden by the Symbols or Language filter.
+            </p>
+          )}
           <ConfidenceLegend items={tree.data.edges} />
           {tree.data.truncated && (
             <p className="cx-empty">
