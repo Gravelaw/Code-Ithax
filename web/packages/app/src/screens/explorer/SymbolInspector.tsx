@@ -233,7 +233,9 @@ export function SymbolInspector({
       </p>
       <h2 className="cx-symbol-name">{s.qualname}</h2>
       {graphOnlyNarrowed(filters) && (
-        <p className="cx-faint">The Symbols and Language filters narrow the focus graph only, not these lists.</p>
+        <p className="cx-faint">
+          The Symbols and Language filters narrow the focus graph and the file tree, not these lists.
+        </p>
       )}
       <Tabs className="cx-tabs">
         <TabList aria-label="Symbol views" className="cx-tablist">

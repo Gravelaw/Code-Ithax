@@ -74,9 +74,12 @@ Sits under the Explorer toolbar, one row, `control-height` 30, on `ground`.
   server applies them to the Focus graph and References (before paging, so counts are true) and the
   confidence floor to the Call tree; the client applies them to Relations. Symbols (kind groups) and
   Language (only languages present, with file counts) hide symbols of the Focus graph on the client,
-  keep the symbol in focus, and say how many they hid; the inspector says they do not narrow its lists. F focuses the bar; arrows move along it. A list
+  keep the symbol in focus, and say how many they hid. In the file tree, Language hides files (and
+  folders left empty) and says how many; Symbols hides outline rows, and a shown member of a hidden
+  class moves up to its file. The inspector says they do not narrow its lists. F focuses the bar;
+  arrows move along it. A list
   left empty reads "No … match these filters. Clear filters to see them all." The Tests filter, and
-  Symbols and Language over the file tree and inspector lists, are still to build.
+  Symbols and Language over the inspector lists, are still to build.
 
 ### Symbol search with facets (NAV-01)
 

@@ -41,19 +41,20 @@ export function isNarrowed(f: Filters): boolean {
   );
 }
 
-/** Whether a symbol shows under the Symbols and Language filters. Its language is the first part of
- * its id (`py:app/area.py:total_area`), as the index writes it. */
 /** Whether a filter the inspector lists apply (Edges or Confidence) is on: only then may an empty list
  * blame the filters. */
 export function listNarrowed(f: Filters): boolean {
   return f.kinds.length < ALL_KINDS.length || f.minConfidence !== "low";
 }
 
-/** Whether the Symbols or Language filter is on; those two do not reach the inspector lists yet. */
+/** Whether the Symbols or Language filter is on; those two reach the focus graph and the file tree,
+ * not the inspector lists yet. */
 export function graphOnlyNarrowed(f: Filters): boolean {
   return f.symbols.length < ALL_SYMBOLS.length || f.hideLangs.length > 0;
 }
 
+/** Whether a symbol shows under the Symbols and Language filters. Its language is the first part of
+ * its id (`py:app/area.py:total_area`), as the index writes it. */
 export function showsSymbol(f: Filters, kind: string, id: string): boolean {
   if (f.hideLangs.includes(id.split(":", 1)[0] ?? "")) return false;
   const group = SYMBOL_KINDS.find(([, , kinds]) => kinds.includes(kind));
@@ -120,10 +121,6 @@ const CONFIDENCE: [Confidence, string][] = [
   ["high", "High only"],
 ];
 
-/** The filter bar of the Explorer (VIEW-05, Screens.md "Filter bar"). Edges and Confidence narrow the
- * focus graph and the inspector lists alike; Symbols and Language narrow the focus graph only, and the
- * inspector says so. Each filter is a button that opens a popover and says in words when it narrows
- * the view, never by colour alone. */
 /** One filter button and its popover of checkboxes; at least one box stays checked. */
 function CheckFilter({
   name,
@@ -162,6 +159,10 @@ function CheckFilter({
   );
 }
 
+/** The filter bar of the Explorer (VIEW-05, Screens.md "Filter bar"). Edges and Confidence narrow the
+ * focus graph and the inspector lists alike; Symbols and Language narrow the focus graph and the file
+ * tree, not the inspector lists, and the inspector says so. Each filter is a button that opens a popover and says in words when it narrows
+ * the view, never by colour alone. */
 export function FocusFilters({
   value,
   langs,
