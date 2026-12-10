@@ -6,6 +6,7 @@ import type { FileItem } from "../model.ts";
 import { paletteKey } from "../shell/Shell.tsx";
 import { useWorkspace } from "../workspace.ts";
 import { FileTree } from "./explorer/FileTree.tsx";
+import { FocusGraph } from "./explorer/FocusGraph.tsx";
 import { SymbolInspector } from "./explorer/SymbolInspector.tsx";
 import { SymbolSearch } from "./explorer/SymbolSearch.tsx";
 import "./explorer/explorer.css";
@@ -62,7 +63,10 @@ export function ExplorerScreen() {
       }
     >
       {ws ? (
-        <SymbolSearch ws={ws} langs={langs} selected={symbol} onSelect={select} />
+        <>
+          <SymbolSearch ws={ws} langs={langs} selected={symbol} onSelect={select} />
+          {symbol && <FocusGraph ws={ws} id={symbol} onSelect={select} />}
+        </>
       ) : failed ? (
         <p className="cx-empty">Could not load the workspace list. Reload to try again.</p>
       ) : loaded ? (

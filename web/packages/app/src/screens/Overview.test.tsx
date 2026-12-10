@@ -25,7 +25,7 @@ function setup() {
                 x.id.startsWith(url.searchParams.get("prefix") ?? ""),
               ),
               edges: [],
-              truncated: false,
+              truncated: url.searchParams.get("prefix") === "app/api",
             }
           : {
               path_prefix: url.searchParams.get("prefix") ?? "",
@@ -89,6 +89,7 @@ describe("overview", () => {
         .at(-1)
         ?.searchParams.get("limit"),
     ).toBe("2000");
+    expect(screen.getByText(/This folder has more than 2000 files below it/).textContent).not.toMatch(/deeper path/);
     // A file graph with no edges says so in table view.
     await user.click(screen.getByRole("button", { name: "Show as table" }));
     expect(screen.getByText("No dependencies between these files.")).toBeTruthy();

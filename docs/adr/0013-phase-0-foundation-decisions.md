@@ -344,3 +344,33 @@ shipped as plain DOM.
   project as one picture of individual files.
 - `docs/product/architecture.md` (the Graph pane, the libraries table and ADR-05's row) and
   `docs/product/spec.md` (NFR-04) are updated in the same change.
+
+
+## ADR-28 The Focus graph draws its own column layout in SVG; no graph library
+
+Status: accepted 2026-12-10. Settles what ADR-27 left open for the Focus graph (VIEW-02).
+
+**Problem.** ADR-27 left the Focus graph to pick a graph library (ADR-05 had chosen Cytoscape.js with ELK
+in a web worker). The server now answers `/graph/focus` with at most `limit` symbols (500 by default,
+2,000 at most, NFR-04) within 1 to 3 steps of one symbol. The design (UI Mockups, "Graph zoom levels",
+level 3) puts callers on the left, callees on the right and each symbol inside its file's box.
+
+**Decision.**
+- The Focus graph is drawn as SVG by a layout of our own
+  (`web/packages/app/src/screens/explorer/focus/layout.ts`): a symbol's column is its signed distance
+  from the focus (negative for what reaches it, positive for what it reaches, the nearer side and then
+  the callee side on a tie), and inside a column symbols sit in file boxes sorted by path and name. One
+  breadth-first walk each way: linear in nodes and edges.
+- Edges follow the one edge table (`design/system/components/GraphEdge/README.md`): line style for the
+  kind, `~` and `?` at the midpoint for confidence, words on hover. A table view lists the same edges.
+- Clicking a symbol focuses it (the Explorer's `?symbol=` selection), so the graph never needs
+  expand and collapse in place.
+- No graph library, worker or layout engine is added. Compound layouts with free placement (Test map,
+  Flows) decide again in their own ADR.
+
+**Consequences.**
+- No new dependency or licence review; nodes are real buttons, keyboard-focusable and testable.
+- Rules out free-form force layouts and in-place expand and collapse for the Focus graph; drawing more
+  than the server cap needs another ADR. Edges between two symbols on the last step are not shown,
+  because the server does not walk them.
+- `docs/product/architecture.md` (the Focus graph and Layout rows, the Graph pane) points to this ADR.

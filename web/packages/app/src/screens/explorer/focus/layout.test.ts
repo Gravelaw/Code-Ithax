@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { fitPath } from "../FocusGraph.tsx";
 import { columns, type FocusEdge, type FocusNode, layout } from "./layout.ts";
 
 const e = (src: string, dst: string): FocusEdge => ({
@@ -36,5 +37,10 @@ describe("focus graph layout", () => {
     expect(placed.map((p) => p.id)).not.toContain("lost");
     expect(placed.find((p) => p.id === "f")?.x).toBeGreaterThan(placed.find((p) => p.id === "a0")?.x ?? 0);
     expect(width).toBeGreaterThan(0);
+  });
+
+  it("shortens a long file path from the front so its name stays visible", () => {
+    expect(fitPath("codeithax/services/workspaces.py")).toBe("…hax/services/workspaces.py");
+    expect(fitPath("a/b.py")).toBe("a/b.py");
   });
 });

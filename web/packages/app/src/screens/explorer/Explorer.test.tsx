@@ -102,6 +102,39 @@ function setup(path = "/explorer", opts: Options = {}) {
                 : []),
             ],
           };
+        case "/api/v1/ws/w1/graph/focus": {
+          const root = url.searchParams.get("id") ?? "";
+          const node = (id: string, name: string, path: string, hop: number) => ({
+            id,
+            name,
+            kind: "function",
+            path,
+            hop,
+          });
+          return {
+            root,
+            hops: Number(url.searchParams.get("hops") ?? 2),
+            nodes: [
+              node(root, root.split(":").pop() ?? "", "app/area.py", 0),
+              node("py:main.py:run", "run", "main.py", 1),
+              node("py:app/area.py:area", "area", "app/area.py", 1),
+              node("py:tests/test_area.py:test_total", "test_total", "tests/test_area.py", 1),
+            ],
+            edges: [
+              { src: "py:main.py:run", dst: root, kind: "calls", confidence: "low", resolver: "naming", line: 4 },
+              { src: root, dst: "py:app/area.py:area", kind: "calls", confidence: "high", resolver: "jedi", line: 7 },
+              {
+                src: "py:tests/test_area.py:test_total",
+                dst: root,
+                kind: "tests",
+                confidence: "medium",
+                resolver: "treesitter",
+                line: 2,
+              },
+            ],
+            truncated: false,
+          };
+        }
         case "/api/v1/ws/w1/source":
           return {
             path: "app/area.py",
@@ -418,6 +451,51 @@ describe("call tree", () => {
       ]).toEqual(["out", "4", "high"]);
     });
     expect(await within(inspector).findByText(/calls nothing the index resolved with high confidence/)).toBeTruthy();
+  });
+});
+
+describe("focus graph", () => {
+  it("draws callers left and callees right, in file boxes, with a table view, and refocuses on click", async () => {
+    const user = userEvent.setup();
+    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const graph = await screen.findByRole("figure", { name: /Focus graph/ });
+    const root = within(graph).getByRole("button", { name: "function total_area in app/area.py (in focus)" });
+    const caller = within(graph).getByRole("button", { name: "function run in main.py" });
+    const callee = within(graph).getByRole("button", { name: "function area in app/area.py" });
+    const x = (el: HTMLElement) => Number(el.closest("foreignObject")?.getAttribute("x"));
+    expect(x(caller)).toBeLessThan(x(root));
+    expect(x(callee)).toBeGreaterThan(x(root));
+    expect(within(graph).getAllByText("tests/test_area.py").length).toBeGreaterThan(0); // a file box header
+    // Every edge is named in words on hover, with its line, resolver and confidence.
+    expect(within(graph).getByText("run calls total_area at line 4 · name match · low")).toBeTruthy();
+
+    await user.click(screen.getByRole("radio", { name: "2 steps" }));
+    await waitFor(() =>
+      expect(
+        requests
+          .filter((u) => u.pathname.endsWith("/graph/focus"))
+          .at(-1)
+          ?.searchParams.get("hops"),
+      ).toBe("2"),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Show as table" }));
+    expect(screen.getByRole("row", { name: /test_total tests total_area/ })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Show as graph" }));
+
+    await user.click(
+      within(await screen.findByRole("figure", { name: /Focus graph/ })).getByRole("button", {
+        name: "function run in main.py",
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        requests
+          .filter((u) => u.pathname.endsWith("/graph/focus"))
+          .at(-1)
+          ?.searchParams.get("id"),
+      ).toBe("py:main.py:run"),
+    );
   });
 });
 

@@ -35,7 +35,7 @@ Jedi upgrade of Python calls (#38); JS and TS adapters (#40, #49). Frontend: des
 Explorer search (#22), inspector Code and Relations tabs (#27), file tree (#29), Index status screen
 (#36), re-index error handling (#37), live index and WebSocket (#44), go to definition and references
 (#45), call tree (#46), Overview graph (#47), Project stats screen (#48), edge confidence and the Jedi
-check (#50).
+check (#50), review minors (#56).
 
 **Backend lane**
 
@@ -54,12 +54,10 @@ check (#50).
 
 **Frontend lane** (restarted by the owner)
 
-1. Review minors carried over from #47, #48 and #50: Overview drill-down to a folder's own files, a
-   typed folder path, truncation notes per view; Stats labels, no inspector; legend wording; job list
-   retry.
-2. Focus graph (VIEW-02): the N-hop neighbourhood of a symbol, on `/graph/focus` (backend lane), with
-   its graph library chosen in an ADR (ADR-27).
-3. Design System and UI Mockups artifacts brought in line with the shipped screens.
+1. Filter bar (VIEW-05) over the Focus graph and the inspector lists: edge kind, symbol kind,
+   language, confidence (`/graph/focus` already takes `kinds` and `min_confidence`).
+2. UI Mockups boards redrawn for token version 2 (12px floor, focus ring, 3:1 edges), with boards for
+   the built Overview and Focus graph.
 
 ## Repository layout
 
@@ -166,7 +164,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] Tree view, symbol search (FTS5), inspector Code and Relations tabs
 
-- [ ] Focus graph (library chosen in its own ADR, collapse by file and class) and call tree view
+- [ ] Focus graph (SVG columns with file boxes, ADR-28; done) and call tree view (done, #46); collapse by file and class still to do
 
 - [ ] Overview graph: server-side aggregation (done) and an SVG view with drill-down (ADR-27, #47)
 

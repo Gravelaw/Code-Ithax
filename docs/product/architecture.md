@@ -43,8 +43,8 @@ The backend is Python 3.12+ and the frontend is TypeScript with React. Versions 
 | Python coverage | coverage.py + pytest-cov | latest | Per-test contexts in one run |
 | Frontend | React + TypeScript + Vite | latest | Standard, fast build |
 | Overview graph | none: SVG with our own layered layout (ADR-27) | n/a | The server aggregates and caps the graph |
-| Focus graph | chosen in its own ADR when VIEW-02 is built (ADR-27) | | Nested boxes, collapse by file and class; the call tree is a DOM tree |
-| Layout | decided with the Focus graph library (ADR-27); the Overview uses its own layered layout | | Layered layouts for nested graphs |
+| Focus graph | none: SVG columns with file boxes (ADR-28) | n/a | Callers left, callees right; the call tree is a DOM tree |
+| Layout | our own: layered for the Overview (ADR-27), columns by distance for the Focus graph (ADR-28) | n/a | No layout engine or worker |
 | Code view | CodeMirror 6 | latest | Gutters for notes and coverage, read-only by default |
 | State and data | TanStack Query + Zustand | latest | Server cache plus small client state |
 | Packaging | uv / pipx; optional Tauri shell | latest | One-command install; desktop wrapper later |
@@ -412,7 +412,7 @@ Messages on the socket (ADR-19) are JSON objects told apart by `type`. The clien
 
 - **Shell:** React app with a left nav, the three-pane Explorer, and a command palette.
 - **Tree pane:** a virtualised tree that loads children on expand.
-- **Graph pane:** the Overview draws the server-capped module graph as SVG with a small layered layout on the main thread, and the call tree is a DOM tree (ADR-27). The Focus graph and Test map choose their library in their own ADR.
+- **Graph pane:** the Overview draws the server-capped module graph as SVG with a small layered layout on the main thread, and the call tree is a DOM tree (ADR-27). The Focus graph draws columns by distance with file boxes (ADR-28); the Test map chooses its layout in its own ADR.
 - **Inspector:** CodeMirror 6 in read-only mode, with gutters for notes, coverage and test status.
 - **State:** TanStack Query for server data, Zustand for selection, filters and layout.
 - **Selection bus:** one selected symbol ID in shared state; every pane listens to it.
