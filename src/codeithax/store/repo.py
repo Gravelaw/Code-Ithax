@@ -66,6 +66,7 @@ class EdgeRow:
     line: int | None
     args: str | None
     other_kind: str = ""
+    other_parent: str | None = None  # the id of the class, namespace or function the other symbol is in
 
 
 @dataclass(frozen=True, slots=True)
@@ -1052,7 +1053,7 @@ class Store:
         marks = ",".join("?" * len(kind_list))
         rows = self._read(
             f"""SELECT os.s AS other_id, n.s AS other_name, fp.s AS other_path, sy.kind AS other_kind,
-                       e.kind, e.confidence, e.resolver,
+                       pp.s AS other_parent, e.kind, e.confidence, e.resolver,
                        (SELECT ev.line FROM idx.edge_evidence ev WHERE ev.edge_id=e.id
                         ORDER BY ev.line LIMIT 1) AS line,
                        (SELECT ev.args FROM idx.edge_evidence ev WHERE ev.edge_id=e.id
@@ -1063,6 +1064,7 @@ class Store:
                 JOIN idx.strs n ON n.id=sy.name_sid
                 JOIN idx.files f ON f.id=sy.file_id
                 JOIN idx.strs fp ON fp.id=f.path_sid
+                LEFT JOIN idx.strs pp ON pp.id=sy.parent_sid
                 WHERE e.{mine}=(SELECT id FROM idx.strs WHERE s=?) AND e.kind IN ({marks}) AND e.state=0
                   AND e.confidence>=?
                 ORDER BY line""",
@@ -1079,6 +1081,7 @@ class Store:
                 r["line"],
                 r["args"],
                 SymbolKind(r["other_kind"]).name.lower(),
+                r["other_parent"],
             )
             for r in rows
         ]
@@ -1097,7 +1100,7 @@ class Store:
             chunk = symbol_ids[i : i + 500]
             rows += self._read(
                 f"""SELECT ms.s AS mine_id, os.s AS other_id, n.s AS other_name, fp.s AS other_path,
-                           sy.kind AS other_kind, e.kind, e.confidence, e.resolver,
+                           sy.kind AS other_kind, pp.s AS other_parent, e.kind, e.confidence, e.resolver,
                            (SELECT MIN(ev.line) FROM idx.edge_evidence ev WHERE ev.edge_id=e.id) AS line
                     FROM idx.strs ms
                     JOIN idx.edges e ON e.{mine}=ms.id
@@ -1106,6 +1109,7 @@ class Store:
                     JOIN idx.strs n ON n.id=sy.name_sid
                     JOIN idx.files f ON f.id=sy.file_id
                     JOIN idx.strs fp ON fp.id=f.path_sid
+                    LEFT JOIN idx.strs pp ON pp.id=sy.parent_sid
                     WHERE ms.s IN ({",".join("?" * len(chunk))}) AND e.kind IN ({",".join("?" * len(kind_list))})
                       AND e.state=0 AND e.confidence>=?
                     ORDER BY ms.s, line""",
@@ -1124,6 +1128,7 @@ class Store:
                     r["line"],
                     None,
                     SymbolKind(r["other_kind"]).name.lower(),
+                    r["other_parent"],
                 ),
             )
             for r in rows

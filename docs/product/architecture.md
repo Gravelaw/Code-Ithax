@@ -96,7 +96,7 @@ FileFacts holds definitions, unresolved references, imports, blocks and test mar
 | --- | --- | --- |
 | Python | import, from-import, relative imports, **init**.py packages, **all** | getattr, decorators that wrap, dynamic imports, monkey-patching |
 | JavaScript | ES import and export, re-exports, require, dynamic import() | Callbacks, prototype methods, object spread, bundler aliases |
-| TypeScript | As JavaScript, plus tsconfig paths, baseUrl and `extends`, workspace packages, type-only imports (project references not yet read) | Overloads, generics, declaration merging, path aliases in workspaces |
+| TypeScript | As JavaScript, plus tsconfig paths, baseUrl and `extends`, workspace packages, type-only imports (every tsconfig.json in the workspace is read, so referenced projects with the usual name are covered; a reference to a config with another name is not followed) | Overloads, generics, declaration merging, path aliases in workspaces |
 | C++ | #include graph, namespaces, using declarations and directives | Overloads, templates, macros, argument-dependent lookup; precise mode needs compile\_commands.json |
 | Notebooks (.ipynb) | As Python, on code cells read in file order; %run and %load recorded as imports | Magics and shell lines, cells run out of order, names defined in one cell and used in another |
 
@@ -384,12 +384,12 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/tree?path= | Tree children for a folder, file or class |
 | GET /ws/{ws}/symbols?q=&kind=&lang= | Full-text symbol search; kind and lang take comma-separated lists |
 | GET /ws/{ws}/symbols/{id} | Symbol detail, source span and counts |
-| GET /ws/{ws}/symbol/edges?id=&dir=&kinds=&min_confidence= | A symbol's edges of some kinds, one way, each with the other symbol's kind (MCP `symbol_edges`) |
+| GET /ws/{ws}/symbol/edges?id=&dir=&kinds=&min_confidence= | A symbol's edges of some kinds, one way, each with the other symbol's kind and parent (MCP `symbol_edges`) |
 | GET /ws/{ws}/references?id=&min_confidence=&kinds=&symbol_kinds=&langs=&limit=&offset= | Reference sites with confidence, resolver, the using symbol's kind and the file's language; edge kinds, using-symbol kinds and languages filter before paging (MCP `find_references`) |
 | GET /ws/{ws}/editor?id=\|path=, POST /ws/{ws}/editor/open?id=\|path= | Editor links for a symbol, or for a file the index knows (its first line), in VS Code and JetBrains, and running the user's editor command on either (ADR-30) |
 | GET /settings/editor | The user's editor command, read only; `codeithax editor set` sets it (ADR-30; not in MCP) |
 | GET /ws/{ws}/graph/overview?level=module | Aggregated overview graph |
-| GET /ws/{ws}/graph/focus?id=&hops=2&min_confidence=&limit=&kinds= | Neighbourhood graph: 1 to 3 hops both ways, capped at 2,000 nodes (MCP `focus_graph`) |
+| GET /ws/{ws}/graph/focus?id=&hops=2&min_confidence=&limit=&kinds= | Neighbourhood graph: 1 to 3 hops both ways, capped at 2,000 nodes; each node names its `parent` (the class, namespace, function or module it is in) (MCP `focus_graph`) |
 | GET /ws/{ws}/graph/calltree/{id}?dir=out | Layered call tree |
 | GET /ws/{ws}/tests, GET /ws/{ws}/tests/for/{id} | Tests, and tests linked to a symbol |
 | POST /ws/{ws}/runs | Start a test run or coverage job |

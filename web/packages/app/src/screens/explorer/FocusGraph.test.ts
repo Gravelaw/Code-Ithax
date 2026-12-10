@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { NO_FILTERS } from "./FocusFilters.tsx";
 import { filterFocus } from "./FocusGraph.tsx";
 
-const node = (id: string, kind: string, hop: number) => ({ id, name: id, kind, path: "a.py", hop });
+const node = (id: string, kind: string, hop: number) => ({ id, name: id, kind, path: "a.py", parent: null, hop });
 const edge = (src: string, dst: string) => ({
   src,
   dst,
