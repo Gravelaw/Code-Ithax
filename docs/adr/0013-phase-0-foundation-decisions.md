@@ -1,7 +1,8 @@
-# ADR-13 to ADR-21: Phase 0 foundation decisions
+# Phase 0 foundation decisions (ADR-13 to ADR-25)
 
-Status: accepted for Phase 0 (gate G0). These close the blockers raised in the pre-development
-architecture review. ADR-01 to ADR-12 live in the System Architecture document.
+Status: ADR-13 to ADR-24 accepted for Phase 0 (gate G0); they close the blockers raised in the
+pre-development reviews. ADR-25 and its addendum were accepted in December 2026. ADR-01 to ADR-12 live
+in the System Architecture document (`docs/product/architecture.md`).
 
 ## ADR-13 Two stores: disposable index, durable state
 
@@ -155,6 +156,8 @@ principal engineer or principal solutions architect (`.github/review-roles.json`
 
 ### ADR-25 addendum: a code-reviewer role for code changes
 
+Status: accepted 2026-12-10 (#6).
+
 The three protected-file roles left ordinary code changes with only CI and an external reviewer (Codex),
 which was often unavailable because of its usage limits. A fourth role, the code reviewer, now reviews
 changes to code.
@@ -191,8 +194,10 @@ changes to code.
   repository owner (admin). Using it is a deliberate weakening of enforcement for that one pull
   request: GitHub shows the bypass on the pull request, and the owner should say why in a comment.
   Agents never use it. Large lockfile diffs from routine dependency upgrades will hit this often; the
-  expected fix is a follow-up that reviews lockfiles from a package-level summary instead of the raw
-  diff, so routine upgrades do not depend on a bypass.
+  planned fix is to review lockfiles from a package-level summary (name, old and new version, source)
+  instead of the raw diff, so routine upgrades do not depend on a bypass. Until then an oversized
+  lockfile or golden needs the owner's bypass; a golden can usually be avoided by keeping fixtures
+  small, which the test reviewer prefers anyway.
 - **Context.** Each role also gets the diffs of the pull request's other changed files, marked as
   context it does not judge, so the architect can check an ADR against the code it describes. Context
   diffs past the cap are left out and named; they do not fail a review on their own, but a reviewer
@@ -204,7 +209,10 @@ changes to code.
   Claude's. Dropping it leaves one LLM reviewer plus CI for ordinary code, and the prompt-injection
   risk noted above now applies to all code review, not only protected files. Sending every role the
   other files' diffs as context also puts more untrusted text in every prompt, protected-file roles
-  included. CI tests, the
+  included. To limit that, the pull request data and the context sit between markers that carry a
+  random value chosen for each review and named only in the instructions, so text in a pull request
+  cannot fake the end of the data or pass itself off as the reviewer's own files; context diffs also
+  count toward the 400,000-character cap and are dropped first. CI tests, the
   CODEOWNERS-owned reviewer config and the fail-closed rule limit the damage. Codex can be kept as an
   extra, non-required reviewer if its cost and availability allow. Turning it off is a manual step for
   the repository owner in Codex's own settings; nothing in this repository can switch it off.
