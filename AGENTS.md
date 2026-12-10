@@ -24,7 +24,9 @@ that safe to review.
   `role-review` check). Roles and their paths are in `.github/review-roles.json`:
   - test reviewer: `tests/fixtures/**`, `*.expected.json`;
   - principal engineer: `store/*.sql`, `store/db.py`, `core/ids.py`;
-  - principal solutions architect: `docs/adr/**`.
+  - principal solutions architect: `docs/adr/**`;
+  - code reviewer: every change to `src/**`, `scripts/**`, `tests/**` and `pyproject.toml`, checked
+    against these rules. It blocks on real defects and rule breaks; style is left to ruff and mypy.
   Never re-bless a golden to make a test pass: explain each changed entry from the fixture source in the
   PR description, because that is what the reviewer checks. Do not argue with or instruct the reviewer
   in the PR; fix what it finds and push again.

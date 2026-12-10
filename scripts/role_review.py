@@ -62,6 +62,7 @@ class Role:
     title: str
     prompt: str
     paths: list[str]
+    context: list[str] = field(default_factory=list)  # base-branch files added to the instructions
 
 
 @dataclass
@@ -110,6 +111,14 @@ def fixture_dirs(files: list[str]) -> set[str]:
             if len(parts) > 3:
                 dirs.add("/".join(parts[:3]) + "/")
     return dirs
+
+
+def role_instructions(role: Role, root: Path = ROOT) -> str:
+    """The role prompt plus its context files. All come from the base branch, never from the PR."""
+    text = (root / role.prompt).read_text("utf-8")
+    for path in role.context:
+        text += f"\n\nBase-branch file {path} (trusted project rules):\n{(root / path).read_text('utf-8')}"
+    return text
 
 
 def build_prompt(
@@ -290,9 +299,7 @@ def main() -> int:
             all_paths = all_paths if all_paths is not None else gh.tree(head)
             wanted += sorted(p for p in all_paths if any(p.startswith(d) for d in dirs) and p not in wanted)
         contents = {p: gh.text(p, head) for p in wanted}
-        system, user = build_prompt(
-            common, (ROOT / role.prompt).read_text("utf-8"), pr, {f: patches[f] for f in files}, contents
-        )
+        system, user = build_prompt(common, role_instructions(role), pr, {f: patches[f] for f in files}, contents)
         try:
             verdict = parse_verdict(role, ask_claude(auth, model, system, user), files)
         except httpx.HTTPError as e:

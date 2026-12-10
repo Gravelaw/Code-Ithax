@@ -5,19 +5,42 @@
       "id": "test-reviewer",
       "title": "Test reviewer",
       "prompt": ".github/review-roles/test-reviewer.md",
-      "paths": ["tests/fixtures/**", "**/*.expected.json"]
+      "paths": [
+        "tests/fixtures/**",
+        "**/*.expected.json"
+      ]
     },
     {
       "id": "principal-engineer",
       "title": "Principal engineer",
       "prompt": ".github/review-roles/principal-engineer.md",
-      "paths": ["src/codeithax/store/*.sql", "src/codeithax/store/db.py", "src/codeithax/core/ids.py"]
+      "paths": [
+        "src/codeithax/store/*.sql",
+        "src/codeithax/store/db.py",
+        "src/codeithax/core/ids.py"
+      ]
     },
     {
       "id": "solutions-architect",
       "title": "Principal solutions architect",
       "prompt": ".github/review-roles/solutions-architect.md",
-      "paths": ["docs/adr/**"]
+      "paths": [
+        "docs/adr/**"
+      ]
+    },
+    {
+      "id": "code-reviewer",
+      "title": "Code reviewer",
+      "prompt": ".github/review-roles/code-reviewer.md",
+      "paths": [
+        "src/**",
+        "scripts/**",
+        "tests/**",
+        "pyproject.toml"
+      ],
+      "context": [
+        "AGENTS.md"
+      ]
     }
   ]
 }

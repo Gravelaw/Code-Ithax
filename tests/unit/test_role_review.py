@@ -31,14 +31,26 @@ def test_config_prompts_exist(roles: list[rr.Role]) -> None:
         ("src/codeithax/store/schema_state.sql", "principal-engineer"),
         ("src/codeithax/core/ids.py", "principal-engineer"),
         ("docs/adr/0013-phase-0-foundation-decisions.md", "solutions-architect"),
+        ("src/codeithax/api/app.py", "code-reviewer"),
+        ("src/codeithax/store/db.py", "code-reviewer"),
+        ("scripts/role_review.py", "code-reviewer"),
+        ("tests/unit/test_store.py", "code-reviewer"),
+        ("pyproject.toml", "code-reviewer"),
     ],
 )
 def test_paths_map_to_roles(roles: list[rr.Role], path: str, role: str) -> None:
     assert role in rr.roles_for([path], roles)
 
 
-def test_unprotected_paths_need_no_review(roles: list[rr.Role]) -> None:
-    assert rr.roles_for(["src/codeithax/api/app.py", "README.md", "tests/unit/test_store.py"], roles) == {}
+def test_docs_and_ci_config_need_no_agent_review(roles: list[rr.Role]) -> None:
+    # README and .github/ are not reviewed by an agent; .github/ needs a person (CODEOWNERS).
+    assert rr.roles_for(["README.md", ".github/workflows/ci.yml", "docs/traceability.md"], roles) == {}
+
+
+def test_code_reviewer_gets_agents_rules(roles: list[rr.Role]) -> None:
+    code = next(r for r in roles if r.id == "code-reviewer")
+    text = rr.role_instructions(code)
+    assert "Role: code reviewer" in text and "Only `codeithax.store` runs SQL" in text
 
 
 def test_fixture_dirs() -> None:

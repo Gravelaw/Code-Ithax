@@ -151,3 +151,12 @@ principal engineer or principal solutions architect (`.github/review-roles.json`
   `ANTHROPIC_API_KEY` secret still works as a fallback.
 - Enforcement needs branch protection on `main` that requires the `role-review` check (and code-owner
   review for `.github/`, `AGENTS.md` and `CLAUDE.md`).
+
+### ADR-25 addendum: a code-reviewer role for every code change
+
+The three protected-file roles left ordinary code changes with only CI and an external reviewer (Codex),
+which was often unavailable. A fourth role, the code reviewer, reviews every change to `src/**`,
+`scripts/**`, `tests/**` and `pyproject.toml`. It gets `AGENTS.md` from the base branch as its rules and
+checks correctness, security, layering, tests and data safety. Only blocking findings fail the check;
+style is left to ruff and mypy. Codex review is no longer needed and can be turned off in its own
+settings. Cost: one Claude call per pull request that touches code, more when protected files change.
