@@ -198,6 +198,7 @@ class Services:
                     ws.root, ws.store, ws.index_lock, None if take_all else take, ctx.progress, ctx.cancelled
                 )
                 total.files, total.calls = total.files + rep.files, total.calls + rep.calls
+                total.reads += rep.reads
                 total.confirmed += rep.confirmed
                 total.cancelled = rep.cancelled
                 if rep.cancelled:  # what this pass took goes back in the queue for the next request

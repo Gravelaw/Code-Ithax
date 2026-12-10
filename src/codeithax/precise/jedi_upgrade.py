@@ -1,4 +1,4 @@
-"""Jedi: precise targets for Python calls (IDX-07, resolver tier 2).
+"""Jedi: precise targets for Python calls and reads (IDX-07, resolver tier 2).
 
 An adapter: it returns facts and never touches the store. Jedi parses Python files as text in this
 process; it never starts the project's interpreter. To find modules and inspect compiled ones (.so, .pyd)
@@ -170,17 +170,19 @@ jedi_compiled.load_module = _guarded_load
 
 @dataclass(frozen=True, slots=True)
 class CallSite:
-    """A call to resolve: ``col`` is the byte column where the call starts (its object, for a method)."""
+    """A call or a read to resolve: ``col`` is the byte column where the call starts (its object, for a
+    method), or where the read name or dotted name starts; ``name`` is its last part."""
 
     ref_id: int
     line: int
     col: int
     name: str
+    read: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class Target:
-    """Where Jedi says a call goes: a definition in a project file (workspace-relative path)."""
+    """Where Jedi says a call or read goes: a definition in a project file (workspace-relative path)."""
 
     ref_id: int
     path: str
@@ -191,24 +193,33 @@ class Target:
 _PARSER = Parser(Language(tree_sitter_python.language()))
 
 
+def _last_name(node: Node | None) -> Node | None:
+    """The identifier a name or a dotted name ends with: ``c`` of ``a.b.c``."""
+    name = node.child_by_field_name("attribute") if node is not None and node.type == "attribute" else node
+    return name if name is not None and name.type == "identifier" and name.text is not None else None
+
+
 def _called_names(root: Node, sites: list[CallSite]) -> dict[int, tuple[int, int]]:
-    """ref id -> (row, byte column) of the name each call site calls, found in the parse tree by where
-    its call starts, so a name on a later line (``obj\\n.method()``) is found too. Calls that start at
-    the same place with the same name (``get(x).get()``) cannot be told apart and are left out."""
-    wanted: dict[tuple[int, int, str], list[int]] = {}
+    """ref id -> (row, byte column) of the name each site calls or reads, found in the parse tree by
+    where its call or its (dotted) name starts, so a name on a later line (``obj\\n.method()``) is found
+    too. Sites that start at the same place with the same name (``get(x).get()``, ``x.x``) cannot be
+    told apart and are left out."""
+    wanted: dict[tuple[bool, int, int, str], list[int]] = {}
     for s in sites:
-        wanted.setdefault((s.line - 1, s.col, s.name), []).append(s.ref_id)
-    found: dict[tuple[int, int, str], list[tuple[int, int]]] = {}
+        wanted.setdefault((s.read, s.line - 1, s.col, s.name), []).append(s.ref_id)
+    found: dict[tuple[bool, int, int, str], list[tuple[int, int]]] = {}
     stack = [root]
     while stack:
         n = stack.pop()
         stack.extend(n.children)
-        fn = n.child_by_field_name("function") if n.type == "call" else None
-        name = fn.child_by_field_name("attribute") if fn is not None and fn.type == "attribute" else fn
-        if name is not None and name.type == "identifier" and name.text is not None:
-            key = (n.start_point[0], n.start_point[1], name.text.decode("utf-8", "replace"))
-            if key in wanted:
-                found.setdefault(key, []).append((name.start_point[0], name.start_point[1]))
+        for read, name in (
+            (False, _last_name(n.child_by_field_name("function")) if n.type == "call" else None),
+            (True, _last_name(n) if n.type in {"identifier", "attribute"} else None),
+        ):
+            if name is not None and name.text is not None:
+                key = (read, n.start_point[0], n.start_point[1], name.text.decode("utf-8", "replace"))
+                if key in wanted:
+                    found.setdefault(key, []).append((name.start_point[0], name.start_point[1]))
     return {ids[0]: found[key][0] for key, ids in wanted.items() if len(ids) == 1 and len(found.get(key, [])) == 1}
 
 
@@ -221,8 +232,8 @@ class JediResolver:
         )
 
     def resolve(self, path: str, data: bytes, sites: list[CallSite]) -> list[Target]:
-        """Targets for the calls in one file whose definitions are in the project; calls into the
-        standard library, installed packages or nowhere are left out."""
+        """Targets for the calls and reads in one file whose definitions are in the project; those into
+        the standard library, installed packages or nowhere are left out."""
         global _workspace
         with _JEDI:
             _workspace = self.root
@@ -253,7 +264,9 @@ class JediResolver:
                 continue
             for n in names:
                 rel = self._relative(n.module_path)
-                if rel is not None and n.line is not None and n.type in {"function", "class"}:
+                # A read may name a module-level variable (a "statement"); a call names a function or class.
+                kinds = {"function", "class", "statement"} if site.read else {"function", "class"}
+                if rel is not None and n.line is not None and n.type in kinds:
                     out.append(Target(site.ref_id, rel, n.line, n.name))
                     break
         return out

@@ -1,4 +1,4 @@
-"""Precise upgrade of Python call edges with Jedi (IDX-07; System Architecture, "Symbol resolution tiers").
+"""Precise upgrade of Python call and read edges with Jedi (IDX-07; System Architecture, "Symbol resolution tiers").
 
 Runs after indexing, as a background job: each file is analysed without holding the index lock, and
 its answers are written under the lock only if the file's facts are still the ones analysed.
@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from codeithax.core.logging import get_logger
+from codeithax.core.models import EdgeKind
 from codeithax.precise.jedi_upgrade import CallSite, JediResolver
 from codeithax.store.repo import Store
 
@@ -23,6 +24,7 @@ log = get_logger("precise")
 class UpgradeReport:
     files: int = 0
     calls: int = 0
+    reads: int = 0
     confirmed: int = 0
     cancelled: bool = False
 
@@ -52,23 +54,26 @@ def upgrade_calls(
             report.cancelled = True
             break
         with lock:
-            sites = store.call_sites(path)
+            sites = store.precise_sites(path)
         if not sites or not sites[1]:
             continue
-        content_hash, calls = sites
+        content_hash, refs = sites
         try:
             data = (root / path).read_bytes()
         except OSError:
             continue
         if hashlib.blake2b(data, digest_size=16).digest() != content_hash:
             continue  # changed since it was indexed; the next index pass asks again
-        found = resolver.resolve(path, data, [CallSite(r, line, col, name) for r, line, col, name in calls])
+        found = resolver.resolve(
+            path, data, [CallSite(r, line, col, name, kind == EdgeKind.READS) for r, line, col, name, kind in refs]
+        )
         with lock:
             report.confirmed += store.apply_precise(
                 path, content_hash, [(t.ref_id, t.path, t.line, t.name) for t in found]
             )
         report.files += 1
-        report.calls += len(calls)
+        reads = sum(kind == EdgeKind.READS for *_, kind in refs)
+        report.calls, report.reads = report.calls + len(refs) - reads, report.reads + reads
         if progress and i % 10 == 0:
-            progress((i + 1) / len(files), f"Checked calls in {i + 1} of {len(files)} files")
+            progress((i + 1) / len(files), f"Checked calls and reads in {i + 1} of {len(files)} files")
     return report
