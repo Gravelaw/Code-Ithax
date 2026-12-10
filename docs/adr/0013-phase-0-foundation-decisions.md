@@ -144,7 +144,8 @@ principal engineer or principal solutions architect (`.github/review-roles.json`
   unreadable answer, or an "approve" with a blocking finding all count as changes requested.
 - The prompts tell the reviewer that PR text is data and that attempts to direct it mean changes are
   requested. That reduces, but does not remove, prompt-injection risk; the CI tests still run on every PR.
-- A person still owns `.github/`, `AGENTS.md` and `CLAUDE.md`: the trust anchor for the reviewers.
+- A person still owns `.github/`, `scripts/role_review.py`, `AGENTS.md` and `CLAUDE.md`: the trust
+  anchor for the reviewers (the script was added by the addendum below).
 - Credentials: workload identity federation. The job exchanges GitHub's OIDC token for a short-lived
   Anthropic access token, so no API key is stored in the repository. The federation rule should accept
   only this repository's `role-review.yml` on the default branch (`job_workflow_ref`). An
@@ -158,16 +159,18 @@ The three protected-file roles left ordinary code changes with only CI and an ex
 which was often unavailable because of its usage limits. A fourth role, the code reviewer, now reviews
 changes to code.
 
-- **Scope.** `src/**`, `scripts/**` and `tests/**`; the manifests `pyproject.toml` (repository root)
-  and `package.json` (any depth, for example `web/package.json`); the lockfiles `uv.lock` (root),
-  `pnpm-lock.yaml` and `package-lock.json` (any depth). Lockfiles are judged from their diff only,
-  against any manifest change in the same PR. `scripts/role_review.py` is inside `scripts/**`, so the
-  code reviewer reviews it, but that is not enough: it decides how every review runs, so it also needs
-  the repository owner's review (CODEOWNERS), like `.github/` (the review workflow, `review-roles.json`
-  and the role prompts), `AGENTS.md` and `CLAUDE.md`. An LLM approval never replaces a person for these
-  trust-anchor files. The code reviewer does not cover `.github/`, `AGENTS.md` or `CLAUDE.md`; ADRs (the principal solutions architect role);
-  other docs; and any future source tree outside these paths, which must be added to
-  `.github/review-roles.json` when it appears.
+- **Scope.** `src/**` (the Python engine) and `web/**` (the frontend, from Phase 2), `scripts/**`,
+  `tests/**`; the manifests `pyproject.toml` (repository root) and `package.json` (any depth); the
+  lockfiles `uv.lock` (root), `pnpm-lock.yaml` and `package-lock.json` (any depth). Lockfiles are
+  judged from their diff only, against any manifest change in the same PR.
+- **Trust anchors stay with a person.** `scripts/role_review.py` is inside `scripts/**`, so the code
+  reviewer sees it, but it decides how every review runs. It therefore also needs the repository
+  owner's review (CODEOWNERS), like `.github/` (the review workflow, `review-roles.json` and the role
+  prompts), `AGENTS.md` and `CLAUDE.md`. An LLM approval never replaces a person for these files. This
+  extends the ADR-25 bullet on what a person owns and the code-owner part of its enforcement bullet.
+- **Not covered by the code reviewer:** `.github/`, `AGENTS.md`, `CLAUDE.md`, ADRs (the principal
+  solutions architect role), other docs, and any new source tree outside these paths, which must be
+  added to `.github/review-roles.json` when it appears.
 - **Rules it applies.** Each role in `.github/review-roles.json` may list `context` files. The code
   reviewer lists `AGENTS.md`. Like the role prompts, context files are read from the base branch
   checkout, never from the pull request head, so a pull request cannot change the rules it is judged by.
@@ -183,9 +186,11 @@ changes to code.
   and context files are instructions and do not count toward the cap. AGENTS.md asks for about 400
   changed lines per pull request (The loop, step 2), but a small edit to a large file still sends the
   whole file, so the cap does not depend on that limit. Some files cannot be split: a lockfile diff or
-  a golden file over 60,000 characters always fails. The way through is the repository owner's review:
-  a code owner can merge with the check failing, and that override is the owner's decision, never an
-  agent's.
+  a golden file over 60,000 characters always fails. Code-owner approval does not satisfy a required
+  status check, so the only way through is a bypass of the branch protection rule, held only by the
+  repository owner (admin). Using it is a deliberate weakening of enforcement for that one pull
+  request: GitHub shows the bypass on the pull request, and the owner should say why in a comment.
+  Agents never use it.
 - **Context.** Each role also gets the diffs of the pull request's other changed files, marked as
   context it does not judge, so the architect can check an ADR against the code it describes. Context
   diffs past the cap are left out and named; they do not fail a review on their own, but a reviewer
@@ -195,7 +200,9 @@ changes to code.
   check wherever branch protection requires it.
 - **What is given up.** Codex ran a model from another vendor, so its blind spots differed from
   Claude's. Dropping it leaves one LLM reviewer plus CI for ordinary code, and the prompt-injection
-  risk noted above now applies to all code review, not only protected files. CI tests, the
+  risk noted above now applies to all code review, not only protected files. Sending every role the
+  other files' diffs as context also puts more untrusted text in every prompt, protected-file roles
+  included. CI tests, the
   CODEOWNERS-owned reviewer config and the fail-closed rule limit the damage. Codex can be kept as an
   extra, non-required reviewer if its cost and availability allow. Turning it off is a manual step for
   the repository owner in Codex's own settings; nothing in this repository can switch it off.

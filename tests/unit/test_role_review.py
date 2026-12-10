@@ -39,6 +39,7 @@ def test_config_prompts_exist(roles: list[rr.Role]) -> None:
         ("uv.lock", "code-reviewer"),
         ("web/pnpm-lock.yaml", "code-reviewer"),
         ("web/package.json", "code-reviewer"),
+        ("web/src/graph/GraphCanvas.tsx", "code-reviewer"),
     ],
 )
 def test_paths_map_to_roles(roles: list[rr.Role], path: str, role: str) -> None:

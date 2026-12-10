@@ -34,6 +34,7 @@
       "prompt": ".github/review-roles/code-reviewer.md",
       "paths": [
         "src/**",
+        "web/**",
         "scripts/**",
         "tests/**",
         "pyproject.toml",
