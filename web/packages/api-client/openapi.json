@@ -89,6 +89,9 @@
           "id": {
             "type": "string"
           },
+          "kind": {
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
@@ -100,6 +103,7 @@
           "id",
           "name",
           "path",
+          "kind",
           "depth"
         ],
         "type": "object"
@@ -226,6 +230,9 @@
           "other_id": {
             "type": "string"
           },
+          "other_kind": {
+            "type": "string"
+          },
           "other_name": {
             "type": "string"
           },
@@ -244,7 +251,8 @@
           "confidence",
           "resolver",
           "line",
-          "args"
+          "args",
+          "other_kind"
         ],
         "type": "object"
       },
@@ -954,6 +962,9 @@
           "kind": {
             "type": "string"
           },
+          "lang": {
+            "type": "string"
+          },
           "line": {
             "anyOf": [
               {
@@ -973,6 +984,9 @@
           "user_id": {
             "type": "string"
           },
+          "user_kind": {
+            "type": "string"
+          },
           "user_name": {
             "type": "string"
           }
@@ -984,7 +998,9 @@
           "line",
           "kind",
           "confidence",
-          "resolver"
+          "resolver",
+          "user_kind",
+          "lang"
         ],
         "type": "object"
       },
@@ -2154,7 +2170,7 @@
     },
     "/api/v1/ws/{ws}/references": {
       "get": {
-        "description": "Every place that uses a symbol, at min_confidence or above, of the comma-separated kinds if given.",
+        "description": "Every place that uses a symbol, at min_confidence or above. kinds (edge kinds), symbol_kinds\n(the using symbol's kind) and langs (the file's language) are comma-separated filters.",
         "operationId": "references_api_v1_ws__ws__references_get",
         "parameters": [
           {
@@ -2203,6 +2219,24 @@
           {
             "in": "query",
             "name": "kinds",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "symbol_kinds",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "langs",
             "required": false,
             "schema": {
               "default": "",

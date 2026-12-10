@@ -289,6 +289,23 @@ class Services:
             raise CodeIthaxError("bad_request", "a filter must be a string or a list of strings")
         return [v.strip().lower() for v in items if v.strip()]
 
+    def _symbol_filters(
+        self, kind: str | list[str] | None, lang: str | list[str] | None
+    ) -> tuple[list[SymbolKind], list[str]]:
+        """Symbol kind and language names, checked: ``python`` is accepted for ``py``."""
+        kinds: list[SymbolKind] = []
+        for k in self._names(kind):
+            if k not in self.SYMBOL_KINDS:
+                raise CodeIthaxError("bad_request", f"unknown kind {k!r}; one of {', '.join(self.SYMBOL_KINDS)}")
+            kinds.append(SymbolKind[k.upper()])
+        langs: list[str] = []
+        for code in self._names(lang):
+            code = self.LANG_ALIASES.get(code, code)
+            if code not in self.langs:
+                raise CodeIthaxError("bad_request", f"unknown lang {code!r}; one of {', '.join(self.langs)}")
+            langs.append(code)
+        return kinds, langs
+
     def search_symbols(
         self,
         wid: str,
@@ -305,17 +322,7 @@ class Services:
         """
         if not query.strip():
             raise CodeIthaxError("bad_request", "query is empty")
-        kinds: list[SymbolKind] = []
-        for k in self._names(kind):
-            if k not in self.SYMBOL_KINDS:
-                raise CodeIthaxError("bad_request", f"unknown kind {k!r}; one of {', '.join(self.SYMBOL_KINDS)}")
-            kinds.append(SymbolKind[k.upper()])
-        langs: list[str] = []
-        for code in self._names(lang):
-            code = self.LANG_ALIASES.get(code, code)
-            if code not in self.langs:
-                raise CodeIthaxError("bad_request", f"unknown lang {code!r}; one of {', '.join(self.langs)}")
-            langs.append(code)
+        kinds, langs = self._symbol_filters(kind, lang)
         limit = max(1, min(limit, 200))
         offset = max(0, offset)
         store = self.workspaces.get(wid).store
@@ -462,22 +469,26 @@ class Services:
         offset: int = 0,
         min_confidence: str = "low",
         kinds: str = "",
+        symbol_kinds: str = "",
+        langs: str = "",
     ) -> dict[str, Any]:
         """Every place that uses a symbol, by file and line, with how sure each one is (NAV-02), at
-        ``min_confidence`` or above (IDX-05). ``kinds`` (comma-separated edge kinds) narrows them, so a
-        filtered list pages on the server."""
+        ``min_confidence`` or above (IDX-05). ``kinds`` (comma-separated edge kinds), ``symbol_kinds``
+        (the using symbol's kind) and ``langs`` (the language of the file holding the use) narrow them
+        (VIEW-05), so a filtered list pages on the server."""
         self._check_id(symbol_id)
         floor = self._confidence(min_confidence)
         try:
             ks = [EdgeKind[k.strip().upper()] for k in kinds.split(",") if k.strip()]
         except KeyError as exc:
             raise CodeIthaxError("bad_request", f"unknown edge kind {exc.args[0]!r}") from None
+        user_kinds, lang_codes = self._symbol_filters(symbol_kinds, langs)
         limit, offset = max(1, min(limit, 500)), max(0, offset)
         store = self.workspaces.get(wid).store
         with store.snapshot():
             if store.get_symbol(symbol_id) is None:
                 raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
-            total, rows = store.references(symbol_id, limit, offset, floor, ks)
+            total, rows = store.references(symbol_id, limit, offset, floor, ks, user_kinds, lang_codes)
         return {
             "symbol_id": symbol_id,
             "total": total,
@@ -518,7 +529,7 @@ class Services:
             root = store.get_symbol(symbol_id)
             if root is None:
                 raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
-            nodes = {root.id: {"id": root.id, "name": root.name, "path": root.path, "depth": 0}}
+            nodes = {root.id: {"id": root.id, "name": root.name, "path": root.path, "kind": root.kind, "depth": 0}}
             edges: list[dict[str, Any]] = []
             frontier, truncated = [root.id], False
             for level in range(1, depth + 1):
@@ -531,7 +542,12 @@ class Services:
                             if len(nodes) >= limit:
                                 truncated = True
                                 continue
-                            nodes[e.other_id] = {"id": e.other_id, "name": e.other_name, "path": e.other_path}
+                            nodes[e.other_id] = {
+                                "id": e.other_id,
+                                "name": e.other_name,
+                                "path": e.other_path,
+                                "kind": e.other_kind,
+                            }
                             nodes[e.other_id]["depth"] = level
                             reached.append(e.other_id)
                         src, dst = (e.other_id, sid) if direction == "in" else (sid, e.other_id)

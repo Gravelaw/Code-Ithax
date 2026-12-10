@@ -18,6 +18,7 @@ content running code the user did not expect.
 | Token leaks from the URL (history, referrer) | `/launch?token=` moves it into an HttpOnly SameSite=Strict cookie and redirects | `api/app.py` | `test_launch_moves_token_into_cookie` |
 | Opening a folder runs its code (conftest.py, vitest config, .pth files, build scripts) | Workspace trust: untrusted means structural indexing only | `core/trust.py`, `Workspace.require_trust` | `test_untrusted_workspace_blocks_code_runs` |
 | Project code reads secrets from our environment | Child processes get an environment allowlist | `runner/limits.py` | `test_limits_env_allowlist` |
+| The server starts a program chosen by a repository, a page or an agent (open in editor) | Only the CLI sets the command (`~/.codeithax/editor.json`); no shell; absolute `PATH` entries only; batch programs refuse cmd metacharacters; environment allow-list; home folder as working folder; only indexed files under the root (ADR-30) | `runner/editor.py`, `services/editor.py`, `core/editor_config.py` | `tests/unit/test_editor.py` |
 | Runaway tests (fork bombs, memory) | Process-tree kill, RSS cap, timeouts. Not a sandbox (ADR-24) | `runner/limits.py` | `test_limits_timeout_kills_tree` |
 | Two processes write one database | Owner lock per workspace; stdio MCP is a proxy | `services/workspaces.py` | `test_owner_lock_is_exclusive` |
 | Secrets end up in logs or LLM prompts | Redaction filter on every log handler; same patterns for LLM payloads (Phase 5) | `core/logging.py` | `test_logs_are_json_and_redacted` |

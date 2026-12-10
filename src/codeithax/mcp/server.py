@@ -220,8 +220,9 @@ def build_mcp(backend: Backend) -> MCPServer:
     @mcp.tool(
         description="Every place that uses a symbol (calls, reads, writes, imports, subclasses), by file and line, "
         "with confidence and resolver. min_confidence (low, medium or high) drops less certain uses; "
-        "kinds (comma-separated, e.g. 'calls,imports') keeps only those. total counts what is kept; page "
-        "with offset."
+        "kinds (comma-separated, e.g. 'calls,imports') keeps only those; symbol_kinds (e.g. 'function,method') "
+        "keeps uses from those kinds of symbol; langs (e.g. 'py,ts') keeps uses in files of those languages. "
+        "total counts what is kept; page with offset."
     )
     async def find_references(
         workspace: str,
@@ -230,6 +231,8 @@ def build_mcp(backend: Backend) -> MCPServer:
         offset: int = 0,
         min_confidence: str = "low",
         kinds: str = "",
+        symbol_kinds: str = "",
+        langs: str = "",
     ) -> Any:
         return await backend.call(
             "find_references",
@@ -239,6 +242,8 @@ def build_mcp(backend: Backend) -> MCPServer:
             offset=offset,
             min_confidence=min_confidence,
             kinds=kinds,
+            symbol_kinds=symbol_kinds,
+            langs=langs,
         )
 
     calls_help = (
