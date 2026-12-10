@@ -15,7 +15,11 @@ TOKENS = ROOT / "design" / "system" / "tokens.json"
 
 # (foreground tokens, background tokens, minimum ratio)
 RULES: list[tuple[tuple[str, ...], tuple[str, ...], float]] = [
-    (("text", "text-muted", "text-faint"), ("ground", "sidebar", "surface", "code-bg", "hover", "accent-soft"), 4.5),
+    (
+        ("text", "text-muted", "text-faint"),
+        ("ground", "sidebar", "surface", "code-bg", "hover", "accent-soft", "fail-soft"),
+        4.5,
+    ),
     (("accent", "pass", "fail", "warn"), ("ground", "sidebar", "surface"), 4.5),
     (("line-control", "edge"), ("ground", "sidebar", "surface"), 3.0),
     (("chart-1", "chart-2", "chart-3", "chart-4"), ("ground", "sidebar", "surface"), 3.0),
@@ -47,6 +51,9 @@ def failures(tokens: dict[str, object]) -> list[str]:
                 for bg in bgs:
                     if fg not in values or bg not in values:
                         bad.append(f"missing token: {fg if fg not in values else bg}")
+                        continue
+                    if theme not in values[fg] or theme not in values[bg]:
+                        bad.append(f"missing {theme} value: {fg if theme not in values[fg] else bg}")
                         continue
                     ratio = contrast(values[fg][theme], values[bg][theme])
                     if ratio < minimum:

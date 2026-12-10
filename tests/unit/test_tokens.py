@@ -2,14 +2,23 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
-import sys
 from pathlib import Path
+from types import ModuleType
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts"))
 
-import check_tokens  # noqa: E402
+def _load(name: str) -> ModuleType:
+    """Import scripts/<name>.py without adding scripts/ to sys.path for the whole session."""
+    path = Path(__file__).resolve().parents[2] / "scripts" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"scripts_{name}", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+check_tokens = _load("check_tokens")
 
 
 def test_contrast_formula() -> None:
@@ -26,5 +35,8 @@ def test_low_contrast_token_is_reported() -> None:
     for t in tokens["color"]["tokens"]:
         if t["name"] == "edge":
             t["value"]["paper"] = "#C9C5BC"  # the token v1 value, about 1.6:1
+        if t["name"] == "fail-soft":
+            del t["value"]["ink"]
     bad = check_tokens.failures(tokens)
     assert any(b.startswith("paper: edge on ground") for b in bad)
+    assert "missing ink value: fail-soft" in bad

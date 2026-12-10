@@ -2,13 +2,22 @@
 
 from __future__ import annotations
 
-import sys
+import importlib.util
 from pathlib import Path
+from types import ModuleType
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts"))
 
-import export_openapi  # noqa: E402
+def _load(name: str) -> ModuleType:
+    """Import scripts/<name>.py without adding scripts/ to sys.path for the whole session."""
+    path = Path(__file__).resolve().parents[2] / "scripts" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"scripts_{name}", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+export_openapi = _load("export_openapi")
 
 
 def test_committed_openapi_schema_is_current() -> None:

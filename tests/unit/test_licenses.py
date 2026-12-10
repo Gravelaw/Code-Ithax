@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
-import sys
+import importlib.util
 from pathlib import Path
+from types import ModuleType
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-import check_licenses
+def _load(name: str) -> ModuleType:
+    """Import scripts/<name>.py without adding scripts/ to sys.path for the whole session."""
+    path = Path(__file__).resolve().parents[2] / "scripts" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"scripts_{name}", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+check_licenses = _load("check_licenses")
 
 
 def test_web_licence_policy() -> None:
