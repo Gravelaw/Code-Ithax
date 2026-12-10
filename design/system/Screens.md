@@ -71,9 +71,8 @@ Sits under the Explorer toolbar, one row, `control-height` 30, on `ground`.
 - Empty result: "No symbols match these filters. Clear filters".
 - Keyboard: F focuses the bar; arrows move between filters; Enter or Space opens one; Esc closes it.
 - Built so far: Edges (each row with its line sample) and Confidence, one set for the Explorer: the
-  server applies them to the Focus graph and the confidence floor to References and the Call tree;
-  the client applies the rest to Relations and to the References loaded so far, and says how many it
-  hid. A list left empty reads "No … match these filters. Clear filters to see them all." Symbols,
+  server applies them to the Focus graph and References (before paging, so counts are true) and the
+  confidence floor to the Call tree; the client applies them to Relations. A list left empty reads "No … match these filters. Clear filters to see them all." Symbols,
   Language, Tests, the file tree and the F shortcut are still to build.
 
 ### Symbol search with facets (NAV-01)

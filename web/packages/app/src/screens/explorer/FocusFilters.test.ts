@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ALL_KINDS, isNarrowed, kindsParam, NO_FILTERS, passes } from "./FocusFilters.tsx";
+import { ALL_KINDS, isNarrowed, kindsParam, NO_FILTERS, passes, referenceKindsParam } from "./FocusFilters.tsx";
 
 describe("focus filter kinds", () => {
   it("sends nothing when every kind is picked, and the server kinds each pick stands for", () => {
@@ -12,6 +12,11 @@ describe("focus filter kinds", () => {
     const allButImports = kindsParam(ALL_KINDS.filter((k) => k !== "imports"))?.split(",") ?? [];
     expect(allButImports).not.toContain("covers");
     expect(allButImports).not.toContain("contains");
+  });
+
+  it("asks References for coverage too, since a use can be a covering test", () => {
+    expect(referenceKindsParam(ALL_KINDS)).toBeUndefined();
+    expect(referenceKindsParam(["tests"])).toBe("tests,covers");
   });
 
   it("compares filters by value, so re-checking every kind is no filter", () => {
