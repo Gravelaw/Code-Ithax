@@ -303,8 +303,10 @@ also turned Codex's automatic reviews off: the author requests one with `@codex 
 push. It runs in a new agent that did not write the change and sees only the diff and the
 repository's rules, so it is not the author grading its own work; it uses the author's Claude session,
 not an API key or workflow, so no credential returns to this repository. Each head gets one review, posted
-word for word with its prompt as a PR review whose inline comments are threads; they are handled and
-resolved like Codex's, so an open P1 still blocks the merge. The author still starts the reviewer and
+word for word with its prompt as a PR review whose inline comments are threads (or, if GitHub refuses
+the review, as one comment with numbered findings answered by number); they are handled and resolved
+like Codex's, so an open P1 still blocks the merge. The reviewer reads AGENTS.md and the docs it names
+from `main`, so a pull request that changes the rules is reviewed against the rules it changes. The author still starts the reviewer and
 posts its result: the prompt in the review and the owner's ability to re-review are the check on that. What it gives up: the reviewer and the
 author share a model family, so their blind spots overlap more than with Codex; the owner can still
 review any PR, and Codex resumes once its limit resets.

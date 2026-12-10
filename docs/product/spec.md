@@ -36,7 +36,7 @@ Code-Ithax serves seven kinds of users. Developers, learners and agents are the 
 | User | Main need | Most used features |
 | --- | --- | --- |
 | Developer new to a codebase | Learn what calls what, and where to start | Overview graph, tree, symbol search, notes |
-| Learner new to programming or to a language | Understand how real code in that language is put together, one symbol at a time | Reading mode, call tree, Relations tab with kind tags, notes as a study log, block runner |
+| Learner new to programming or to a language | Understand how real code in that language is put together, one symbol at a time | Reading mode, call tree, Focus graph file view with kind tags, notes as a study log, block runner |
 | Maintainer or reviewer | Know what a change breaks and which tests to run | Impact view, change history, test map |
 | Test engineer | Find untested code and weak tests | Coverage gaps, test-to-code map, test runner |
 | Tech lead or architect | See module boundaries, cycles and hotspots | Module graph, dependency rules, hotspot view |
@@ -367,7 +367,7 @@ The same views appear in three places: the browser app, VS Code panels and Jupyt
 
 ## MCP server
 
-The MCP server gives agents the same index the UI uses, through 24 tools, 6 resources and 3 prompts. It runs over stdio for local agent clients and over Streamable HTTP inside the main app. Tool names follow the style agents already know from [Sourcegraph's MCP server](https://sourcegraph.com/docs/api/mcp).
+The MCP server gives agents the same index the UI uses, through 25 tools, 6 resources and 3 prompts. It runs over stdio for local agent clients and over Streamable HTTP inside the main app. Tool names follow the style agents already know from [Sourcegraph's MCP server](https://sourcegraph.com/docs/api/mcp).
 
 ### Tools
 
@@ -381,6 +381,7 @@ The MCP server gives agents the same index the UI uses, through 24 tools, 6 reso
 | find\_references | symbol\_id, limit, offset | Reference sites (user, file, line, kind) with confidence and resolver, and the total | None |
 | get\_callers | symbol\_id, depth (1 to 5), min\_confidence, limit | Caller nodes with their depth, and edges with resolver and confidence | None |
 | get\_callees | symbol\_id, depth (1 to 5), min\_confidence, limit | Callee nodes with their depth, and edges with resolver and confidence | None |
+| focus\_graph | symbol\_id, hops (1 to 3), min\_confidence, limit (at most 2,000), kinds? | Nodes within that many edges either way, each with its hop, and edges with kind, confidence and resolver | None |
 | get\_tests\_for | symbol\_id | Tests with link type and last result | None |
 | get\_code\_for\_test | test\_id | Covered symbols and lines | None |
 | impact | symbol\_id or diff text | Affected symbols and tests to run | None |
