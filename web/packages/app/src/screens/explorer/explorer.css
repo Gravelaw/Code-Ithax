@@ -173,16 +173,6 @@
   border-radius: var(--radius-lg);
   background: var(--soft);
 }
-.cx-rail {
-  margin-top: var(--space-4);
-  border-top: 1px solid var(--soft);
-  padding-top: var(--space-3);
-  min-height: 0;
-  overflow: auto;
-}
-.cx-rail:empty {
-  display: none;
-}
 .cx-tree {
   outline: none;
 }

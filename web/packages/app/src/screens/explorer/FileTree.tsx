@@ -70,7 +70,7 @@ function FileNode({ ws, file, expanded }: { ws: string; file: FileItem; expanded
         <Label caret>{name}</Label>
       </TreeItemContent>
       {outline.data && outline.data.items.length === 0 ? (
-        <TreeItem id={`#loading:${file.path}`} textValue="No symbols">
+        <TreeItem key="empty" id={`#empty:${file.path}`} textValue="No symbols">
           <TreeItemContent>
             <span className="cx-empty">No symbols.</span>
           </TreeItemContent>
@@ -84,7 +84,7 @@ function FileNode({ ws, file, expanded }: { ws: string; file: FileItem; expanded
           </SymbolNode>
         ))
       ) : (
-        <TreeItem id={`#loading:${file.path}`} textValue="Loading">
+        <TreeItem key="loading" id={`#loading:${file.path}`} textValue="Loading">
           <TreeItemContent>
             <span className="cx-empty">
               {!outline.isError

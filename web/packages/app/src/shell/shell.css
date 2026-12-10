@@ -88,6 +88,16 @@
 .cx-nav-item[aria-current="page"] {
   font-weight: 500;
 }
+.cx-rail {
+  margin-top: var(--space-4);
+  border-top: 1px solid var(--soft);
+  padding-top: var(--space-3);
+  min-height: 0;
+  overflow: auto;
+}
+.cx-rail:empty {
+  display: none;
+}
 .cx-main {
   grid-area: main;
   overflow: auto;
