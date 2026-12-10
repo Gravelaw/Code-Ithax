@@ -180,7 +180,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] MCP tools: search_symbols, get_symbol, file_outline, module_graph, go_to_definition, find_references, get_callers, get_callees
 
-- [x] Open in editor (VS Code, JetBrains, custom command) for symbols (#67, #73) and for files on Index status (#78 and the frontend PR after #77)
+- [x] Open in editor (VS Code, JetBrains, custom command) for symbols (#67, #73) and for files on Index status (#78, #79)
 
 - [ ] Line counts per file (code, comment, blank); Project Stats screen with language share, size by folder and symbol counts (counts, REST, MCP `get_project_stats` and the screen done, #48)
 
