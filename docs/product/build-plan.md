@@ -57,10 +57,10 @@ check (#50), review minors (#56).
 
 **Frontend lane** (restarted by the owner)
 
-1. Filter bar, rest of VIEW-05: Symbols, Language and Tests filters, the F shortcut, and the filters
-   over the file tree (Edges and Confidence over the Focus graph and the inspector lists are built).
-   Symbols and Language need `/graph/focus` to filter by symbol kind and language, or the client to
-   filter nodes.
+1. Filter bar, rest of VIEW-05: the Tests filter (passing, failing, not run, untested), which needs
+   test status per symbol from the Tests work (TEST-*); Symbols and Language over the file tree and
+   the inspector lists (the inspector rows carry no symbol kind yet). Everything else in the bar is
+   built.
 
 ## Repository layout
 

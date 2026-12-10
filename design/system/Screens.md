@@ -72,8 +72,11 @@ Sits under the Explorer toolbar, one row, `control-height` 30, on `ground`.
 - Keyboard: F focuses the bar; arrows move between filters; Enter or Space opens one; Esc closes it.
 - Built so far: Edges (each row with its line sample) and Confidence, one set for the Explorer: the
   server applies them to the Focus graph and References (before paging, so counts are true) and the
-  confidence floor to the Call tree; the client applies them to Relations. A list left empty reads "No … match these filters. Clear filters to see them all." Symbols,
-  Language, Tests, the file tree and the F shortcut are still to build.
+  confidence floor to the Call tree; the client applies them to Relations. Symbols (kind groups) and
+  Language (only languages present, with file counts) hide symbols of the Focus graph on the client,
+  keep the symbol in focus, and say how many they hid; the inspector says they do not narrow its lists. F focuses the bar; arrows move along it. A list
+  left empty reads "No … match these filters. Clear filters to see them all." The Tests filter, and
+  Symbols and Language over the file tree and inspector lists, are still to build.
 
 ### Symbol search with facets (NAV-01)
 

@@ -1,7 +1,20 @@
-import { Button, Dialog, DialogTrigger, Popover } from "react-aria-components";
+import { Button, Dialog, DialogTrigger, Popover, Toolbar } from "react-aria-components";
 
 export type Confidence = "low" | "medium" | "high";
-export type Filters = { kinds: string[]; minConfidence: Confidence };
+export type Filters = { kinds: string[]; minConfidence: Confidence; symbols: string[]; hideLangs: string[] };
+
+/** Symbol kinds a person can pick (Screens.md "Filter bar": Symbols), each with the index kinds it
+ * stands for. A kind in no group (module, namespace, block, cell) always shows. */
+export const SYMBOL_KINDS: [string, string, string[]][] = [
+  ["function", "Functions", ["function"]],
+  ["method", "Methods", ["method"]],
+  ["class", "Classes and types", ["class", "struct", "interface", "enum", "type_alias"]],
+  ["constant", "Constants", ["constant"]],
+  ["variable", "Variables", ["variable"]],
+  ["attribute", "Attributes", ["attribute"]],
+  ["test", "Tests", ["test"]],
+];
+export const ALL_SYMBOLS = SYMBOL_KINDS.map(([k]) => k);
 
 /** Edge kinds a person can pick, in the order of the edge table (GraphEdge/README.md). Each sends the
  * server kinds it stands for: `inherits` also covers `overrides`, `tests` also covers `covers`. */
@@ -15,12 +28,30 @@ export const EDGE_KINDS: [string, string, string[]][] = [
   ["imports", "Imports", ["imports"]],
 ];
 export const ALL_KINDS = EDGE_KINDS.map(([k]) => k);
-export const NO_FILTERS: Filters = { kinds: ALL_KINDS, minConfidence: "low" };
+export const NO_FILTERS: Filters = { kinds: ALL_KINDS, minConfidence: "low", symbols: ALL_SYMBOLS, hideLangs: [] };
 const RANK: Record<string, number> = { low: 0, medium: 1, high: 2 };
 
 /** Whether a filter is on: compared by value, so re-checking every kind counts as no filter. */
 export function isNarrowed(f: Filters): boolean {
-  return f.kinds.length < ALL_KINDS.length || f.minConfidence !== "low";
+  return (
+    f.kinds.length < ALL_KINDS.length ||
+    f.minConfidence !== "low" ||
+    f.symbols.length < ALL_SYMBOLS.length ||
+    f.hideLangs.length > 0
+  );
+}
+
+/** Whether a symbol shows under the Symbols and Language filters. Its language is the first part of
+ * its id (`py:app/area.py:total_area`), as the index writes it. */
+/** Whether the Symbols or Language filter is on; those two do not reach the inspector lists yet. */
+export function graphOnlyNarrowed(f: Filters): boolean {
+  return f.symbols.length < ALL_SYMBOLS.length || f.hideLangs.length > 0;
+}
+
+export function showsSymbol(f: Filters, kind: string, id: string): boolean {
+  if (f.hideLangs.includes(id.split(":", 1)[0] ?? "")) return false;
+  const group = SYMBOL_KINDS.find(([, , kinds]) => kinds.includes(kind));
+  return !group || f.symbols.includes(group[0]);
 }
 
 /** The `kinds` query parameter of /graph/focus for the picked kinds; none when all are picked. The
@@ -83,10 +114,58 @@ const CONFIDENCE: [Confidence, string][] = [
   ["high", "High only"],
 ];
 
-/** The filter bar of the Explorer (VIEW-05, Screens.md "Filter bar"): it narrows the focus graph and the
- * inspector lists alike. Each filter is a button that opens a popover and says in words when it narrows
+/** The filter bar of the Explorer (VIEW-05, Screens.md "Filter bar"). Edges and Confidence narrow the
+ * focus graph and the inspector lists alike; Symbols and Language narrow the focus graph only, and the
+ * inspector says so. Each filter is a button that opens a popover and says in words when it narrows
  * the view, never by colour alone. */
-export function FocusFilters({ value, onChange }: { value: Filters; onChange: (f: Filters) => void }) {
+/** One filter button and its popover of checkboxes; at least one box stays checked. */
+function CheckFilter({
+  name,
+  label,
+  options,
+  picked,
+  onPick,
+}: {
+  name: string;
+  label: string;
+  options: [string, string][];
+  picked: string[];
+  onPick: (picked: string[]) => void;
+}) {
+  const on = picked.length < options.length;
+  const toggle = (k: string) => {
+    const next = picked.includes(k) ? picked.filter((x) => x !== k) : [...picked, k];
+    if (next.length > 0) onPick(options.map(([o]) => o).filter((o) => next.includes(o)));
+  };
+  return (
+    <DialogTrigger>
+      <Button className={on ? "cx-button cx-filter-on" : "cx-button"}>
+        {on ? `${name} · ${picked.length} of ${options.length}` : name} ▾
+      </Button>
+      <Popover className="cx-popover" placement="bottom start">
+        <Dialog aria-label={label} className="cx-popover-body">
+          {options.map(([k, text]) => (
+            <label key={k} className="cx-check">
+              <input type="checkbox" checked={picked.includes(k)} onChange={() => toggle(k)} />
+              <span className="cx-check-label">{text}</span>
+            </label>
+          ))}
+        </Dialog>
+      </Popover>
+    </DialogTrigger>
+  );
+}
+
+export function FocusFilters({
+  value,
+  langs,
+  onChange,
+}: {
+  value: Filters;
+  /** Languages present in the workspace, with their file counts. */
+  langs: [string, number][];
+  onChange: (f: Filters) => void;
+}) {
   const narrowed = isNarrowed(value);
   const toggle = (k: string) => {
     const kinds = value.kinds.includes(k) ? value.kinds.filter((x) => x !== k) : [...value.kinds, k];
@@ -94,7 +173,7 @@ export function FocusFilters({ value, onChange }: { value: Filters; onChange: (f
     if (kinds.length > 0) onChange({ ...value, kinds: ALL_KINDS.filter((x) => kinds.includes(x)) });
   };
   return (
-    <div className="cx-filterbar" role="toolbar" aria-label="Filters">
+    <Toolbar className="cx-filterbar" aria-label="Filters">
       <DialogTrigger>
         <Button className={value.kinds.length < ALL_KINDS.length ? "cx-button cx-filter-on" : "cx-button"}>
           {value.kinds.length < ALL_KINDS.length ? `Edges · ${value.kinds.length} of ${ALL_KINDS.length}` : "Edges"} ▾
@@ -134,11 +213,27 @@ export function FocusFilters({ value, onChange }: { value: Filters; onChange: (f
           </Dialog>
         </Popover>
       </DialogTrigger>
+      <CheckFilter
+        name="Symbols"
+        label="Symbol kinds"
+        options={SYMBOL_KINDS.map(([k, text]) => [k, text])}
+        picked={value.symbols}
+        onPick={(symbols) => onChange({ ...value, symbols })}
+      />
+      {langs.length > 1 && (
+        <CheckFilter
+          name="Language"
+          label="Languages"
+          options={langs.map(([l, n]) => [l, `${l} · ${n} ${n === 1 ? "file" : "files"}`])}
+          picked={langs.map(([l]) => l).filter((l) => !value.hideLangs.includes(l))}
+          onPick={(shown) => onChange({ ...value, hideLangs: langs.map(([l]) => l).filter((l) => !shown.includes(l)) })}
+        />
+      )}
       {narrowed && (
         <Button className="cx-button cx-ghost" onPress={() => onChange(NO_FILTERS)}>
           Clear filters
         </Button>
       )}
-    </div>
+    </Toolbar>
   );
 }

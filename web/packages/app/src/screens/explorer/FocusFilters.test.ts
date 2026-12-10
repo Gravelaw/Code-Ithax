@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { ALL_KINDS, isNarrowed, kindsParam, NO_FILTERS, passes, referenceKindsParam } from "./FocusFilters.tsx";
+import {
+  ALL_KINDS,
+  ALL_SYMBOLS,
+  isNarrowed,
+  kindsParam,
+  NO_FILTERS,
+  passes,
+  referenceKindsParam,
+  showsSymbol,
+} from "./FocusFilters.tsx";
 
 describe("focus filter kinds", () => {
   it("sends nothing when every kind is picked, and the server kinds each pick stands for", () => {
@@ -20,17 +29,27 @@ describe("focus filter kinds", () => {
   });
 
   it("compares filters by value, so re-checking every kind is no filter", () => {
-    expect(isNarrowed({ kinds: [...ALL_KINDS], minConfidence: "low" })).toBe(false);
+    expect(isNarrowed({ ...NO_FILTERS, kinds: [...ALL_KINDS] })).toBe(false);
     expect(isNarrowed(NO_FILTERS)).toBe(false);
     expect(isNarrowed({ ...NO_FILTERS, minConfidence: "medium" })).toBe(true);
   });
 
   it("lets through uses at the floor or above, of picked kinds, and kinds no filter names", () => {
-    const f = { kinds: ["calls", "tests"], minConfidence: "medium" as const };
+    const f = { ...NO_FILTERS, kinds: ["calls", "tests"], minConfidence: "medium" as const };
     expect(passes(f, "calls", "high")).toBe(true);
     expect(passes(f, "calls", "low")).toBe(false);
     expect(passes(f, "covers", "medium")).toBe(true);
     expect(passes(f, "reads", "high")).toBe(false);
     expect(passes(f, "contains", "high")).toBe(true);
+  });
+
+  it("shows a symbol by kind group and by the language in its id; kinds in no group always show", () => {
+    const f = { ...NO_FILTERS, symbols: ["class"], hideLangs: ["js"] };
+    expect(showsSymbol(f, "struct", "py:a.py:Point")).toBe(true);
+    expect(showsSymbol(f, "function", "py:a.py:run")).toBe(false);
+    expect(showsSymbol(f, "class", "js:a.js:Point")).toBe(false);
+    expect(showsSymbol(f, "module", "py:a.py")).toBe(true);
+    expect(isNarrowed({ ...NO_FILTERS, symbols: [...ALL_SYMBOLS] })).toBe(false);
+    expect(isNarrowed({ ...NO_FILTERS, hideLangs: ["js"] })).toBe(true);
   });
 });
