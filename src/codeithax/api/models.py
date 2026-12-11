@@ -215,6 +215,30 @@ class TestSummaryOut(BaseModel):
     groups: list[TestGroupOut] | None = None  # with group_by
 
 
+class SnapshotTotalsOut(BaseModel):
+    files: int
+    code: int
+    comment: int
+    blank: int
+
+
+class StatsSnapshotOut(BaseModel):
+    rev: str  # the commit
+    taken_at: str
+    app: SnapshotTotalsOut
+    tests: SnapshotTotalsOut
+    symbols: int
+    test_counts: TestCountsOut
+    functions: int
+    tested: int
+    function_share: float | None
+    line_share: float | None
+
+
+class StatsTrendOut(BaseModel):
+    items: list[StatsSnapshotOut]
+
+
 class UnreachedSymbolOut(BaseModel):
     id: str
     name: str

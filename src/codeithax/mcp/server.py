@@ -83,6 +83,7 @@ class RemoteBackend:
         "untested_lines": ("GET", "/api/v1/ws/{workspace}/tests/unreached"),
         "test_summary": ("GET", "/api/v1/ws/{workspace}/tests/summary"),
         "test_history": ("GET", "/api/v1/ws/{workspace}/tests/history"),
+        "stats_trend": ("GET", "/api/v1/ws/{workspace}/stats/trend"),
         "agent_run_tests": ("POST", "/api/v1/ws/{workspace}/tests/agent-run"),
     }
     # Methods whose arguments go in a JSON body (test ids may hold commas).
@@ -410,6 +411,14 @@ def build_mcp(backend: Backend) -> MCPServer:
     )
     async def get_test_history(workspace: str, test_id: str, limit: int = 50) -> Any:
         return await backend.call("test_history", workspace=workspace, test_id=test_id, limit=limit)
+
+    @mcp.tool(
+        description="How the project's stats changed over commits: one snapshot per commit, oldest first, with "
+        "application and test files and lines, symbols, test counts and coverage shares. A snapshot is taken "
+        "when indexing first sees a commit and again after each test or coverage run."
+    )
+    async def get_stats_trend(workspace: str, limit: int = 100) -> Any:
+        return await backend.call("stats_trend", workspace=workspace, limit=limit)
 
     @mcp.tool(
         description="The discovered tests linked to a symbol, each with its last result, the best confidence of "

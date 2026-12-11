@@ -556,7 +556,8 @@ def test_a_mocha_hook_failure_fails_the_tests_it_blocked_with_its_error() -> Non
     assert results[0].stack is not None and "hook.spec.js:2" in results[0].stack
     # A test outside the hook's suite that went unreported is still "did not report".
     other = Case(id=f"{f}::okay w", framework="mocha", file=f, name="okay w")
-    assert m.parse_results(report("mocha-hook.json"), PROJ, [other])[0].message == "No result: mocha did not report this test."
+    unreported = m.parse_results(report("mocha-hook.json"), PROJ, [other])[0]
+    assert unreported.message == "No result: mocha did not report this test."
 
 
 def test_a_failing_mocha_teardown_turns_the_test_it_followed_into_an_error() -> None:

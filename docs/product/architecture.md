@@ -430,7 +430,8 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/diff/{id}?from=&to= | Symbol diff |
 | POST /ws/{ws}/impact | Impact for a symbol or a diff |
 | GET /jobs/{id} | Job status |
-| GET /ws/{ws}/stats?group\_by=&path=&rev= | Project statistics, and trends across snapshots |
+| GET /ws/{ws}/stats?group\_by=&path=&rev= | Project statistics |
+| GET /ws/{ws}/stats/trend?limit= | Stats snapshots, one per commit, oldest first: `app` and `tests` totals, `symbols`, `test_counts`, `functions`, `tested`, `function_share`, `line_share` (STATS-08, ADR-42; MCP `get_stats_trend`) |
 | POST /ws/{ws}/errors, GET /ws/{ws}/errors/{id} | Submit a trace; read its path, suspects and hypotheses |
 | POST /ws/{ws}/errors/{id}/explain, POST /ws/{ws}/errors/{id}/checks | LLM explanation on request; run a hypothesis check |
 | POST /ws/{ws}/summaries, GET /ws/{ws}/summaries/{id} | Start an LLM summary on request; read the draft for review |

@@ -1106,3 +1106,27 @@ history is slow, so it cannot be redone on every request, and it must not run th
   pass, like the name fallback's unbound refs. Lookup ignores where in a scope a `using` stands.
 - Rules out: following a `using` in another file, transitive `using` directives, namespace aliases, argument-dependent lookup, templates and
   overload choice by parameter type; those stay with a precise indexer (IDX-07).
+
+## ADR-42 Stats snapshots are kept per commit, taken by index passes and test runs
+
+- Status: accepted (2026-12-11).
+- Problem: STATS-08 asks for a stats snapshot per commit and trends over time. The `stats_snapshots`
+  table was in the schema, unused, with metrics as "zstd JSON", but zstd is not in the standard library
+  of the Pythons Code-Ithax supports, and nothing said when a snapshot is taken.
+- Decision:
+  - A snapshot is keyed by the workspace's HEAD commit (from the history module's git source: pygit2,
+    else the `git` program, as for ADR-38). Its metrics: application and test files and lines (as on
+    `/stats`), the number of symbols, the test counts of `/tests/summary` (ADR-40), the functions, the
+    tested functions and both coverage shares. They are stored as zlib-compressed JSON, one row per
+    commit in scope `workspace`.
+  - An index pass takes one when it sees a commit that has none. A test run or coverage run takes one
+    every time it ends, replacing that commit's snapshot, since its results change the test counts.
+    A failed snapshot is logged and never fails the job.
+  - `GET /stats/trend?limit=` and MCP `get_stats_trend` give the newest snapshots, oldest first.
+  - state.db version 8 adds the index `stats_snapshots_by_time` for that order. No snapshot was ever
+    written before, so no stored metrics change format.
+- Consequences: a workspace outside git, or with no commit yet, has no trend. A snapshot describes the
+  index when the commit was first seen, so uncommitted edits at that time are in it, and edits made
+  after it, before the next commit, are not (until a test run refreshes it). Per-folder snapshots
+  (other scopes) are not taken yet. Reading HEAD costs one git call per pass.
+- Rules out: zstd for snapshots, and a snapshot on every index pass.
