@@ -615,4 +615,24 @@ describe("errors", () => {
     await waitFor(() => expect(screen.queryByRole("heading", { name: "Error path" })).toBeNull());
     expect(screen.queryByText(/Could not draw the error path/)).toBeNull();
   });
+
+  it("breaks the path where frames were left out, in the graph, its labels and the table", async () => {
+    const user = userEvent.setup();
+    const withGap: ErrorGraph = { ...GRAPH, gaps: [1], truncated: false, edges: GRAPH.edges.slice(1) };
+    app("/errors?error=e1", { graph: withGap });
+    const figure = await screen.findByRole("figure", { name: /^Error path/ });
+    expect(
+      within(figure)
+        .getByRole("button", { name: /^function area/ })
+        .getAttribute("aria-label"),
+    ).toBe("function area in app/area.py:3, step 2 of 2, after frames left out, raised the error");
+    const mark = figure.querySelector("text.cx-path-break");
+    expect(mark?.querySelector("title")?.textContent).toBe("Frames left out between main and area");
+    expect(screen.getByText(/^2 steps from where/).textContent).toContain(
+      "A break marks frames left out between two steps: a library, or code not in the index.",
+    );
+    await user.click(screen.getByRole("button", { name: "Show as table" }));
+    const rows = within(screen.getByRole("table")).getAllByRole("row");
+    expect(rows[rows.length - 1]?.textContent).toBe("mainframes left outareaa library, or code not in the index");
+  });
 });

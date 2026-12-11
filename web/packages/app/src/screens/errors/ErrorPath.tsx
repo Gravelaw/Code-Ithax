@@ -39,7 +39,8 @@ function evidence(e: Edge): string {
 
 /** The path an error took through the code (TRACE-04, ADR-53): its mapped symbols from where the trace enters
  * the project, at the top, to the one that raised it, with the callers on the left and the data and tests on
- * the right. The path's lines are drawn in the accent; a call only the trace shows is dash-dotted. Suspects
+ * the right. The path's lines are drawn in the accent; a call only the trace shows is dash-dotted, and frames left
+ * out of the path (a library, code not in the index) break it. Suspects
  * (TRACE-05) are marked with their rank, as many as the Suspects list shows. */
 export function ErrorPath(props: { ws: string; id: string; suspects: number; onOpen: (symbol: string) => void }) {
   const { ws, id, onOpen, suspects: limit } = props;
@@ -55,6 +56,7 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
   const g = graph.data;
   const drawn = g ? layoutPath(g) : undefined;
   const at = new Map((drawn?.placed ?? []).map((n) => [n.id, n]));
+  const after = new Set((drawn?.breaks ?? []).map((b) => b.to));
   const names = new Map((g?.nodes ?? []).map((n) => [n.id, n.name]));
   const edges = (g?.edges ?? []).filter((e) => at.has(e.src) && at.has(e.dst));
   const steps = g ? pathSteps(g) : [];
@@ -64,7 +66,7 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
     const where = `${n.path}${n.line ? `:${n.line}` : ""}`;
     const what =
       n.role === "path"
-        ? `step ${stepOf.get(n.id)} of ${steps.length}${n.id === last ? ", raised the error" : ""}`
+        ? `step ${stepOf.get(n.id)} of ${steps.length}${after.has(n.id) ? ", after frames left out" : ""}${n.id === last ? ", raised the error" : ""}`
         : (ROLE[n.role] ?? n.role);
     const r = rank.get(n.id);
     return `${n.kind} ${n.name} in ${where}, ${what}${r ? `, suspect ${r}` : ""}`;
@@ -83,6 +85,8 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
           <p className="cx-faint">
             {`${steps.length} ${steps.length === 1 ? "step" : "steps"} from where the trace enters the project to the raise, with what calls, uses and tests each one.`}
             {edges.some((e) => !e.indexed) && " Dash-dotted calls are seen only in the trace, not in the index."}
+            {(drawn?.breaks.length ?? 0) > 0 &&
+              " A break marks frames left out between two steps: a library, or code not in the index."}
             {g.truncated && " Only the strongest few beside each step are shown."}
           </p>
           <ToggleButton isSelected={asTable} onChange={setAsTable} className="cx-button">
@@ -163,6 +167,17 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
                   </path>
                 );
               })}
+              {drawn.breaks.map((b) => (
+                <text
+                  key={`break>${b.to}`}
+                  x={SIZE.colW + SIZE.colGap + SIZE.colW / 2}
+                  y={b.y}
+                  className="cx-path-break"
+                >
+                  <title>{`Frames left out between ${names.get(b.from)} and ${names.get(b.to)}`}</title>⋮ frames left
+                  out
+                </text>
+              ))}
               {drawn.placed.map((n) => {
                 const r = rank.get(n.id);
                 const cls = ["cx-fnode", n.role === "path" ? "cx-fnode-path" : "", r ? "cx-fnode-suspect" : ""]
@@ -206,6 +221,14 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
                 <td>{e.on_path ? `${e.kind} (on the path)` : e.kind}</td>
                 <td className="cx-mono">{names.get(e.dst)}</td>
                 <td>{evidence(e)}</td>
+              </tr>
+            ))}
+            {drawn?.breaks.map((b) => (
+              <tr key={`break>${b.to}`}>
+                <td className="cx-mono">{names.get(b.from)}</td>
+                <td>frames left out</td>
+                <td className="cx-mono">{names.get(b.to)}</td>
+                <td>a library, or code not in the index</td>
               </tr>
             ))}
           </tbody>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SIZE } from "../explorer/focus/layout.ts";
-import { type ErrorGraph, layoutPath, stepLine } from "./pathLayout.ts";
+import { BREAK, type ErrorGraph, layoutPath, stepLine } from "./pathLayout.ts";
 
 const node = (id: string, role: string, step: number | null = null): ErrorGraph["nodes"][number] => ({
   id,
@@ -78,6 +78,7 @@ describe("error path layout", () => {
       layoutPath({ error_id: "e1", path: [], gaps: [], nodes: [node("x", "caller")], edges: [], truncated: false }),
     ).toEqual({
       placed: [],
+      breaks: [],
       width: 3 * SIZE.colW + 2 * SIZE.colGap,
       height: 0,
     });
@@ -102,5 +103,26 @@ describe("error path layout", () => {
       ["c", 1, 2 * (SIZE.row + SIZE.boxGap / 2)],
       ["t", 2, 2 * (SIZE.row + SIZE.boxGap / 2)],
     ]);
+  });
+
+  it("breaks the path above a step that follows frames left out, once, where the step first appears", () => {
+    const g: ErrorGraph = {
+      error_id: "e1",
+      path: ["a", "b", "a", "c"],
+      // b follows a library frame; a again follows one too, but a already has its band; c follows a directly.
+      gaps: [1, 2],
+      truncated: false,
+      nodes: [node("a", "path", 0), node("b", "path", 1), node("c", "path", 3)],
+      edges: [edge("a", "c")],
+    };
+    const { placed, breaks, height } = layoutPath(g);
+    const band = SIZE.row + SIZE.boxGap / 2;
+    expect(breaks).toEqual([{ y: band + (BREAK - SIZE.boxGap / 2) / 2, from: "a", to: "b" }]);
+    expect(placed.map((n) => [n.id, n.y])).toEqual([
+      ["a", 0],
+      ["b", band + BREAK],
+      ["c", 2 * band + BREAK],
+    ]);
+    expect(height).toBe(3 * SIZE.row + 2 * (SIZE.boxGap / 2) + BREAK);
   });
 });
