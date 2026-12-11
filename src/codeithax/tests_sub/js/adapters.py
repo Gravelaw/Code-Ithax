@@ -22,7 +22,7 @@ from pathlib import Path
 from codeithax.lang.base import CoverageData, RunOptions, SubProject, TestCase, TestResult
 from codeithax.runner.limits import Limits, RunResult, run_limited
 from codeithax.tests_sub.js.common import Command, failing_files
-from codeithax.tests_sub.js.runners import Jest, JsRunner, Mocha, Vitest
+from codeithax.tests_sub.js.runners import Jest, JsRunner, Mocha, Vitest, with_teardown
 
 
 class JsAdapter:
@@ -141,8 +141,10 @@ class JsAdapter:
         self, project: SubProject, cmd: Command, opts: RunOptions, wanted: set[str], live: Path
     ) -> Iterator[TestResult | tuple[RunResult, bytes | None]]:
         """Run `cmd` on a thread and yield each result of `wanted` as its live line arrives, then
-        the run's end (its result and report). A result is held until the next line, which may
-        replace it (a Mocha `after` hook that failed); a caller that stops iterating stops the run."""
+        the run's end (its result and report). Mocha's results are held until a line from another
+        file arrives, as a failed `after` hook gives its test again, possibly after a nested
+        suite's tests; a root `after all` hook, outside any suite, fails after every file, so the
+        test it names keeps its live result. A caller that stops iterating stops the run."""
         live.touch()
         cmd = Command(cmd.argv, cmd.cwd, cmd.report, cmd.coverage_dir, {**cmd.env, "CODEITHAX_JS_LIVE": str(live)})
         closed = threading.Event()
@@ -161,7 +163,8 @@ class JsAdapter:
 
         worker = threading.Thread(target=work, daemon=True)
         worker.start()
-        held: TestResult | None = None
+        held: dict[str, TestResult] = {}  # Mocha: this file's results, which a teardown may still change
+        given: set[str] = set()
         buf = b""
         try:
             with live.open("rb") as fh:
@@ -174,18 +177,22 @@ class JsAdapter:
                         except ValueError:
                             continue
                         for r in rows:
-                            if r.test_id not in wanted:  # a hook, a test.each row, another test
-                                continue
-                            if held is not None and r.test_id == held.test_id:
-                                r.duration_ms = r.duration_ms or held.duration_ms
-                            elif held is not None:
-                                yield held
-                            held = r
+                            if r.test_id not in wanted or r.test_id in given:
+                                continue  # a hook, a test.each row, another test; or too late
+                            file = r.test_id.partition("::")[0]
+                            if held and next(iter(held)).partition("::")[0] != file:
+                                given.update(held)
+                                yield from held.values()
+                                held.clear()
+                            held[r.test_id] = with_teardown(held[r.test_id], r) if r.test_id in held else r
+                            if not self.runner.late_teardowns:
+                                given.update(held)
+                                yield from held.values()
+                                held.clear()
                     if finished:
                         break
                     time.sleep(0.05)
-            if held is not None:
-                yield held
+            yield from held.values()
         finally:
             closed.set()  # a no-op once the run has ended
             worker.join()

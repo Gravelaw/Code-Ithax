@@ -15,6 +15,7 @@ import pytest
 
 from codeithax.lang.base import SubProject
 from codeithax.lang.base import TestCase as Case
+from codeithax.lang.base import TestResult as Res
 from codeithax.tests_sub.js import RUNNERS, Jest, JsRunner, Mocha, Vitest, runners
 from codeithax.tests_sub.js.common import (
     RunnerMissing,
@@ -26,7 +27,7 @@ from codeithax.tests_sub.js.common import (
     split_failure,
     uses,
 )
-from codeithax.tests_sub.js.runners import glob_literal
+from codeithax.tests_sub.js.runners import glob_literal, with_teardown
 
 REPORTS = Path(__file__).parent.parent / "fixtures" / "js_tests" / "reports"
 PROJ = SubProject(Path("/work/proj"), "proj", "node")
@@ -480,3 +481,11 @@ def test_mocha_ignores_a_broken_file_by_a_glob_that_matches_only_its_name() -> N
     pattern = glob_literal("t/[id].spec.js")
     assert fnmatch.fnmatchcase("t/[id].spec.js", pattern)
     assert not fnmatch.fnmatchcase("t/i.spec.js", pattern)
+
+
+def test_a_teardown_after_a_failing_test_keeps_its_own_failure_first() -> None:
+    own = Res("f::t", "failed", 3, "own failure", "    at t.js:1")
+    hook = Res("f::t", "error", 0, "teardown broke", "    at t.js:2")
+    assert with_teardown(own, hook) == Res("f::t", "error", 3, "own failure\nteardown broke", "    at t.js:1")
+    passed = Res("f::t", "passed", 3)
+    assert with_teardown(passed, hook) == Res("f::t", "error", 3, "teardown broke", "    at t.js:2")

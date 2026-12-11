@@ -54,6 +54,9 @@ class JsRunner:
     framework: ClassVar[str]
     package: ClassVar[str]
     configs: ClassVar[tuple[str, ...]]
+    # True when a later live line can give a test again, as its failed teardown: the adapter
+    # then holds a file's results until a line from another file (or the end) arrives.
+    late_teardowns: ClassVar[bool] = False
 
     def __init__(self, top: Path | None = None) -> None:
         self.top = top  # workspace root: where to stop looking for node_modules/.bin
@@ -233,6 +236,8 @@ class Mocha(JsRunner):
     """Mocha's JSON names a test only by its full title (titles joined by spaces) and gives no
     line, so a Mocha test ID is `file::full title` and its line is left to the static linker."""
 
+    late_teardowns = True
+
     framework = "mocha"
     package = "mocha"
     configs = (
@@ -306,7 +311,9 @@ class Mocha(JsRunner):
 
     def live_results(self, line: bytes | str, project: SubProject) -> list[TestResult]:
         """A live line is `{"passes"|"failures"|"pending": [test]}`. A failed `after` hook gives
-        the test it ran after again, now as `error`, which replaces the result given before."""
+        the test it ran after again, as the teardown (`with_teardown` folds it into that test's
+        result). An `after all` hook names its suite's last direct test, which may have run
+        before a nested suite's tests, so the adapter holds a file's results until the next file."""
         results = self.all_results(load_json(line), project)
         return [t for r in results for t in [r, _teardown(r)] if t is not None]
 
@@ -317,9 +324,9 @@ class Mocha(JsRunner):
         only the hook (`suite "before each" hook for "t"`) and skips the rest of its suite: each
         asked-for test that went unreported in that suite (any suite, for a root hook) gets the
         hook's error, so the cause shows instead of "did not report". When an `after` hook
-        throws, the test it ran after (`... hook for "t"`) has already passed: its result turns
-        into `error` with the hook's message, as a failing teardown does (ADR-32), and the tests
-        Mocha then skipped get the error as above."""
+        throws, the test it ran after (`... hook for "t"`) has already been reported: its result
+        turns into `error` (`with_teardown`), and the tests Mocha then skipped get the error as
+        above."""
         results = self.all_results(load_json(raw), project)
         hooks = []
         for r in results:
@@ -328,9 +335,10 @@ class Mocha(JsRunner):
             if m and r.status == "failed":
                 hooks.append((file, m.group(1) or "", title, r))
                 teardown = _teardown(r)
-                for t in results:
-                    if teardown is not None and t.test_id == teardown.test_id and t.status in ("passed", "skipped"):
-                        t.status, t.message, t.stack = teardown.status, teardown.message, teardown.stack
+                results = [
+                    with_teardown(t, teardown) if teardown is not None and t.test_id == teardown.test_id else t
+                    for t in results
+                ]
         blocked: list[TestResult] = []
         for case in tests:
             if any(matches(case, r.test_id, known) for r in results):
@@ -341,6 +349,15 @@ class Mocha(JsRunner):
                     blocked.append(TestResult(case.id, "error", 0, f"{hook_title}: {r.message}", r.stack))
                     break
         return select(results + blocked, tests, known)
+
+
+def with_teardown(test: TestResult, teardown: TestResult) -> TestResult:
+    """`test` after a failing teardown (ADR-32): `error`, keeping the test's own failure first
+    when it had one, with the teardown's error after it."""
+    if test.status == "failed" and test.message:
+        message = f"{test.message}\n{teardown.message}"
+        return TestResult(test.test_id, "error", test.duration_ms, message, test.stack or teardown.stack)
+    return TestResult(test.test_id, "error", test.duration_ms, teardown.message, teardown.stack)
 
 
 def _teardown(hook: TestResult) -> TestResult | None:

@@ -393,3 +393,70 @@ def test_test_each_rows_wait_for_the_report_to_fold_into_their_template(fake: Ca
     assert any(x.endswith("vitest.mjs") for x in f.calls[0]["cmd"])
     assert got[-1] == ("area(%i, %i) = %i", "passed")
     assert len(got) == len(cases) == len(set(got))
+
+
+def test_mocha_teardowns_after_a_nested_suite_or_a_failing_test_give_one_result_each(
+    fake: Callable[..., Fake],
+) -> None:
+    # Real Mocha 12 (project/mh/nested.spec.js): B's `after` names its last direct test "B y",
+    # but fails after the nested "B C z"; "A x" fails, then its afterEach fails too.
+    f = "mh/nested.spec.js"
+    cases = [Case(id=f"{f}::{t}", framework="mocha", file=f, name=t) for t in ("B y", "B C z", "A x")]
+    for live in ("live-mocha-nested.jsonl", None):  # the live path, then the report alone
+        fake("mocha-nested.json", live=live)
+        got = {r.test_id.split("::")[1]: (r.status, r.message) for r in MochaAdapter().run(PROJ, cases, RunOptions())}
+        assert got == {
+            "B y": ("error", 'B "after all" hook for "y": after all broke'),
+            "B C z": ("passed", None),
+            "A x": ("error", 'own failure\nA "after each" hook for "x": teardown broke'),
+        }, live
+
+
+class Stoppable:
+    """A run_limited that writes the first live line, then waits for `stop()` like the real one."""
+
+    def __init__(self) -> None:
+        self.stopped = threading.Event()
+
+    def __call__(
+        self, cmd: list[str], cwd: Path, limits: Any = None, env: Any = None, stop: Callable[[], bool] | None = None
+    ) -> RunResult:
+        line = (REPORTS / "live-jest.jsonl").read_bytes().splitlines(keepends=True)[0]
+        Path(env["CODEITHAX_JS_LIVE"]).write_bytes(line)
+        for _ in range(500):
+            if stop is not None and stop():
+                self.stopped.set()
+                return RunResult(None, b"", b"", timed_out=True)
+            threading.Event().wait(0.01)
+        return RunResult(0, b"", b"")
+
+
+def test_closing_a_run_part_way_stops_the_runner(fake: Callable[..., Fake], monkeypatch: pytest.MonkeyPatch) -> None:
+    fake("jest-discover.json")
+    a = JestAdapter()
+    cases = a.discover(PROJ)
+    s = Stoppable()
+    monkeypatch.setattr(adapters, "run_limited", s)
+    g = a.run(PROJ, cases, RunOptions())
+    assert next(g).status == "passed"
+    g.close()  # the caller stopped iterating
+    assert s.stopped.is_set()
+
+
+def test_cancelling_a_run_stops_the_runner_and_the_rest_are_errors(
+    fake: Callable[..., Fake], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake("jest-discover.json")
+    a = JestAdapter()
+    cases = a.discover(PROJ)
+    s = Stoppable()
+    monkeypatch.setattr(adapters, "run_limited", s)
+    cancel = threading.Event()
+    got = []
+    for r in a.run(PROJ, cases, RunOptions(cancelled=cancel.is_set)):
+        got.append(r)
+        cancel.set()
+    assert s.stopped.is_set()
+    assert got[0].status == "passed" and len(got) == len(cases)
+    assert {r.status for r in got[1:]} == {"error"}
+    assert all(r.message == "No result: the run was stopped or timed out." for r in got[1:])

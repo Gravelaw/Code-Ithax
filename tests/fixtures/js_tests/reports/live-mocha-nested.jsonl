@@ -1,0 +1,5 @@
+{"passes":[{"title":"y","fullTitle":"B y","file":"/work/proj/mh/nested.spec.js","duration":0}]}
+{"passes":[{"title":"z","fullTitle":"B C z","file":"/work/proj/mh/nested.spec.js","duration":0}]}
+{"failures":[{"title":"\"after all\" hook for \"y\"","fullTitle":"B \"after all\" hook for \"y\"","file":"/work/proj/mh/nested.spec.js","duration":0,"err":{"message":"after all broke","stack":"Error: after all broke\n    at Context.<anonymous> (mh/nested.spec.js:2:29)\n    at process.processImmediate (node:internal/timers:484:21)"}}]}
+{"failures":[{"title":"x","fullTitle":"A x","file":"/work/proj/mh/nested.spec.js","duration":0,"err":{"message":"own failure","stack":"Error: own failure\n    at Context.<anonymous> (mh/nested.spec.js:10:31)\n    at process.processImmediate (node:internal/timers:484:21)"}}]}
+{"failures":[{"title":"\"after each\" hook for \"x\"","fullTitle":"A \"after each\" hook for \"x\"","file":"/work/proj/mh/nested.spec.js","duration":0,"err":{"message":"teardown broke","stack":"Error: teardown broke\n    at Context.<anonymous> (mh/nested.spec.js:9:33)\n    at process.processImmediate (node:internal/timers:484:21)"}}]}
