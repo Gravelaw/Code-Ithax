@@ -1827,6 +1827,37 @@
         ],
         "type": "object"
       },
+      "TestCountsOut": {
+        "properties": {
+          "broken": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "integer"
+          },
+          "none": {
+            "type": "integer"
+          },
+          "passed": {
+            "type": "integer"
+          },
+          "skipped": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "passed",
+          "failed",
+          "skipped",
+          "error",
+          "none",
+          "broken"
+        ],
+        "type": "object"
+      },
       "TestCoverageOut": {
         "properties": {
           "items": {
@@ -2019,6 +2050,63 @@
         },
         "required": [
           "symbols"
+        ],
+        "type": "object"
+      },
+      "TestSummaryOut": {
+        "properties": {
+          "executable": {
+            "type": "integer"
+          },
+          "function_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "functions": {
+            "type": "integer"
+          },
+          "line_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "measured_files": {
+            "type": "integer"
+          },
+          "path_prefix": {
+            "type": "string"
+          },
+          "reached": {
+            "type": "integer"
+          },
+          "tested": {
+            "type": "integer"
+          },
+          "tests": {
+            "$ref": "#/components/schemas/TestCountsOut"
+          }
+        },
+        "required": [
+          "path_prefix",
+          "tests",
+          "functions",
+          "tested",
+          "function_share",
+          "measured_files",
+          "executable",
+          "reached",
+          "line_share"
         ],
         "type": "object"
       },
@@ -4333,6 +4421,54 @@
           }
         },
         "summary": "Test Status"
+      }
+    },
+    "/api/v1/ws/{ws}/tests/summary": {
+      "get": {
+        "description": "Test stats under a folder or file (STATS-05): tests by last result, the share of functions a test\nis linked to, and the share of measured statement lines some test reaches.",
+        "operationId": "test_summary_api_v1_ws__ws__tests_summary_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prefix",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestSummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Summary"
       }
     },
     "/api/v1/ws/{ws}/tests/unreached": {

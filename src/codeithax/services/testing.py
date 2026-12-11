@@ -553,6 +553,31 @@ def gaps(ws: Workspace, path_prefix: str, limit: int, offset: int) -> dict[str, 
     }
 
 
+def summary(ws: Workspace, path_prefix: str) -> dict[str, Any]:
+    """Test stats for a folder or file (STATS-05): discovered tests by last result and broken; the share of
+    application functions and methods a discovered test is linked to (as in ``gaps``); and, where a
+    coverage run measured files that have not changed since, the share of their statement lines some
+    test's fresh coverage holds (as in ``unreached``). A share is None when there is nothing to count."""
+    prefix = path_prefix.strip("/")
+    every = ws.store.code_functions(prefix)
+    linked = status_map(ws)["symbols"]
+    tested = sum(1 for s in every if s.id in linked)
+    files = ws.store.unreached(prefix)
+    executable = sum(len(set(statements)) for _, statements, _ in files)
+    reached = sum(len(set(statements) & set(hit)) for _, statements, hit in files)
+    return {
+        "path_prefix": prefix,
+        "tests": ws.store.test_counts(prefix),
+        "functions": len(every),
+        "tested": tested,
+        "function_share": round(tested / len(every), 4) if every else None,
+        "measured_files": len(files),
+        "executable": executable,
+        "reached": reached,
+        "line_share": round(reached / executable, 4) if executable else None,
+    }
+
+
 def unreached(ws: Workspace, path_prefix: str, limit: int, offset: int) -> dict[str, Any]:
     """Lines no test reaches (TEST-07, ADR-39): for each application file under ``path_prefix`` that a
     coverage run measured and that has not changed since, the statement lines no test's fresh coverage

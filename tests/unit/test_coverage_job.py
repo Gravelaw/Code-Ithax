@@ -592,6 +592,8 @@ async def test_lines_no_test_reaches(project: Path, services: Services) -> None:
     services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
     _done(services, wid, services.start_test_discovery(wid)["job_id"])
     assert services.untested_lines(wid)["files"] == 0  # nothing measured yet
+    before = services.test_summary(wid)
+    assert before["measured_files"] == 0 and before["line_share"] is None and before["tests"]["none"] >= 2
     _done(services, wid, services.start_test_coverage(wid)["job_id"])
 
     got = services.untested_lines(wid)
@@ -605,6 +607,21 @@ async def test_lines_no_test_reaches(project: Path, services: Services) -> None:
     }  # fmt: skip
     with pytest.raises(CodeIthaxError):
         services.untested_lines(wid, limit=0)
+
+    # Test stats (STATS-05): the same counts as the gaps and unreached views, and tests by last result.
+    assert services.test_summary(wid)["tests"]["passed"] == 0  # a coverage run stores no results
+    _done(services, wid, services.start_test_run(wid, ["pytest:test_util.py::test_used"])["job_id"])
+    stats = services.test_summary(wid)
+    gaps = services.coverage_gaps(wid)
+    assert (stats["functions"], stats["tested"]) == (gaps["functions"], gaps["functions"] - gaps["total"])
+    assert (stats["measured_files"], stats["executable"], stats["reached"]) == (2, 5, 3)
+    assert stats["line_share"] == 0.6 and stats["function_share"] == round(stats["tested"] / stats["functions"], 4)
+    every = sum(v for k, v in stats["tests"].items() if k != "broken")
+    assert every == services.list_tests(wid)["total"] and stats["tests"]["passed"] == 1
+    assert stats["tests"]["none"] == every - 1 and stats["tests"]["broken"] == 0
+    util = services.test_summary(wid, "/test_util.py/")
+    assert util["path_prefix"] == "test_util.py" and util["tests"]["passed"] == 1 and sum(util["tests"].values()) == 1
+    assert util["functions"] == 0 and util["function_share"] is None and util["line_share"] is None
 
     mcp = build_mcp(LocalBackend(services))
     res = await mcp.call_tool("untested_lines", {"workspace": wid, "path_prefix": "util.py"})
@@ -622,6 +639,8 @@ async def test_lines_no_test_reaches(project: Path, services: Services) -> None:
     try:
         over = await remote.call("untested_lines", workspace=wid, path_prefix="", limit=1, offset=0)
         assert over["total"] == 1 and over["items"][0]["path"] == "util.py"
+        summary = (await remote.client.get(f"/api/v1/ws/{wid}/tests/summary", params={"prefix": "util.py"})).json()
+        assert summary["executable"] == 3 and summary["reached"] == 1 and sum(summary["tests"].values()) == 0
     finally:
         await remote.client.aclose()
 
@@ -630,6 +649,14 @@ async def test_lines_no_test_reaches(project: Path, services: Services) -> None:
     _done(services, wid, services.start_test_discovery(wid)["job_id"])
     assert services.untested_lines(wid, "util.py")["items"][0]["missing"] == [2, 6, 7]
     (project / "test_util.py").write_text("from util import used\n\n\ndef test_used():\n    assert used() == 1\n")
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+
+    # A test file that fails to collect counts as broken in the stats.
+    (project / "test_broken.py").write_text("def test_x(:\n")
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    broken = services.test_summary(wid, "test_broken.py")["tests"]
+    assert broken["broken"] == 1 and broken["none"] == 1
+    (project / "test_broken.py").unlink()
     _done(services, wid, services.start_test_discovery(wid)["job_id"])
 
     # The file changes: its lines are positions in old content, so it is out until measured again.

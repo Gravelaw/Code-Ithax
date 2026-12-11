@@ -151,6 +151,27 @@ class CoverageGapsOut(BaseModel):
     items: list[SymbolOut]
 
 
+class TestCountsOut(BaseModel):
+    passed: int
+    failed: int
+    skipped: int
+    error: int
+    none: int  # never ran
+    broken: int  # files that failed to collect or load (also counted by their last result)
+
+
+class TestSummaryOut(BaseModel):
+    path_prefix: str
+    tests: TestCountsOut
+    functions: int  # functions and methods of application code under the prefix
+    tested: int  # of those, linked to a discovered test
+    function_share: float | None  # tested / functions; None with no functions
+    measured_files: int  # application files a coverage run measured, unchanged since
+    executable: int  # their statement lines
+    reached: int  # of those, held by some test's fresh coverage
+    line_share: float | None  # reached / executable; None with nothing measured
+
+
 class UnreachedSymbolOut(BaseModel):
     id: str
     name: str
