@@ -850,6 +850,8 @@ async def test_flaky_tests_run_history_and_grouped_test_stats(
     assert by_lang == {"javascript": 2, "python": 3}
     by_folder = {g["key"]: g["tests"]["discovered"] for g in services.test_summary(wid, group_by="folder")["groups"]}
     assert by_folder == {"": 3, "t": 2}  # files at the top under "", t/a.test.js under t
+    under_t = services.test_summary(wid, "t", group_by="folder")["groups"]
+    assert [(g["key"], g["tests"]["discovered"]) for g in under_t] == [("t", 2)]  # directly in t: under t
     assert "groups" not in services.test_summary(wid)
     with pytest.raises(CodeIthaxError) as e:
         services.test_summary(wid, group_by="color")

@@ -1635,6 +1635,29 @@
         ],
         "type": "object"
       },
+      "SnapshotTotalsOut": {
+        "properties": {
+          "blank": {
+            "type": "integer"
+          },
+          "code": {
+            "type": "integer"
+          },
+          "comment": {
+            "type": "integer"
+          },
+          "files": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "files",
+          "code",
+          "comment",
+          "blank"
+        ],
+        "type": "object"
+      },
       "SourceOut": {
         "properties": {
           "end_line": {
@@ -1708,6 +1731,81 @@
           "key",
           "symbols",
           "languages"
+        ],
+        "type": "object"
+      },
+      "StatsSnapshotOut": {
+        "properties": {
+          "app": {
+            "$ref": "#/components/schemas/SnapshotTotalsOut"
+          },
+          "function_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "functions": {
+            "type": "integer"
+          },
+          "line_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rev": {
+            "type": "string"
+          },
+          "symbols": {
+            "type": "integer"
+          },
+          "taken_at": {
+            "type": "string"
+          },
+          "test_counts": {
+            "$ref": "#/components/schemas/TestCountsOut"
+          },
+          "tested": {
+            "type": "integer"
+          },
+          "tests": {
+            "$ref": "#/components/schemas/SnapshotTotalsOut"
+          }
+        },
+        "required": [
+          "rev",
+          "taken_at",
+          "app",
+          "tests",
+          "symbols",
+          "test_counts",
+          "functions",
+          "tested",
+          "function_share",
+          "line_share"
+        ],
+        "type": "object"
+      },
+      "StatsTrendOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StatsSnapshotOut"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -3873,6 +3971,54 @@
           }
         },
         "summary": "Stats"
+      }
+    },
+    "/api/v1/ws/{ws}/stats/trend": {
+      "get": {
+        "description": "Stats snapshots, one per commit, oldest first: application and test totals, symbols, test counts\nand coverage shares, taken when an index pass first sees a commit and after each test or coverage\nrun (STATS-08).",
+        "operationId": "stats_trend_api_v1_ws__ws__stats_trend_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatsTrendOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stats Trend"
       }
     },
     "/api/v1/ws/{ws}/symbol": {

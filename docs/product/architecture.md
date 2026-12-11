@@ -237,7 +237,7 @@ CREATE TABLE node_styles (symbol_id TEXT PRIMARY KEY, label TEXT, color TEXT, to
 CREATE TABLE stats_snapshots (
   rev TEXT, taken_at TEXT,
   scope TEXT, scope_key TEXT,     -- scope: workspace|subproject|language|folder
-  metrics TEXT,                   -- JSON: lines, files, symbols, tests, coverage, health
+  metrics BLOB,                   -- zlib JSON (ADR-42): lines, files, symbols, tests, coverage
   PRIMARY KEY (rev, scope, scope_key)
 );
 
@@ -262,7 +262,8 @@ The index keeps code facts in compact, lossless encodings that queries read dire
 | Coverage | Covered lines per test and symbol, packed as little-endian uint32 (ADR-34); Roaring bitmaps when suspect scoring needs set operations | Lossless and dependency-free; small for per-symbol line sets |
 | Source code | Not copied; read from disk when shown | Spans and hashes are enough for the index |
 | Function bodies in history | Stored once per body hash | Unchanged functions across commits cost nothing |
-| Raw traces, old history, stats snapshots | zstd-compressed blobs | Rarely read, so the unpacking cost is acceptable |
+| Raw traces, old history | zstd-compressed blobs | Rarely read, so the unpacking cost is acceptable |
+| Stats snapshots | zlib-compressed JSON (ADR-42: zstd is not in the standard library before Python 3.14) | Small, read only for trends |
 
 ### Rules that keep outputs unchanged
 
@@ -430,7 +431,8 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/diff/{id}?from=&to= | Symbol diff |
 | POST /ws/{ws}/impact | Impact for a symbol or a diff |
 | GET /jobs/{id} | Job status |
-| GET /ws/{ws}/stats?group\_by=&path=&rev= | Project statistics, and trends across snapshots |
+| GET /ws/{ws}/stats?group\_by=&path=&rev= | Project statistics |
+| GET /ws/{ws}/stats/trend?limit= | Stats snapshots, one per commit, oldest first: `app` and `tests` totals, `symbols`, `test_counts`, `functions`, `tested`, `function_share`, `line_share` (STATS-08, ADR-42; MCP `get_stats_trend`) |
 | POST /ws/{ws}/errors, GET /ws/{ws}/errors/{id} | Submit a trace; read its path, suspects and hypotheses |
 | POST /ws/{ws}/errors/{id}/explain, POST /ws/{ws}/errors/{id}/checks | LLM explanation on request; run a hypothesis check |
 | POST /ws/{ws}/summaries, GET /ws/{ws}/summaries/{id} | Start an LLM summary on request; read the draft for review |

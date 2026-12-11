@@ -54,6 +54,10 @@ class FileChange:
 class GitSource(Protocol):
     workdir: Path
 
+    def head(self) -> str | None:
+        """HEAD's commit id; None for a repository with no commit yet."""
+        ...
+
     def line(self) -> list[CommitInfo]:
         """HEAD's first-parent line, newest first; empty for a repository with no commit."""
         ...
@@ -114,6 +118,9 @@ class _Pygit2:
     def __init__(self, repo: pygit2.Repository, root: Path) -> None:
         self.repo = repo
         self.workdir = Path(repo.workdir or root).resolve()
+
+    def head(self) -> str | None:
+        return None if self.repo.head_is_unborn else str(self.repo.head.target)
 
     def line(self) -> list[CommitInfo]:
         if self.repo.head_is_unborn:
@@ -234,6 +241,10 @@ class _GitProgram:
                 raise HistoryError(f"git {args[0]} failed: {res.stderr.decode('utf-8', 'replace').strip()[-500:]}")
             return None
         return res.stdout
+
+    def head(self) -> str | None:
+        out = self._run(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], check=False)
+        return out.decode().strip() or None if out else None
 
     def line(self) -> list[CommitInfo]:
         if self._run(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], check=False) is None:

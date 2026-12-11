@@ -242,6 +242,13 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         to, and the share of measured statement lines some test reaches."""
         return await call(services.test_summary, ws, prefix, group_by)
 
+    @app.get("/api/v1/ws/{ws}/stats/trend", response_model=m.StatsTrendOut)
+    async def stats_trend(ws: str, limit: int = 100) -> dict[str, Any]:
+        """Stats snapshots, one per commit, oldest first: application and test totals, symbols, test counts
+        and coverage shares, taken when an index pass first sees a commit and after each test or coverage
+        run (STATS-08)."""
+        return await call(services.stats_trend, ws, limit)
+
     @app.get("/api/v1/ws/{ws}/tests/history", response_model=m.TestHistoryOut)
     async def test_history(ws: str, test: str, limit: int = 50) -> dict[str, Any]:
         """One test's runs, newest first, each with the code it ran on, and whether the test is flaky:
