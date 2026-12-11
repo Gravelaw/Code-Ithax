@@ -155,6 +155,7 @@ export function applyEvent(
       "symbol-blocks",
       "flows",
       "flow-trace",
+      "impact",
     ])
       void client.invalidateQueries({ queryKey: [key] });
   } else if (ev.type === "bookmark.anchor_changed") {
@@ -229,6 +230,10 @@ export function applyEvent(
         "test-history",
         "stats-trend",
         "stats-health",
+        // A flow's steps say whether a test's coverage ran them (ADR-51).
+        "flow-trace",
+        // Tests to run follow coverage and test links (ADPT-03).
+        "impact",
       ])
         void client.invalidateQueries({ queryKey: [key] });
   }

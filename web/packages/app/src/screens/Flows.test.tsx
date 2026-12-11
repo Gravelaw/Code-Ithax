@@ -22,8 +22,9 @@ const entry = (id: string, over: Partial<Entry> = {}): Entry => ({
 
 type Seen = { url: URL };
 
-function app(entries: Entry[], path = "/flows", total?: number) {
+function app(entries: Entry[], path = "/flows", opts: { truncated?: boolean } = {}) {
   const seen: Seen[] = [];
+  const workspaces = [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
     seen.push({ url });
@@ -34,14 +35,16 @@ function app(entries: Entry[], path = "/flows", total?: number) {
       });
     const p = url.pathname;
     if (p === "/api/v1/hello") return json(200, { version: "0.1.0" });
-    if (p === "/api/v1/ws") return json(200, [{ id: "w1", name: "shapes", root: "/s", watch: "off" }]);
-    if (p === "/api/v1/ws/w1/flows") {
+    if (p === "/api/v1/ws") return json(200, workspaces);
+    if (p === "/api/v1/ws/w1/flows" || p === "/api/v1/ws/w2/flows") {
       const q = url.searchParams;
-      const limit = Number(q.get("limit") ?? 100);
+      // As the server: at most 1000 a page, from offset.
+      const limit = Math.min(Number(q.get("limit") ?? 100), 1000);
+      const offset = Number(q.get("offset") ?? 0);
       const all = entries.filter(
         (e) => (!q.get("kind") || e.kind === q.get("kind")) && e.path.startsWith(q.get("prefix") ?? ""),
       );
-      return json(200, { entries: all.slice(0, limit), total: total ?? all.length, limit, offset: 0 });
+      return json(200, { entries: all.slice(offset, offset + limit), total: all.length, limit, offset });
     }
     if (p === "/api/v1/ws/w1/flows/trace") {
       const id = url.searchParams.get("entry") ?? "";
@@ -65,18 +68,19 @@ function app(entries: Entry[], path = "/flows", total?: number) {
         root: e.id,
         depth,
         flows: [{ entry: e, steps, edges: [], confirmed_steps: covered, confirmed: covered === steps.length }],
-        truncated: false,
+        truncated: opts.truncated ?? false,
       });
     }
     return json(404, { status: 404 });
   }) as unknown as typeof globalThis.fetch;
   const history = createMemoryHistory({ initialEntries: [path] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <App api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })} history={history} />
     </QueryClientProvider>,
   );
-  return { seen, history };
+  return { seen, history, client, workspaces };
 }
 
 afterEach(cleanup);
@@ -127,15 +131,64 @@ describe("flows", () => {
   it("pages through many entry points, says when none match, and when one is gone", async () => {
     const user = userEvent.setup();
     const many = Array.from({ length: 150 }, (_, i) => entry(`py:app/web.py:r${i}`));
-    app(many, "/flows?entry=py%3Aapp%2Fweb.py%3Agone");
+    const { seen } = app(many, "/flows?entry=py%3Aapp%2Fweb.py%3Agone");
     const list = await screen.findByRole("list", { name: "Entry points" });
     await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(100));
     await user.click(screen.getByRole("button", { name: "Show more (100 of 150)" }));
     await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(150));
     expect(screen.queryByRole("button", { name: /Show more/ })).toBeNull();
+    // The next page is asked for by offset, not by a longer list.
+    const lists = seen.filter((s) => s.url.pathname === "/api/v1/ws/w1/flows").map((s) => s.url.searchParams);
+    expect(lists.map((q) => [q.get("limit"), q.get("offset")])).toEqual([
+      ["100", "0"],
+      ["100", "100"],
+    ]);
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     expect(await within(inspector).findByText("This entry point is no longer in the index.")).toBeTruthy();
     await user.selectOptions(screen.getByRole("combobox", { name: "Kind" }), "main");
     expect(await screen.findByText(/No entry points match/)).toBeTruthy();
+  });
+
+  it("shows entry points past the server's 1000 a page", async () => {
+    const user = userEvent.setup();
+    const many = Array.from({ length: 1050 }, (_, i) => entry(`py:app/web.py:r${i}`));
+    app(many);
+    const list = await screen.findByRole("list", { name: "Entry points" });
+    await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(100));
+    for (let shown = 100; shown < 1050; shown += 100) {
+      await user.click(screen.getByRole("button", { name: `Show more (${shown} of 1050)` }));
+      await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(Math.min(shown + 100, 1050)));
+    }
+    expect(within(list).getAllByRole("button").at(-1)?.textContent).toContain("r1049");
+    expect(screen.queryByRole("button", { name: /Show more/ })).toBeNull();
+  }, 30_000);
+
+  it("says when the trace was cut at the step limit", async () => {
+    app([entry("py:app/web.py:list_shapes")], "/flows?entry=py%3Aapp%2Fweb.py%3Alist_shapes", { truncated: true });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    expect(
+      await within(inspector).findByText(
+        "2 of 3 steps run by a test. Cut at 2,000 steps: lower the depth to see a whole flow.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("starts the filters again in another workspace", async () => {
+    const user = userEvent.setup();
+    const { seen, client, workspaces } = app([entry("py:app/web.py:list_shapes")]);
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Kind" }), "cli");
+    await user.type(screen.getByRole("textbox", { name: "Folder or file" }), "app{Enter}");
+    await waitFor(() => expect(seen.at(-1)?.url.searchParams.get("prefix")).toBe("app"));
+    expect(seen.at(-1)?.url.searchParams.get("kind")).toBe("cli");
+    // The open workspace becomes another one (the first the server lists).
+    workspaces.splice(0, 1, { id: "w2", name: "other", root: "/o", watch: "off" });
+    await client.invalidateQueries({ queryKey: ["workspaces"] });
+    const flowsOf = (ws: string) => seen.filter((x) => x.url.pathname === `/api/v1/ws/${ws}/flows`);
+    await waitFor(() => expect(flowsOf("w2")).toHaveLength(1));
+    // Asked with no filters, and w1's filters were never asked of w2.
+    const q = flowsOf("w2")[0]?.url.searchParams;
+    expect([q?.get("kind"), q?.get("prefix")]).toEqual(["", ""]);
+    expect((screen.getByRole("combobox", { name: "Kind" }) as HTMLSelectElement).value).toBe("");
+    expect((screen.getByRole("textbox", { name: "Folder or file" }) as HTMLInputElement).value).toBe("");
   });
 });
