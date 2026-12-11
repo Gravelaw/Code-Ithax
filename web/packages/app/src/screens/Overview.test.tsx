@@ -24,6 +24,22 @@ function setup() {
           edges: [{ src: "app/api/routes.py", dst: "lib/shapes.py", kind: "calls", count: 3 }],
           truncated: false,
         };
+      if (
+        url.pathname === "/api/v1/ws/w1/graph/modules" &&
+        url.searchParams.get("level") === "cluster" &&
+        url.searchParams.get("prefix") === "dup"
+      )
+        return {
+          path_prefix: "dup",
+          level: "cluster",
+          nodes: [
+            { ...n("cluster:a"), name: "shapes", folder: "dup/a" },
+            { ...n("cluster:b"), name: "shapes", folder: "" },
+            { ...n("cluster:c"), name: "io", folder: "dup/c" },
+          ],
+          edges: [{ src: "cluster:a", dst: "cluster:b", kind: "calls", count: 1 }],
+          truncated: false,
+        };
       if (url.pathname === "/api/v1/ws/w1/graph/modules" && url.searchParams.get("level") === "cluster")
         return {
           path_prefix: url.searchParams.get("prefix") ?? "",
@@ -210,5 +226,39 @@ describe("overview", () => {
     ).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Show the clusters again" }));
     expect(await screen.findByRole("button", { name: "api routes: 2 files, 9 symbols" })).toBeTruthy();
+  });
+
+  it("keeps showing clusters when a path is typed, and tells apart clusters with one name", async () => {
+    const user = userEvent.setup();
+    const requests = setup();
+    await screen.findByRole("button", { name: /^app\/api: / });
+    await user.click(screen.getByRole("radio", { name: "Clusters" }));
+    await screen.findByRole("button", { name: "api routes: 2 files, 9 symbols" });
+    // The truncation hint says to type a path to see the clusters there: doing so stays on Clusters.
+    await user.type(screen.getByRole("textbox", { name: /Folder path/ }), "dup{Enter}");
+    expect(await screen.findByRole("button", { name: "shapes (dup/a): 2 files, 9 symbols" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "shapes (project root): 2 files, 9 symbols" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "io: 2 files, 9 symbols" })).toBeTruthy();
+    const last = requests.filter((u) => u.pathname.endsWith("/graph/modules")).at(-1);
+    expect(last?.searchParams.get("level")).toBe("cluster");
+    expect(last?.searchParams.get("prefix")).toBe("dup");
+    await user.click(screen.getByRole("button", { name: "Show as table" }));
+    expect(screen.getByRole("row", { name: /shapes \(dup\/a\) shapes \(project root\) calls 1/ })).toBeTruthy();
+    // So does a breadcrumb.
+    await user.click(within(screen.getByRole("navigation", { name: "Path" })).getByRole("button", { name: "Project" }));
+    await waitFor(() =>
+      expect(
+        requests
+          .filter((u) => u.pathname.endsWith("/graph/modules"))
+          .at(-1)
+          ?.searchParams.get("prefix"),
+      ).toBe(""),
+    );
+    expect(
+      requests
+        .filter((u) => u.pathname.endsWith("/graph/modules"))
+        .at(-1)
+        ?.searchParams.get("level"),
+    ).toBe("cluster");
   });
 });
