@@ -39,6 +39,13 @@ def rel(path: str, root: PurePath) -> str | None:
     return out if out and ".." not in out.split("/") else None
 
 
+def _place(path: str, root: PurePath, base: PurePath | None) -> str | None:
+    """A source path from ``__FILE__``, which may be relative to the build folder ``base``."""
+    p = path.replace("\\", "/")
+    absolute = p.startswith("/") or (len(p) > 1 and p[1] == ":")
+    return rel(p if absolute or base is None or not p else f"{base.as_posix()}/{p}", root)
+
+
 def _load(raw: bytes | str) -> Any:
     """Parse a report. Raises ValueError when it is not the JSON object a runner writes."""
     data = json.loads(raw)
@@ -63,18 +70,19 @@ def gtest_run_args(cases: Iterable[TestCase], report: Path) -> list[str]:
     return [f"--gtest_filter={':'.join(names)}", "--gtest_also_run_disabled_tests", f"--gtest_output=json:{report}"]
 
 
-def _gtest_items(data: dict[str, Any]) -> Iterable[tuple[str, dict[str, Any]]]:
+def gtest_items(data: dict[str, Any]) -> Iterable[tuple[str, dict[str, Any]]]:
     for suite in data.get("testsuites") or []:
         for item in suite.get("testsuite") or []:  # a filtered listing leaves empty suites
             yield f"{suite.get('name', '')}.{item.get('name', '')}", item
 
 
-def parse_gtest_list(raw: bytes | str, root: Path, executable: str) -> list[TestCase]:
+def parse_gtest_list(raw: bytes | str, root: Path, executable: str, base: Path | None = None) -> list[TestCase]:
     """The tests of one GoogleTest executable, counted from the suites (the listing's total is
-    wrong under a filter). A test whose source lies outside the root keeps the executable as file."""
+    wrong under a filter). A source path relative to ``base`` (the build folder) is resolved there;
+    a test whose source lies outside the root keeps the executable as file."""
     cases = []
-    for name, item in _gtest_items(_load(raw)):
-        file = rel(str(item.get("file") or ""), root)
+    for name, item in gtest_items(_load(raw)):
+        file = _place(str(item.get("file") or ""), root, base)
         params = {"executable": executable}
         if "value_param" in item:
             params["value_param"] = str(item["value_param"])
@@ -94,7 +102,7 @@ def parse_gtest_results(raw: bytes | str, wanted: Collection[TestCase]) -> list[
     lacks (the executable crashed before writing it) is an error, so a crash never reads as a pass."""
     by_name = {c.name: c for c in wanted}
     out: dict[str, TestResult] = {}
-    for name, item in _gtest_items(_load(raw)):
+    for name, item in gtest_items(_load(raw)):
         case = by_name.get(name)
         if case is None:
             continue
@@ -146,13 +154,13 @@ def catch_run_args(cases: Iterable[TestCase], report: Path) -> list[str]:
     return [*([",".join(names)] if names else []), "--reporter", f"json::out={report}"]
 
 
-def parse_catch_list(raw: bytes | str, root: Path, executable: str) -> list[TestCase]:
+def parse_catch_list(raw: bytes | str, root: Path, executable: str, base: Path | None = None) -> list[TestCase]:
     data = _load(raw)
     cases = []
     for item in (data.get("listings") or {}).get("tests") or []:
         name = str(item.get("name", ""))
         loc = item.get("source-location") or {}
-        file = rel(str(loc.get("filename") or ""), root)
+        file = _place(str(loc.get("filename") or ""), root, base)
         line = loc.get("line") if file is not None and isinstance(loc.get("line"), int) else None
         where = file or executable
         params = {"executable": executable}
@@ -177,7 +185,7 @@ def _failed_at(node: dict[str, Any], sections: list[str]) -> list[str]:
 
 def parse_catch_results(raw: bytes | str, wanted: Collection[TestCase]) -> list[TestResult]:
     """One result per wanted test. Catch2's JSON holds no messages or durations: a failure names
-    where its failed assertions are. A test with only skipped assertions is skipped."""
+    where its failed assertions are. A test that skipped and failed nothing is skipped."""
     by_name = {c.name: c for c in wanted}
     out: dict[str, TestResult] = {}
     for tc in ((_load(raw).get("test-run") or {}).get("test-cases")) or []:
@@ -189,11 +197,17 @@ def parse_catch_results(raw: bytes | str, wanted: Collection[TestCase]) -> list[
             where = [w for run in tc.get("runs") or [] for w in _failed_at(run, [])]
             text = "Failed: " + ", ".join(where) if where else "Failed"
             out[case.name] = TestResult(case.id, "failed", 0, text)
-        elif totals.get("skipped") and not totals.get("passed"):
+        elif totals.get("skipped"):  # Catch2's rule: a skip and no failure, whatever passed before it
             out[case.name] = TestResult(case.id, "skipped", 0)
         else:
             out[case.name] = TestResult(case.id, "passed", 0)
     return [out.get(c.name) or _missing(c) for c in wanted]
+
+
+def catch_ran(raw: bytes | str) -> list[str]:
+    """The names of the tests a Catch2 run report holds."""
+    tests = (_load(raw).get("test-run") or {}).get("test-cases") or []
+    return [str((tc.get("test-info") or {}).get("name", "")) for tc in tests if isinstance(tc, dict)]
 
 
 # CTest --------------------------------------------------------------------------------------------

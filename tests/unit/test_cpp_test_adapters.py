@@ -1,0 +1,276 @@
+"""GoogleTest, Catch2 and CTest TestAdapters (TEST-01, TEST-03, TEST-05; ADR-32).
+
+`run_limited` is replaced by a fake that answers like the real tools, with the reports recorded in
+tests/fixtures/cpp_tests/reports (their /tmp/cs paths moved to the test's project folder), and
+records each call. The last test builds and runs the fixture project for real when CMake, clang,
+GoogleTest and Catch2's amalgamated sources are at hand.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from codeithax.lang.base import RunOptions, SubProject
+from codeithax.lang.base import TestAdapter as Contract
+from codeithax.lang.base import TestCase as Case
+from codeithax.runner.limits import RunResult
+from codeithax.tests_sub.cpp import ADAPTERS, Catch2Adapter, CTestAdapter, GoogleTestAdapter, adapters
+
+FIXTURES = Path(__file__).parent.parent / "fixtures" / "cpp_tests"
+REPORTS = FIXTURES / "reports"
+
+
+class Fake:
+    """Stands in for run_limited: answers each tool from the recorded reports."""
+
+    def __init__(self, root: Path, gtest_run: str = "gtest-run.json") -> None:
+        self.root, self.gtest_run = root, gtest_run
+        self.calls: list[dict[str, Any]] = []
+        self.profile = True  # coverage runs write an LLVM profile (else gcov data)
+        self.crash = False  # the test executables die before writing a report
+
+    def text(self, name: str) -> bytes:
+        root = self.root.as_posix().encode()  # GoogleTest writes "\/" in its JSON
+        return (
+            (REPORTS / name).read_bytes().replace(b"\\/tmp\\/cs", root.replace(b"/", b"\\/")).replace(b"/tmp/cs", root)
+        )
+
+    def __call__(
+        self, cmd: list[str], cwd: Path, limits: Any = None, env: Any = None, stop: Callable[[], bool] | None = None
+    ) -> RunResult:
+        self.calls.append({"cmd": cmd, "cwd": cwd, "env": env, "stop": stop, "timeout": limits.timeout_s})
+        prog, args = Path(cmd[0]).name, cmd[1:]
+        if prog == "ctest" and args == ["--show-only=json-v1"]:
+            return RunResult(0, self.text("ctest-list.json"), b"")
+        if prog == "ctest":
+            Path(args[args.index("--output-junit") + 1]).write_bytes(self.text("ctest-run.xml"))
+            return RunResult(8, b"", b"")
+        if prog == "llvm-profdata":
+            return RunResult(0, b"", b"")
+        if prog == "llvm-cov":
+            return RunResult(0, self.text("llvm-adds.lcov"), b"")
+        if prog == "gcov":
+            return RunResult(0, self.text("gcov-adds.json"), b"")
+        if env and "LLVM_PROFILE_FILE" in env:
+            self._coverage(env)
+        out = next((a.split(":", 1)[1] for a in args if a.startswith("--gtest_output=json:")), None)
+        if prog == "calc_gtest" and out:
+            if not self.crash:
+                Path(out).write_bytes(self.text("gtest-list.json" if "--gtest_list_tests" in args else self.gtest_run))
+            return RunResult(0 if "--gtest_list_tests" in args else 1, b"", b"")
+        if prog == "calc_catch" and "--list-tests" in args:
+            return RunResult(0, self.text("catch-list.json"), b"")
+        if prog == "calc_catch" and any(a.startswith("json::out=") for a in args):
+            target = next(a for a in args if a.startswith("json::out="))[len("json::out=") :]
+            if not self.crash:
+                Path(target).write_bytes(self.text("catch-run.json"))
+            return RunResult(42, b"", b"")
+        return RunResult(1, b"", b"error: unknown option")  # Catch2 refuses --gtest_* options
+
+    def _coverage(self, env: dict[str, str]) -> None:
+        if self.profile:
+            Path(env["LLVM_PROFILE_FILE"].replace("%p", "1")).write_bytes(b"profile")
+            return
+        data = Path(env["GCOV_PREFIX"] + (self.root / "build/CMakeFiles/calc.dir/src/calc.cpp.gcda").as_posix())
+        data.parent.mkdir(parents=True, exist_ok=True)
+        data.write_bytes(b"gcda")
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> SubProject:
+    root = tmp_path / "cs"
+    build = root / "build"
+    (build / "CMakeFiles/calc.dir/src").mkdir(parents=True)
+    for name in ("compile_commands.json", "CTestTestfile.cmake", "calc_gtest", "calc_catch"):
+        (build / name).write_text("[]" if name.endswith(".json") else "x")
+    (build / "CMakeFiles/calc.dir/src/calc.cpp.gcno").write_bytes(b"gcno")
+    adapters._PROBES.clear()
+    return SubProject(root, ".", "cmake")
+
+
+@pytest.fixture
+def fake(monkeypatch: pytest.MonkeyPatch, project: SubProject) -> Fake:
+    f = Fake(project.root)
+    monkeypatch.setattr(adapters, "run_limited", f)
+    monkeypatch.setattr(adapters, "_tool", lambda name: name)
+    monkeypatch.setattr(adapters.shutil, "which", lambda name: name)
+    return f
+
+
+def test_the_adapters_meet_the_contract(tmp_path: Path) -> None:
+    assert [a().framework for a in ADAPTERS] == ["googletest", "catch2", "ctest"]
+    assert all(isinstance(a(tmp_path), Contract) for a in ADAPTERS)
+
+
+def test_detect_needs_a_cmake_build_folder_with_tests(project: SubProject, tmp_path: Path) -> None:
+    assert all(a(project.root).detect(project) for a in ADAPTERS)
+    assert not GoogleTestAdapter().detect(SubProject(project.root, ".", "node"))
+    (project.root / "build" / "CTestTestfile.cmake").unlink()
+    assert not CTestAdapter().detect(project)
+    with pytest.raises(RuntimeError, match="no CMake build folder"):
+        GoogleTestAdapter().discover(project)
+
+
+def test_discover_sorts_executables_between_the_frameworks(fake: Fake, project: SubProject) -> None:
+    stop = lambda: False  # noqa: E731
+    opts = RunOptions(timeout_s=7, cancelled=stop)
+    g = GoogleTestAdapter(project.root).discover(project, opts)
+    assert [c.id for c in g][:2] == ["build/calc_gtest::Calc.Adds", "build/calc_gtest::Calc.DividesBadly"]
+    assert (g[0].file, g[0].line, g[0].framework) == ("tests/calc_gtest.cpp", 4, "googletest")
+    c = Catch2Adapter(project.root).discover(project, opts)
+    assert [x.id for x in c] == [
+        "build/calc_catch::adds two numbers",
+        "build/calc_catch::divides by zero",
+        "build/calc_catch::skips for now",
+        "build/calc_catch::throws unexpectedly",
+    ]
+    t = CTestAdapter(project.root).discover(project, opts)
+    assert [x.id for x in t] == ["ctest::plain_ok"]  # the others run GoogleTest or Catch2 executables
+    assert (t[0].file, t[0].line) == ("CMakeLists.txt", 16)
+    # Every command ran in the build folder with the limits and the stop signal asked for.
+    assert {call["cwd"] for call in fake.calls} == {project.root / "build"}
+    assert {call["timeout"] for call in fake.calls} <= {7}
+    assert all(call["stop"] is stop for call in fake.calls)
+    # calc_gtest was known from its --gtest_filter options; calc_catch was probed once, with the
+    # GoogleTest options first, and the probe is kept.
+    probes = [call["cmd"][1:] for call in fake.calls if Path(call["cmd"][0]).name == "calc_catch"]
+    assert probes[0][0] == "--gtest_list_tests" and probes[1][0] == "--list-tests"
+    assert len(probes) == 3  # two probes, then the listing
+
+
+def test_run_yields_one_result_per_asked_test(fake: Fake, project: SubProject) -> None:
+    opts = RunOptions(timeout_s=9)
+    g = GoogleTestAdapter(project.root)
+    cases = g.discover(project, opts)
+    fake.calls.clear()
+    results = list(g.run(project, cases[:2], opts))
+    assert [(r.test_id, r.status) for r in results] == [(cases[0].id, "passed"), (cases[1].id, "failed")]
+    (call,) = fake.calls
+    assert call["cmd"][1] == "--gtest_filter=Calc.Adds:Calc.DividesBadly"
+    assert Path(call["cmd"][0]) == project.root / "build" / "calc_gtest"
+    everything = list(g.run(project, [], opts))  # discovered afresh, then the whole executable
+    assert len(everything) == 7 and {r.status for r in everything} == {"passed", "failed", "skipped"}
+    assert not any(a.startswith("--gtest_filter") for a in fake.calls[-1]["cmd"])
+    c = Catch2Adapter(project.root)
+    statuses = [r.status for r in c.run(project, [], opts)]
+    assert statuses == ["passed", "failed", "skipped", "failed"]
+    t = CTestAdapter(project.root)
+    (only,) = t.run(project, [], opts)
+    assert (only.test_id, only.status) == ("ctest::plain_ok", "passed")
+    assert fake.calls[-1]["cmd"][1:3] == ["-R", "^(plain_ok)$"]
+
+
+def test_a_crashed_executable_gives_errors_never_passes(fake: Fake, project: SubProject) -> None:
+    g = GoogleTestAdapter(project.root)
+    cases = g.discover(project)
+    fake.crash = True
+    results = list(g.run(project, cases[:3], RunOptions()))
+    assert [r.status for r in results] == ["error"] * 3
+    assert "wrote no report" in (results[0].message or "")
+    assert [r.status for r in Catch2Adapter(project.root).run(project, [], RunOptions())] == ["error"] * 4
+    # A broken test (an executable that could not list its tests) is an error at once, and is not run.
+    broken = Case("build/x", "googletest", "build/x", None, "build/x", {"executable": "build/x"}, "listing failed")
+    assert [(r.status, r.message) for r in g.run(project, [broken], RunOptions())] == [("error", "listing failed")]
+
+
+def test_an_executable_that_cannot_list_is_a_broken_test(fake: Fake, project: SubProject) -> None:
+    fake.crash = True  # the listing writes nothing
+    (case,) = GoogleTestAdapter(project.root).discover(project)
+    assert (case.id, case.file, case.error is not None) == ("build/calc_gtest", "build/calc_gtest", True)
+
+
+def test_coverage_of_one_test_from_an_llvm_profile(fake: Fake, project: SubProject) -> None:
+    g = GoogleTestAdapter(project.root)
+    cases = g.discover(project)
+    fake.calls.clear()
+    fake.gtest_run = "gtest-one.json"
+    assert g.run_with_coverage(project, cases[0], RunOptions()) == {"src/calc.cpp": [4, 5, 6]}
+    run, merge, export = fake.calls
+    assert run["env"]["LLVM_PROFILE_FILE"].endswith("prof-%p.profraw")
+    assert run["cmd"][1] == "--gtest_filter=Calc.Adds"
+    assert merge["cmd"][:3] == ["llvm-profdata", "merge", "-sparse"]
+    assert export["cmd"][:2] == ["llvm-cov", "export"] and export["cmd"][-1] == str(project.root / "build/calc_gtest")
+    # The project's build folder gets no profile: it went to the scratch folder.
+    assert not list((project.root / "build").glob("*.profraw"))
+
+
+def test_coverage_is_none_when_another_test_ran(fake: Fake, project: SubProject) -> None:
+    g = GoogleTestAdapter(project.root)
+    cases = g.discover(project)
+    assert g.run_with_coverage(project, cases[0], RunOptions()) is None  # the report ran all of them
+    c = Catch2Adapter(project.root)
+    assert c.run_with_coverage(project, c.discover(project)[0], RunOptions()) is None
+
+
+@pytest.mark.skipif(os.name == "nt", reason="gcov data paths are POSIX paths under GCOV_PREFIX")
+def test_coverage_from_gcov_data_in_the_scratch_folder(fake: Fake, project: SubProject) -> None:
+    fake.profile = False
+    fake.gtest_run = "gtest-one.json"
+    g = GoogleTestAdapter(project.root)
+    cases = g.discover(project)
+    fake.calls.clear()
+    assert g.run_with_coverage(project, cases[0], RunOptions()) == {"src/calc.cpp": [4, 5]}
+    run, gcov = fake.calls
+    data = Path(gcov["cmd"][-1])
+    assert gcov["cmd"][:3] == ["gcov", "--json-format", "--stdout"]
+    assert data.as_posix().startswith(run["env"]["GCOV_PREFIX"])  # never in the project's build folder
+    assert run["env"]["GCOV_PREFIX_STRIP"] == "0"
+
+
+def test_ctest_coverage_reads_the_tests_executable(fake: Fake, project: SubProject) -> None:
+    t = CTestAdapter(project.root)
+    (case,) = t.discover(project)
+    assert t.run_with_coverage(project, case, RunOptions()) is None  # cmake -E true: outside the project
+    assert t.batch_coverage(project, [case], RunOptions()) is None
+
+
+def _have_toolchain() -> bool:
+    if os.name == "nt" or not all(shutil.which(t) for t in ("cmake", "ninja", "clang++", "llvm-profdata", "llvm-cov")):
+        return False
+    return Path("/usr/include/gtest/gtest.h").is_file() and bool(os.environ.get("CODEITHAX_CATCH2_AMALGAMATED"))
+
+
+@pytest.mark.skipif(not _have_toolchain(), reason="needs CMake, clang, GoogleTest and CODEITHAX_CATCH2_AMALGAMATED")
+def test_the_fixture_project_for_real(tmp_path: Path) -> None:
+    root = tmp_path / "proj"
+    shutil.copytree(FIXTURES / "project", root)
+    amalgamated = Path(os.environ["CODEITHAX_CATCH2_AMALGAMATED"])
+    for ext in ("hpp", "cpp"):
+        shutil.copy(amalgamated / f"catch_amalgamated.{ext}", root / "tests")
+    flags = "-fprofile-instr-generate -fcoverage-mapping"
+    subprocess.run(
+        [
+            "cmake",
+            "-S",
+            ".",
+            "-B",
+            "build",
+            "-G",
+            "Ninja",
+            "-DCMAKE_CXX_COMPILER=clang++",
+            f"-DCMAKE_CXX_FLAGS={flags}",
+        ],
+        cwd=root,
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(["cmake", "--build", "build"], cwd=root, check=True, capture_output=True)
+    adapters._PROBES.clear()
+    project = SubProject(root, ".", "cmake")
+    g, c, t = (cls(root) for cls in ADAPTERS)
+    gcases = g.discover(project)
+    assert len(gcases) == 7 and gcases[0].id == "build/calc_gtest::Calc.Adds"
+    assert [r.status for r in g.run(project, gcases[:2], RunOptions())] == ["passed", "failed"]
+    assert g.run_with_coverage(project, gcases[0], RunOptions()) == {"src/calc.cpp": [4, 5, 6]}
+    ccases = c.discover(project)
+    assert [r.status for r in c.run(project, [], RunOptions())] == ["passed", "failed", "skipped", "failed"]
+    cov = c.run_with_coverage(project, ccases[0], RunOptions())
+    assert cov is not None and cov["src/calc.cpp"] == [4, 5, 6]
+    assert [x.id for x in t.discover(project)] == ["ctest::plain_ok"]

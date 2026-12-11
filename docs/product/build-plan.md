@@ -45,8 +45,10 @@ combined graph and code view in the browser app (ADPT-06, #97).
 1. C++ and JS/TS follow-ups. Done (#96, #101): the #55 review minors in extraction and the name
    fallback; include folders from `compile_commands.json` (angle includes only through them; ADR-29
    addendum 2), self-includes, tsconfig references to configs with other names, the extended-config set
-   read off the watcher thread (IDX-03, IDX-06). In review: GoogleTest, Catch2 and CTest reports,
-   commands and coverage parsers (`tests_sub/cpp/formats.py`); next the C++ TestAdapters that run them.
+   read off the watcher thread (IDX-03, IDX-06); GoogleTest, Catch2 and CTest reports and parsers (#108).
+   In review: the C++ TestAdapters (`tests_sub/cpp/adapters.py`; the backend registry adds
+   `tests_sub.cpp.ADAPTERS` next). Then: a per-workspace build command run before C++ tests (WS-02),
+   Catch2 3.8 reports.
 2. C++ follow-ups after that: `using` declarations and directives; argument counts from an included
    header's declarations; C++ in the dogfood and benchmark scripts, and bounding the per-pass C++ store
    check (`Store._settle_cpp`) to the names a changed file touches once the benchmark measures it.
