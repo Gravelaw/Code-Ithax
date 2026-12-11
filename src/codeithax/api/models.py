@@ -632,6 +632,50 @@ class FlowsOut(BaseModel):
     truncated: bool
 
 
+class ChangedOut(BaseModel):
+    id: str
+    name: str
+    path: str
+    kind: str
+    lines: list[int]
+
+
+class AffectedOut(BaseModel):
+    id: str
+    name: str
+    path: str
+    kind: str
+    depth: int
+    via: str  # the changed symbol it reaches
+
+
+class ImpactFlowOut(BaseModel):
+    entry: EntryOut
+    via: str
+    depth: int
+
+
+class ImpactTestOut(BaseModel):
+    id: str
+    symbol_id: str | None
+    framework: str
+    file: str | None
+    line: int | None
+    last_status: str | None
+    reason: str  # changed|coverage|static|naming|reachable
+    via: str
+    stale: bool
+
+
+class ImpactOut(BaseModel):
+    changed: list[ChangedOut]
+    unindexed: list[str]
+    affected: list[AffectedOut]
+    flows: list[ImpactFlowOut]
+    tests: list[ImpactTestOut]
+    truncated: bool
+
+
 class ClustersOut(BaseModel):
     path_prefix: str
     clusters: list[ClusterOut]

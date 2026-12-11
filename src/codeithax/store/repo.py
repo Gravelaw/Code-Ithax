@@ -2303,6 +2303,25 @@ class Store:
             params.append(test_id)
         return [(r[0], r[1]) for r in self._read(sql, params)]
 
+    def coverage_tests(self, symbol_ids: Collection[str]) -> list[tuple[str, str, bool]]:
+        """(test id, symbol id, stale) for each stored coverage row of a discovered test into one of
+        ``symbol_ids``, stale ones included: a change to a file makes its coverage stale (``_FRESH``), yet
+        the tests that ran the code before the change are the ones to run after it (ADR-51 addendum)."""
+        out: list[tuple[str, str, bool]] = []
+        for part in _chunked(sorted(set(symbol_ids))):
+            out += [
+                (str(r[0]), str(r[1]), not r[2])
+                for r in self._read(
+                    f"""SELECT cl.test_id, cl.symbol_id, sy.sid IS NOT NULL AND {_FRESH}
+                        FROM coverage_links cl JOIN tests t ON t.id = cl.test_id
+                        LEFT JOIN idx.strs s ON s.s = cl.symbol_id LEFT JOIN idx.symbols sy ON sy.sid = s.id
+                        LEFT JOIN idx.files f ON f.id = sy.file_id
+                        WHERE cl.symbol_id IN ({",".join("?" * len(part))}) ORDER BY cl.test_id, cl.symbol_id""",
+                    part,
+                )
+            ]
+        return out
+
     def coverage_run(self, test_id: str) -> str | None:
         """The run that last measured a test's coverage, also when it covered nothing; None if none did."""
         rows = self._read("SELECT run_id FROM coverage_runs WHERE test_id=?", (test_id,))
