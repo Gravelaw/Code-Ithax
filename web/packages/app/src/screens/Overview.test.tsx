@@ -6,7 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
 
-function setup() {
+function setup(opts: { clustersFail?: boolean } = {}) {
   const requests: URL[] = [];
   const patches: unknown[] = [];
   const c1 = {
@@ -43,7 +43,8 @@ function setup() {
       if (url.pathname === "/api/v1/hello") return { version: "0.1.0" };
       if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
       if (url.pathname === "/api/v1/ws/w1/clusters/c1") return c1;
-      if (url.pathname === "/api/v1/ws/w1/clusters") return { path_prefix: "", clusters: [c1] };
+      if (url.pathname === "/api/v1/ws/w1/clusters")
+        return opts.clustersFail ? "500" : { path_prefix: "", clusters: [c1] };
       if (url.pathname === "/api/v1/ws/w1/graph/modules" && url.searchParams.get("cluster") === "gone") return "404";
       if (url.pathname === "/api/v1/ws/w1/graph/modules" && url.searchParams.get("cluster"))
         return {
@@ -65,6 +66,7 @@ function setup() {
             { ...n("cluster:a"), name: "shapes", folder: "dup/a" },
             { ...n("cluster:b"), name: "shapes", folder: "" },
             { ...n("cluster:c"), name: "io", folder: "dup/c" },
+            { ...n("cluster:d"), name: "shapes", folder: "" },
           ],
           edges: [{ src: "cluster:a", dst: "cluster:b", kind: "calls", count: 1 }],
           truncated: false,
@@ -104,6 +106,11 @@ function setup() {
             };
       return {};
     })();
+    if (body === "500")
+      return new Response(JSON.stringify({ title: "error", status: 500, detail: "disk full" }), {
+        status: 500,
+        headers: { "content-type": "application/problem+json" },
+      });
     if (body === "404")
       return new Response(JSON.stringify({ title: "not found", status: 404, detail: "no cluster gone" }), {
         status: 404,
@@ -279,6 +286,17 @@ describe("overview", () => {
     expect(await screen.findByRole("button", { name: "api routes: 2 files, 9 symbols" })).toBeTruthy();
   });
 
+  it("says when the cluster to rename could not be loaded", async () => {
+    const user = userEvent.setup();
+    setup({ clustersFail: true });
+    await screen.findByRole("button", { name: /^app\/api: / });
+    await user.click(screen.getByRole("radio", { name: "Clusters" }));
+    await user.click(await screen.findByRole("button", { name: "api routes: 2 files, 9 symbols" }));
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    expect(await within(inspector).findByText(/Could not load the clusters\. .*disk full/)).toBeTruthy();
+    expect(within(inspector).queryByRole("textbox", { name: "Cluster name" })).toBeNull();
+  });
+
   it("says when an opened cluster is gone and offers the clusters again", async () => {
     const user = userEvent.setup();
     setup();
@@ -305,13 +323,15 @@ describe("overview", () => {
     // The truncation hint says to type a path to see the clusters there: doing so stays on Clusters.
     await user.type(screen.getByRole("textbox", { name: /Folder path/ }), "dup{Enter}");
     expect(await screen.findByRole("button", { name: "shapes (dup/a): 2 files, 9 symbols" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "shapes (project root): 2 files, 9 symbols" })).toBeTruthy();
+    // Two that share their folder too are numbered.
+    expect(screen.getByRole("button", { name: "shapes (project root, 1 of 2): 2 files, 9 symbols" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "shapes (project root, 2 of 2): 2 files, 9 symbols" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "io: 2 files, 9 symbols" })).toBeTruthy();
     const last = requests.filter((u) => u.pathname.endsWith("/graph/modules")).at(-1);
     expect(last?.searchParams.get("level")).toBe("cluster");
     expect(last?.searchParams.get("prefix")).toBe("dup");
     await user.click(screen.getByRole("button", { name: "Show as table" }));
-    expect(screen.getByRole("row", { name: /shapes \(dup\/a\) shapes \(project root\) calls 1/ })).toBeTruthy();
+    expect(screen.getByRole("row", { name: /shapes \(dup\/a\) shapes \(project root, 1 of 2\) calls 1/ })).toBeTruthy();
     // So does a breadcrumb.
     await user.click(within(screen.getByRole("navigation", { name: "Path" })).getByRole("button", { name: "Project" }));
     await waitFor(() =>

@@ -1,10 +1,14 @@
 import { ApiError } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useMemo } from "react";
+import { createContext, type ReactNode, useContext, useMemo } from "react";
 import { Button, Tree, TreeItem, TreeItemContent } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { type CodeSymbol, type FileItem, KIND_TAG } from "../../model.ts";
+import { type Mark, type Marks, NoteMark, useNoteMarks } from "../notes/marks.tsx";
 import { type Filters, NO_FILTERS, showsSymbol } from "./FocusFilters.tsx";
+
+/** Open notes by symbol and path, for the markers on tree rows (NOTE-05). */
+const MarksContext = createContext<Marks>({ symbols: new Map(), paths: new Map() });
 
 type Folder = { name: string; path: string; folders: Map<string, Folder>; files: FileItem[] };
 
@@ -27,7 +31,7 @@ export function buildTree(files: FileItem[]): Folder {
   return root;
 }
 
-function Label({ caret, tag, children }: { caret: boolean; tag?: string; children: string }) {
+function Label({ caret, tag, mark, children }: { caret: boolean; tag?: string; mark?: Mark; children: string }) {
   return (
     <>
       {caret ? (
@@ -39,6 +43,7 @@ function Label({ caret, tag, children }: { caret: boolean; tag?: string; childre
       )}
       {tag && <span className="cx-tag">{tag}</span>}
       <span className="cx-tree-name">{children}</span>
+      <NoteMark mark={mark} />
     </>
   );
 }
@@ -56,10 +61,15 @@ export function filterOutline(items: OutlineItem[], filters: Filters): OutlineIt
 }
 
 function SymbolNode({ symbol, children }: { symbol: CodeSymbol; children?: ReactNode[] }) {
+  const marks = useContext(MarksContext);
   return (
     <TreeItem id={symbol.id} textValue={symbol.name}>
       <TreeItemContent>
-        <Label caret={Boolean(children?.length)} tag={KIND_TAG[symbol.kind] ?? symbol.kind}>
+        <Label
+          caret={Boolean(children?.length)}
+          tag={KIND_TAG[symbol.kind] ?? symbol.kind}
+          mark={marks.symbols.get(symbol.id)}
+        >
           {symbol.name}
         </Label>
       </TreeItemContent>
@@ -86,6 +96,7 @@ function FileNode({
     queryFn: async () =>
       must((await api.GET("/api/v1/ws/{ws}/outline", { params: { path: { ws }, query: { path: file.path } } })).data),
   });
+  const marks = useContext(MarksContext);
   const name = file.path.split("/").pop() ?? file.path;
   const items = outline.data ? filterOutline(outline.data.items, filters) : [];
   const rows = (list: OutlineItem[]) => list.reduce((n, s) => n + 1 + s.children.length, 0);
@@ -93,7 +104,9 @@ function FileNode({
   return (
     <TreeItem id={`#file:${file.path}`} textValue={name}>
       <TreeItemContent>
-        <Label caret>{name}</Label>
+        <Label caret mark={marks.paths.get(file.path)}>
+          {name}
+        </Label>
       </TreeItemContent>
       {outline.data && outline.data.items.length === 0 ? (
         <TreeItem key="empty" id={`#empty:${file.path}`} textValue="No symbols">
@@ -148,10 +161,11 @@ function FileNode({
 type Rows = { ws: string; folder: Folder; expanded: Set<string>; filters: Filters };
 
 function FolderNode({ ws, folder, expanded, filters }: Rows) {
+  const marks = useContext(MarksContext);
   return (
     <TreeItem id={`#dir:${folder.path}`} textValue={folder.name}>
       <TreeItemContent>
-        <Label caret>{`${folder.name}/`}</Label>
+        <Label caret mark={marks.paths.get(folder.path)}>{`${folder.name}/`}</Label>
       </TreeItemContent>
       <Children ws={ws} folder={folder} expanded={expanded} filters={filters} />
     </TreeItem>
@@ -183,6 +197,7 @@ export function FileTree(props: {
   onSelectSymbol: (id: string) => void;
 }) {
   const filters = props.filters ?? NO_FILTERS;
+  const marks = useNoteMarks(props.ws);
   const shown = useMemo(
     () => props.files.filter((f) => !filters.hideLangs.includes(f.lang)),
     [props.files, filters.hideLangs],
@@ -192,7 +207,7 @@ export function FileTree(props: {
   // The selected symbol stays in focus when the tree hides it, as the Focus graph keeps its focus.
   const selectedHidden = Boolean(props.selected && filters.hideLangs.includes(props.selected.split(":", 1)[0] ?? ""));
   return (
-    <>
+    <MarksContext.Provider value={marks}>
       {hidden > 0 && (
         <p className="cx-faint">
           {hidden} {hidden === 1 ? "file is" : "files are"} hidden by the Language filter.
@@ -218,6 +233,6 @@ export function FileTree(props: {
       >
         <Children ws={props.ws} folder={root} expanded={props.expanded} filters={filters} />
       </Tree>
-    </>
+    </MarksContext.Provider>
   );
 }

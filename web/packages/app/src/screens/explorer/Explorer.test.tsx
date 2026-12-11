@@ -46,6 +46,7 @@ type Options = {
   git?: { walked: number; status?: 500; changes?: "none" | "many" | "exact"; walkFails?: boolean; reads?: number }; // the symbol history the server holds
   classCase?: boolean; // class Cli in main.py, whose start and stop call the focus
   foldCase?: boolean; // main.py holds run and cli; every link is high but cli -> run, inside main.py
+  notes?: boolean; // open notes on total_area (two, one needing review) and run; a resolved one on area
 };
 
 function setup(path = "/explorer", opts: Options = {}) {
@@ -287,6 +288,34 @@ function setup(path = "/explorer", opts: Options = {}) {
             ],
             truncated: (url.searchParams.get("hops") ?? "1") === "1",
           };
+        }
+        case "/api/v1/ws/w1/notes": {
+          const n = (id: string, anchor_symbol: string, over: Record<string, unknown> = {}) => ({
+            id,
+            body: id,
+            tags: [],
+            status: "open",
+            visibility: "shared",
+            author: "Ann",
+            author_kind: "human",
+            created_at: "2026-12-11T10:00:00Z",
+            updated_at: "2026-12-11T10:00:00Z",
+            anchor_symbol,
+            anchor_state: "attached",
+            ...over,
+          });
+          const all = opts.notes
+            ? [
+                n("n1", "py:app/area.py:total_area"),
+                n("n2", "py:app/area.py:total_area", { anchor_state: "needs_review" }),
+                n("n3", "py:main.py:run"),
+                n("n4", "py:app/area.py:area", { status: "resolved" }),
+              ]
+            : [];
+          const items = all.filter(
+            (x) => !url.searchParams.get("status") || x.status === url.searchParams.get("status"),
+          );
+          return { items, total: items.length };
         }
         case "/api/v1/ws/w1/source":
           return {
@@ -721,6 +750,37 @@ describe("explorer", () => {
         .getByText(/low · parse tree/)
         .getAttribute("title"),
     ).toBe("Low confidence: matched by name only. Found by: parse tree.");
+  });
+
+  it("marks open notes on tree rows, graph nodes and code lines (NOTE-05)", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { notes: true });
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    const row = (name: string) => within(tree).getByText(name).closest('[role="row"]') as HTMLElement;
+    // A folder and a file count the open notes on the symbols in them; resolved notes are left out.
+    await waitFor(() =>
+      expect(within(row("app/")).getByRole("img").getAttribute("aria-label")).toBe("2 open notes, 1 needing review"),
+    );
+    expect(within(row("web/")).queryByRole("img")).toBeNull();
+    await user.click(row("app/"));
+    await user.keyboard("{ArrowRight}");
+    await user.click(await within(tree).findByText("area.py"));
+    await user.keyboard("{ArrowRight}");
+    await within(tree).findByText("total_area");
+    expect(within(row("area.py")).getByRole("img").getAttribute("title")).toBe("2 open notes, 1 needing review");
+    expect(within(row("total_area")).getByRole("img").textContent).toBe("✎2");
+    expect(within(row("Shape")).queryByRole("img")).toBeNull();
+    // A graph node says how many open notes its symbol has.
+    expect(await screen.findByRole("button", { name: "function run in main.py, 1 open note" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "function area in app/area.py" })).toBeTruthy();
+    // The code view marks the first line of a symbol with notes.
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    const code = await within(inspector).findByRole("figure", { name: /app\/area\.py, lines 3 to 4/ });
+    expect(
+      within(code)
+        .getAllByRole("img")
+        .map((m) => m.getAttribute("aria-label")),
+    ).toEqual(["2 open notes, 1 needing review"]);
   });
 
   it("shows the file tree in the rail", async () => {
