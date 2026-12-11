@@ -381,6 +381,23 @@ def test_coverage_needs_coverage_py_in_the_project(tmp_path: Path, monkeypatch: 
         adapter.batch_coverage(SubProject(root, ".", "python"), [], RunOptions())
 
 
+def test_multi_line_statements_count_on_their_first_line(tmp_path: Path) -> None:
+    """A statement over several lines ran when any of its lines ran, and counts on its first line, as
+    coverage.py's statements do: per-test lines and statement lines share one line space (ADR-39)."""
+    root = make_project(tmp_path / "p")
+    (root / "test_broken.py").unlink()
+    (root / "multi.py").write_text(
+        "def f(a, b):\n    if (\n        a\n        and b\n    ):\n        return g(\n            1,\n        )\n"
+        "    return 0\n\n\ndef g(x):\n    return x\n"
+    )
+    (root / "test_multi.py").write_text("from multi import f\n\n\ndef test_f():\n    assert f(1, 2) == 1\n")
+    project = SubProject(root, ".", "python")
+    adapter = PytestAdapter(venv_python(root))
+    got = adapter.batch_coverage(project, [Case("test_multi.py::test_f", "pytest", "test_multi.py")], RunOptions())
+    assert got is not None and got["test_multi.py::test_f"] == {"multi.py": [2, 6, 13]}
+    assert adapter.executable_lines(project)["multi.py"] == [2, 6, 9, 13]  # only `return 0` is left
+
+
 def test_coverage_of_xdist_workers_is_merged(tmp_path: Path) -> None:
     from codeithax.tests_sub.adapters.pytest_adapter import _coverage
 

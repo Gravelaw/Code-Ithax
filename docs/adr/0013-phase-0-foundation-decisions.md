@@ -919,6 +919,10 @@ a web page or anything holding the session token.
     time (`def`, `class`, imports), which no test runs and no test can reach. pytest gives coverage.py's
     statements (`analysis2`). Like `observed_calls` (ADR-35), it is optional; an adapter without it gives
     no lines. JavaScript (istanbul's statement map) and C++ (LCOV `DA` lines) are follow-ups.
+  - Both sides use the tool's line space. coverage.py names a multi-line statement by its first line, while
+    its tracer may see only continuation lines, so the pytest plugin maps every traced line (per test and
+    at import) to its statement's first line, as coverage.py's own reports do. Per-test coverage
+    (ADR-34) is stored that way too.
   - The coverage job stores them in state.db `executable_lines` (version 6), one row per file with the
     content hash of the file as the run saw it. A row is fresh while that hash is the index's, as for
     coverage rows (ADR-34 addendum 3).
