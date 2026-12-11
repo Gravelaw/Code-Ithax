@@ -595,3 +595,61 @@ def test_mocha_does_not_ignore_by_a_glob_whose_folder_part_matches_a_neighbour(t
         "--ignore",
         "u?v,w?/a.spec.js",
     ]
+
+
+def test_mocha_tests_get_the_line_where_the_file_writes_their_title() -> None:
+    # Mocha's JSON gives no line: a title written once as a literal in its file gives it.
+    root = REPORTS.parent / "project"
+    raw = report("mocha-dry.json").replace(b"/work/proj", root.as_posix().encode())
+    cases = Mocha().parse_discovery(raw, SubProject(root, "proj", "node"))
+    assert [c.line for c in cases] == [5, 9, 12, 13]
+
+
+def test_mocha_lines_reads_each_literal_once_and_gives_up_on_repeated_titles() -> None:
+    source = "\n".join(
+        [
+            'describe("A", () => {',
+            '  it("same", () => {});',
+            "  it.only('it\\'s \"quoted\"', () => {});",
+            "  specify(`a\\nb`, () => {});",
+            "  submit('not a test');",
+            '  expect(/x/.test("same")).toBe(true); obj.it("member"); obj. test("spaced");',
+            '  foo.\n    it("chained");',
+            '  xit("pending"); xspecify("also pending");',
+            '  it("caf\\u00e9 \\x41\\u{1F600}\\0"); it("bad \\u12");',
+            "});",
+            'describe("B", () => { test.skip("same", () => {}); it("t\\\\x", () => {}); });',
+        ]
+    )
+    assert runners.mocha_lines(source) == {
+        "same": None,
+        'it\'s "quoted"': 3,
+        "a\nb": 4,
+        "pending": 9,
+        "also pending": 9,
+        "caf\u00e9 A\U0001f600\x00": 10,
+        "t\\x": 12,
+    }
+
+
+def test_mocha_lines_counts_lines_in_one_pass_over_a_large_file() -> None:
+    n = 30_000
+    source = "\n".join(f'it("t{i}", () => {{}});' for i in range(n))
+    lines = runners.mocha_lines(source)
+    assert len(lines) == n and lines["t0"] == 1 and lines[f"t{n - 1}"] == n
+
+
+def test_mocha_discovery_without_a_readable_or_small_enough_file_gives_no_lines(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The report names files under /work/proj, which do not exist under tmp_path: no lines.
+    raw = report("mocha-dry.json").replace(b"/work/proj", tmp_path.as_posix().encode())
+    project = SubProject(tmp_path, "proj", "node")
+    cases = Mocha().parse_discovery(raw, project)
+    assert len(cases) == 4 and {c.line for c in cases} == {None}
+    # A file over the size cap is not read either.
+    (tmp_path / "mtest").mkdir()
+    shutil.copy(REPORTS.parent / "project" / "mtest" / "geometry.spec.js", tmp_path / "mtest")
+    assert [c.line for c in Mocha().parse_discovery(raw, project)] == [5, 9, 12, 13]
+    monkeypatch.setattr(runners, "_MAX_SOURCE", 10)
+    assert {c.line for c in Mocha().parse_discovery(raw, project)} == {None}
