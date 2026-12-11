@@ -1132,9 +1132,10 @@ history is slow, so it cannot be redone on every request, and it must not run th
     commit in scope `workspace`.
   - A whole index pass (an index job, or the watcher's full pass) that was not cancelled takes one when
     it sees a commit that has none; a watcher pass over a few changed files, or a cancelled pass, takes
-    none, as the index may be only part way to the commit. A test run or coverage run takes one
-    every time it ends, replacing that commit's metrics, since its results change the test counts; the
-    commit keeps the time it was first seen, so the trend stays in the order commits came.
+    none, as the index may be only part way to the commit. A test run or coverage run, when it ends,
+    replaces the metrics of a commit that already has a snapshot, since its results change the test
+    counts, but never takes a commit's first, for the same reason; the commit keeps the time it was
+    first seen, so the trend stays in the order commits came.
     A failed snapshot is logged and never fails the job.
   - `GET /stats/trend?limit=` and MCP `get_stats_trend` give the newest snapshots, oldest first.
   - state.db version 8 adds the index `stats_snapshots_by_time` for that order. No snapshot was ever

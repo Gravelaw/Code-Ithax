@@ -391,8 +391,12 @@ Project statistics need almost no new machinery. The indexer already parses ever
 
 ### Snapshots and trends
 
-- After a full index at a new HEAD commit, the stats service writes one row per scope to stats\_snapshots.
-- A backfill job can compute snapshots for past commits (every Nth commit) with the history walker.
+- A whole index pass that was not cancelled, at a HEAD commit with no snapshot yet, writes one row to
+  stats\_snapshots in scope `workspace` (ADR-42). A test run or coverage run replaces the metrics of a
+  commit that already has one, keeping the time it was first seen. Other scopes (per folder) are not
+  taken yet.
+- Planned, not built: a backfill job that computes snapshots for past commits (every Nth commit) with
+  the history walker.
 - Trend charts read only from stats\_snapshots, so they stay fast on large histories.
 
 ## API, frontend and MCP server

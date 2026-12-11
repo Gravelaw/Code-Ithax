@@ -45,13 +45,14 @@ def metrics(ws: Workspace) -> dict[str, Any]:
 
 
 def take(ws: Workspace, refresh: bool) -> str | None:
-    """Snapshot the stats under the HEAD commit: after an index pass only when that commit has none yet
-    (``refresh`` False), after a test run or coverage run every time, as their results change the test
-    counts at the same commit. Returns the commit, or None when there is none. A failure is logged, never
-    raised: a snapshot must not fail the job that took it."""
+    """Snapshot the stats under the HEAD commit. A whole index pass (``refresh`` False) takes a commit's
+    first snapshot; a test run or coverage run (``refresh`` True) replaces the metrics of a commit that
+    already has one, as its results change the test counts at the same commit, and never takes the first,
+    since the index may still be part way to that commit. Returns the commit, or None when there is none.
+    A failure is logged, never raised: a snapshot must not fail the job that took it."""
     try:
         rev = head(ws)
-        if rev is None or (not refresh and ws.store.has_snapshot(rev)):
+        if rev is None or ws.store.has_snapshot(rev) != refresh:
             return rev
         with ws.store.snapshot():
             data = metrics(ws)
