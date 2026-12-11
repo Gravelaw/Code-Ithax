@@ -60,10 +60,11 @@ combined graph and code view in the browser app (ADPT-06, #97).
    with `/tests`, `/tests/discover`, `/tests/run` and `tests.result` events (#100). Static and
    naming links (`tests` edges, ADR-33) and test status per symbol (`/tests/status`, `/tests/for`,
    #103). A framework registry, so discovery and runs use every adapter the project uses (pytest and
-   the JS lane's Vitest, Jest and Mocha; ADR-32 addendum, #106). In review: `/tests/links` (the symbols
-   a test is linked to) and `test_states` on `/references` and MCP `find_references`, for the
-   frontend's test inspector and Tests filter over References. Next: per-test
-   coverage; call tracing during test runs as evidence that confirms calls; MCP test tools and test
+   the JS lane's Vitest, Jest and Mocha; ADR-32 addendum, #106). `/tests/links` (the symbols a test
+   is linked to) and `test_states` on `/references` and MCP `find_references` (#109). In review: the
+   coverage methods of the TestAdapter interface take the project (ADR-32 amendment 2) and pytest
+   measures every test's coverage in one run. Next: a coverage job that stores `coverage_links` and
+   `covers` edges (TEST-03), with `/tests/coverage`; call tracing during test runs as evidence that confirms calls; MCP test tools and test
    stats. The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 
 **JS test lane** (Phase 2, parallel to the backend lane)
@@ -76,8 +77,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
    line per finished test that the adapter reads as the run goes); nyc for Mocha coverage when the
    project has no c8; the #99 review minors (a failing Mocha `after` hook makes the test it followed
    `error`; broken file names with glob characters are left out).
-4. Next: the coverage method in the TestAdapter interface (backend lane's coverage PR), so
-   `run_with_coverage` stops raising; registration in the backend's framework registry (that lane).
+4. Next: move the body of `coverage(...)` into `run_with_coverage(project, test, opts)`, which now
+   calls it (ADR-32 amendment 2, #111); the backend's framework registry already drives these
+   adapters (#106).
 
 **Frontend lane** (restarted by the owner)
 
