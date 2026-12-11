@@ -50,6 +50,22 @@ class JsRunner:
         data = load_json(raw)
         return istanbul_lines(data, project.root) if isinstance(data, dict) else {}
 
+    def all_results(self, data: Any, project: SubProject) -> list[TestResult]:
+        """Every test the report names, before `select` keeps the ones asked for."""
+        raise NotImplementedError
+
+    def parse_results(self, raw: bytes | str, project: SubProject, tests: list[TestCase]) -> list[TestResult]:
+        return select(self.all_results(load_json(raw), project), tests)
+
+    def ran_alone(self, raw: bytes | str, project: SubProject, test: TestCase) -> bool:
+        """Whether a coverage run ran only `test`, so its coverage is this test's alone. A run
+        can select more than asked in every runner: Vitest matches a file filter as a substring
+        of the path (`test/a.test.ts` also selects `xtest/a.test.ts`), Mocha adds the files to
+        the `spec` of its rc file, and Jest matches `-t` ignoring case, with a space that may be
+        a title's own. A coverage run whose report ran another test is not this test's."""
+        results = self.all_results(load_json(raw), project)
+        return not any(r.status in ("passed", "failed") and not matches(test, r.test_id) for r in results)
+
     @staticmethod
     def files(tests: list[TestCase]) -> list[str]:
         return sorted({t.file for t in tests})
@@ -106,17 +122,8 @@ class Vitest(JsRunner):
         ]
         return Command(argv, project.root, report=cmd.report, coverage_dir=cov)
 
-    def parse_results(self, raw: bytes | str, project: SubProject, tests: list[TestCase]) -> list[TestResult]:
-        data = load_json(raw)
-        return select(assertion_results(data, project.root) if isinstance(data, dict) else [], tests)
-
-    def ran_alone(self, raw: bytes | str, project: SubProject, test: TestCase) -> bool:
-        """Whether a coverage run ran only `test`. Vitest matches a file filter as a substring of
-        each test file's path (`test/a.test.ts` also selects `xtest/a.test.ts`), so a test with
-        the same name in such a file runs too, and the coverage is not this test's alone."""
-        data = load_json(raw)
-        results = assertion_results(data, project.root) if isinstance(data, dict) else []
-        return not any(r.status in ("passed", "failed") and not matches(test, r.test_id) for r in results)
+    def all_results(self, data: Any, project: SubProject) -> list[TestResult]:
+        return assertion_results(data, project.root) if isinstance(data, dict) else []
 
 
 class Jest(JsRunner):
@@ -158,9 +165,8 @@ class Jest(JsRunner):
         idx = cmd.argv.index("--runTestsByPath")
         return Command([*cmd.argv[:idx], *extra, *cmd.argv[idx:]], project.root, report=cmd.report, coverage_dir=cov)
 
-    def parse_results(self, raw: bytes | str, project: SubProject, tests: list[TestCase]) -> list[TestResult]:
-        data = load_json(raw)
-        return select(assertion_results(data, project.root) if isinstance(data, dict) else [], tests)
+    def all_results(self, data: Any, project: SubProject) -> list[TestResult]:
+        return assertion_results(data, project.root) if isinstance(data, dict) else []
 
 
 class Mocha(JsRunner):
@@ -212,8 +218,7 @@ class Mocha(JsRunner):
         argv = [*c8, "--reporter=json", f"--report-dir={cov}", *cmd.argv]
         return Command(argv, project.root, report=cmd.report, coverage_dir=cov)
 
-    def parse_results(self, raw: bytes | str, project: SubProject, tests: list[TestCase]) -> list[TestResult]:
-        data = load_json(raw)
+    def all_results(self, data: Any, project: SubProject) -> list[TestResult]:
         status = {"passes": "passed", "pending": "skipped", "failures": "failed"}
         results: list[TestResult] = []
         for key, st in status.items():
@@ -224,4 +229,4 @@ class Mocha(JsRunner):
                     msg, stack = split_failure(str(err.get("stack") or err.get("message") or ""))
                     res.message, res.stack = str(err.get("message") or msg), stack
                 results.append(res)
-        return select(results, tests)
+        return results

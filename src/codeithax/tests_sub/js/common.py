@@ -57,8 +57,9 @@ def test_id(file: str, titles: list[str] | tuple[str, ...]) -> str:
     return f"{file}::{TITLE_SEP.join(titles)}"
 
 
-# printf-style tokens and `$name` / `${a.b}` interpolations that test.each fills in per row.
-_EACH_TOKEN = re.compile(r"%[sdifjo#]|\$\{[^}]*\}|\$[A-Za-z_][\w.]*")
+# printf-style tokens (`%#` row index from 0, `%$` from 1, `%p` Jest's pretty-format) and
+# `$name` / `${a.b}` interpolations that test.each fills in per row.
+_EACH_TOKEN = re.compile(r"%[sdifjoOcp#$]|\$\{[^}]*\}|\$[A-Za-z_][\w.]*")
 
 
 _JS_SPECIAL = re.compile(r"[\\^$.*+?()[\]{}|/]")

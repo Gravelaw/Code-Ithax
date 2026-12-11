@@ -185,6 +185,32 @@ def test_vitest_coverage_run_flags_another_test_that_ran() -> None:
     assert not Vitest().ran_alone(json.dumps(data), PROJ, cases[0])
 
 
+def test_mocha_coverage_run_flags_a_test_its_rc_spec_added() -> None:
+    # Real Mocha 12 output: `--grep '^(?:g t)$' m2/a.spec.js` with `.mocharc.json` spec
+    # `m2/**/*.spec.js` also ran m2/b.spec.js.
+    raw = report("mocha-rc-spec.json")
+    a = Case(id="m2/a.spec.js::g t", framework="mocha", file="m2/a.spec.js", name="g t")
+    assert not Mocha().ran_alone(raw, PROJ, a)
+    assert [r.status for r in Mocha().parse_results(raw, PROJ, [a])] == ["passed"]
+    data = json.loads(raw)
+    data["passes"] = [t for t in data["passes"] if t["file"].endswith("a.spec.js")]
+    assert Mocha().ran_alone(json.dumps(data), PROJ, a)
+
+
+def test_jest_coverage_run_flags_tests_its_name_filter_also_matched() -> None:
+    def suite(*titles: list[str]) -> str:
+        rows = [{"ancestorTitles": t[:-1], "title": t[-1], "status": "passed"} for t in titles]
+        return json.dumps({"testResults": [{"name": f"/work/proj/{F}", "assertionResults": rows}]})
+
+    area = Case(id=f"{F}::area", framework="jest", file=F, name="area")
+    xy = Case(id=f"{F}::x > y", framework="jest", file=F, name="y")
+    # `-t` ignores case, and its space may be a title's own.
+    assert not Jest().ran_alone(suite(["area"], ["Area"]), PROJ, area)
+    assert not Jest().ran_alone(suite(["x", "y"], ["x y"]), PROJ, xy)
+    assert Jest().ran_alone(suite(["x", "y"], ["other"]), PROJ, xy) is False
+    assert Jest().ran_alone(suite(["x", "y"]), PROJ, xy)
+
+
 # Commands
 
 
@@ -237,6 +263,8 @@ def test_name_patterns_escape_and_match_each_placeholders() -> None:
     assert re.match(pat, "a.b (c) x[1] | y/q row x: y % done")
     assert not re.match(pat, "a.b (c) > x[1] | y/whatever > row 7: 8 % done!")
     assert not re.match(pat, "aXb (c) > x[1] | y/q > row 7: 8 % done")
+    rows = name_pattern([["row %$ of %#: %p"]])
+    assert re.match(rows, "row 1 of 0: 'a'") and "%" not in rows
     # Only JavaScript syntax characters are escaped: `\#` is an error under the `u` flag.
     assert js_escape("#&~ -") == "#&~ -"
 
