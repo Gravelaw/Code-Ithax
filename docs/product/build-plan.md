@@ -82,9 +82,13 @@ combined graph and code view in the browser app (ADPT-06, #97).
    ADR-39, state.db version 6, #137). Statement lines from JS and C++ coverage (#140). Test stats for a
    folder or file (`GET /tests/summary`, STATS-05, #146). Run history per test and flaky tests, test
    counts by state and per framework, language or folder (TEST-06, STATS-04, ADR-40; MCP
-   `get_test_stats`, `get_test_history`; #147). In review: stats snapshots per commit and their trend
-   (STATS-08, ADR-42, state.db version 8; `GET /stats/trend`, MCP `get_stats_trend`). Next: calls seen
-   in JS and C++ runs (optional: G2 asks only for pytest's), then labels and bookmarks (ADPT-07/08). The JavaScript and C++ test adapters are other lanes' work, on the same interface.
+   `get_test_stats`, `get_test_history`; #147). Stats snapshots per commit and their trend (STATS-08,
+   ADR-42, state.db version 8; `GET /stats/trend`, MCP `get_stats_trend`; #151). In review: health
+   counts (STATS-07, ADR-44: import cycles, unused functions, unreadable files, notes needing review;
+   `GET /stats/health`, MCP `get_project_health`) and the #151 minors. Next: Phase 3 notes (NOTE-01 to
+   NOTE-04: CRUD, re-anchoring, needs-review, git sharing), which bookmarks (ADPT-08) anchor through;
+   then labels and bookmarks (ADPT-07/08, state.db version 9). Calls seen in JS and C++ runs stay
+   optional (G2 asks only for pytest's). The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 
 **JS test lane** (Phase 2, parallel to the backend lane)
 
@@ -268,25 +272,25 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 ### Phase 2: Tests and test map
 
-- [ ] pytest adapter: discovery plugin, run with JSON results (in review, ADR-32), one-run per-test coverage
+- [x] pytest adapter: discovery plugin, run with JSON results (ADR-32), one-run per-test coverage
 
 - [x] Environment detection: venv, uv, poetry, conda, npm, pnpm, yarn, C++ build folder; the C++ build before its tests (WS-02, ADR-36)
 
-- [ ] Static and naming linkers; coverage linker mapping lines to symbols
+- [x] Static and naming linkers; coverage linker mapping lines to symbols
 
-- [ ] Call tracing during pytest runs: a call that ran is runtime evidence for its edge, which confirms a low-confidence or disputed edge Jedi could not (owner's decision, 2026-12-11)
+- [x] Call tracing during pytest runs: a call that ran is runtime evidence for its edge, which confirms a low-confidence or disputed edge Jedi could not (owner's decision, 2026-12-11)
 
-- [ ] Vitest, Jest and Mocha adapters with per-test coverage jobs (in progress: adapters in `tests_sub/js/` with live results; per-test coverage waits for the coverage method in the interface)
+- [x] Vitest, Jest and Mocha adapters with per-test coverage jobs
 
-- [ ] GoogleTest, Catch2 and CTest adapters with LLVM per-test coverage; gcov fallback
+- [x] GoogleTest, Catch2 and CTest adapters with LLVM per-test coverage; gcov fallback
 
 - [ ] Tests screen (list by file, find and run, live results: done), inspector Tests tab, Test map graph mode, coverage gaps view
 
-- [ ] Live results on the graph; run history and flaky test detection
+- [ ] Live results on the graph (web); run history and flaky test detection (done, ADR-40)
 
 - [x] MCP tools: get_tests_for, get_code_for_test, coverage_gaps, run_tests, job_status, with approval policy (ADR-37; the UI approvals prompt: Agent requests in the shell)
 
-- [ ] Test stats: counts by state (discovered, runnable, broken) and last result, coverage percentage, health counts, stats snapshots per commit with trend charts; MCP tool get_project_stats
+- [ ] Test stats: counts by state (discovered, runnable, broken) and last result, coverage percentage, health counts, stats snapshots per commit (server done: STATS-04, -05, -07, -08) with trend charts (web); MCP tool get_project_stats
 
 ### Phase 3: Notes, history and error tracing
 
