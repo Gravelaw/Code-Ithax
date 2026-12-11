@@ -65,6 +65,24 @@ class NotePatch(BaseModel):
     symbol_id: str | None = None  # move the note to another symbol
 
 
+class BookmarkIn(BaseModel):
+    symbol_id: str
+    category: str = ""
+    comment: str = ""
+
+
+class BookmarkPatch(BaseModel):
+    category: str | None = None  # '' clears it
+    comment: str | None = None  # '' clears it
+    symbol_id: str | None = None  # move the bookmark to another symbol
+
+
+class NodeStyleIn(BaseModel):
+    label: str | None = None  # None or '' for none, for each
+    color: str | None = None  # #rrggbb
+    tooltip: str | None = None
+
+
 class SharingIn(BaseModel):
     enabled: bool
 
@@ -333,6 +351,44 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
     @app.delete("/api/v1/ws/{ws}/notes/{note_id}", status_code=204)
     async def delete_note(ws: str, note_id: str) -> Response:
         await call(services.delete_note, ws, note_id)
+        return Response(status_code=204)
+
+    @app.get("/api/v1/ws/{ws}/bookmarks", response_model=m.BookmarksOut)
+    async def list_bookmarks(
+        ws: str, id: str = "", category: str = "", state: str = "", prefix: str = ""
+    ) -> dict[str, Any]:
+        """Bookmarks, newest first, narrowed by symbol, category, anchor state (attached, moved,
+        needs_review) and folder or file, with every category in use (ADPT-08)."""
+        return await call(services.list_bookmarks, ws, id, category, state, prefix)
+
+    @app.post("/api/v1/ws/{ws}/bookmarks", response_model=m.BookmarkOut, status_code=201)
+    async def add_bookmark(ws: str, body: BookmarkIn) -> dict[str, Any]:
+        """A bookmark on a symbol, kept on it through edits, moves and renames as a note is (ADR-48)."""
+        return await call(services.add_bookmark, ws, body.symbol_id, body.category, body.comment)
+
+    @app.patch("/api/v1/ws/{ws}/bookmarks/{mark_id}", response_model=m.BookmarkOut)
+    async def update_bookmark(ws: str, mark_id: str, body: BookmarkPatch) -> dict[str, Any]:
+        """Change a bookmark's category or comment, or move it to another symbol (which ends its review)."""
+        return await call(services.update_bookmark, ws, mark_id, body.category, body.comment, body.symbol_id)
+
+    @app.delete("/api/v1/ws/{ws}/bookmarks/{mark_id}", status_code=204)
+    async def delete_bookmark(ws: str, mark_id: str) -> Response:
+        await call(services.delete_bookmark, ws, mark_id)
+        return Response(status_code=204)
+
+    @app.get("/api/v1/ws/{ws}/node-styles", response_model=m.NodeStylesOut)
+    async def list_node_styles(ws: str) -> dict[str, Any]:
+        """Every custom node label, colour and tooltip, by symbol ID (ADPT-07)."""
+        return await call(services.list_node_styles, ws)
+
+    @app.put("/api/v1/ws/{ws}/node-styles", response_model=m.NodeStyleOut)
+    async def put_node_style(ws: str, id: str, body: NodeStyleIn) -> dict[str, Any]:
+        """Set a symbol's label, colour (#rrggbb) and tooltip; a style with none of them is removed."""
+        return await call(services.put_node_style, ws, id, body.label, body.color, body.tooltip)
+
+    @app.delete("/api/v1/ws/{ws}/node-styles", status_code=204)
+    async def delete_node_style(ws: str, id: str) -> Response:
+        await call(services.delete_node_style, ws, id)
         return Response(status_code=204)
 
     @app.get("/api/v1/ws/{ws}/tests/history", response_model=m.TestHistoryOut)

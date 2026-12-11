@@ -234,8 +234,9 @@ CREATE TABLE cluster_overrides (id TEXT PRIMARY KEY, subproject TEXT, name TEXT,
   pinned INTEGER, members TEXT, updated_at TEXT);  -- rename (name) or pin of a module cluster; members: JSON paths
 CREATE TABLE flows (id TEXT PRIMARY KEY, entry_symbol TEXT, entry_kind TEXT,  -- main|cli|route|test
   steps TEXT, confirmed_steps INTEGER, index_gen INTEGER);
-CREATE TABLE bookmarks (id TEXT PRIMARY KEY, symbol_id TEXT, category TEXT, comment TEXT,
-  anchor_fingerprint TEXT, created_at TEXT);
+CREATE TABLE bookmarks (id TEXT PRIMARY KEY, category TEXT, comment TEXT,  -- ADR-48: anchored as notes
+  anchor_symbol TEXT, anchor_fingerprint BLOB, anchor_text TEXT, anchor_state TEXT, anchor_peers TEXT,
+  created_at TEXT, updated_at TEXT);
 CREATE TABLE node_styles (symbol_id TEXT PRIMARY KEY, label TEXT, color TEXT, tooltip TEXT);
 
 CREATE TABLE stats_snapshots (
@@ -448,7 +449,8 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | POST /ws/{ws}/errors/{id}/explain, POST /ws/{ws}/errors/{id}/checks | LLM explanation on request; run a hypothesis check |
 | POST /ws/{ws}/summaries, GET /ws/{ws}/summaries/{id} | Start an LLM summary on request; read the draft for review |
 | GET /ws/{ws}/clusters, PATCH /ws/{ws}/clusters/{id}, GET /ws/{ws}/flows?entry= | Module clusters (ADR-43; MCP `list_clusters`), a user's rename or pin of one (ADR-47), and execution flows |
-| GET, POST, DELETE /ws/{ws}/bookmarks; PUT /ws/{ws}/node-styles/{id} | Bookmarks and custom node labels, colours and tooltips |
+| GET /ws/{ws}/bookmarks?id=&category=&state=&prefix=, POST /ws/{ws}/bookmarks, PATCH, DELETE /ws/{ws}/bookmarks/{id} | Bookmarks (ADPT-08, ADR-48): list (newest first, filtered, with every `categories` in use), add (`symbol_id`, `category`, `comment`), edit (`category`, `comment`; '' clears) or move (`symbol_id`, which ends a review), delete. Kept on their symbols as notes are; `bookmark.anchor_changed` events |
+| GET /ws/{ws}/node-styles, PUT, DELETE /ws/{ws}/node-styles?id= | Custom node labels (80 characters), colours (`#rrggbb`) and tooltips (2,000 characters) by symbol ID (ADPT-07, ADR-48); a PUT with none of them removes the style; `node_style.changed` events |
 | POST /ws/{ws}/query | Read-only graph query over documented views |
 
 **WebSocket /api/v1/events** pushes: index.progress, index.file\_updated, job.progress, tests.result, note.anchor\_changed, note.updated, note.deleted, error.traced, hypothesis.checked, stats.updated. The UI invalidates cached queries based on these events.
@@ -527,8 +529,8 @@ Selected GitNexus and NumbatUI features are rebuilt from scratch in Python. They
 | Change detection | Tests found by graph reachability | Diff to changed symbols, then callers and flows, then tests: coverage links first, static links second |
 | Graph queries | Cypher on the embedded graph database | SQL over read-only views (symbols\_v, edges\_v, tests\_v) on a read-only SQLite connection, with a time limit and row cap |
 | Combined graph and code view | Qt desktop app; Python indexing disabled | A ui-core component: graph on one side, reference snippets on the other, in the browser, VS Code and JupyterLab |
-| Node labels, colours, tooltips | Local to one desktop install | node\_styles table keyed by symbol ID; exported with saved views for sharing through git |
-| Bookmarks | Local to one desktop install | bookmarks table, re-anchored like notes when code moves |
+| Node labels, colours, tooltips | Local to one desktop install | node\_styles table keyed by symbol ID (ADR-48); to be exported with saved views for sharing through git (not yet) |
+| Bookmarks | Local to one desktop install | bookmarks table, re-anchored like notes when code moves (ADR-48) |
 
 ## LLM features (on request)
 

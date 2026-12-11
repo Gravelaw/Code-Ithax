@@ -22,7 +22,20 @@ from codeithax.index.upgrade import UpgradeReport, upgrade_calls
 from codeithax.index.watcher import Watcher
 from codeithax.precise.jedi_upgrade import close_helper, safe_for
 from codeithax.runner.jobs import JobContext, JobFailed, JobManager
-from codeithax.services import approvals, clusters, editor, health, history, notes, notes_share, stats, testing, trend
+from codeithax.services import (
+    approvals,
+    bookmarks,
+    clusters,
+    editor,
+    health,
+    history,
+    node_styles,
+    notes,
+    notes_share,
+    stats,
+    testing,
+    trend,
+)
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
 from codeithax.store.repo import FileRow
 
@@ -188,6 +201,7 @@ class Services:
                 came = notes_share.sync(ws)[2]  # notes a pull brought, first, so they are placed too (ADR-46)
                 changed = notes.reanchor(ws)
                 came += notes_share.sync(ws)[2]  # then the files of the notes that moved
+                marks = notes.reanchor(ws, "bookmarks")  # bookmarks are anchored as notes are (ADR-48)
         except Exception:  # re-anchoring is a side effect of the pass: never fail it
             log.warning("re-anchoring notes failed", exc_info=True)
             return
@@ -195,6 +209,8 @@ class Services:
             self.bus.publish("note.updated", ws.id, notes=sorted(set(came)))
         if changed:
             self.bus.publish("note.anchor_changed", ws.id, notes=changed)
+        if marks:
+            self.bus.publish("bookmark.anchor_changed", ws.id, bookmarks=marks)
 
     def start_precise(self, wid: str, started_by: str = "user") -> dict[str, Any]:
         """Upgrade every Python file's call edges with Jedi, as a background job (IDX-07)."""
@@ -1121,6 +1137,54 @@ class Services:
         if changed:
             self.bus.publish("note.anchor_changed", ws.id, notes=changed)
         return {"enabled": notes_share.enabled(ws), **counts}
+
+    # -- bookmarks and node styles (ADPT-07, ADPT-08; ADR-48) ---------------------------------------------
+
+    def list_bookmarks(
+        self, wid: str, symbol_id: str = "", category: str = "", state: str = "", path_prefix: str = ""
+    ) -> dict[str, Any]:
+        """Bookmarks, newest first, narrowed by symbol, category, anchor state and folder."""
+        return bookmarks.listing(self.workspaces.get(wid), symbol_id, category, state, path_prefix)
+
+    def add_bookmark(self, wid: str, symbol_id: str, category: str = "", comment: str = "") -> dict[str, Any]:
+        self._check_id(symbol_id)
+        return bookmarks.add(self.workspaces.get(wid), symbol_id, category, comment)
+
+    def update_bookmark(
+        self, wid: str, mark_id: str, category: str | None = None, comment: str | None = None,
+        symbol_id: str | None = None,
+    ) -> dict[str, Any]:  # fmt: skip
+        """Change a bookmark's category or comment, or move it to another symbol (which ends its review)."""
+        if symbol_id is not None:
+            self._check_id(symbol_id)
+        ws = self.workspaces.get(wid)
+        mark = bookmarks.update(ws, mark_id, category, comment, symbol_id)
+        if symbol_id is not None:
+            self.bus.publish("bookmark.anchor_changed", ws.id, bookmarks=[mark_id])
+        return mark
+
+    def delete_bookmark(self, wid: str, mark_id: str) -> None:
+        bookmarks.delete(self.workspaces.get(wid), mark_id)
+
+    def list_node_styles(self, wid: str) -> dict[str, Any]:
+        """Every custom node label, colour and tooltip, by symbol ID."""
+        return node_styles.listing(self.workspaces.get(wid))
+
+    def put_node_style(
+        self, wid: str, symbol_id: str, label: str | None = None, color: str | None = None,
+        tooltip: str | None = None,
+    ) -> dict[str, Any]:  # fmt: skip
+        """Set a symbol's label, colour and tooltip; one with none of them is removed."""
+        self._check_id(symbol_id)
+        ws = self.workspaces.get(wid)
+        style = node_styles.put(ws, symbol_id, label, color, tooltip)
+        self.bus.publish("node_style.changed", ws.id, symbols=[symbol_id])
+        return style
+
+    def delete_node_style(self, wid: str, symbol_id: str) -> None:
+        ws = self.workspaces.get(wid)
+        node_styles.delete(ws, symbol_id)
+        self.bus.publish("node_style.changed", ws.id, symbols=[symbol_id])
 
     def test_history(self, wid: str, test_id: str, limit: int = 50) -> dict[str, Any]:
         """One test's runs, newest first, with the code each ran on, and whether it is flaky (TEST-06)."""

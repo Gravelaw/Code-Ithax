@@ -225,12 +225,13 @@ def _closest(ws: Workspace, old_id: str, text: str, peers: dict[str, bytes | Non
     return scored[0][1]
 
 
-def reanchor(ws: Workspace) -> list[str]:
-    """Keep each note on its symbol after an index pass (NOTE-02, NOTE-03). Returns the IDs of the notes
-    whose symbol or state changed. Each write holds only if the note is still on the symbol it was read
-    on, so a note a person moves meanwhile keeps their move. The caller holds the workspace's index lock."""
+def reanchor(ws: Workspace, table: str = "notes") -> list[str]:
+    """Keep each note (or, with ``table`` "bookmarks", each bookmark: ADR-48) on its symbol after an index
+    pass (NOTE-02, NOTE-03). Returns the IDs of those whose symbol or state changed. Each write holds only
+    if it is still on the symbol it was read on, so one a person moves meanwhile keeps their move. The
+    caller holds the workspace's index lock."""
     store = ws.store
-    anchors = store.note_anchors()
+    anchors = store.note_anchors(table)
     by_body = store.symbols_with_body([a.fingerprint for a in anchors if not a.found and a.fingerprint])
     changed: list[str] = []
     for a in anchors:
@@ -255,6 +256,6 @@ def reanchor(ws: Workspace) -> list[str]:
             elif a.state != "needs_review":
                 fields = {"anchor_state": "needs_review"}
         moved = fields.get("anchor_symbol", a.symbol) != a.symbol or fields.get("anchor_state", a.state) != a.state
-        if fields and store.update_note(a.id, fields, if_symbol=a.symbol) and moved:
+        if fields and store.set_anchor(table, a.id, fields, if_symbol=a.symbol) and moved:
             changed.append(a.id)
     return changed

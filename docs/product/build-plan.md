@@ -89,8 +89,11 @@ combined graph and code view in the browser app (ADPT-06, #97).
    fingerprint and text likeness after every pass, needs-review, filters (NOTE-01, -02, -03, -06;
    ADR-45; REST `/notes`, MCP `list_notes`; #157). The #157 minors (re-anchoring under the
    index lock, peers left out of the likeness step, state.db version 9; #159). Git sharing as
-   `.codeithax/notes` JSON files (NOTE-04, ADR-46, state.db version 10; #162). In review: MCP `add_note`
-   under the agent policy (ADR-37 addendum) with the #162 minors. Next: notes on inner blocks; then labels and bookmarks (ADPT-07/08). Calls seen in JS and C++ runs stay optional (G2 asks
+   `.codeithax/notes` JSON files (NOTE-04, ADR-46, state.db version 10; #162). MCP `add_note`
+   under the agent policy (ADR-37 addendum) with the #162 minors (#164). In review: bookmarks anchored
+   as notes are and node labels, colours and tooltips by symbol ID (ADPT-07, -08; ADR-48, state.db
+   version 12; REST `/bookmarks`, `/node-styles`). Next: notes on inner blocks; node styles shared
+   through git with saved views. Calls seen in JS and C++ runs stay optional (G2 asks
    only for pytest's). The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 6. Module clusters on the server (ADPT-01; C++ lane). Done (#155, ADR-43): Louvain clusters per
    sub-project stored in `index.db` (INDEX_SCHEMA_VERSION 26) and computed again only when a
@@ -151,8 +154,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
    symbol's Notes tab (NOTE-01, -03, -04, -06 web: add, edit, resolve, delete, filters, needs review, sharing through git). The Agent
    requests prompt shows the note an agent's `add_note` would write. Next: note markers on graph
    nodes, tree rows and code lines (NOTE-05), and moving a note to another symbol (NOTE-01).
-2. Custom node labels, colours and tooltips (ADPT-07) and bookmarks (ADPT-08): need per-workspace
-   storage in `state.db` and REST from the backend lane first.
+2. Custom node labels, colours and tooltips (ADPT-07) and bookmarks (ADPT-08): the backend's REST
+   (`/node-styles`, `/bookmarks`; ADR-48) is in review; then node colours and labels on graph nodes,
+   tooltips, and a Bookmarks list with categories.
 
 ## Repository layout
 
