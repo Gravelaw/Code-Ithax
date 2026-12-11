@@ -119,7 +119,8 @@ CREATE TABLE IF NOT EXISTS errors (
   id TEXT PRIMARY KEY, source TEXT NOT NULL,     -- test|block|paste|mcp
   message TEXT, raw_trace BLOB, path_fingerprint TEXT,
   first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 1,
-  lang TEXT, error_type TEXT, causes TEXT         -- causes: JSON list of "Type: message" (ADR-50)
+  lang TEXT, error_type TEXT, causes TEXT,        -- causes: JSON list of "Type: message" (ADR-50)
+  test_id TEXT, run_id TEXT                       -- the failing test and run it came from (TRACE-01)
 );
 CREATE INDEX IF NOT EXISTS errors_by_path ON errors(path_fingerprint);
 CREATE TABLE IF NOT EXISTS error_frames (

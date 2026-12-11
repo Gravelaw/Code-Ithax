@@ -29,6 +29,7 @@ MAX_TRACE = 1_000_000  # characters of one pasted trace
 MAX_FRAMES = 1_000  # a deeper trace (runaway recursion) keeps its outermost and innermost frames
 SOURCES = frozenset({"paste", "mcp", "test", "block"})
 _LIBRARY_PARTS = frozenset({"site-packages", "dist-packages", "node_modules"})
+_BODIES = frozenset({"function", "method", "test"})  # symbols whose code runs in a frame of its own
 _PYTHON_DIR = re.compile(r"^python3(?:\.?\d+)?$")  # python3, python3.12, Python312
 
 
@@ -207,23 +208,19 @@ def _served(ws: Workspace, err: dict[str, Any]) -> dict[str, Any]:
     return err
 
 
-def trace(ws: Workspace, text: str, source: str = "paste") -> dict[str, Any]:
-    """Parse a stack trace, map its frames and store it, or count it as a repeat (``repeated``)."""
-    if source not in SOURCES:
-        raise CodeIthaxError("bad_request", f"source must be one of {sorted(SOURCES)}")
-    if len(text) > MAX_TRACE:
-        raise CodeIthaxError("bad_request", f"a trace has at most {MAX_TRACE} characters")
-    lang, parsed = "python", python.parse(text)
-    if parsed is None:
-        lang, parsed = "javascript", node.parse(text)
-    if parsed is None:
-        lang, parsed = "cpp", cpp.parse(text)
-    if parsed is None:
-        raise CodeIthaxError(
-            "bad_request",
-            "no Python traceback, pytest failure report, Node stack, sanitizer report or gdb or lldb backtrace "
-            "found in the text",
-        )
+def _parse(text: str) -> tuple[str, python.ParsedError] | None:
+    for lang, parser in (("python", python.parse), ("javascript", node.parse), ("cpp", cpp.parse)):
+        if (parsed := parser(text)) is not None:
+            return lang, parsed
+    return None
+
+
+def _store(
+    ws: Workspace, text: str, lang: str, parsed: python.ParsedError, source: str, test: tuple[str, str] | None = None
+) -> tuple[str, bool, int]:
+    """Map and store one parsed trace and keep the calls it shows; ``test`` is the (test ID, run ID) of a
+    failing test it came from. Returns (error id, repeated, how many new calls were kept). The caller
+    holds ``ws.index_lock`` and syncs the edges once new calls were kept."""
     frames = _frames(ws, parsed, lang)
     err = {
         "id": uuid.uuid4().hex,
@@ -234,12 +231,65 @@ def trace(ws: Workspace, text: str, source: str = "paste") -> dict[str, Any]:
         "causes": [redact(c) for c in parsed.causes],
         "path_fingerprint": _fingerprint(parsed.type, frames),
         "last_seen": now(),
+        "test_id": test[0] if test else None,
+        "run_id": test[1] if test else None,
     }
     error_id, repeated = ws.store.record_error(err, redact(text.replace("\r\n", "\n")), frames)
+    return error_id, repeated, _record_calls(ws, error_id, frames)
+
+
+def trace(ws: Workspace, text: str, source: str = "paste") -> dict[str, Any]:
+    """Parse a stack trace, map its frames and store it, or count it as a repeat (``repeated``). The work
+    waits for an index pass that is running, so that frames are checked against one index."""
+    if source not in SOURCES:
+        raise CodeIthaxError("bad_request", f"source must be one of {sorted(SOURCES)}")
+    if len(text) > MAX_TRACE:
+        raise CodeIthaxError("bad_request", f"a trace has at most {MAX_TRACE} characters")
+    found = _parse(text)
+    if found is None:
+        raise CodeIthaxError(
+            "bad_request",
+            "no Python traceback, pytest failure report, Node stack, sanitizer report or gdb or lldb backtrace "
+            "found in the text",
+        )
     with ws.index_lock:  # check and store the calls against one index, and sync edges as a pass does
-        if _record_calls(ws, error_id, frames):
+        error_id, repeated, new = _store(ws, text, *found, source)
+        if new:
             ws.store.relink_tests()  # the calls become runtime edges now, as after a coverage run
     return {**get(ws, error_id), "repeated": repeated}
+
+
+def _failure_text(message: str | None, stack: str) -> str:
+    """A failing test's trace: a pytest report as it is; a JavaScript stack (``    at`` lines) after its
+    message, as Node prints an error, the message naming no type making it an ``Error``."""
+    if not stack.lstrip().startswith("at "):
+        return stack
+    head = (message or "").strip() or "Error"
+    if node.parse(f"{head}\n{stack}") is None:
+        head = f"Error: {head}"
+    return f"{head}\n{stack}"
+
+
+def capture_failures(ws: Workspace, run_id: str, failures: list[tuple[str, str | None, str]]) -> list[tuple[str, bool]]:
+    """Store the error of each failing test of a run, (test ID, message, stack), with source ``test``
+    (TRACE-01): a stack no parser reads (an assertion report with no frames) is left out. The calls the
+    traces show are kept as for a pasted trace, and the edges synced once for the run. Returns (error id,
+    repeated) for each stored error."""
+    out: list[tuple[str, bool]] = []
+    if not failures:
+        return out
+    with ws.index_lock:
+        new = 0
+        for test_id, message, stack in failures:
+            text = _failure_text(message, stack)[-MAX_TRACE:]
+            if (found := _parse(text)) is None:
+                continue
+            error_id, repeated, kept = _store(ws, text, *found, "test", (test_id, run_id))
+            new += kept
+            out.append((error_id, repeated))
+        if new:
+            ws.store.relink_tests()
+    return out
 
 
 def calls_run(error_id: str) -> str:
@@ -261,7 +311,8 @@ def _record_calls(ws: Workspace, error_id: str, frames: list[dict[str, Any]]) ->
     version of the files (not one where the function kept its name and lines); the callee a different
     symbol than the caller. Called under ``ws.index_lock``. Stored like a test run's calls (ADR-35),
     against the files' indexed content, so an edit to either file retires it, and kept when the error is
-    deleted: the call still happened. Returns how many calls were kept."""
+    deleted: the call still happened. Returns how many calls were new (not kept already against the same
+    content)."""
     syms = {sid: ws.store.get_symbol(sid) for sid in {f["symbol_id"] for f in frames if f["symbol_id"]}}
 
     def placed(f: dict[str, Any], callee: bool) -> Any:
@@ -273,8 +324,13 @@ def _record_calls(ws: Workspace, error_id: str, frames: list[dict[str, Any]]) ->
         # The frame names the function whose lines hold it. A "<lambda>"-like frame stands for the function
         # around it only as a caller: as a callee the call went to the lambda, not to that function.
         same = s.name in (name, last) or (s.name == "constructor" and _class_named(ws, s, last))
-        if not callee and name.startswith("<"):  # a "<module>" frame must lie in the module's own code
-            same = s.kind == "module" if name == "<module>" else True
+        if not callee and name == "<module>":  # module-level code: no function, method or test holds the line
+            around = ws.store.symbols_around(s.path, f["line"])
+            if around and around[0].kind == "module" and not any(x.kind in _BODIES for x in around):
+                return around[0]
+            return None
+        if not callee and name.startswith("<"):
+            same = True
         return s if same else None
 
     calls: list[tuple[str, int, str, int, str, int, str]] = []
@@ -288,7 +344,11 @@ def _record_calls(ws: Workspace, error_id: str, frames: list[dict[str, Any]]) ->
     if not calls:
         return 0
     hashes = {p: h for p in {c[0] for c in calls} | {c[4] for c in calls} if (h := ws.store.file_hash(p))}
-    ws.store.record_calls(calls_run(error_id), calls, hashes)
+    # A call already kept against the same content proves nothing new: no row and no edge sync for it.
+    known = ws.store.known_calls(calls, hashes)
+    calls = [c for c in dict.fromkeys(calls) if c not in known]
+    if calls:
+        ws.store.record_calls(calls_run(error_id), calls, hashes)
     return len(calls)
 
 

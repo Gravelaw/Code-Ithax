@@ -263,3 +263,25 @@ def test_unknown_errors_and_bad_arguments_are_refused(proj: tuple[Services, str,
         with pytest.raises(CodeIthaxError) as e:
             services.error_graph(wid, eid, **kw)  # type: ignore[arg-type]
         assert e.value.code == "bad_request"
+
+
+def test_module_level_calls_count_and_a_call_kept_already_syncs_no_edges(
+    proj: tuple[Services, str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    services, wid, calc = proj
+    here = str(calc)
+    ws = services.workspaces.get(wid)
+    [mod] = [s for s in ws.store.symbols_around("app/calc.py", 1) if s.kind == "module"]
+    # a "<module>" frame at a module-level assignment (RATE = 1, a variable's line) is module code
+    services.trace_error(wid, _frames(calc, (here, 1, "<module>"), (here, 10, "price"), error="E4"))
+    out = ws.store.edges_of([mod.id], "out", [EdgeKind.CALLS], Confidence.LOW, True)
+    assert [(e.other_id, e.resolver, e.confidence) for _, e in out if e.other_id == PRICE] == [
+        (PRICE, "runtime", "high")
+    ]
+    # the same calls again, against the same content: nothing new, so no edge sync
+    synced: list[int] = []
+    monkeypatch.setattr(ws.store, "relink_tests", lambda: synced.append(1))
+    again = services.trace_error(wid, _frames(calc, (here, 1, "<module>"), (here, 10, "price"), error="E4"))
+    assert again["repeated"] and again["count"] == 2 and synced == []
+    services.trace_error(wid, _frames(calc, (here, 18, "checkout"), (here, 14, "total"), error="E5"))
+    assert synced == [1]  # a call not kept before syncs the edges once

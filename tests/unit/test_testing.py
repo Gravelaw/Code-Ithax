@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from codeithax.core.errors import CodeIthaxError
+from codeithax.core.models import Confidence, EdgeKind
 from codeithax.core.trust import set_trusted
 from codeithax.services.core import Services
 from codeithax.services.testing import symbol_for
@@ -204,3 +205,39 @@ def test_a_queued_job_checks_trust_again_when_it_starts(project: Path, services:
         with pytest.raises(JobFailed) as e:
             start()
         assert e.value.cause == "untrusted"
+
+
+def test_failing_tests_errors_are_captured_with_their_calls(project: Path, services: Services) -> None:
+    (project / "test_err.py").write_text(
+        "from calc import add\n\n\ndef boom():\n    return add(1, None)\n\n\ndef test_boom():\n    assert boom() == 1\n"
+    )
+    set_trusted(project, True)
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+    services.jobs.wait(services.start_test_discovery(wid)["job_id"], timeout=60)
+    mark = services.bus.seq
+    run = services.start_test_run(wid)["job_id"]
+    services.jobs.wait(run, timeout=120)
+    assert services.job_status(wid, run)["result"]["errors"] == 2  # test_boom and test_fail
+    traced = [e.data["error"] for e in services.bus.since(mark) or [] if e.type == "error.traced"]
+    listed = {e["test_id"]: e for e in services.list_errors(wid)["items"]}
+    assert sorted(listed) == ["pytest:test_calc.py::test_fail", "pytest:test_err.py::test_boom"]
+    assert sorted(traced) == sorted(e["id"] for e in listed.values())
+    boom = services.get_error(wid, listed["pytest:test_err.py::test_boom"]["id"])
+    assert (boom["source"], boom["run_id"], boom["error_type"]) == ("test", run, "TypeError")
+    assert [f["symbol_id"] for f in boom["frames"]] == [
+        "py:test_err.py:test_boom", "py:test_err.py:boom", "py:calc.py:add"
+    ]  # fmt: skip
+    fail = services.get_error(wid, listed["pytest:test_calc.py::test_fail"]["id"])
+    assert fail["error_type"] == "AssertionError" and "one and one" in (fail["message"] or "")
+    # the calls the failure shows are runtime evidence, as a pasted trace's are
+    ws = services.workspaces.get(wid)
+    out = ws.store.edges_of(["py:test_err.py:boom"], "out", [EdgeKind.CALLS], Confidence.LOW, True)
+    assert [(e.other_id, e.resolver, e.confidence) for _, e in out] == [("py:calc.py:add", "runtime", "high")]
+    # the same failure in a later run is a repeat that names that run
+    again = services.start_test_run(wid, ["pytest:test_err.py::test_boom"])["job_id"]
+    services.jobs.wait(again, timeout=60)
+    assert services.job_status(wid, again)["result"]["errors"] == 1
+    boom = services.get_error(wid, boom["id"])
+    assert (boom["count"], boom["run_id"]) == (2, again)
+    assert services.list_errors(wid)["total"] == 2

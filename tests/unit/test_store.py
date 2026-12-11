@@ -436,6 +436,30 @@ def test_state_v14_adds_error_columns_and_keeps_every_error(tmp_path: Path) -> N
     assert list(data.glob("state.v13.*.bak"))
 
 
+def test_state_v15_adds_the_failing_test_of_an_error_and_keeps_every_error(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    open_workspace_db(data).close()
+    raw = sqlite3.connect(data / "state.db")
+    with raw:  # back to a version 14 store, with an error in it
+        for col in ("test_id", "run_id"):
+            raw.execute(f"ALTER TABLE errors DROP COLUMN {col}")
+        raw.execute("UPDATE meta SET value='14' WHERE key='schema_version'")
+        raw.execute(
+            "INSERT INTO errors(id, source, message, first_seen, last_seen) VALUES ('e', 'paste', 'm', 't', 't')"
+        )
+    raw.close()
+    open_workspace_db(data).close()
+    raw = sqlite3.connect(data / "state.db")
+    assert raw.execute("SELECT id, source, message, test_id, run_id FROM errors").fetchall() == [
+        ("e", "paste", "m", None, None)
+    ]
+    assert raw.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == (
+        str(db.STATE_SCHEMA_VERSION),
+    )
+    raw.close()
+    assert list(data.glob("state.v14.*.bak"))
+
+
 def test_newer_state_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     data = tmp_path / "data"
     open_workspace_db(data).close()

@@ -1328,6 +1328,22 @@ class Store:
             )
             return int(c.execute("SELECT COUNT(*) FROM observed_calls").fetchone()[0])
 
+    def known_calls(
+        self, calls: Sequence[tuple[str, int, str, int, str, int, str]], hashes: dict[str, bytes]
+    ) -> set[tuple[str, int, str, int, str, int, str]]:
+        """The ``calls`` already kept against the content hashes ``hashes`` gives for their two files."""
+        known: set[tuple[str, int, str, int, str, int, str]] = set()
+        with self.tx() as c:
+            for k in dict.fromkeys(calls):
+                row = c.execute(
+                    """SELECT caller_hash, callee_hash FROM observed_calls WHERE caller_path=? AND caller_line=?
+                       AND caller_name=? AND line=? AND callee_path=? AND callee_line=? AND callee_name=?""",
+                    k,
+                ).fetchone()
+                if row is not None and row[0] is not None and (row[0], row[1]) == (hashes.get(k[0]), hashes.get(k[4])):
+                    known.add(k)
+        return known
+
     def walked_commits(self) -> set[str]:
         """The commits the history walker has read (ADR-38)."""
         with self.tx() as c:
@@ -2668,12 +2684,15 @@ class Store:
             return c.execute("DELETE FROM node_styles WHERE symbol_id=?", (symbol_id,)).rowcount > 0
 
     # ------------------------------------------------------------------ traced errors (state.db, TRACE-02/03/10)
-    _ERROR_COLS = "id, source, lang, error_type, message, causes, path_fingerprint, first_seen, last_seen, count"
+    _ERROR_COLS = (
+        "id, source, lang, error_type, message, causes, path_fingerprint, first_seen, last_seen, count, test_id, run_id"
+    )
     _FRAME_COLS = ("idx", "file", "line", "name", "path", "symbol_id", "is_library")
 
     def record_error(self, err: dict[str, Any], raw_trace: str, frames: Sequence[dict[str, Any]]) -> tuple[str, bool]:
         """Store a traced error, or count it as a repeat of the one with the same ``path_fingerprint``
-        (TRACE-10): a repeat takes the new message, trace and frames and keeps its id and first_seen.
+        (TRACE-10): a repeat takes the new message, trace, frames and failing test (``test_id`` and
+        ``run_id``, None for a pasted trace) and keeps its id and first_seen.
         Returns (error id, repeated)."""
         causes = json.dumps(err["causes"])
         with self.tx() as c:
@@ -2684,18 +2703,19 @@ class Store:
                 error_id, repeated = str(row[0]), True
                 c.execute(
                     """UPDATE errors SET source=?, lang=?, error_type=?, message=?, causes=?, raw_trace=?,
-                       last_seen=?, count=count+1 WHERE id=?""",
+                       last_seen=?, count=count+1, test_id=?, run_id=? WHERE id=?""",
                     (err["source"], err["lang"], err["error_type"], err["message"], causes,
-                     raw_trace.encode(), err["last_seen"], error_id),
+                     raw_trace.encode(), err["last_seen"], err.get("test_id"), err.get("run_id"), error_id),
                 )  # fmt: skip
                 c.execute("DELETE FROM error_frames WHERE error_id=?", (error_id,))
             else:
                 error_id, repeated = str(err["id"]), False
                 c.execute(
                     """INSERT INTO errors(id, source, lang, error_type, message, causes, raw_trace, path_fingerprint,
-                       first_seen, last_seen, count) VALUES (?,?,?,?,?,?,?,?,?,?,1)""",
+                       first_seen, last_seen, count, test_id, run_id) VALUES (?,?,?,?,?,?,?,?,?,?,1,?,?)""",
                     (error_id, err["source"], err["lang"], err["error_type"], err["message"], causes,
-                     raw_trace.encode(), err["path_fingerprint"], err["last_seen"], err["last_seen"]),
+                     raw_trace.encode(), err["path_fingerprint"], err["last_seen"], err["last_seen"],
+                     err.get("test_id"), err.get("run_id")),
                 )  # fmt: skip
             cols = ", ".join(self._FRAME_COLS)
             c.executemany(

@@ -20,6 +20,7 @@ from codeithax.core.ids import SymbolIdError, make_id
 from codeithax.index.indexer import content_hash
 from codeithax.lang.base import CoverageData, RunOptions, SubProject, TestCase, TestResult
 from codeithax.runner.jobs import JobContext, JobFailed
+from codeithax.services import errors as errors_service
 from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import TestInfo, TestRow, now
 from codeithax.tests_sub.adapters.pytest_adapter import PytestAdapter
@@ -202,6 +203,7 @@ def run(ws: Workspace, ctx: JobContext, bus: EventBus, test_ids: list[str] | Non
     code_rev = ws.store.code_rev()  # the code these results are on (ADR-40)
     errors: dict[str, str] = {"build": built} if built and test_ids is None else {}
     opts = RunOptions(timeout_s=3600, cancelled=ctx.cancelled)
+    failures: list[tuple[str, str | None, str]] = []  # (test ID, message, stack) of each failing test
 
     def record(test_id: str, status: str, ms: int, message: str | None, stack: str | None) -> None:
         nonlocal done
@@ -213,6 +215,8 @@ def run(ws: Workspace, ctx: JobContext, bus: EventBus, test_ids: list[str] | Non
             ctx.job_id, test_id, status, ms, message, stack, started, None if made_up else code_rev
         )
         counts[status] = counts.get(status, 0) + 1
+        if status in ("failed", "error") and stack and not made_up:
+            failures.append((test_id, message, stack))
         bus.publish("tests.result", ws.id, run_id=ctx.job_id, test_id=test_id, status=status, duration_ms=ms)
         ctx.progress(min(done / max(expected, 1), 0.99), f"{done} tests finished")
 
@@ -239,9 +243,18 @@ def run(ws: Workspace, ctx: JobContext, bus: EventBus, test_ids: list[str] | Non
                 errors[name] = str(e)
         if ctx.cancelled():
             break
+    captured = _capture(ws, ctx.job_id, bus, failures)
     if errors and not ctx.cancelled():  # stopped before a runner collected anything: cancelled, not failed
         raise _failed(errors)
-    return {"frameworks": sorted(plan), "python": python, "counts": counts}
+    return {"frameworks": sorted(plan), "python": python, "counts": counts, "errors": captured}
+
+
+def _capture(ws: Workspace, run_id: str, bus: EventBus, failures: list[tuple[str, str | None, str]]) -> int:
+    """Store the errors of a run's failing tests (TRACE-01) and announce each; how many were stored."""
+    stored = errors_service.capture_failures(ws, run_id, failures)
+    for error_id, repeated in stored:
+        bus.publish("error.traced", ws.id, error=error_id, repeated=repeated)
+    return len(stored)
 
 
 def _case(t: TestInfo) -> TestCase:

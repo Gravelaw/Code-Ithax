@@ -16,6 +16,7 @@ from codeithax.core.logging import redact
 from codeithax.core.models import Confidence, EdgeKind
 from codeithax.errors import node, python
 from codeithax.services.core import Services
+from codeithax.services.errors import _failure_text
 
 PLAIN = """\
 Traceback (most recent call last):
@@ -614,3 +615,14 @@ def test_bare_file_names_map_in_python_traces_when_one_indexed_file_has_the_name
     _index(services, wid)
     shared = services.trace_error(wid, text.replace("ZeroDivisionError", "ValueError"))
     assert [(f["state"], f["path"]) for f in shared["frames"]] == [("unmapped", None)]
+
+
+def test_a_failing_tests_stack_reads_as_a_trace() -> None:
+    stack = "    at total (/p/calc.js:6:10)\n    at Context.<anonymous> (/p/calc.test.js:4:5)"
+    typed = node.parse(_failure_text("AssertionError: expected 2 to be 3", stack))
+    assert typed is not None and (typed.type, typed.message) == ("AssertionError", "expected 2 to be 3")
+    bare = node.parse(_failure_text("expected 2 to be 3", stack))  # Mocha's message names no type
+    assert bare is not None and (bare.type, bare.message) == ("Error", "expected 2 to be 3")
+    assert [f.name for f in bare.frames] == ["<anonymous>", "total"]
+    report = "/p/test_a.py:5: in test_a\n    f()\nE   ValueError: x\n"
+    assert _failure_text("ValueError: x", report) == report  # a pytest report is a trace as it is
