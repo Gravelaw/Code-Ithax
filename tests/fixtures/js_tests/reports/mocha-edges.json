@@ -1,0 +1,110 @@
+{
+  "stats": {
+    "suites": 3,
+    "tests": 4,
+    "passes": 3,
+    "pending": 1,
+    "failures": 2,
+    "start": "2026-12-11T05:16:34.240Z",
+    "end": "2026-12-11T05:16:34.243Z",
+    "duration": 3
+  },
+  "tests": [
+    {
+      "title": "a",
+      "fullTitle": "P a",
+      "file": "/work/proj/mh/edges.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "b",
+      "fullTitle": "P b",
+      "file": "/work/proj/mh/edges.spec.js",
+      "currentRetry": 0,
+      "err": {}
+    },
+    {
+      "title": "x",
+      "fullTitle": "S x",
+      "file": "/work/proj/mh/edges.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "q",
+      "fullTitle": "S b q",
+      "file": "/work/proj/mh/edges.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    }
+  ],
+  "pending": [
+    {
+      "title": "b",
+      "fullTitle": "P b",
+      "file": "/work/proj/mh/edges.spec.js",
+      "currentRetry": 0,
+      "err": {}
+    }
+  ],
+  "failures": [
+    {
+      "title": "\"after all\" hook for \"b\"",
+      "fullTitle": "P \"after all\" hook for \"b\"",
+      "file": "/work/proj/mh/edges.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "err": {
+        "stack": "Error: p broke\n    at Context.<anonymous> (mh/edges.spec.js:2:29)\n    at process.processImmediate (node:internal/timers:484:21)",
+        "message": "p broke"
+      }
+    },
+    {
+      "title": "\"after all\" hook for \"x\"",
+      "fullTitle": "S \"after all\" hook for \"x\"",
+      "file": "/work/proj/mh/edges.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "err": {
+        "stack": "Error: s broke\n    at Context.<anonymous> (mh/edges.spec.js:7:29)\n    at process.processImmediate (node:internal/timers:484:21)",
+        "message": "s broke"
+      }
+    }
+  ],
+  "passes": [
+    {
+      "title": "a",
+      "fullTitle": "P a",
+      "file": "/work/proj/mh/edges.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "x",
+      "fullTitle": "S x",
+      "file": "/work/proj/mh/edges.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "q",
+      "fullTitle": "S b q",
+      "file": "/work/proj/mh/edges.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    }
+  ]
+}

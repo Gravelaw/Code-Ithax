@@ -409,14 +409,32 @@ def test_mocha_teardowns_after_a_nested_suite_or_a_failing_test_give_one_result_
     # afterEach fails too.
     f = "mh/nested.spec.js"
     cases = [Case(id=f"{f}::{t}", framework="mocha", file=f, name=t) for t in ("B y", "B C z", "A x")]
-    for live in ("live-mocha-nested.jsonl", None):  # the live path, then the report alone
-        fake("mocha-nested.json", live=live)
-        got = {r.test_id.split("::")[1]: (r.status, r.message) for r in MochaAdapter().run(PROJ, cases, RunOptions())}
-        assert got == {
-            "B y": ("passed", None),
-            "B C z": ("error", 'B "after all" hook for "y": after all broke'),
-            "A x": ("error", 'own failure\nA "after each" hook for "x": teardown broke'),
-        }, live
+    fake("mocha-nested.json", live="live-mocha-nested.jsonl")
+    got = {r.test_id.split("::")[1]: (r.status, r.message) for r in MochaAdapter().run(PROJ, cases, RunOptions())}
+    a_x = ("error", 'own failure\nA "after each" hook for "x": teardown broke')
+    b_hook = 'B "after all" hook for "y": after all broke'
+    assert got == {"B y": ("passed", None), "B C z": ("error", b_hook), "A x": a_x}
+    # From the report alone, "B C z" could be a later sibling suite "B C": the hook goes to the
+    # test directly in its suite.
+    fake("mocha-nested.json")
+    got = {r.test_id.split("::")[1]: (r.status, r.message) for r in MochaAdapter().run(PROJ, cases, RunOptions())}
+    assert got == {"B y": ("error", b_hook), "B C z": ("passed", None), "A x": a_x}
+
+
+@pytest.mark.parametrize("live", [True, False])
+def test_a_mocha_after_all_skips_pending_tests_and_sibling_suites(fake: Callable[..., Fake], live: bool) -> None:
+    # Real Mocha 12 (project/mh/edges.spec.js): P's `after` fails after "P a" and names the
+    # skipped "P b"; S's `after` fails, and a later sibling suite "S b" shares its prefix.
+    f = "mh/edges.spec.js"
+    cases = [Case(id=f"{f}::{t}", framework="mocha", file=f, name=t) for t in ("P a", "P b", "S x", "S b q")]
+    fake("mocha-edges.json", live="live-mocha-edges.jsonl" if live else None)
+    got = {r.test_id.split("::")[1]: (r.status, r.message) for r in MochaAdapter().run(PROJ, cases, RunOptions())}
+    assert got == {
+        "P a": ("error", 'P "after all" hook for "b": p broke'),
+        "P b": ("skipped", None),
+        "S x": ("error", 'S "after all" hook for "x": s broke'),
+        "S b q": ("passed", None),
+    }
 
 
 class Stoppable:

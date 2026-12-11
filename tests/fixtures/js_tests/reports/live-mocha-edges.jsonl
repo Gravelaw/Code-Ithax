@@ -1,0 +1,6 @@
+{"passes":[{"title":"a","fullTitle":"P a","file":"/work/proj/mh/edges.spec.js","duration":0}]}
+{"pending":[{"title":"b","fullTitle":"P b","file":"/work/proj/mh/edges.spec.js"}]}
+{"failures":[{"title":"\"after all\" hook for \"b\"","fullTitle":"P \"after all\" hook for \"b\"","file":"/work/proj/mh/edges.spec.js","duration":0,"err":{"message":"p broke","stack":"Error: p broke\n    at Context.<anonymous> (mh/edges.spec.js:2:29)\n    at process.processImmediate (node:internal/timers:484:21)"}}]}
+{"passes":[{"title":"x","fullTitle":"S x","file":"/work/proj/mh/edges.spec.js","duration":0}]}
+{"failures":[{"title":"\"after all\" hook for \"x\"","fullTitle":"S \"after all\" hook for \"x\"","file":"/work/proj/mh/edges.spec.js","duration":0,"err":{"message":"s broke","stack":"Error: s broke\n    at Context.<anonymous> (mh/edges.spec.js:7:29)\n    at process.processImmediate (node:internal/timers:484:21)"}}]}
+{"passes":[{"title":"q","fullTitle":"S b q","file":"/work/proj/mh/edges.spec.js","duration":0}]}

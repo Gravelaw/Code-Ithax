@@ -72,11 +72,13 @@ combined graph and code view in the browser app (ADPT-06, #97).
 2. Done (#99): `VitestAdapter`, `JestAdapter`, `MochaAdapter` (ADR-32 contract) with per-test coverage
    through `coverage(project, test, opts)`; test files that fail to load are broken tests (all three
    runners); the #94 review minors.
-3. In review: live results during a run (a small reporter per runner, `tests_sub/js/live/`, appends a
+3. Done (#105): live results during a run (a small reporter per runner, `tests_sub/js/live/`, appends a
    line per finished test that the adapter reads as the run goes); nyc for Mocha coverage when the
    project has no c8; the #99 review minors (a failing Mocha `after` hook makes the test it followed
    `error`; broken file names with glob characters are left out).
-4. Next: the coverage method in the TestAdapter interface (backend lane's coverage PR), so
+4. In review: the #105 review minors (Mocha `after all` teardowns skip pending tests and later
+   sibling suites; `--ignore` never leaves out a healthy neighbour file).
+5. Next: the coverage method in the TestAdapter interface (backend lane's coverage PR), so
    `run_with_coverage` stops raising; registration in the backend's framework registry (that lane).
 
 **Frontend lane** (restarted by the owner)

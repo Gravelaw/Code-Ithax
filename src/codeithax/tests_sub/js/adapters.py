@@ -93,7 +93,7 @@ class JsAdapter:
 
     def _without(self, cmd: Command, files: Collection[str]) -> Command:
         """`cmd` with `files` left out (a no-op for Jest)."""
-        argv = [*cmd.argv, *self.runner.exclude_args(files)]
+        argv = [*cmd.argv, *self.runner.exclude_args(files, cmd.cwd)]
         return Command(argv, cmd.cwd, cmd.report, cmd.coverage_dir, cmd.env)
 
     def remember(self, project: SubProject, cases: list[TestCase]) -> None:
@@ -110,7 +110,8 @@ class JsAdapter:
         """Run `tests`, or every test when the list is empty (discovered afresh first, so tests
         added or fixed since the last discovery count). Each asked test yields one result: a test.each
         template folds its rows, a test that never reported yields `error`, and so does a broken
-        test, which is left out of the run. A run that wrote no report raises RuntimeError."""
+        test, which is left out of the run. A run that wrote no report raises RuntimeError when
+        it gave no live result; after some, it keeps them and yields `error` for the rest."""
         cases = tests or self.discover(project, opts)  # afresh: tests added or fixed since count
         known = {c.id for c in self._known.get(project.root, [])} | {t.id for t in cases}
         broken = [c for c in cases if c.error]
@@ -193,7 +194,8 @@ class JsAdapter:
                         if done is not None:
                             yield from flush([done])
                         for r in rows:
-                            ran.append(r.test_id)
+                            if r.status != "skipped":  # a pending test never ran
+                                ran.append(r.test_id)
                             if r.test_id not in wanted or r.test_id in given:
                                 continue  # a hook, a test.each row, another test; or too late
                             file = r.test_id.partition("::")[0]

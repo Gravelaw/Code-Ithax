@@ -573,3 +573,14 @@ def test_the_jest_and_vitest_reporters_write_lines_and_never_throw(tmp_path: Pat
     ]
     env["CODEITHAX_JS_LIVE"] = str(tmp_path / "no" / "such" / "dir" / "live.jsonl")
     subprocess.run([NODE, "-e", script], check=True, env=env, timeout=60)  # nowhere to write: no throw
+
+
+def test_mocha_does_not_ignore_a_broken_file_by_a_glob_that_matches_a_neighbour(tmp_path: Path) -> None:
+    # `?` stands for `{ } !`: "t/a?.spec.js" would also leave out the healthy "t/ab.spec.js".
+    (tmp_path / "t").mkdir()
+    for name in ("a!.spec.js", "ab.spec.js", "[id].spec.js", "c{d}.spec.js"):
+        (tmp_path / "t" / name).write_text("")
+    m = Mocha()
+    files = ["t/a!.spec.js", "t/[id].spec.js", "t/c{d}.spec.js"]
+    assert m.exclude_args(files, tmp_path) == ["--ignore", "t/[[]id[]].spec.js", "--ignore", "t/c?d?.spec.js"]
+    assert m.exclude_args(files) == [a for f in sorted(files) for a in ("--ignore", glob_literal(f))]
