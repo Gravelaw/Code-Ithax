@@ -608,9 +608,10 @@ def build_mcp(backend: Backend) -> MCPServer:
         )
 
     @mcp.tool(
-        description="Trace an error: give a Python traceback or a pytest failure report as text. Each frame is "
-        "mapped to the innermost symbol holding its line (state 'mapped'), or marked 'library' (installed "
-        "packages, the standard library) or 'unmapped' (a project file the index does not hold); "
+        description="Trace an error: give a Python traceback, a pytest failure report or a Node/V8 stack as "
+        "text. Each frame is mapped to the innermost symbol holding its line (state 'mapped'), or marked "
+        "'library' (installed packages, the standard library) or 'unmapped' (a project file the index does "
+        "not hold); "
         "edge_from_caller says whether the index has a call edge from the frame before. Secrets are redacted "
         "before the error is stored. The same exception through the same project frames is counted as a "
         "repeat ('repeated', 'count')."

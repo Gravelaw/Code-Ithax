@@ -57,11 +57,12 @@ def _plain(lines: list[str]) -> ParsedError | None:
 def _one(block: list[str]) -> ParsedError | None:
     frames: list[Frame] = []
     exc: ParsedError | None = None
+    more: list[str] = []  # the message's later lines, joined once (a += per line would be quadratic)
     for s in block[1:]:
-        if exc is not None:  # the message's later lines, up to a chain marker or the end
+        if exc is not None:  # up to a chain marker or the end
             if s.strip() in _CHAIN or not s.strip():
                 break
-            exc.message += "\n" + s.rstrip()
+            more.append(s.rstrip())
             continue
         if len(s) > MAX_LINE:
             continue
@@ -69,6 +70,8 @@ def _one(block: list[str]) -> ParsedError | None:
             frames.append(Frame(m["file"], int(m["line"]), (m["name"] or "").strip()))
         elif not s.startswith((" ", "\t")) and s.strip() and (m := _EXC.match(s.rstrip())):
             exc = ParsedError(m["type"], (m["msg"] or "").strip(), frames)
+    if exc is not None and more:
+        exc.message = "\n".join([exc.message, *more])
     return exc
 
 
