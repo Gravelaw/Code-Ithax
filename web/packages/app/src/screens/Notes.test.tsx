@@ -33,6 +33,11 @@ function server(start: Note[]) {
   const broken = new Set<string>();
   // Ids whose next write fails with a server error.
   const failWrite = new Set<string>();
+  // The inner blocks of Shape.area, as the server reads them now.
+  const blocks = [
+    { path: "for[1]", kind: "for", start_line: 4, end_line: 6 },
+    { path: "for[1]/if[1]", kind: "if", start_line: 5, end_line: 5 },
+  ];
   const seen: Seen[] = [];
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
@@ -80,13 +85,7 @@ function server(start: Note[]) {
     if (p === "/api/v1/ws/w1/symbol/blocks") {
       const id = url.searchParams.get("id");
       if (id !== "py:app/a.py:Shape.area") return json(404, { status: 404, detail: "no symbol" });
-      return json(200, {
-        symbol_id: id,
-        items: [
-          { path: "for[1]", kind: "for", start_line: 4, end_line: 6 },
-          { path: "for[1]/if[1]", kind: "if", start_line: 5, end_line: 5 },
-        ],
-      });
+      return json(200, { symbol_id: id, items: blocks });
     }
     if (p === "/api/v1/ws/w1/notes/sync")
       return json(200, { enabled: true, read: 2, written: 1, deleted: 1, skipped: 0 });
@@ -140,7 +139,7 @@ function server(start: Note[]) {
     }
     return json(200, notes[i]);
   }) as unknown as typeof globalThis.fetch;
-  return { fetch, seen, notes, broken, failWrite };
+  return { fetch, seen, notes, broken, failWrite, blocks };
 }
 
 function app(start: Note[], path = "/notes") {
@@ -379,6 +378,35 @@ describe("notes", () => {
     // A fresh form puts the next note on the whole symbol again.
     const again = screen.getByRole("form", { name: "Add note" });
     expect((within(again).getByRole("combobox", { name: "On" }) as HTMLSelectElement).value).toBe("");
+  });
+
+  it("puts the note on the whole symbol when the chosen block is gone after the blocks are read again", async () => {
+    const user = userEvent.setup();
+    const s = server([]);
+    const api = createApiClient({ baseUrl: "http://127.0.0.1:1", fetch: s.fetch });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ApiContext.Provider value={api}>
+          <SymbolNotes ws="w1" id="py:app/a.py:Shape.area" />
+        </ApiContext.Provider>
+      </QueryClientProvider>,
+    );
+    const form = await screen.findByRole("form", { name: "Add note" });
+    const on = (await within(form).findByRole("combobox", { name: "On" })) as HTMLSelectElement;
+    await user.selectOptions(on, "for[1]/if[1]");
+    // An edit removes the if; an index pass reads the blocks again.
+    s.blocks.pop();
+    await client.invalidateQueries({ queryKey: ["symbol-blocks"] });
+    await waitFor(() => expect(on.options.length).toBe(2));
+    expect(on.value).toBe("");
+    await user.type(within(form).getByRole("textbox", { name: "Note (Markdown)" }), "Still here?");
+    await user.click(within(form).getByRole("button", { name: "Add note" }));
+    await waitFor(() =>
+      expect((s.seen.find((x) => x.method === "POST")?.body as { symbol_id?: string } | undefined)?.symbol_id).toBe(
+        "py:app/a.py:Shape.area",
+      ),
+    );
   });
 
   it("offers no block choice when the symbol's blocks cannot be read", async () => {

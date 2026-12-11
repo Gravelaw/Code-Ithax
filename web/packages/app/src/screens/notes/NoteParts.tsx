@@ -104,7 +104,9 @@ export function NoteForm(props: {
 }) {
   const [body, setBody] = useState(props.initial?.body ?? "");
   // The block path the new note goes on; empty for the whole symbol.
-  const [block, setBlock] = useState("");
+  const [picked, setBlock] = useState("");
+  // A block no longer listed after the blocks are read again falls back to the whole symbol.
+  const block = props.blocks?.some((b) => b.path === picked) ? picked : "";
   const [tags, setTags] = useState(props.initial?.tags.join(", ") ?? "");
   const [author, setAuthor] = useState(savedAuthor);
   return (
@@ -259,6 +261,7 @@ export function NoteView({
         </Button>
         <Button
           className="cx-button"
+          isDisabled={change.isPending}
           onPress={() => {
             // A failed edit or save before this is not a failed move.
             change.reset();

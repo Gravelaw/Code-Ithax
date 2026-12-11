@@ -22,6 +22,37 @@ export function useBookmarks(ws: string, f: BookmarkFilters) {
   });
 }
 
+/** The workspace's bookmarks by the symbol they are on, for markers on tree rows and graph nodes. */
+export function useBookmarkMarks(ws: string): Map<string, Bookmark> {
+  const all = useBookmarks(ws, {});
+  const out = new Map<string, Bookmark>();
+  // Newest first, so a symbol bookmarked twice is marked with its latest bookmark.
+  for (const b of Array.isArray(all.data?.items) ? all.data.items : [])
+    if (!out.has(b.anchor_symbol)) out.set(b.anchor_symbol, b);
+  return out;
+}
+
+/** A bookmark marker in words, for its label and tooltip. */
+export function bookmarkWords(b: Bookmark): string {
+  return `bookmarked${b.category ? ` as ${b.category}` : ""}${b.anchor_state === "needs_review" ? ", needing review" : ""}`;
+}
+
+/** A small star after a bookmarked symbol's name; in the warning colour when it needs review. */
+export function BookmarkMark({ mark }: { mark?: Bookmark }) {
+  if (!mark) return null;
+  const words = bookmarkWords(mark);
+  return (
+    <span
+      className={mark.anchor_state === "needs_review" ? "cx-note-mark cx-note-mark-review" : "cx-note-mark"}
+      role="img"
+      aria-label={words}
+      title={words}
+    >
+      ★
+    </span>
+  );
+}
+
 /** Writes to bookmarks; each reads every bookmark list again. */
 export function useBookmarkWrites(ws: string) {
   const api = useApi();
@@ -208,6 +239,7 @@ export function BookmarkView({
           </Button>
           <Button
             className="cx-button"
+            isDisabled={change.isPending}
             onPress={() => {
               // A failed edit or save before this is not a failed move.
               change.reset();
