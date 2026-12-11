@@ -83,7 +83,8 @@ def _starts_file(rows: list[str], i: int) -> bool:
     """A ``--- ``/``+++ ``/``@@`` run at ``i`` that reads as the next file's headers, even inside a hunk
     whose counts claim more lines (a diff written by hand or by an agent): the names carry a/ and b/, are
     the same path, one is ``/dev/null``, or they carry diff -u's tab and timestamp. A removed
-    ``-- c`` and an added ``++ d`` line (SQL comments) do not."""
+    ``-- c`` and an added ``++ d`` line (SQL comments) do not, and so neither does a rename written by
+    hand with bare names after a miscounted hunk: git and diff -u never write one."""
     if not (
         rows[i].startswith("--- ")
         and i + 2 < len(rows)

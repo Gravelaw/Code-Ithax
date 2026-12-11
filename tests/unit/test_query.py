@@ -142,17 +142,16 @@ async def test_mcp_rest_and_the_stdio_proxy_serve_queries(proj: tuple[Services, 
         ("SELECT 1 -- '\n, (SELECT count(*) FROM codes) --'", "not the table codes"),
         ("SELECT 1 /* ' */, (SELECT count(*) FROM \"strs\") /* ' */", "not the table strs"),
         ("WITH 'v_symbols' AS (SELECT * FROM 'strs') SELECT * FROM v_symbols", "names a view"),
-        ("SELECT count(*) FROM 'strs'", "not the table strs"),
-        ("SELECT count(*) FROM ('symbols')", "not the table symbols"),
-        ("SELECT count(*) FROM v_files JOIN (('refs'))", "not the table refs"),
-        ("SELECT count(*) FROM v_files a JOIN v_files b ON 1, 'refs'", "not the table refs"),
-        ("SELECT count(*) FROM v_files a JOIN v_files b USING (path), 'refs'", "not the table refs"),
-        ("SELECT count(*) FROM v_files a JOIN v_files b ON (1), 'refs'", "not the table refs"),
-        ("SELECT count(*) FROM v_files AS \"where\", 'refs'", "not the table refs"),
-        ("SELECT count(*) FROM v_files [select], 'refs'", "not the table refs"),
-        ("SELECT count(*) FROM v_files window, 'sqlite_master'", "not the table sqlite_master"),
-        ("SELECT count(*) FROM v_symbols WHERE name IN ('x', 'files')", "not the table files"),
-        ("SELECT * FROM v_files, 'sqlite_master'", "not the table sqlite_master"),
+        ("SELECT count(*) FROM 'meta'", "not authorized"),
+        ("SELECT count(*) FROM ('meta')", "not authorized"),
+        ("SELECT count(*) FROM v_files JOIN (('meta'))", "not authorized"),
+        ("SELECT count(*) FROM v_files a JOIN v_files b ON 1, 'meta'", "not authorized"),
+        ("SELECT count(*) FROM v_files a JOIN v_files b USING (path), 'meta'", "not authorized"),
+        ("SELECT count(*) FROM v_files a JOIN v_files b ON (1), 'meta'", "not authorized"),
+        ("SELECT count(*) FROM v_files AS \"where\", 'meta'", "not authorized"),
+        ("SELECT count(*) FROM v_files [select], 'meta'", "not authorized"),
+        ("SELECT count(*) FROM v_files window, 'sqlite_master'", "query refused"),
+        ("SELECT * FROM v_files, 'sqlite_master'", "query refused"),
         ("SELECT length(replace(printf('%.*c', 500000, 'x'), 'x', 'xxxx'))", "too big"),
     ],
 )
@@ -178,9 +177,13 @@ def test_an_alias_may_share_a_tables_name(proj: tuple[Services, str]) -> None:
     assert out["columns"] == ["dst", "edges"]
     # A string that only reads like a table name is a value.
     assert services.query_graph(wid, "SELECT 'files' AS kind, 'v_symbols' AS v")["rows"] == [["files", "v_symbols"]]
-    # Where a name cannot follow, a string equal to a table's name is a value.
-    listed = "SELECT count(*) FROM v_symbols WHERE name = 'files' OR upper(name) = 'META' OR name IN ('x')"
-    assert services.query_graph(wid, listed)["rows"] == [[0]]
+    # A string equal to a table's name is a value; and a count of a table a view reads tells nothing new.
+    listed = "SELECT count(*) FROM v_edges WHERE kind IN ('imports') OR kind IN ('x', 'files') OR upper('meta') = kind"
+    imports = services.query_graph(wid, "SELECT count(*) FROM v_edges WHERE kind = 'imports'")["rows"]
+    assert services.query_graph(wid, listed)["rows"] == imports
+    assert services.query_graph(wid, "SELECT count(*) FROM 'strs'")["rows"][0][0] > 0
+    with pytest.raises(CodeIthaxError, match="prohibited"):
+        services.query_graph(wid, "SELECT * FROM 'strs'")
     _never_built(services, wid, "SELECT length(printf('%.*c', 300000000, 'x'))")
     named = services.query_graph(wid, "WITH s AS (SELECT * FROM v_symbols) SELECT count(*) AS n FROM s AS symbols")
     assert named["rows"][0][0] > 0

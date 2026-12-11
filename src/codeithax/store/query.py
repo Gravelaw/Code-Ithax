@@ -42,20 +42,43 @@ MAX_LENGTH = 1_000_000  # bytes in one string or blob the query makes
 MAX_BYTES = 8_000_000  # text and blob bytes in all the rows returned: past it the result is cut
 
 
-def _authorizer(action: int, a: str | None, b: str | None, db: str | None, inner: str | None) -> int:
-    if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_RECURSIVE):
+def _shown_tables(conn: sqlite3.Connection) -> set[str]:
+    """Tables the views read: a count of their rows, which a count over a view gives anyway, is no secret."""
+    seen: set[str] = set()
+
+    def note(action: int, a: str | None, b: str | None, db: str | None, inner: str | None) -> int:
+        if action == sqlite3.SQLITE_READ and a:
+            seen.add(a.lower())
         return _OK
-    if action == sqlite3.SQLITE_READ:
-        # A view, or a table one of the views reads; or no column at all (count(*), a CTE's rows), which reads
-        # no values. Tables are never named directly, nor CTEs named like views: run_query refuses those first.
-        return _OK if a in VIEWS or inner in VIEWS or b == "" else _DENY
-    if action == sqlite3.SQLITE_FUNCTION:
-        return _OK if (b or "").lower() in FUNCTIONS else _DENY
-    return _DENY
+
+    conn.set_authorizer(note)
+    try:
+        for view in VIEWS:
+            conn.execute(f"SELECT * FROM {view} LIMIT 0").fetchall()  # names from VIEWS, never from the query
+    finally:
+        conn.set_authorizer(None)
+    return seen - set(VIEWS)
+
+
+def _authorizer(tables: set[str], shown: set[str]) -> Any:
+    def check(action: int, a: str | None, b: str | None, db: str | None, inner: str | None) -> int:
+        if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_RECURSIVE):
+            return _OK
+        if action == sqlite3.SQLITE_READ:
+            # A view, or a table one of the views reads on its behalf (CTEs named like views are refused
+            # first). No column at all (count(*)): of a CTE, or of a table a view reads, never of another.
+            if a in VIEWS or inner in VIEWS:
+                return _OK
+            name = (a or "").lower()
+            return _OK if b == "" and (name in shown or name not in tables) else _DENY
+        if action == sqlite3.SQLITE_FUNCTION:
+            return _OK if (b or "").lower() in FUNCTIONS else _DENY
+        return _DENY
+
+    return check
 
 
 _ID, _STR, _PUNCT = "id", "str", "punct"
-_TABLE_BEFORE = {("from", _ID), ("join", _ID), (",", _PUNCT), (".", _PUNCT), ("(", _PUNCT)}
 
 
 def _tokens(sql: str) -> list[tuple[str, str]]:
@@ -92,19 +115,15 @@ def _defines(toks: list[tuple[str, str]], n: int) -> bool:
 
 
 def _refused(sql: str, tables: set[str]) -> str | None:
-    """A reason to refuse ``sql`` before it runs: it reads a table by name rather than a view (an
-    identifier not preceded by ``AS``, which would make it an alias, or a string where a table name goes),
-    or defines a CTE or window named like a view, whose reads the authorizer would take for the view's
-    own."""
+    """A reason to refuse ``sql`` before it runs: it names a table rather than a view (an identifier not
+    preceded by ``AS``, which would make it an alias; a string naming one is left to the authorizer, as a
+    string can as well be a value such as ``kind IN ('imports')``), or defines a CTE or window named like
+    a view, whose reads the authorizer would take for the view's own."""
     toks = _tokens(sql)
     for k, (word, kind) in enumerate(toks):
         if kind == _PUNCT:
             continue
-        before = toks[k - 1] if k else None
-        # A string names a table wherever a name can follow (after FROM, JOIN, a comma, a dot or an opening
-        # parenthesis): reading the clause structure would be easy to fool, so a value that equals a table's
-        # name there is refused too. An identifier names one anywhere but as an alias.
-        if word in tables and (before in _TABLE_BEFORE if kind == _STR else before != ("as", _ID)):
+        if kind == _ID and word in tables and not (k and toks[k - 1] == ("as", _ID)):
             return f"query the views ({', '.join(VIEWS)}), not the table {word}"
         if word in VIEWS and _defines(toks, k + 1):
             return f"{word} names a view: give the CTE another name"
@@ -122,12 +141,14 @@ def run_query(index_path: Path, sql: str, limit: int = 100, seconds: float = 2.0
         conn.execute("PRAGMA query_only=ON")
         conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_LENGTH)
         tables = {str(r[0]).lower() for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        reason = _refused(sql, tables | {"sqlite_master", "sqlite_schema", "sqlite_temp_master"})
+        tables |= {"sqlite_master", "sqlite_schema", "sqlite_temp_master"}
+        shown = _shown_tables(conn)
+        reason = _refused(sql, tables)
         if reason:
             raise CodeIthaxError("bad_request", reason)
         deadline = time.monotonic() + seconds
         conn.set_progress_handler(lambda: int(time.monotonic() > deadline), 500)
-        conn.set_authorizer(_authorizer)
+        conn.set_authorizer(_authorizer(tables, shown))
         try:
             cur = conn.execute(sql)
             if cur.description is None:

@@ -1578,11 +1578,11 @@ history is slow, so it cannot be redone on every request, and it must not run th
   authorizer allows only `SELECT` and recursive CTEs, reads only of those views (and the tables they
   read on their behalf), and functions from an allowlist (no `load_extension`, no file or random-blob
   functions); every other action is denied. Before the query is prepared, its tokens (comments skipped;
-  a string after `FROM`, `JOIN`, a comma, a dot or `(` counts as a name, even where it is
-  a value such as an `IN` list item: refusing those few queries is safer than parsing clauses) are
-  checked: a table of `index.db` or `sqlite_master` named other than as an `AS`
+  strings are values, such as `kind IN ('imports')`) are checked: a table of `index.db` or `sqlite_master` named other than as an `AS`
   alias is refused, and so is a CTE or window named like a view, since SQLite reports a CTE's reads
-  under its name as it does a view's. Strings and blobs are capped at 1 MB each (`SQLITE_LIMIT_LENGTH`) and the rows
+  under its name as it does a view's. The authorizer allows a read with no column (`count(*)`, under any name
+  or string) only of a table one of the views reads, whose row count a view gives anyway, or of a CTE;
+  never of `meta`, `sqlite_master` or another table. Strings and blobs are capped at 1 MB each (`SQLITE_LIMIT_LENGTH`) and the rows
   returned at 8 MB of text in all (`truncated` past it). A progress handler (every 500 instructions) and the row fetch stop a query after 2 s; at most 1,000 rows
   (default 100), `truncated` when more were there; blobs come back as hex; SQL over 20,000 characters
   is refused. Consequences: the views are the contract, so a table can change under them without
