@@ -963,9 +963,13 @@ history is slow, so it cannot be redone on every request, and it must not run th
 - libgit2 1.9 cannot open a SHA-256 repository (this repository itself is one). There the walker
   reads the same facts through the `git` program (`history/source.py`): `log --first-parent`,
   `diff-tree -r -M --raw` and one `cat-file --batch` process per walk, run without a shell in the
-  server's filtered environment with no system or global git configuration, `core.fsmonitor` off, and
-  plumbing only, so no hook, filter, text conversion or external diff runs. Both paths give the same
-  rows (a test checks this). With no `git` on PATH such a repository fails the job with a clear
+  server's filtered environment with no system or global git configuration and no pager. The
+  repository's own configuration can name programs, so the settings that would run one while reading
+  are turned off (`core.fsmonitor`, signature display and every `gpg.*.program`); replace refs are
+  ignored, as libgit2 ignores them; and a partial clone's missing objects are not fetched
+  (`GIT_NO_LAZY_FETCH`, git 2.45 or later; an older git refuses a partial clone), so a missing blob is
+  not read. No hook, filter, text conversion or external diff runs. Both paths give the same rows,
+  messages and authors included (a test checks this). With no `git` on PATH such a repository fails the job with a clear
   error.
 - The symbol IDs stored are those of the adapters at walk time; an adapter that later names symbols
   differently leaves older rows under the old IDs (history is not rebuilt with the index).

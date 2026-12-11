@@ -2,13 +2,16 @@
 pygit2 cannot open (libgit2 1.9 reads no SHA-256 repository). Both give the same facts: HEAD's
 first-parent line, each commit's metadata, the files it changed against a parent with renames
 detected, and blob contents. Reading git runs nothing of the project: the `git` program gets the
-server's filtered environment, no system or global configuration, and only plumbing commands, which
-run no hooks, filters, text conversions or external diffs.
+server's filtered environment, no system or global configuration, settings that would make it run a
+program named in the repository's own configuration (signature checks, pagers, fsmonitor) turned off,
+no lazy fetch of a partial clone's missing objects (a missing blob is not read) and no replace refs,
+and only listing and object commands, which run no hooks, filters, text conversions or external diffs.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -22,6 +25,7 @@ import pygit2
 from codeithax.runner.limits import safe_env
 
 MAX_BLOB = 2_000_000  # a larger file is not parsed (as the index skips large files)
+LAZY_FETCH_OFF = (2, 45)  # the first git that honours GIT_NO_LAZY_FETCH
 GIT_TIMEOUT_S = 600.0  # one `git` listing (rev-list, log, diff-tree)
 
 
@@ -87,6 +91,21 @@ def _iso(seconds: int) -> str:
     return datetime.fromtimestamp(seconds, UTC).isoformat()
 
 
+def _shallow_list(gitdir: Path) -> set[str]:
+    """The commits a shallow clone was cut at (its `shallow` file, in the common folder of a worktree)."""
+    common = gitdir / "commondir"
+    if common.is_file():
+        gitdir = (gitdir / common.read_text().strip()).resolve()
+    return _lines(gitdir / "shallow")
+
+
+def _lines(path: Path) -> set[str]:
+    try:
+        return {line.strip() for line in path.read_text().splitlines() if line.strip()}
+    except OSError:
+        return set()
+
+
 def _binary(data: bytes) -> bool:
     return b"\0" in data[:8000]  # git's own test
 
@@ -101,7 +120,7 @@ class _Pygit2:
             return []
         walker = self.repo.walk(self.repo.head.target, pygit2.enums.SortMode.TOPOLOGICAL)
         walker.simplify_first_parent()
-        shallow = self.repo.is_shallow
+        shallow = _shallow_list(Path(self.repo.path)) if self.repo.is_shallow else set()
         return [
             CommitInfo(
                 str(c.id),
@@ -109,7 +128,7 @@ class _Pygit2:
                 _iso(c.commit_time),
                 c.author.name,
                 _first_line(c.message),
-                shallow and not c.parent_ids,
+                str(c.id) in shallow,
             )
             for c in walker
         ]
@@ -157,6 +176,15 @@ class _GitProgram:
         if top is None:
             raise HistoryError(f"git history cannot be read: {why}; and git cannot read it either")
         self.workdir = Path(top.decode().strip()).resolve()
+        partial = self._run(
+            ["config", "--local", "--get-regexp", r"^(extensions\.partialclone|remote\..*\.promisor)$"], check=False
+        )
+        promisor = any(not line.lower().endswith(b" false") for line in (partial or b"").splitlines() if line)
+        if promisor and _git_version(self._run(["version"])) < LAZY_FETCH_OFF:
+            # An older git would fetch a partial clone's missing objects over the network while reading.
+            raise HistoryError(
+                "git history of a partial clone needs git 2.45 or later, which does not fetch while reading"
+            )
         self._batch: subprocess.Popen[bytes] | None = None
         self._lock = threading.Lock()
 
@@ -168,12 +196,23 @@ class _GitProgram:
                 "GIT_CONFIG_GLOBAL": os.devnull,
                 "GIT_TERMINAL_PROMPT": "0",
                 "GIT_OPTIONAL_LOCKS": "0",
+                "GIT_NO_LAZY_FETCH": "1",
+                "GIT_NO_REPLACE_OBJECTS": "1",
+                "GIT_PAGER": "cat",
                 "LC_ALL": "C",
             }
         )
 
     def _cmd(self, args: list[str]) -> list[str]:
-        return ["git", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", *args]
+        off = [
+            "core.fsmonitor=false",
+            "core.quotepath=false",
+            "log.showSignature=false",
+            "gpg.program=false",
+            "gpg.ssh.program=false",
+            "gpg.x509.program=false",
+        ]
+        return ["git", "--no-pager", *(a for o in off for a in ("-c", o)), *args]
 
     def _run(self, args: list[str], check: bool = True) -> bytes | None:
         try:
@@ -202,15 +241,19 @@ class _GitProgram:
         raw = self._run(
             [
                 "log",
+                "--no-show-signature",
                 "--first-parent",
                 "--topo-order",
                 "--no-color",
                 "-z",
-                "--format=%H%x1f%P%x1f%ct%x1f%an%x1f%s",
+                "--format=%H%x1f%P%x1f%ct%x1f%an%x1f%B",
                 "HEAD",
             ]
         )
-        shallow = (self._run(["rev-parse", "--is-shallow-repository"]) or b"").strip() == b"true"
+        shallow: set[str] = set()
+        if (self._run(["rev-parse", "--is-shallow-repository"]) or b"").strip() == b"true":
+            where = (self._run(["rev-parse", "--git-path", "shallow"]) or b"").decode().strip()
+            shallow = _lines(Path(self.root, where))
         out = []
         for rec in (raw or b"").split(b"\0"):
             if not rec.strip():
@@ -218,7 +261,7 @@ class _GitProgram:
             rev, parents, ctime, author, subject = rec.decode("utf-8", "replace").split("\x1f", 4)
             first = parents.split()[0] if parents.split() else None
             out.append(
-                CommitInfo(rev.strip(), first, _iso(int(ctime)), author, _first_line(subject), shallow and not first)
+                CommitInfo(rev.strip(), first, _iso(int(ctime)), author, _first_line(subject), rev.strip() in shallow)
             )
         return out
 
@@ -279,6 +322,11 @@ class _GitProgram:
             except subprocess.TimeoutExpired:
                 self._batch.kill()
             self._batch = None
+
+
+def _git_version(out: bytes | None) -> tuple[int, int]:
+    m = re.search(rb"(\d+)\.(\d+)", out or b"")
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
 
 
 def _read(stream: IO[bytes], n: int) -> bytes:
