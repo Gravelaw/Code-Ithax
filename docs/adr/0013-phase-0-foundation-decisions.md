@@ -1545,7 +1545,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
   and `run_id`, state.db version 15; a repeat takes the latest test and run). A pytest result's stack is
   pytest's long report, which ADR-50 already reads. A JavaScript result's stack (`    at` lines) gives the
   frames; the type is the one the message's first line names (`TypeError: ...`, `AssertionError
-  [ERR_ASSERTION]: ...`), else `Error` (Mocha's `expected 2 to equal 3`, Jest's `expect(received).toBe(...)`),
+  [ERR_ASSERTION]: ...`), else `Error` (Jest's `expect(received).toBe(...)`); a Mocha result keeps `err.stack` whole as its stack,
+  and that stack's own head (`TypeError: x`) gives the type, which Mocha's `err.message` leaves out,
   and the message is the rest of it, kept whole, so a matcher's `Expected: 3` line is never the type. A stack no parser reads (a C++ assertion with no frames) stores no error. The
   errors are stored at the end of the run, after its results, and each is announced as `error.traced`;
   the run's result counts them (`errors`). A result the runner made up for a test that never reported
@@ -1553,6 +1554,16 @@ history is slow, so it cannot be redone on every request, and it must not run th
   runtime evidence as a pasted trace's are (ADR-53 addendum), with one edge sync for the run, not one per
   failure. Rules out: errors from block runs until the block runner exists (Phase 4), and asking before
   storing a failing test's error: the run was asked for, on trusted code.
+- Addendum 4 (source maps, TRACE-02): a Node frame keeps its column, and a frame in compiled JavaScript
+  (`.js`, `.mjs`, `.cjs`, not a library frame) whose file lies inside the workspace is moved to the
+  original source, line and column its source map gives (`errors/sourcemap.py`, version 3 maps, read from
+  the format's description). The map is the one the file's last `sourceMappingURL` comment names: inline
+  (`data:` Base64) or a file, both only inside the workspace (links resolved), at most 50 MB. A source is
+  placed relative to the map's folder after `sourceRoot`; a source with a URL scheme (`webpack://`) names
+  no file, and its frame stays compiled. The frame keeps its function name; the stored raw trace keeps the
+  compiled locations. Rules out: index maps (`sections`), maps fetched over the network, a map found by
+  name only (`x.js.map` with no comment), and maps for a trace from another machine whose compiled files
+  are not in this workspace.
 
 ## ADR-51 Entry points are index facts; execution flows are walked over call edges on request
 

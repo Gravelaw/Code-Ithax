@@ -1,0 +1,124 @@
+"""Source maps (version 3) for frames in compiled JavaScript (TRACE-02, ADR-50 addendum 4).
+
+Facts only: :func:`read` takes a map's JSON text and :meth:`SourceMap.find` gives the original
+source, line and column of a generated line and column. Written from the Source Map Revision 3
+format description: ``mappings`` holds one group per generated line (``;``), segments split by
+``,``, each 1, 4 or 5 Base64 VLQ fields (generated column, source index, original line, original
+column, name index); the generated column starts again at 0 on each line, every other field is
+relative to the previous segment that has it. An index map (``sections``) is not read.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import re
+from bisect import bisect_right
+from dataclasses import dataclass, field
+from typing import Any
+
+_B64 = {c: i for i, c in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")}
+MAX_MAP = 50_000_000  # characters of one map read
+# The last sourceMappingURL comment of a file: "//# sourceMappingURL=x.js.map" ("//@" in old tools).
+_URL = re.compile(r"(?://|/\*)[#@]\s*sourceMappingURL=(?P<url>[^\s*]+)")
+_DATA = re.compile(r"^data:application/json(?:;charset=[\w-]+)?;base64,(?P<b64>.+)$", re.IGNORECASE)
+
+
+class MapError(ValueError):
+    pass
+
+
+def _vlq(text: str) -> list[int]:
+    """The numbers one segment holds."""
+    out: list[int] = []
+    value = shift = 0
+    for ch in text:
+        if (digit := _B64.get(ch)) is None:
+            raise MapError(f"not a Base64 VLQ digit: {ch!r}")
+        value += (digit & 31) << shift
+        if digit & 32:
+            shift += 5
+            continue
+        out.append(-(value >> 1) if value & 1 else value >> 1)
+        value = shift = 0
+    if shift:
+        raise MapError("a segment ends inside a number")
+    return out
+
+
+@dataclass(slots=True)
+class SourceMap:
+    sources: list[str]
+    # Per generated line (0-based): (generated column, source index, original line, original column),
+    # in column order; segments with no source are left out.
+    lines: list[list[tuple[int, int, int, int]]] = field(default_factory=list)
+
+    def find(self, line: int, column: int) -> tuple[str, int, int] | None:
+        """The original (source, line, column), all 1-based, of a 1-based generated line and column;
+        column 0 (unknown) takes the line's first segment."""
+        if not 1 <= line <= len(self.lines) or not (segs := self.lines[line - 1]):
+            return None
+        if column <= 0:
+            seg = segs[0]
+        else:
+            i = bisect_right([s[0] for s in segs], column - 1) - 1
+            if i < 0:
+                return None
+            seg = segs[i]
+        _, src, oline, ocol = seg
+        return self.sources[src], oline + 1, ocol + 1
+
+
+def read(text: str) -> SourceMap:
+    """A source map from its JSON text; ``MapError`` when it is not one this module reads."""
+    if len(text) > MAX_MAP:
+        raise MapError("source map too large")
+    try:
+        data: Any = json.loads(text.removeprefix(")]}'"))  # the prefix some servers add against XSSI
+    except ValueError as e:
+        raise MapError(str(e)) from e
+    if not isinstance(data, dict) or data.get("version") != 3 or "sections" in data:
+        raise MapError("not a version 3 source map (an index map is not read)")
+    sources = data.get("sources")
+    if not isinstance(sources, list) or not isinstance(data.get("mappings"), str):
+        raise MapError("a source map needs sources and mappings")
+    root = data.get("sourceRoot") or ""
+    if not isinstance(root, str):
+        raise MapError("sourceRoot is not a string")
+    if root and not root.endswith("/"):
+        root += "/"
+    out = SourceMap([f"{root}{s}" if isinstance(s, str) else "" for s in sources])
+    src = oline = ocol = 0
+    for group in data["mappings"].split(";"):
+        col = 0
+        segs: list[tuple[int, int, int, int]] = []
+        for seg in group.split(","):
+            if not seg:
+                continue
+            f = _vlq(seg)
+            col += f[0]
+            if len(f) >= 4:
+                src, oline, ocol = src + f[1], oline + f[2], ocol + f[3]
+                if 0 <= src < len(out.sources) and oline >= 0:
+                    segs.append((col, src, oline, max(ocol, 0)))
+        segs.sort()
+        out.lines.append(segs)
+    return out
+
+
+def url_of(js: str) -> str | None:
+    """The map a compiled file names in its last ``sourceMappingURL`` comment."""
+    found = None
+    for m in _URL.finditer(js[-200_000:]):  # the comment is at the end; a long inline map fits
+        found = m["url"]
+    return found
+
+
+def inline(url: str) -> str | None:
+    """The JSON text of an inline ``data:`` map, or None when ``url`` is not one."""
+    if (m := _DATA.match(url)) is None:
+        return None
+    try:
+        return base64.b64decode(m["b64"], validate=False).decode("utf-8", "replace")
+    except ValueError:
+        return None

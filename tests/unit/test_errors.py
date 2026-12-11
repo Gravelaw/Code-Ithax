@@ -636,6 +636,9 @@ def test_a_failing_tests_stack_reads_as_a_trace() -> None:
     assert read(jest)[:2] == ("Error", jest)
     typed = "AssertionError [ERR_ASSERTION]: values differ:\n\nReceived: 2"
     assert read(typed)[:2] == ("AssertionError [ERR_ASSERTION]", "values differ:\n\nReceived: 2")
+    # Mocha's result keeps err.stack whole, whose head names the type its err.message leaves out
+    _, mocha = _failure("x is not a function", "TypeError: x is not a function\n" + stack)
+    assert mocha is not None and (mocha[1].type, mocha[1].message) == ("TypeError", "x is not a function")
     report = "/p/test_a.py:5: in test_a\n    f()\nE   ValueError: x\n"
     text, found = _failure("ValueError: x", report)  # a pytest report is a trace as it is
     assert text == report and found is not None and found[1].type == "ValueError"

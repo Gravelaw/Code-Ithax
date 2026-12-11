@@ -12,16 +12,18 @@ project frames are one entry with a count and the time last seen.
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import uuid
 from itertools import pairwise
-from pathlib import PurePosixPath, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
+from urllib.parse import unquote
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.logging import redact
 from codeithax.core.models import Confidence, EdgeKind
-from codeithax.errors import cpp, node, python
+from codeithax.errors import cpp, node, python, sourcemap
 from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import now
 
@@ -138,8 +140,76 @@ def _outside(lang: str, file: str, rel: str | None, names: dict[str, list[str]])
     return _is_absolute(file) or norm.startswith(("./", "../")) or "/" not in norm
 
 
+_COMPILED = (".js", ".mjs", ".cjs")
+_TAIL = 200_000  # bytes read from the end of a compiled file for its sourceMappingURL comment
+
+
+def _on_disk(root: Path, file: str) -> Path | None:
+    """The file a frame or a map names, when it lies inside the workspace (never outside it, links
+    resolved) and is a file."""
+    try:
+        path = (root / file).resolve() if not _is_absolute(file) else Path(file).resolve()
+        return path if path.is_relative_to(root) and path.is_file() else None
+    except (OSError, ValueError):
+        return None
+
+
+def _map_of(root: Path, js: Path) -> sourcemap.SourceMap | None:
+    """The source map a compiled file names: inline, or a file beside it inside the workspace."""
+    try:
+        with js.open("rb") as fh:
+            fh.seek(max(js.stat().st_size - _TAIL, 0))
+            url = sourcemap.url_of(fh.read().decode("utf-8", "replace"))
+        if url is None:
+            return None
+        text = sourcemap.inline(url)
+        if text is None:
+            if "://" in url or url.startswith("data:"):
+                return None
+            where = _on_disk(root, str(js.parent / unquote(url)))
+            if where is None or where.stat().st_size > sourcemap.MAX_MAP:
+                return None
+            text = where.read_text("utf-8", "replace")
+        found = sourcemap.read(text)
+    except (OSError, sourcemap.MapError):
+        return None
+    found.sources = [_source_path(js.parent, src) for src in found.sources]
+    return found
+
+
+def _source_path(folder: Path, src: str) -> str:
+    """Where a map's source lies: relative to the map's folder, or a ``file://`` path; "" for a source with
+    another URL scheme (``webpack://``), which names no file."""
+    if src.startswith("file://"):
+        src = node.file_url(src)
+    elif not src or (re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", src) and not _is_absolute(src)):
+        return ""
+    return os.path.normpath(folder / unquote(src))
+
+
+def _through_maps(ws: Workspace, frames: list[python.Frame]) -> list[python.Frame]:
+    """Each frame in compiled JavaScript inside the workspace, at the source line its source map gives
+    (TRACE-02, ADR-50 addendum 4): the original file (relative to the map), line and column, the frame's
+    function name kept. A frame with no map, a map that cannot be read or a position it does not cover
+    is kept as it is; so is a source with a URL scheme (``webpack://``) this cannot place on disk."""
+    root = ws.root.resolve()
+    maps: dict[Path, sourcemap.SourceMap | None] = {}
+    out: list[python.Frame] = []
+    for f in frames:
+        js = None if _library(f.file) or not f.file.endswith(_COMPILED) else _on_disk(root, _norm(f.file))
+        if js is not None and js not in maps:
+            maps[js] = _map_of(root, js)
+        smap = maps.get(js) if js is not None else None
+        hit = smap.find(f.line, f.column) if smap is not None else None
+        if hit is None or not hit[0]:
+            out.append(f)
+            continue
+        out.append(python.Frame(hit[0], hit[1], f.name, hit[2]))
+    return out
+
+
 def _frames(ws: Workspace, parsed: python.ParsedError, lang: str) -> list[dict[str, Any]]:
-    frames = parsed.frames
+    frames = _through_maps(ws, parsed.frames) if lang == "javascript" else parsed.frames
     if len(frames) > MAX_FRAMES:  # a gap frame between the halves, so no step crosses the cut
         gap = python.Frame(f"<{len(frames) - MAX_FRAMES} frames left out>", 0, "")
         frames = [*frames[: MAX_FRAMES // 2], gap, *frames[-MAX_FRAMES // 2 :]]
@@ -263,7 +333,8 @@ _JS_TYPE = re.compile(r"^([A-Z][\w$]*(?: \[[A-Z_]+\])?): ")  # TypeError: , Asse
 
 
 def _failure(message: str | None, stack: str) -> tuple[str, tuple[str, python.ParsedError] | None]:
-    """A failing test's trace text and what it parses to. A pytest report is a trace as it is. A JavaScript
+    """A failing test's trace text and what it parses to. A pytest report, or a Node stack with its head
+    (Mocha keeps ``err.stack`` whole), is a trace as it is. A JavaScript
     stack (``    at`` lines) follows its message, as Node prints an error; the type is the one the
     message's first line names (``TypeError: ...``), else ``Error``, and the message is the rest, kept
     whole: a matcher's ``Expected: 3`` lines below it never become the type."""

@@ -455,7 +455,10 @@ class Mocha(JsRunner):
                 err = t.get("err") or {}
                 if err:
                     msg, stack = split_failure(str(err.get("stack") or err.get("message") or ""))
-                    res.message, res.stack = str(err.get("message") or msg), stack
+                    # The whole err.stack, as Node printed it: its head names the error's type
+                    # ("TypeError: x"), which err.message never does (TRACE-01).
+                    whole = str(err.get("stack") or "").rstrip() if stack else ""
+                    res.message, res.stack = str(err.get("message") or msg), whole or stack
                 results.append(res)
         return results
 
