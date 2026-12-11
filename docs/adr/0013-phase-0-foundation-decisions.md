@@ -1445,6 +1445,60 @@ history is slow, so it cannot be redone on every request, and it must not run th
   lists a symbol's blocks (path, kind, lines) for the web app to offer them. A file that still holds
   lines (as #170 wrote them) is read with its lines ignored. Block text is kept with `\n` line ends, so
   clones with CRLF files hold the same text.
+- Addendum 2 (third review of #173): a Code-Ithax built from #170 refuses a format 2 file without
+  lines and skips it (a skipped file is never a deletion), so every clone that shares notes on blocks
+  needs this version. After the upgrade, each block note's file that #170 wrote with lines is written
+  again once, without them, on the first sync, because the note's encoding no longer matches the file.
+
+## ADR-50 Pasted stack traces are mapped to symbols by path and line, and grouped by their project frames
+
+- Status: accepted (2026-12-11). First part of Phase 3 error tracing (TRACE-02 for Python, TRACE-03,
+  TRACE-10, TRACE-11).
+- Problem: a stack trace names files as the machine that ran the code saw them (another checkout, a
+  CI runner, a virtual environment), lines of a version of the file that may have moved since, and
+  frames in installed packages and the standard library. The same failure is pasted many times with
+  other messages and line numbers. Traces and log excerpts carry tokens, passwords and keys.
+- Decision:
+  - `codeithax.errors` holds parsers, which return facts only (like the adapters, they import no
+    store, API or MCP code). `errors/python.py` reads a Python traceback as Python prints it, keeping
+    the last exception of a chain with its frames and the earlier ones as "Type: message" causes, and a
+    pytest failure report in `--tb=long` (the function is the `def` each entry's source shows) and
+    `--tb=short` form: its first failure (each starts with a `____ name ____` header), as the last
+    exception of its chain. Lines over 10,000 characters are never frame lines, so parsing stays linear. Node, V8 and C++ parsers come next, in the same shape.
+  - A frame is a library frame when its path (only the part inside the workspace root, for a path
+    under it) has `site-packages`, `dist-packages` or `node_modules`, is the standard library
+    (`lib/python3.x`, `lib64/python3.x`, `Python3x/Lib`), or is not a file (`<frozen ...>`,
+    `<string>`). Otherwise its file is the indexed path it names: relative to the workspace root, a
+    relative path the index holds, or else the longest indexed path of two or more parts that the
+    frame's path ends with (never a file name alone). A trace deeper than 1,000 frames keeps the
+    outermost and innermost 500 with a library frame between them that says how many were left out. A
+    project file the index does not hold is `unmapped`. The frame's symbol is the innermost symbol whose
+    lines hold its line; when that symbol is not the function the frame names (`<module>`, `<genexpr>`
+    and the like excepted), the file's one symbol of that name, so a trace from an older version of the
+    file still lands on its function.
+  - Each served frame says `edge_from_caller`: whether the index has a call edge (disputed ones too)
+    from the frame before it, `null` unless both are symbols. A recursive call counts as its own edge.
+    It is computed on read, so it follows the index. Raising edge confidence from traces is TRACE-08,
+    not this decision.
+  - `path_fingerprint` is the SHA-256 of the exception type and the project frames (symbol IDs; path
+    or file and function name when unmapped; all frames when none is a project frame). A trace with the
+    fingerprint of a stored error is a repeat: the entry keeps its ID and `first_seen`, counts one more
+    and takes the new message, trace and frames.
+  - `core.logging.redact` redacts the message, causes, frame files and raw trace before they are
+    stored, so no reader (the Errors screen, an agent, a Phase 5 LLM route) sees a secret. Its patterns
+    gain bearer tokens, JWTs, Slack and GitHub tokens, a URL's `user:password`, private key blocks and
+    quoted `password='...'` values; logs use the same patterns.
+  - `state.db` version 14 adds `errors.lang`, `error_type` and `causes` (JSON), the `errors_by_path`
+    index, and `error_frames.name` and `path`. REST: `POST /errors {trace, source}` (201; 400 when the
+    text holds no traceback; at most 1,000,000 characters), `GET /errors` (last seen first, paged),
+    `GET /errors/{id}`, `DELETE /errors/{id}`; `error.traced` events. MCP `trace_error` (source `mcp`)
+    reads and stores only, so it is not under the agent policy of ADR-37.
+- Consequences: a trace pasted from CI maps to this checkout's symbols without setup. Frames are mapped
+  once, when the trace is stored: a re-index does not move them (re-mapping stored errors comes with the
+  Errors screen). Two different failures through the same project frames with the same exception type
+  are one entry. The redaction is pattern-based and can miss a secret in a form it does not know, or
+  redact a value that only looks like one. Rules out: guessing a frame's file by its name alone, frames
+  matched to symbols across files, and storing unredacted traces.
 
 ## ADR-51 Entry points are index facts; execution flows are walked over call edges on request
 

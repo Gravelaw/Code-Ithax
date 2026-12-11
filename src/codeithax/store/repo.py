@@ -2640,6 +2640,76 @@ class Store:
         with self.tx() as c:
             return c.execute("DELETE FROM node_styles WHERE symbol_id=?", (symbol_id,)).rowcount > 0
 
+    # ------------------------------------------------------------------ traced errors (state.db, TRACE-02/03/10)
+    _ERROR_COLS = "id, source, lang, error_type, message, causes, path_fingerprint, first_seen, last_seen, count"
+    _FRAME_COLS = ("idx", "file", "line", "name", "path", "symbol_id", "is_library")
+
+    def record_error(self, err: dict[str, Any], raw_trace: str, frames: Sequence[dict[str, Any]]) -> tuple[str, bool]:
+        """Store a traced error, or count it as a repeat of the one with the same ``path_fingerprint``
+        (TRACE-10): a repeat takes the new message, trace and frames and keeps its id and first_seen.
+        Returns (error id, repeated)."""
+        causes = json.dumps(err["causes"])
+        with self.tx() as c:
+            row = c.execute(
+                "SELECT id FROM errors WHERE path_fingerprint=? ORDER BY first_seen LIMIT 1", (err["path_fingerprint"],)
+            ).fetchone()
+            if row is not None:
+                error_id, repeated = str(row[0]), True
+                c.execute(
+                    """UPDATE errors SET source=?, lang=?, error_type=?, message=?, causes=?, raw_trace=?,
+                       last_seen=?, count=count+1 WHERE id=?""",
+                    (err["source"], err["lang"], err["error_type"], err["message"], causes,
+                     raw_trace.encode(), err["last_seen"], error_id),
+                )  # fmt: skip
+                c.execute("DELETE FROM error_frames WHERE error_id=?", (error_id,))
+            else:
+                error_id, repeated = str(err["id"]), False
+                c.execute(
+                    """INSERT INTO errors(id, source, lang, error_type, message, causes, raw_trace, path_fingerprint,
+                       first_seen, last_seen, count) VALUES (?,?,?,?,?,?,?,?,?,?,1)""",
+                    (error_id, err["source"], err["lang"], err["error_type"], err["message"], causes,
+                     raw_trace.encode(), err["path_fingerprint"], err["last_seen"], err["last_seen"]),
+                )  # fmt: skip
+            cols = ", ".join(self._FRAME_COLS)
+            c.executemany(
+                f"INSERT INTO error_frames(error_id, {cols}) VALUES (?{',?' * len(self._FRAME_COLS)})",
+                [(error_id, *(f[k] for k in self._FRAME_COLS)) for f in frames],
+            )
+        return error_id, repeated
+
+    def _error(self, row: sqlite3.Row) -> dict[str, Any]:
+        err = dict(row)
+        err["causes"] = json.loads(err["causes"]) if err["causes"] else []
+        return err
+
+    def get_error(self, error_id: str) -> dict[str, Any] | None:
+        """One traced error with its raw trace and frames (outermost first)."""
+        with self.snapshot():
+            row = _first(self._read(f"SELECT {self._ERROR_COLS}, raw_trace FROM errors WHERE id=?", (error_id,)))
+            if row is None:
+                return None
+            frames = self._read(
+                f"SELECT {', '.join(self._FRAME_COLS)} FROM error_frames WHERE error_id=? ORDER BY idx", (error_id,)
+            )
+        err = self._error(row)
+        err["raw_trace"] = bytes(err["raw_trace"] or b"").decode(errors="replace")
+        err["frames"] = [{**dict(f), "is_library": bool(f["is_library"])} for f in frames]
+        return err
+
+    def errors(self, limit: int, offset: int) -> tuple[int, list[dict[str, Any]]]:
+        """Traced errors, last seen first, and how many there are, without traces or frames."""
+        with self.snapshot():
+            total = int(self._read("SELECT COUNT(*) FROM errors")[0][0])
+            rows = self._read(
+                f"SELECT {self._ERROR_COLS} FROM errors ORDER BY last_seen DESC, rowid DESC LIMIT ? OFFSET ?",
+                (limit, offset),
+            )
+        return total, [self._error(r) for r in rows]
+
+    def delete_error(self, error_id: str) -> bool:
+        with self.tx() as c:
+            return c.execute("DELETE FROM errors WHERE id=?", (error_id,)).rowcount > 0
+
     _ANCHORED = frozenset({"notes", "bookmarks"})  # tables with the anchor columns (ADR-45, ADR-48)
     _ANCHOR_COLS = frozenset({"anchor_symbol", "anchor_fingerprint", "anchor_text", "anchor_state", "anchor_peers"})
     _BLOCKS: ClassVar[dict[str, str]] = {

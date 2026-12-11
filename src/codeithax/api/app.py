@@ -77,6 +77,11 @@ class BookmarkPatch(BaseModel):
     symbol_id: str | None = None  # move the bookmark to another symbol
 
 
+class ErrorIn(BaseModel):
+    trace: str  # a Python traceback or pytest failure report, up to 1,000,000 characters
+    source: str = "paste"  # paste | mcp | test | block
+
+
 class NodeStyleIn(BaseModel):
     label: str | None = None  # None or '' for none, for each
     color: str | None = None  # #rrggbb
@@ -382,6 +387,29 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
     @app.delete("/api/v1/ws/{ws}/bookmarks/{mark_id}", status_code=204)
     async def delete_bookmark(ws: str, mark_id: str) -> Response:
         await call(services.delete_bookmark, ws, mark_id)
+        return Response(status_code=204)
+
+    @app.post("/api/v1/ws/{ws}/errors", response_model=m.TracedErrorOut, status_code=201)
+    async def trace_error(ws: str, body: ErrorIn) -> dict[str, Any]:
+        """Parse a pasted stack trace, map each frame to a symbol (or mark it library or unmapped), redact
+        secrets and store it; the same exception through the same project frames counts as a repeat
+        (TRACE-02, -03, -10, -11; ADR-50). 400 when the text holds no traceback."""
+        return await call(services.trace_error, ws, body.trace, body.source)
+
+    @app.get("/api/v1/ws/{ws}/errors", response_model=m.ErrorsOut)
+    async def list_errors(ws: str, limit: int = 100, offset: int = 0) -> dict[str, Any]:
+        """Traced errors, last seen first, with a count per repeated path (TRACE-10)."""
+        return await call(services.list_errors, ws, limit, offset)
+
+    @app.get("/api/v1/ws/{ws}/errors/{error_id}", response_model=m.ErrorOut)
+    async def get_error(ws: str, error_id: str) -> dict[str, Any]:
+        """One traced error with its trace and frames; each frame says whether the index has a call edge
+        from the frame before it."""
+        return await call(services.get_error, ws, error_id)
+
+    @app.delete("/api/v1/ws/{ws}/errors/{error_id}", status_code=204)
+    async def delete_error(ws: str, error_id: str) -> Response:
+        await call(services.delete_error, ws, error_id)
         return Response(status_code=204)
 
     @app.get("/api/v1/ws/{ws}/node-styles", response_model=m.NodeStylesOut)

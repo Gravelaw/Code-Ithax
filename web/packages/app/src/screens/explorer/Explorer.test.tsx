@@ -878,7 +878,12 @@ describe("explorer", () => {
       ],
     });
     // A graph node says it is bookmarked, and in which category.
-    expect(await screen.findByRole("button", { name: "function run in main.py, bookmarked as Docs" })).toBeTruthy();
+    const run = await screen.findByRole("button", { name: "function run in main.py, bookmarked as Docs" });
+    expect(within(run).getByRole("img").classList.contains("cx-note-mark-review")).toBe(false);
+    // The symbol in focus is read out with its bookmark needing review.
+    expect(
+      screen.getByRole("button", { name: /total_area in app\/area\.py \(in focus\), bookmarked, needing review$/ }),
+    ).toBeTruthy();
     expect(screen.getByRole("button", { name: "function area in app/area.py" })).toBeTruthy();
     const tree = await screen.findByRole("treegrid", { name: "Files" });
     const row = (name: string) => within(tree).getByText(name).closest('[role="row"]') as HTMLElement;
@@ -890,6 +895,7 @@ describe("explorer", () => {
     const star = within(row("total_area")).getByRole("img");
     expect(star.textContent).toBe("★");
     expect(star.getAttribute("aria-label")).toBe("bookmarked, needing review");
+    expect(star.classList.contains("cx-note-mark-review")).toBe(true);
     expect(within(row("Shape")).queryByRole("img")).toBeNull();
   });
 

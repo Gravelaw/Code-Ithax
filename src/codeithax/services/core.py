@@ -27,6 +27,7 @@ from codeithax.services import (
     bookmarks,
     clusters,
     editor,
+    errors,
     flows,
     health,
     history,
@@ -1218,6 +1219,24 @@ class Services:
 
     def delete_bookmark(self, wid: str, mark_id: str) -> None:
         bookmarks.delete(self.workspaces.get(wid), mark_id)
+
+    def trace_error(self, wid: str, trace: str, source: str = "paste") -> dict[str, Any]:
+        """Parse a pasted stack trace, map its frames to symbols and store it, or count a repeat (ADR-50)."""
+        ws = self.workspaces.get(wid)
+        err = errors.trace(ws, trace, source)
+        self.bus.publish("error.traced", ws.id, error=err["id"], repeated=err["repeated"])
+        return err
+
+    def list_errors(self, wid: str, limit: int = 100, offset: int = 0) -> dict[str, Any]:
+        return errors.listing(self.workspaces.get(wid), limit, offset)
+
+    def get_error(self, wid: str, error_id: str) -> dict[str, Any]:
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return errors.get(ws, error_id)
+
+    def delete_error(self, wid: str, error_id: str) -> None:
+        errors.delete(self.workspaces.get(wid), error_id)
 
     def list_node_styles(self, wid: str) -> dict[str, Any]:
         """Every custom node label, colour and tooltip, by symbol ID."""
