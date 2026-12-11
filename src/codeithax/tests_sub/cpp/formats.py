@@ -5,9 +5,11 @@ Facts only: these functions build argument lists and parse reports. They never r
 the caller decides trust (ADR-18) and limits (runner.limits). Paths in the reports are absolute;
 a test or covered file outside the project root is left out.
 
-Test IDs: ``<source file>::<Suite.Name>`` for GoogleTest, ``<source file>::<test name>`` for Catch2,
-``ctest::<name>`` for CTest, where the source file is relative to the project root. A GoogleTest or
-Catch2 case keeps the executable that runs it in ``params["executable"]`` (relative to the root).
+Test IDs are what a test runs by (ADR-32): ``<executable>::<Suite.Name>`` for GoogleTest,
+``<executable>::<test name>`` for Catch2 and ``ctest::<name>`` for CTest, with the executable
+relative to the project root, so one test source built into two executables gives two tests. A case
+also keeps the executable in ``params["executable"]``; its file and line are where the test is
+defined (the executable when that source lies outside the root).
 """
 
 from __future__ import annotations
@@ -80,7 +82,7 @@ def parse_gtest_list(raw: bytes | str, root: Path, executable: str) -> list[Test
             params["type_param"] = str(item["type_param"])
         line = item.get("line") if file is not None and isinstance(item.get("line"), int) else None
         where = file or executable
-        cases.append(TestCase(f"{where}::{name}", GTEST, where, line, name, params))
+        cases.append(TestCase(f"{executable}::{name}", GTEST, where, line, name, params))
     return cases
 
 
@@ -101,12 +103,21 @@ def parse_gtest_results(raw: bytes | str, wanted: Collection[TestCase]) -> list[
         failures = [str(f.get("failure", "")) for f in item.get("failures") or []]
         if failures:
             text = "\n".join(failures).strip()
-            out[name] = TestResult(case.id, "failed", ms, text.splitlines()[-1] if text else None, text or None)
+            out[name] = TestResult(case.id, "failed", ms, _gtest_message(text), text or None)
         elif item.get("result") in ("SKIPPED", "SUPPRESSED") or item.get("status") == "NOTRUN":
             out[name] = TestResult(case.id, "skipped", ms)
         else:
             out[name] = TestResult(case.id, "passed", ms)
     return [out.get(c.name) or _missing(c) for c in wanted]
+
+
+_LOCATION = re.compile(r"^(?:.*:\d+|unknown file)$")
+
+
+def _gtest_message(text: str) -> str | None:
+    """The first line of a failure that is not its ``file:line`` (``Expected equality of these
+    values:``, ``C++ exception with description ...``)."""
+    return next((ln.strip() for ln in text.splitlines() if ln.strip() and not _LOCATION.match(ln.strip())), None)
 
 
 def _missing(case: TestCase) -> TestResult:
@@ -123,8 +134,10 @@ def catch_list_args() -> list[str]:
 
 
 def catch_spec(name: str) -> str:
-    """A test spec that matches one test by its exact name: ``,`` and ``[`` start other specs, and
-    a leading ``~`` or a ``*`` would change the match, so all of them are escaped with ``\\``."""
+    """A test spec for one test name: ``,`` and ``[`` start other specs, and a leading ``~`` or a
+    ``*`` would change the match, so all of them are escaped with ``\\``. Catch2 matches names
+    without regard to case, so ``Adds`` also selects ``adds``: a run that must hold one test alone
+    checks its report for others."""
     return re.sub(r"([\\,\[\]*~\"])", r"\\\1", name)
 
 
@@ -145,7 +158,7 @@ def parse_catch_list(raw: bytes | str, root: Path, executable: str) -> list[Test
         params = {"executable": executable}
         if item.get("tags"):
             params["tags"] = ",".join(str(t) for t in item["tags"])
-        cases.append(TestCase(f"{where}::{name}", CATCH2, where, line, name, params))
+        cases.append(TestCase(f"{executable}::{name}", CATCH2, where, line, name, params))
     return cases
 
 

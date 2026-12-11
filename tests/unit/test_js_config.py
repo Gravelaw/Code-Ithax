@@ -348,6 +348,8 @@ def test_a_failed_config_read_counts_a_json_change_as_a_config(tmp_path: Path, m
     for name in ("base.json", "other.json", "more.json"):  # failed: every .json is a config
         assert w._wanted(watchfiles.Change.modified, str(root / name))
     assert len(calls) == 1  # and no new read before CONFIG_RETRY_S
+    assert w._batch({(watchfiles.Change.modified, str(root / "other.json"))}) is None  # a full pass,
+    assert w._extended_ready.is_set() and len(calls) == 1  # yet no new read from a batch either
     broken[0] = False
     w.CONFIG_RETRY_S = 0.0
     assert w._wanted(watchfiles.Change.modified, str(root / "other.json"))  # starts one read
@@ -362,8 +364,10 @@ def test_a_slow_config_read_holds_the_watcher_well_under_a_second(
     root = tmp_path / "p"
     _write(root, {"tsconfig.json": "{}", "a.ts": "export const a = 1;\n"})
     release = threading.Event()
+    calls: list[int] = []
 
     def slow(root: Path, rules: IgnoreRules | None = None) -> set[str]:
+        calls.append(1)
         release.wait(10)
         return set()
 
@@ -371,8 +375,12 @@ def test_a_slow_config_read_holds_the_watcher_well_under_a_second(
     w = Watcher(root, lambda _paths: None)
     try:
         start = time.monotonic()
-        changes = {(watchfiles.Change.modified, str(root / "a.ts")), (watchfiles.Change.modified, str(root / "x.json"))}
-        assert w._batch(changes) is None  # the .json is taken for a config: a full pass
-        assert time.monotonic() - start < 0.8  # NFR-02: the source change is not held for the read
+        jsons = [(watchfiles.Change.modified, str(root / f"x{i}.json")) for i in range(6)]
+        assert all(w._wanted(c, p) for c, p in jsons)  # maybe configs, while the set is read
+        changes = {(watchfiles.Change.modified, str(root / "a.ts")), *jsons}
+        assert w._batch(changes) is None  # a full pass
+        assert w._batch(changes) is None
+        assert time.monotonic() - start < 0.8  # NFR-02: one wait of CONFIG_WAIT_S for the whole read
+        assert len(calls) == 1  # and the read in flight was never restarted
     finally:
         release.set()

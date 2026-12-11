@@ -16,6 +16,7 @@ from codeithax.tests_sub.cpp import formats as f
 
 REPORTS = Path(__file__).parent.parent / "fixtures" / "cpp_tests" / "reports"
 ROOT = Path("/tmp/cs")
+S = Path("/s")  # a scratch folder, in the OS's own spelling
 
 
 def _read(name: str) -> bytes:
@@ -34,13 +35,13 @@ def test_rel_keeps_paths_inside_the_root() -> None:
 def test_googletest_listing() -> None:
     cases = f.parse_gtest_list(_read("gtest-list.json"), ROOT, "build/calc_gtest")
     assert [(c.id, c.file, c.line) for c in cases] == [
-        ("tests/calc_gtest.cpp::Calc.Adds", "tests/calc_gtest.cpp", 4),
-        ("tests/calc_gtest.cpp::Calc.DividesBadly", "tests/calc_gtest.cpp", 8),
-        ("tests/calc_gtest.cpp::Calc.DISABLED_Later", "tests/calc_gtest.cpp", 12),
-        ("tests/calc_gtest.cpp::Calc.Skips", "tests/calc_gtest.cpp", 16),
-        ("tests/calc_gtest.cpp::Calc.Throws", "tests/calc_gtest.cpp", 26),
-        ("tests/calc_gtest.cpp::Small/Fixture.Positive/0", "tests/calc_gtest.cpp", 21),
-        ("tests/calc_gtest.cpp::Small/Fixture.Positive/1", "tests/calc_gtest.cpp", 21),
+        ("build/calc_gtest::Calc.Adds", "tests/calc_gtest.cpp", 4),
+        ("build/calc_gtest::Calc.DividesBadly", "tests/calc_gtest.cpp", 8),
+        ("build/calc_gtest::Calc.DISABLED_Later", "tests/calc_gtest.cpp", 12),
+        ("build/calc_gtest::Calc.Skips", "tests/calc_gtest.cpp", 16),
+        ("build/calc_gtest::Calc.Throws", "tests/calc_gtest.cpp", 26),
+        ("build/calc_gtest::Small/Fixture.Positive/0", "tests/calc_gtest.cpp", 21),
+        ("build/calc_gtest::Small/Fixture.Positive/1", "tests/calc_gtest.cpp", 21),
     ]
     assert {c.framework for c in cases} == {"googletest"}
     assert cases[5].params == {"executable": "build/calc_gtest", "value_param": "1"}
@@ -56,7 +57,7 @@ def test_googletest_listing() -> None:
 
 def test_googletest_results() -> None:
     cases = f.parse_gtest_list(_read("gtest-list.json"), ROOT, "build/calc_gtest")
-    gone = Case("tests/calc_gtest.cpp::Calc.Gone", "googletest", "tests/calc_gtest.cpp", 1, "Calc.Gone")
+    gone = Case("build/calc_gtest::Calc.Gone", "googletest", "tests/calc_gtest.cpp", 1, "Calc.Gone")
     results = {r.test_id.split("::")[1]: r for r in f.parse_gtest_results(_read("gtest-run.json"), [*cases, gone])}
     assert {k: r.status for k, r in results.items()} == {
         "Calc.Adds": "passed",
@@ -69,8 +70,11 @@ def test_googletest_results() -> None:
         "Calc.Gone": "error",  # not in the report: never a pass
     }
     bad = results["Calc.DividesBadly"]
-    assert bad.message == "  4" and bad.stack is not None and "Which is: 3" in bad.stack
-    assert "divide by zero" in (results["Calc.Throws"].stack or "")
+    assert bad.message == "Expected equality of these values:" and bad.stack is not None and "Which is: 3" in bad.stack
+    assert results["Calc.Throws"].message == 'C++ exception with description "divide by zero" thrown in the test body.'
+    # The same source built into a second executable gives other tests.
+    other = f.parse_gtest_list(_read("gtest-list.json"), ROOT, "build-asan/calc_gtest")
+    assert other[0].id == "build-asan/calc_gtest::Calc.Adds" and other[0].file == cases[0].file
     # Only the wanted tests come back, in the order asked.
     only = f.parse_gtest_results(_read("gtest-run.json"), [cases[1], cases[0]])
     assert [r.test_id for r in only] == [cases[1].id, cases[0].id]
@@ -78,22 +82,22 @@ def test_googletest_results() -> None:
 
 def test_googletest_commands() -> None:
     cases = f.parse_gtest_list(_read("gtest-list.json"), ROOT, "build/calc_gtest")
-    assert f.gtest_list_args(Path("/s/l.json")) == ["--gtest_list_tests", "--gtest_output=json:/s/l.json"]
-    assert f.gtest_run_args([], Path("/s/r.json")) == ["--gtest_output=json:/s/r.json"]
-    assert f.gtest_run_args(cases[:3], Path("/s/r.json")) == [
+    assert f.gtest_list_args(S / "l.json") == ["--gtest_list_tests", f"--gtest_output=json:{S / 'l.json'}"]
+    assert f.gtest_run_args([], S / "r.json") == [f"--gtest_output=json:{S / 'r.json'}"]
+    assert f.gtest_run_args(cases[:3], S / "r.json") == [
         "--gtest_filter=Calc.Adds:Calc.DividesBadly:Calc.DISABLED_Later",
         "--gtest_also_run_disabled_tests",
-        "--gtest_output=json:/s/r.json",
+        f"--gtest_output=json:{S / 'r.json'}",
     ]
 
 
 def test_catch2_listing_and_results() -> None:
     cases = f.parse_catch_list(_read("catch-list.json"), ROOT, "build/calc_catch")
     assert [(c.id, c.line, c.params.get("tags")) for c in cases] == [
-        ("tests/calc_catch.cpp::adds two numbers", 4, "calc"),
-        ("tests/calc_catch.cpp::divides by zero", 8, "!throws,calc"),
-        ("tests/calc_catch.cpp::skips for now", 21, None),
-        ("tests/calc_catch.cpp::throws unexpectedly", 25, None),
+        ("build/calc_catch::adds two numbers", 4, "calc"),
+        ("build/calc_catch::divides by zero", 8, "!throws,calc"),
+        ("build/calc_catch::skips for now", 21, None),
+        ("build/calc_catch::throws unexpectedly", 25, None),
     ]  # the hidden "[.]" test is not listed
     assert {c.framework for c in cases} == {"catch2"} and cases[0].params["executable"] == "build/calc_catch"
     results = f.parse_catch_results(_read("catch-run.json"), cases)
@@ -108,12 +112,12 @@ def test_catch2_commands_match_names_exactly() -> None:
     case = Case("a::x", "catch2", "a", None, "x, [y] *z~")
     assert f.catch_spec("adds two numbers") == "adds two numbers"
     assert f.catch_spec(case.name) == "x\\, \\[y\\] \\*z\\~"
-    assert f.catch_run_args([case, case], Path("/s/r.json")) == [
+    assert f.catch_run_args([case, case], S / "r.json") == [
         "x\\, \\[y\\] \\*z\\~,x\\, \\[y\\] \\*z\\~",
         "--reporter",
-        "json::out=/s/r.json",
+        f"json::out={S / 'r.json'}",
     ]
-    assert f.catch_run_args([], Path("/s/r.json")) == ["--reporter", "json::out=/s/r.json"]
+    assert f.catch_run_args([], S / "r.json") == ["--reporter", f"json::out={S / 'r.json'}"]
     assert f.catch_list_args() == ["--list-tests", "--reporter", "json", "--verbosity", "high"]
 
 
@@ -160,8 +164,8 @@ def test_ctest_listing_and_junit() -> None:
 
 def test_ctest_commands() -> None:
     assert f.ctest_list_args() == ["--show-only=json-v1"]
-    assert f.ctest_run_args([], Path("/s/j.xml")) == ["--output-junit", "/s/j.xml"]
-    assert f.ctest_run_args(["a.b", "c+"], Path("/s/j.xml")) == ["-R", "^(a\\.b|c\\+)$", "--output-junit", "/s/j.xml"]
+    assert f.ctest_run_args([], S / "j.xml") == ["--output-junit", f"{S / 'j.xml'}"]
+    assert f.ctest_run_args(["a.b", "c+"], S / "j.xml") == ["-R", "^(a\\.b|c\\+)$", "--output-junit", f"{S / 'j.xml'}"]
 
 
 def test_broken_reports_raise_value_error() -> None:

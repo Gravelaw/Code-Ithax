@@ -62,6 +62,7 @@ class Watcher:
         # which waits at most CONFIG_WAIT_S for a read and then takes the .json for a config.
         self._extended: set[str] | None = set()  # None: the last read failed
         self._failed_at = 0.0  # monotonic time of the last failed read
+        self._gave_up_gen = -1  # the read whose wait timed out once already
         self._extended_ready = threading.Event()
         self._extended_lock = threading.Lock()
         self._extended_gen = 0
@@ -102,8 +103,8 @@ class Watcher:
             return True  # in a build folder, which is usually ignored
         if adapter_for(name, self.adapters) is not None or is_config_file(name):
             return not self.rules.ignored(rel)
-        if name.endswith(".json") and self._is_extended(rel):
-            return True  # a base config that a tsconfig extends, wherever it is
+        if name.endswith(".json") and self._extended_answer(rel) is not False:
+            return True  # a base config that a tsconfig extends, wherever it is (or maybe one)
         # Anything else matters only if it is a folder that appeared, or a path that went away and may
         # have been a folder of source files. Editors' temporary files are dropped here or cost a
         # lookup in the index; they never cause a full pass.
@@ -124,8 +125,11 @@ class Watcher:
                 full = configs = True  # the configs outside ignored folders may be others now
             elif is_compile_db(rel):
                 full = True  # C++ include folders: a full pass reads them again
-            elif is_config_file(name) or (name.endswith(".json") and self._is_extended(rel)):
+            elif is_config_file(name):
                 full = configs = True  # tsconfig paths or a workspace package: a full pass reads them again
+            elif name.endswith(".json") and (known := self._extended_answer(rel)) is not False:
+                full = True
+                configs = configs or known is True  # only maybe a config: the read in flight is not restarted
             else:
                 paths.add(rel)
         if configs:
@@ -154,23 +158,26 @@ class Watcher:
 
         threading.Thread(target=work, name=f"configs:{self.root.name}", daemon=True).start()
 
-    def _is_extended(self, rel: str) -> bool:
-        """Whether a .json path is a config that a tsconfig extends or references. When the set is still
-        being read after a wait, or its read failed, it is taken for one: a needless full pass is better
-        than a missed one."""
+    def _extended_answer(self, rel: str) -> bool | None:
+        """Whether a .json path is a config that a tsconfig extends or references; None when that is
+        not known, which counts as one (a needless full pass is better than a missed one): the set
+        is still being read after a wait, or its last read failed. A read is waited for once, up to
+        CONFIG_WAIT_S, and a failed one is tried again at most every CONFIG_RETRY_S."""
         if not self._extended_gen:  # not started (a test drives the filter directly)
             self._load_extended()
         with self._extended_lock:
-            failed, retry = self._extended is None, self._extended_ready.is_set()
-        if failed:  # the last read failed: count this one, and read again at most every CONFIG_RETRY_S
-            if retry and time.monotonic() - self._failed_at >= self.CONFIG_RETRY_S:
+            gen, failed, done = self._extended_gen, self._extended is None, self._extended_ready.is_set()
+        if failed and done:  # the last read failed
+            if time.monotonic() - self._failed_at >= self.CONFIG_RETRY_S:
                 self._load_extended()
-            return True
-        if not self._extended_ready.wait(self.CONFIG_WAIT_S):  # only a .json event right after a change waits
-            log.info("%s: the config set is still being read; %s is treated as a config", self.root, rel)
-            return True
+            return None
+        if gen == self._gave_up_gen or not self._extended_ready.wait(self.CONFIG_WAIT_S):
+            if gen != self._gave_up_gen:
+                log.info("%s: the config set is still being read; .json changes count as configs", self.root)
+            self._gave_up_gen = gen  # later events of this read do not wait again
+            return None
         with self._extended_lock:
-            return self._extended is None or rel in self._extended
+            return None if self._extended is None else rel in self._extended
 
     def _set_state(self, state: str, reason: str) -> None:
         # Report first, so whoever reads the new state can already find the event that explains it.
