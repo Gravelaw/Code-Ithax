@@ -69,7 +69,7 @@ INDEX_SCHEMA_VERSION = 27
 #     folder, members (JSON file paths) and input_key; it had held nothing.
 # 27: the entry_points table (ADPT-02, ADR-51) replaces the unused flows table: adapters extract entry
 #     points (routes, CLI commands, mains), so unchanged files must be extracted again.
-STATE_SCHEMA_VERSION = 13  # 2: index on test_runs(test_id), for each test's last result
+STATE_SCHEMA_VERSION = 14  # 2: index on test_runs(test_id), for each test's last result
 # 3: index on coverage_links(symbol_id), for the tests that cover one symbol (/tests/for)
 # 4: observed_calls, the calls seen during test runs (ADR-35)
 # 5: coverage_runs, each test's last coverage run, also one that covered nothing
@@ -84,6 +84,8 @@ STATE_SCHEMA_VERSION = 13  # 2: index on test_runs(test_id), for each test's las
 # 12: bookmarks get the anchor columns of notes: anchor_symbol (was symbol_id), anchor_text,
 #     anchor_state, anchor_peers and updated_at (ADPT-08, ADR-48)
 # 13: notes.anchor_block, the inner block a note is on: its path, text and lines (NOTE-01, ADR-49)
+# 14: errors.lang, error_type and causes, the errors_by_path index for grouping repeats, and
+#     error_frames.name and path, for traced errors (TRACE-02, -03, -10; ADR-50)
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete
 
 # Ordered migrations for state.db: version -> function. Version 1 is the base schema.
@@ -179,9 +181,22 @@ def _state_v13(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE notes ADD COLUMN anchor_block TEXT")  # NULL: on the whole symbol
 
 
+def _state_v14(conn: sqlite3.Connection) -> None:
+    have = {r[1] for r in conn.execute("PRAGMA table_info(errors)")}
+    for col in ("lang", "error_type", "causes"):
+        if col not in have:
+            conn.execute(f"ALTER TABLE errors ADD COLUMN {col} TEXT")
+    have = {r[1] for r in conn.execute("PRAGMA table_info(error_frames)")}
+    for col in ("name", "path"):
+        if col not in have:
+            conn.execute(f"ALTER TABLE error_frames ADD COLUMN {col} TEXT")
+    conn.execute("CREATE INDEX IF NOT EXISTS errors_by_path ON errors(path_fingerprint)")
+
+
 STATE_MIGRATIONS: dict[int, StateMigration] = {
     2: _state_v2, 3: _state_v3, 4: _state_v4, 5: _state_v5, 6: _state_v6, 7: _state_v7, 8: _state_v8,
     9: _state_v9, 10: _state_v10, 11: _state_v11, 12: _state_v12, 13: _state_v13,
+    14: _state_v14,
 }  # fmt: skip
 
 

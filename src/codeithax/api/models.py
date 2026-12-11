@@ -315,6 +315,45 @@ class BookmarksOut(BaseModel):
     categories: list[str]  # every category in use, sorted
 
 
+class ErrorFrameOut(BaseModel):
+    idx: int  # 0 is the outermost call; the last frame raised the error
+    file: str  # as the trace names it
+    line: int
+    name: str  # the function the trace names; '' when it does not say
+    path: str | None  # the indexed file, relative to the workspace root
+    symbol_id: str | None  # the innermost symbol whose lines hold the frame's line
+    is_library: bool
+    state: str  # mapped | unmapped (a project frame the index cannot place) | library
+    edge_from_caller: bool | None  # the frame before calls this symbol in the index; None unless both mapped
+
+
+class ErrorSummaryOut(BaseModel):
+    id: str
+    source: str  # paste | mcp | test | block
+    lang: str | None
+    error_type: str | None
+    message: str | None  # secrets redacted (TRACE-11)
+    causes: list[str]  # earlier exceptions of a chain, "Type: message"
+    path_fingerprint: str | None
+    first_seen: str
+    last_seen: str
+    count: int  # times this path was traced (TRACE-10)
+
+
+class ErrorOut(ErrorSummaryOut):
+    raw_trace: str  # secrets redacted
+    frames: list[ErrorFrameOut]
+
+
+class TracedErrorOut(ErrorOut):
+    repeated: bool  # counted as a repeat of an earlier error with the same path
+
+
+class ErrorsOut(BaseModel):
+    items: list[ErrorSummaryOut]
+    total: int
+
+
 class NodeStyleOut(BaseModel):
     symbol_id: str
     label: str | None
