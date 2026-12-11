@@ -52,7 +52,31 @@ def test_parse_diff_reads_added_and_removed_lines_and_deleted_files() -> None:
         "--- /dev/null\n+++ b/new.py\n@@ -0,0 +1,2 @@\n+a\n+b\n"
         "--- a/old.py\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n"
     )
-    assert parse_diff(text) == {"a.py": {2, 11}, "new.py": {1, 2}, "old.py": {0}}
+    assert parse_diff(text) == {"a.py": {2, 10, 11}, "new.py": {1, 2}, "old.py": {0, 1}}
+    # A removed line that reads like a file header is still in its hunk; an emptied file is whole.
+    assert parse_diff("--- a/x.sql\n+++ b/x.sql\n@@ -1,3 +1,2 @@\n a\n--- note\n b\n") == {"x.sql": {1, 2}}
+    assert 0 in parse_diff("--- a/a.py\n+++ b/a.py\n@@ -1,2 +0,0 @@\n-a\n-b\n")["a.py"]
+    # A pure deletion ("+N,0") follows line N: both lines either side are named.
+    assert parse_diff("--- a/a.py\n+++ b/a.py\n@@ -3 +2,0 @@\n-    return x\n") == {"a.py": {2, 3}}
+
+
+def test_removing_the_end_of_a_function_names_the_function(tmp_path: Path) -> None:
+    root = tmp_path / "e"
+    root.mkdir()
+    (root / "a.py").write_text("def f():\n    x = 1\n\ndef g():\n    return f()\n")
+    services = Services(workers=1)
+    try:
+        wid = str(services.open_workspace(root)["id"])
+        ws = services.workspaces.get(wid)
+        index_workspace(ws.root, ws.store)
+        diff = "--- a/a.py\n+++ b/a.py\n@@ -1,5 +1,4 @@\n def f():\n     x = 1\n-    return x\n \n def g():\n"
+        out = services.impact(wid, diff=diff)
+        assert "py:a.py:f" in [c["id"] for c in out["changed"]]
+        assert [a["id"] for a in out["affected"]] == ["py:a.py:g"]
+        pure = services.impact(wid, diff="--- a/a.py\n+++ b/a.py\n@@ -3 +2,0 @@\n-    return x\n")
+        assert "py:a.py:f" in [c["id"] for c in pure["changed"]]
+    finally:
+        services.close()
 
 
 @pytest.fixture
@@ -129,6 +153,12 @@ def test_a_symbol_and_the_limits(proj: tuple[Services, str]) -> None:
     assert [_short(c["id"]) for c in module["changed"]] == ["app/store.py:<module>"]
     with pytest.raises(CodeIthaxError, match="not both"):
         services.impact(wid)
+    with pytest.raises(CodeIthaxError, match="not both"):
+        services.impact(wid, symbol_id="py:app/store.py:write", diff=DIFF)
+    with pytest.raises(CodeIthaxError, match="diff over"):
+        services.impact(wid, diff="x" * (5 * 1024 * 1024 + 1))
+    least = services.impact(wid, symbol_id="py:app/store.py:write", limit=0)  # clamped to 1
+    assert len(least["affected"]) == 1 and least["truncated"] is True
     with pytest.raises(CodeIthaxError, match="no symbol"):
         services.impact(wid, symbol_id="py:app/store.py:gone")
     with pytest.raises(CodeIthaxError, match="depth"):
@@ -165,3 +195,42 @@ async def test_mcp_rest_and_the_stdio_proxy_serve_impact(proj: tuple[Services, s
     await backend.client.aclose()
     assert seen[0].method == "POST" and seen[0].url.path == "/api/v1/ws/w/impact"
     assert json.loads(seen[0].content) == {"symbol_id": "", "diff": "d,x", "depth": 2}
+
+
+def test_an_edited_test_runs_first_and_fresh_coverage_beats_stale(proj: tuple[Services, str]) -> None:
+    services, wid = proj
+    ws = services.workspaces.get(wid)
+    edit = "--- a/tests/test_other.py\n+++ b/tests/test_other.py\n@@ -2 +2 @@\n-    assert 1\n+    assert True\n"
+    out = services.impact(wid, diff=edit)
+    assert [(t["id"].split("::")[1], t["reason"]) for t in out["tests"]] == [("test_other", "changed")]
+    # test_other covered write (fresh) and save (stale, measured on other content): its row is not stale.
+    other = "pytest:tests/test_other.py::test_other"
+    ws.store.replace_coverage(
+        other, "r2", [("py:app/store.py:write", [5], 1.0), ("py:app/store.py:save", [2], 1.0)],
+        measured={"py:app/store.py:write": ws.store.file_hash("app/store.py"), "py:app/store.py:save": b"old"},
+    )  # fmt: skip
+    both = services.impact(
+        wid,
+        diff=DIFF.replace(
+            "@@ -4,2 +4,2 @@ def save():\n def write():",
+            "@@ -1,5 +1,5 @@\n def save():\n-    return write()\n+    return write()\n \n def write():",
+        ),
+    )
+    first = both["tests"][0]
+    assert (first["id"], first["reason"], first["stale"], first["via"]) == (
+        other,
+        "coverage",
+        False,
+        "py:app/store.py:write",
+    )
+
+
+def test_low_confidence_callers_only_when_asked(proj: tuple[Services, str]) -> None:
+    services, wid = proj
+    ws = services.workspaces.get(wid)
+    (ws.root / "tools.py").write_text("def report():\n    write()\n")  # bound by name only: low
+    index_workspace(ws.root, ws.store)
+    plain = services.impact(wid, symbol_id="py:app/store.py:write", depth=1)
+    assert "py:tools.py:report" not in [a["id"] for a in plain["affected"]]
+    low = services.impact(wid, symbol_id="py:app/store.py:write", depth=1, min_confidence="low")
+    assert "py:tools.py:report" in [a["id"] for a in low["affected"]]

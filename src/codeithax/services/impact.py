@@ -17,9 +17,9 @@ from codeithax.services.flows import MAX_DEPTH
 from codeithax.services.workspaces import Workspace
 
 MAX_DIFF = 5 * 1024 * 1024
-_HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+_HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 _WHOLE = 0  # a deleted file: every symbol it had
-_TIERS = {"coverage": 0, "static": 1, "naming": 2, "reachable": 3}
+_TIERS = {"changed": 0, "coverage": 1, "static": 2, "naming": 3, "reachable": 4}
 
 
 def _path(header: str) -> str | None:
@@ -30,32 +30,46 @@ def _path(header: str) -> str | None:
 
 
 def parse_diff(text: str) -> dict[str, set[int]]:
-    """Path -> the new-side lines a unified diff adds, and for each removal the line it was removed
-    before; a deleted file maps to ``{0}`` (every symbol it had)."""
+    """Path -> new-side lines a unified diff touches: each added line, and for a removal that no added line
+    replaces the lines either side of where it was, so a removal at the end of a function still names the
+    function (more tests rather than fewer). A deleted or emptied file maps to ``{0}`` (every symbol it
+    had). File headers count only between hunks, whose line counts say where each one ends."""
     files: dict[str, set[int]] = {}
     old: str | None = None
     lines: set[int] | None = None
-    at = 0
+    at = old_left = new_left = 0
+    gap: set[int] = set()  # lines either side of removals not (yet) replaced by added lines
     for raw in text.splitlines():
-        if raw.startswith("--- "):
+        if old_left > 0 or new_left > 0:
+            if lines is None or raw.startswith("\\"):
+                continue
+            if raw.startswith("+"):
+                gap.clear()  # a replacement: the added lines say where
+                lines.add(at)
+                at, new_left = at + 1, new_left - 1
+            elif raw.startswith("-"):
+                gap.update(n for n in (at - 1, at) if n >= 1)
+                old_left -= 1
+            else:
+                lines |= gap
+                gap.clear()
+                at, old_left, new_left = at + 1, old_left - 1, new_left - 1
+            if old_left <= 0 and new_left <= 0:
+                lines |= gap
+                gap.clear()
+        elif raw.startswith("--- "):
             old, lines = _path(raw), None
         elif raw.startswith("+++ "):
             new = _path(raw)
             target = new or old
-            if target is not None:
-                lines = files.setdefault(target, set())
-                if new is None:
-                    lines.add(_WHOLE)
+            lines = files.setdefault(target, set()) if target is not None else None
+            if lines is not None and new is None:
+                lines.add(_WHOLE)
         elif (m := _HUNK.match(raw)) and lines is not None:
-            at = int(m.group(1))
-        elif lines is not None and _WHOLE not in lines and at:
-            if raw.startswith("+"):
-                lines.add(at)
-                at += 1
-            elif raw.startswith("-"):
-                lines.add(max(at, 1))  # the line now standing where it was
-            elif not raw.startswith("\\"):
-                at += 1
+            old_left, start, new_left = int(m.group(1) or 1), int(m.group(2)), int(m.group(3) or 1)
+            at = start if new_left else start + 1  # "+N,0": the removal follows line N
+            if start == 0 and new_left == 0:
+                lines.add(_WHOLE)  # the file is left empty
     return files
 
 
@@ -88,7 +102,8 @@ def impact(
 ) -> dict[str, Any]:
     """What a change affects: ``changed`` symbols (``symbol_id``, or those a ``diff`` touches), their callers
     within ``depth`` calls (``affected``, each with the changed symbol it reaches, ``via``), the entry points
-    among them (``flows``) and the ``tests`` to run. Tests come in tiers: ``coverage`` (their coverage ran a
+    among them (``flows``) and the ``tests`` to run. Tests come in tiers: ``changed`` (the test itself),
+    ``coverage`` (their coverage ran a
     changed symbol; ``stale`` when measured before the file last changed), ``static`` and ``naming`` (linked
     to a changed symbol), ``reachable`` (linked to an affected caller, or one itself). At most ``limit``
     callers; ``truncated`` says the cap cut the walk."""
@@ -166,9 +181,8 @@ def _tests(ws: Workspace, changed: set[str], affected: set[str]) -> list[dict[st
                 continue  # read with stale rows above
             for t in testing._linked(src, path, by_symbol, by_file):
                 offer(t.id, reason, sid)
-        if sid in affected:
-            for t in by_symbol.get(sid, []):
-                offer(t.id, "reachable", sid)
+        for t in by_symbol.get(sid, []):  # a test that is itself changed, or calls into the change
+            offer(t.id, "reachable" if sid in affected else "changed", sid)
     return [
         {**testing._item(every[tid]), "reason": reason, "via": sid, "stale": stale}
         for tid, (_, reason, sid, stale) in sorted(best.items(), key=lambda b: (b[1][0], b[1][3], b[0]))

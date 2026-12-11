@@ -623,7 +623,7 @@ class ImpactTestOut(BaseModel):
     file: str | None
     line: int | None
     last_status: str | None
-    reason: str  # coverage|static|naming|reachable
+    reason: str  # changed|coverage|static|naming|reachable
     via: str
     stale: bool
 

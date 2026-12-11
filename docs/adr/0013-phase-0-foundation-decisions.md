@@ -1481,13 +1481,15 @@ history is slow, so it cannot be redone on every request, and it must not run th
   (`View.as_view()`), routes registered by calls (`add_url_rule`, `add_api_route`), console scripts
   declared in `pyproject.toml`, and routes whose path is not a plain string.
 - Addendum (change detection, ADPT-03): `impact` takes a symbol or a unified diff. A diff's new-side
-  lines (added lines, and for a removal the line now in its place) are read against the index as it
-  is, which holds the working tree; each line names the innermost symbol around it other than the
-  module, else the module; a deleted file names every symbol the index still has for it, and paths the
-  index lacks are listed as `unindexed`. Callers are walked over `calls` edges as flows are (default
+  lines are read against the index as it is, which holds the working tree: each added line, and for a
+  removal no added line replaces, the lines either side of it (a removal at the end of a function names
+  the function, and may name the next symbol too: more tests rather than fewer). Hunk line counts say
+  where a hunk ends, so a removed `-- ` line is not a file header. Each line names the innermost symbol
+  around it other than the module, else the module; a deleted or emptied file names every symbol the
+  index still has for it, and paths the index lacks are listed as `unindexed`. Callers are walked over `calls` edges as flows are (default
   medium, depth 3), each keeping the changed symbol it reaches (`via`); the entry points among the
   changed symbols and callers are the flows affected. Tests come once each, in their best tier:
-  `coverage` (their coverage ran a changed symbol, read from `coverage_links` with stale rows kept and
+  `changed` (the test itself is changed), then `coverage` (their coverage ran a changed symbol, read from `coverage_links` with stale rows kept and
   marked `stale`, since a change makes its own file's coverage stale), then `static` and `naming`
   links to a changed symbol, then `reachable` (linked to an affected caller, or one itself). `POST
   /impact` (body: the diff can be large) and MCP `impact`. Rules out: reading the diff's old side
