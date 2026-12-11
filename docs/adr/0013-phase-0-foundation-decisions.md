@@ -632,6 +632,17 @@ an async iterator, while jobs run on worker threads with no event loop.
   folder). The service that stores tests prefixes the framework (`pytest:tests/test_a.py::test_b[1]`)
   and links a test to the Python symbol its node id names when the index has it.
 - A test yields one result: a failing teardown turns the call's result into `error`.
+- Addendum (registry, 2026-12-11): the service drives every adapter it knows (pytest and the
+  JavaScript adapters) through one registry. Discovery uses every adapter whose `detect` is true and
+  clears the tests of the rest; a full run runs each used framework, a chosen run gives each framework
+  its own stored tests. A framework that cannot discover or run at all (no Python environment, no
+  runner, a broken config) fails a discovery or a full run, naming it, after the others have finished;
+  it keeps its earlier tests. In a run of chosen tests its chosen tests are stored as `error` with the
+  reason instead, and the others run. pytest without a Python environment is skipped when another
+  framework is used; with no framework at all the job still fails with cause `environment`. Adapters
+  are made afresh per job, so before a run of chosen tests an adapter that has `remember(project,
+  cases)` (the JavaScript ones) is given the stored discovery: it leaves broken files out and knows
+  every test id. A runner program that cannot start (an `OSError`) counts as the framework failing.
 - Discovery and runs need workspace trust (ADR-18): the service that calls an adapter checks it when a
   job is asked for and again when it starts; adapters never check it.
 
