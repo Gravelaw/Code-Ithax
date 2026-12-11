@@ -1,0 +1,2 @@
+{"passes":[{"title":"v","fullTitle":"k v","file":"/work/proj/mh/outer.spec.js","duration":0}]}
+{"failures":[{"title":"\"after all\" hook for \"w\"","fullTitle":"k \"after all\" hook for \"w\"","file":"/work/proj/mh/outer.spec.js","duration":0,"err":{"message":"all broke","stack":"Error: all broke\n    at Context.<anonymous> (mh/outer.spec.js:7:29)\n    at process.processImmediate (node:internal/timers:484:21)"}}]}

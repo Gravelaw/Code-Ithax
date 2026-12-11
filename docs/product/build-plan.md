@@ -70,13 +70,16 @@ combined graph and code view in the browser app (ADPT-06, #97).
 **JS test lane** (Phase 2, parallel to the backend lane)
 
 1. Done (#94): Vitest, Jest and Mocha commands and report parsers (TEST-01, TEST-03, TEST-05, TEST-08).
-2. In review: `VitestAdapter`, `JestAdapter`, `MochaAdapter` (ADR-32 contract) with per-test coverage
+2. Done (#99): `VitestAdapter`, `JestAdapter`, `MochaAdapter` (ADR-32 contract) with per-test coverage
    through `coverage(project, test, opts)`; test files that fail to load are broken tests (all three
    runners); the #94 review minors.
-3. Next: live results during a run (a small reporter per runner that writes each result as it
-   finishes, as the pytest plugin does; today a run's results come when it ends); nyc for Mocha; moving
-   the body of `coverage(...)` into `run_with_coverage(project, test, opts)`, which now calls it
-   (ADR-32 amendment 2).
+3. In review: live results during a run (a small reporter per runner, `tests_sub/js/live/`, appends a
+   line per finished test that the adapter reads as the run goes); nyc for Mocha coverage when the
+   project has no c8; the #99 review minors (a failing Mocha `after` hook makes the test it followed
+   `error`; broken file names with glob characters are left out).
+4. Next: move the body of `coverage(...)` into `run_with_coverage(project, test, opts)`, which now
+   calls it (ADR-32 amendment 2, #111); the backend's framework registry already drives these
+   adapters (#106).
 
 **Frontend lane** (restarted by the owner)
 
@@ -225,7 +228,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] Call tracing during pytest runs: a call that ran is runtime evidence for its edge, which confirms a low-confidence or disputed edge Jedi could not (owner's decision, 2026-12-11)
 
-- [ ] Vitest, Jest and Mocha adapters with per-test coverage jobs (in progress: adapters in `tests_sub/js/`; results arrive when a run ends, live streaming next)
+- [ ] Vitest, Jest and Mocha adapters with per-test coverage jobs (in progress: adapters in `tests_sub/js/` with live results; per-test coverage waits for the coverage method in the interface)
 
 - [ ] GoogleTest, Catch2 and CTest adapters with LLVM per-test coverage; gcov fallback
 

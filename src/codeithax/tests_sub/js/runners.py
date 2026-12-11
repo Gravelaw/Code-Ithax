@@ -9,7 +9,7 @@ their V8 provider, Mocha under c8. All three write Istanbul's coverage-final.jso
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Sequence
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -17,8 +17,10 @@ from codeithax.lang.base import CoverageData, SubProject, TestCase, TestResult
 from codeithax.tests_sub.js.common import (
     TITLE_SEP,
     Command,
+    RunnerMissing,
     assertion_results,
     bin_argv,
+    fold,
     istanbul_lines,
     load_json,
     make_case,
@@ -33,14 +35,29 @@ from codeithax.tests_sub.js.common import (
 REPORT = "report.json"
 # A Mocha hook's full title: `<suite titles> "before each" hook for "<test>"` (or after/all, or
 # `hook in "<suite>"`). A root hook has no suite part.
-_HOOK = re.compile(r'^(?:(.*?) )?"(?:before|after) (?:each|all)" hook\b')
+_HOOK = re.compile(r'^(?:(.*?) )?"(before|after) (?:each|all)" hook(?: for "(.*)")?')
+# Mocha reads --ignore as a glob. A character class makes these literal on every platform;
+# braces and "!" cannot be put in a class, so they become "?" (one character, any).
+_GLOB_CLASS = frozenset("[]()*?")
+_GLOB_ANY = frozenset("{}!")
+
+
+def glob_literal(path: str) -> str:
+    """`path` as a glob that matches it: `t/[id].spec.js` -> `t/[[]id[]].spec.js`."""
+    return "".join(f"[{c}]" if c in _GLOB_CLASS else "?" if c in _GLOB_ANY else c for c in path)
+
+
 COVERAGE = "coverage"
+LIVE = Path(__file__).parent / "live"  # the live reporters, one per runner (TEST-05)
 
 
 class JsRunner:
     framework: ClassVar[str]
     package: ClassVar[str]
     configs: ClassVar[tuple[str, ...]]
+    # True when the runner runs files one at a time and gives no line when a file ends (Mocha):
+    # the adapter then holds a file's results until a line from another file arrives.
+    files_in_order: ClassVar[bool] = False
 
     def __init__(self, top: Path | None = None) -> None:
         self.top = top  # workspace root: where to stop looking for node_modules/.bin
@@ -63,6 +80,23 @@ class JsRunner:
     def all_results(self, data: Any, project: SubProject) -> list[TestResult]:
         """Every test the report names, before `select` keeps the ones asked for."""
         raise NotImplementedError
+
+    def live_results(self, line: bytes | str, project: SubProject, ran: Sequence[str] = ()) -> list[TestResult]:
+        """The results in one line of the live reporter: a file entry of the JSON report with the
+        one test that just finished. `ran` is the IDs given so far, in order."""
+        data = load_json(line)
+        return [] if "fileEnd" in data else self.all_results({"testResults": [data]}, project)
+
+    def file_end(self, line: bytes | str, project: SubProject) -> str | None:
+        """The file a live line says has finished (`{"fileEnd": path}`), else None. Until then a
+        file's results are held: a test.each without placeholders, or two tests with one name,
+        give one ID several results, which fold into the worst (`fold`)."""
+        data = load_json(line)
+        return rel_path(str(data["fileEnd"]), project.root) if isinstance(data, dict) and "fileEnd" in data else None
+
+    def merge_live(self, given: TestResult, later: TestResult) -> TestResult:
+        """A test's held result and a later line with its ID."""
+        return fold(given, later)
 
     def discover_command(self, project: SubProject, scratch: Path) -> Command:
         raise NotImplementedError
@@ -134,6 +168,7 @@ class Vitest(JsRunner):
             "run",
             "--reporter=json",
             f"--outputFile={out}",
+            f"--reporter={LIVE / 'vitest.mjs'}",
             "--includeTaskLocation",
             *(["-t", name_pattern(tests), *self.files(tests)] if tests else []),
         ]
@@ -193,9 +228,10 @@ class Jest(JsRunner):
 
     def run_command(self, project: SubProject, tests: list[TestCase], scratch: Path) -> Command:
         out = scratch / REPORT
+        base = [*self._base(project, out), "--reporters=default", f"--reporters={LIVE / 'jest.cjs'}"]
         if not tests:  # every test of the project
-            return Command(self._base(project, out), project.root, report=out)
-        argv = [*self._base(project, out), "-t", name_pattern(tests), "--runTestsByPath"]
+            return Command(base, project.root, report=out)
+        argv = [*base, "-t", name_pattern(tests), "--runTestsByPath"]
         return Command([*argv, *self.files(tests)], project.root, report=out)
 
     def coverage_command(self, project: SubProject, test: TestCase, scratch: Path) -> Command:
@@ -212,6 +248,8 @@ class Jest(JsRunner):
 class Mocha(JsRunner):
     """Mocha's JSON names a test only by its full title (titles joined by spaces) and gives no
     line, so a Mocha test ID is `file::full title` and its line is left to the static linker."""
+
+    files_in_order = True
 
     framework = "mocha"
     package = "mocha"
@@ -233,7 +271,7 @@ class Mocha(JsRunner):
         return Command([*self._base(project, out), "--dry-run"], project.root, report=out)
 
     def exclude_args(self, files: Collection[str]) -> list[str]:
-        return [a for f in sorted(files) for a in ("--ignore", f)]
+        return [a for f in sorted(files) for a in ("--ignore", glob_literal(f))]
 
     def _tests(self, data: Any, project: SubProject, key: str) -> list[tuple[str, dict[str, Any]]]:
         out = []
@@ -252,14 +290,25 @@ class Mocha(JsRunner):
     def run_command(self, project: SubProject, tests: list[TestCase], scratch: Path) -> Command:
         out = scratch / REPORT
         select = ["--grep", name_pattern(tests), *self.files(tests)] if tests else []
-        return Command([*self._base(project, out), *select], project.root, report=out)
+        # Mocha takes one reporter: the live one is its JSON reporter plus a line per test.
+        live = ["--reporter", str(LIVE / "mocha.cjs"), "--reporter-option", f"output={out}"]
+        return Command([*self.bin(project), *live, *select], project.root, report=out)
 
     def coverage_command(self, project: SubProject, test: TestCase, scratch: Path) -> Command:
         cmd = self.run_command(project, [test], scratch)
         cov = scratch / COVERAGE
-        c8 = bin_argv(project.root, "c8", self.top)
-        argv = [*c8, "--reporter=json", f"--report-dir={cov}", *cmd.argv]
-        return Command(argv, project.root, report=cmd.report, coverage_dir=cov)
+        try:
+            tool = [*bin_argv(project.root, "c8", self.top), "--reporter=json", f"--report-dir={cov}"]
+        except RunnerMissing:  # nyc instead, when that is what the project has
+            try:
+                nyc = bin_argv(project.root, "nyc", self.top)
+            except RunnerMissing:
+                raise RunnerMissing(
+                    "neither c8 nor nyc is installed in this project, so Mocha has no coverage"
+                ) from None
+            # Without --no-cache nyc keeps instrumented copies in the project's node_modules/.cache.
+            tool = [*nyc, "--no-cache", "--reporter=json", f"--report-dir={cov}", f"--temp-dir={scratch / 'nyc'}"]
+        return Command([*tool, *cmd.argv], project.root, report=cmd.report, coverage_dir=cov)
 
     def all_results(self, data: Any, project: SubProject) -> list[TestResult]:
         status = {"passes": "passed", "pending": "skipped", "failures": "failed"}
@@ -274,20 +323,40 @@ class Mocha(JsRunner):
                 results.append(res)
         return results
 
+    def live_results(self, line: bytes | str, project: SubProject, ran: Sequence[str] = ()) -> list[TestResult]:
+        """A live line is `{"passes"|"failures"|"pending": [test]}`. A failed `after` hook also
+        gives the test it ran after (`_ran_after`), as a `Teardown` that `merge_live` folds in."""
+        results = self.all_results(load_json(line), project)
+        seen = [*ran, *(r.test_id for r in results)]
+        return [t for r in results for t in [r, _teardown(r, seen)] if t is not None]
+
+    def merge_live(self, given: TestResult, later: TestResult) -> TestResult:
+        return with_teardown(given, later) if isinstance(later, Teardown) else fold(given, later)
+
     def parse_results(
         self, raw: bytes | str, project: SubProject, tests: list[TestCase], known: Collection[str] = ()
     ) -> list[TestResult]:
-        """As for every runner, plus hook failures: when a `before`/`after` hook throws, Mocha
-        reports only the hook (`suite "before each" hook for "t"`) and skips the rest of its
-        suite. Each asked-for test that went unreported in that suite (any suite, for a root
-        hook) gets the hook's error, so the cause shows instead of "did not report"."""
-        results = self.all_results(load_json(raw), project)
+        """As for every runner, plus hook failures. When a `before` hook throws, Mocha reports
+        only the hook (`suite "before each" hook for "t"`) and skips the rest of its suite: each
+        asked-for test that went unreported in that suite (any suite, for a root hook) gets the
+        hook's error, so the cause shows instead of "did not report". When an `after` hook
+        throws, the test it ran after (`... hook for "t"`) has already been reported: its result
+        turns into `error` (`with_teardown`), and the tests Mocha then skipped get the error as
+        above."""
+        data = load_json(raw)
+        results = self.all_results(data, project)
+        ran = [f"{file}::{t['fullTitle']}" for file, t in self._tests(data, project, "tests")]  # run order
         hooks = []
         for r in results:
             file, _, title = r.test_id.partition("::")
             m = _HOOK.match(title)
             if m and r.status == "failed":
                 hooks.append((file, m.group(1) or "", title, r))
+                teardown = _teardown(r, ran)
+                results = [
+                    with_teardown(t, teardown) if teardown is not None and t.test_id == teardown.test_id else t
+                    for t in results
+                ]
         blocked: list[TestResult] = []
         for case in tests:
             if any(matches(case, r.test_id, known) for r in results):
@@ -298,3 +367,41 @@ class Mocha(JsRunner):
                     blocked.append(TestResult(case.id, "error", 0, f"{hook_title}: {r.message}", r.stack))
                     break
         return select(results + blocked, tests, known)
+
+
+def with_teardown(test: TestResult, teardown: TestResult) -> TestResult:
+    """`test` after a failing teardown (ADR-32): `error`, keeping the test's own failure first
+    when it had one, with the teardown's error after it."""
+    if test.status == "failed" and test.message:
+        message = f"{test.message}\n{teardown.message}"
+        return TestResult(test.test_id, "error", test.duration_ms, message, test.stack or teardown.stack)
+    return TestResult(test.test_id, "error", test.duration_ms, teardown.message, teardown.stack)
+
+
+class Teardown(TestResult):
+    """A failed Mocha `after` hook, given as the test it ran after (see `with_teardown`)."""
+
+    __slots__ = ()
+
+
+def _teardown(hook: TestResult, ran: Sequence[str]) -> Teardown | None:
+    """For a failed Mocha `after each`/`after all` hook, the test it ran after, as a `Teardown`
+    with the hook's error. `ran` is the test IDs that ran, in order. An `after all` runs after
+    its suite's last test, nested suites included, so it goes to the last test that ran inside
+    the suite (its title names the suite's last direct test, which may have run earlier, or not
+    at all under a name filter). An `after each` runs after the test its title names, which
+    may sit in a nested suite: the last one that ran inside the suite with that name. A root
+    `after all`, outside any suite, has no file in Mocha's output and is not given to a test."""
+    file, _, title = hook.test_id.partition("::")
+    m = _HOOK.match(title)
+    if hook.status != "failed" or m is None or m.group(2) != "after":
+        return None
+    prefix = f"{file}::{m.group(1)} " if m.group(1) else f"{file}::"
+    inside = [t for t in ran if t.startswith(prefix) and not _HOOK.match(t.partition("::")[2])]
+    name = m.group(3)
+    each = '"after each"' in title
+    named = [t for t in inside if each and name is not None and (t == prefix + name or t.endswith(" " + name))]
+    candidates = named or inside
+    if not candidates:
+        return None
+    return Teardown(candidates[-1], "error", 0, f"{title}: {hook.message}", hook.stack)

@@ -1,0 +1,99 @@
+{
+  "stats": {
+    "suites": 3,
+    "tests": 3,
+    "passes": 2,
+    "pending": 0,
+    "failures": 3,
+    "start": "2026-12-11T04:38:44.360Z",
+    "end": "2026-12-11T04:38:44.362Z",
+    "duration": 2
+  },
+  "tests": [
+    {
+      "title": "y",
+      "fullTitle": "B y",
+      "file": "/work/proj/mh/nested.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "z",
+      "fullTitle": "B C z",
+      "file": "/work/proj/mh/nested.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "x",
+      "fullTitle": "A x",
+      "file": "/work/proj/mh/nested.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "err": {
+        "stack": "Error: own failure\n    at Context.<anonymous> (mh/nested.spec.js:10:31)\n    at process.processImmediate (node:internal/timers:484:21)",
+        "message": "own failure"
+      }
+    }
+  ],
+  "pending": [],
+  "failures": [
+    {
+      "title": "\"after all\" hook for \"y\"",
+      "fullTitle": "B \"after all\" hook for \"y\"",
+      "file": "/work/proj/mh/nested.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "err": {
+        "stack": "Error: after all broke\n    at Context.<anonymous> (mh/nested.spec.js:2:29)\n    at process.processImmediate (node:internal/timers:484:21)",
+        "message": "after all broke"
+      }
+    },
+    {
+      "title": "x",
+      "fullTitle": "A x",
+      "file": "/work/proj/mh/nested.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "err": {
+        "stack": "Error: own failure\n    at Context.<anonymous> (mh/nested.spec.js:10:31)\n    at process.processImmediate (node:internal/timers:484:21)",
+        "message": "own failure"
+      }
+    },
+    {
+      "title": "\"after each\" hook for \"x\"",
+      "fullTitle": "A \"after each\" hook for \"x\"",
+      "file": "/work/proj/mh/nested.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "err": {
+        "stack": "Error: teardown broke\n    at Context.<anonymous> (mh/nested.spec.js:9:33)\n    at process.processImmediate (node:internal/timers:484:21)",
+        "message": "teardown broke"
+      }
+    }
+  ],
+  "passes": [
+    {
+      "title": "y",
+      "fullTitle": "B y",
+      "file": "/work/proj/mh/nested.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "z",
+      "fullTitle": "B C z",
+      "file": "/work/proj/mh/nested.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    }
+  ]
+}
