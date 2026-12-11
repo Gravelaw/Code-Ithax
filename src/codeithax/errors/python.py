@@ -10,7 +10,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-_FRAME = re.compile(r'^\s*File "(?P<file>[^"]+)", line (?P<line>\d+)(?:, in (?P<name>.+?))?\s*$')
+_FRAME = re.compile(r'^\s*File "(?P<file>[^"]+)", line (?P<line>\d+)(?:, in (?P<name>.*))?$')
+_HEADER = re.compile(r"^_{2,} \S.* _{2,}$")  # pytest's "____ test_name ____" before each failure
+MAX_LINE = 10_000  # longer lines are never frame lines; skipping them keeps parsing linear
 _PYTEST_FRAME = re.compile(
     r"^(?P<file>(?:[A-Za-z]:)?[^\s:][^:]*?\.py):(?P<line>\d+):(?: in (?P<name>\S+)| (?P<exc>[A-Za-z_][\w.]*))?\s*$"
 )
@@ -61,6 +63,8 @@ def _one(block: list[str]) -> ParsedError | None:
                 break
             exc.message += "\n" + s.rstrip()
             continue
+        if len(s) > MAX_LINE:
+            continue
         if m := _FRAME.match(s):
             frames.append(Frame(m["file"], int(m["line"]), (m["name"] or "").strip()))
         elif not s.startswith((" ", "\t")) and s.strip() and (m := _EXC.match(s.rstrip())):
@@ -68,15 +72,18 @@ def _one(block: list[str]) -> ParsedError | None:
     return exc
 
 
-def _pytest(lines: list[str]) -> ParsedError | None:
-    """A pytest failure report. ``--tb=short`` names each frame (``path.py:12: in name``); ``--tb=long``
-    (the default) shows each frame's source, ending ``path.py:12:``, and the last ``path.py:30: ExcType``,
-    so the function is the ``def`` its source shows. ``E   ...`` lines carry the message."""
+def _pytest_one(lines: list[str]) -> ParsedError | None:
+    """One exception of a pytest failure report. ``--tb=short`` names each frame (``path.py:12: in
+    name``); ``--tb=long`` (the default) shows each frame's source, ending ``path.py:12:``, and the last
+    ``path.py:30: ExcType``, so the function is the ``def`` its source shows. ``E   ...`` lines carry
+    the message."""
     frames: list[Frame] = []
     exc_type = ""
     message: list[str] = []
     in_def = ""  # the function whose source the current long-format entry shows
     for s in lines:
+        if len(s) > MAX_LINE:
+            continue
         if m := _PYTEST_FRAME.match(s.rstrip()):
             frames.append(Frame(m["file"], int(m["line"]), m["name"] or in_def))
             in_def = ""
@@ -98,6 +105,28 @@ def _pytest(lines: list[str]) -> ParsedError | None:
     if exc_type and (head == exc_type or head.endswith("." + exc_type)):
         text = rest.strip()
     return ParsedError(exc_type or ("AssertionError" if text.startswith("assert") else "Error"), text, frames)
+
+
+def _split(lines: list[str], at: re.Pattern[str] | tuple[str, ...]) -> list[list[str]]:
+    parts: list[list[str]] = [[]]
+    for s in lines:
+        if (at.match(s) if isinstance(at, re.Pattern) else s.strip() in at) and parts[-1]:
+            parts.append([])
+        parts[-1].append(s)
+    return parts
+
+
+def _pytest(lines: list[str]) -> ParsedError | None:
+    """The first failure of a pytest report (each starts with a ``____ name ____`` header), as the
+    last exception of its chain with the earlier ones as causes."""
+    for failure in _split(lines, _HEADER):
+        chain = [_pytest_one(part) for part in _split(failure, _CHAIN)]
+        found = [c for c in chain if c is not None]
+        if found:
+            last = found[-1]
+            last.causes = [f"{c.type}: {c.message}".rstrip(": ") for c in found[:-1]]
+            return last
+    return None
 
 
 def parse(text: str) -> ParsedError | None:

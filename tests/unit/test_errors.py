@@ -113,6 +113,81 @@ def test_pytest_assertion_without_a_type_is_an_assertion_error() -> None:
     assert (got.type, got.message) == ("AssertionError", "assert 1 == 2\n+  where 1 = f()")
 
 
+CHAIN_LONG = """\
+__________________________________ test_chain __________________________________
+
+    def test_chain():
+        try:
+>           load()
+
+tests/test_more.py:7:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+    def load():
+>       raise KeyError("name")
+E       KeyError: 'name'
+
+tests/test_more.py:2: KeyError
+
+The above exception was the direct cause of the following exception:
+
+    def test_chain():
+        try:
+            load()
+        except KeyError as e:
+>           raise ValueError("bad") from e
+E           ValueError: bad
+
+tests/test_more.py:9: ValueError
+_________________________________ test_second __________________________________
+
+    def test_second():
+>       assert 1 == 2
+E       assert 1 == 2
+
+tests/test_more.py:13: AssertionError
+"""
+CHAIN_LONG = re.sub(r"(\.py:\d+:)$", r"\1 ", CHAIN_LONG, flags=re.M)
+
+CHAIN_SHORT = """\
+__________________________________ test_chain __________________________________
+tests/test_more.py:7: in test_chain
+    load()
+tests/test_more.py:2: in load
+    raise KeyError("name")
+E   KeyError: 'name'
+
+The above exception was the direct cause of the following exception:
+tests/test_more.py:9: in test_chain
+    raise ValueError("bad") from e
+E   ValueError: bad
+_________________________________ test_second __________________________________
+tests/test_more.py:13: in test_second
+    assert 1 == 2
+E   assert 1 == 2
+"""
+
+
+@pytest.mark.parametrize("report", [CHAIN_LONG, CHAIN_SHORT])
+def test_pytest_report_gives_its_first_failure_as_the_last_exception_of_its_chain(report: str) -> None:
+    """Several failures are never joined into one path, and a chain ends in the exception raised last
+    (as pytest 8 prints them, --tb=long and --tb=short)."""
+    got = python.parse(report)
+    assert got is not None
+    assert (got.type, got.message, got.causes) == ("ValueError", "bad", ["KeyError: 'name'"])
+    assert [(f.file, f.line, f.name) for f in got.frames] == [("tests/test_more.py", 9, "test_chain")]
+
+
+def test_long_whitespace_runs_parse_in_linear_time() -> None:
+    import time
+
+    started = time.perf_counter()
+    text = 'Traceback (most recent call last):\n  File "a.py", line 1, in f' + " " * 200_000 + "x\nE: m\n"
+    python.parse(text)
+    python.parse("a.py:1: in f" + " " * 200_000 + "x\nE   E: m\n")
+    assert time.perf_counter() - started < 2
+
+
 def test_text_without_a_traceback_is_none() -> None:
     assert python.parse("all good\nnothing failed\n") is None
     assert python.parse("Traceback (most recent call last):\n") is None
@@ -206,6 +281,7 @@ def test_frames_from_another_checkout_map_by_path_tail_and_unknown_files_stay_un
     tmp_path: Path, services: Services
 ) -> None:
     root, _ = _project(tmp_path)
+    (root / "manage.py").write_text("def g():\n    pass\n")
     wid = str(services.open_workspace(root)["id"])
     _index(services, wid)
     text = (
@@ -214,6 +290,8 @@ def test_frames_from_another_checkout_map_by_path_tail_and_unknown_files_stay_un
         '  File "C:\\\\work\\\\proj\\\\pkg\\\\calc.py", line 4, in weigh\n'
         '  File "/home/ci/build/proj/pkg/gone.py", line 1, in lost\n'
         '  File "/venv/lib/python3.12/site-packages/lib/x.py", line 1, in f\n'
+        '  File "/usr/local/bin/manage.py", line 1, in g\n'
+        '  File "/usr/lib64/python3.12/json/decoder.py", line 1, in h\n'
         "ZeroDivisionError: division by zero\n"
     )
     err = services.trace_error(wid, text)
@@ -224,6 +302,8 @@ def test_frames_from_another_checkout_map_by_path_tail_and_unknown_files_stay_un
         ("mapped", "pkg/calc.py"),
         ("unmapped", None),
         ("library", None),
+        ("unmapped", None),  # never mapped to the root's manage.py by its file name alone
+        ("library", None),  # lib64 standard library (Fedora, RHEL)
     ]
 
 
@@ -263,3 +343,37 @@ def test_repeats_group_by_path_and_secrets_never_stored(tmp_path: Path, services
         with pytest.raises(CodeIthaxError) as e:
             call()
         assert e.value.code in ("not_found", "bad_request")
+
+
+def test_library_check_reads_only_the_part_inside_the_root(tmp_path: Path, services: Services) -> None:
+    """A project under a folder that looks like Python's own (python3_course/lib) is still mapped, a
+    virtual environment inside the root is still a library."""
+    root = tmp_path / "python3_course" / "lib" / "proj"
+    (root / "pkg").mkdir(parents=True)
+    (root / "pkg" / "calc.py").write_text(CALC)
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    text = (
+        "Traceback (most recent call last):\n"
+        f'  File "{root}/pkg/calc.py", line 12, in main\n'
+        f'  File "{root}/.venv/lib/python3.12/site-packages/x/y.py", line 1, in f\n'
+        '  File "/srv/python3_course/lib/other.py", line 1, in g\n'
+        "ZeroDivisionError: division by zero\n"
+    )
+    err = services.trace_error(wid, text)
+    assert [f["state"] for f in err["frames"]] == ["mapped", "library", "unmapped"]
+
+
+def test_a_very_deep_trace_keeps_both_ends_with_a_gap_between(tmp_path: Path, services: Services) -> None:
+    root, _ = _project(tmp_path)
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    frames = '  File "pkg/calc.py", line 3, in scale\n' * 1_200
+    text = 'Traceback (most recent call last):\n  File "pkg/calc.py", line 12, in main\n' + frames
+    err = services.trace_error(wid, text + "RecursionError: maximum recursion depth exceeded\n")
+    got = err["frames"]
+    assert len(got) == 1_001 and got[0]["name"] == "main"
+    gap = got[500]
+    assert (gap["file"], gap["state"]) == ("<201 frames left out>", "library")
+    assert got[501]["edge_from_caller"] is None  # no step is read across the cut
+    assert got[499]["edge_from_caller"] is True and got[502]["edge_from_caller"] is True

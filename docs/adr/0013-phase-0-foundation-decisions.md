@@ -1463,11 +1463,15 @@ history is slow, so it cannot be redone on every request, and it must not run th
     store, API or MCP code). `errors/python.py` reads a Python traceback as Python prints it, keeping
     the last exception of a chain with its frames and the earlier ones as "Type: message" causes, and a
     pytest failure report in `--tb=long` (the function is the `def` each entry's source shows) and
-    `--tb=short` form. Node, V8 and C++ parsers come next, in the same shape.
-  - A frame is a library frame when its path has `site-packages`, `dist-packages` or `node_modules`, is
-    the standard library (`lib/python3.x`, `Python3x/Lib`), or is not a file (`<frozen ...>`,
+    `--tb=short` form: its first failure (each starts with a `____ name ____` header), as the last
+    exception of its chain. Lines over 10,000 characters are never frame lines, so parsing stays linear. Node, V8 and C++ parsers come next, in the same shape.
+  - A frame is a library frame when its path (only the part inside the workspace root, for a path
+    under it) has `site-packages`, `dist-packages` or `node_modules`, is the standard library
+    (`lib/python3.x`, `lib64/python3.x`, `Python3x/Lib`), or is not a file (`<frozen ...>`,
     `<string>`). Otherwise its file is the indexed path it names: relative to the workspace root, a
-    relative path the index holds, or else the longest indexed path the frame's path ends with. A
+    relative path the index holds, or else the longest indexed path of two or more parts that the
+    frame's path ends with (never a file name alone). A trace deeper than 1,000 frames keeps the
+    outermost and innermost 500 with a library frame between them that says how many were left out. A
     project file the index does not hold is `unmapped`. The frame's symbol is the innermost symbol whose
     lines hold its line; when that symbol is not the function the frame names (`<module>`, `<genexpr>`
     and the like excepted), the file's one symbol of that name, so a trace from an older version of the

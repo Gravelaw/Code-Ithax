@@ -12,6 +12,7 @@ project frames are one entry with a count and the time last seen.
 from __future__ import annotations
 
 import hashlib
+import re
 import uuid
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any
@@ -27,6 +28,7 @@ MAX_TRACE = 1_000_000  # characters of one pasted trace
 MAX_FRAMES = 1_000  # a deeper trace (runaway recursion) keeps its outermost and innermost frames
 SOURCES = frozenset({"paste", "mcp", "test", "block"})
 _LIBRARY_PARTS = frozenset({"site-packages", "dist-packages", "node_modules"})
+_PYTHON_DIR = re.compile(r"^python3(?:\.?\d+)?$")  # python3, python3.12, Python312
 
 
 def _norm(file: str) -> str:
@@ -45,26 +47,34 @@ def _library(file: str) -> bool:
     parts = _norm(file).split("/")
     if _LIBRARY_PARTS & set(parts):
         return True
-    # A standard library file: .../lib/python3.12/x.py, or C:/Python312/Lib/x.py on Windows.
+    # A standard library file: .../lib/python3.12/x.py (lib64 on Fedora and RHEL), or C:/Python312/Lib/x.py.
     low = [p.lower() for p in parts]
     return any(
-        p.startswith("python3") and ((i > 0 and low[i - 1] == "lib") or (i + 1 < len(low) and low[i + 1] == "lib"))
+        _PYTHON_DIR.match(p)
+        and ((i > 0 and low[i - 1] in ("lib", "lib64")) or (i + 1 < len(low) and low[i + 1] == "lib"))
         for i, p in enumerate(low)
     )
+
+
+def _in_root(ws: Workspace, file: str) -> str | None:
+    """The frame's path relative to the workspace root, or None when it lies outside."""
+    norm = _norm(file)
+    root = _norm(str(ws.root)).rstrip("/") + "/"
+    if norm.startswith(root) or (PureWindowsPath(file).drive and norm.lower().startswith(root.lower())):
+        return norm[len(root) :]
+    return None
 
 
 def _project_path(ws: Workspace, file: str, indexed: set[str]) -> str | None:
     """The indexed path a frame's file names: relative to the workspace root, or else the longest
     indexed path its path ends with (a trace from another checkout or a CI machine)."""
     norm = _norm(file)
-    root = _norm(str(ws.root)).rstrip("/") + "/"
-    if norm.startswith(root) or (PureWindowsPath(file).drive and norm.lower().startswith(root.lower())):
-        rel = norm[len(root) :]
+    if (rel := _in_root(ws, file)) is not None:
         return rel if rel in indexed else None
     if not _is_absolute(file) and (rel := norm.removeprefix("./")) in indexed:
         return rel
     parts = [p for p in norm.split("/") if p]
-    for i in range(1, len(parts)):  # the longest tail first
+    for i in range(1, len(parts) - 1):  # the longest tail first, never a file name alone
         if (tail := "/".join(parts[i:])) in indexed:
             return tail
     return None
@@ -90,13 +100,15 @@ def _symbol(ws: Workspace, path: str, line: int, name: str, named: dict[str, dic
 
 def _frames(ws: Workspace, parsed: python.ParsedError) -> list[dict[str, Any]]:
     frames = parsed.frames
-    if len(frames) > MAX_FRAMES:
-        frames = frames[: MAX_FRAMES // 2] + frames[-MAX_FRAMES // 2 :]
+    if len(frames) > MAX_FRAMES:  # a gap frame between the halves, so no step crosses the cut
+        gap = python.Frame(f"<{len(frames) - MAX_FRAMES} frames left out>", 0, "")
+        frames = [*frames[: MAX_FRAMES // 2], gap, *frames[-MAX_FRAMES // 2 :]]
     indexed = ws.store.indexed_paths()
     named: dict[str, dict[str, list[str]]] = {}  # path -> function name -> symbol ids
     out: list[dict[str, Any]] = []
     for i, f in enumerate(frames):
-        library = _library(f.file)
+        rel = _in_root(ws, f.file)  # only the part inside the root says library (.venv), not the root's own path
+        library = _library(rel if rel is not None else f.file)
         path = None if library else _project_path(ws, f.file, indexed)
         symbol_id = None if path is None else _symbol(ws, path, f.line, f.name, named)
         out.append(
