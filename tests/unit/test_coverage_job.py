@@ -491,7 +491,7 @@ async def test_agent_test_runs_follow_the_folder_policy(project: Path, services:
     aid = str(asked["approval_id"])
     events = [e for e in services.bus.since(seq) or [] if e.type == "approval.requested"]
     assert [e.data["id"] for e in events] == [aid]
-    assert events[0].data["arguments"] == {"test_ids": [add], "with_coverage": False}
+    assert events[0].data["arguments"] == {"symbol_id": None, "test_ids": [add], "with_coverage": False}
     assert (await run(test_ids=[add]))["approval_id"] == aid  # asking again does not queue a second prompt
     assert (await run(test_ids=[add], approval_id=aid))["state"] == "pending"  # not answered yet
     assert [a["id"] for a in services.list_approvals(wid, "pending")["items"]] == [aid]
@@ -576,3 +576,87 @@ async def test_agent_test_runs_follow_the_folder_policy(project: Path, services:
             await remote.call("agent_run_tests", workspace=wid, test_ids=[add])
     finally:
         await remote.client.aclose()
+
+
+def test_agent_approvals_hold_across_link_changes_failed_starts_and_racing_asks(
+    project: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A request by symbol runs the tests the user saw even when the links change before the agent calls
+    again; a start that fails gives the approval back; two identical asks at once queue one request;
+    every outcome is logged (ADR-37)."""
+    import threading
+
+    from codeithax.core.trust import set_trusted
+    from codeithax.services import testing as testing_mod
+
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    store = services.workspaces.get(wid).store
+    add = "pytest:test_calc.py::test_add"
+
+    aid = str(services.agent_run_tests(wid, symbol_id="py:calc.py:add")["approval_id"])
+    shown = services.list_approvals(wid, "pending")["items"][0]["arguments"]
+    assert shown["symbol_id"] == "py:calc.py:add" and add in shown["test_ids"]
+    services.decide_approval(wid, aid, "allow")
+    real_tests_for = testing_mod.tests_for
+    monkeypatch.setattr(testing_mod, "tests_for", lambda ws, sid: {"items": []})  # the links changed
+    set_trusted(project, False)
+    with pytest.raises(CodeIthaxError) as e:
+        services.agent_run_tests(wid, symbol_id="py:calc.py:add", approval_id=aid)
+    assert e.value.code == "untrusted_workspace"  # refused before the approval is touched
+    set_trusted(project, True)
+
+    def busy(*a: object, **k: object) -> dict[str, object]:
+        raise CodeIthaxError("busy", "another run")
+
+    real = services.start_test_run
+    monkeypatch.setattr(services, "start_test_run", busy)
+    with pytest.raises(CodeIthaxError) as e:
+        services.agent_run_tests(wid, symbol_id="py:calc.py:add", approval_id=aid)
+    assert e.value.code == "busy"
+    assert services.list_approvals(wid)["items"][0]["state"] == "allowed"  # the user's yes is kept
+
+    def crash(*a: object, **k: object) -> dict[str, object]:
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(services, "start_test_run", crash)
+    with pytest.raises(RuntimeError):
+        services.agent_run_tests(wid, symbol_id="py:calc.py:add", approval_id=aid)
+    assert services.list_approvals(wid)["items"][0]["state"] == "allowed"  # not only our own errors
+    monkeypatch.setattr(services, "start_test_run", real)
+    started = services.agent_run_tests(wid, symbol_id="py:calc.py:add", approval_id=aid)
+    assert started["state"] == "started"
+    (params,) = store._read("SELECT params FROM jobs WHERE id=?", (started["job_id"],))[0]
+    assert add in json.loads(params)["test_ids"]  # the stored tests, though the symbol now links none
+    _done(services, wid, str(started["job_id"]))
+    monkeypatch.setattr(testing_mod, "tests_for", real_tests_for)
+
+    many = [f"pytest:t{i}" for i in range(1001)]
+    monkeypatch.setattr(testing_mod, "tests_for", lambda ws, sid: {"items": [{"id": i} for i in many]})
+    with pytest.raises(CodeIthaxError) as e:
+        services.agent_run_tests(wid, symbol_id="py:calc.py:add", with_coverage=True)
+    assert e.value.code == "bad_request"  # never asked: it could not start
+    monkeypatch.setattr(testing_mod, "tests_for", real_tests_for)
+
+    barrier = threading.Barrier(4)
+    got: list[str] = []
+
+    def ask() -> None:
+        barrier.wait()
+        got.append(str(services.agent_run_tests(wid, [add], with_coverage=True)["approval_id"]))
+
+    threads = [threading.Thread(target=ask) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(set(got)) == 1 and len(services.list_approvals(wid, "pending")["items"]) == 1
+    with pytest.raises(CodeIthaxError):
+        services.agent_run_tests(wid, [add], approval_id=got[0])  # without coverage: not what was asked
+
+    outcomes = [r[0] for r in store._read("SELECT outcome FROM agent_activity ORDER BY id")]
+    assert outcomes[0].startswith("asked user") and "not started: busy" in outcomes
+    assert "not started: RuntimeError" in outcomes
+    assert sum(o.startswith("still waiting") for o in outcomes) == 3
+    assert outcomes[-1] == f"approval {got[0]} does not match"
