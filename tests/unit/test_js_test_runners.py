@@ -658,3 +658,24 @@ def test_mocha_discovery_without_a_readable_or_small_enough_file_gives_no_lines(
     assert [c.line for c in Mocha().parse_discovery(raw, project)] == [5, 9, 12, 13]
     monkeypatch.setattr(runners, "_MAX_SOURCE", 10)
     assert {c.line for c in Mocha().parse_discovery(raw, project)} == {None}
+
+
+def test_mocha_lines_reads_strings_and_comments_whole() -> None:
+    # A `//` in a string is not a comment, and a call in a comment or a string is not a test;
+    # a `.` before a call makes it a member call even across a line or a comment, but a
+    # number's own `.` does not.
+    source = "\n".join(
+        [
+            'const s = "a.//b";',
+            'it("real");',
+            'chain("http://x").',
+            ' it("member");',
+            '// it("commented") ends.',
+            '/* it("block") */',
+            "let q = 'it(\"in string\")';",
+            "foo. // a comment.",
+            ' it("chained"); x = 1.',
+            'it("after a number")',
+        ]
+    )
+    assert runners.mocha_lines(source) == {"real": 2, "after a number": 10}

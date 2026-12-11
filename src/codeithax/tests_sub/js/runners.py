@@ -279,16 +279,20 @@ class Jest(JsRunner):
         return assertion_results(data, project.root) if isinstance(data, dict) else []
 
 
-# `it("title"`, `xit('title'`, `specify.only(`title``: a Mocha test's own title as a string literal.
-_MOCHA_CALL = re.compile(
-    r"""(?<![\w$.])(?:x?it|x?test|x?specify)(?:\.(?:only|skip))?\s*\(\s*"""
-    r"""(?:'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\$]|\\.)*)`)""",
+# One pass over a test file, token by token: a comment, a string, a test call with its title as a
+# literal (`it("t"`, `xit('t'`, `specify.only(`t``), a name, or any other character. Strings and
+# comments are read whole, so a test call written inside one is never a test.
+_MOCHA_TOKEN = re.compile(
+    r"""(?P<comment>//[^\n]*|/\*.*?(?:\*/|\Z))"""
+    r"""|(?P<call>(?:x?it|x?test|x?specify)(?:\.(?:only|skip))?\s*\(\s*"""
+    r"""(?:'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\$]|\\.)*)`))"""
+    r"""|(?P<string>'(?:[^'\\\n]|\\.)*'?|"(?:[^"\\\n]|\\.)*"?|`(?:[^`\\]|\\.)*`?)"""
+    r"""|(?P<name>[A-Za-z_$][\w$]*)|(?P<number>\d[\w$]*\.?[\w$]*)|(?P<other>\S)""",
     re.DOTALL,
 )
 _ESCAPE = re.compile(r"\\(?:u\{([0-9a-fA-F]{1,6})\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(\r\n|.))", re.DOTALL)
 _ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", "v": "\v", "0": "\0", "\n": "", "\r\n": "", "\r": ""}
 _MAX_SOURCE = 2_000_000
-_LINE_COMMENT = re.compile(r"//[^\n]*")
 
 
 def _unescape(raw: str) -> str | None:
@@ -315,21 +319,21 @@ def _unescape(raw: str) -> str | None:
 def mocha_lines(source: str) -> dict[str, int | None]:
     """The line of each test title written once as a literal in `source`; None for a title
     written more than once (two suites with one test name), which a title alone cannot place.
-    Comments and strings are not parsed: a test call written inside one counts too, so it makes
-    a real title ambiguous (no line), and it could place a test whose own title is not a literal
-    (`it(name, ...)`): rare, and a line is only a pointer. A member call (`/re/.test("x")`,
-    `obj.\n  it(`) is never a test."""
+    A call written in a comment or a string is not a test, and neither is a member call
+    (`/re/.test("x")`, `obj.\n  it(`): the last token before it is a `.`."""
     out: dict[str, int | None] = {}
-    line, at = 1, 0
-    for m in _MOCHA_CALL.finditer(source):
-        line += source.count("\n", at, m.start())  # counted on from the last match: linear
-        at = m.start()
-        before = _LINE_COMMENT.sub("", source[max(0, m.start() - 200) : m.start()]).rstrip()
-        if before.endswith("."):  # a member call, `obj.\n  it(`; a `// comment.` is not one
+    line, at, last = 1, 0, ""
+    for m in _MOCHA_TOKEN.finditer(source):
+        kind = m.lastgroup
+        if kind == "comment":
             continue
-        title = _unescape(next(g for g in m.groups() if g is not None))
-        if title is not None:
-            out[title] = None if title in out else line
+        if kind == "call" and last != ".":
+            line += source.count("\n", at, m.start())  # counted on from the last call: linear
+            at = m.start()
+            title = _unescape(next(g for g in m.groups()[2:5] if g is not None))
+            if title is not None:
+                out[title] = None if title in out else line
+        last = m.group()
     return out
 
 
