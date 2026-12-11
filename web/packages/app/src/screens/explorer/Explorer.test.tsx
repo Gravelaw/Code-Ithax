@@ -787,10 +787,17 @@ describe("filter bar: symbols, language and the F key", () => {
     const shown = within(screen.getByRole("figure", { name: /Focus graph/ }));
     expect(shown.getByRole("button", { name: /run in main.py/ })).toBeTruthy();
     expect(shown.queryByRole("button", { name: /test_total/ })).toBeNull();
-    // References cannot narrow by test state yet, and says so.
+    // References ask the server for uses by symbols in the picked test states.
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     await user.click(within(inspector).getByRole("tab", { name: "References" }));
-    expect(await within(inspector).findByText(/The Tests filter does not narrow uses yet\./)).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        requests
+          .filter((u) => u.pathname.endsWith("/references"))
+          .at(-1)
+          ?.searchParams.get("test_states"),
+      ).toBe("failing"),
+    );
     // The Tests tab lists the linked test with its result and link confidence, and opens it on Tests.
     await user.click(within(inspector).getByRole("tab", { name: "Tests" }));
     const row = await within(inspector).findByRole("button", { name: /test_total.*Failed.*high confidence link/ });

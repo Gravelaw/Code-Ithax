@@ -13,7 +13,7 @@ import {
   referenceKindsParam,
   showsSymbol,
   symbolKindsParam,
-  usesNarrowed,
+  testStatesParam,
 } from "./FocusFilters.tsx";
 
 describe("focus filter kinds", () => {
@@ -99,9 +99,10 @@ describe("Tests filter", () => {
     expect(isNarrowed(f)).toBe(true);
     expect(isNarrowed({ ...NO_FILTERS, status: f.status })).toBe(false);
   });
-  it("is not a filter on uses, so an empty References or Code list does not blame it", () => {
-    expect(usesNarrowed(f)).toBe(false);
-    expect(usesNarrowed({ ...f, minConfidence: "high" })).toBe(true);
+  it("sends the picked states to /references, and nothing when all are picked", () => {
+    expect(testStatesParam(f.tests)).toBe("failing");
+    expect(testStatesParam(["passing", "untested"])).toBe("passing,untested");
+    expect(testStatesParam(NO_FILTERS.tests)).toBeUndefined();
   });
   it("hides nothing until the states load", () => {
     const { status: _, ...loading } = f;
