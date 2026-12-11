@@ -806,6 +806,12 @@ class Services:
         params = {"test_ids": test_ids} if test_ids is not None else {}
         return {"job_id": self.jobs.submit(ws.id, ws.store, "tests.coverage", measure, params, started_by)}
 
+    def untested_lines(self, wid: str, path_prefix: str = "", limit: int = 100, offset: int = 0) -> dict[str, Any]:
+        """Lines no test reaches, per measured application file under a folder or file (TEST-07, ADR-39)."""
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return testing.unreached(ws, path_prefix, limit, offset)
+
     def agent_run_tests(
         self,
         wid: str,

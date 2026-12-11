@@ -335,6 +335,11 @@ def coverage(ws: Workspace, ctx: JobContext, test_ids: list[str] | None) -> dict
                 hashes = _on_disk(ws.root, {c.caller_file for c in seen} | {c.callee_file for c in seen})
                 ws.store.record_calls(ctx.job_id, [astuple(c) for c in seen], {p: h for p, h in hashes.items() if h})
                 calls += len(seen)
+            statements_of = getattr(fw.adapter, "executable_lines", None)
+            statements = statements_of(fw.project) if callable(statements_of) else {}
+            if statements:  # what a test could reach (ADR-39), with the files as the run saw them
+                hashes = _on_disk(ws.root, statements)
+                ws.store.record_executable(ctx.job_id, statements, {p: h for p, h in hashes.items() if h})
         except (RuntimeError, OSError) as e:
             errors[name] = str(e)
         if ctx.cancelled():
@@ -545,6 +550,53 @@ def gaps(ws: Workspace, path_prefix: str, limit: int, offset: int) -> dict[str, 
         "total": len(untested),
         "offset": offset,
         "items": [asdict(s) for s in untested[offset : offset + limit]],
+    }
+
+
+def unreached(ws: Workspace, path_prefix: str, limit: int, offset: int) -> dict[str, Any]:
+    """Lines no test reaches (TEST-07, ADR-39): for each application file under ``path_prefix`` that a
+    coverage run measured and that has not changed since, the statement lines no test's fresh coverage
+    holds, by path, each grouped under the innermost function or method around it. Counts cover every
+    measured file; ``items`` lists the files with lines left."""
+    if not 1 <= limit <= 1000 or offset < 0:
+        raise CodeIthaxError("bad_request", "limit must be 1 to 1000 and offset 0 or more")
+    prefix = path_prefix.strip("/")
+    files = ws.store.unreached(prefix)
+    functions: dict[str, list[Any]] = {}
+    for f in ws.store.code_functions(prefix):
+        functions.setdefault(f.path, []).append(f)
+    items, executable, reached = [], 0, 0
+    for path, statements, hit in files:
+        missing = sorted(set(statements) - set(hit))
+        executable, reached = executable + len(statements), reached + len(statements) - len(missing)
+        if not missing:
+            continue
+        around: dict[str, dict[str, Any]] = {}
+        for line in missing:
+            inner = min(
+                (f for f in functions.get(path, []) if f.start_line <= line <= f.end_line),
+                key=lambda f: f.end_line - f.start_line,
+                default=None,
+            )
+            if inner is not None:
+                entry = around.setdefault(
+                    inner.id,
+                    {"id": inner.id, "name": inner.name, "start_line": inner.start_line, "end_line": inner.end_line,
+                     "missing": []},
+                )  # fmt: skip
+                entry["missing"].append(line)
+        items.append(
+            {"path": path, "executable": len(statements), "reached": len(statements) - len(missing),
+             "missing": missing, "symbols": sorted(around.values(), key=lambda e: (e["start_line"], e["id"]))}
+        )  # fmt: skip
+    return {
+        "path_prefix": prefix,
+        "files": len(files),
+        "executable": executable,
+        "reached": reached,
+        "total": len(items),
+        "offset": offset,
+        "items": items[offset : offset + limit],
     }
 
 

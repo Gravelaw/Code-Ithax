@@ -1670,6 +1670,39 @@ class Store:
             out.setdefault(r[0], []).append((r[1], r[2], r[3]))
         return out
 
+    def record_executable(self, run_id: str, lines: dict[str, list[int]], hashes: dict[str, bytes]) -> None:
+        """Store the statement lines of each file a coverage run measured (ADR-39), each with the content
+        hash of the file as the run saw it (none when unknown: stale from the start)."""
+        with self.tx() as c:
+            c.executemany(
+                "INSERT OR REPLACE INTO executable_lines(path, lines, file_hash, run_id) VALUES (?,?,?,?)",
+                [(path, pack_lines(ls), hashes.get(path), run_id) for path, ls in sorted(lines.items())],
+            )
+
+    def unreached(self, prefix: str) -> list[tuple[str, list[int], list[int]]]:
+        """(path, statement lines, lines a test reached) for each application file under ``prefix`` whose
+        statement lines are fresh, by path (TEST-07, ADR-39). Reached lines are the fresh coverage of
+        every discovered test in the file's symbols; test and generated files are left out."""
+        rows = self._read(
+            """SELECT el.path, el.lines, f.id FROM executable_lines el
+               JOIN idx.strs fp ON fp.s=el.path JOIN idx.files f ON f.path_sid=fp.id
+               WHERE el.file_hash = f.content_hash AND f.is_test_file = 0 AND f.is_generated = 0
+                 AND (? = '' OR fp.s = ? OR substr(fp.s, 1, length(?) + 1) = ? || '/')
+               ORDER BY el.path""",
+            (prefix, prefix, prefix, prefix),
+        )
+        reached: dict[int, set[int]] = {}
+        for file_id, blob in self._read(
+            f"""SELECT sy.file_id, cl.lines FROM coverage_links cl JOIN tests t ON t.id=cl.test_id
+                JOIN idx.strs si ON si.s=cl.symbol_id
+                JOIN idx.symbols sy ON sy.sid=si.id JOIN idx.files f ON f.id=sy.file_id
+                JOIN idx.strs fp ON fp.id=f.path_sid
+                WHERE {_FRESH} AND (? = '' OR fp.s = ? OR substr(fp.s, 1, length(?) + 1) = ? || '/')""",
+            (prefix, prefix, prefix, prefix),
+        ):
+            reached.setdefault(file_id, set()).update(unpack_lines(blob))
+        return [(path, unpack_lines(packed), sorted(reached.get(fid, ()))) for path, packed, fid in rows]
+
     def replace_coverage(
         self,
         test_id: str,
