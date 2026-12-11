@@ -15,7 +15,7 @@ type Frame = components["schemas"]["ErrorFrameOut"];
 const route = getRouteApi("/errors");
 const PAGE = 100;
 
-const LANG: Record<string, string> = { python: "Python", javascript: "JavaScript" };
+const LANG: Record<string, string> = { python: "Python", javascript: "JavaScript", cpp: "C++" };
 const SOURCE: Record<string, string> = {
   paste: "pasted",
   mcp: "from an agent",
@@ -155,6 +155,8 @@ export function ErrorsScreen() {
   useEffect(() => {
     if (leftBehind && selected === leftBehind) void navigate({ to: "/errors", search: {} });
   }, [leftBehind]);
+  // The workspace the last Trace was sent to: its failure is not shown in another one.
+  const [tracedIn, setTracedIn] = useState(ws);
   const current = useRef(ws);
   current.current = ws;
   const list = useInfiniteQuery({
@@ -211,7 +213,9 @@ export function ErrorsScreen() {
         className="cx-note-fields"
         onSubmit={(e) => {
           e.preventDefault();
-          if (draft.trim()) trace.mutate(draft);
+          if (!draft.trim()) return;
+          setTracedIn(ws);
+          trace.mutate(draft);
         }}
       >
         <label className="cx-field-label">
@@ -220,7 +224,7 @@ export function ErrorsScreen() {
             className="cx-input cx-mono"
             rows={8}
             value={draft}
-            placeholder="Paste a Python traceback or a Node stack"
+            placeholder="Paste a Python traceback, a Node stack or a C++ backtrace"
             onChange={(e) => setDraft(e.target.value)}
           />
         </label>
@@ -228,7 +232,7 @@ export function ErrorsScreen() {
           Trace
         </Button>
       </form>
-      {trace.isError && <p className="cx-empty">Could not trace it. {trace.error.message}</p>}
+      {trace.isError && tracedIn === ws && <p className="cx-empty">Could not trace it. {trace.error.message}</p>}
       {trace.data?.e.repeated && trace.data.ws === ws && trace.data.e.id === shown && (
         <p className="cx-faint">{`Seen before: now ${trace.data.e.count} times.`}</p>
       )}

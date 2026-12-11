@@ -229,4 +229,45 @@ describe("errors", () => {
     // w1's error was never asked of w2.
     expect(seen.some((x) => x.url.pathname.startsWith("/api/v1/ws/w2/errors/"))).toBe(false);
   });
+
+  it("leaves a failed trace's message behind in another workspace", async () => {
+    const user = userEvent.setup();
+    const { client, workspaces } = app("/errors", { traceFails: true });
+    await user.click(await screen.findByRole("textbox", { name: "Stack trace" }));
+    await user.paste("just a log line");
+    await user.click(screen.getByRole("button", { name: "Trace" }));
+    expect(await screen.findByText(/Could not trace it/)).toBeTruthy();
+    workspaces.splice(0, 1, { id: "w2", name: "other", root: "/o", watch: "off" });
+    await client.invalidateQueries({ queryKey: ["workspaces"] });
+    expect(await screen.findByText(/No errors yet/)).toBeTruthy();
+    expect(screen.queryByText(/Could not trace it/)).toBeNull();
+  });
+
+  it("names a C++ error's language, and its frames without source", async () => {
+    const cpp: TracedError = {
+      ...ZERO,
+      error_type: "SEGV",
+      message: "AddressSanitizer: SEGV on unknown address",
+      causes: [],
+      count: 1,
+      lang: "cpp",
+      frames: [
+        frame(0, {
+          file: "<libc.so.6>",
+          path: null,
+          line: 0,
+          name: "__libc_start_main",
+          state: "library",
+          symbol_id: null,
+          is_library: true,
+        }),
+      ],
+    };
+    app("/errors?error=e1", { held: [cpp] });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    expect(await within(inspector).findByText(/· C\+\+ · pasted$/)).toBeTruthy();
+    expect(within(within(inspector).getByRole("list", { name: "Frames" })).getByRole("listitem").textContent).toBe(
+      "__libc_start_main <libc.so.6>:0 library",
+    );
+  });
 });
