@@ -38,7 +38,7 @@ Explorer search (#22), inspector Code and Relations tabs (#27), file tree (#29),
 (#36), re-index error handling (#37), live index and WebSocket (#44), go to definition and references
 (#45), call tree (#46), Overview graph (#47), Project stats screen (#48), edge confidence and the Jedi
 check (#50), review minors (#56), Focus graph and filter bar (#60 to #82), show disputed calls (#89),
-combined graph and code view (ADPT-06).
+combined graph and code view in the browser app (ADPT-06, #97).
 
 **Backend lane**
 
@@ -204,7 +204,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [x] Line counts per file (code, comment, blank); Project Stats screen with language share, size by folder and symbol counts (#30, #48)
 
-- [ ] Adopted features, part 1 (clean-room): combined graph and code view (done), module clusters for the overview, bookmarks, custom node labels, colours and tooltips
+- [ ] Adopted features, part 1 (clean-room): combined graph and code view (browser app done; ui-core for VS Code and JupyterLab with those hosts), module clusters for the overview, bookmarks, custom node labels, colours and tooltips
 
 ### Phase 2: Tests and test map
 
@@ -274,7 +274,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] VS Code Testing view integration; notes as comment threads
 
-- [ ] VS Code panels with ui-core (graph, call tree, test map, stats) that follow the cursor
+- [ ] VS Code panels with ui-core (graph, call tree, test map, stats, and the graph and code view of ADPT-06, moved from the browser app) that follow the cursor
 
 - [ ] VS Code MCP server registration; remote setups (SSH, WSL, containers, Codespaces)
 

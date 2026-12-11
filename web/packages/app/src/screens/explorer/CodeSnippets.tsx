@@ -18,35 +18,29 @@ export const STEP = 10;
 export type Snippet = { path: string; start: number; end: number; sites: Site[] };
 
 /** Each use with a line becomes CONTEXT lines either side of it; uses in one file whose lines touch
- * or overlap share one snippet. Snippets keep the order of their first use, as References lists it. */
+ * or overlap share one snippet, and a repeated use is listed once. Snippets keep the order of their
+ * first use, as References lists it. */
 export function snippetWindows(sites: Site[], context = CONTEXT): Snippet[] {
-  const out: Snippet[] = [];
-  for (const site of sites) {
-    if (site.line == null) continue;
-    const start = Math.max(1, site.line - context);
-    const end = site.line + context;
-    const near = out.find((s) => s.path === site.path && start <= s.end + 1 && end >= s.start - 1);
-    if (near) {
-      near.start = Math.min(near.start, start);
-      near.end = Math.max(near.end, end);
-      if (!near.sites.some((s) => s.user_id === site.user_id && s.line === site.line && s.kind === site.kind))
-        near.sites.push(site);
-    } else out.push({ path: site.path, start, end, sites: [site] });
+  const same = (a: Site, b: Site) => a.user_id === b.user_id && a.line === b.line && a.kind === b.kind;
+  const uses = sites
+    .map((site, order) => ({ site, order, line: site.line }))
+    .filter((u): u is { site: Site; order: number; line: number } => u.line != null)
+    .sort((a, b) => (a.site.path < b.site.path ? -1 : a.site.path > b.site.path ? 1 : a.line - b.line));
+  // One sweep over each file's uses in line order joins every run of touching windows.
+  const out: (Snippet & { first: number })[] = [];
+  for (const { site, order, line } of uses) {
+    const start = Math.max(1, line - context);
+    const end = line + context;
+    const last = out.at(-1);
+    if (last && last.path === site.path && start <= last.end + 1) {
+      last.end = Math.max(last.end, end);
+      last.first = Math.min(last.first, order);
+      if (!last.sites.some((s) => same(s, site))) last.sites.push(site);
+    } else out.push({ path: site.path, start, end, sites: [site], first: order });
   }
-  // A widened snippet can reach the next one in its file: join those too.
-  for (let i = 0; i < out.length; i++) {
-    for (let j = i + 1; j < out.length; ) {
-      const a = out[i] as Snippet;
-      const b = out[j] as Snippet;
-      if (a.path === b.path && b.start <= a.end + 1 && b.end >= a.start - 1) {
-        a.start = Math.min(a.start, b.start);
-        a.end = Math.max(a.end, b.end);
-        a.sites.push(...b.sites);
-        out.splice(j, 1);
-      } else j++;
-    }
-  }
-  return out;
+  return out
+    .sort((a, b) => a.first - b.first)
+    .map(({ path, start, end, sites: inside }) => ({ path, start, end, sites: inside }));
 }
 
 function SnippetView({ ws, snippet, onSelect }: { ws: string; snippet: Snippet; onSelect: (id: string) => void }) {
