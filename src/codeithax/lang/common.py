@@ -20,24 +20,24 @@ def _text(node: Node | None) -> str:
 def _body_hash(node: Node) -> bytes:
     """Fingerprint that ignores whitespace and comments, for notes and history."""
     parts: list[bytes] = []
-
-    def walk(n: Node) -> None:
+    stack = [node]  # a loop, not recursion: generated files nest deeper than Python's stack allows
+    while stack:
+        n = stack.pop()
         if n.type == "comment":
-            return
+            continue
         if n.child_count == 0:
             parts.append(n.text or b"")
-        for ch in n.children:
-            walk(ch)
-
-    walk(node)
+        stack.extend(reversed(n.children))
     return hashlib.sha1(b" ".join(parts), usedforsecurity=False).digest()
 
 
 def _count_errors(node: Node) -> int:
-    total = 1 if (node.type == "ERROR" or node.is_missing) else 0
-    if node.has_error:
-        for ch in node.children:
-            total += _count_errors(ch)
+    total, stack = 0, [node]
+    while stack:
+        n = stack.pop()
+        total += 1 if (n.type == "ERROR" or n.is_missing) else 0
+        if n.has_error:
+            stack.extend(n.children)
     return total
 
 
@@ -47,18 +47,21 @@ def _first_error(node: Node) -> str | None:
     An ERROR node can wrap a large region, so the innermost error inside it is reported when there
     is one. Tree-sitter's positions are where it recovered, so the message says "near".
     """
-    if node.is_missing:
-        line, col = node.start_point
-        return f"missing {node.type!r} near line {line + 1}, column {col + 1}"
-    if not node.has_error:
-        return None
-    for ch in node.children:
-        found = _first_error(ch)
-        if found:
-            return found
-    if node.type == "ERROR":
-        line, col = node.start_point
-        return f"syntax error near line {line + 1}, column {col + 1}"
+    stack = [(node, 0)]  # (node, next child to visit): a loop, so deep nesting cannot overflow
+    while stack:
+        n, i = stack.pop()
+        if i == 0:
+            if n.is_missing:
+                line, col = n.start_point
+                return f"missing {n.type!r} near line {line + 1}, column {col + 1}"
+            if not n.has_error:
+                continue
+        child = n.child(i) if i < n.child_count else None
+        if child is not None:
+            stack += [(n, i + 1), (child, 0)]
+        elif n.type == "ERROR":
+            line, col = n.start_point
+            return f"syntax error near line {line + 1}, column {col + 1}"
     return None
 
 

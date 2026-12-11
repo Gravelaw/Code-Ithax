@@ -14,7 +14,7 @@ from pathlib import Path
 
 from codeithax.core.models import CODE_TABLES
 
-INDEX_SCHEMA_VERSION = 20
+INDEX_SCHEMA_VERSION = 21
 # 2: imports table (Python import resolution); 3: files.mtime_ns, files.error;
 # 4: files.content_hash is the hash of the facts held, even for failed and skipped files; imports.id
 # 5: no table change. Since #16 the Python adapter extracts definitions and calls inside
@@ -53,6 +53,9 @@ INDEX_SCHEMA_VERSION = 20
 # 19: no table change. JS/TS destructuring defaults in a declaration (`const { a = f() } = p`) are walked.
 # 20: no table change. A call edge is disputed only when Jedi checked every site of it in a file; edges
 #     disputed under the older per-site rule are rebuilt.
+# 21: index symbols_qualname. The C++ adapter extracts different facts (ADR-29 addendum): overload tags
+#     without top-level cv, locals and data members hide outer functions, `void e() {};` is a definition,
+#     `int C::s` and `typedef ... *P`; the store settles kinds of out-of-line definitions.
 STATE_SCHEMA_VERSION = 1
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete
 

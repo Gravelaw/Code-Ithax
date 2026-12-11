@@ -38,19 +38,19 @@ Explorer search (#22), inspector Code and Relations tabs (#27), file tree (#29),
 (#36), re-index error handling (#37), live index and WebSocket (#44), go to definition and references
 (#45), call tree (#46), Overview graph (#47), Project stats screen (#48), edge confidence and the Jedi
 check (#50), review minors (#56), Focus graph and filter bar (#60 to #82), show disputed calls (#89),
-combined graph and code view (ADPT-06).
+combined graph and code view in the browser app (ADPT-06, #97).
 
 **Backend lane**
 
-1. JS/TS follow-ups (IDX-03, IDX-06): follow a tsconfig `references` entry that names a config other
-   than `tsconfig.json` (every `tsconfig.json` is already read); compute the extended-config set off
-   the watcher thread (a #61 minor; it costs only the first change after a full pass).
-2. C++ follow-ups (IDX-02, IDX-03; ADR-29). The adapter is in (#55: includes, namespaces, classes,
-   overload tags, `compile_commands.json` detection), the last language for G1. Follow-ups: the #55 review minors (name
-   fallback compares overload tags; local names hide namespace functions; out-of-line free functions of
-   an unseen namespace are methods; self-includes; architecture C++ row); use the compilation
-   database's include folders to break ties between headers with the same path suffix; `using`
-   declarations and directives; C++ in the dogfood and benchmark scripts.
+1. In review: C++ follow-ups (IDX-02, IDX-03; ADR-29 addendum), the #55 review minors in extraction and
+   the name fallback: locals and data members hide namespace functions, overload tags in the name
+   fallback, overloads in other files make a local pick low, `void e() {};`, top-level cv in tags, kinds
+   of out-of-line definitions. Next, in one PR: include folders from `compile_commands.json` (angle
+   includes only through them), self-includes, tsconfig references to configs with other names, and the
+   extended-config set read off the watcher thread (IDX-03, IDX-06).
+2. C++ follow-ups after that: `using` declarations and directives; argument counts from an included
+   header's declarations; C++ in the dogfood and benchmark scripts; then the C++ test adapters
+   (GoogleTest, Catch2, CTest; TEST-*) once the TestAdapter contract is in.
 3. Done (#87): CI jobs `test-sqlite-min` (the suite on SQLite 3.43.0) and `bench` (NFR-01 to NFR-03
    budgets on the 106,000-line project; on a hosted runner the focus graph took 120 ms of its 200 ms).
 4. Done (#88): `include_disputed` on every edge, reference and graph read (REST and MCP; `disputed` on
@@ -209,7 +209,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [x] Line counts per file (code, comment, blank); Project Stats screen with language share, size by folder and symbol counts (#30, #48)
 
-- [ ] Adopted features, part 1 (clean-room): combined graph and code view (done), module clusters for the overview, bookmarks, custom node labels, colours and tooltips
+- [ ] Adopted features, part 1 (clean-room): combined graph and code view (browser app done; ui-core for VS Code and JupyterLab with those hosts), module clusters for the overview, bookmarks, custom node labels, colours and tooltips
 
 ### Phase 2: Tests and test map
 
@@ -279,7 +279,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] VS Code Testing view integration; notes as comment threads
 
-- [ ] VS Code panels with ui-core (graph, call tree, test map, stats) that follow the cursor
+- [ ] VS Code panels with ui-core (graph, call tree, test map, stats, and the graph and code view of ADPT-06, moved from the browser app) that follow the cursor
 
 - [ ] VS Code MCP server registration; remote setups (SSH, WSL, containers, Codespaces)
 

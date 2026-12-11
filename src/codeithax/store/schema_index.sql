@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS symbols (
 CREATE INDEX IF NOT EXISTS symbols_file ON symbols(file_id);
 CREATE INDEX IF NOT EXISTS symbols_parent ON symbols(parent_sid);
 CREATE INDEX IF NOT EXISTS symbols_name ON symbols(name_sid);
+CREATE INDEX IF NOT EXISTS symbols_qualname ON symbols(qualname_sid);  -- C++ containers and overloads by name
 
 -- Full-text search over names. Fed by the store layer on every write. `words` holds the parts of the name
 -- split at underscores and case changes (total_area, TotalArea -> "total area"), so a search for one

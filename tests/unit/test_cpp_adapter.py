@@ -267,7 +267,8 @@ def test_lambdas_and_initializers_belong_to_their_owner() -> None:
         "int x = compute();\n"
     )
     calls = {(r.src_qualname.split("#")[0], r.name) for r in facts.references}
-    assert calls == {("g", "f"), ("g", "h"), ("S::S", "make"), ("S", "init"), ("<module>", "compute")}
+    # h(1) calls the local lambda, not a function named h
+    assert calls == {("g", "f"), ("S::S", "make"), ("S", "init"), ("<module>", "compute")}
 
 
 def test_includes_lines_and_flags() -> None:
@@ -372,7 +373,7 @@ def test_the_name_fallback_prefers_a_definition(tmp_path: Path) -> None:
     }  # g has two overloads: ambiguous; stat is a struct and a declared function: ambiguous
 
 
-@pytest.mark.parametrize("change", ["edit", "delete_source", "add_overload", "move_header"])
+@pytest.mark.parametrize("change", ["edit", "delete_source", "add_overload", "move_header", "overload_elsewhere"])
 def test_incremental_equals_full(tmp_path: Path, change: str) -> None:
     root = tmp_path / "cpp_small"
     shutil.copytree(FIXTURE, root)
@@ -387,6 +388,8 @@ def test_incremental_equals_full(tmp_path: Path, change: str) -> None:
         (root / "src" / "more.cpp").write_text("namespace geo { class Vec3 { double norm(int) const {} }; }\n")
     elif change == "move_header":
         (root / "include" / "shapes.hpp").rename(root / "src" / "shapes.hpp")
+    elif change == "overload_elsewhere":  # an overload in a new file changes the confidence of local picks
+        (root / "src" / "more.cpp").write_text("namespace geo { double length(int) { return 1; } }\n")
     index_workspace(root, inc)
     full = Store(tmp_path / "full")
     index_workspace(root, full)
@@ -405,3 +408,163 @@ def test_services_take_cpp() -> None:
         assert "cpp" in services.langs and services.LANG_ALIASES["c++"] == "cpp"
     finally:
         services.close()
+
+
+# ---------------------------------------------------------------- review follow-ups of #55 (ADR-29 addendum)
+
+
+def test_locals_and_data_members_hide_outer_functions() -> None:
+    facts = cpp(
+        "int sq(int x) { return x; }\nvoid cb(int) {}\nint fn(int) { return 0; }\n"
+        "int use(int (*fn)(int)) {\n"
+        "  auto sq = [](int a) { return a; };\n"
+        "  for (auto& op : ops) op(1);\n"
+        "  return sq(2) + fn(3) + ::sq(4);\n"  # the lambda and the parameter; ::sq is the function
+        "}\n"
+        "struct S {\n  void (*cb)(int);\n  int fn;\n"
+        "  void run() { cb(1); this->cb(2); }\n"  # calls through the data member, not ::cb
+        "};\n"
+    )
+    got = [(r.src_qualname.split("#")[0], r.qualifier, r.name, r.local_target) for r in facts.references]
+    assert got == [("use", None, "sq", f"sq#{tag('int', ')')}")]
+    assert "S::cb" not in defs(facts)  # a data member is not a symbol
+
+
+def test_a_method_defined_with_a_stray_semicolon() -> None:
+    facts = cpp("struct S {\n  void e() { go(); };\n  void f() { e(); }\n};\nvoid go() {}\n")
+    e = defs(facts)[f"S::e#{tag(')')}"]
+    assert e.body_hash is not None and e.kind == SymbolKind.METHOD
+    got = [(r.src_qualname.split("#")[0], r.name, r.local_target) for r in facts.references]
+    assert got == [("S::e", "go", f"go#{tag(')')}"), ("S::f", "e", f"S::e#{tag(')')}")]
+
+
+def test_top_level_cv_is_not_part_of_the_tag() -> None:
+    facts = cpp(
+        "void f(int);\nvoid f(const int x) {}\n"  # one function
+        "void g(int* const p) {}\nvoid h(const int* p) {}\nvoid k(const Vec3& v) {}\n"
+        "void m(const std::map<int, int*> v) {}\nvoid n(volatile unsigned const int a) {}\n"
+    )
+    d = defs(facts)
+    assert [k for k in d if k.startswith("f#")] == [f"f#{tag('int', ')')}"]
+    assert f"g#{tag('int*', ')')}" in d
+    assert f"h#{tag('const int*', ')')}" in d  # const on what it points to: part of the type
+    assert f"k#{tag('const Vec3&', ')')}" in d
+    assert f"m#{tag('std::map<int,int*>', ')')}" in d
+    assert f"n#{tag('unsigned int', ')')}" in d
+
+
+def test_out_of_line_definitions_of_a_container_the_file_does_not_define(tmp_path: Path) -> None:
+    files = {
+        "include/geo.hpp": "namespace geo { double length(double x); }\nstruct Vec3 { double norm() const; };\n",
+        "include/counter.hpp": "class Counter { int n; public: Counter(); void reset(); void add(int k); };\n",
+        "src/geo.cpp": "double geo::length(double x) { return x; }\ndouble Vec3::norm() const { return 0; }\n",
+        "src/counter.cpp": (
+            '#include "counter.hpp"\nCounter::Counter() : n(0) {}\nvoid Counter::reset() { n = 0; }\n'
+            "void Counter::add(int k) { n += k; }\nvoid Pool::drain() {}\n"  # Pool is defined nowhere
+        ),
+    }
+    store = _index(tmp_path, files)
+    try:
+        kinds = dict(
+            store._own(
+                """SELECT q.s, s.kind FROM idx.symbols s JOIN idx.strs q ON q.id=s.qualname_sid
+                   JOIN idx.files f ON f.id=s.file_id JOIN idx.strs p ON p.id=f.path_sid WHERE p.s LIKE 'src/%'"""
+            )
+        )
+        assert SymbolKind(kinds["geo::length"]) == SymbolKind.FUNCTION  # geo is a namespace in the index
+        for name in ("Vec3::norm", "Counter::Counter", "Counter::reset", "Counter::add", "Pool::drain"):
+            assert SymbolKind(kinds[name]) == SymbolKind.METHOD, name
+        # The adapter alone takes geo for a class; once the header goes, the index cannot tell either.
+        assert cpp(files["src/geo.cpp"]).definitions[1].kind == SymbolKind.METHOD
+        (tmp_path / "p" / "include" / "geo.hpp").unlink()
+        index_workspace(tmp_path / "p", store, paths=["include/geo.hpp"])
+        row = store._own(
+            "SELECT s.kind FROM idx.symbols s JOIN idx.strs q ON q.id=s.qualname_sid WHERE q.s=?", ("geo::length",)
+        )
+        assert SymbolKind(row[0][0]) == SymbolKind.METHOD
+    finally:
+        store.close()
+
+
+def test_a_later_redeclaration_adds_defaults() -> None:
+    facts = cpp(
+        "void f(int a, int b);\nvoid f(double d) {}\nvoid f(int a, int b = 0);\n"
+        "void g() { f(1); }\n"  # f(int, int = 0) fits too: not f(double)
+    )
+    assert [r.local_target for r in facts.references] == [None]
+
+
+def test_typedef_pointers_and_static_members() -> None:
+    facts = cpp(
+        "typedef struct Q { int a; } Q, *QP;\nstruct C { static int s; };\nint C::s = 3;\nconst int N::k = 1;\n"
+    )
+    d = defs(facts)
+    assert d["QP"].kind == SymbolKind.TYPE_ALIAS and "Q~2" not in d
+    assert (d["C::s"].kind, d["C::s"].parent_qualname, d["C::s"].name) == (SymbolKind.VARIABLE, "C", "s")
+    assert (d["N::k"].kind, d["N::k"].parent_qualname) == (SymbolKind.CONSTANT, "<module>")
+
+
+def test_deeply_nested_files_are_indexed() -> None:
+    deep = "int x = " + "(" * 3000 + "1" + ")" * 3000 + ";\n"
+    facts = cpp(deep + "#ifdef A\n" * 600 + "int y;\n" + "#endif\n" * 600 + "int broken( {\n")
+    assert facts.parse_errors > 0 and facts.parse_error is not None
+    assert "x" in defs(facts)
+
+
+def test_the_name_fallback_compares_overload_tags(tmp_path: Path) -> None:
+    store = _index(
+        tmp_path,
+        {
+            "a.hpp": "int f(int);\nint f(double);\nint parse(const std::string& s);\n",  # f(double): declared only
+            "a.cpp": "int f(int x) { return x; }\nusing namespace std;\nint parse(const string& s) { return 0; }\n",
+            "main.cpp": 'int main() { parse("x"); return f(2.0); }\n',
+        },
+    )
+    try:
+        got = {(d, c) for s, d, k, c in store.edge_snapshot() if s.startswith("cpp:main.cpp:main") and k == "calls"}
+    finally:
+        store.close()
+    # f(int) and the declaration of f(double): ambiguous, not the one definition. parse is spelled two ways:
+    # the definition's tag has no declaration, so it is taken for the header's parse.
+    assert got == {(f"cpp:a.cpp:parse#{tag('const string&', ')')}", "low")}
+
+
+def test_an_overload_in_another_file_makes_a_local_pick_low(tmp_path: Path) -> None:
+    files = {
+        "a.hpp": "void f();\nvoid f(int);\n",
+        "a.cpp": '#include "a.hpp"\nvoid f() {}\nvoid f(int) {}\nvoid g() { f(1); }\n',
+    }
+    store = _index(tmp_path, files)
+    try:
+        conf = {c for s, d, k, c in store.edge_snapshot() if s.startswith("cpp:a.cpp:g") and k == "calls"}
+        assert conf == {"medium"}  # every overload of f is in a.cpp
+        (tmp_path / "p" / "b.cpp").write_text("void f(double) {}\n")
+        index_workspace(tmp_path / "p", store)
+        conf = {c for s, d, k, c in store.edge_snapshot() if s.startswith("cpp:a.cpp:g") and k == "calls"}
+        assert conf == {"low"}  # f(double) in b.cpp may be the one
+        (tmp_path / "p" / "b.cpp").unlink()
+        index_workspace(tmp_path / "p", store, paths=["b.cpp"])
+        conf = {c for s, d, k, c in store.edge_snapshot() if s.startswith("cpp:a.cpp:g") and k == "calls"}
+        assert conf == {"medium"}
+    finally:
+        store.close()
+
+
+def test_a_header_declaration_spelled_another_way_is_no_other_overload(tmp_path: Path) -> None:
+    store = _index(
+        tmp_path,
+        {
+            "a.hpp": "int parse(const std::string& s);\n",
+            "a.cpp": (
+                '#include "a.hpp"\nusing namespace std;\nint parse(const string& s) { return 0; }\n'
+                'int run() { return parse("x"); }\n'
+            ),
+            "b.hpp": "int other(int);\nint other(double);\n",  # other(double) is another overload
+            "b.cpp": "int other(int x) { return x; }\nint go() { return other(1); }\n",
+        },
+    )
+    try:
+        conf = {(s.split(":")[2], c) for s, d, k, c in store.edge_snapshot() if k == "calls"}
+    finally:
+        store.close()
+    assert ("run#e706", "medium") in conf and ("go#e706", "low") in conf
