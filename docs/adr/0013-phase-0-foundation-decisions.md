@@ -1435,4 +1435,10 @@ history is slow, so it cannot be redone on every request, and it must not run th
   re-anchoring's read and write can be overwritten, as the write checks only the symbol. Rules out:
   blocks as graph nodes or tree rows (VIEW-03 inner blocks need their own decision), bookmarks on
   blocks, `else` and `elif` arms as blocks of their own, and prefix or suffix context.
-
+- Addendum (reviews of #170): a nested function or class has blocks of its own only when the index
+  holds it as a symbol (a nested `def`, a named arrow function); blocks in an anonymous callback or
+  lambda are the outer symbol's, so they can take notes. Of two symbols on one line, the one whose
+  definition starts at the symbol's column is used. A shared file holds a block's path and text but
+  not its lines, which change with every edit above it: reading a file keeps the note's own lines when
+  the path holds, else they are unknown (`block_lines` null) until the next pass places it. A change of
+  lines alone publishes `note.anchor_changed`, so clients refresh `block_lines`.

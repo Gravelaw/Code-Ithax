@@ -823,7 +823,7 @@ def test_notes_on_inner_blocks_follow_edits(tmp_path: Path, services: Services) 
     _index(services, wid)
     assert services.get_note(wid, note["id"])["anchor_state"] == "attached"
     changed = [n for e in services.bus.since(start) or [] if e.type == "note.anchor_changed" for n in e.data["notes"]]
-    assert changed.count(note["id"]) == 4
+    assert changed.count(note["id"]) == 5  # new lines, new path, renamed, lost, back
 
     # moved by hand onto another block
     moved = services.update_note(wid, note["id"], symbol_id=make_id("py", "pkg/calc.py", "sort_heavy") + "/for[1]")
@@ -846,11 +846,14 @@ def test_notes_on_blocks_are_shared_as_format_2(tmp_path: Path, services: Servic
     doc = json.loads((folder / f"{on_block}.json").read_text())
     assert doc["format_version"] == 2 and doc["anchor"]["block"]["path"] == "for[1]"
     assert json.loads((folder / f"{plain}.json").read_text())["format_version"] == 1
-    assert notes_share.decode((folder / f"{on_block}.json").read_bytes(), on_block)["anchor_block"]["start"] == 3
+    assert doc["anchor"]["block"] == {"path": "for[1]", "text": LOOP.strip()}  # no lines: they move with every edit
+    read = notes_share.decode((folder / f"{on_block}.json").read_bytes(), on_block)
+    assert (read["anchor_block"]["start"], read["anchor_block"]["end"]) == (None, None)
 
     for bad in (
-        {"path": "for[1]/../x", "text": "", "start": 1, "end": 1},
-        {"path": "for[1]", "text": "", "start": True, "end": 1},
+        {"path": "for[1]/../x", "text": ""},
+        {"path": "for[1]", "text": "", "start": 3, "end": 5},  # lines are never in a file
+        {"path": "for[1]", "text": 3},
         None,
     ):
         broken = dict(doc, anchor=dict(doc["anchor"], block=bad))
@@ -864,3 +867,31 @@ def test_notes_on_blocks_are_shared_as_format_2(tmp_path: Path, services: Servic
     services.sync_notes(wid)
     got = services.get_note(wid, on_block)
     assert (got["body"], got["block_path"]) == ("Loop, edited", "for[1]")
+    assert got["block_lines"] == [3, 5]  # its own lines kept, as the path holds
+
+    # lines above the block move it: the database follows, the file does not change
+    before = (folder / f"{on_block}.json").read_bytes()
+    calc = root / "pkg" / "calc.py"
+    calc.write_text("import os\n\n" + calc.read_text())
+    _index(services, wid)
+    assert services.get_note(wid, on_block)["block_lines"] == [5, 7]
+    assert (folder / f"{on_block}.json").read_bytes() == before
+
+
+def test_block_paths_skip_indexed_inner_symbols_but_not_callbacks(tmp_path: Path, services: Services) -> None:
+    root = tmp_path / "proj"
+    (root / "pkg").mkdir(parents=True)
+    (root / "pkg" / "outer.py").write_text(
+        "def outer(xs):\n    def inner(y):\n        if y:\n            return 1\n    for x in xs:\n        pass\n"
+    )
+    (root / "pkg" / "cb.js").write_text("function run(xs) {\n  xs.forEach((x) => {\n    if (x) { go(x) }\n  })\n}\n")
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    outer = make_id("py", "pkg/outer.py", "outer")
+    assert services.add_note(wid, f"{outer}/for[1]", "x")["block_lines"] == [5, 6]
+    with pytest.raises(CodeIthaxError):  # the if is inner's, an indexed symbol of its own
+        services.add_note(wid, f"{outer}/if[1]", "x")
+    inner = make_id("py", "pkg/outer.py", "outer.inner")
+    assert services.add_note(wid, f"{inner}/if[1]", "x")["block_lines"] == [3, 4]
+    run = make_id("js", "pkg/cb.js", "run")
+    assert services.add_note(wid, f"{run}/if[1]", "in the callback")["block_lines"] == [3, 3]

@@ -50,7 +50,8 @@ def encode(note: dict[str, Any]) -> bytes:
     block = note.get("anchor_block")
     doc = {k: note[k] for k in _KEYS} | {
         "format_version": BLOCK_FORMAT if block else FORMAT,
-        "anchor": ({"block": block} if block else {})
+        # a block's path and text, not its lines: they move with every edit above it (ADR-49 addendum)
+        "anchor": ({"block": {"path": block["path"], "text": block["text"]}} if block else {})
         | {
             "symbol": note["anchor_symbol"],
             "state": note["anchor_state"],
@@ -72,11 +73,10 @@ def _peers_ok(peers: Any) -> bool:
 def _block_ok(block: Any) -> bool:
     return (
         isinstance(block, dict)
-        and set(block) == {"path", "text", "start", "end"}
+        and set(block) == {"path", "text"}
         and isinstance(block["path"], str)
         and all(re.fullmatch(r"[a-z_]+\[\d+\]", p) for p in block["path"].split("/"))
         and isinstance(block["text"], str)
-        and all(isinstance(block[k], int) and not isinstance(block[k], bool) and block[k] > 0 for k in ("start", "end"))
     )
 
 
@@ -113,7 +113,8 @@ def decode(data: bytes, name: str) -> dict[str, Any] | None:
             "anchor_fingerprint": bytes.fromhex(anchor["fingerprint"]) if anchor["fingerprint"] else None,
             "anchor_text": str(anchor["text"] or ""),
             "anchor_peers": anchor["peers"],
-            "anchor_block": anchor.get("block"),
+            # lines not known until the next re-anchoring places it (sync keeps a note's own when the path holds)
+            "anchor_block": {**anchor["block"], "start": None, "end": None} if "block" in anchor else None,
         }
         # the hash of the file as this program writes it, so a file that git or an editor changed only in
         # form (line ends, key order, escapes) is the same note
@@ -223,6 +224,9 @@ def sync(ws: Workspace, deletions: bool = False) -> tuple[dict[str, int], list[s
             export(ws, name)  # both changed: the newer edit wins, here ours
             counts["written"] += 1
             continue
+        mine = (note or {}).get("anchor_block")
+        if theirs["anchor_block"] and mine and mine["path"] == theirs["anchor_block"]["path"]:
+            theirs["anchor_block"] |= {"start": mine["start"], "end": mine["end"]}
         ws.store.put_note(theirs)
         counts["read"] += 1
         came.append(name)

@@ -2,13 +2,15 @@
 
 A block is a compound statement inside a function, method or class: ``if``, ``for``, ``while``, ``do``,
 ``try``, ``with``, ``match`` or ``switch``. Its path segment is ``<kind>[<n>]``, ``n`` counting from 1 the
-blocks of that kind directly in the same parent block, in source order; nested functions and classes are
-symbols of their own, so their blocks are not the outer symbol's. Paths follow the symbol ID format's
+blocks of that kind directly in the same parent block, in source order. A nested function or class that
+the index holds as a symbol of its own (``inner``) keeps its blocks; an anonymous one (a callback, a
+lambda) is part of the outer symbol, so its blocks are the outer symbol's. Paths follow the symbol ID format's
 block part (``.../if[2]/for[1]``). Facts only: the file is parsed here and nothing is stored.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import cache
 
@@ -82,10 +84,19 @@ def _symbol_node(root: Node, lang: str, start_line: int, end_line: int, start_co
     return best
 
 
-def blocks(lang: str, path: str, src: bytes, start_line: int, end_line: int, start_col: int = 0) -> list[Block]:
+def blocks(
+    lang: str,
+    path: str,
+    src: bytes,
+    start_line: int,
+    end_line: int,
+    start_col: int = 0,
+    inner: Iterable[tuple[int, int, int]] = (),
+) -> list[Block]:
     """The inner blocks of the symbol on ``start_line``..``end_line`` of ``src`` whose definition starts at
-    byte column ``start_col``, in source order. Empty for a language without blocks or when no symbol node
-    has those lines."""
+    byte column ``start_col``, in source order. ``inner`` holds the (start line, start column, end line)
+    of the symbols the index holds inside it, whose blocks are their own. Empty for a language without
+    blocks or when no symbol node has those lines."""
     if lang not in _KINDS:
         return []
     tree = _parser(lang, path.endswith(".tsx")).parse(src)
@@ -93,12 +104,17 @@ def blocks(lang: str, path: str, src: bytes, start_line: int, end_line: int, sta
     if top is None:
         return []
     kinds, symbols = _KINDS[lang], _SYMBOLS[lang]
+    own = [((s - 1, c), e - 1) for s, c, e in inner]
+
+    def indexed(n: Node) -> bool:  # a nested symbol the index holds, from its definition (decorators too) on
+        return any(e == n.end_point[0] and first <= tuple(n.start_point) for first, e in own)
+
     found: list[Block] = []
     stack: list[tuple[Node, str]] = [(c, "") for c in reversed(top.children)]
     counts: dict[tuple[str, str], int] = {}
     while stack:
         n, parent = stack.pop()
-        if n.type in symbols:
+        if n.type in symbols and indexed(n):
             continue
         here = parent
         if (kind := kinds.get(n.type)) is not None:
