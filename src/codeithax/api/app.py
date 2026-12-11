@@ -199,6 +199,17 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         such test was discovered, empty items when it was never measured."""
         return await call(services.test_coverage, ws, test)
 
+    @app.post("/api/v1/ws/{ws}/history/walk")
+    async def walk_history(ws: str, limit: int | None = None, started_by: str = "user") -> dict[str, Any]:
+        """Read up to ``limit`` (1000) commits not read before, newest first, into per-symbol changes, as a
+        history.walk job. It runs no project code, so the workspace need not be trusted."""
+        return await call(services.start_history_walk, ws, limit, started_by)
+
+    @app.get("/api/v1/ws/{ws}/history", response_model=m.HistoryOut)
+    async def symbol_history(ws: str, id: str, limit: int = 200) -> dict[str, Any]:
+        """One symbol's changes, newest first, followed back past renames and moves."""
+        return await call(services.get_history, ws, id, limit)
+
     @app.get("/api/v1/ws/{ws}/tests/status", response_model=m.TestStatusOut)
     async def test_status(ws: str) -> dict[str, Any]:
         """Test status of each code symbol a test is linked to: failing, passing or not_run. A symbol left

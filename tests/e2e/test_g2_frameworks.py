@@ -51,6 +51,14 @@ SAMPLES = {
         "test_calc.py::test_later",
         "py:calc.py:add",
     ),
+    "unittest": Sample(  # unittest.TestCase tests, run through the pytest adapter
+        "pytest",
+        "calc.py",
+        "test_calc.py::CalcTest::test_add",
+        "test_calc.py::CalcTest::test_sub",
+        "test_calc.py::CalcTest::test_later",
+        "py:calc.py:add",
+    ),
     "vitest": Sample(
         "vitest",
         "src/calc.js",
@@ -136,7 +144,7 @@ def _project(tmp_path: Path, framework: str) -> Path:
         pytest.skip(why)
     root = tmp_path / framework
     shutil.copytree(FIXTURES / framework, root)
-    if framework == "pytest":
+    if framework in ("pytest", "unittest"):
         make_venv(root)
     elif framework in JS_PACKAGES:
         (root / "node_modules").symlink_to(Path(NODE_MODULES).resolve(), target_is_directory=True)
@@ -170,8 +178,8 @@ def test_discover_run_and_measure_a_real_project(tmp_path: Path, services: Servi
     found = _done(services, wid, services.start_test_discovery(wid)["job_id"])
     # A CMake build folder is used by all three C++ frameworks; each test belongs to one of them.
     others = {f: {"tests": 0, "broken": 0} for f in CPP if f != framework} if framework in CPP else {}
-    assert found["frameworks"] == {framework: {"tests": 2 + skips, "broken": 0}, **others}, found
-    ids = {key: f"{framework}:{runner_id}" for key, runner_id in (("p", s.passed), ("f", s.failed), ("s", s.skipped))}
+    assert found["frameworks"] == {s.framework: {"tests": 2 + skips, "broken": 0}, **others}, found
+    ids = {key: f"{s.framework}:{runner_id}" for key, runner_id in (("p", s.passed), ("f", s.failed), ("s", s.skipped))}
     if not skips:
         del ids["s"]
     listed = {t["id"] for t in services.list_tests(wid, limit=100)["items"]}

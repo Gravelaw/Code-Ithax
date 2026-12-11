@@ -167,7 +167,9 @@ def istanbul_lines(data: dict[str, Any], root: Path) -> CoverageData:
     makes every line a statement and counts a whole range as run, so a statement that starts
     inside a function the run never called is not covered, and nor is a line whose only code is
     the header of such a function (`export function f() {`, which the module's range holds), a
-    blank line or a `//` comment line. Files outside `root` and in node_modules are dropped."""
+    blank line or a `//` comment line. A whole-line statement (line form) that starts inside such a
+    function counts when the line holds code outside it (`}).concat([7]);` after an uncalled
+    callback). Files outside `root` and in node_modules are dropped."""
     out: CoverageData = {}
     for key, entry in data.items():
         if not isinstance(entry, dict):
@@ -182,7 +184,10 @@ def istanbul_lines(data: dict[str, Any], root: Path) -> CoverageData:
         lines: set[int] = set()
         for sid, loc in smap.items():
             start = _pos(loc.get("start") if isinstance(loc, dict) else None)
-            if counts.get(sid, 0) <= 0 or start is None or any(a <= start < b for a, b in uncalled):
+            if counts.get(sid, 0) <= 0 or start is None:
+                continue
+            inside = any(a <= start < b for a, b in uncalled)
+            if inside and not (source is not None and _whole_line(loc, start)):
                 continue
             if source is not None and not _has_code(source, start[0], uncalled):
                 continue
@@ -193,7 +198,11 @@ def istanbul_lines(data: dict[str, Any], root: Path) -> CoverageData:
 
 
 _Pos = tuple[int, int]
-_NO_RUNTIME = re.compile(r"(?:export|default|async|[;,])")
+# What a line keeps once the functions never called are blanked out, and runs nothing: keywords that
+# can come before a function or method header (JavaScript and TypeScript), and separators.
+_NO_RUNTIME = re.compile(
+    r"\b(?:export|default|async|static|get|set|public|private|protected|override|readonly|abstract|declare)\b|[;,]"
+)
 
 
 def istanbul_statements(data: dict[str, Any], root: Path) -> CoverageData:
@@ -229,6 +238,13 @@ def _pos(p: Any) -> _Pos | None:
         return None
 
 
+def _whole_line(loc: Any, start: _Pos) -> bool:
+    """A statement that V8 line-form coverage made of one whole line: from column 0 to the same line's
+    end. Whether it ran is told by the line's text outside the functions never called."""
+    end = _pos(loc.get("end")) if isinstance(loc, dict) else None
+    return start[1] == 0 and end is not None and end[0] == start[0]
+
+
 def _never_called(entry: dict[str, Any]) -> list[tuple[_Pos, _Pos]]:
     """The (start, end) spans of every function the run never called: nothing in one ran (a
     function nested in it cannot run either). A function with no call count is taken as called."""
@@ -253,8 +269,9 @@ def _source_lines(path: Path) -> list[str] | None:
 
 def _has_code(source: list[str], line: int, uncalled: list[tuple[_Pos, _Pos]]) -> bool:
     """Whether `line` holds code outside the functions never called: not when it is blank, a `//`
-    comment, or only the header of such a function with `export`, `default` or `async` before it
-    (a declaration runs nothing; `const f = () => {` still assigns, and stays)."""
+    comment, or only the header of such a function with keywords before it (`export`, `default`,
+    `async`, `static`, `get`, `set` and TypeScript's modifiers, as whole words): a declaration runs
+    nothing; `const f = () => {` still assigns, and stays."""
     if not 1 <= line <= len(source):
         return True
     text = source[line - 1]
