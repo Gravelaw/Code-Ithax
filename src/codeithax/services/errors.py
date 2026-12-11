@@ -259,15 +259,25 @@ def trace(ws: Workspace, text: str, source: str = "paste") -> dict[str, Any]:
     return {**get(ws, error_id), "repeated": repeated}
 
 
-def _failure_text(message: str | None, stack: str) -> str:
-    """A failing test's trace: a pytest report as it is; a JavaScript stack (``    at`` lines) after its
-    message, as Node prints an error, the message naming no type making it an ``Error``."""
+_JS_TYPE = re.compile(r"^([A-Z][\w$]*(?: \[[A-Z_]+\])?): ")  # TypeError: , AssertionError [ERR_ASSERTION]:
+
+
+def _failure(message: str | None, stack: str) -> tuple[str, tuple[str, python.ParsedError] | None]:
+    """A failing test's trace text and what it parses to. A pytest report is a trace as it is. A JavaScript
+    stack (``    at`` lines) follows its message, as Node prints an error; the type is the one the
+    message's first line names (``TypeError: ...``), else ``Error``, and the message is the rest, kept
+    whole: a matcher's ``Expected: 3`` lines below it never become the type."""
     if not stack.lstrip().startswith("at "):
-        return stack
-    head = (message or "").strip() or "Error"
-    if node.parse(f"{head}\n{stack}") is None:
-        head = f"Error: {head}"
-    return f"{head}\n{stack}"
+        text = stack[-MAX_TRACE:]
+        return text, _parse(text)
+    msg = (message or "").strip()
+    text = f"{msg}\n{stack}"[-MAX_TRACE:] if msg else stack[-MAX_TRACE:]
+    parsed = node.parse(f"Error: -\n{stack}"[-MAX_TRACE:])
+    if parsed is None:
+        return text, None
+    m = _JS_TYPE.match(msg)
+    parsed.type, parsed.message = (m.group(1), msg[m.end() :]) if m else ("Error", msg)
+    return text, ("javascript", parsed)
 
 
 def capture_failures(ws: Workspace, run_id: str, failures: list[tuple[str, str | None, str]]) -> list[tuple[str, bool]]:
@@ -281,8 +291,8 @@ def capture_failures(ws: Workspace, run_id: str, failures: list[tuple[str, str |
     with ws.index_lock:
         new = 0
         for test_id, message, stack in failures:
-            text = _failure_text(message, stack)[-MAX_TRACE:]
-            if (found := _parse(text)) is None:
+            text, found = _failure(message, stack)
+            if found is None:
                 continue
             error_id, repeated, kept = _store(ws, text, *found, "test", (test_id, run_id))
             new += kept

@@ -16,7 +16,7 @@ from codeithax.core.logging import redact
 from codeithax.core.models import Confidence, EdgeKind
 from codeithax.errors import node, python
 from codeithax.services.core import Services
-from codeithax.services.errors import _failure_text
+from codeithax.services.errors import _failure
 
 PLAIN = """\
 Traceback (most recent call last):
@@ -619,10 +619,27 @@ def test_bare_file_names_map_in_python_traces_when_one_indexed_file_has_the_name
 
 def test_a_failing_tests_stack_reads_as_a_trace() -> None:
     stack = "    at total (/p/calc.js:6:10)\n    at Context.<anonymous> (/p/calc.test.js:4:5)"
-    typed = node.parse(_failure_text("AssertionError: expected 2 to be 3", stack))
-    assert typed is not None and (typed.type, typed.message) == ("AssertionError", "expected 2 to be 3")
-    bare = node.parse(_failure_text("expected 2 to be 3", stack))  # Mocha's message names no type
-    assert bare is not None and (bare.type, bare.message) == ("Error", "expected 2 to be 3")
-    assert [f.name for f in bare.frames] == ["<anonymous>", "total"]
+
+    def read(message: str) -> tuple[str, str, list[str]]:
+        _, found = _failure(message, stack)
+        assert found is not None and found[0] == "javascript"
+        return found[1].type, found[1].message, [f.name for f in found[1].frames]
+
+    assert read("AssertionError: expected 2 to be 3") == (
+        "AssertionError",
+        "expected 2 to be 3",
+        ["<anonymous>", "total"],
+    )
+    assert read("expected 2 to be 3")[:2] == ("Error", "expected 2 to be 3")  # Mocha's message names no type
+    # Jest's matcher message spans lines; its "Expected: 3" is no type, and the message is kept whole
+    jest = "expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2"
+    assert read(jest)[:2] == ("Error", jest)
+    typed = "AssertionError [ERR_ASSERTION]: values differ:\n\nReceived: 2"
+    assert read(typed)[:2] == ("AssertionError [ERR_ASSERTION]", "values differ:\n\nReceived: 2")
     report = "/p/test_a.py:5: in test_a\n    f()\nE   ValueError: x\n"
-    assert _failure_text("ValueError: x", report) == report  # a pytest report is a trace as it is
+    text, found = _failure("ValueError: x", report)  # a pytest report is a trace as it is
+    assert text == report and found is not None and found[1].type == "ValueError"
+    assert _failure("boom", "gtest.cc:12: Failure\nExpected equality") == (
+        "gtest.cc:12: Failure\nExpected equality",
+        None,
+    )

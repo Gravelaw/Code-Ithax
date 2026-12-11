@@ -1543,9 +1543,10 @@ history is slow, so it cannot be redone on every request, and it must not run th
 - Addendum 3 (errors from failing tests, TRACE-01): a test run stores the error of each failing test
   whose result carries a stack, with source `test` and the test's ID and the run's job ID (`errors.test_id`
   and `run_id`, state.db version 15; a repeat takes the latest test and run). A pytest result's stack is
-  pytest's long report, which ADR-50 already reads. A JavaScript result's stack (`    at` lines) is read
-  after its message, as Node prints an error; a message that names no type (Mocha's `expected 2 to equal
-  3`) makes it an `Error`. A stack no parser reads (a C++ assertion with no frames) stores no error. The
+  pytest's long report, which ADR-50 already reads. A JavaScript result's stack (`    at` lines) gives the
+  frames; the type is the one the message's first line names (`TypeError: ...`, `AssertionError
+  [ERR_ASSERTION]: ...`), else `Error` (Mocha's `expected 2 to equal 3`, Jest's `expect(received).toBe(...)`),
+  and the message is the rest of it, kept whole, so a matcher's `Expected: 3` line is never the type. A stack no parser reads (a C++ assertion with no frames) stores no error. The
   errors are stored at the end of the run, after its results, and each is announced as `error.traced`;
   the run's result counts them (`errors`). A result the runner made up for a test that never reported
   (stopped, timed out, could not start) stores none: it says nothing about the code. Their calls are

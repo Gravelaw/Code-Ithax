@@ -12,8 +12,10 @@ import pytest
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.models import Confidence, EdgeKind
 from codeithax.core.trust import set_trusted
+from codeithax.lang.base import TestResult as Result
 from codeithax.services.core import Services
 from codeithax.services.testing import symbol_for
+from codeithax.tests_sub.adapters.pytest_adapter import PytestAdapter
 from conftest import make_venv
 
 
@@ -241,3 +243,24 @@ def test_failing_tests_errors_are_captured_with_their_calls(project: Path, servi
     boom = services.get_error(wid, boom["id"])
     assert (boom["count"], boom["run_id"]) == (2, again)
     assert services.list_errors(wid)["total"] == 2
+
+
+def test_made_up_results_and_unreadable_stacks_store_no_error(
+    project: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    trace = 'Traceback (most recent call last):\n  File "calc.py", line 2, in add\n    pass\nTypeError: boom\n'
+
+    def run(self: PytestAdapter, project: object, tests: object, opts: object) -> Iterator[Result]:
+        yield Result("test_calc.py::test_add", "error", 0, "No result: stopped or timed out.", trace)
+        yield Result("test_calc.py::test_fail", "failed", 1, "assert 2 == 3", "no frames here")
+
+    monkeypatch.setattr(PytestAdapter, "run", run)
+    set_trusted(project, True)
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_test_discovery(wid)["job_id"], timeout=60)
+    mark = services.bus.seq
+    job = services.start_test_run(wid, ["pytest:test_calc.py::test_add", "pytest:test_calc.py::test_fail"])["job_id"]
+    services.jobs.wait(job, timeout=60)
+    assert services.job_status(wid, job)["result"]["errors"] == 0
+    assert services.list_errors(wid)["total"] == 0
+    assert not [e for e in services.bus.since(mark) or [] if e.type == "error.traced"]
