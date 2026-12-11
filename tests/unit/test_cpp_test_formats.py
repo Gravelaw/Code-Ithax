@@ -188,6 +188,13 @@ def test_llvm_and_gcov_coverage() -> None:
     assert f.parse_lcov(lcov, ROOT, drop={"tests/calc_gtest.cpp"}) == {"src/calc.cpp": [4, 5, 6]}
     assert f.parse_lcov(lcov, Path("/elsewhere")) == {}
     assert f.parse_gcov(_read("gcov-adds.json"), ROOT) == {"src/calc.cpp": [4, 5]}
+    # Every line the tool lists, run or not, is a line a test could reach (ADR-39); dropped files are not.
+    listed: dict[str, set[int]] = {}
+    f.parse_lcov(lcov, ROOT, drop={"tests/calc_gtest.cpp"}, lines_of=listed)
+    assert listed == {"src/calc.cpp": {4, 5, 6, 8, 9, 10, 11, 12, 13}}
+    gcov_listed: dict[str, set[int]] = {}
+    assert f.parse_gcov(_read("gcov-adds.json"), ROOT, lines_of=gcov_listed) == {"src/calc.cpp": [4, 5]}
+    assert gcov_listed == {"src/calc.cpp": {4, 5, 8, 9, 10, 12}}  # lines that never ran too
     with pytest.raises(ValueError):
         f.parse_gcov('{"files": [1]}', ROOT)
     with pytest.raises(ValueError):

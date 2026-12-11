@@ -218,6 +218,7 @@ def test_coverage_of_one_test_from_an_llvm_profile(fake: Fake, project: SubProje
     fake.calls.clear()
     fake.gtest_run = "gtest-one.json"
     assert g.run_with_coverage(project, cases[0], RunOptions()) == {"src/calc.cpp": [4, 5, 6]}
+    assert g.executable_lines(project) == {"src/calc.cpp": [4, 5, 6, 8, 9, 10, 11, 12, 13]}  # ADR-39
     run, merge, export = fake.runs
     assert run["env"]["LLVM_PROFILE_FILE"].endswith("prof-%p.profraw")
     assert run["cmd"][1] == "--gtest_filter=Calc.Adds"
@@ -253,6 +254,7 @@ def test_coverage_from_gcov_data_in_the_scratch_folder(fake: Fake, project: SubP
     cases = g.discover(project)
     fake.calls.clear()
     assert g.run_with_coverage(project, cases[0], RunOptions()) == {"src/calc.cpp": [4, 5]}
+    assert g.executable_lines(project) == {"src/calc.cpp": [4, 5, 8, 9, 10, 12]}
     run, gcov = fake.runs
     data = Path(gcov["cmd"][-1])
     assert gcov["cmd"][:3] == ["gcov", "--json-format", "--stdout"]

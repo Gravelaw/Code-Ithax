@@ -854,7 +854,11 @@ class Services:
         try:
             job_id = str(start(wid, args["test_ids"], "agent")["job_id"])
         except Exception as e:
-            approvals.restore(ws, go)
+            stale = isinstance(e, CodeIthaxError) and e.code in {"not_found", "bad_request"}
+            if not stale:  # a retry may start it: the user's yes is given back
+                approvals.restore(ws, go)
+            elif go.approval_id and isinstance(e, CodeIthaxError):  # the allowed tests are gone: no retry can
+                e.detail = f"{e.detail}; ask again without approval_id"  # start it
             why = e.code if isinstance(e, CodeIthaxError) else type(e).__name__
             ws.store.log_agent_activity(client, "run_tests", json.dumps(args, sort_keys=True), f"not started: {why}")
             raise

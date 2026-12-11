@@ -74,6 +74,7 @@ class CppAdapter:
         self._known: dict[Path, list[TestCase]] = {}
         self._places: dict[str, tuple[Path, dict[str, str]]] = {}  # executable -> CTest's cwd and env
         self._cut: set[str] = set()
+        self._statements: dict[str, set[int]] = {}  # lines the coverage runs listed, run or not (ADR-39)
 
     def detect(self, project: SubProject) -> bool:
         raise NotImplementedError
@@ -202,6 +203,11 @@ class CppAdapter:
     ) -> dict[str, CoverageData] | None:
         return None  # one process per test (architecture, per-framework commands)
 
+    def executable_lines(self, project: SubProject) -> CoverageData:
+        """The lines this adapter's coverage runs listed as code, run or not (LCOV ``DA``, gcov lines),
+        per file (TEST-07, ADR-39)."""
+        return {path: sorted(lines) for path, lines in sorted(self._statements.items()) if path}
+
     def _coverage_env(self, tmp: Path) -> dict[str, str]:
         return {
             "LLVM_PROFILE_FILE": str(tmp / "prof-%p.profraw"),
@@ -224,7 +230,7 @@ class CppAdapter:
             res = self._exec(export, build, opts, out=LCOV_MAX_BYTES)
             if res.returncode != 0 or len(res.stdout) >= LCOV_MAX_BYTES:  # failed, or cut short: no partial lines
                 return None
-            return fmt.parse_lcov(res.stdout.decode("utf-8", "replace"), project.root, drop)
+            return fmt.parse_lcov(res.stdout.decode("utf-8", "replace"), project.root, drop, self._statements)
         gcov = shutil.which("gcov") if os.name != "nt" else None  # GCOV_PREFIX mirrors POSIX paths
         datas = sorted((tmp / "gcov").rglob("*.gcda"))
         if not datas or gcov is None:
@@ -240,7 +246,7 @@ class CppAdapter:
             if res.returncode == 0:
                 docs.append(res.stdout)
         try:
-            return fmt.parse_gcov(b"\n".join(docs), project.root, drop) if docs else None
+            return fmt.parse_gcov(b"\n".join(docs), project.root, drop, self._statements) if docs else None
         except ValueError:
             return None
 

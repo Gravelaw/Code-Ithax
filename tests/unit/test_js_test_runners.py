@@ -172,6 +172,32 @@ def test_istanbul_coverage_gives_lines_that_ran(name: str, lines: list[int]) -> 
     assert not {6, 10} & set(cov["src/geometry.js"])
 
 
+@pytest.mark.parametrize(
+    ("name", "statements", "unreached"),
+    [
+        ("coverage-vitest.json", [2, 6, 10, 13], [6, 10]),
+        # V8: every line with code is a statement; perimeter and unused never ran, headers included.
+        ("coverage-jest.json", [1, 2, 3, 5, 6, 7, 9, 10, 11, 13], [5, 6, 7, 9, 10, 11]),
+        ("coverage-c8.json", [1, 2, 3, 5, 6, 7, 9, 10, 11, 13], [5, 6, 7, 9, 10, 11]),
+        ("coverage-nyc.json", [2, 6, 10, 13], [6, 10]),
+    ],
+)
+def test_istanbul_statements_are_what_a_test_could_reach(
+    tmp_path: Path, name: str, statements: list[int], unreached: list[int]
+) -> None:
+    """Statement lines (ADR-39) and covered lines share one line space, so the lines no test reached are
+    the statements less the covered lines: the functions that never ran. Blank lines hold none."""
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "geometry.js").write_text((REPORTS.parent / "project" / "src" / "geometry.js").read_text())
+    raw = report(name).decode().replace("/work/proj", str(tmp_path).replace("\\", "/"))
+    proj = SubProject(tmp_path, "proj", "node")
+    tests = ["mtest/geometry.spec.js"]
+    got = Vitest().parse_statements(raw, proj, tests)
+    assert got == {"src/geometry.js": statements}
+    covered = Vitest().parse_coverage(raw, proj, tests)["src/geometry.js"]
+    assert sorted(set(statements) - set(covered)) == unreached
+
+
 def test_coverage_drops_node_modules_and_files_outside_the_project() -> None:
     stmt = {"statementMap": {"0": {"start": {"line": 3, "column": 0}, "end": {"line": 3, "column": 1}}}, "s": {"0": 2}}
     data = {
