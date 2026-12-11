@@ -14,8 +14,9 @@ import pytest
 
 from codeithax.lang.base import SubProject
 from codeithax.lang.base import TestCase as Case
-from codeithax.tests_sub.js import RUNNERS, Jest, Mocha, Vitest
+from codeithax.tests_sub.js import RUNNERS, Jest, JsRunner, Mocha, Vitest, runners
 from codeithax.tests_sub.js.common import (
+    RunnerMissing,
     bin_argv,
     istanbul_lines,
     js_escape,
@@ -214,6 +215,13 @@ def test_jest_coverage_run_flags_tests_its_name_filter_also_matched() -> None:
 # Commands
 
 
+@pytest.fixture
+def installed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every runner resolves to `node /nm/<package>.js` (bin_argv has its own test below)."""
+    monkeypatch.setattr(runners, "bin_argv", lambda root, package, top=None: ["node", f"/nm/{package}.js"])
+
+
+@pytest.mark.usefixtures("installed")
 def test_vitest_commands() -> None:
     v = Vitest()
     cases = v.parse_discovery(report("vitest-list.json"), PROJ)
@@ -227,11 +235,15 @@ def test_vitest_commands() -> None:
     assert not re.match(pattern, "geometry > perimeter > fails")
     cov = v.coverage_command(PROJ, cases[0], SCRATCH)
     assert cov.argv[-1] == F and "--coverage.provider=v8" in cov.argv and "--coverage.reporter=json" in cov.argv
+    # Without it a failing test writes no coverage (Vitest's default).
+    assert "--coverage.reportOnFailure" in cov.argv
+    assert disc.argv[:2] == run.argv[:2] == cov.argv[:2] == ["node", "/nm/vitest.js"]
     assert (
         cov.coverage_dir == SCRATCH / "coverage" and f"--coverage.reportsDirectory={SCRATCH / 'coverage'}" in cov.argv
     )
 
 
+@pytest.mark.usefixtures("installed")
 def test_jest_commands() -> None:
     j = Jest()
     cases = j.parse_discovery(report("jest-discover.json"), PROJ)
@@ -239,22 +251,39 @@ def test_jest_commands() -> None:
     assert "--testNamePattern=(?!)" in disc.argv and "--testLocationInResults" in disc.argv and "--ci" in disc.argv
     run = j.run_command(PROJ, [cases[0]], SCRATCH)
     assert run.argv[-2:] == ["--runTestsByPath", F]
-    assert run.argv[run.argv.index("-t") + 1] == "^(?:geometry(?: )computes area)$"
+    assert run.argv[run.argv.index("-t") + 1] == "^(?:geometry(?: > | )computes area)$"
     cov = j.coverage_command(PROJ, cases[0], SCRATCH)
     assert cov.argv[-2:] == ["--runTestsByPath", F]
     assert {"--coverage", "--coverageProvider=v8", "--coverageReporters=json"} <= set(cov.argv)
 
 
+@pytest.mark.usefixtures("installed")
 def test_mocha_commands_and_c8() -> None:
     m = Mocha()
     cases = m.parse_discovery(report("mocha-dry.json"), PROJ)
     assert m.discover_command(PROJ, SCRATCH).argv[-1] == "--dry-run"
     run = m.run_command(PROJ, [cases[1]], SCRATCH)
     assert run.argv[-3:] == ["--grep", "^(?:geometry perimeter of a square)$", M]
+    assert run.argv[:2] == ["node", "/nm/mocha.js"]
     assert run.argv[run.argv.index("--reporter-option") + 1] == f"output={SCRATCH / 'report.json'}"
     cov = m.coverage_command(PROJ, cases[1], SCRATCH)
-    assert cov.argv[:5] == ["npx", "--no-install", "c8", "--reporter=json", f"--report-dir={SCRATCH / 'coverage'}"]
-    assert cov.argv[5:] == run.argv
+    assert cov.argv[:4] == ["node", "/nm/c8.js", "--reporter=json", f"--report-dir={SCRATCH / 'coverage'}"]
+    assert cov.argv[4:] == run.argv
+
+
+@pytest.mark.usefixtures("installed")
+@pytest.mark.parametrize("runner", [Jest, Mocha])
+def test_a_title_with_the_separator_in_it_is_still_selected(runner: type[JsRunner]) -> None:
+    # Jest and Mocha join titles with a space; the ID splits a title holding " > " in two.
+    case = Case(id=f"{F}::suite > a > b", framework=runner.framework, file=F, name="b")
+    argv = runner().run_command(PROJ, [case], SCRATCH).argv
+    pattern = argv[argv.index("-t" if runner is Jest else "--grep") + 1]
+    assert re.match(pattern, "suite a > b") and re.match(pattern, "suite a b")
+
+
+def test_mocha_coverage_drops_the_test_files() -> None:
+    cov = Mocha().parse_coverage(report("coverage-c8.json"), PROJ, test_files=[M])
+    assert list(cov) == ["src/geometry.js"]
 
 
 def test_name_patterns_escape_and_match_each_placeholders() -> None:
@@ -326,18 +355,36 @@ def test_detect_survives_a_broken_package_json(tmp_path: Path) -> None:
     assert uses(tmp_path, "jest", ("jest.config.js",))
 
 
-def test_bin_prefers_the_nearest_project_copy_within_the_workspace(tmp_path: Path) -> None:
+def _install(at: Path, package: str, bin_field: object, entry: str) -> Path:
+    pkg = at / "node_modules" / package
+    (pkg / entry).parent.mkdir(parents=True, exist_ok=True)
+    (pkg / entry).write_text("")
+    (pkg / "package.json").write_text(json.dumps({"name": package, "bin": bin_field}))
+    return pkg / entry
+
+
+def test_bin_runs_the_nearest_project_copy_with_node(tmp_path: Path) -> None:
     ws = tmp_path / "ws"
-    pkg = ws / "packages" / "app"
-    pkg.mkdir(parents=True)
-    hoisted = ws / "node_modules" / ".bin"
-    hoisted.mkdir(parents=True)
-    (hoisted / "vitest").write_text("")
-    assert bin_argv(pkg, "vitest", ws) == [str(hoisted / "vitest")]
-    # Never above the workspace root, and without a copy npx must not download one.
-    assert bin_argv(pkg, "vitest", pkg) == ["npx", "--no-install", "vitest"]
-    assert bin_argv(pkg, "vitest") == ["npx", "--no-install", "vitest"]
-    own = pkg / "node_modules" / ".bin"
-    own.mkdir(parents=True)
-    (own / "vitest").write_text("")
-    assert bin_argv(pkg, "vitest", ws) == [str(own / "vitest")]
+    app = ws / "packages" / "app"
+    app.mkdir(parents=True)
+    hoisted = _install(ws, "vitest", {"vitest": "./vitest.mjs"}, "vitest.mjs")
+    # The entry runs with node, never a .bin shim: on Windows that is a .cmd file run by cmd.exe.
+    assert bin_argv(app, "vitest", ws) == ["node", str(hoisted)]
+    own = _install(app, "vitest", {"vitest": "./vitest.mjs"}, "vitest.mjs")
+    assert bin_argv(app, "vitest", ws) == ["node", str(own)]
+    jest = _install(ws, "jest", "./bin/jest.js", "bin/jest.js")  # `bin` as a string
+    assert bin_argv(app, "jest", ws) == ["node", str(jest)]
+
+
+def test_a_missing_runner_is_never_downloaded(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    app = ws / "app"
+    app.mkdir(parents=True)
+    _install(tmp_path, "vitest", {"vitest": "./vitest.mjs"}, "vitest.mjs")  # above the workspace
+    with pytest.raises(RunnerMissing, match="vitest is not installed"):
+        bin_argv(app, "vitest", ws)
+    with pytest.raises(RunnerMissing):
+        bin_argv(app, "vitest")
+    _install(app, "mocha", {"other": "./x.js"}, "x.js")  # no bin entry named after the package
+    with pytest.raises(RunnerMissing):
+        bin_argv(app, "mocha", ws)

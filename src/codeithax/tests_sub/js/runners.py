@@ -8,6 +8,7 @@ their V8 provider, Mocha under c8. All three write Istanbul's coverage-final.jso
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -46,9 +47,14 @@ class JsRunner:
     def bin(self, project: SubProject) -> list[str]:
         return bin_argv(project.root, self.package, self.top)
 
-    def parse_coverage(self, raw: bytes | str, project: SubProject) -> CoverageData:
+    def parse_coverage(self, raw: bytes | str, project: SubProject, test_files: Iterable[str] = ()) -> CoverageData:
+        """Covered lines per file, without `test_files` (the discovered test files): c8 covers
+        the spec file that ran, and its registration lines are no code under test."""
         data = load_json(raw)
-        return istanbul_lines(data, project.root) if isinstance(data, dict) else {}
+        cov = istanbul_lines(data, project.root) if isinstance(data, dict) else {}
+        for f in test_files:
+            cov.pop(f, None)
+        return cov
 
     def all_results(self, data: Any, project: SubProject) -> list[TestResult]:
         """Every test the report names, before `select` keeps the ones asked for."""
@@ -117,6 +123,7 @@ class Vitest(JsRunner):
             "--coverage.enabled",
             "--coverage.provider=v8",
             "--coverage.reporter=json",
+            "--coverage.reportOnFailure",  # off by default: a failing test would leave no coverage
             f"--coverage.reportsDirectory={cov}",
             test.file,
         ]
@@ -155,7 +162,7 @@ class Jest(JsRunner):
 
     def run_command(self, project: SubProject, tests: list[TestCase], scratch: Path) -> Command:
         out = scratch / REPORT
-        argv = [*self._base(project, out), "-t", name_pattern(tests, seps=(" ",)), "--runTestsByPath"]
+        argv = [*self._base(project, out), "-t", name_pattern(tests), "--runTestsByPath"]
         return Command([*argv, *self.files(tests)], project.root, report=out)
 
     def coverage_command(self, project: SubProject, test: TestCase, scratch: Path) -> Command:
@@ -208,7 +215,7 @@ class Mocha(JsRunner):
 
     def run_command(self, project: SubProject, tests: list[TestCase], scratch: Path) -> Command:
         out = scratch / REPORT
-        argv = [*self._base(project, out), "--grep", name_pattern(tests, seps=(" ",)), *self.files(tests)]
+        argv = [*self._base(project, out), "--grep", name_pattern(tests), *self.files(tests)]
         return Command(argv, project.root, report=out)
 
     def coverage_command(self, project: SubProject, test: TestCase, scratch: Path) -> Command:

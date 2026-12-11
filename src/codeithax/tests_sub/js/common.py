@@ -201,19 +201,28 @@ def uses(root: Path, package: str, configs: tuple[str, ...]) -> bool:
     return any((root / c).is_file() for c in configs)
 
 
-def bin_argv(root: Path, tool: str, top: Path | None = None) -> list[str]:
-    """The project's own copy of a runner (TEST-08): the nearest node_modules/.bin from `root` up
-    to `top` (the workspace root, where workspaces hoist it), else `npx --no-install`, which
-    never downloads a package."""
+class RunnerMissing(LookupError):
+    """The project has no copy of the runner. Code-Ithax never installs or downloads one."""
+
+
+def bin_argv(root: Path, package: str, top: Path | None = None) -> list[str]:
+    """`node <entry>` for the project's own copy of a runner (TEST-08): the nearest
+    node_modules/<package> from `root` up to `top` (the workspace root, where workspaces hoist
+    it), its entry point read from the `bin` of its package.json. Starting the entry with node,
+    not the .bin shim, keeps cmd.exe out on Windows, where a `.cmd` shim would read `^ | % &`
+    in a name filter as its own syntax. Raises RunnerMissing when no copy is found."""
     dirs = [root]
     if top is not None and root.is_relative_to(top):
         dirs += [p for p in root.parents if p.is_relative_to(top)]
     for d in dirs:
-        for name in (tool, f"{tool}.cmd"):
-            candidate = d / "node_modules" / ".bin" / name
-            if candidate.is_file():
-                return [str(candidate)]
-    return ["npx", "--no-install", tool]
+        pkg_dir = d / "node_modules" / package
+        meta = package_json(pkg_dir)
+        entry = meta.get("bin")
+        if isinstance(entry, dict):
+            entry = entry.get(package)
+        if isinstance(entry, str) and (pkg_dir / entry).is_file():
+            return ["node", str(pkg_dir / entry)]
+    raise RunnerMissing(f"{package} is not installed in this project (node_modules/{package})")
 
 
 def matches(case: TestCase, result_id: str) -> bool:
