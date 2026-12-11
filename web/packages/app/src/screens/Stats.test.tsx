@@ -195,6 +195,10 @@ function setup(trend: unknown = TREND) {
                 }
               : {}),
             // A file as the filter: its tests carry the file's folder.
+            // A file at the project root has no folder: its key is "".
+            ...(prefix === "test_x.py"
+              ? { folder: [{ key: "", tests: { ...counts, passed: 1, runnable: 1, discovered: 1 } }] }
+              : {}),
             ...(prefix === "tests/test_a.py"
               ? { folder: [{ key: "tests", tests: { ...counts, passed: 1, runnable: 1, discovered: 1 } }] }
               : {}),
@@ -301,6 +305,17 @@ describe("project stats", () => {
     await waitFor(async () =>
       expect((await rows("Tests by folder")).slice(1).map((r) => r.split("|")[0])).toEqual(["(this file)"]),
     );
+    await user.clear(field);
+    await user.type(field, "test_x.py{Enter}");
+    await waitFor(async () =>
+      expect((await rows("Tests by folder")).slice(1).map((r) => r.split("|")[0])).toEqual(["(this file)"]),
+    );
+    expect(
+      requests
+        .filter((u) => u.pathname.endsWith("/tests/summary"))
+        .at(-1)
+        ?.searchParams.get("prefix"),
+    ).toBe("test_x.py");
     expect(
       requests
         .filter((u) => u.pathname.endsWith("/tests/summary"))

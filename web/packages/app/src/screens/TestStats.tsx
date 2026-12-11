@@ -23,7 +23,8 @@ const groupName = (by: GroupBy, key: string, prefix: string) => {
   if (prefix === "") return key || "(top level)";
   if (key === prefix) return "(right here)";
   // A file as the filter: its tests carry the file's folder, which holds the file, not the other way round.
-  return prefix.startsWith(`${key}/`) ? "(this file)" : key;
+  // A file at the project root has no folder: its key is "".
+  return key === "" || prefix.startsWith(`${key}/`) ? "(this file)" : key;
 };
 
 const fmt = new Intl.NumberFormat("en");

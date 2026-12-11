@@ -3,6 +3,7 @@ import { useState } from "react";
 import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
+import { ClusterPanel } from "./overview/ClusterPanel.tsx";
 import { BOX, layout, type Placed } from "./overview/layout.ts";
 import "./overview/overview.css";
 import { Panes } from "./Panes.tsx";
@@ -101,8 +102,17 @@ export function OverviewScreen() {
     },
   });
   const drawn = graph.data ? layout(graph.data.nodes, graph.data.edges) : undefined;
-  // Cluster nodes are named by the server; their ids ("cluster:<id>") are not for people.
-  const names = new Map((graph.data?.nodes ?? []).filter((n) => n.name).map((n) => [n.id, n.name as string]));
+  // Cluster nodes are named by the server; their ids ("cluster:<id>") are not for people. Names come from
+  // shared words, so two clusters can share one: those also carry their folder.
+  const named = (graph.data?.nodes ?? []).filter((n) => n.name);
+  const uses = new Map<string, number>();
+  for (const n of named) uses.set(n.name as string, (uses.get(n.name as string) ?? 0) + 1);
+  const names = new Map(
+    named.map((n) => [
+      n.id,
+      (uses.get(n.name as string) ?? 0) > 1 ? `${n.name} (${n.folder || "project root"})` : (n.name as string),
+    ]),
+  );
   const folderOf = new Map((graph.data?.nodes ?? []).map((n) => [n.id, n.folder ?? ""]));
   const label = (id: string) => names.get(id) ?? relative(id, prefix);
   const at = new Map((drawn?.placed ?? []).map((p) => [p.id, p]));
@@ -119,10 +129,10 @@ export function OverviewScreen() {
       setSelected(undefined);
     } else setSelected(n.id === selected ? undefined : n.id);
   };
-  // Stepping back to a path shows the folders under it.
+  // Stepping back to a path shows the folders under it, or the clusters there when clusters are shown.
   const goTo = (p: string) => {
     setPrefix(p);
-    setLevel("folder");
+    setLevel(level === "cluster" || cluster ? "cluster" : "folder");
     setDirect(false);
     setCluster(undefined);
     setSelected(undefined);
@@ -145,12 +155,21 @@ export function OverviewScreen() {
       title="Overview"
       meta={graph.data ? `${graph.data.nodes.length} ${noun} · ${drawn?.links.length ?? 0} dependencies` : undefined}
       inspector={
-        <p className="cx-empty">
-          {level === "cluster"
-            ? "Clusters group files that use each other most. Click a cluster to see its files."
-            : "Click a folder to see its files."}{" "}
-          Edge width grows with the number of uses.
-        </p>
+        cluster ? (
+          <ClusterPanel
+            key={cluster.id}
+            ws={ws}
+            id={cluster.id}
+            onRenamed={(name) => setCluster((c) => (c ? { ...c, name } : c))}
+          />
+        ) : (
+          <p className="cx-empty">
+            {level === "cluster"
+              ? "Clusters group files that use each other most. Click a cluster to see its files."
+              : "Click a folder to see its files."}{" "}
+            Edge width grows with the number of uses.
+          </p>
+        )
       }
     >
       <nav aria-label="Path" className="cx-crumbs">

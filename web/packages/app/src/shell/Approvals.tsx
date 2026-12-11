@@ -4,12 +4,18 @@ import { useId, useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import type { Workspace } from "../model.ts";
+import { symbolName } from "../screens/notes/NoteParts.tsx";
 
 type Approval = components["schemas"]["ApprovalOut"];
 
-/** What an agent asks to do, in words: which tests, and whether with coverage (ADR-37). */
+/** What an agent asks to do, in words: which tests, and whether with coverage (ADR-37), or which symbol a
+ * note goes on. */
 export function requestWords(a: Approval): string {
-  const args = a.arguments as { test_ids?: string[] | null; with_coverage?: boolean };
+  const args = a.arguments as { test_ids?: string[] | null; with_coverage?: boolean; symbol_id?: unknown };
+  if (a.tool === "add_note")
+    return typeof args.symbol_id === "string" && args.symbol_id
+      ? `${a.client} asks to add this note on ${symbolName(args.symbol_id)}.`
+      : `${a.client} asks to add this note.`;
   const ids = Array.isArray(args.test_ids) ? args.test_ids : null;
   const what =
     a.tool === "run_tests"
@@ -20,7 +26,18 @@ export function requestWords(a: Approval): string {
   return `${a.client} asks to ${what}${args.with_coverage ? " with coverage" : ""}.`;
 }
 
-/** One pending request, with the tests it names and Allow and Deny. */
+/** The note an agent's add_note would write: its symbol, text and tags, as far as they are well formed. */
+export function noteOf(args: unknown): { symbol: string; body: string; tags: string[] } {
+  const a = (args ?? {}) as { symbol_id?: unknown; body?: unknown; tags?: unknown };
+  return {
+    symbol: typeof a.symbol_id === "string" ? a.symbol_id : "",
+    body: typeof a.body === "string" ? a.body : "",
+    // Each tag once, as the server keeps them.
+    tags: Array.isArray(a.tags) ? [...new Set(a.tags.filter((t): t is string => typeof t === "string"))] : [],
+  };
+}
+
+/** One pending request, with the tests it names or the note it adds, and Allow and Deny. */
 function Request({
   ws,
   where,
@@ -53,12 +70,30 @@ function Request({
     onSettled: () => client.invalidateQueries({ queryKey: ["approvals", ws] }),
   });
   const ids = (request.arguments as { test_ids?: string[] | null }).test_ids;
+  const note = request.tool === "add_note" ? noteOf(request.arguments) : undefined;
   return (
     <li className="cx-approval">
       <p id={label}>
         {where && <span className="cx-faint">{where}: </span>}
         {requestWords(request)}
       </p>
+      {note && (
+        // The note in full, so it is never allowed unseen (Markdown shown as text).
+        <div className="cx-approval-note">
+          {note.symbol && <p className="cx-mono cx-faint">{note.symbol}</p>}
+          <p className="cx-note-body">{note.body || "(no text)"}</p>
+          {note.tags.length > 0 && (
+            <p>
+              Tags:{" "}
+              {note.tags.map((t) => (
+                <span key={t} className="cx-tag">
+                  {t}
+                </span>
+              ))}
+            </p>
+          )}
+        </div>
+      )}
       {Array.isArray(ids) && ids.length > 0 && (
         <ul className="cx-approval-tests">
           {ids.slice(0, 5).map((id) => (

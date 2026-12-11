@@ -8,13 +8,42 @@ import { App } from "../App.tsx";
 
 function setup() {
   const requests: URL[] = [];
+  const patches: unknown[] = [];
+  const c1 = {
+    id: "c1",
+    name: "api routes",
+    auto_name: "api routes",
+    renamed: false,
+    pinned: false,
+    subproject: "",
+    folder: "",
+    files: 2,
+    symbols: 9,
+    members: ["app/api/routes.py", "lib/shapes.py"],
+  };
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
     requests.push(url);
+    if (url.pathname === "/api/v1/ws/w1/clusters/c1" && req.method === "PATCH") {
+      const p = (await req.json()) as { name?: string; pinned?: boolean };
+      patches.push(p);
+      // Clusters computed again in the meantime: this one is gone.
+      if (p.name === "late")
+        return new Response(JSON.stringify({ title: "not found", status: 404, detail: "no cluster 'c1'" }), {
+          status: 404,
+          headers: { "content-type": "application/problem+json" },
+        });
+      // The server folds runs of spaces, as it keeps names.
+      const name = p.name?.split(/\s+/).filter(Boolean).join(" ");
+      if (name !== undefined) Object.assign(c1, { name: name || c1.auto_name, renamed: Boolean(name) });
+      if (p.pinned !== undefined) c1.pinned = p.pinned;
+    }
     const n = (id: string) => ({ id, files: 2, symbols: 9, external_in: 0, external_out: 0 });
     const body = (() => {
       if (url.pathname === "/api/v1/hello") return { version: "0.1.0" };
       if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
+      if (url.pathname === "/api/v1/ws/w1/clusters/c1") return c1;
+      if (url.pathname === "/api/v1/ws/w1/clusters") return { path_prefix: "", clusters: [c1] };
       if (url.pathname === "/api/v1/ws/w1/graph/modules" && url.searchParams.get("cluster") === "gone") return "404";
       if (url.pathname === "/api/v1/ws/w1/graph/modules" && url.searchParams.get("cluster"))
         return {
@@ -24,12 +53,28 @@ function setup() {
           edges: [{ src: "app/api/routes.py", dst: "lib/shapes.py", kind: "calls", count: 3 }],
           truncated: false,
         };
+      if (
+        url.pathname === "/api/v1/ws/w1/graph/modules" &&
+        url.searchParams.get("level") === "cluster" &&
+        url.searchParams.get("prefix") === "dup"
+      )
+        return {
+          path_prefix: "dup",
+          level: "cluster",
+          nodes: [
+            { ...n("cluster:a"), name: "shapes", folder: "dup/a" },
+            { ...n("cluster:b"), name: "shapes", folder: "" },
+            { ...n("cluster:c"), name: "io", folder: "dup/c" },
+          ],
+          edges: [{ src: "cluster:a", dst: "cluster:b", kind: "calls", count: 1 }],
+          truncated: false,
+        };
       if (url.pathname === "/api/v1/ws/w1/graph/modules" && url.searchParams.get("level") === "cluster")
         return {
           path_prefix: url.searchParams.get("prefix") ?? "",
           level: "cluster",
           nodes: [
-            { ...n("cluster:c1"), name: "api routes", folder: "app/api" },
+            { ...n("cluster:c1"), name: c1.name, folder: "app/api" },
             { ...n("cluster:gone"), name: "shapes", folder: "" },
           ],
           edges: [{ src: "cluster:c1", dst: "cluster:gone", kind: "calls", count: 4 }],
@@ -74,7 +119,7 @@ function setup() {
       />
     </QueryClientProvider>,
   );
-  return requests;
+  return Object.assign(requests, { patches });
 }
 
 afterEach(cleanup);
@@ -199,6 +244,41 @@ describe("overview", () => {
     ).toBe("app");
   });
 
+  it("renames an opened cluster, gives back its computed name, and pins it (ADPT-01, ADR-47)", async () => {
+    const user = userEvent.setup();
+    const { patches } = setup();
+    await screen.findByRole("button", { name: /^app\/api: / });
+    await user.click(screen.getByRole("radio", { name: "Clusters" }));
+    await user.click(await screen.findByRole("button", { name: "api routes: 2 files, 9 symbols" }));
+    const panel = await screen.findByRole("region", { name: "This cluster" });
+    const field = within(panel).getByRole("textbox", { name: "Cluster name" });
+    expect((field as HTMLInputElement).value).toBe("api routes");
+    expect(within(panel).queryByRole("button", { name: /Use the computed name/ })).toBeNull();
+    await user.clear(field);
+    await user.type(field, "  web   api {Enter}");
+    // The new name shows in the path, and the clusters read again carry it.
+    const crumbs = screen.getByRole("navigation", { name: "Path" });
+    await waitFor(() => expect(crumbs.textContent).toBe("Project / Clusters / web api"));
+    expect(patches).toEqual([{ name: "web   api" }]);
+    expect(within(panel).getByText(/Computed name: api routes\./)).toBeTruthy();
+    await user.click(within(panel).getByRole("button", { name: "Use the computed name (api routes)" }));
+    await waitFor(() => expect(crumbs.textContent).toBe("Project / Clusters / api routes"));
+    expect(patches.at(-1)).toEqual({ name: "" });
+    const pin = within(panel).getByRole("checkbox", { name: /Pin: keep these files together/ });
+    expect((pin as HTMLInputElement).checked).toBe(false);
+    await user.click(pin);
+    await waitFor(() => expect((pin as HTMLInputElement).checked).toBe(true));
+    expect(patches.at(-1)).toEqual({ pinned: true });
+    await user.clear(field);
+    await user.type(field, "late{Enter}");
+    expect((await within(panel).findByRole("alert")).textContent).toMatch(
+      /Could not change this cluster\. .*no cluster 'c1'/,
+    );
+    expect(crumbs.textContent).toBe("Project / Clusters / api routes");
+    await user.click(within(crumbs).getByRole("button", { name: "Clusters" }));
+    expect(await screen.findByRole("button", { name: "api routes: 2 files, 9 symbols" })).toBeTruthy();
+  });
+
   it("says when an opened cluster is gone and offers the clusters again", async () => {
     const user = userEvent.setup();
     setup();
@@ -208,7 +288,45 @@ describe("overview", () => {
     expect(
       await screen.findByText(/Could not load this cluster's files: the clusters may have changed\./),
     ).toBeTruthy();
+    // The inspector says so too, with nothing to rename or pin.
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    expect(await within(inspector).findByText("This cluster is gone: the clusters were computed again.")).toBeTruthy();
+    expect(within(inspector).queryByRole("textbox", { name: "Cluster name" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Show the clusters again" }));
     expect(await screen.findByRole("button", { name: "api routes: 2 files, 9 symbols" })).toBeTruthy();
+  });
+
+  it("keeps showing clusters when a path is typed, and tells apart clusters with one name", async () => {
+    const user = userEvent.setup();
+    const requests = setup();
+    await screen.findByRole("button", { name: /^app\/api: / });
+    await user.click(screen.getByRole("radio", { name: "Clusters" }));
+    await screen.findByRole("button", { name: "api routes: 2 files, 9 symbols" });
+    // The truncation hint says to type a path to see the clusters there: doing so stays on Clusters.
+    await user.type(screen.getByRole("textbox", { name: /Folder path/ }), "dup{Enter}");
+    expect(await screen.findByRole("button", { name: "shapes (dup/a): 2 files, 9 symbols" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "shapes (project root): 2 files, 9 symbols" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "io: 2 files, 9 symbols" })).toBeTruthy();
+    const last = requests.filter((u) => u.pathname.endsWith("/graph/modules")).at(-1);
+    expect(last?.searchParams.get("level")).toBe("cluster");
+    expect(last?.searchParams.get("prefix")).toBe("dup");
+    await user.click(screen.getByRole("button", { name: "Show as table" }));
+    expect(screen.getByRole("row", { name: /shapes \(dup\/a\) shapes \(project root\) calls 1/ })).toBeTruthy();
+    // So does a breadcrumb.
+    await user.click(within(screen.getByRole("navigation", { name: "Path" })).getByRole("button", { name: "Project" }));
+    await waitFor(() =>
+      expect(
+        requests
+          .filter((u) => u.pathname.endsWith("/graph/modules"))
+          .at(-1)
+          ?.searchParams.get("prefix"),
+      ).toBe(""),
+    );
+    expect(
+      requests
+        .filter((u) => u.pathname.endsWith("/graph/modules"))
+        .at(-1)
+        ?.searchParams.get("level"),
+    ).toBe("cluster");
   });
 });
