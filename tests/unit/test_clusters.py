@@ -313,3 +313,73 @@ async def test_list_clusters_over_mcp(ws: tuple[Services, str, Path]) -> None:
     got = {c["id"]: (c["name"], c["auto_name"]) for c in out["clusters"]}
     assert got[cart["id"]] == ("Shop", cart["name"])
     assert all(any(p.startswith("cart/") for p in c["members"]) for c in out["clusters"])
+
+
+def test_a_rename_keeps_the_cluster_that_kept_its_id(tmp_path: Path) -> None:
+    from codeithax.services import clusters as sc
+    from codeithax.store.repo import ClusterOverride, ClusterRow
+
+    store = Store(tmp_path / "d")
+    try:
+        one = ClusterOverride("c1", "", "One", False, tuple(A))
+        two = ClusterOverride("c2", "", "Two", False, tuple(B))
+        store.put_cluster_override(one)
+        store.put_cluster_override(two)
+        # c1 and c2 merged into one cluster that kept the id c2; each shares half of its files.
+        merged = [ClusterRow("c2", "", "shop", "shop", tuple(sorted(A + B)), "k")]
+        assert [r.name for r in sc._apply(store, merged, [one, two])] == ["Two"]
+    finally:
+        store.close()
+
+
+def test_a_rename_that_matches_no_cluster_is_kept_until_one_does(tmp_path: Path) -> None:
+    from codeithax.services import clusters as sc
+    from codeithax.store.repo import ClusterOverride, ClusterRow
+
+    store = Store(tmp_path / "d")
+    try:
+        gone = ClusterOverride("c9", "", "Payments", False, tuple(B))
+        store.put_cluster_override(gone)
+        others = [ClusterRow("c1", "", "cart", "shop/cart", tuple(A), "k")]
+        assert [r.name for r in sc._apply(store, others, store.cluster_overrides())] == ["cart"]
+        assert store.cluster_overrides() == [gone]  # kept, unshown
+        back = [*others, ClusterRow("cnew", "", "pay", "shop/pay", tuple(B), "k")]
+        assert [r.name for r in sc._apply(store, back, store.cluster_overrides())] == ["cart", "Payments"]
+        assert [(o.id, o.name) for o in store.cluster_overrides()] == [("cnew", "Payments")]  # moved with it
+    finally:
+        store.close()
+
+
+def test_a_change_reads_the_override_under_the_same_hold_as_the_clusters(
+    ws: tuple[Services, str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    from codeithax.services import clusters as sc
+
+    services, wid, _ = ws
+    store = services.workspaces.get(wid).store
+    cid = services.clusters(wid)["clusters"][0]["id"]
+    services.update_cluster(wid, cid, name="Kept")
+    held: list[bool] = []
+    compute = sc.ensure
+
+    def spy(st: Store) -> object:
+        rows = compute(st)  # then, still inside the change, may another caller take the lock?
+        free = [False]
+
+        def probe() -> None:
+            if sc._lock(store).acquire(timeout=0):
+                free[0] = True
+                sc._lock(store).release()
+
+        t = threading.Thread(target=probe)
+        t.start()
+        t.join()
+        held.append(not free[0])
+        return rows
+
+    monkeypatch.setattr(sc, "ensure", spy)
+    out = services.update_cluster(wid, cid, pinned=True)
+    assert held and all(held)  # no other caller could move the rename in between
+    assert (out["name"], out["pinned"]) == ("Kept", True)

@@ -405,7 +405,7 @@ A run\_block tool (run a function with given arguments) is off by default. Users
 
 ### Resources and prompts
 
-- **Resources:** codeithax://workspace/summary, codeithax://schema, codeithax://modules, codeithax://index-status, codeithax://clusters, codeithax://flows.
+- **Resources:** codeithax://workspace/summary, codeithax://schema, codeithax://modules, codeithax://index-status, codeithax://flows. Module clusters are the tool `list_clusters` instead of a `codeithax://clusters` resource (ADR-47).
 - **Prompts:** explain\_symbol, review\_change, write\_tests\_for.
 
 ### Rules for every tool
