@@ -75,8 +75,11 @@ def _poetry_python(root: Path) -> Path | None:
         meta = tomllib.loads((root / "pyproject.toml").read_text("utf-8"))
     except (OSError, ValueError):
         return None
-    name = meta.get("tool", {}).get("poetry", {}).get("name") or meta.get("project", {}).get("name")
-    if not isinstance(name, str) or not ((root / "poetry.lock").is_file() or "poetry" in meta.get("tool", {})):
+    tool, project = meta.get("tool"), meta.get("project")  # the repository's file: any shape
+    poetry = tool.get("poetry") if isinstance(tool, dict) else None
+    name = poetry.get("name") if isinstance(poetry, dict) else None
+    name = name or (project.get("name") if isinstance(project, dict) else None)
+    if not isinstance(name, str) or not ((root / "poetry.lock").is_file() or isinstance(poetry, dict)):
         return None
     canonical = re.sub(r"[-_.]+", "-", name).lower()  # the package name as Poetry canonicalizes it
     clean = re.sub(r'[ $`!*@"\\\r\n\t]', "_", canonical)[:42]

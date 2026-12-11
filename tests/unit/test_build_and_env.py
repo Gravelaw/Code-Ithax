@@ -11,8 +11,9 @@ import pytest
 
 from codeithax.cli import main
 from codeithax.core.build_config import load_command, save_command
-from codeithax.lang.base import RunOptions
+from codeithax.lang.base import RunOptions, SubProject
 from codeithax.tests_sub import python_env
+from codeithax.tests_sub.cpp import GoogleTestAdapter, build_folder
 from codeithax.tests_sub.cpp import build as cpp_build
 from codeithax.tests_sub.js.common import RunnerMissing, bin_argv, package_manager
 from codeithax.tests_sub.python_env import find_python
@@ -44,6 +45,15 @@ def steps(root: Path) -> list[list[str]]:
     return [s.argv for s in cpp_build.plan(root)]
 
 
+def ctest_folder(folder: Path, cache: bool = True) -> None:
+    """A build folder as CMake leaves it for a project with tests (cache optional: Bear and the like)."""
+    folder.mkdir(exist_ok=True)
+    (folder / "compile_commands.json").write_text("[]")
+    (folder / "CTestTestfile.cmake").write_text("")
+    if cache:
+        (folder / "CMakeCache.txt").write_text("")
+
+
 def test_a_cmake_project_is_configured_once_then_built(tmp_path: Path) -> None:
     root = tmp_path / "p"
     root.mkdir()
@@ -51,33 +61,51 @@ def test_a_cmake_project_is_configured_once_then_built(tmp_path: Path) -> None:
     (root / "CMakeLists.txt").write_text("project(p)\nenable_testing()\n")
     configure = ["cmake", "-S", ".", "-B", "build", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
     assert steps(root) == [configure, ["cmake", "--build", "build"]]
-    (root / "cmake-build-debug").mkdir()  # configured by an IDE, with the compilation database
-    (root / "cmake-build-debug" / "compile_commands.json").write_text("[]")
-    (root / "cmake-build-debug" / "CMakeCache.txt").write_text("")
+    ctest_folder(root / "cmake-build-debug")  # configured by an IDE, with the compilation database
     assert steps(root) == [["cmake", "--build", "cmake-build-debug"]]
-    (root / "cmake-build-debug" / "CMakeCache.txt").unlink()  # a database CMake did not write (Bear)
+    (root / "cmake-build-debug" / "CMakeCache.txt").unlink()  # a database CMake did not write
     assert steps(root) == [configure, ["cmake", "--build", "build"]]
     (root / "build").mkdir()  # `cmake -B build` without the export: configure again to write the database
     (root / "build" / "CMakeCache.txt").write_text("")
     assert steps(root) == [configure, ["cmake", "--build", "build"]]
-    (root / "build" / "compile_commands.json").write_text("[]")
-    (root / "compile_commands.json").write_text("[]")  # Bear's at the root, CMake's in build
+    (root / "compile_commands.json").write_text("[]")  # Bear's at the root: no tests there, so not read
+    ctest_folder(root / "build")
     assert steps(root) == [["cmake", "--build", "build"]]
-    (root / "build" / "CMakeCache.txt").unlink()
-    (root / "CMakeCache.txt").write_text("")  # an in-source build
+    assert cpp_build.test_folder(root) == root / "build"
+    ctest_folder(root)  # an in-source build comes first
     assert steps(root) == [["cmake", "--build", "."]]
 
 
-def test_cmake_without_tests_is_not_built_by_default(tmp_path: Path) -> None:
+def test_the_default_build_leaves_the_folder_the_adapters_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "p"
+    root.mkdir()
+    (root / "CMakeLists.txt").write_text("project(p)\nenable_testing()\n")
+    ctest_folder(root / "build-x", cache=False)  # sorts before build-y; Bear's, with a stray CTestTestfile
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    cmake = bin_dir / "cmake"  # configure writes what CMake writes, in the folder it is given
+    cmake.write_text(
+        '#!/bin/sh\nif [ "$1" = "-S" ]; then mkdir -p "$4" && cd "$4" && '
+        "touch compile_commands.json CTestTestfile.cmake CMakeCache.txt; fi\nexit 0\n"
+    )
+    cmake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin")
+    (root / "build-x" / "CTestTestfile.cmake").unlink()
+    assert cpp_build.build(root, RunOptions())[-1] == "cmake --build build"
+    project = SubProject(root, ".", "cmake")
+    assert build_folder(project) == root / "build" and GoogleTestAdapter(root).detect(project)
+    assert steps(root) == [["cmake", "--build", "build"]]  # configured once
+
+
+def test_cmake_without_tests_at_the_top_is_not_built_by_default(tmp_path: Path) -> None:
     root = tmp_path / "p"
     root.mkdir()
     (root / "CMakeLists.txt").write_text("project(ext)\npybind11_add_module(ext ext.cpp)\n")  # a Python extension
     assert steps(root) == []
-    (root / "third_party" / "gtest").mkdir(parents=True)  # a vendored library's own tests do not count
-    (root / "third_party" / "gtest" / "CMakeLists.txt").write_text("enable_testing()\n")
-    assert steps(root) == []
-    (root / "tests").mkdir()
+    (root / "tests").mkdir()  # CTest on only below the top: no CTestTestfile.cmake where the adapters read it
     (root / "tests" / "CMakeLists.txt").write_text("include(CTest)\nadd_test(NAME t COMMAND t)\n")
+    assert steps(root) == []
+    (root / "CMakeLists.txt").write_text("project(p)\n  include( CTest )\nadd_subdirectory(tests)\n")
     assert steps(root)[-1] == ["cmake", "--build", "build"]
 
 
@@ -113,6 +141,32 @@ def test_build_runs_in_the_workspace_and_a_failure_keeps_the_end_of_its_output(
 
     with pytest.raises(RuntimeError, match="build stopped"):
         cpp_build.build(root, RunOptions(cancelled=lambda: True))
+
+
+def test_the_build_sees_the_compiler_settings_and_nothing_else(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "p"
+    root.mkdir()
+    out = tmp_path / "env.txt"
+    save_command(root, ["sh", "-c", f"env > {out}"])
+    monkeypatch.setenv("CXX", "clang++-18")
+    monkeypatch.setenv("CMAKE_BUILD_PARALLEL_LEVEL", "4")
+    monkeypatch.setenv("GITHUB_TOKEN", "secret-value")
+    cpp_build.build(root, RunOptions())
+    seen = out.read_text()
+    assert "CXX=clang++-18" in seen and "CMAKE_BUILD_PARALLEL_LEVEL=4" in seen
+    assert "GITHUB_TOKEN" not in seen and "secret-value" not in seen
+
+
+def test_a_build_stopped_while_it_runs(tmp_path: Path) -> None:
+    import time
+
+    root = tmp_path / "p"
+    root.mkdir()
+    save_command(root, ["sleep", "30"])
+    start = time.monotonic()
+    with pytest.raises(RuntimeError, match=r"build failed \(sleep 30: stopped or timed out\)"):
+        cpp_build.build(root, RunOptions(cancelled=lambda: time.monotonic() - start > 0.5))
+    assert time.monotonic() - start < 10
 
 
 def test_a_missing_program(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -178,6 +232,9 @@ def test_uv_and_poetry_environments_outside_the_project(tmp_path: Path, monkeypa
     env = find_python(root)
     assert env is not None and env.how == "poetry" and env.python == newer != older
     # Poetry canonicalizes the name first: Poetry 2.4.3 made my-proj-x-uCMgoQ2X-py3.13 for "My_Proj.X".
+    for odd in ('tool = "x"\n', "[tool]\npoetry = 1\n", "project = []\n"):  # the repository's file: any shape
+        (root / "pyproject.toml").write_text(odd)
+        assert python_env._poetry_python(root) is None
     (root / "pyproject.toml").write_text('[tool.poetry]\nname = "My_Proj.X"\n')
     canonical = venv_at(store / "my-proj-x-uCMgoQ2X-py3.13")
     env = find_python(root)

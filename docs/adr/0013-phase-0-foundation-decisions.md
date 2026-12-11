@@ -832,12 +832,13 @@ a web page or anything holding the session token.
   (`~/.codeithax/workspaces/<key>/build.json`, `core/build_config.py`), never in the repository. Only
   the CLI writes it: `codeithax build set FOLDER -- PROGRAM ARGS`, `none` (no build), `clear` (the
   default) and `show`. The server has no route that writes it and MCP no tool.
-- The default, for a project with `CMakeLists.txt` at its root that turns CTest on
-  (`enable_testing()` or `include(CTest)` in a `CMakeLists.txt` within three folders of the root,
-  outside build, environment and vendored folders): when no build folder where the adapters look (the
-  root, `build`, `out`, `build-*`, `cmake-build-*`) has both a `compile_commands.json` and a
-  `CMakeCache.txt`, configure `cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON` (which also adds
-  the export to a `build` configured without it); then `cmake --build <that folder>`. With no
+- The default, for a project whose top `CMakeLists.txt` turns CTest on (`enable_testing()` or
+  `include(CTest)`; only then does CTest write `CTestTestfile.cmake` at the top of the build folder):
+  the adapters and the build use one build folder (`tests_sub/cpp/build.test_folder`), the first of the
+  root, `build`, `out`, `build-*` and `cmake-build-*` with both a `compile_commands.json` and a
+  `CTestTestfile.cmake`. When there is none, or CMake did not configure it (no `CMakeCache.txt`),
+  configure `cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON` (which also adds the export to a
+  `build` configured without it); then `cmake --build <that folder>`. With no
   `cmake` on PATH the default build is skipped and the tests use whatever build folder there is. A
   project that is not CMake and has no command builds nothing.
 - Each command runs in the workspace folder through `run_limited`: no shell, the environment
@@ -857,8 +858,8 @@ a web page or anything holding the session token.
   writes `build/` in the project, the folder CMake projects use and the index already skips.
 - `cmake --build` is incremental, so a run after no change costs CMake's up-to-date check.
 - Every full job of a CMake project with tests builds it first, before pytest or JavaScript tests run;
-  a project that uses CMake only for a Python extension (pybind11, scikit-build) is not built by
-  default, and one whose tests do not need it can say `codeithax build none`.
+  a project that uses CMake only for a Python extension (pybind11, scikit-build), or turns CTest on
+  only below its top folder, is not built by default, and one whose tests do not need it can say `codeithax build none`.
 - Rules out a build command in a committed project file, over HTTP or MCP, and shell command strings: a
   project that needs several steps names a script, which is its own code and runs as such.
 - Other build systems (Make, Ninja, Bazel, Meson) work through the user's command, as long as they
