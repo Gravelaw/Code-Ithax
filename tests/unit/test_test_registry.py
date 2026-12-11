@@ -7,12 +7,15 @@ test_cpp_test_adapters.py)."""
 
 from __future__ import annotations
 
+import os
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import ClassVar
 
 import pytest
 
+from codeithax.core.build_config import save_command
 from codeithax.core.trust import set_trusted
 from codeithax.lang.base import RunOptions, SubProject
 from codeithax.lang.base import TestCase as Case
@@ -334,3 +337,66 @@ def test_coverage_of_a_test_with_no_file_counts_on_both_sides(project: Path, ser
     assert [i["id"] for i in services.test_links(wid, odd)["items"]] == ["py:calc.py:add"]
     assert odd in {t["id"] for t in services.tests_for(wid, "py:calc.py:add")["items"]}
     assert "py:calc.py:add" in services.test_status(wid)["symbols"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a POSIX shell stand-in for cmake")
+def test_the_project_is_built_before_its_cpp_tests_and_a_failed_build_keeps_them(
+    project: Path, services: Services, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (project / "CMakeLists.txt").write_text("project(calc CXX)\nenable_testing()\n")
+    (project / "calc_test.cpp").write_text("TEST(Calc, Adds) {}\n")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    cmake, log = bin_dir / "cmake", tmp_path / "cmake.log"
+    cmake.write_text(f'#!/bin/sh\necho "$*" >> {log}\n[ -f {tmp_path}/fail ] && echo "error: boom" && exit 1\nexit 0\n')
+    cmake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    wid = str(services.open_workspace(project)["id"])
+
+    found = _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    assert found["frameworks"]["googletest"] == {"tests": 3, "broken": 0}
+    assert log.read_text().splitlines() == ["-S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON", "--build build"]
+
+    (tmp_path / "fail").write_text("")
+    job = services.start_test_discovery(wid)["job_id"]
+    services.jobs.wait(job, timeout=60)
+    failed = services.job_status(wid, job)
+    assert failed["state"] == "failed" and failed["result"]["error"].startswith("build: build failed (cmake -S . ")
+    assert "error: boom" in failed["result"]["error"] and failed["result"]["cause"] == "user_code"
+    ids = {t["id"] for t in services.list_tests(wid, limit=100)["items"]}
+    assert "googletest:build/calc_test::Calc.Adds" in ids and "vitest:test/a.test.ts::adds" in ids
+
+    run = services.start_test_run(wid)["job_id"]  # the others still run; the build fails the job once
+    services.jobs.wait(run, timeout=120)
+    whole = services.job_status(wid, run)
+    assert whole["state"] == "failed" and whole["result"]["error"].startswith("build: build failed")
+    assert services.list_tests(wid, last="passed")["total"] == 2 and FakeGoogleTest.runs == []
+
+    chosen = "googletest:build/calc_test::Calc.Adds"
+    _done(services, wid, services.start_test_run(wid, [chosen, "pytest:test_calc.py::test_add"])["job_id"])
+    (row,) = [t for t in services.list_tests(wid, limit=100)["items"] if t["id"] == chosen]
+    assert row["last_status"] == "error" and row["last_message"] == "No result: googletest could not run."
+    assert FakeGoogleTest.runs == []  # the chosen C++ test was not run on a stale build
+
+    job = services.start_test_coverage(wid, [chosen])["job_id"]
+    services.jobs.wait(job, timeout=60)
+    cov = services.job_status(wid, job)
+    assert cov["state"] == "failed" and cov["result"]["error"].startswith("build: build failed")
+
+    # The user's own build program is not there: the environment's fault, not the project's code.
+    save_command(project, ["no-such-build-tool"])
+    job = services.start_test_discovery(wid)["job_id"]
+    services.jobs.wait(job, timeout=60)
+    missing = services.job_status(wid, job)
+    assert missing["result"]["cause"] == "environment", missing
+    assert missing["result"]["error"].startswith("build: build command cannot start: 'no-such-build-tool'")
+    gone = str(tmp_path / "gone" / "tool")  # an absolute path that is not there
+    save_command(project, [gone])
+    mark = services.bus.seq
+    run = services.start_test_run(wid)["job_id"]
+    services.jobs.wait(run, timeout=120)
+    missing = services.job_status(wid, run)
+    assert missing["result"]["cause"] == "environment", missing
+    assert missing["result"]["error"].startswith("build: build command cannot start")
+    seen = {e.data["test_id"].split(":")[0] for e in services.bus.since(mark) or [] if e.type == "tests.result"}
+    assert seen == {"pytest", "vitest"}  # the other frameworks still ran
