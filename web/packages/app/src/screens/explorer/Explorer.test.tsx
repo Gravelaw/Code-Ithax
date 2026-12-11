@@ -11,7 +11,7 @@ import type { FileItem } from "../../model.ts";
 import { buildCallTree, pruneCalls } from "./CallTree.tsx";
 import { buildTree, filterOutline } from "./FileTree.tsx";
 import { NO_FILTERS } from "./FocusFilters.tsx";
-import { changeWords } from "./History.tsx";
+import { changeWords, HISTORY_LIMIT } from "./History.tsx";
 import { showCommand } from "./OpenInEditor.tsx";
 import { References } from "./References.tsx";
 import { IDENT } from "./SymbolInspector.tsx";
@@ -43,7 +43,7 @@ type Options = {
   editorSettings?: 500;
   testStatus?: 500;
   history?: ReturnType<typeof createMemoryHistory>;
-  git?: { walked: number; status?: 500 }; // the symbol history the server holds
+  git?: { walked: number; status?: 500; changes?: "none" | "many" }; // the symbol history the server holds
   classCase?: boolean; // class Cli in main.py, whose start and stop call the focus
   foldCase?: boolean; // main.py holds run and cli; every link is high but cli -> run, inside main.py
 };
@@ -398,32 +398,45 @@ function setup(path = "/explorer", opts: Options = {}) {
           return {
             symbol_id: url.searchParams.get("id"),
             walked: opts.git?.walked ?? 0,
-            items: opts.git?.walked
-              ? [
-                  {
-                    rev: "c3c3c3c3c3c3",
-                    time: "2026-12-01T09:00:00+00:00",
-                    author: "Ada",
-                    message: "Count borders too\n\nLonger body.",
-                    change: "modified",
-                    symbol_id: "py:app/area.py:total_area",
-                    old_symbol_id: null,
-                    lines_added: 3,
-                    lines_removed: 1,
-                  },
-                  {
-                    rev: "b2b2b2b2b2b2",
-                    time: "2026-11-20T09:00:00+00:00",
-                    author: null,
-                    message: null,
-                    change: "renamed",
-                    symbol_id: "py:app/area.py:total_area",
-                    old_symbol_id: "py:app/area.py:area_sum",
-                    lines_added: 1,
-                    lines_removed: 1,
-                  },
-                ]
-              : [],
+            items:
+              !opts.git?.walked || opts.git.changes === "none"
+                ? []
+                : opts.git.changes === "many"
+                  ? Array.from({ length: Number(url.searchParams.get("limit")) }, (_, i) => ({
+                      rev: `r${i}`,
+                      time: null,
+                      author: null,
+                      message: null,
+                      change: "modified",
+                      symbol_id: "py:app/area.py:total_area",
+                      old_symbol_id: null,
+                      lines_added: 1,
+                      lines_removed: 0,
+                    }))
+                  : [
+                      {
+                        rev: "c3c3c3c3c3c3",
+                        time: "2026-12-01T09:00:00+00:00",
+                        author: "Ada",
+                        message: "Count borders too\n\nLonger body.",
+                        change: "modified",
+                        symbol_id: "py:app/area.py:total_area",
+                        old_symbol_id: null,
+                        lines_added: 3,
+                        lines_removed: 1,
+                      },
+                      {
+                        rev: "b2b2b2b2b2b2",
+                        time: "2026-11-20T09:00:00+00:00",
+                        author: null,
+                        message: null,
+                        change: "renamed",
+                        symbol_id: "py:app/area.py:total_area",
+                        old_symbol_id: "py:app/area.py:area_sum",
+                        lines_added: 1,
+                        lines_removed: 1,
+                      },
+                    ],
           };
         case "/api/v1/ws/w1/history/walk":
           if (opts.git) opts.git.walked = 40;
@@ -570,7 +583,38 @@ describe("explorer", () => {
     act(() => useLive.setState({ jobs: {} }));
   });
 
-  it("says when a symbol has no change in the commits read, and when the history fails to load", async () => {
+  it("says when a symbol has no change in the commits read", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { git: { walked: 40, changes: "none" } });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "History" }));
+    const panel = await within(inspector).findByRole("region", { name: "History" });
+    expect(await within(panel).findByText("No change to this symbol in the 40 commits read.")).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: "Read more of the git history" })).toBeTruthy();
+    expect(within(panel).queryByRole("list", { name: "Changes" })).toBeNull();
+  });
+
+  it("says when only the latest changes are shown", async () => {
+    const user = userEvent.setup();
+    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", {
+      git: { walked: 900, changes: "many" },
+    });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "History" }));
+    expect(
+      await within(inspector).findByText(
+        `The ${HISTORY_LIMIT} latest changes in the 900 commits read, newest first; older ones are not shown`,
+      ),
+    ).toBeTruthy();
+    expect(
+      requests
+        .filter((u) => u.pathname.endsWith("/history"))
+        .at(-1)
+        ?.searchParams.get("limit"),
+    ).toBe(String(HISTORY_LIMIT));
+  });
+
+  it("says when the history fails to load", async () => {
     const user = userEvent.setup();
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { git: { walked: 0, status: 500 } });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });

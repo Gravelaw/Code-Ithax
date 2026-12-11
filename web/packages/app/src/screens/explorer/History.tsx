@@ -7,6 +7,9 @@ import { useJobRun } from "../jobs.ts";
 
 type Change = components["schemas"]["HistoryChangeOut"];
 
+/** The most changes the tab asks for; a symbol with more shows its latest ones and says so. */
+export const HISTORY_LIMIT = 200;
+
 const CHANGE: Record<string, string> = {
   added: "Added",
   modified: "Changed",
@@ -35,7 +38,10 @@ export function History({ ws, id }: { ws: string; id: string }) {
   const history = useQuery({
     queryKey: ["history", ws, id],
     queryFn: async () =>
-      must((await api.GET("/api/v1/ws/{ws}/history", { params: { path: { ws }, query: { id } } })).data),
+      must(
+        (await api.GET("/api/v1/ws/{ws}/history", { params: { path: { ws }, query: { id, limit: HISTORY_LIMIT } } }))
+          .data,
+      ),
   });
   const walk = useJobRun(
     ws,
@@ -61,7 +67,9 @@ export function History({ ws, id }: { ws: string; id: string }) {
         <p className="cx-faint">
           {items.length === 0
             ? `No change to this symbol in the ${walked} commit${walked === 1 ? "" : "s"} read.`
-            : `${items.length} change${items.length === 1 ? "" : "s"} in the ${walked} commit${walked === 1 ? "" : "s"} read, newest first`}
+            : items.length >= HISTORY_LIMIT
+              ? `The ${items.length} latest changes in the ${walked} commits read, newest first; older ones are not shown`
+              : `${items.length} change${items.length === 1 ? "" : "s"} in the ${walked} commit${walked === 1 ? "" : "s"} read, newest first`}
         </p>
       )}
       {read(walked === 0 ? "Read the git history" : "Read more of the git history")}

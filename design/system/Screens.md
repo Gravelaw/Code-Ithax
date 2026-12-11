@@ -102,7 +102,8 @@ The inspector's History tab lists the commits that changed the symbol, newest fi
 renames and moves (`GET /history?id=`, ADR-38). Each row says what happened ("Changed", "Added",
 "Renamed from app/area.py:area_sum", "Moved from …", "Deleted"), the date, the author, the short
 revision and the lines added and removed, then the first line of the commit message. Above the list,
-"N changes in the M commits read, newest first", or that the symbol has no change in the commits read.
+"N changes in the M commits read, newest first", or that the symbol has no change in the commits read;
+the tab asks for the 200 latest changes and, when it gets that many, says older ones are not shown.
 Before the git history has been read, the tab says so and offers "Read the git history" (`POST
 /history/walk`, a `history.walk` job that runs none of the project's code); after, "Read more of the git
 history". The button waits while any history walk runs, and the tab reads the history again when it
