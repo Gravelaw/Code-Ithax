@@ -7,7 +7,7 @@ import { paletteKey } from "../shell/Shell.tsx";
 import { useWorkspace } from "../workspace.ts";
 import { CodeSnippets } from "./explorer/CodeSnippets.tsx";
 import { FileTree } from "./explorer/FileTree.tsx";
-import { type Filters, FocusFilters, isNarrowed, NO_FILTERS } from "./explorer/FocusFilters.tsx";
+import { type Filters, FocusFilters, isNarrowed, NO_FILTERS, testsNarrowed } from "./explorer/FocusFilters.tsx";
 import { FocusGraph } from "./explorer/FocusGraph.tsx";
 import { SymbolInspector } from "./explorer/SymbolInspector.tsx";
 import { SymbolSearch } from "./explorer/SymbolSearch.tsx";
@@ -47,6 +47,16 @@ export function ExplorerScreen() {
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   // The code of each use sits beside the graph (ADPT-06) until the person hides it.
   const [codeShown, setCodeShown] = useState(true);
+  // The Tests filter reads each symbol's test state; loaded only while that filter is on.
+  const api = useApi();
+  const status = useQuery({
+    queryKey: ["test-status", workspace?.id],
+    enabled: Boolean(workspace) && testsNarrowed(filters),
+    queryFn: async () =>
+      must((await api.GET("/api/v1/ws/{ws}/tests/status", { params: { path: { ws: workspace?.id ?? "" } } })).data)
+        .symbols,
+  });
+  const applied: Filters = status.data ? { ...filters, status: status.data } : filters;
   const select = (id: string) => navigate({ to: "/explorer", search: { symbol: id } });
   const ws = workspace?.id;
   const langs = [...new Set((files.data ?? []).map((f) => f.lang))].sort();
@@ -69,13 +79,13 @@ export function ExplorerScreen() {
     <Panes
       title="Explorer"
       meta={files.data ? `${files.data.length} files indexed · ${paletteKey} for commands` : undefined}
-      inspector={ws ? <SymbolInspector ws={ws} id={symbol} filters={filters} langs={langs} onSelect={select} /> : null}
+      inspector={ws ? <SymbolInspector ws={ws} id={symbol} filters={applied} langs={langs} onSelect={select} /> : null}
       rail={
         ws && files.data ? (
           <FileTree
             ws={ws}
             files={files.data}
-            filters={filters}
+            filters={applied}
             expanded={expanded}
             onExpandedChange={setExpanded}
             selected={symbol}
@@ -94,11 +104,11 @@ export function ExplorerScreen() {
               <FocusGraph
                 ws={ws}
                 id={symbol}
-                filters={filters}
+                filters={applied}
                 onSelect={select}
                 code={{ shown: codeShown, onChange: setCodeShown }}
               />
-              {codeShown && <CodeSnippets ws={ws} id={symbol} filters={filters} langs={langs} onSelect={select} />}
+              {codeShown && <CodeSnippets ws={ws} id={symbol} filters={applied} langs={langs} onSelect={select} />}
             </div>
           )}
         </>

@@ -72,6 +72,51 @@ function setup(path = "/explorer", opts: Options = {}) {
         }
         case "/api/v1/ws/w1/symbols":
           return { items: [sym("total_area")] };
+        case "/api/v1/ws/w1/tests/status":
+          return { symbols: { "py:main.py:run": "failing", "py:app/area.py:area": "passing" } };
+        case "/api/v1/ws/w1/tests/for":
+          return {
+            items: [
+              {
+                ...{
+                  id: "pytest:tests/test_area.py::test_total",
+                  symbol_id: "py:tests/test_area.py:test_total",
+                  framework: "pytest",
+                  file: "tests/test_area.py",
+                  line: 3,
+                  params: {},
+                  state: "runnable",
+                  collect_error: null,
+                  last_status: "failed",
+                  last_duration_ms: 5,
+                  last_message: "assert 1 == 2",
+                  last_run_at: null,
+                },
+                link_confidence: "high",
+              },
+            ],
+          };
+        case "/api/v1/ws/w1/tests":
+          return {
+            total: 1,
+            offset: 0,
+            items: [
+              {
+                id: "pytest:tests/test_area.py::test_total",
+                symbol_id: "py:tests/test_area.py:test_total",
+                framework: "pytest",
+                file: "tests/test_area.py",
+                line: 3,
+                params: {},
+                state: "runnable",
+                collect_error: null,
+                last_status: "failed",
+                last_duration_ms: 5,
+                last_message: "assert 1 == 2",
+                last_run_at: null,
+              },
+            ],
+          };
         case "/api/v1/ws/w1/symbol":
           return {
             ...sym(url.searchParams.get("id")?.split(":").pop() ?? "total_area"),
@@ -702,7 +747,7 @@ describe("filter bar: symbols and language over the inspector lists", () => {
     await user.click(within(inspector).getByRole("tab", { name: "Call tree" }));
     expect(await within(inspector).findByText("cli")).toBeTruthy();
     expect(within(inspector).queryByText("report")).toBeNull();
-    expect(within(inspector).getByText("2 calls are hidden by the Symbols or Language filter.")).toBeTruthy();
+    expect(within(inspector).getByText("2 calls are hidden by the Symbols, Language or Tests filter.")).toBeTruthy();
     expect(within(inspector).queryByText(/low · Jedi/)).toBeNull();
     await user.click(screen.getByRole("button", { name: /^Symbols/ }));
     await user.click(screen.getByRole("checkbox", { name: "Functions" }));
@@ -720,6 +765,38 @@ describe("filter bar: symbols and language over the inspector lists", () => {
 });
 
 describe("filter bar: symbols, language and the F key", () => {
+  it("hides symbols by the state of their tests, and the inspector lists a symbol's tests", async () => {
+    const user = userEvent.setup();
+    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const graph = await screen.findByRole("figure", { name: /Focus graph/ });
+    expect(within(graph).getByRole("button", { name: /test_total/ })).toBeTruthy();
+    // Nothing asks for test states until the Tests filter is on.
+    expect(requests.some((u) => u.pathname.endsWith("/tests/status"))).toBe(false);
+    await user.click(screen.getByRole("button", { name: /^Tests/ }));
+    for (const state of ["Passing", "Not run", "Untested"])
+      await user.click(screen.getByRole("checkbox", { name: state }));
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: /Tests · 1 of 4/ })).toBeTruthy();
+    // run is failing and stays; area passes and test_total has no tests, so both go.
+    await waitFor(() =>
+      expect(screen.getByText("2 linked symbols are hidden by the Symbols, Language or Tests filter.")).toBeTruthy(),
+    );
+    const shown = within(screen.getByRole("figure", { name: /Focus graph/ }));
+    expect(shown.getByRole("button", { name: /run in main.py/ })).toBeTruthy();
+    expect(shown.queryByRole("button", { name: /test_total/ })).toBeNull();
+    // References cannot narrow by test state yet, and says so.
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    await user.click(within(inspector).getByRole("tab", { name: "References" }));
+    expect(await within(inspector).findByText(/The Tests filter does not narrow uses yet\./)).toBeTruthy();
+    // The Tests tab lists the linked test with its result and link confidence, and opens it on Tests.
+    await user.click(within(inspector).getByRole("tab", { name: "Tests" }));
+    const row = await within(inspector).findByRole("button", { name: /test_total.*Failed.*high confidence link/ });
+    await user.click(row);
+    expect(await screen.findByRole("heading", { level: 1, name: "Tests" })).toBeTruthy();
+    const testInspector = screen.getByRole("complementary", { name: "Inspector" });
+    expect(await within(testInspector).findByText("assert 1 == 2")).toBeTruthy();
+  });
+
   it("hides symbols by kind and by language in the graph, says how many, and F moves to the bar", async () => {
     const user = userEvent.setup();
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
@@ -741,7 +818,7 @@ describe("filter bar: symbols, language and the F key", () => {
     expect(
       within(screen.getByRole("figure", { name: /Focus graph/ })).queryByRole("button", { name: /test_total/ }),
     ).toBeNull();
-    expect(screen.getByText("1 linked symbol is hidden by the Symbols or Language filter.")).toBeTruthy();
+    expect(screen.getByText("1 linked symbol is hidden by the Symbols, Language or Tests filter.")).toBeTruthy();
     // Language lists only the languages present, with file counts; hiding py leaves only the focus.
     await user.click(screen.getByRole("button", { name: /^Language/ }));
     expect(screen.getByRole("checkbox", { name: "ts · 2 files" })).toBeTruthy();

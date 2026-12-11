@@ -1,9 +1,11 @@
 import { ApiError } from "@codeithax/api-client";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useRef, useState } from "react";
 import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { type Edge, KIND_TAG, RELATIONS, type SymbolDetail } from "../../model.ts";
+import { StatusDot, testName } from "../Tests.tsx";
 import { CallTree } from "./CallTree.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
 import { disputedParam, type Filters, isNarrowed, passes, showsSymbol } from "./FocusFilters.tsx";
@@ -39,7 +41,7 @@ function Relations({
   filters: Filters;
   onSelect: (id: string) => void;
 }) {
-  // Edges and Confidence by the edge; Symbols and Language by the symbol at its other end.
+  // Edges and Confidence by the edge; Symbols, Language and Tests by the symbol at its other end.
   const shown = (e: Edge) => passes(filters, e.kind, e.confidence) && showsSymbol(filters, e.other_kind, e.other_id);
   const callers = detail.callers.filter(shown);
   const callees = detail.callees.filter(shown);
@@ -201,6 +203,39 @@ function SourceView({ ws, symbol, onSelect }: { ws: string; symbol: SymbolDetail
   );
 }
 
+/** The tests linked to a symbol (TEST-02, TEST-03), with each one's last result and how sure the link
+ * is; a test opens on the Tests screen. */
+function LinkedTests({ ws, id }: { ws: string; id: string }) {
+  const api = useApi();
+  const navigate = useNavigate();
+  const tests = useQuery({
+    queryKey: ["tests-for", ws, id],
+    queryFn: async () =>
+      must((await api.GET("/api/v1/ws/{ws}/tests/for", { params: { path: { ws }, query: { id } } })).data).items,
+  });
+  if (tests.isError) return <p className="cx-empty">Could not load the tests. {tests.error.message}</p>;
+  if (!tests.data) return <p className="cx-empty">Loading the tests.</p>;
+  if (tests.data.length === 0)
+    return <p className="cx-empty">No test is linked to this symbol. Find tests on the Tests screen to link them.</p>;
+  return (
+    <ul className="cx-rel-list" aria-label="Linked tests">
+      {tests.data.map((t) => (
+        <li key={t.id}>
+          <button
+            type="button"
+            className="cx-edge-row"
+            onClick={() => navigate({ to: "/tests", search: { test: t.id } })}
+          >
+            <span className="cx-mono">{testName(t).name}</span>
+            <StatusDot test={t} />
+            <span className="cx-faint">{t.link_confidence} confidence link</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** The selected symbol: name, then Code and Relations tabs (spec: Inspector tabs; NAV-02). */
 export function SymbolInspector({
   ws,
@@ -265,6 +300,9 @@ export function SymbolInspector({
           <Tab id="calls" className="cx-tab">
             Call tree
           </Tab>
+          <Tab id="tests" className="cx-tab">
+            Tests
+          </Tab>
         </TabList>
         <TabPanel id="code">
           {s.docstring && <p className="cx-reading">{s.docstring}</p>}
@@ -275,6 +313,9 @@ export function SymbolInspector({
         </TabPanel>
         <TabPanel id="calls">
           <CallTree ws={ws} id={s.id} filters={filters} onSelect={onSelect} />
+        </TabPanel>
+        <TabPanel id="tests">
+          <LinkedTests ws={ws} id={s.id} />
         </TabPanel>
         <TabPanel id="relations">
           <Relations detail={s} filters={filters} onSelect={onSelect} />

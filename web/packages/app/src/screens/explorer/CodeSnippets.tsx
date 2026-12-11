@@ -4,8 +4,8 @@ import { useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { Evidence } from "./Evidence.tsx";
-import { type Filters, isNarrowed } from "./FocusFilters.tsx";
-import { useReferences } from "./References.tsx";
+import { type Filters, isNarrowed, testsNarrowed } from "./FocusFilters.tsx";
+import { NO_TESTS_FILTER, useReferences } from "./References.tsx";
 
 type Site = components["schemas"]["SiteOut"];
 
@@ -148,6 +148,7 @@ export function CodeSnippets({
             ? `${sites.length} of ${total} uses loaded`
             : `${total} ${total === 1 ? "use" : "uses"}`}
           {noLine > 0 && ` · ${noLine} without a line, listed under References`}
+          {testsNarrowed(filters) && ` · ${NO_TESTS_FILTER}`}
         </p>
         <ul className="cx-snippets">
           {snippets.slice(0, limit).map((s) => (

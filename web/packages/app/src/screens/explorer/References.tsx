@@ -10,7 +10,11 @@ import {
   langsParam,
   referenceKindsParam,
   symbolKindsParam,
+  testsNarrowed,
 } from "./FocusFilters.tsx";
+
+/** The server filters uses by kind, symbol and language, not yet by test state. */
+export const NO_TESTS_FILTER = "The Tests filter does not narrow uses yet.";
 
 const PAGE = 50;
 type Page = components["schemas"]["ReferencesOut"];
@@ -118,6 +122,7 @@ export function References({
     <>
       <p className="cx-faint">
         {total} {total === 1 ? "use" : "uses"}
+        {testsNarrowed(filters) && ` · ${NO_TESTS_FILTER}`}
       </p>
       {groups.map((g) => (
         <section key={g.label} className="cx-rel" aria-label={g.label}>
