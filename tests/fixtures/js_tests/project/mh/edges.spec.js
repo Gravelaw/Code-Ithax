@@ -15,3 +15,12 @@ describe("R", function () {
   it("a", function () {});
   it("b", function () { this.skip(); });
 });
+describe("R x", function () {
+  it("b", function () {});
+});
+describe("Q", function () {
+  beforeEach(function () { if (this.currentTest.title === "b") this.skip(); });
+  afterEach(function () { if (this.currentTest.title === "b") throw new Error("q broke"); });
+  it("a", function () {});
+  it("b", function () {});
+});

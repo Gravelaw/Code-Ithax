@@ -1,12 +1,12 @@
 {
   "stats": {
-    "suites": 4,
-    "tests": 6,
-    "passes": 4,
-    "pending": 2,
-    "failures": 3,
-    "start": "2026-12-11T05:22:12.188Z",
-    "end": "2026-12-11T05:22:12.191Z",
+    "suites": 6,
+    "tests": 9,
+    "passes": 6,
+    "pending": 3,
+    "failures": 4,
+    "start": "2026-12-11T05:28:22.763Z",
+    "end": "2026-12-11T05:28:22.766Z",
     "duration": 3
   },
   "tests": [
@@ -60,6 +60,31 @@
       "duration": 0,
       "currentRetry": 0,
       "err": {}
+    },
+    {
+      "title": "b",
+      "fullTitle": "R x b",
+      "file": "/work/proj/mh/edges.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "a",
+      "fullTitle": "Q a",
+      "file": "/work/proj/mh/edges.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "b",
+      "fullTitle": "Q b",
+      "file": "/work/proj/mh/edges.spec.js",
+      "currentRetry": 0,
+      "err": {}
     }
   ],
   "pending": [
@@ -75,6 +100,13 @@
       "fullTitle": "R b",
       "file": "/work/proj/mh/edges.spec.js",
       "duration": 0,
+      "currentRetry": 0,
+      "err": {}
+    },
+    {
+      "title": "b",
+      "fullTitle": "Q b",
+      "file": "/work/proj/mh/edges.spec.js",
       "currentRetry": 0,
       "err": {}
     }
@@ -106,11 +138,22 @@
       "title": "\"after each\" hook for \"b\"",
       "fullTitle": "R \"after each\" hook for \"b\"",
       "file": "/work/proj/mh/edges.spec.js",
-      "duration": 1,
+      "duration": 0,
       "currentRetry": 0,
       "err": {
         "stack": "Error: r broke\n    at Context.<anonymous> (mh/edges.spec.js:14:69)\n    at process.processImmediate (node:internal/timers:484:21)",
         "message": "r broke"
+      }
+    },
+    {
+      "title": "\"after each\" hook for \"b\"",
+      "fullTitle": "Q \"after each\" hook for \"b\"",
+      "file": "/work/proj/mh/edges.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "err": {
+        "stack": "Error: q broke\n    at Context.<anonymous> (mh/edges.spec.js:23:69)\n    at process.processImmediate (node:internal/timers:484:21)",
+        "message": "q broke"
       }
     }
   ],
@@ -145,6 +188,24 @@
     {
       "title": "a",
       "fullTitle": "R a",
+      "file": "/work/proj/mh/edges.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "b",
+      "fullTitle": "R x b",
+      "file": "/work/proj/mh/edges.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "a",
+      "fullTitle": "Q a",
       "file": "/work/proj/mh/edges.spec.js",
       "duration": 0,
       "currentRetry": 0,

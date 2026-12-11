@@ -94,9 +94,12 @@ class JsRunner:
         """Every test the report names, before `select` keeps the ones asked for."""
         raise NotImplementedError
 
-    def live_results(self, line: bytes | str, project: SubProject, ran: Sequence[str] = ()) -> list[TestResult]:
+    def live_results(
+        self, line: bytes | str, project: SubProject, ran: Sequence[str] = (), listed: Sequence[str] = ()
+    ) -> list[TestResult]:
         """The results in one line of the live reporter: a file entry of the JSON report with the
-        one test that just finished. `ran` is the IDs given so far, in order."""
+        one test that just finished. `ran` and `listed` are the IDs so far, in order, of the
+        tests that ran and of every test reported (Mocha's hooks use them)."""
         data = load_json(line)
         return [] if "fileEnd" in data else self.all_results({"testResults": [data]}, project)
 
@@ -350,12 +353,15 @@ class Mocha(JsRunner):
                 results.append(res)
         return results
 
-    def live_results(self, line: bytes | str, project: SubProject, ran: Sequence[str] = ()) -> list[TestResult]:
+    def live_results(
+        self, line: bytes | str, project: SubProject, ran: Sequence[str] = (), listed: Sequence[str] = ()
+    ) -> list[TestResult]:
         """A live line is `{"passes"|"failures"|"pending": [test]}`. A failed `after` hook also
-        gives the test it ran after (`_ran_after`), as a `Teardown` that `merge_live` folds in."""
+        gives the test it ran after (`_teardown`), as a `Teardown` that `merge_live` folds in."""
         results = self.all_results(load_json(line), project)
         seen = [*ran, *self.ran(line, project)]
-        return [t for r in results for t in [r, _teardown(r, seen)] if t is not None]
+        every = [*listed, *(r.test_id for r in results)]
+        return [t for r in results for t in [r, _teardown(r, seen, every)] if t is not None]
 
     def merge_live(self, given: TestResult, later: TestResult) -> TestResult:
         return with_teardown(given, later) if isinstance(later, Teardown) else fold(given, later)
@@ -394,15 +400,15 @@ class Mocha(JsRunner):
             for file, t in self._tests(data, project, "tests")
             if t.get("title") and str(t["fullTitle"]).endswith(" " + str(t["title"]))
         }
-        ran = [f"{file}::{t['fullTitle']}" for file, t in self._tests(data, project, "tests")]
-        ran = [t for t in ran if t not in pending]
+        listed = [f"{file}::{t['fullTitle']}" for file, t in self._tests(data, project, "tests")]
+        ran = [t for t in listed if t not in pending]
         hooks = []
         for r in results:
             file, _, title = r.test_id.partition("::")
             m = _HOOK.match(title)
             if m and r.status == "failed":
                 hooks.append((file, m.group(1) or "", title, r))
-                teardown = _teardown(r, ran, suites)
+                teardown = _teardown(r, ran, listed, suites)
                 results = [
                     with_teardown(t, teardown) if teardown is not None and t.test_id == teardown.test_id else t
                     for t in results
@@ -434,30 +440,45 @@ class Teardown(TestResult):
     __slots__ = ()
 
 
-def _teardown(hook: TestResult, ran: Sequence[str], suites: Mapping[str, str] | None = None) -> Teardown | None:
+def _teardown(
+    hook: TestResult, ran: Sequence[str], listed: Sequence[str] = (), suites: Mapping[str, str] | None = None
+) -> Teardown | None:
     """For a failed Mocha `after each`/`after all` hook, the test it ran after, as a `Teardown`
-    with the hook's error. `ran` is the test IDs that ran, in order. An `after all` runs after
-    its suite's last test, nested suites included, so it goes to the last test that ran inside
-    the suite (its title names the suite's last direct test, which may have run earlier, or not
-    at all under a name filter). An `after each` runs after the test its title names, which
-    may sit in a nested suite: the last one that ran inside the suite with that name. A root
-    `after all`, outside any suite, has no file in Mocha's output and is not given to a test.
+    with the hook's error. `ran` is the IDs of the tests that ran, in order; `listed` is every
+    test reported, skipped ones too.
 
-    `ran` from the live lines stops at the hook. From the report alone it holds the whole run,
-    and a title prefix cannot tell a nested suite from a later sibling (suite "S b" after "S"),
-    so `suites` (each test's suite title) then keeps an `after all` to the tests directly in its
-    suite when any of them ran."""
+    An `after each` runs after the test its title names, which may sit in a nested suite (an
+    inherited `afterEach`): the last test reported inside the hook's suite with that name. A
+    test skipped by `this.skip()` in a `beforeEach` has no duration yet still has its
+    `afterEach` run, and `it.skip` tests run no hooks, so every reported test counts here. An
+    `after all` runs after its suite's last test, nested suites included: the last test that
+    ran inside the suite (its title names the suite's last direct test, which may have run
+    earlier, or not at all). A root `after all`, outside any suite, has no file in Mocha's output
+    and is not given to a test.
+
+    The live lines stop at the hook. From the report alone they hold the whole run, and a title
+    prefix cannot tell a nested suite from a later sibling ("S b" after "S"), so `suites` (each
+    test's suite title) then prefers the tests directly in the hook's suite."""
     file, _, title = hook.test_id.partition("::")
     m = _HOOK.match(title)
     if hook.status != "failed" or m is None or m.group(2) != "after":
         return None
-    prefix = f"{file}::{m.group(1)} " if m.group(1) else f"{file}::"
-    inside = [t for t in ran if t.startswith(prefix) and not _HOOK.match(t.partition("::")[2])]
+    suite = m.group(1) or ""
+    prefix = f"{file}::{suite} " if suite else f"{file}::"
+
+    def within(ids: Sequence[str]) -> list[str]:
+        return [t for t in ids if t.startswith(prefix) and not _HOOK.match(t.partition("::")[2])]
+
+    def own_first(ids: list[str]) -> list[str]:
+        own = [t for t in ids if suites is not None and suites.get(t) == suite]
+        return own or ids
+
     name = m.group(3)
-    each = '"after each"' in title
-    named = [t for t in inside if each and name is not None and (t == prefix + name or t.endswith(" " + name))]
-    own = [t for t in inside if suites is not None and suites.get(t) == (m.group(1) or "")]
-    candidates = named or own or inside
+    if '"after each"' in title and name is not None:
+        named = [t for t in within(listed or ran) if t == prefix + name or t.endswith(" " + name)]
+        if named:
+            return Teardown(own_first(named)[-1], "error", 0, f"{title}: {hook.message}", hook.stack)
+    candidates = own_first(within(ran))
     if not candidates:
         return None
     return Teardown(candidates[-1], "error", 0, f"{title}: {hook.message}", hook.stack)

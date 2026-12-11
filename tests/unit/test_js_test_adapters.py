@@ -425,10 +425,13 @@ def test_mocha_teardowns_after_a_nested_suite_or_a_failing_test_give_one_result_
 def test_a_mocha_after_all_skips_pending_tests_and_sibling_suites(fake: Callable[..., Fake], live: bool) -> None:
     # Real Mocha 12 (project/mh/edges.spec.js): P's `after` fails after "P a" and names the
     # skipped "P b"; S's `after` fails, and a later sibling suite "S b" shares its prefix; R's
-    # afterEach fails after "R b", which ran and skipped itself (`this.skip()`).
+    # afterEach fails after "R b", which ran and skipped itself (`this.skip()`), and a later
+    # sibling suite "R x" has a "b" too; Q's beforeEach skips "Q b" (no duration), yet Q's
+    # afterEach still runs for it, and fails.
     f = "mh/edges.spec.js"
     cases = [
-        Case(id=f"{f}::{t}", framework="mocha", file=f, name=t) for t in ("P a", "P b", "S x", "S b q", "R a", "R b")
+        Case(id=f"{f}::{t}", framework="mocha", file=f, name=t)
+        for t in ("P a", "P b", "S x", "S b q", "R a", "R b", "R x b", "Q a", "Q b")
     ]
     fake("mocha-edges.json", live="live-mocha-edges.jsonl" if live else None)
     got = {r.test_id.split("::")[1]: (r.status, r.message) for r in MochaAdapter().run(PROJ, cases, RunOptions())}
@@ -439,6 +442,9 @@ def test_a_mocha_after_all_skips_pending_tests_and_sibling_suites(fake: Callable
         "S b q": ("passed", None),
         "R a": ("passed", None),
         "R b": ("error", 'R "after each" hook for "b": r broke'),
+        "R x b": ("passed", None),
+        "Q a": ("passed", None),
+        "Q b": ("error", 'Q "after each" hook for "b": q broke'),
     }
 
 
