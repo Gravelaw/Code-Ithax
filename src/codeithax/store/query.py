@@ -42,20 +42,44 @@ MAX_LENGTH = 1_000_000  # bytes in one string or blob the query makes
 MAX_BYTES = 8_000_000  # text and blob bytes in all the rows returned: past it the result is cut
 
 
-def _authorizer(action: int, a: str | None, b: str | None, db: str | None, inner: str | None) -> int:
-    if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_RECURSIVE):
+def _shown_tables(conn: sqlite3.Connection) -> set[str]:
+    """Tables the views read. SQLite flattens a count over a view into a column-less read of them, so the
+    authorizer allows those reads; a table no view reads (``meta``, ``sqlite_master``) stays refused."""
+    seen: set[str] = set()
+
+    def note(action: int, a: str | None, b: str | None, db: str | None, inner: str | None) -> int:
+        if action == sqlite3.SQLITE_READ and a:
+            seen.add(a.lower())
         return _OK
-    if action == sqlite3.SQLITE_READ:
-        # A view, or a table one of the views reads; or no column at all (count(*), a CTE's rows), which reads
-        # no values. Tables are never named directly, nor CTEs named like views: run_query refuses those first.
-        return _OK if a in VIEWS or inner in VIEWS or b == "" else _DENY
-    if action == sqlite3.SQLITE_FUNCTION:
-        return _OK if (b or "").lower() in FUNCTIONS else _DENY
-    return _DENY
+
+    conn.set_authorizer(note)
+    try:
+        for view in VIEWS:
+            conn.execute(f"SELECT * FROM {view} LIMIT 0").fetchall()  # names from VIEWS, never from the query
+    finally:
+        conn.set_authorizer(None)
+    return seen - set(VIEWS)
+
+
+def _authorizer(tables: set[str], shown: set[str]) -> Any:
+    def check(action: int, a: str | None, b: str | None, db: str | None, inner: str | None) -> int:
+        if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_RECURSIVE):
+            return _OK
+        if action == sqlite3.SQLITE_READ:
+            # A view, or a table one of the views reads on its behalf (CTEs named like views are refused
+            # first). No column at all (count(*)): of a CTE, or of a table a view reads, never of another.
+            if a in VIEWS or inner in VIEWS:
+                return _OK
+            name = (a or "").lower()
+            return _OK if b == "" and (name in shown or name not in tables) else _DENY
+        if action == sqlite3.SQLITE_FUNCTION:
+            return _OK if (b or "").lower() in FUNCTIONS else _DENY
+        return _DENY
+
+    return check
 
 
 _ID, _STR, _PUNCT = "id", "str", "punct"
-_TABLE_BEFORE = {("from", _ID), ("join", _ID), (",", _PUNCT), (".", _PUNCT)}
 
 
 def _tokens(sql: str) -> list[tuple[str, str]]:
@@ -92,17 +116,38 @@ def _defines(toks: list[tuple[str, str]], n: int) -> bool:
 
 
 def _refused(sql: str, tables: set[str]) -> str | None:
-    """A reason to refuse ``sql`` before it runs: it reads a table by name rather than a view (an
-    identifier not preceded by ``AS``, which would make it an alias, or a string where a table name goes),
-    or defines a CTE or window named like a view, whose reads the authorizer would take for the view's
-    own."""
+    """A reason to refuse ``sql`` before it runs: it names a table rather than a view, or defines a CTE or
+    window named like a view, whose reads the authorizer would take for the view's own.
+
+    An identifier names a table anywhere but as an ``AS`` alias. A string names one where a table can
+    stand: after ``FROM``, ``JOIN`` or a dot, after a comma or ``(`` outside a value list, and SQLite takes
+    a string there as a name. A join through one would compare its columns unseen by the authorizer
+    (``USING``, ``NATURAL``). Inside the parentheses of an ``IN`` list or a function call a string is a
+    value (``kind IN ('imports')``), unless a ``SELECT`` starts there."""
     toks = _tokens(sql)
+    table_ctx = [True]  # per parenthesis depth: whether a table can stand after a comma or "(" there
     for k, (word, kind) in enumerate(toks):
-        if kind == _PUNCT:
-            continue
         before = toks[k - 1] if k else None
-        if word in tables and (before in _TABLE_BEFORE if kind == _STR else before != ("as", _ID)):
-            return f"query the views ({', '.join(VIEWS)}), not the table {word}"
+        if kind == _PUNCT:
+            if word == "(":
+                opens_table = before in (("from", _ID), ("join", _ID)) or (
+                    before in ((",", _PUNCT), ("(", _PUNCT)) and table_ctx[-1]
+                )
+                table_ctx.append(opens_table)
+            elif word == ")" and len(table_ctx) > 1:
+                table_ctx.pop()
+            continue
+        if kind == _ID and word == "select":
+            table_ctx[-1] = True
+        if word in tables:
+            if kind == _ID:
+                named = before != ("as", _ID)
+            else:
+                named = before in (("from", _ID), ("join", _ID), (".", _PUNCT)) or (
+                    before in ((",", _PUNCT), ("(", _PUNCT)) and table_ctx[-1]
+                )
+            if named:
+                return f"query the views ({', '.join(VIEWS)}), not the table {word}"
         if word in VIEWS and _defines(toks, k + 1):
             return f"{word} names a view: give the CTE another name"
     return None
@@ -119,12 +164,14 @@ def run_query(index_path: Path, sql: str, limit: int = 100, seconds: float = 2.0
         conn.execute("PRAGMA query_only=ON")
         conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_LENGTH)
         tables = {str(r[0]).lower() for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        reason = _refused(sql, tables | {"sqlite_master", "sqlite_schema", "sqlite_temp_master"})
+        tables |= {"sqlite_master", "sqlite_schema", "sqlite_temp_master"}
+        shown = _shown_tables(conn)
+        reason = _refused(sql, tables)
         if reason:
             raise CodeIthaxError("bad_request", reason)
         deadline = time.monotonic() + seconds
         conn.set_progress_handler(lambda: int(time.monotonic() > deadline), 500)
-        conn.set_authorizer(_authorizer)
+        conn.set_authorizer(_authorizer(tables, shown))
         try:
             cur = conn.execute(sql)
             if cur.description is None:

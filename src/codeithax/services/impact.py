@@ -73,18 +73,32 @@ def _git_prefixed(names: str) -> bool:
     if '"' in names:
         pair = [_unquote(t) if t.startswith('"') else t for t in _TOKEN.findall(names)]
         return len(pair) == 2 and all(_has_prefix(n) for n in pair)
-    return any(_has_prefix(names[:i]) and _has_prefix(names[i + 1 :]) for i, c in enumerate(names) if c == " ")
+    if not _has_prefix(names[:3]):
+        return False
+    # Look only at the two characters after each space: slicing the rest at each one is quadratic.
+    return any(c == " " and _has_prefix(names[i + 1 : i + 4]) for i, c in enumerate(names))
 
 
 def _starts_file(rows: list[str], i: int) -> bool:
-    """A ``--- ``/``+++ ``/``@@`` run at ``i``: the next file's headers, even inside a hunk whose counts
-    claim more lines (a diff written by hand or by an agent)."""
-    return (
+    """A ``--- ``/``+++ ``/``@@`` run at ``i`` that reads as the next file's headers, even inside a hunk
+    whose counts claim more lines (a diff written by hand or by an agent): the names carry a/ and b/, are
+    the same path, one is ``/dev/null``, or they carry diff -u's tab and timestamp. A removed
+    ``-- c`` and an added ``++ d`` line (SQL comments) do not, and so neither does a rename written by
+    hand with bare names after a miscounted hunk: git and diff -u never write one."""
+    if not (
         rows[i].startswith("--- ")
         and i + 2 < len(rows)
         and rows[i + 1].startswith("+++ ")
         and rows[i + 2].startswith("@@")
-    )
+    ):
+        return False
+    old, new = rows[i][4:], rows[i + 1][4:]
+    if "\t" in old and "\t" in new:
+        return True
+    if old.startswith("a/") and new.startswith("b/"):
+        return True  # git's own prefixes, a rename included
+    old_path, new_path = _path(old), _path(new)
+    return old_path is None or new_path is None or old_path == new_path
 
 
 def parse_diff(text: str) -> dict[str, set[int]]:
