@@ -455,8 +455,22 @@ def test_node_frames_map_to_javascript_symbols(tmp_path: Path, services: Service
     (root / "src" / "app.js").write_text(NODE_APP)
     wid = str(services.open_workspace(root)["id"])
     _index(services, wid)
+    calls = services.workspaces.get(wid).store.edges_of
+    run, load = make_id("js", "src/app.js", "run"), make_id("js", "src/app.js", "load")
+
+    # A frame at the constructor's lines that names something else is a trace of another version: no call.
+    stale = services.trace_error(wid, NODE_STACK.replace("new Widget", "bar").replace("TypeError", "RangeError"))
+    ctor = next(f["symbol_id"] for f in stale["frames"] if f["name"] == "bar")  # the innermost symbol there
+
+    def runtime() -> set[tuple[str, str]]:
+        out = calls([run, ctor], "out", [EdgeKind.CALLS], Confidence.LOW)
+        return {(a, e.other_id) for a, e in out if e.resolver == "runtime"}
+
+    assert runtime() == set()
     err = services.trace_error(wid, NODE_STACK)
     assert (err["lang"], err["error_type"]) == ("javascript", "TypeError")
+    # `new Widget` names the class whose constructor ran: run -> constructor -> load are proved (TRACE-08).
+    assert runtime() == {(run, ctor), (ctor, load)}
     got = [(f["path"], f["name"], f["symbol_id"]) for f in err["frames"]]
     assert [g[:2] for g in got] == [("src/app.js", "run"), ("src/app.js", "Widget"), ("src/app.js", "load")]
     # `new Widget` ran the constructor, the innermost symbol at line 3, not the class.

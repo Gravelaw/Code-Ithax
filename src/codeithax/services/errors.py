@@ -247,6 +247,12 @@ def calls_run(error_id: str) -> str:
     return f"error:{error_id}"
 
 
+def _class_named(ws: Workspace, ctor: Any, name: str) -> bool:
+    """A ``new Widget`` frame names the class whose constructor ran."""
+    parent = ws.store.get_symbol(ctor.parent_id) if ctor.parent_id and name else None
+    return parent is not None and parent.name == name
+
+
 def _record_calls(ws: Workspace, error_id: str, frames: list[dict[str, Any]]) -> int:
     """Keep each call the trace shows between two project symbols as runtime evidence (TRACE-08, ADR-53
     addendum): two frames next to each other, each mapped to a symbol whose current span holds the
@@ -266,7 +272,7 @@ def _record_calls(ws: Workspace, error_id: str, frames: list[dict[str, Any]]) ->
         last = name.rsplit("::", 1)[-1].rsplit(".", 1)[-1]
         # The frame names the function whose lines hold it. A "<lambda>"-like frame stands for the function
         # around it only as a caller: as a callee the call went to the lambda, not to that function.
-        same = s.name in (name, last) or (s.name == "constructor" and bool(name))
+        same = s.name in (name, last) or (s.name == "constructor" and _class_named(ws, s, last))
         if not callee and name.startswith("<"):  # a "<module>" frame must lie in the module's own code
             same = s.kind == "module" if name == "<module>" else True
         return s if same else None

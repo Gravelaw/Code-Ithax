@@ -133,6 +133,7 @@ const gedge = (src: string, dst: string, over: Partial<ErrorGraph["edges"][numbe
 const GRAPH: ErrorGraph = {
   error_id: "e1",
   path: ["py:main.py:main", "py:app/area.py:area"],
+  gaps: [],
   truncated: true,
   nodes: [
     gnode("py:main.py:main", "main", "path", 0, 9),
@@ -205,7 +206,10 @@ function app(
     const drawn = p.match(/^\/api\/v1\/ws\/w1\/errors\/([^/]+)\/graph$/);
     if (drawn) {
       if (opts.graph === 500) return json(500, { status: 500, detail: "store busy" });
-      return json(200, opts.graph ?? { error_id: drawn[1], path: [], nodes: [], edges: [], truncated: false });
+      return json(
+        200,
+        opts.graph ?? { error_id: drawn[1], path: [], gaps: [], nodes: [], edges: [], truncated: false },
+      );
     }
     const why = p.match(/^\/api\/v1\/ws\/w1\/errors\/([^/]+)\/suspects$/);
     if (why) {
@@ -533,6 +537,7 @@ describe("errors", () => {
     const recursive: ErrorGraph = {
       error_id: "e1",
       path: [a, b, a, c],
+      gaps: [],
       truncated: false,
       nodes: [
         gnode(a, "a", "path", 0, 1),
