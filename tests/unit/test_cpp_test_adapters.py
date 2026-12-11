@@ -274,7 +274,6 @@ def test_ctest_coverage_reads_the_tests_executable(fake: Fake, project: SubProje
     program = project.root / "build" / "calc_plain"
     program.write_text("x")
     fake.edit = lambda listing: _plain(listing, [str(program)])
-    adapters._PROBES[(str(program), program.stat().st_mtime_ns, program.stat().st_size)] = None  # plain
     fake.calls.clear()
     # CTest does not say which sources of a plain program are tests, so they stay in.
     assert t.coverage(project, case, RunOptions()) == {"src/calc.cpp": [4, 5, 6], "tests/calc_gtest.cpp": [4, 5, 6]}
@@ -372,7 +371,8 @@ def test_gtest_commands_that_do_more_than_pick_tests_are_left_to_ctest(
 ) -> None:
     def give(listing: dict[str, Any]) -> None:
         for t in _gtest_tests(listing):
-            t["command"] = [t["command"][0], *args]
+            if "DISABLED_" not in " ".join(t["command"]):  # gtest_discover_tests' disabled test keeps its own
+                t["command"] = [t["command"][0], *args]
 
     fake.edit = give
     assert (_ids(project)[0] > 0) is kept
@@ -569,3 +569,95 @@ def test_two_spellings_of_one_program_are_one_executable(fake: Fake, project: Su
     fake.edit = lambda listing: spell(listing, work)  # another place: two ways, left to ctest
     n_gtest, _, plain = _ids(project)
     assert n_gtest == 0 and "Calc.Adds" in plain and "Calc.DividesBadly" in plain
+
+
+@pytest.mark.parametrize(
+    "prop",
+    [
+        {"name": "WILL_FAIL", "value": True},
+        {"name": "PASS_REGULAR_EXPRESSION", "value": ["all good"]},
+        {"name": "FAIL_REGULAR_EXPRESSION", "value": ["LEAK"]},
+        {"name": "SKIP_RETURN_CODE", "value": 77},
+        {"name": "SKIP_RETURN_CODE", "value": 0},  # every clean exit is a skip
+        {"name": "SKIP_RETURN_CODE", "value": 4},  # GoogleTest never says so itself
+        {"name": "WILL_FAIL", "value": "yes"},
+        {"name": "DISABLED", "value": True},  # on a test whose name has no DISABLED_: CTest leaves it out
+        {"name": "TIMEOUT", "value": 5.0},
+        {"name": "REQUIRED_FILES", "value": ["data/input.txt"]},
+        {"name": "FIXTURES_REQUIRED", "value": ["db"]},
+        {"name": "ENVIRONMENT_MODIFICATION", "value": ["PATH=path_list_prepend:/x"]},
+    ],
+)
+def test_ctest_properties_that_change_results_leave_the_executable_to_ctest(
+    fake: Fake, project: SubProject, prop: dict[str, Any]
+) -> None:
+    fake.edit = lambda listing: _gtest_tests(listing)[0]["properties"].append(prop)
+    n_gtest, _, plain = _ids(project)
+    assert n_gtest == 0 and "Calc.Adds" in plain
+
+
+def test_gtest_discover_tests_skip_expression_keeps_the_executable(fake: Fake, project: SubProject) -> None:
+    for off in (False, "off", "No", "0", "IGNORE"):
+        fake.edit = lambda listing, v=off: _gtest_tests(listing)[0]["properties"].append(
+            {"name": "WILL_FAIL", "value": v}
+        )
+        assert _ids(project)[0] > 0  # the fixture's SKIP_REGULAR_EXPRESSION, and a WILL_FAIL that is off
+
+
+def test_a_skip_expression_of_the_users_own_leaves_the_executable_to_ctest(fake: Fake, project: SubProject) -> None:
+    def gtest(listing: dict[str, Any]) -> None:
+        for p in _gtest_tests(listing)[0]["properties"]:
+            if p["name"] == "SKIP_REGULAR_EXPRESSION":
+                p["value"] = ["NOT READY"]
+
+    fake.edit = gtest
+    assert _ids(project)[0] == 0
+
+    def catch(listing: dict[str, Any]) -> None:
+        for t in listing["tests"]:
+            if t["command"][0].endswith("calc_catch"):
+                t["properties"].append({"name": "SKIP_REGULAR_EXPRESSION", "value": ["\\[  SKIPPED \\]"]})
+
+    fake.edit = catch  # GoogleTest's expression means nothing to Catch2: the user set it
+    assert _ids(project)[1] == 0
+
+
+def test_catch_discover_tests_skip_code_keeps_a_catch2_executable(fake: Fake, project: SubProject) -> None:
+    def code(listing: dict[str, Any], value: int) -> None:
+        for t in listing["tests"]:
+            if t["command"][0].endswith("calc_catch"):
+                t["properties"].append({"name": "SKIP_RETURN_CODE", "value": value})
+
+    fake.edit = lambda listing: code(listing, 4)  # as catch_discover_tests sets it without SKIP_IS_FAILURE
+    assert _ids(project)[1] == 4
+    fake.edit = lambda listing: code(listing, 77)
+    n_catch, plain = _ids(project)[1:]
+    assert n_catch == 0 and "catch_all" in plain
+
+
+def test_a_stored_run_probes_only_its_executables_and_names_a_cut_probe(fake: Fake, project: SubProject) -> None:
+    cases = Catch2Adapter(project.root).discover(project)
+    adapters._PROBES.clear()  # as after a restart
+    fake.calls.clear()
+    list(Catch2Adapter(project.root).run(project, cases[:1], RunOptions()))
+    assert not [c for c in fake.calls if c["cmd"][0].endswith("calc_gtest")]  # not needed: not probed
+    adapters._PROBES.clear()
+    fake.slow_probe = "time"
+    (result,) = Catch2Adapter(project.root).run(project, cases[:1], RunOptions())
+    assert result.status == "error" and "cut short" in (result.message or "")
+
+
+def test_a_probe_answer_is_kept_per_place(fake: Fake, project: SubProject) -> None:
+    assert _ids(project)[0] > 0
+    work = project.root / "data"
+    work.mkdir()
+
+    def move(listing: dict[str, Any]) -> None:
+        for t in _gtest_tests(listing):
+            t["properties"] = [{"name": "WORKING_DIRECTORY", "value": str(work)}]
+
+    fake.edit = move
+    fake.calls.clear()
+    GoogleTestAdapter(project.root).discover(project)
+    probes = [c for c in fake.calls if c["cmd"][0].endswith("calc_gtest") and "--gtest_list_tests" in c["cmd"]]
+    assert len(probes) == 2 and {c["cwd"] for c in probes} == {work}  # asked again there, then listed
