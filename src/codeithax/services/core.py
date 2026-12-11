@@ -922,6 +922,13 @@ class Services:
         with ws.store.snapshot():
             return testing.links_of(ws, test_id)
 
+    def test_summary(self, wid: str, path_prefix: str = "") -> dict[str, Any]:
+        """Test stats under a folder or file: tests by last result, tested function share and line share
+        where coverage was measured (STATS-05)."""
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return testing.summary(ws, path_prefix)
+
     def coverage_gaps(self, wid: str, path_prefix: str = "", limit: int = 100, offset: int = 0) -> dict[str, Any]:
         """Functions and methods no discovered test is linked to, under a folder or file (TEST-07)."""
         ws = self.workspaces.get(wid)
