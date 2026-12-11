@@ -29,6 +29,9 @@ the one edge-style table (spec: "Zoom levels and edges", VIEW-06).
   ends "· disputed", and list rows add "· disputed" after the resolver. A line that a folded box merges
   is dashed only when every call it stands for is disputed; its title counts the disputed ones. The
   confidence legend under the view says what the dashes mean whenever one is shown.
+- A **call only the stack trace shows** (on an error path, TRACE-04: the index has no such edge) is
+  dash-dotted 8 3 1 3 with the filled arrow, kept for this state alone, and its title ends "· seen only
+  in the trace". A call the trace proves is never drawn disputed or 1px on the path.
 - The colour is always `edge` (3:1 on every ground). Low confidence is never drawn fainter.
 - `selected` draws the edge in `accent`, 0.5 wider: use it for every edge of the selected node.
 - `count` sets the width (thicker for more calls) and shows a `CountPill`. This is for aggregated

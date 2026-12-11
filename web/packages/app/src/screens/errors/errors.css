@@ -1,0 +1,12 @@
+/* Error path (TRACE-04, ADR-53). Edges follow design/system/components/GraphEdge/README.md. */
+/* A call only the stack trace shows (the index has no edge for it): dash-dot, kept for this alone. */
+.cx-fedge-trace {
+  stroke-dasharray: 8 3 1 3;
+}
+/* A step of the path: the symbol the error passed through. */
+.cx-fnode-path {
+  border-color: var(--accent);
+}
+.cx-fnode-suspect {
+  font-weight: 600;
+}
