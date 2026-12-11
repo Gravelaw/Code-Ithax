@@ -78,6 +78,8 @@ class RemoteBackend:
         "test_links": ("GET", "/api/v1/ws/{workspace}/tests/links"),
         "test_coverage": ("GET", "/api/v1/ws/{workspace}/tests/coverage"),
         "coverage_gaps": ("GET", "/api/v1/ws/{workspace}/tests/gaps"),
+        "start_history_walk": ("POST", "/api/v1/ws/{workspace}/history/walk"),
+        "get_history": ("GET", "/api/v1/ws/{workspace}/history"),
         "untested_lines": ("GET", "/api/v1/ws/{workspace}/tests/unreached"),
         "agent_run_tests": ("POST", "/api/v1/ws/{workspace}/tests/agent-run"),
     }
@@ -416,6 +418,23 @@ def build_mcp(backend: Backend) -> MCPServer:
         return await backend.call(
             "coverage_gaps", workspace=workspace, path_prefix=path_prefix, limit=limit, offset=offset
         )
+
+    @mcp.tool(
+        description="Read the workspace's git history into per-symbol changes: up to limit commits (default "
+        "1000) not read before, newest first. Reads git only and runs no project code. Returns a job id; poll "
+        "job_status, then call get_history."
+    )
+    async def walk_history(workspace: str, limit: int | None = None) -> Any:
+        return await backend.call("start_history_walk", workspace=workspace, limit=limit, started_by="agent")
+
+    @mcp.tool(
+        description="A symbol's change history from git, newest first: each commit that added, modified, "
+        "renamed, moved or deleted it, with author, time, message and lines added and removed, followed back "
+        "past renames and moves (symbol_id is the ID the symbol had after each change). walked is how many "
+        "commits were read; 0 means run walk_history first."
+    )
+    async def get_history(workspace: str, symbol_id: str, limit: int = 200) -> Any:
+        return await backend.call("get_history", workspace=workspace, symbol_id=symbol_id, limit=limit)
 
     @mcp.tool(
         description="Run tests: by id (test_ids), the tests linked to a symbol (symbol_id), or every test "

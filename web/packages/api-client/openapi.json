@@ -787,6 +787,99 @@
         },
         "type": "object"
       },
+      "HistoryChangeOut": {
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "change": {
+            "type": "string"
+          },
+          "lines_added": {
+            "type": "integer"
+          },
+          "lines_removed": {
+            "type": "integer"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "old_symbol_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rev": {
+            "type": "string"
+          },
+          "symbol_id": {
+            "type": "string"
+          },
+          "time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "rev",
+          "time",
+          "author",
+          "message",
+          "change",
+          "symbol_id",
+          "old_symbol_id",
+          "lines_added",
+          "lines_removed"
+        ],
+        "type": "object"
+      },
+      "HistoryOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryChangeOut"
+            },
+            "type": "array"
+          },
+          "symbol_id": {
+            "type": "string"
+          },
+          "walked": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "symbol_id",
+          "walked",
+          "items"
+        ],
+        "type": "object"
+      },
       "LanguageShareOut": {
         "properties": {
           "code": {
@@ -2987,6 +3080,126 @@
           }
         },
         "summary": "Module Graph"
+      }
+    },
+    "/api/v1/ws/{ws}/history": {
+      "get": {
+        "description": "One symbol's changes, newest first, followed back past renames and moves.",
+        "operationId": "symbol_history_api_v1_ws__ws__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Symbol History"
+      }
+    },
+    "/api/v1/ws/{ws}/history/walk": {
+      "post": {
+        "description": "Read up to ``limit`` (1000) commits not read before, newest first, into per-symbol changes, as a\nhistory.walk job. It runs no project code, so the workspace need not be trusted.",
+        "operationId": "walk_history_api_v1_ws__ws__history_walk_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "started_by",
+            "required": false,
+            "schema": {
+              "default": "user",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Walk History"
       }
     },
     "/api/v1/ws/{ws}/index": {

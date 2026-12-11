@@ -75,8 +75,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
    `/tests/coverage` (state.db version 5, #127). MCP `list_tests`, `get_tests_for`,
    `get_code_for_test` and `coverage_gaps`, and `GET /tests/gaps` (TEST-07, #128). MCP
    `run_tests` under a per-folder agent policy set with `codeithax policy`, approvals over REST (ADR-37,
-   #132, #135). In review: lines no test reaches for pytest (`GET /tests/unreached`, MCP `untested_lines`,
-   ADR-39, state.db version 6). Next: statement lines from JS and C++ coverage; test stats (STATS-05);
+   #132, #135). Lines no test reaches for pytest (`GET /tests/unreached`, MCP `untested_lines`,
+   ADR-39, state.db version 6, #137). In review: statement lines from JS and C++ coverage. Next: test
+   stats (STATS-05);
    calls seen in JS and C++ runs. The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 
 **JS test lane** (Phase 2, parallel to the backend lane)
@@ -100,21 +101,24 @@ combined graph and code view in the browser app (ADPT-06, #97).
 
 **G2 and history lane** (this lane, after the JS test lane; agreed with the backend lane)
 
-1. In review: the G2 check. A small real project per framework (`tests/fixtures/g2/`: pytest, Vitest,
-   Jest, Mocha, GoogleTest, Catch2, CTest) discovered, run (all, and one chosen test) and measured
-   through the services (`tests/e2e/test_g2_frameworks.py`; `scripts/g2_check.sh` fails when a
-   framework was skipped for a missing tool). It found and fixes: a chosen run or coverage run of a
-   C++ test got no name back from the store and could not run; c8 and Jest's v8 coverage counted
-   blank lines and the header of a function that never ran. Known limit kept: `vitest list` leaves
-   out skipped tests, so they are not discovered.
-2. Phase 3 history walker (HIST-01, HIST-04): per-symbol history from git with pygit2, renames and
-   moves followed by fingerprint, in new `state.db` tables (version 6).
+1. Done (#130): the G2 check. A small real project per framework (`tests/fixtures/g2/`: pytest,
+   unittest through the pytest adapter, Vitest, Jest, Mocha, GoogleTest, Catch2, CTest) discovered,
+   run (all, and one chosen test) and measured through the services (`tests/e2e/test_g2_frameworks.py`;
+   `scripts/g2_check.sh` fails when a framework was skipped for a missing tool). It found and fixed: a
+   chosen run or coverage run of a C++ test got no name back from the store and could not run; c8 and
+   Jest's v8 coverage counted blank lines and the header of a function that never ran. Known limit
+   kept: `vitest list` leaves out skipped tests, so they are not discovered.
+2. In review: Phase 3 history walker (HIST-01, HIST-04; ADR-38): per-symbol history from git with
+   pygit2, renames and moves paired by fingerprint, `history_commits` in state.db (version 7), `POST /history/walk`, `GET /history`, MCP
+   `walk_history` and `get_history`; with the #130 minors (unittest in G2; V8 line-form coverage of
+   `static` and TypeScript-modifier headers and of a line where an uncalled callback ends). Next:
+   live uncommitted changes per symbol (HIST-02), structural diffs (HIST-03), hotspots (HIST-05).
 
 **Frontend lane** (restarted by the owner)
 
-1. Coverage gaps, rest (TEST-07): lines no test reaches, once the server serves them. The Tests
-   screen (list, Find tests, Run, live results, linked symbols with coverage bars, Measure coverage,
-   Coverage gaps of untested functions) and the Tests filter (VIEW-05) are built.
+1. The Tests screen (list, Find tests, Run, live results, linked symbols with coverage bars, Measure
+   coverage, Coverage gaps of untested functions, Unreached lines) and the Tests filter (VIEW-05) are
+   built; Unreached lines shows JavaScript and C++ files once the server measures them.
 2. Custom node labels, colours and tooltips (ADPT-07) and bookmarks (ADPT-08): need per-workspace
    storage in `state.db` and REST from the backend lane first; module clusters (ADPT-01) need the
    clustering on the server.
@@ -277,7 +281,8 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] needs_review queue; git sharing as JSON files in .codeithax/notes
 
-- [ ] History walker with pygit2; rename and move detection by fingerprint
+- [x] History walker with pygit2; rename and move detection by fingerprint (ADR-38: `history.walk` job,
+  `/history`, MCP `walk_history` and `get_history`; state.db version 7)
 
 - [ ] Live uncommitted changes per symbol; structural diff with difftastic
 
