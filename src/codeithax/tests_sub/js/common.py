@@ -244,6 +244,12 @@ def matches(case: TestCase, result_id: str, known: Collection[str] = ()) -> bool
 _RANK = {"error": 3, "failed": 2, "passed": 1, "skipped": 0}
 
 
+def fold(a: TestResult, b: TestResult) -> TestResult:
+    """Two results for one ID (test.each rows): the worst status and its failure, summed time."""
+    worst = max((a, b), key=lambda r: _RANK.get(r.status, 3))
+    return TestResult(a.test_id, worst.status, a.duration_ms + b.duration_ms, worst.message, worst.stack)
+
+
 def select(results: list[TestResult], wanted: list[TestCase], known: Collection[str] = ()) -> list[TestResult]:
     """The results for the tests that were asked for, one each, in the order asked.
 

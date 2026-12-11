@@ -1,0 +1,93 @@
+{
+  "stats": {
+    "suites": 2,
+    "tests": 3,
+    "passes": 3,
+    "pending": 0,
+    "failures": 2,
+    "duration": 1
+  },
+  "tests": [
+    {
+      "title": "t",
+      "fullTitle": "h t",
+      "file": "/work/proj/mh/teardown.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "v",
+      "fullTitle": "k v",
+      "file": "/work/proj/mh/teardown.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "w",
+      "fullTitle": "k w",
+      "file": "/work/proj/mh/teardown.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    }
+  ],
+  "pending": [],
+  "failures": [
+    {
+      "title": "\"after each\" hook for \"t\"",
+      "fullTitle": "h \"after each\" hook for \"t\"",
+      "file": "/work/proj/mh/teardown.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "err": {
+        "stack": "Error: teardown broke\n    at Context.<anonymous> (mh/teardown.spec.js:3:47)\n    at process.processImmediate (node:internal/timers:484:21)",
+        "message": "teardown broke"
+      }
+    },
+    {
+      "title": "\"after all\" hook for \"w\"",
+      "fullTitle": "k \"after all\" hook for \"w\"",
+      "file": "/work/proj/mh/teardown.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "err": {
+        "stack": "Error: after all broke\n    at Context.<anonymous> (mh/teardown.spec.js:9:29)\n    at process.processImmediate (node:internal/timers:484:21)",
+        "message": "after all broke"
+      }
+    }
+  ],
+  "passes": [
+    {
+      "title": "t",
+      "fullTitle": "h t",
+      "file": "/work/proj/mh/teardown.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "v",
+      "fullTitle": "k v",
+      "file": "/work/proj/mh/teardown.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "w",
+      "fullTitle": "k w",
+      "file": "/work/proj/mh/teardown.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    }
+  ]
+}
