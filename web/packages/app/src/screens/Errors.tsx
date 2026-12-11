@@ -7,12 +7,15 @@ import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import "./notes/notes.css";
 import { ErrorPath } from "./errors/ErrorPath.tsx";
+import { type Suspects, useSuspects } from "./errors/suspects.ts";
+
+export type { Suspects };
+
 import { Panes } from "./Panes.tsx";
 
 export type TracedError = components["schemas"]["ErrorOut"];
 type Page = components["schemas"]["ErrorsOut"];
 type Frame = components["schemas"]["ErrorFrameOut"];
-export type Suspects = components["schemas"]["SuspectsOut"];
 
 /** The signals that rank a suspect (TRACE-05, ADR-52), in words. */
 const SIGNAL: Record<string, string> = {
@@ -71,21 +74,15 @@ function FrameRow({ frame, onOpen }: { frame: Frame; onOpen: (id: string) => voi
 
 /** The symbols likeliest to have caused an error, highest score first, each with the reasons behind it.
  * Worked out when asked, so a test run or a commit changes the ranking without tracing again. */
-function SuspectList({ ws, id, onOpen }: { ws: string; id: string; onOpen: (symbol: string) => void }) {
-  const api = useApi();
-  const [limit, setLimit] = useState(20);
-  const suspects = useQuery({
-    queryKey: ["error-suspects", ws, id, limit],
-    placeholderData: (previous) => previous,
-    queryFn: async () =>
-      must(
-        (
-          await api.GET("/api/v1/ws/{ws}/errors/{error_id}/suspects", {
-            params: { path: { ws, error_id: id }, query: { limit } },
-          })
-        ).data,
-      ),
-  });
+function SuspectList(props: {
+  ws: string;
+  id: string;
+  limit: number;
+  onMore: () => void;
+  onOpen: (symbol: string) => void;
+}) {
+  const { ws, id, limit, onMore, onOpen } = props;
+  const suspects = useSuspects(ws, id, limit);
   const s = suspects.data;
   return (
     <section aria-label="Suspects">
@@ -118,7 +115,7 @@ function SuspectList({ ws, id, onOpen }: { ws: string; id: string; onOpen: (symb
         ))}
       </ol>
       {s && s.items.length === limit && limit < 50 && (
-        <Button className="cx-button" isDisabled={suspects.isFetching} onPress={() => setLimit(50)}>
+        <Button className="cx-button" isDisabled={suspects.isFetching} onPress={onMore}>
           Show more suspects
         </Button>
       )}
@@ -128,7 +125,14 @@ function SuspectList({ ws, id, onOpen }: { ws: string; id: string; onOpen: (symb
 
 /** One traced error: its type and message, how often it was seen, and its frames from the outermost call to
  * the one that raised it, each opening on the Explorer when it maps to a symbol. */
-export function ErrorView({ ws, id, onDeleted }: { ws: string; id: string; onDeleted: () => void }) {
+export function ErrorView(props: {
+  ws: string;
+  id: string;
+  suspects: number;
+  onMoreSuspects: () => void;
+  onDeleted: () => void;
+}) {
+  const { ws, id, onDeleted } = props;
   const api = useApi();
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -167,7 +171,13 @@ export function ErrorView({ ws, id, onDeleted }: { ws: string; id: string; onDel
         {e.count > 1 ? `, first ${when(e.first_seen)}` : ""}
         {` · ${LANG[e.lang ?? ""] ?? e.lang ?? "unknown language"} · ${SOURCE[e.source] ?? e.source}`}
       </p>
-      <SuspectList ws={ws} id={e.id} onOpen={(symbol) => navigate({ to: "/explorer", search: { symbol } })} />
+      <SuspectList
+        ws={ws}
+        id={e.id}
+        limit={props.suspects}
+        onMore={props.onMoreSuspects}
+        onOpen={(symbol) => navigate({ to: "/explorer", search: { symbol } })}
+      />
       <h3>Frames</h3>
       <p className="cx-faint">{`${mapped} of ${e.frames.length} frames mapped to symbols, outermost first.`}</p>
       <ol className="cx-rel-list" aria-label="Frames">
@@ -221,6 +231,14 @@ export function ErrorsScreen() {
     if (draftOf) setLeftBehind(selected);
   }
   const shown = selected && selected !== leftBehind ? selected : undefined;
+  // How many suspects the shown error lists (20, then 50): the list and the path's marks share it, and
+  // another error starts again at 20.
+  const [suspectLimit, setSuspectLimit] = useState(20);
+  const [suspectsOf, setSuspectsOf] = useState(shown);
+  if (suspectsOf !== shown) {
+    setSuspectsOf(shown);
+    setSuspectLimit(20);
+  }
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a workspace change drops the selection
   useEffect(() => {
     if (leftBehind && selected === leftBehind) void navigate({ to: "/errors", search: {} });
@@ -272,7 +290,14 @@ export function ErrorsScreen() {
       inspector={
         ws ? (
           shown ? (
-            <ErrorView key={shown} ws={ws} id={shown} onDeleted={() => select()} />
+            <ErrorView
+              key={shown}
+              ws={ws}
+              id={shown}
+              suspects={suspectLimit}
+              onMoreSuspects={() => setSuspectLimit(50)}
+              onDeleted={() => select()}
+            />
           ) : (
             <p className="cx-empty">Select an error to see its frames.</p>
           )
@@ -311,6 +336,7 @@ export function ErrorsScreen() {
           key={shown}
           ws={ws}
           id={shown}
+          suspects={suspectLimit}
           onOpen={(symbol) => navigate({ to: "/explorer", search: { symbol } })}
         />
       )}

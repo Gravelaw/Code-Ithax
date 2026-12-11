@@ -10,3 +10,10 @@
 .cx-fnode-suspect {
   font-weight: 600;
 }
+/* Frames left out between two steps of the path (a library, code not in the index): no line, a break. */
+.cx-path-break {
+  fill: var(--text-faint);
+  font-size: var(--type-meta-size);
+  text-anchor: middle;
+  dominant-baseline: middle;
+}
