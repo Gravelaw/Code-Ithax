@@ -173,8 +173,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
    and folders). The Flows screen (ADPT-02 web: entry points and their flows, ADR-51), the inspector's Flows tab
    (flows that reach a symbol) and the Impact screen (ADPT-03 web: a diff or symbol to callers, entry points
    and tests to run) are built, and the Errors screen (TRACE-02, -03, -10 web: paste a trace, its frames,
-   repeats counted, C++ included) with ranked suspects (TRACE-05 web). Next: the error path on the graph
-   (TRACE-04) once the backend serves it.
+   repeats counted, C++ included) with ranked suspects (TRACE-05 web) and the error's path on the graph
+   (TRACE-04 web: entry to raise, callers, data and tests beside each step, calls only the trace shows
+   dash-dotted, suspects marked). Next: how a step across library frames is marked, once TRACE-08 says.
 
 ## Repository layout
 
@@ -348,7 +349,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] Adopted features, part 2 (clean-room): execution flows with framework entry points and coverage confirmation (done: ADR-51, `GET /flows`, `GET /flows/trace`, MCP `list_entry_points` and `trace_flow`; entry points are the tool `list_entry_points`, not a resource), flow-aware change detection (done: `POST /impact`, MCP `impact`, ADR-51 addendum), read-only query_graph MCP tool (done: `POST /query`, MCP `query_graph`, ADR-51 addendum 2); clusters through the `list_clusters` tool (ADR-47)
 
-- [ ] *In progress.* Error tracing: trace parsers (Python, Node with source maps, C++ sanitizers and debuggers), frame-to-symbol mapping, error path on the graph, runtime edges from traces, suspect ranking (coverage, changes, data writes, missing tests), Errors screen, trace_error MCP tool, secret redaction (ADR-50 and its addenda, suspects ADR-52). Open: Node source maps, the error path on the graph, runtime edges from traces
+- [ ] *In progress.* Error tracing: trace parsers (Python, Node with source maps, C++ sanitizers and debuggers), frame-to-symbol mapping, error path on the graph, runtime edges from traces, suspect ranking (coverage, changes, data writes, missing tests), Errors screen, trace_error MCP tool, secret redaction (ADR-50 and its addenda, suspects ADR-52, error path ADR-53). Open: Node source maps, runtime edges from traces
 
 ### Phase 4: Block runner, precise mode and LLM features
 

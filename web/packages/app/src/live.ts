@@ -157,6 +157,7 @@ export function applyEvent(
       "flow-trace",
       "impact",
       "error-suspects",
+      "error-graph",
     ])
       void client.invalidateQueries({ queryKey: [key] });
   } else if (ev.type === "bookmark.anchor_changed") {
@@ -180,6 +181,7 @@ export function applyEvent(
     if (d.error) {
       void client.invalidateQueries({ queryKey: ["error", ws, String(d.error)] });
       void client.invalidateQueries({ queryKey: ["error-suspects", ws, String(d.error)] });
+      void client.invalidateQueries({ queryKey: ["error-graph", ws, String(d.error)] });
     }
   } else if (ev.type === "approval.requested" || ev.type === "approval.decided") {
     // An agent asked to run tests, or a request was answered: the prompt reads the pending list again.
@@ -245,6 +247,8 @@ export function applyEvent(
         "impact",
         // Suspects are ranked by the tests' last results and coverage (TRACE-05).
         "error-suspects",
+        // The path's neighbours are ranked by test links and coverage (TRACE-04).
+        "error-graph",
       ])
         void client.invalidateQueries({ queryKey: [key] });
   }

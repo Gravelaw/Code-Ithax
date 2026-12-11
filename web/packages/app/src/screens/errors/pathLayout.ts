@@ -1,0 +1,77 @@
+import type { components } from "@codeithax/api-client";
+import type { Anchor } from "../explorer/focus/layout.ts";
+import { SIZE } from "../explorer/focus/layout.ts";
+
+export type ErrorGraph = components["schemas"]["ErrorGraphOut"];
+export type PathNode = ErrorGraph["nodes"][number];
+export type PlacedPathNode = PathNode & Anchor;
+
+/** Where the columns sit: callers on the left, the path in the middle, data and tests on the right. */
+const COLUMN: Record<string, number> = { caller: 0, path: 1, data: 2, test: 2 };
+// Data before tests on the right, each group by name.
+const ORDER: Record<string, number> = { data: 0, test: 1 };
+const GAP = SIZE.boxGap / 2;
+
+/** The path's symbols, each once, in the order the error first reached them: a recursive symbol keeps the
+ * step it first appears at (ADR-53), and the server merges only repeats in a row, so a mutual recursion
+ * (a, b, a, c) still repeats one. */
+export function pathSteps(g: ErrorGraph): string[] {
+  return [...new Set(g.path)];
+}
+
+/** Lays out an error's path (TRACE-04, ADR-53): one band per path step, top to bottom from where the trace
+ * enters the project to the symbol that raised it. Each neighbour sits in the band of the first step it
+ * links to, callers to the left and data and tests to the right, so its lines stay short. A band is as
+ * tall as its longest side. */
+export function layoutPath(g: ErrorGraph): { placed: PlacedPathNode[]; width: number; height: number } {
+  const steps = pathSteps(g);
+  const step = new Map(steps.map((id, i) => [id, i]));
+  const byId = new Map(g.nodes.map((n) => [n.id, n]));
+  // The first path step each neighbour links to, either way round.
+  const home = new Map<string, number>();
+  for (const e of g.edges) {
+    for (const [near, far] of [
+      [e.src, e.dst],
+      [e.dst, e.src],
+    ] as const) {
+      const at = step.get(far);
+      if (at === undefined || step.has(near) || !byId.has(near)) continue;
+      home.set(near, Math.min(home.get(near) ?? at, at));
+    }
+  }
+  const left: PathNode[][] = steps.map(() => []);
+  const right: PathNode[][] = steps.map(() => []);
+  for (const n of g.nodes) {
+    if (step.has(n.id)) continue;
+    // A neighbour with no line to the path (not sent by the server) goes beside the raising step.
+    const at = home.get(n.id) ?? steps.length - 1;
+    if (at < 0) continue;
+    ((COLUMN[n.role] ?? 2) === 0 ? left : right)[at]?.push(n);
+  }
+  const byName = (a: PathNode, b: PathNode) =>
+    (ORDER[a.role] ?? 0) - (ORDER[b.role] ?? 0) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+  const placed: PlacedPathNode[] = [];
+  const x = (column: number) => column * (SIZE.colW + SIZE.colGap);
+  let y = 0;
+  steps.forEach((id, i) => {
+    const sides = [left[i] ?? [], right[i] ?? []];
+    const rows = Math.max(1, ...sides.map((s) => s.length));
+    const n = byId.get(id);
+    if (n) placed.push({ ...n, x: x(1), y, w: SIZE.colW, column: 1 });
+    for (const [column, side] of [
+      [0, sides[0] ?? []],
+      [2, sides[1] ?? []],
+    ] as const)
+      [...side].sort(byName).forEach((m, r) => {
+        placed.push({ ...m, x: x(column), y: y + r * SIZE.row, w: SIZE.colW, column });
+      });
+    y += rows * SIZE.row + GAP;
+  });
+  return { placed, width: x(2) + SIZE.colW, height: Math.max(0, y - GAP) };
+}
+
+/** The line between two steps of the path, one under the other: straight down the middle column. */
+export function stepLine(a: Anchor, b: Anchor): string {
+  const cx = a.x + a.w / 2;
+  return `M${cx} ${a.y + SIZE.row - 4} L${cx} ${b.y}`;
+}
