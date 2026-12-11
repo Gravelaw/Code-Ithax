@@ -7,7 +7,7 @@ import { useJobRun } from "../jobs.ts";
 
 type Change = components["schemas"]["HistoryChangeOut"];
 
-/** The most changes the tab asks for; a symbol with more shows its latest ones and says so. */
+/** The most changes the tab shows; a symbol with more shows its latest ones and says so. */
 export const HISTORY_LIMIT = 200;
 
 const CHANGE: Record<string, string> = {
@@ -39,8 +39,11 @@ export function History({ ws, id }: { ws: string; id: string }) {
     queryKey: ["history", ws, id],
     queryFn: async () =>
       must(
-        (await api.GET("/api/v1/ws/{ws}/history", { params: { path: { ws }, query: { id, limit: HISTORY_LIMIT } } }))
-          .data,
+        (
+          await api.GET("/api/v1/ws/{ws}/history", {
+            params: { path: { ws }, query: { id, limit: HISTORY_LIMIT + 1 } },
+          })
+        ).data,
       ),
   });
   const walk = useJobRun(
@@ -58,7 +61,10 @@ export function History({ ws, id }: { ws: string; id: string }) {
   );
   if (history.isError) return <p className="cx-empty">Could not load the history. {history.error.message}</p>;
   if (!history.data) return <p className="cx-empty">Loading the history.</p>;
-  const { walked, items } = history.data;
+  // One more than shown is asked for, so a longer timeline can say that older changes are left out.
+  const { walked } = history.data;
+  const more = history.data.items.length > HISTORY_LIMIT;
+  const items = history.data.items.slice(0, HISTORY_LIMIT);
   return (
     <section aria-label="History">
       {walked === 0 ? (
@@ -67,7 +73,7 @@ export function History({ ws, id }: { ws: string; id: string }) {
         <p className="cx-faint">
           {items.length === 0
             ? `No change to this symbol in the ${walked} commit${walked === 1 ? "" : "s"} read.`
-            : items.length >= HISTORY_LIMIT
+            : more
               ? `The ${items.length} latest changes in the ${walked} commits read, newest first; older ones are not shown`
               : `${items.length} change${items.length === 1 ? "" : "s"} in the ${walked} commit${walked === 1 ? "" : "s"} read, newest first`}
         </p>

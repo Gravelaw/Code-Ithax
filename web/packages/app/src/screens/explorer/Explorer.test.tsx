@@ -43,7 +43,7 @@ type Options = {
   editorSettings?: 500;
   testStatus?: 500;
   history?: ReturnType<typeof createMemoryHistory>;
-  git?: { walked: number; status?: 500; changes?: "none" | "many" }; // the symbol history the server holds
+  git?: { walked: number; status?: 500; changes?: "none" | "many" | "exact"; walkFails?: boolean }; // the symbol history the server holds
   classCase?: boolean; // class Cli in main.py, whose start and stop call the focus
   foldCase?: boolean; // main.py holds run and cli; every link is high but cli -> run, inside main.py
 };
@@ -401,18 +401,21 @@ function setup(path = "/explorer", opts: Options = {}) {
             items:
               !opts.git?.walked || opts.git.changes === "none"
                 ? []
-                : opts.git.changes === "many"
-                  ? Array.from({ length: Number(url.searchParams.get("limit")) }, (_, i) => ({
-                      rev: `r${i}`,
-                      time: null,
-                      author: null,
-                      message: null,
-                      change: "modified",
-                      symbol_id: "py:app/area.py:total_area",
-                      old_symbol_id: null,
-                      lines_added: 1,
-                      lines_removed: 0,
-                    }))
+                : opts.git.changes === "many" || opts.git.changes === "exact"
+                  ? Array.from(
+                      { length: opts.git.changes === "exact" ? HISTORY_LIMIT : Number(url.searchParams.get("limit")) },
+                      (_, i) => ({
+                        rev: `r${i}`,
+                        time: null,
+                        author: null,
+                        message: null,
+                        change: "modified",
+                        symbol_id: "py:app/area.py:total_area",
+                        old_symbol_id: null,
+                        lines_added: 1,
+                        lines_removed: 0,
+                      }),
+                    )
                   : [
                       {
                         rev: "c3c3c3c3c3c3",
@@ -439,10 +442,12 @@ function setup(path = "/explorer", opts: Options = {}) {
                     ],
           };
         case "/api/v1/ws/w1/history/walk":
-          if (opts.git) opts.git.walked = 40;
+          if (opts.git && !opts.git.walkFails) opts.git.walked = 40;
           return { job_id: "h1" };
         case "/api/v1/ws/w1/jobs/h1":
-          return { id: "h1", type: "history.walk", state: "done", result: { commits: 40 } };
+          return opts.git?.walkFails
+            ? { id: "h1", type: "history.walk", state: "failed", result: { error: "not a git repository" } }
+            : { id: "h1", type: "history.walk", state: "done", result: { commits: 40 } };
         default:
           return { status: 404 };
       }
@@ -611,7 +616,31 @@ describe("explorer", () => {
         .filter((u) => u.pathname.endsWith("/history"))
         .at(-1)
         ?.searchParams.get("limit"),
-    ).toBe(String(HISTORY_LIMIT));
+    ).toBe(String(HISTORY_LIMIT + 1));
+    expect(within(inspector).getAllByRole("listitem")).toHaveLength(HISTORY_LIMIT);
+  });
+
+  it("shows every change of a symbol with exactly as many as the tab shows, with no note", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { git: { walked: 900, changes: "exact" } });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "History" }));
+    expect(
+      await within(inspector).findByText(`${HISTORY_LIMIT} changes in the 900 commits read, newest first`),
+    ).toBeTruthy();
+  });
+
+  it("says when reading the git history fails", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { git: { walked: 0, walkFails: true } });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "History" }));
+    const panel = await within(inspector).findByRole("region", { name: "History" });
+    await user.click(await within(panel).findByRole("button", { name: "Read the git history" }));
+    expect(
+      await within(panel).findByText("The history read failed: not a git repository. See Jobs for its log."),
+    ).toBeTruthy();
+    expect(within(panel).getByText(/The git history has not been read yet/)).toBeTruthy();
   });
 
   it("says when the history fails to load", async () => {
