@@ -844,23 +844,18 @@ class Store:
             # none: a site it could not place still stands for the edge.
             looked, confirmed = set(checked), set(done)
             disputed = 0
-            for edge_id, src, dst in c.execute(
-                f"""SELECT DISTINCT e.id, e.src, e.dst FROM idx.refs r JOIN idx.edges e
-                      ON e.src=r.src AND e.dst=r.dst AND e.kind=r.kind
-                    WHERE r.file_id=? AND e.state=0 AND e.confidence=? AND e.kind=?
-                      AND r.id IN ({",".join("?" * len(looked - confirmed))})""",
-                (f[0], int(Confidence.LOW), int(EdgeKind.CALLS), *sorted(looked - confirmed)),
-            ).fetchall():
-                sites = {
-                    int(r[0])
-                    for r in c.execute(
-                        "SELECT id FROM idx.refs WHERE file_id=? AND src=? AND dst=? AND kind=?",
-                        (f[0], src, dst, int(EdgeKind.CALLS)),
-                    )
-                }
-                if sites <= looked and not sites & confirmed:
-                    c.execute("UPDATE idx.edges SET state=1 WHERE id=?", (edge_id,))
-                    disputed += 1
+            sites: dict[tuple[int, int], set[int]] = {}
+            for ref_id, src, dst in c.execute(
+                "SELECT id, src, dst FROM idx.refs WHERE file_id=? AND kind=? AND dst IS NOT NULL",
+                (f[0], int(EdgeKind.CALLS)),
+            ):
+                sites.setdefault((int(src), int(dst)), set()).add(int(ref_id))
+            for (src, dst), ids in sites.items():
+                if ids <= looked and not ids & confirmed:
+                    disputed += c.execute(
+                        "UPDATE idx.edges SET state=1 WHERE src=? AND dst=? AND kind=? AND state=0 AND confidence=?",
+                        (src, dst, int(EdgeKind.CALLS), int(Confidence.LOW)),
+                    ).rowcount
         return done, disputed
 
     def resolve_pending(self) -> int:
