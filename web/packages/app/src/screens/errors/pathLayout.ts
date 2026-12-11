@@ -15,10 +15,10 @@ const GAP = SIZE.boxGap / 2;
 export const BREAK = 20;
 
 /** Frames left out between two steps (library or unmapped frames, or a symbol no longer indexed): the
- * trace reached `to` from `from` through them. Drawn as a break centred at `y`, above `to`; `y` is null
+ * trace reached `to`, at position `at` of the path, from `from` through them. Drawn as a break centred at `y`, above `to`; `y` is null
  * when `to` was reached before (a recursion), which has no band of its own to break: the table and the
  * caption still name it. */
-export type PathBreak = { y: number | null; from: string; to: string };
+export type PathBreak = { at: number; y: number | null; from: string; to: string };
 
 /** The path's symbols, each once, in the order the error first reached them: a recursive symbol keeps the
  * step it first appears at (ADR-53), and the server merges only repeats in a row, so a mutual recursion
@@ -71,7 +71,7 @@ export function layoutPath(g: ErrorGraph): {
     const to = g.path[i];
     const from = g.path[i - 1];
     if (to === undefined || from === undefined) continue;
-    const gap: PathBreak = { y: null, from, to };
+    const gap: PathBreak = { at: i, y: null, from, to };
     breaks.push(gap);
     const band = step.get(to);
     if (g.path.indexOf(to) === i && band !== undefined && band > 0) broken.set(band, gap);

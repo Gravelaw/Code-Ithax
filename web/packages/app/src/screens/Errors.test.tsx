@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App.tsx";
 import type { Suspects, TracedError } from "./Errors.tsx";
 import type { ErrorGraph } from "./errors/pathLayout.ts";
@@ -656,12 +656,42 @@ describe("errors", () => {
         .getByRole("button", { name: /^function a / })
         .getAttribute("aria-label"),
     ).toBe("function a in app/r.py:1, step 1 of 2, raised the error");
-    expect(screen.getByText(/^2 steps from where/).textContent).toContain("A break marks frames left out");
+    const caption = screen.getByText(/^2 steps from where/).textContent;
+    // No break is drawn, so the caption sends the reader to the table instead.
+    expect(caption).not.toContain("A break marks");
+    expect(caption).toContain("The trace went back to an earlier step through frames left out: the table lists them.");
     await user.click(screen.getByRole("button", { name: "Show as table" }));
     const rows = within(screen.getByRole("table")).getAllByRole("row");
     expect(rows.slice(1).map((r) => r.textContent)).toEqual([
       "acalls (on the path)bname match · medium",
       "bframes left outaa library, or code not in the index",
     ]);
+  });
+
+  it("lists two returns through left-out frames between the same steps as two rows", async () => {
+    const user = userEvent.setup();
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const a = "py:app/r.py:a";
+    const b = "py:app/r.py:b";
+    const twice: ErrorGraph = {
+      error_id: "e1",
+      path: [a, b, a, b],
+      gaps: [1, 3],
+      truncated: false,
+      nodes: [gnode(a, "a", "path", 0, 1), gnode(b, "b", "path", 1, 5)],
+      edges: [gedge(b, a, { on_path: true })],
+    };
+    app("/errors?error=e1", { graph: twice });
+    await screen.findByRole("figure", { name: /^Error path/ });
+    // One break is drawn, above b where it first appears; the second return only has its row.
+    expect(screen.getByText(/^2 steps from where/).textContent).toContain("A break marks frames left out");
+    await user.click(screen.getByRole("button", { name: "Show as table" }));
+    const rows = within(screen.getByRole("table")).getAllByRole("row");
+    expect(rows.slice(2).map((r) => r.textContent)).toEqual([
+      "aframes left outba library, or code not in the index",
+      "aframes left outba library, or code not in the index",
+    ]);
+    expect(errors.mock.calls.some((c) => String(c[0]).includes("same key"))).toBe(false);
+    errors.mockRestore();
   });
 });
