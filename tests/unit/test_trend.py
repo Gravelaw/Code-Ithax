@@ -102,7 +102,7 @@ async def test_one_snapshot_per_commit_updated_by_test_runs(tmp_path: Path, serv
     assert [i["rev"] for i in got["items"]] == [i["rev"] for i in items]
 
 
-def test_a_cancelled_or_partial_pass_takes_no_snapshot(tmp_path: Path, services: Services) -> None:
+def test_only_a_whole_pass_takes_a_first_snapshot(tmp_path: Path, services: Services) -> None:
     from codeithax.index.indexer import IndexReport
 
     root = tmp_path / "proj"
@@ -119,6 +119,10 @@ def test_a_cancelled_or_partial_pass_takes_no_snapshot(tmp_path: Path, services:
     services._after_index(ws, IndexReport(cancelled=True))  # a cancelled whole pass
     services._after_index(ws, IndexReport(), full=False)  # a watcher pass over a few files
     assert services.stats_trend(wid)["items"] == []
+    from codeithax.services import trend
+
+    assert trend.take(ws, refresh=True) == _git(root, "rev-parse", "HEAD")  # a test run ends first
+    assert services.stats_trend(wid)["items"] == []  # it refreshes only a commit a whole pass has seen
     services._after_index(ws, IndexReport())  # a whole pass
     assert [i["rev"] for i in services.stats_trend(wid)["items"]] == [_git(root, "rev-parse", "HEAD")]
 

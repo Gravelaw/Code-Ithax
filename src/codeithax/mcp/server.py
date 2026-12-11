@@ -84,6 +84,7 @@ class RemoteBackend:
         "test_summary": ("GET", "/api/v1/ws/{workspace}/tests/summary"),
         "test_history": ("GET", "/api/v1/ws/{workspace}/tests/history"),
         "stats_trend": ("GET", "/api/v1/ws/{workspace}/stats/trend"),
+        "project_health": ("GET", "/api/v1/ws/{workspace}/stats/health"),
         "agent_run_tests": ("POST", "/api/v1/ws/{workspace}/tests/agent-run"),
     }
     # Methods whose arguments go in a JSON body (test ids may hold commas).
@@ -419,6 +420,15 @@ def build_mcp(backend: Backend) -> MCPServer:
     )
     async def get_stats_trend(workspace: str, limit: int = 100) -> Any:
         return await backend.call("stats_trend", workspace=workspace, limit=limit)
+
+    @mcp.tool(
+        description="Health counts under a folder or file (path_prefix; empty for the whole workspace): import "
+        "cycles between files, functions and methods nothing in the project calls or references (special "
+        "methods and main left out; a function only a framework calls is listed too), files that failed to "
+        "index or parsed with errors, and notes waiting for review. Each list gives its first `limit` items."
+    )
+    async def get_project_health(workspace: str, path_prefix: str = "", limit: int = 20) -> Any:
+        return await backend.call("project_health", workspace=workspace, path_prefix=path_prefix, limit=limit)
 
     @mcp.tool(
         description="The discovered tests linked to a symbol, each with its last result, the best confidence of "
