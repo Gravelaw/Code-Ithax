@@ -158,9 +158,9 @@ function TestDetails({ ws, test }: { ws: string; test: TestRow }) {
     <>
       <div className="cx-file-head">
         <h2 className="cx-file-name">{name}</h2>
-        {/* A test with a symbol opens at its line; otherwise at the file's first line. */}
+        {/* A test with a symbol opens at its line; without one, or when the index lacks it, at the file. */}
         {test.symbol_id ? (
-          <OpenInEditor ws={ws} target={{ id: test.symbol_id }} />
+          <OpenInEditor ws={ws} target={file ? { id: test.symbol_id, path: file } : { id: test.symbol_id }} />
         ) : (
           file && <OpenInEditor ws={ws} target={{ path: file }} />
         )}

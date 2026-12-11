@@ -46,7 +46,7 @@ const TESTS = [
 
 type Seen = { url: URL; method: string; body: unknown };
 
-function setup(fail?: string, opts: { tests?: TestRow[]; running?: boolean } = {}) {
+function setup(fail?: string, opts: { tests?: TestRow[]; running?: boolean; noSymbol?: boolean } = {}) {
   const tests = opts.tests ?? TESTS;
   const seen: Seen[] = [];
   const fetch = (async (req: Request) => {
@@ -62,11 +62,19 @@ function setup(fail?: string, opts: { tests?: TestRow[]; running?: boolean } = {
         return { job_id: "j1" };
       }
       if (url.pathname === "/api/v1/ws/w1/jobs/j1") return { state: opts.running ? "running" : "done", result: {} };
-      if (url.pathname === "/api/v1/ws/w1/editor")
-        return { path: "tests/test_area.py", line: 3, column: 1, links: [], command: null };
+      if (url.pathname === "/api/v1/ws/w1/editor") {
+        if (opts.noSymbol && url.searchParams.has("id")) return "404";
+        const line = url.searchParams.has("id") ? 3 : 1;
+        return { path: "tests/test_area.py", line, column: 1, links: {}, command: null };
+      }
       if (url.pathname === "/api/v1/ws/w1/jobs") return [];
       return {};
     })();
+    if (json === "404")
+      return new Response(JSON.stringify({ title: "not found", status: 404, detail: "no such symbol" }), {
+        status: 404,
+        headers: { "content-type": "application/problem+json" },
+      });
     if (json === undefined)
       return new Response(JSON.stringify({ title: fail, status: 409, detail: fail }), {
         status: 409,
@@ -185,6 +193,17 @@ describe("Tests screen", () => {
         "py:tests/test_area.py:test_total",
       ),
     );
+  });
+
+  it("opens the test's file when the index has no symbol for it", async () => {
+    const user = userEvent.setup();
+    const { seen } = setup(undefined, { noSymbol: true });
+    await user.click(await screen.findByRole("button", { name: /test_total/ }));
+    await user.click(screen.getByRole("button", { name: "Open in editor" }));
+    const popover = await screen.findByRole("dialog", { name: "Open in editor" });
+    expect(await within(popover).findByText("tests/test_area.py:1")).toBeTruthy();
+    const asked = seen.filter((s) => s.url.pathname.endsWith("/editor")).map((s) => [...s.url.searchParams.keys()]);
+    expect(asked).toEqual([["id"], ["path"]]);
   });
 
   it("asks for a full run when more tests failed than one run can name", async () => {
