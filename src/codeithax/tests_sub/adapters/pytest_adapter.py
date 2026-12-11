@@ -19,7 +19,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from codeithax.lang.base import RunOptions, SubProject, TestCase, TestResult
+from codeithax.lang.base import CoverageData, RunOptions, SubProject, TestCase, TestResult
 from codeithax.runner.limits import Limits, RunResult, run_limited
 
 PLUGIN_DIR = Path(__file__).parent / "pytest_plugin"
@@ -44,7 +44,8 @@ class PytestAdapter:
         return _has_test_file(root)
 
     def _pytest(self, project: SubProject, args: list[str], out: Path, opts: RunOptions) -> RunResult:
-        """Run pytest; when ``ids.json`` sits beside ``out``, the plugin keeps only those tests."""
+        """Run pytest; when ``ids.json`` sits beside ``out``, the plugin keeps only those tests, and when
+        ``coverage`` does, it measures per-test coverage into files named ``coverage*`` there."""
         cmd = [
             str(self.python),
             "-m",
@@ -73,6 +74,7 @@ class PytestAdapter:
             "CONDA_PREFIX": str(prefix) if (prefix / "conda-meta").is_dir() else "",
             "CODEITHAX_PYTEST_OUT": str(out),
             "CODEITHAX_PYTEST_IDS": str(out.parent / "ids.json") if (out.parent / "ids.json").exists() else "",
+            "CODEITHAX_PYTEST_COVERAGE": str(out.parent / "coverage") if (out.parent / "coverage").exists() else "",
             "PYTHONDONTWRITEBYTECODE": "1",
         }
 
@@ -96,9 +98,17 @@ class PytestAdapter:
             raise RuntimeError(f"pytest could not collect tests: {why}")
         return cases
 
-    def run(self, project: SubProject, tests: list[TestCase], opts: RunOptions) -> Iterator[TestResult]:
+    def run(
+        self,
+        project: SubProject,
+        tests: list[TestCase],
+        opts: RunOptions,
+        coverage: list[dict[str, CoverageData]] | None = None,
+    ) -> Iterator[TestResult]:
         """Run ``tests``, or every test of the project when the list is empty, yielding results as they come.
-        A caller that stops iterating stops pytest too."""
+        A caller that stops iterating stops pytest too. With ``coverage`` (a list to fill) the run also
+        measures each test's coverage; once the results are read, the list holds one map of node id to
+        covered lines, or the run raised."""
         closed = threading.Event()
         user_stop = opts.cancelled
 
@@ -128,6 +138,8 @@ class PytestAdapter:
             files = sorted({t.id.split("::")[0] for t in tests if (project.root / t.id.split("::")[0]).is_file()})
             if tests:
                 (Path(tmp) / "ids.json").write_text(json.dumps([t.id for t in tests]), "utf-8")
+            if coverage is not None:
+                (Path(tmp) / "coverage").touch()  # the plugin writes here; its presence turns coverage on
             if sum(len(f) + 1 for f in files) > _ARGS_LIMIT:  # Windows caps a command line at 32,767 characters
                 files = []
             args = ["-q", "--continue-on-collection-errors", "--", *files]
@@ -155,6 +167,8 @@ class PytestAdapter:
             finally:
                 closed.set()  # a no-op once pytest has finished
                 worker.join()
+            if coverage is not None and not failed:
+                coverage.append(_coverage(Path(tmp)))
         if failed:
             raise RuntimeError(f"pytest could not start: {failed[0]}")
         res = done[0]
@@ -169,11 +183,24 @@ class PytestAdapter:
                 seen.add(test_id)
                 yield TestResult(test_id, "error", 0, f"No result: {why}.", None if res.timed_out else tail or None)
 
-    def run_with_coverage(self, test: TestCase) -> dict[str, list[int]]:
-        raise NotImplementedError("per-test coverage comes with the coverage linker")
+    def run_with_coverage(self, project: SubProject, test: TestCase, opts: RunOptions) -> CoverageData | None:
+        """The lines one test runs (TEST-03); None when it did not run."""
+        return (self.batch_coverage(project, [test], opts) or {}).get(test.id)
 
-    def batch_coverage(self, tests: list[TestCase]) -> dict[str, dict[str, list[int]]] | None:
-        return None
+    def batch_coverage(
+        self, project: SubProject, tests: list[TestCase], opts: RunOptions
+    ) -> dict[str, CoverageData] | None:
+        """Every test's covered lines from one run of ``tests`` (all when empty) with coverage.py's
+        dynamic contexts: {node id: {file: [lines]}}, a test that ran but reached no project code
+        mapping to {}. Needs coverage.py in the project's environment; without it, or when pytest wrote
+        no coverage (it was stopped), raises RuntimeError. A test file's own lines are left out."""
+        found: list[dict[str, CoverageData]] = []
+        results = list(self.run(project, tests, opts, coverage=found))
+        ran = [r.test_id for r in results if not (r.message or "").startswith("No result")]
+        per_test: dict[str, CoverageData] = {t: {} for t in ran}
+        if found:
+            per_test.update({t: c for t, c in found[0].items() if t in per_test})
+        return per_test
 
 
 def _text(p: Path) -> str:
@@ -217,3 +244,23 @@ def _read(out: Path) -> list[dict[str, Any]]:
             seen.add((r["t"], r["id"]))
             found.append(r)
     return found
+
+
+def _coverage(folder: Path) -> dict[str, CoverageData]:
+    """Merge what each pytest process wrote (one file, or one per xdist worker)."""
+    merged: dict[str, CoverageData] = {}
+    files = [f for f in folder.glob("coverage*") if f.stat().st_size]
+    if not files:
+        raise RuntimeError("pytest wrote no coverage (the run was stopped, or the plugin did not load)")
+    for f in files:
+        try:
+            data = json.loads(f.read_text("utf-8"))
+        except (OSError, ValueError) as e:
+            raise RuntimeError(f"unreadable coverage from pytest: {e}") from e
+        if "error" in data:
+            raise RuntimeError(str(data["error"]))
+        for test_id, by_file in data.get("tests", {}).items():
+            into = merged.setdefault(test_id, {})
+            for path, lines in by_file.items():
+                into[path] = sorted(set(into.get(path, [])) | set(lines))
+    return merged

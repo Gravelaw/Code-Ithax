@@ -645,6 +645,17 @@ an async iterator, while jobs run on worker threads with no event loop.
   are made afresh per job, so before a run of chosen tests an adapter that has `remember(project,
   cases)` (the JavaScript ones) is given the stored discovery: it leaves broken files out and knows
   every test id. A runner program that cannot start (an `OSError`) counts as the framework failing.
+- Amendment 2 (coverage, 2026-12-11): the coverage methods take the project and run options, like
+  `run`: `run_with_coverage(project, test, opts) -> CoverageData | None` (None: no coverage that is
+  this test's alone) and `batch_coverage(project, tests, opts) -> dict[test id, CoverageData] | None`
+  (None: the framework cannot tell tests apart in one run, so the caller asks per test). CoverageData
+  is `{file: [lines]}` relative to the project folder, without test files. pytest measures a batch in
+  one run: our plugin starts the project's own coverage.py, when `CODEITHAX_PYTEST_COVERAGE` names an
+  output file, and switches its dynamic context to each test's node id from setup to teardown; lines
+  run at import time belong to no test. This replaces the architecture's `--cov --cov-context=test`
+  plus `coverage json` (two processes, and pytest-cov besides). The project needs coverage.py in its
+  environment; without it the coverage run fails with that reason. A project whose own `addopts`
+  starts pytest-cov runs two coverage tracers; that is not handled.
 - Discovery and runs need workspace trust (ADR-18): the service that calls an adapter checks it when a
   job is asked for and again when it starts; adapters never check it.
 

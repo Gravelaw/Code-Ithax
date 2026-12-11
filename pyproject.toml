@@ -45,6 +45,7 @@ dev = [
   "mypy>=2.4",
   "packaging>=24",
   "pip-licenses>=5.0",
+  "coverage>=7.6",
 ]
 
 [build-system]
