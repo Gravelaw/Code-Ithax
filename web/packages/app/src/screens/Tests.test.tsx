@@ -48,7 +48,14 @@ type Seen = { url: URL; method: string; body: unknown };
 
 function setup(
   fail?: string,
-  opts: { tests?: TestRow[]; running?: boolean; noSymbol?: boolean; noFile?: boolean; path?: string } = {},
+  opts: {
+    tests?: TestRow[];
+    running?: boolean;
+    noSymbol?: boolean;
+    noFile?: boolean;
+    path?: string;
+    closedWorkspace?: boolean;
+  } = {},
 ) {
   const tests = opts.tests ?? TESTS;
   const seen: Seen[] = [];
@@ -73,7 +80,10 @@ function setup(
           : test.includes("TestShape")
             ? { id: "py:app/area.py:Shape", name: "Shape", path: "app/area.py", link_confidence: "medium" }
             : undefined;
-        return sym ? { test_id: test, items: [sym] } : "404";
+        if (sym) return { test_id: test, items: [sym] };
+        return opts.closedWorkspace
+          ? "404"
+          : { problem: { title: "not found", status: 404, detail: `no test ${test}` } };
       }
       if (url.pathname === "/api/v1/ws/w1/editor") {
         if (opts.noSymbol && url.searchParams.has("id")) return "404";
@@ -84,6 +94,11 @@ function setup(
       if (url.pathname === "/api/v1/ws/w1/jobs") return [];
       return {};
     })();
+    if (json && typeof json === "object" && "problem" in json)
+      return new Response(JSON.stringify(json.problem), {
+        status: 404,
+        headers: { "content-type": "application/problem+json" },
+      });
     if (json === "404")
       return new Response(JSON.stringify({ title: "not found", status: 404, detail: "no such symbol" }), {
         status: 404,
@@ -239,6 +254,14 @@ describe("Tests screen", () => {
     await user.click(screen.getByRole("button", { name: "Open in editor" }));
     const popover = await screen.findByRole("dialog", { name: "Open in editor" });
     expect(await within(popover).findByText("This file is not in the index any more. Re-index to check.")).toBeTruthy();
+  });
+
+  it("shows any other 404 from the test's links as an error, not as no links", async () => {
+    const user = userEvent.setup();
+    setup(undefined, { closedWorkspace: true });
+    await user.click(await screen.findByRole("button", { name: /test_read/ }));
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    expect(await within(inspector).findByText(/Could not load what this test is linked to/)).toBeTruthy();
   });
 
   it("opens with the test a link names selected", async () => {
