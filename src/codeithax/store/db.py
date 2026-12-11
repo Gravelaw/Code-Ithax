@@ -51,7 +51,8 @@ INDEX_SCHEMA_VERSION = 21
 # 17: no table change. JSDoc lines that start with `** ` (the `/**  **  **/` style) lose both stars.
 # 18: no table change. JavaScript and TypeScript files have READS and WRITES references.
 # 19: no table change. JS/TS destructuring defaults in a declaration (`const { a = f() } = p`) are walked.
-# 20: taken by the backend lane's dispute rewrite (#91).
+# 20: no table change. A call edge is disputed only when Jedi checked every site of it in a file; edges
+#     disputed under the older per-site rule are rebuilt.
 # 21: index symbols_qualname. The C++ adapter extracts different facts (ADR-29 addendum): overload tags
 #     without top-level cv, locals and data members hide outer functions, `void e() {};` is a definition,
 #     `int C::s` and `typedef ... *P`; the store settles kinds of out-of-line definitions.

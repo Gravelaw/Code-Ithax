@@ -1,0 +1,54 @@
+{
+  "stats": {
+    "suites": 2,
+    "tests": 2,
+    "passes": 2,
+    "pending": 0,
+    "failures": 0,
+    "start": "2026-12-11T03:22:11.236Z",
+    "end": "2026-12-11T03:22:11.237Z",
+    "duration": 1
+  },
+  "tests": [
+    {
+      "title": "t",
+      "fullTitle": "g t",
+      "file": "/work/proj/m2/a.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "t",
+      "fullTitle": "g t",
+      "file": "/work/proj/m2/b.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    }
+  ],
+  "pending": [],
+  "failures": [],
+  "passes": [
+    {
+      "title": "t",
+      "fullTitle": "g t",
+      "file": "/work/proj/m2/a.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "t",
+      "fullTitle": "g t",
+      "file": "/work/proj/m2/b.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    }
+  ]
+}

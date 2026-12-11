@@ -209,12 +209,24 @@ _SAME_LANGUAGE = f"""FROM idx.symbols s JOIN idx.files sf ON sf.id=s.file_id
                                                       AND e.kind IN {_CALLABLE} AND {_tag("es")}={_tag("ds")}))))"""
 # A C++ call that its own file binds to a namespace function (`helper(1)`) was picked among the overloads
 # that file shows. When another file declares or defines an overload of that name the file does not show,
-# the pick is a guess: its evidence is low instead of medium (ADR-29). ``r`` is the ref, ``t`` its target.
+# the pick is a guess: its evidence is low instead of medium (ADR-29). As in the name fallback, a declaration
+# whose tag no definition has is the same function spelled another way when the file defines an overload
+# whose tag no declaration has. ``r`` is the ref, ``t`` its target.
 _UNSEEN_OVERLOAD = f"""EXISTS (
     SELECT 1 FROM idx.symbols o JOIN idx.files ofl ON ofl.id=o.file_id JOIN idx.strs os ON os.id=o.sid
     WHERE o.qualname_sid=t.qualname_sid AND o.name_sid=t.name_sid AND ofl.lang='cpp' AND o.kind IN {_CALLABLE}
       AND {_tag("os")} NOT IN (SELECT {_tag("ls")} FROM idx.symbols l JOIN idx.strs ls ON ls.id=l.sid
-                               WHERE l.qualname_sid=t.qualname_sid AND l.file_id=r.file_id))"""
+                               WHERE l.qualname_sid=t.qualname_sid AND l.file_id=r.file_id)
+      AND NOT (o.body_hash IS NULL
+               AND NOT EXISTS (SELECT 1 FROM idx.symbols d JOIN idx.strs ds ON ds.id=d.sid
+                               WHERE d.qualname_sid=t.qualname_sid AND d.body_hash IS NOT NULL
+                                 AND d.kind IN {_CALLABLE} AND {_tag("ds")}={_tag("os")})
+               AND EXISTS (SELECT 1 FROM idx.symbols m JOIN idx.strs ms ON ms.id=m.sid
+                           WHERE m.qualname_sid=t.qualname_sid AND m.file_id=r.file_id AND m.body_hash IS NOT NULL
+                             AND m.kind IN {_CALLABLE}
+                             AND NOT EXISTS (SELECT 1 FROM idx.symbols e JOIN idx.strs es ON es.id=e.sid
+                                             WHERE e.qualname_sid=t.qualname_sid AND e.body_hash IS NULL
+                                               AND e.kind IN {_CALLABLE} AND {_tag("es")}={_tag("ms")}))))"""
 
 
 class Store:
@@ -869,23 +881,18 @@ class Store:
             # none: a site it could not place still stands for the edge.
             looked, confirmed = set(checked), set(done)
             disputed = 0
-            for edge_id, src, dst in c.execute(
-                f"""SELECT DISTINCT e.id, e.src, e.dst FROM idx.refs r JOIN idx.edges e
-                      ON e.src=r.src AND e.dst=r.dst AND e.kind=r.kind
-                    WHERE r.file_id=? AND e.state=0 AND e.confidence=? AND e.kind=?
-                      AND r.id IN ({",".join("?" * len(looked - confirmed))})""",
-                (f[0], int(Confidence.LOW), int(EdgeKind.CALLS), *sorted(looked - confirmed)),
-            ).fetchall():
-                sites = {
-                    int(r[0])
-                    for r in c.execute(
-                        "SELECT id FROM idx.refs WHERE file_id=? AND src=? AND dst=? AND kind=?",
-                        (f[0], src, dst, int(EdgeKind.CALLS)),
-                    )
-                }
-                if sites <= looked and not sites & confirmed:
-                    c.execute("UPDATE idx.edges SET state=1 WHERE id=?", (edge_id,))
-                    disputed += 1
+            sites: dict[tuple[int, int], set[int]] = {}
+            for ref_id, src, dst in c.execute(
+                "SELECT id, src, dst FROM idx.refs WHERE file_id=? AND kind=? AND dst IS NOT NULL",
+                (f[0], int(EdgeKind.CALLS)),
+            ):
+                sites.setdefault((int(src), int(dst)), set()).add(int(ref_id))
+            for (src, dst), ids in sites.items():
+                if ids <= looked and not ids & confirmed:
+                    disputed += c.execute(
+                        "UPDATE idx.edges SET state=1 WHERE src=? AND dst=? AND kind=? AND state=0 AND confidence=?",
+                        (src, dst, int(EdgeKind.CALLS), int(Confidence.LOW)),
+                    ).rowcount
         return done, disputed
 
     def resolve_pending(self) -> int:

@@ -548,3 +548,23 @@ def test_an_overload_in_another_file_makes_a_local_pick_low(tmp_path: Path) -> N
         assert conf == {"medium"}
     finally:
         store.close()
+
+
+def test_a_header_declaration_spelled_another_way_is_no_other_overload(tmp_path: Path) -> None:
+    store = _index(
+        tmp_path,
+        {
+            "a.hpp": "int parse(const std::string& s);\n",
+            "a.cpp": (
+                '#include "a.hpp"\nusing namespace std;\nint parse(const string& s) { return 0; }\n'
+                'int run() { return parse("x"); }\n'
+            ),
+            "b.hpp": "int other(int);\nint other(double);\n",  # other(double) is another overload
+            "b.cpp": "int other(int x) { return x; }\nint go() { return other(1); }\n",
+        },
+    )
+    try:
+        conf = {(s.split(":")[2], c) for s, d, k, c in store.edge_snapshot() if k == "calls"}
+    finally:
+        store.close()
+    assert ("run#e706", "medium") in conf and ("go#e706", "low") in conf

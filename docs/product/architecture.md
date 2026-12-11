@@ -273,7 +273,7 @@ class TestAdapter(Protocol):
     framework: str                                    # "pytest", "vitest", "gtest", ...
     def detect(self, project: SubProject) -> bool: ...
     def discover(self, project: SubProject) -> list[TestCase]: ...
-    def run(self, tests: list[TestCase], opts: RunOptions) -> AsyncIterator[TestResult]: ...
+    def run(self, project: SubProject, tests: list[TestCase], opts: RunOptions) -> Iterator[TestResult]: ...  # ADR-32
     def run_with_coverage(self, test: TestCase) -> CoverageData: ...   # {file: [lines]}
     def batch_coverage(self, tests: list[TestCase]) -> dict[str, CoverageData] | None: ...
 ```
@@ -282,14 +282,16 @@ class TestAdapter(Protocol):
 
 | Framework | Discover | Run and report | Per-test coverage |
 | --- | --- | --- | --- |
-| pytest | Small plugin on pytest\_collection\_modifyitems, writes JSON with node ID, file, line | `pytest <node ids> --junitxml` or JSON report plugin | One run: `--cov --cov-context=test`, then `coverage json --show-contexts` |
+| pytest | Our plugin (ADR-32) writes each collected item (node ID, file, line, parameters) as a JSON line | `pytest <node ids> --continue-on-collection-errors`; the same plugin writes each result as a JSON line, read while pytest runs | One run: `--cov --cov-context=test`, then `coverage json --show-contexts` |
 | unittest | Run through pytest, which collects unittest cases | Same as pytest | Same as pytest |
-| Vitest | `vitest list --json` | `vitest run <file> -t <name> --reporter=json` | One run per test with V8 coverage, or a reporter that snapshots coverage between tests |
-| Jest | `jest --listTests`, plus a custom reporter for names | `jest <path> -t <name> --json` | One run per test, or a custom environment calling v8.takeCoverage() |
-| Mocha | `mocha --dry-run --reporter json` | `mocha --grep <name> --reporter json` | One run per test with c8 |
+| Vitest | `vitest list --json=<file>` (file, line; a `test.each` set is one test with its template name; skipped tests are left out) | `vitest run --reporter=json --outputFile=<file> --includeTaskLocation -t <regex> <files>` | One run per test with `--coverage.provider=v8 --coverage.reporter=json --coverage.reportOnFailure` (without the last, a failing test writes no coverage) |
+| Jest | No dry run: `jest --json --testLocationInResults --testNamePattern=(?!)` loads every test file and reports each test as pending, with its line (`test.each` rows expanded) | `jest --json --outputFile=<file> -t <regex> --runTestsByPath <files>` | One run per test with `--coverage --coverageProvider=v8 --coverageReporters=json` |
+| Mocha | `mocha --dry-run --reporter json --reporter-option output=<file>` (full title and file; no line) | `mocha --reporter json --reporter-option output=<file> --grep <regex> <files>` | One run per test under `c8 --reporter=json` |
 | GoogleTest | `--gtest_list_tests --gtest_output=json:<file>` (gives file and line) | `--gtest_filter=<Suite.Test> --gtest_output=json:<file>` | One process per test, own LLVM\_PROFILE\_FILE, then llvm-profdata merge and llvm-cov export |
 | Catch2 3.8+ | `--list-tests --reporter json --verbosity high` | `<name> --reporter json::out=<file>` | Same as GoogleTest |
 | CTest | `ctest -N --show-only=json-v1` | `ctest -R '^name$' --output-junit <file>` | Same as GoogleTest; each test is already a process |
+
+The JavaScript runners (`tests_sub/js/`) are the project's own copies: the nearest `node_modules/<runner>` up to the workspace root, its `bin` entry started with `node` (never a `.bin` shim, which on Windows is a `.cmd` file whose cmd.exe would read `^ | % &` in a name filter). A project without a copy gets a clear error; Code-Ithax never installs or downloads one. `CI=true` is set. Each writes its report to a file in a scratch folder, never to stdout. A test ID is `file::outer > inner > name` (Mocha: `file::full title`), and a name filter is an anchored regex that accepts both separators the runners use (` > ` in Vitest 4 and later, a space elsewhere); a `test.each` template matches all its rows, which fold into one result. All three write Istanbul `coverage-final.json`; a line counts as covered when a statement starting on it ran. Test files are dropped from a test's coverage (c8 covers the spec file that ran). A test that the runner did not report is an `error`, so a crashed run never reads as a pass. A coverage run can select more than its one test (Vitest file filters match as substrings, Mocha adds the files to its rc file's `spec`, Jest name filters ignore case), so a coverage run whose report ran another test is flagged as not this test's alone.
 
 Known issues to handle: GoogleTest JSON listing with a filter leaves empty suites and a wrong total, so we skip empty suites and count ourselves. Catch2 JSON output was incomplete in early 3.x, so we require 3.8 or later.
 
@@ -602,7 +604,7 @@ Code-Ithax runs other people's code (tests and blocks), so the local server is t
 | ADR-02 | tree-sitter for all structure; precise tools as upgrades | One fast pipeline for four languages | Per-language compiler APIs as the main path (four runtimes) |
 | ADR-03 | Stable symbol IDs from path and qualified name | Notes, history and links survive edits | Line-based or database row IDs |
 | ADR-04 | Resolver and confidence on every edge | Honest about dynamic languages; enables upgrades | Single "truth" graph |
-| ADR-05 | Two graph libraries: Sigma.js and Cytoscape.js (replaced by ADR-27 for the Overview and call tree) | WebGL scale for overview, nested boxes for focus | One library for all views |
+| ADR-05 | Two graph libraries: Sigma.js and Cytoscape.js (replaced by ADR-27 for the Overview and call tree, and by ADR-28 and ADR-31 for the Focus graph) | WebGL scale for overview, nested boxes for focus | One library for all views |
 | ADR-06 | Official MCP SDK 2.x | Current protocol, supported | Standalone fastmcp (version line unclear in 2026) |
 | ADR-07 | Build, not fork | GitNexus is PolyForm Noncommercial and NumbatUI is GPL-3.0; chosen features are rewritten clean-room in Python and improved | Fork or wrap GitNexus, NumbatUI or Code-Graph-RAG |
 | ADR-08 | Extensions are thin clients of the local server | One engine and one index; the same results in every front end | Indexing inside the editor process |

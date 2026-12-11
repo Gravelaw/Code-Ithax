@@ -25,7 +25,7 @@ function setup() {
                 x.id.startsWith(url.searchParams.get("prefix") ?? ""),
               ),
               edges: [],
-              truncated: url.searchParams.get("prefix") === "app/api",
+              truncated: ["app", "app/api"].includes(url.searchParams.get("prefix") ?? ""),
             }
           : {
               path_prefix: url.searchParams.get("prefix") ?? "",
@@ -126,6 +126,13 @@ describe("overview", () => {
     expect(within(screen.getByRole("navigation", { name: "Path" })).getByRole("button", { name: "app" })).toBeTruthy();
     expect(
       await screen.findByText(/Only the 3 folders with the most symbols are shown\. Open a folder in the path/),
+    ).toBeTruthy();
+    // At file level there are no folder boxes on screen, so the note says how to reach them.
+    await user.click(screen.getByRole("radio", { name: "Files" }));
+    expect(
+      await screen.findByText(
+        "Only the 2 files with the most symbols are shown. Switch to Folders, or type a folder path above, and open a folder box to see the files in it.",
+      ),
     ).toBeTruthy();
   });
 });
