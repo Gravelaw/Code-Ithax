@@ -875,8 +875,8 @@ class Services:
     QUERY_VIEWS = query_views.VIEWS  # documented views and their columns, for the MCP tool text
 
     def query_graph(self, wid: str, sql: str, limit: int = 100) -> dict[str, Any]:
-        """One read-only SELECT over the documented views of the index (ADR-51 addendum 2), capped by rows
-        and time; with the index freshness, as every agent tool."""
+        """One read-only SELECT over the documented views of the index (ADR-51 addendum 2), capped by rows,
+        result size and time."""
         if not sql.strip():
             raise CodeIthaxError("bad_request", "sql is empty")
         if len(sql) > 20_000:

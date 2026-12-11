@@ -49,16 +49,19 @@ _PREFIXES = frozenset("abciow")  # git's a/ b/, and with diff.mnemonicPrefix i/ 
 _UNREAD = -1  # a combined (merge) diff of the file, which is not read
 
 
-def _path(header: str, prefixed: bool = True) -> str | None:
+def _path(header: str, prefixed: bool | None = None) -> str | None:
+    """``prefixed``: True or False from the ``diff --git`` line; None without one, when only a/ b/ are."""
     name = header.strip()
     name = _unquote(name) if name.startswith('"') else name.split("\t", 1)[0].strip()
     if name == "/dev/null":
         return None
+    if prefixed is None:
+        return name[2:] if _has_prefix(name, frozenset("ab")) else name
     return name[2:] if prefixed and _has_prefix(name) else name
 
 
-def _has_prefix(name: str) -> bool:
-    return len(name) > 2 and name[1] == "/" and name[0] in _PREFIXES
+def _has_prefix(name: str, prefixes: frozenset[str] = _PREFIXES) -> bool:
+    return len(name) > 2 and name[1] == "/" and name[0] in prefixes
 
 
 _TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|[^ ]+')
@@ -94,7 +97,8 @@ def parse_diff(text: str) -> dict[str, set[int]]:
     old: str | None = None
     lines: set[int] | None = None
     at = old_left = new_left = 0
-    prefixed, git = True, False  # git: "diff --git" lines start every file, so headers need no guessing
+    prefixed: bool | None = None
+    git = False  # git: "diff --git" lines start every file, so headers need no guessing
     gap: set[int] = set()  # lines either side of removals not (yet) replaced by added lines
     rows = [line.removesuffix("\r") for line in text.split("\n")]  # not splitlines(): \f is text
     for i, raw in enumerate(rows):
@@ -121,7 +125,7 @@ def parse_diff(text: str) -> dict[str, set[int]]:
                 lines |= gap
                 gap.clear()
         elif raw.startswith(("diff --cc ", "diff --combined ")):
-            files.setdefault(raw.split(" ", 2)[2].strip(), set()).add(_UNREAD)
+            files.setdefault(_path(raw.split(" ", 2)[2], prefixed=False) or "", set()).add(_UNREAD)
             lines = None
         elif raw.startswith("diff --git "):
             prefixed, git = _git_prefixed(raw[11:]), True

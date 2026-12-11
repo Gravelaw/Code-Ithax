@@ -38,7 +38,8 @@ _TOKENS = re.compile(
     r'|"((?:[^"]|"")*)"?|`([^`]*)`?|\[([^\]]*)\]?|([A-Za-z_][A-Za-z0-9_$]*)|(\S)',
     re.DOTALL,
 )
-MAX_LENGTH = 10_000_000  # bytes in one string or blob the query makes
+MAX_LENGTH = 1_000_000  # bytes in one string or blob the query makes
+MAX_BYTES = 8_000_000  # text and blob bytes in all the rows returned: past it the result is cut
 
 
 def _authorizer(action: int, a: str | None, b: str | None, db: str | None, inner: str | None) -> int:
@@ -109,13 +110,22 @@ def run_query(index_path: Path, sql: str, limit: int = 100, seconds: float = 2.0
         if reason:
             raise CodeIthaxError("bad_request", reason)
         deadline = time.monotonic() + seconds
-        conn.set_progress_handler(lambda: int(time.monotonic() > deadline), 10_000)
+        conn.set_progress_handler(lambda: int(time.monotonic() > deadline), 500)
         conn.set_authorizer(_authorizer)
         try:
             cur = conn.execute(sql)
             if cur.description is None:
                 raise CodeIthaxError("bad_request", "query_graph runs one SELECT")
-            rows = cur.fetchmany(limit + 1)
+            rows: list[tuple[Any, ...]] = []
+            size, cut = 0, False
+            for row in cur:  # one at a time, so that neither the clock nor the size cap waits on a batch
+                size += sum(len(v) for v in row if isinstance(v, (str, bytes)))
+                if len(rows) == limit or size > MAX_BYTES:
+                    cut = True
+                    break
+                rows.append(row)
+                if time.monotonic() > deadline:
+                    raise sqlite3.OperationalError("interrupted")
         except sqlite3.OperationalError as e:
             if time.monotonic() > deadline:
                 raise CodeIthaxError("bad_request", f"query ran over {seconds:g} s") from None
@@ -127,6 +137,6 @@ def run_query(index_path: Path, sql: str, limit: int = 100, seconds: float = 2.0
         conn.close()
     return {
         "columns": columns,
-        "rows": [[v.hex() if isinstance(v, bytes) else v for v in r] for r in rows[:limit]],
-        "truncated": len(rows) > limit,
+        "rows": [[v.hex() if isinstance(v, bytes) else v for v in r] for r in rows],
+        "truncated": cut,
     }

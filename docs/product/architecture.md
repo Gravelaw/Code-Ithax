@@ -455,7 +455,6 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/node-styles, PUT, DELETE /ws/{ws}/node-styles?id= | Custom node labels (80 characters), colours (`#rrggbb`) and tooltips (2,000 characters) by symbol ID (ADPT-07, ADR-48); a PUT with none of them removes the style; `node_style.changed` events |
 | POST /ws/{ws}/impact | Change detection (ADPT-03, ADR-51 addendum): body `symbol_id` or `diff`, `depth`, `min_confidence`, `limit`; changed symbols, callers (`via`), entry points affected and tests to run by tier (changed, coverage, static, naming, reachable); a diff is `git diff --relative` run in the workspace folder; MCP `impact` |
 | POST /ws/{ws}/query | Graph queries (ADR-51 addendum 2): body `sql`, `limit` (at most 1,000); one `SELECT` over `v_symbols`, `v_edges`, `v_files`, `v_entry_points` on a read-only connection, 2 s limit; `columns`, `rows`, `truncated`; MCP `query_graph` |
-| POST /ws/{ws}/query | Read-only graph query over documented views |
 
 **WebSocket /api/v1/events** pushes: index.progress, index.file\_updated, job.progress, tests.result, note.anchor\_changed, note.updated, note.deleted, bookmark.anchor\_changed, node\_style.changed, error.traced, hypothesis.checked, stats.updated. The UI invalidates cached queries based on these events.
 

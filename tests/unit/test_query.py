@@ -141,7 +141,7 @@ async def test_mcp_rest_and_the_stdio_proxy_serve_queries(proj: tuple[Services, 
         ("WITH v_symbols(a, b) AS MATERIALIZED (SELECT 1, 2) SELECT * FROM v_symbols", "names a view"),
         ("SELECT 1 -- '\n, (SELECT count(*) FROM codes) --'", "not the table codes"),
         ("SELECT 1 /* ' */, (SELECT count(*) FROM \"strs\") /* ' */", "not the table strs"),
-        ("SELECT length(replace(printf('%.*c', 5000000, 'x'), 'x', 'xxxx'))", "too big"),
+        ("SELECT length(replace(printf('%.*c', 500000, 'x'), 'x', 'xxxx'))", "too big"),
     ],
 )
 def test_comments_view_named_ctes_and_huge_strings_are_refused(
@@ -160,3 +160,16 @@ def test_an_alias_may_share_a_tables_name(proj: tuple[Services, str]) -> None:
     assert services.query_graph(wid, "SELECT length(printf('%.*c', 300000000, 'x'))")["rows"] == [[None]]
     named = services.query_graph(wid, "WITH s AS (SELECT * FROM v_symbols) SELECT count(*) AS n FROM s AS symbols")
     assert named["rows"][0][0] > 0
+
+
+def test_a_few_rows_of_large_values_are_cut_by_size(proj: tuple[Services, str]) -> None:
+    services, wid = proj
+    ws = services.workspaces.get(wid)
+    big = (
+        "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 60) "
+        "SELECT printf('%.*c', 900000, 'x') FROM r"
+    )
+    out = ws.store.query(big, limit=1000)
+    assert out["truncated"] is True and 0 < len(out["rows"]) <= 9  # 8 MB of 0.9 MB values
+    # A value past the 1 MB cap is not built at all.
+    assert services.query_graph(wid, "SELECT printf('%.*c', 2000000, 'x')")["rows"] == [[None]]

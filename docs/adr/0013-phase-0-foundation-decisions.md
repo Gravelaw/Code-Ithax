@@ -1563,7 +1563,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
   /impact` (body: the diff can be large) and MCP `impact`. Rules out: reading the diff's old side
   against an older index, and running git from the server to get the diff.
   Paths come from the `diff --git` line: git's `a/` `b/` prefixes and `diff.mnemonicPrefix`'s `i/` `w/`
-  `c/` `o/` are stripped only when both names carry one (`--no-prefix` keeps paths whole). A hunk also
+  `c/` `o/` are stripped only when both names carry one (`--no-prefix` keeps paths whole); without a
+  `diff --git` line only `a/` and `b/` are. A hunk also
   ends at the next `@@`, `diff ` line, or `---`/`+++`/`@@` run, so overstated counts cannot swallow the
   next file. A pure rename names both paths whole; a combined (merge) diff is not read and its files are
   listed as `unread`. In a git diff every file starts with `diff --git`, so only plain `diff -u` output
@@ -1579,7 +1580,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
   functions); every other action is denied. Before the query is prepared, its tokens (comments and
   strings skipped) are checked: a table of `index.db` or `sqlite_master` named other than as an `AS`
   alias is refused, and so is a CTE or window named like a view, since SQLite reports a CTE's reads
-  under its name as it does a view's. Strings and blobs are capped at 10 MB (`SQLITE_LIMIT_LENGTH`). A progress handler stops a query after 2 s; at most 1,000 rows
+  under its name as it does a view's. Strings and blobs are capped at 1 MB each (`SQLITE_LIMIT_LENGTH`) and the rows
+  returned at 8 MB of text in all (`truncated` past it). A progress handler (every 500 instructions) and the row fetch stop a query after 2 s; at most 1,000 rows
   (default 100), `truncated` when more were there; blobs come back as hex; SQL over 20,000 characters
   is refused. Consequences: the views are the contract, so a table can change under them without
   breaking agents' queries, and a view change needs an index schema bump. Rules out: writes of any

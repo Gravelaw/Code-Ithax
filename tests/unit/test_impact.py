@@ -367,3 +367,9 @@ def test_git_headers_with_spaces_quotes_and_sql_comments() -> None:
     sql = "diff --git a/q.sql b/q.sql\n--- a/q.sql\n+++ b/q.sql\n@@ -1,2 +1,2 @@\n x\n--- c\n+++ d\n"
     sql += "@@ -9 +9 @@\n-p\n+q\n"
     assert parse_diff(sql) == {"q.sql": {2, 9}}
+
+
+def test_plain_diffs_strip_only_a_and_b_and_merge_paths_are_unquoted() -> None:
+    assert parse_diff("--- c/x.py\n+++ c/x.py\n@@ -1 +1 @@\n-a\n+b\n") == {"c/x.py": {1}}
+    assert parse_diff("--- a/x.py\n+++ b/x.py\n@@ -1 +1 @@\n-a\n+b\n") == {"x.py": {1}}
+    assert parse_diff('diff --cc "caf\\303\\251.py"\n@@@ -1 -1 +1 @@@\n') == {"café.py": {-1}}
