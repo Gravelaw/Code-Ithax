@@ -196,6 +196,29 @@ _Pos = tuple[int, int]
 _NO_RUNTIME = re.compile(r"(?:export|default|async|[;,])")
 
 
+def istanbul_statements(data: dict[str, Any], root: Path) -> CoverageData:
+    """Statement lines per file from the same report, run or not (TEST-07, ADR-39): the start line of
+    every statement, on the same terms as `istanbul_lines` (a blank line or a `//` comment line holds
+    none). With V8 coverage every line is a statement, so a function never called keeps its header
+    and body lines here and none in the covered lines: they are the lines no test reached."""
+    out: CoverageData = {}
+    for key, entry in data.items():
+        if not isinstance(entry, dict):
+            continue
+        file = rel_path(str(entry.get("path") or key), root)
+        if file is None:
+            continue
+        source = _source_lines(root / file)
+        lines: set[int] = set()
+        for loc in (entry.get("statementMap") or {}).values():
+            start = _pos(loc.get("start") if isinstance(loc, dict) else None)
+            if start is not None and (source is None or _has_code(source, start[0], [])):
+                lines.add(start[0])
+        if lines:
+            out[file] = sorted(lines)
+    return out
+
+
 def _pos(p: Any) -> _Pos | None:
     """A (line, column) position from Istanbul's {line, column}; a missing column counts as 0."""
     if not isinstance(p, dict):

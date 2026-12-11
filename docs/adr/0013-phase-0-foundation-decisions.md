@@ -888,8 +888,10 @@ a web page or anything holding the session token.
     No MCP tool lists or answers requests. The agent calls `run_tests` again with the same arguments and
     the `approval_id`: an allowed request starts the job once and then expires (keeping who allowed it); a
     denied or expired one raises `not_approved` (403). Requests unanswered or unused after an hour expire.
-  - Every gated call's outcome goes into `agent_activity`: started, not started (and its approval given
-    back), denied by policy, asked, still waiting, not matching, denied or expired.
+  - Every gated call's outcome goes into `agent_activity`: started, not started, denied by policy, asked,
+    still waiting, not matching, denied or expired. A start that fails gives its approval back, unless
+    it failed because the tests are gone or refused (`not_found`, `bad_request`): no retry can start
+    those, so the approval stays spent and the error tells the agent to ask again.
   - A request by symbol is the same request while it names the same symbol: the tests stored with it (the
     ones the user saw) are what runs, even if the links changed since. Asking is one transaction, so two
     identical asks at once queue one request.
@@ -918,11 +920,16 @@ a web page or anything holding the session token.
     its last coverage run measured that the tool counts as statements, less the lines that ran at import
     time (`def`, `class`, imports), which no test runs and no test can reach. pytest gives coverage.py's
     statements (`analysis2`). Like `observed_calls` (ADR-35), it is optional; an adapter without it gives
-    no lines. JavaScript (istanbul's statement map) and C++ (LCOV `DA` lines) are follow-ups.
+    no lines. The JavaScript adapters give the start lines of istanbul's statement map (with V8
+    coverage every line with code), from the same report as the covered lines; the C++ adapters give
+    every line LCOV lists (`DA`) or gcov lists, run or not. Each JS and C++ test runs alone, so
+    module-level code is in each test's coverage and nothing is taken out for import time.
   - Both sides use the tool's line space. coverage.py names a multi-line statement by its first line, while
     its tracer may see only continuation lines, so the pytest plugin maps every traced line (per test and
     at import) to its statement's first line, as coverage.py's own reports do. Per-test coverage
-    (ADR-34) is stored that way too.
+    (ADR-34) is stored that way too. Coverage measured before this change stays in the traced line
+    space while its file is unchanged: after upgrading, measure every test again before reading
+    unreached lines, or a multi-line statement's first line may show as unreached.
   - The coverage job stores them in state.db `executable_lines` (version 6), one row per file with the
     content hash of the file as the run saw it. A row is fresh while that hash is the index's, as for
     coverage rows (ADR-34 addendum 3).

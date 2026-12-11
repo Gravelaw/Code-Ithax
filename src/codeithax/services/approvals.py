@@ -57,11 +57,12 @@ def _json(arguments: dict[str, Any]) -> str:
 
 def _same(stored: dict[str, Any], request: dict[str, Any]) -> bool:
     """A stored request answers a call when the call asks the same thing: by symbol, the same symbol (the
-    tests the user saw are the ones that run), else the same arguments."""
+    tests the user saw are the ones that run), else the same arguments. A request stored before requests
+    named their symbol has none."""
     if request.get("symbol_id"):
         keys = ("symbol_id", "with_coverage")
         return all(stored.get(k) == request.get(k) for k in keys)
-    return stored == request
+    return {"symbol_id": None, **stored} == request
 
 
 def gate(
