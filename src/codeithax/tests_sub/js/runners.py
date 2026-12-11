@@ -288,6 +288,7 @@ _MOCHA_CALL = re.compile(
 _ESCAPE = re.compile(r"\\(?:u\{([0-9a-fA-F]{1,6})\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(\r\n|.))", re.DOTALL)
 _ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", "v": "\v", "0": "\0", "\n": "", "\r\n": "", "\r": ""}
 _MAX_SOURCE = 2_000_000
+_LINE_COMMENT = re.compile(r"//[^\n]*")
 
 
 def _unescape(raw: str) -> str | None:
@@ -323,8 +324,8 @@ def mocha_lines(source: str) -> dict[str, int | None]:
     for m in _MOCHA_CALL.finditer(source):
         line += source.count("\n", at, m.start())  # counted on from the last match: linear
         at = m.start()
-        before = source[max(0, m.start() - 200) : m.start()].rstrip()
-        if before.endswith("."):
+        before = _LINE_COMMENT.sub("", source[max(0, m.start() - 200) : m.start()]).rstrip()
+        if before.endswith("."):  # a member call, `obj.\n  it(`; a `// comment.` is not one
             continue
         title = _unescape(next(g for g in m.groups() if g is not None))
         if title is not None:
