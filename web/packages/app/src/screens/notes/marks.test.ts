@@ -35,6 +35,18 @@ describe("note marks", () => {
     expect(m.paths.has("a/b/c.py:f")).toBe(false);
   });
 
+  it("puts a note on an inner block at the block's first line, apart from the symbol's own notes", () => {
+    const m = countMarks([
+      n("py:a.py:f"),
+      { ...n("py:a.py:f", { anchor_state: "needs_review" }), block_lines: [7, 9] },
+      { ...n("py:a.py:f"), block_lines: [7, 8] },
+    ]);
+    expect(m.symbols.get("py:a.py:f")).toEqual({ open: 3, review: 1 });
+    expect(m.heads.get("py:a.py:f")).toEqual({ open: 1, review: 0 });
+    expect(m.blockLines.get("a.py")?.get(7)).toEqual({ open: 2, review: 1 });
+    expect(m.paths.get("a.py")).toEqual({ open: 3, review: 1 });
+  });
+
   it("words a marker", () => {
     expect(markWords({ open: 1, review: 0 })).toBe("1 open note");
     expect(markWords({ open: 3, review: 2 })).toBe("3 open notes, 2 needing review");

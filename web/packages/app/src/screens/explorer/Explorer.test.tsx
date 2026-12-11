@@ -50,12 +50,15 @@ type Options = {
   // open notes on total_area (two, one needing review) and run; a resolved one on area. "members" also
   // puts the method area at line 4 of Shape as Shape.area, with an open note on it and one on Shape.
   // "ts" adds an open note on a TypeScript symbol under app/ (in a file the tree does not list).
-  notes?: boolean | "members" | "ts";
+  // "block" adds an open note on total_area's block at line 4.
+  notes?: boolean | "members" | "ts" | "block";
   // Custom node styles the server holds, by symbol id; PUT and DELETE change it and are recorded.
   // Bookmarks the server holds; POST adds one.
   bookmarks?: { anchor_symbol: string; id: string }[];
   styleDeleteFails?: boolean;
   styles?: {
+    // A PUT waits for this before it answers, to see the form while the write is under way.
+    gate?: Promise<void>;
     held: Record<string, { label: string | null; color: string | null; tooltip: string | null }>;
     writes: { method: string; id: string | null; body?: unknown }[];
   };
@@ -105,6 +108,7 @@ function setup(path = "/explorer", opts: Options = {}) {
         return new Response(null, { status: 204 });
       }
       const body = (await req.json()) as { label?: string; color?: string; tooltip?: string };
+      await opts.styles.gate;
       opts.styles.writes.push({ method: req.method, id, body });
       const style = { label: body.label || null, color: body.color || null, tooltip: body.tooltip || null };
       if (id) held[id] = style;
@@ -377,6 +381,9 @@ function setup(path = "/explorer", opts: Options = {}) {
                   ? [n("n5", "py:app/area.py:Shape.area"), n("n6", "py:app/area.py:Shape")]
                   : []),
                 ...(opts.notes === "ts" ? [n("n7", "ts:app/gone.ts:f")] : []),
+                ...(opts.notes === "block"
+                  ? [n("n8", "py:app/area.py:total_area", { block_path: "for[1]", block_lines: [4, 4] })]
+                  : []),
               ]
             : [];
           const items = all.filter(
@@ -881,6 +888,48 @@ describe("explorer", () => {
           .map((m) => m.getAttribute("aria-label")),
       ).toEqual(["3 open notes, 1 needing review", "1 open note"]),
     );
+  });
+
+  it("marks a note on an inner block at the block's first line in the code (ADR-49)", async () => {
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { notes: "block" });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const code = await within(inspector).findByRole("figure", { name: /app\/area\.py, lines 3 to 4/ });
+    await waitFor(() =>
+      expect(
+        within(code)
+          .getAllByRole("img")
+          .map((m) => [
+            m.closest(".cx-source-line")?.querySelector(".cx-source-n")?.textContent,
+            m.getAttribute("aria-label"),
+          ]),
+      ).toEqual([
+        ["3", "2 open notes, 1 needing review"],
+        ["4", "1 open note"],
+      ]),
+    );
+  });
+
+  it("holds the Style fields while a save is under way", async () => {
+    const user = userEvent.setup();
+    let open = () => {};
+    const styles: NonNullable<Options["styles"]> = {
+      gate: new Promise<void>((r) => {
+        open = r;
+      }),
+      held: {},
+      writes: [],
+    };
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { styles });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "Style" }));
+    const form = await within(inspector).findByRole("form", { name: "Label and colour" });
+    const label = within(form).getByRole("textbox", { name: "Label" }) as HTMLInputElement;
+    await user.type(label, "Slow");
+    await user.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(label.matches(":disabled")).toBe(true));
+    open();
+    await waitFor(() => expect(label.matches(":disabled")).toBe(false));
+    expect(label.value).toBe("Slow");
   });
 
   it("leaves a note in a language the Language filter hides off the folder rows", async () => {

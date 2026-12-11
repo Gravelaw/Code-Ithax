@@ -1,10 +1,11 @@
 import type { components } from "@codeithax/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { localDate } from "../explorer/History.tsx";
+import { MoveTo } from "../notes/MoveTo.tsx";
 import { symbolName } from "../notes/NoteParts.tsx";
 
 export type Bookmark = components["schemas"]["BookmarkOut"];
@@ -39,15 +40,12 @@ export function useBookmarkWrites(ws: string) {
     onSuccess: done,
   });
   const change = useMutation({
-    mutationFn: async (v: { id: string; category: string; comment: string }) =>
-      must(
-        (
-          await api.PATCH("/api/v1/ws/{ws}/bookmarks/{mark_id}", {
-            params: { path: { ws, mark_id: v.id } },
-            body: { category: v.category, comment: v.comment },
-          })
-        ).data,
-      ),
+    mutationFn: async (v: { id: string; category?: string; comment?: string; symbol_id?: string }) => {
+      const { id, ...body } = v;
+      return must(
+        (await api.PATCH("/api/v1/ws/{ws}/bookmarks/{mark_id}", { params: { path: { ws, mark_id: id } }, body })).data,
+      );
+    },
     onSuccess: done,
   });
   const remove = useMutation({
@@ -106,13 +104,37 @@ export function BookmarkView({
   onDeleted: () => void;
 }) {
   const navigate = useNavigate();
+  const client = useQueryClient();
   const list = useId();
   const { change, remove } = useBookmarkWrites(ws);
   const [category, setCategory] = useState(mark.category ?? "");
   const [comment, setComment] = useState(mark.comment ?? "");
   const [confirm, setConfirm] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [saved, setSaved] = useState(false);
+  // Fields not touched since the last save follow the stored bookmark, so a change from elsewhere shows
+  // here instead of being saved over; after a save they show what the server kept.
+  const [edited, setEdited] = useState(false);
+  useEffect(() => {
+    if (edited) return;
+    setCategory(mark.category ?? "");
+    setComment(mark.comment ?? "");
+  }, [edited, mark.category, mark.comment]);
   const error = change.error?.message ?? remove.error?.message;
+  if (moving)
+    return (
+      <>
+        <MoveTo
+          ws={ws}
+          what="bookmark"
+          from={mark.anchor_symbol}
+          busy={change.isPending}
+          onMove={(symbol_id) => change.mutate({ id: mark.id, symbol_id }, { onSuccess: () => setMoving(false) })}
+          onCancel={() => setMoving(false)}
+        />
+        {change.error && <p role="alert">Could not move the bookmark. {change.error.message}</p>}
+      </>
+    );
   return (
     <article className="cx-note" aria-label={`Bookmark on ${symbolName(mark.anchor_symbol)}`}>
       {mark.anchor_state === "needs_review" && (
@@ -134,8 +156,23 @@ export function BookmarkView({
         onSubmit={(e) => {
           e.preventDefault();
           setSaved(false);
-          change.mutate({ id: mark.id, category: category.trim(), comment }, { onSuccess: () => setSaved(true) });
+          change.mutate(
+            { id: mark.id, category: category.trim(), comment },
+            {
+              onSuccess: (b) => {
+                // Every list shows what the server kept at once, before they are read again.
+                client.setQueriesData({ queryKey: ["bookmarks", ws] }, (old: { items: Bookmark[] } | undefined) =>
+                  old && Array.isArray(old.items)
+                    ? { ...old, items: old.items.map((x) => (x.id === b.id ? b : x)) }
+                    : old,
+                );
+                setSaved(true);
+                setEdited(false);
+              },
+            },
+          );
         }}
+        onChange={() => setEdited(true)}
       >
         <label className="cx-field-label">
           Category
@@ -165,6 +202,9 @@ export function BookmarkView({
             onPress={() => navigate({ to: "/explorer", search: { symbol: mark.anchor_symbol } })}
           >
             Show on graph
+          </Button>
+          <Button className="cx-button" onPress={() => setMoving(true)}>
+            Move
           </Button>
           {confirm ? (
             <>
