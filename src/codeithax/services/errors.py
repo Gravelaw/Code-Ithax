@@ -76,7 +76,7 @@ def _project_path(ws: Workspace, file: str, indexed: set[str], names: dict[str, 
     if not _is_absolute(file) and (rel := norm.removeprefix("./")) in indexed:
         return rel
     parts = [p for p in norm.split("/") if p]
-    if len(parts) == 1 and not file.startswith("<"):
+    if len(parts) == 1 and not file.startswith("<") and not _is_absolute(file):
         if not names:
             for p in indexed:
                 names.setdefault(p.rsplit("/", 1)[-1], []).append(p)

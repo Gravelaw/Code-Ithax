@@ -24,7 +24,7 @@ _UBSAN = re.compile(r"^(?P<file>\S.*?):(?P<line>\d+)(?::\d+)?: runtime error: (?
 # "    #1 f /p/a.cpp:5:3 (app+0x1234)" (ThreadSanitizer)
 _SAN_FRAME = re.compile(r"^\s*#\d+\s+(?:0x[0-9a-fA-F]+(?: in |\s+))?(?P<rest>.+)$")
 # "#5  0x00005555 in shop::Box<int>::get (this=0x7ff) at b.cpp:4", "#0  f (a=1) at x.c:3", "... from /lib/x.so"
-_GDB_FRAME = re.compile(r"^#\d+\s+(?:0x[0-9a-fA-F]+ in )?(?P<rest>.+)$")
+_GDB_FRAME = re.compile(r"^#\d+\s+(?P<addr>0x[0-9a-fA-F]+ in )?(?P<rest>.+)$")
 # "  * frame #5: 0x00005555 b`shop::Box<int>::get(this=0x7ff) const at b.cpp:4:78"
 _LLDB_FRAME = re.compile(r"^\s*(?:\*\s*)?frame #\d+: 0x[0-9a-fA-F]+ (?:(?P<module>[^`\s]+)`)?(?P<rest>.+)$")
 _SIGNAL = re.compile(r"^Program (?:received|terminated with) signal (?P<sig>\w+), (?P<msg>.+?)\.?$")  # gdb
@@ -139,12 +139,20 @@ def _frame(rest: str, at: str, module: str | None = None) -> Frame:
     return Frame(lm["file"], int(lm["line"]), _name(text))
 
 
+def _gdb_frame(m: re.Match[str]) -> bool:
+    """A gdb frame line has an address, a source location or a library: "#12 Fix the bug" is not one."""
+    rest = m["rest"].rstrip()
+    return bool(m["addr"]) or " from " in rest or bool(_LOC.match(rest.rpartition(" at ")[2]) and " at " in rest)
+
+
 def _runs(lines: list[str], start: int, pattern: re.Pattern[str], at: str) -> list[list[Frame]]:
     """Each run of consecutive frame lines at or after ``start``, its frames outermost first."""
     runs: list[list[Frame]] = []
     run: list[Frame] = []
     for s in [*lines[start:], ""]:
         m = pattern.match(s) if len(s) <= MAX_LINE else None
+        if m is not None and pattern is _GDB_FRAME and not _gdb_frame(m):
+            m = None
         if m is not None:
             run.append(_frame(m["rest"], at, m.groupdict().get("module")))
         elif run:
@@ -167,8 +175,9 @@ def _sanitizer(lines: list[str]) -> ParsedError | None:
         if m := _UBSAN.match(s):
             msg = m["msg"].strip()
             # print_stacktrace=1 puts the stack on the next lines; without it, the line is the one frame
-            below = _SAN_FRAME.match(lines[i + 1]) if i + 1 < len(lines) else None
-            frames = _runs(lines, i + 1, _SAN_FRAME, " ")[0] if below else [Frame(m["file"], int(m["line"]), "")]
+            below = i + 1 < len(lines) and len(lines[i + 1]) <= MAX_LINE and _SAN_FRAME.match(lines[i + 1])
+            runs = _runs(lines, i + 1, _SAN_FRAME, " ") if below else []
+            frames = runs[0] if runs else [Frame(m["file"], int(m["line"]), "")]
             return ParsedError(f"UndefinedBehaviorSanitizer: {msg.split(':')[0]}", msg, frames)
     return None
 

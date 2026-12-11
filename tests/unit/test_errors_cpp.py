@@ -232,6 +232,12 @@ def test_names_lose_scope_templates_and_parameters(raw: str, name: str) -> None:
 def test_text_without_a_cpp_report_is_none() -> None:
     assert cpp.parse("just words\n#hashtag\n") is None
     assert cpp.parse("==1==ERROR: AddressSanitizer: SEGV on unknown address\n") is None  # no stack
+    assert cpp.parse("Changes\n#12 Fix the login bug\n#13 Faster search (2x)\n") is None
+
+
+def test_ubsan_line_with_an_overlong_frame_below_keeps_its_own_frame() -> None:
+    text = "a.cpp:3:5: runtime error: x\n    #0 0x1 in f " + "x" * 10_001 + " /p/a.cpp:3:5\n"
+    assert _frames(text) == [("a.cpp", 3, "")]
 
 
 def test_long_lines_parse_in_linear_time() -> None:
@@ -314,6 +320,8 @@ def test_relative_project_files_the_index_lacks_stay_unmapped(tmp_path: Path, se
     assert [(f["state"], f["file"]) for f in err["frames"]] == [("unmapped", "src/new.cpp")]
     built = services.trace_error(wid, "#0  f () at ../csu/libc-start.c:360\n#1  g () at /usr/include/c++/13/x.h:9\n")
     assert [f["state"] for f in built["frames"]] == ["library", "library"]
+    rooted = services.trace_error(wid, "#0  f () at /b.cpp:4\n")  # an absolute path never maps by name alone
+    assert [(f["state"], f["path"]) for f in rooted["frames"]] == [("library", None)]
 
 
 def test_cpp_library_rule_is_not_applied_to_other_languages(tmp_path: Path, services: Services) -> None:
