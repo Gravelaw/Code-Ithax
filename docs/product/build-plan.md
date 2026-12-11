@@ -57,10 +57,10 @@ combined graph and code view in the browser app (ADPT-06, #97).
    Its review minors (dispute rule without a bound-variable list, schema 20, REST and MCP tests) are in
    #91.
 5. Phase 2, tests (TEST-*). Done: the pytest adapter (ADR-32, #95); tests and results stored and served
-   with `/tests`, `/tests/discover`, `/tests/run` and `tests.result` events (#100). In review: static
-   and naming links (`tests` edges, ADR-33) and test status per symbol (`/tests/status`,
-   `/tests/for`), which unblocks the frontend's Tests filter. Next: a framework registry so the
-   service runs every detected adapter (pytest, then the JS lane's Vitest, Jest and Mocha); per-test
+   with `/tests`, `/tests/discover`, `/tests/run` and `tests.result` events (#100). Static and
+   naming links (`tests` edges, ADR-33) and test status per symbol (`/tests/status`, `/tests/for`,
+   #103). In review: a framework registry, so discovery and runs use every adapter the project uses
+   (pytest and the JS lane's Vitest, Jest and Mocha; ADR-32 addendum). Next: per-test
    coverage; call tracing during test runs as evidence that confirms calls; MCP test tools and test
    stats. The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 

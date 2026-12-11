@@ -1,0 +1,238 @@
+"""Every framework a project uses is discovered and run (TEST-01, TEST-04, TEST-05; ADR-32), and tests
+found before the index still count for test status (TEST-02, ADR-33).
+
+The JS adapter here is a stand-in with the TestAdapter shape; the real Vitest, Jest and Mocha adapters
+have their own tests (test_js_test_adapters.py)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+from typing import ClassVar
+
+import pytest
+
+from codeithax.core.trust import set_trusted
+from codeithax.lang.base import RunOptions, SubProject
+from codeithax.lang.base import TestCase as Case
+from codeithax.lang.base import TestResult as Result
+from codeithax.services import testing
+from codeithax.services.core import Services
+from conftest import make_venv
+
+
+class FakeVitest:
+    """Finds two tests in a project with a package.json; `test/b.test.ts` fails."""
+
+    framework = "vitest"
+    broken: ClassVar[bool] = False  # discovery and runs fail as a whole
+    missing: ClassVar[bool] = False  # node cannot start
+    runs: ClassVar[list[list[str]]] = []
+    remembered: ClassVar[list[list[str]]] = []
+
+    def __init__(self, top: Path | None = None) -> None:
+        self.top = top
+
+    def detect(self, project: SubProject) -> bool:
+        return project.kind == "node" and (project.root / "package.json").is_file()
+
+    def remember(self, project: SubProject, cases: list[Case]) -> None:
+        FakeVitest.remembered.append(sorted(f"{c.id} {c.error}" for c in cases))
+
+    def discover(self, project: SubProject, opts: RunOptions | None = None) -> list[Case]:
+        if self.missing:
+            raise FileNotFoundError(2, "No such file or directory", "node")
+        if self.broken:
+            raise RuntimeError("vitest could not list the tests (exit 1): config is broken")
+        return [
+            Case("test/a.test.ts::adds", "vitest", "test/a.test.ts", 3, "adds"),
+            Case("test/b.test.ts::subtracts", "vitest", "test/b.test.ts", 5, "subtracts"),
+        ]
+
+    def run(self, project: SubProject, tests: list[Case], opts: RunOptions) -> Iterator[Result]:
+        if self.missing:
+            raise FileNotFoundError(2, "No such file or directory", "node")
+        if self.broken:
+            raise RuntimeError("vitest could not run the tests (exit 1): config is broken")
+        FakeVitest.runs.append([t.id for t in tests])
+        for c in tests or self.discover(project, opts):
+            yield Result(c.id, "failed" if c.file == "test/b.test.ts" else "passed", 2)
+
+
+class FakeMocha(FakeVitest):
+    framework = "mocha"
+
+    def detect(self, project: SubProject) -> bool:
+        return False
+
+
+@pytest.fixture
+def services() -> Iterator[Services]:
+    s = Services(workers=1)
+    yield s
+    s.close()
+
+
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(testing, "JS_ADAPTERS", (FakeVitest, FakeMocha))
+    monkeypatch.setattr(FakeVitest, "broken", False)
+    monkeypatch.setattr(FakeVitest, "runs", [])
+    monkeypatch.setattr(FakeVitest, "remembered", [])
+    monkeypatch.setattr(FakeVitest, "missing", False)
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "calc.py").write_text("def add(a, b):\n    return a + b\n")
+    (root / "test_calc.py").write_text("from calc import add\n\n\ndef test_add():\n    assert add(1, 2) == 3\n")
+    (root / "package.json").write_text('{"devDependencies": {"vitest": "^4.0.0"}}\n')
+    make_venv(root)
+    set_trusted(root, True)
+    return root
+
+
+def _done(services: Services, wid: str, job: str) -> dict[str, object]:
+    services.jobs.wait(job, timeout=120)
+    found = services.job_status(wid, job)
+    assert found["state"] == "done", found
+    result = found["result"]
+    assert isinstance(result, dict)
+    return result
+
+
+def test_every_framework_the_project_uses_is_discovered_and_run(project: Path, services: Services) -> None:
+    wid = str(services.open_workspace(project)["id"])
+    found = _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    assert found["frameworks"] == {"pytest": {"tests": 1, "broken": 0}, "vitest": {"tests": 2, "broken": 0}}
+    assert found["tests"] == 3 and found["broken"] == 0  # mocha is not used: not listed
+    listed = {t["id"]: t for t in services.list_tests(wid, limit=100)["items"]}
+    assert set(listed) == {
+        "pytest:test_calc.py::test_add",
+        "vitest:test/a.test.ts::adds",
+        "vitest:test/b.test.ts::subtracts",
+    }
+    js = listed["vitest:test/a.test.ts::adds"]
+    assert js["framework"] == "vitest" and js["symbol_id"] is None and js["line"] == 3
+
+    mark = services.bus.seq
+    ran = _done(services, wid, services.start_test_run(wid)["job_id"])
+    assert ran["frameworks"] == ["pytest", "vitest"]
+    assert ran["counts"] == {"passed": 2, "failed": 1, "skipped": 0, "error": 0}
+    seen = {e.data["test_id"] for e in services.bus.since(mark) or [] if e.type == "tests.result"}
+    assert seen == set(listed)
+    assert FakeVitest.runs == [[]]  # everything: the adapter discovers afresh
+
+    chosen = ["vitest:test/b.test.ts::subtracts", "pytest:test_calc.py::test_add"]
+    one = _done(services, wid, services.start_test_run(wid, chosen)["job_id"])
+    assert one["frameworks"] == ["pytest", "vitest"] and one["counts"]["failed"] == 1
+    assert FakeVitest.runs[-1] == ["test/b.test.ts::subtracts"]  # each framework gets only its own tests
+    # A fresh adapter is told the stored discovery first (broken files to leave out, every test id).
+    assert FakeVitest.remembered == [["test/a.test.ts::adds None", "test/b.test.ts::subtracts None"]]
+    assert [t["id"] for t in services.list_tests(wid, last="failed")["items"]] == ["vitest:test/b.test.ts::subtracts"]
+
+
+def test_a_framework_the_project_stops_using_loses_its_tests(project: Path, services: Services) -> None:
+    wid = str(services.open_workspace(project)["id"])
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    (project / "package.json").unlink()
+    found = _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    assert found["frameworks"] == {"pytest": {"tests": 1, "broken": 0}}
+    assert [t["id"] for t in services.list_tests(wid)["items"]] == ["pytest:test_calc.py::test_add"]
+
+
+def test_a_framework_that_fails_fails_the_job_after_the_others(
+    project: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wid = str(services.open_workspace(project)["id"])
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    (project / "test_more.py").write_text("def test_more():\n    pass\n")
+    monkeypatch.setattr(FakeVitest, "broken", True)
+
+    job = services.start_test_discovery(wid)["job_id"]
+    services.jobs.wait(job, timeout=60)
+    failed = services.job_status(wid, job)
+    assert failed["state"] == "failed" and failed["result"]["error"].startswith("vitest: vitest could not list")
+    ids = {t["id"] for t in services.list_tests(wid, limit=100)["items"]}
+    assert "pytest:test_more.py::test_more" in ids  # pytest's tests are stored all the same
+    assert "vitest:test/a.test.ts::adds" in ids  # vitest keeps what it found last
+
+    run = services.start_test_run(wid)["job_id"]
+    services.jobs.wait(run, timeout=120)
+    whole = services.job_status(wid, run)
+    assert whole["state"] == "failed" and "vitest could not run" in whole["result"]["error"]
+    assert services.list_tests(wid, last="passed")["total"] == 2  # pytest ran first and its results stay
+
+
+def test_tests_discovered_before_the_index_count_for_status(project: Path, services: Services) -> None:
+    wid = str(services.open_workspace(project)["id"])
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])  # nothing is indexed yet
+    (row,) = [t for t in services.list_tests(wid)["items"] if t["framework"] == "pytest"]
+    assert row["symbol_id"] is None  # the index had no such symbol when it was stored
+    _done(services, wid, services.start_test_run(wid, ["pytest:test_calc.py::test_add"])["job_id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    assert services.test_status(wid)["symbols"]["py:calc.py:add"] == "passing"
+    (linked,) = services.tests_for(wid, "py:calc.py:add")["items"]
+    assert linked["id"] == "pytest:test_calc.py::test_add"
+
+
+def test_without_a_python_environment_the_other_frameworks_still_run(
+    project: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wid = str(services.open_workspace(project)["id"])
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    monkeypatch.setattr(testing, "find_python", lambda _root: None)
+
+    found = _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    assert found["python"] is None and found["frameworks"] == {"vitest": {"tests": 2, "broken": 0}}
+    assert services.list_tests(wid, limit=100)["total"] == 3  # what pytest found last stays
+    ran = _done(services, wid, services.start_test_run(wid)["job_id"])
+    assert ran["frameworks"] == ["vitest"] and ran["counts"]["passed"] == 1
+
+    chosen = ["pytest:test_calc.py::test_add", "vitest:test/a.test.ts::adds"]
+    both = _done(services, wid, services.start_test_run(wid, chosen)["job_id"])
+    assert both["counts"] == {"passed": 1, "failed": 0, "skipped": 0, "error": 1}  # vitest's test still ran
+    (row,) = services.list_tests(wid, last="error")["items"]
+    assert row["id"] == "pytest:test_calc.py::test_add" and row["last_message"] == "No result: pytest could not run."
+
+    (project / "package.json").unlink()  # now no framework can run at all
+    for start in (services.start_test_discovery, services.start_test_run):
+        job = start(wid)["job_id"]
+        services.jobs.wait(job, timeout=60)
+        failed = services.job_status(wid, job)
+        assert failed["state"] == "failed" and failed["result"]["cause"] == "environment", failed
+
+
+def test_chosen_tests_of_a_framework_that_cannot_run_are_errors(
+    project: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wid = str(services.open_workspace(project)["id"])
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    from codeithax.store.repo import TestRow
+
+    services.workspaces.get(wid).store.replace_tests(
+        "nose", ".", [TestRow("nose:t.py:a", None, "t.py:a", "t.py", 1, {}, "runnable")]
+    )  # stored by a framework this version does not drive
+    monkeypatch.setattr(FakeVitest, "broken", True)
+    chosen = ["nose:t.py:a", "vitest:test/a.test.ts::adds", "pytest:test_calc.py::test_add"]
+    ran = _done(services, wid, services.start_test_run(wid, chosen)["job_id"])
+    assert ran["counts"] == {"passed": 1, "failed": 0, "skipped": 0, "error": 2}
+    errors = {t["id"]: t for t in services.list_tests(wid, last="error", limit=100)["items"]}
+    assert set(errors) == {"nose:t.py:a", "vitest:test/a.test.ts::adds"}
+    assert errors["vitest:test/a.test.ts::adds"]["last_message"] == "No result: vitest could not run."
+    detail = services.workspaces.get(wid).store.tests(ids=["nose:t.py:a"])[0][0]
+    assert detail.last_status == "error"
+
+
+def test_a_runner_that_cannot_start_fails_only_its_framework(
+    project: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wid = str(services.open_workspace(project)["id"])
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    monkeypatch.setattr(FakeVitest, "missing", True)
+    (project / "test_more.py").write_text("def test_more():\n    pass\n")
+    job = services.start_test_discovery(wid)["job_id"]
+    services.jobs.wait(job, timeout=60)
+    failed = services.job_status(wid, job)
+    assert failed["state"] == "failed" and failed["result"]["error"].startswith("vitest: ")
+    assert "pytest:test_more.py::test_more" in {t["id"] for t in services.list_tests(wid, limit=100)["items"]}
+    ran = _done(services, wid, services.start_test_run(wid, ["vitest:test/a.test.ts::adds"])["job_id"])
+    assert ran["counts"]["error"] == 1  # the chosen test gets the reason, the job ends

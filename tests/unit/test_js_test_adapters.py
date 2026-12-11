@@ -188,6 +188,12 @@ def test_a_file_that_fails_to_load_is_broken_and_the_rest_are_still_found(fake: 
     f = fake("mocha-run.json")
     assert [r.status for r in m.run(PROJ, [cases[0]], RunOptions())] == ["passed"]
     assert f.calls[0]["cmd"][-2:] == ["--ignore", "mb/bad.spec.js"]
+    # So does a fresh adapter given the stored discovery (the service makes one per job).
+    fresh = MochaAdapter()
+    fresh.remember(PROJ, cases)
+    f = fake("mocha-run.json")
+    assert [r.status for r in fresh.run(PROJ, [cases[0]], RunOptions())] == ["passed"]
+    assert f.calls[0]["cmd"][-2:] == ["--ignore", "mb/bad.spec.js"]
     # A full run discovers afresh, leaves the broken file out and reports it as an error.
     f = fake([(None, RunResult(1, b"", mocha)), ("mocha-dry.json", ok), ("mocha-run.json", ok)])
     got = {r.test_id: r.status for r in m.run(PROJ, [], RunOptions())}
