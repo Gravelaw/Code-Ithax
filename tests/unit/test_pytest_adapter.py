@@ -15,9 +15,15 @@ from codeithax.lang.base import RunOptions, SubProject
 from codeithax.lang.base import TestAdapter as Adapter
 from codeithax.lang.base import TestCase as Case
 from codeithax.tests_sub.adapters.pytest_adapter import PytestAdapter
-from codeithax.tests_sub.python_env import find_python
+from codeithax.tests_sub.python_env import _ours, find_python
+from conftest import make_venv
 
-posix_only = pytest.mark.skipif(sys.platform == "win32", reason="the fake venv is a shell script")
+posix_only = pytest.mark.skipif(sys.platform == "win32", reason="uses a shell script")
+
+
+def venv_python(root: Path) -> Path:
+    return root / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+
 
 CALC = "def add(a, b):\n    return a + b\n"
 TESTS = """import pytest
@@ -47,16 +53,6 @@ class TestCalc:
 """
 
 
-def make_venv(root: Path) -> Path:
-    """A project venv whose python is this interpreter (which has pytest), as a wrapper script."""
-    (root / ".venv" / "bin").mkdir(parents=True)
-    (root / ".venv" / "pyvenv.cfg").write_text("home = /usr\n")
-    py = root / ".venv" / "bin" / "python"
-    py.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
-    py.chmod(0o755)
-    return py
-
-
 def make_project(root: Path) -> Path:
     root.mkdir()
     (root / "calc.py").write_text(CALC)
@@ -67,7 +63,6 @@ def make_project(root: Path) -> Path:
     return root
 
 
-@posix_only
 def test_find_python_prefers_the_project_venv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     py = make_venv(tmp_path)
     env = find_python(tmp_path)
@@ -109,11 +104,10 @@ def test_detect_ignores_tests_inside_environments_and_hidden_folders(tmp_path: P
     assert adapter.detect(SubProject(tmp_path, ".", "python"))
 
 
-@posix_only
 def test_discover_and_run(tmp_path: Path) -> None:
     root = make_project(tmp_path / "p")
     project = SubProject(root, ".", "python")
-    adapter = PytestAdapter(root / ".venv" / "bin" / "python")
+    adapter = PytestAdapter(venv_python(root))
     assert isinstance(adapter, Adapter) and adapter.detect(project)
     empty = tmp_path / "empty"
     empty.mkdir()
@@ -150,14 +144,13 @@ def test_discover_and_run(tmp_path: Path) -> None:
     assert [(r.test_id, r.status) for r in one] == [("test_calc.py::test_add", "passed")]
 
 
-@posix_only
 def test_results_stream_and_a_stopped_run_reports_the_rest(tmp_path: Path) -> None:
     root = make_project(tmp_path / "p")
     (root / "test_slow.py").write_text(
         "import time\n\n\ndef test_quick():\n    pass\n\n\ndef test_slow():\n    time.sleep(60)\n"
     )
     project = SubProject(root, ".", "python")
-    adapter = PytestAdapter(root / ".venv" / "bin" / "python")
+    adapter = PytestAdapter(venv_python(root))
     stop = threading.Event()
     tests = [Case(f"test_slow.py::{n}", "pytest", "test_slow.py") for n in ("test_quick", "test_slow")]
     start = time.monotonic()
@@ -170,7 +163,6 @@ def test_results_stream_and_a_stopped_run_reports_the_rest(tmp_path: Path) -> No
     assert time.monotonic() - start < 30
 
 
-@posix_only
 def test_one_result_per_test_and_stopping_early_stops_pytest(tmp_path: Path) -> None:
     root = make_project(tmp_path / "p")
     (root / "test_teardown.py").write_text(
@@ -178,7 +170,7 @@ def test_one_result_per_test_and_stopping_early_stops_pytest(tmp_path: Path) -> 
         "def test_uses(res):\n    assert res == 1\n"
     )
     project = SubProject(root, ".", "python")
-    adapter = PytestAdapter(root / ".venv" / "bin" / "python")
+    adapter = PytestAdapter(venv_python(root))
     got = list(adapter.run(project, [Case("test_teardown.py::test_uses", "pytest", "test_teardown.py")], RunOptions()))
     assert [(r.test_id, r.status) for r in got] == [("test_teardown.py::test_uses", "error")]
     assert "cleanup" in (got[0].message or "")
@@ -203,7 +195,7 @@ def test_one_result_per_test_and_stopping_early_stops_pytest(tmp_path: Path) -> 
 def test_a_failed_run_is_an_error_and_runs_in_the_project_environment(tmp_path: Path) -> None:
     root = make_project(tmp_path / "p")
     project = SubProject(root, ".", "python")
-    adapter = PytestAdapter(root / ".venv" / "bin" / "python")
+    adapter = PytestAdapter(venv_python(root))
     seen = tmp_path / "env.txt"
     (root / "test_env.py").write_text(
         "import os\n\n\ndef test_env():\n    first = os.environ['PATH'].split(os.pathsep)[0]\n"
@@ -226,3 +218,46 @@ def test_a_failed_run_is_an_error_and_runs_in_the_project_environment(tmp_path: 
         list(PytestAdapter(bare / "python").run(project, [], RunOptions()))
     with pytest.raises(RuntimeError, match="could not start"):
         list(PytestAdapter(tmp_path / "gone" / "python").run(project, [], RunOptions()))
+
+
+def test_a_stale_or_odd_test_id_gets_its_own_error(tmp_path: Path) -> None:
+    root = make_project(tmp_path / "p")
+    project = SubProject(root, ".", "python")
+    adapter = PytestAdapter(venv_python(root))
+    tests = [
+        Case("test_calc.py::test_add", "pytest", ""),
+        Case("test_calc.py::test_gone", "pytest", ""),  # renamed since discovery
+        Case("--rootdir=/", "pytest", ""),  # never read as an option
+    ]
+    got = {r.test_id: r for r in adapter.run(project, tests, RunOptions())}
+    assert got["test_calc.py::test_add"].status == "passed"
+    assert got["test_calc.py::test_gone"].status == "error" and got["--rootdir=/"].status == "error"
+    assert len(got) == 3  # only what was asked: the rest of test_calc.py did not run
+
+
+def test_a_teardown_error_keeps_the_test_failure(tmp_path: Path) -> None:
+    root = make_project(tmp_path / "p")
+    (root / "test_both.py").write_text(
+        "import pytest\n\n\n@pytest.fixture\ndef res():\n    yield 1\n    raise RuntimeError('cleanup')\n\n\n"
+        "def test_uses(res):\n    assert res == 2, 'wrong value'\n"
+    )
+    adapter = PytestAdapter(venv_python(root))
+    (got,) = adapter.run(SubProject(root, ".", "python"), [Case("test_both.py::test_uses", "pytest", "")], RunOptions())
+    assert got.status == "error" and "wrong value" in (got.message or "") and "cleanup" in (got.message or "")
+
+
+def test_an_environment_below_ours_is_not_ours(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    base = tmp_path / "conda"
+    (base / "envs" / "proj" / "bin").mkdir(parents=True)
+    (base / "bin").mkdir()
+    monkeypatch.setattr(sys, "prefix", str(base))
+    monkeypatch.setattr(sys, "executable", str(base / "bin" / "python"))
+    assert _ours(base / "bin" / "python3") and _ours(base / "python.exe")
+    assert not _ours(base / "envs" / "proj" / "bin" / "python")
+
+
+def test_a_full_run_stopped_before_collection_is_an_error(tmp_path: Path) -> None:
+    root = make_project(tmp_path / "p")
+    adapter = PytestAdapter(venv_python(root))
+    with pytest.raises(RuntimeError, match="before pytest collected"):
+        list(adapter.run(SubProject(root, ".", "python"), [], RunOptions(cancelled=lambda: True)))

@@ -57,9 +57,9 @@ combined graph and code view (ADPT-06).
    each edge row, a count on module-graph links), for the frontend's toggle to show disputed edges.
    Its review minors (dispute rule without a bound-variable list, schema 20, REST and MCP tests) are in
    #91.
-5. Phase 2, tests (TEST-*), in review: the pytest adapter (ADR-32; synchronous `TestAdapter`). Next:
-   storing tests and results with `/tests`, `/tests/discover`, `/tests/run` and `tests.result` events;
-   static and naming linkers and test status per symbol (unblocks the frontend's Tests filter); per-test
+5. Phase 2, tests (TEST-*): the pytest adapter (#95, ADR-32; synchronous `TestAdapter`) is in; in
+   review: storing tests and results with `/tests`, `/tests/discover`, `/tests/run` and `tests.result`
+   events. Next: static and naming linkers and test status per symbol (unblocks the frontend's Tests filter); per-test
    coverage; call tracing during test runs as evidence that confirms calls; MCP test tools and test
    stats. The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 

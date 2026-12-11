@@ -543,7 +543,10 @@ an async iterator, while jobs run on worker threads with no event loop.
   tree killed on cancel). Our plugin is a single standard-library file whose folder is put on
   PYTHONPATH; it writes collected items, collection errors and results as JSON lines to a file named in
   `CODEITHAX_PYTEST_OUT`. The adapter reads that file while pytest runs, so results stream. Runs pass
-  `--continue-on-collection-errors`, so one broken file does not stop the others. unittest cases are
+  `--continue-on-collection-errors`, so one broken file does not stop the others. Chosen tests are
+  named in a file of node ids that the plugin selects from (`CODEITHAX_PYTEST_IDS`); only their files
+  go on the command line, after `--`, so a stale id gets no result rather than failing the run and a
+  long selection fits a command line. Under pytest-xdist only the controller writes results. unittest cases are
   collected and run through pytest.
 - `TestAdapter.run(project, tests, opts)` is synchronous and returns an iterator of results; an empty
   list runs every test. `RunOptions.cancelled` stops a run. A requested test that never reports is

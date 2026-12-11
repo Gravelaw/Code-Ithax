@@ -128,10 +128,30 @@ def test_state_migration_backs_up_first(tmp_path: Path, monkeypatch: pytest.Monk
         calls.append(1)
         conn.execute("CREATE TABLE extra(x)")
 
-    monkeypatch.setattr(db, "STATE_SCHEMA_VERSION", db.STATE_SCHEMA_VERSION + 1)
+    old = db.STATE_SCHEMA_VERSION
+    monkeypatch.setattr(db, "STATE_SCHEMA_VERSION", old + 1)
     monkeypatch.setitem(db.STATE_MIGRATIONS, db.STATE_SCHEMA_VERSION, migrate)
     open_workspace_db(data).close()
     assert calls == [1]
+    assert list(data.glob(f"state.v{old}.*.bak"))
+
+
+def test_state_v2_adds_the_last_result_index_and_keeps_every_row(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    open_workspace_db(data).close()
+    raw = sqlite3.connect(data / "state.db")
+    with raw:  # back to a version 1 store, with a run in it
+        raw.execute("DROP INDEX test_runs_by_test")
+        raw.execute("UPDATE meta SET value='1' WHERE key='schema_version'")
+        raw.execute("INSERT INTO test_runs(run_id, test_id, status, started_at) VALUES ('r', 't', 'passed', 'x')")
+    raw.close()
+    open_workspace_db(data).close()
+    raw = sqlite3.connect(data / "state.db")
+    names = {r[0] for r in raw.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+    assert "test_runs_by_test" in names
+    assert raw.execute("SELECT run_id, test_id, status FROM test_runs").fetchall() == [("r", "t", "passed")]
+    assert raw.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == ("2",)
+    raw.close()
     assert list(data.glob("state.v1.*.bak"))
 
 

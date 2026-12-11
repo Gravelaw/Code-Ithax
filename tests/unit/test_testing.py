@@ -1,0 +1,163 @@
+"""pytest discovery and runs in the project's own environment (TEST-01, TEST-04, TEST-05, TEST-08)."""
+
+from __future__ import annotations
+
+import sys
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from codeithax.core.errors import CodeIthaxError
+from codeithax.core.trust import set_trusted
+from codeithax.services.core import Services
+from codeithax.services.testing import symbol_for
+from conftest import make_venv
+
+
+def venv_python(root: Path) -> Path:
+    return root / ".venv" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+
+
+CALC = "def add(a, b):\n    return a + b\n"
+TESTS = """import pytest
+from calc import add
+
+
+def test_add():
+    assert add(1, 2) == 3
+
+
+def test_fail():
+    assert add(1, 1) == 3, "one and one"
+
+
+@pytest.mark.parametrize("n", [1, 2])
+def test_param(n):
+    assert add(n, 0) == n
+
+
+class TestCalc:
+    def test_zero(self):
+        assert add(0, 0) == 0
+
+    @pytest.mark.skip(reason="later")
+    def test_later(self):
+        pass
+"""
+
+
+@pytest.fixture
+def services() -> Iterator[Services]:
+    s = Services(workers=1)
+    yield s
+    s.close()
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "calc.py").write_text(CALC)
+    (root / "test_calc.py").write_text(TESTS)
+    (root / "test_broken.py").write_text("def test_x(:\n")
+    (root / "conftest.py").write_text("")
+    make_venv(root)
+    return root
+
+
+def test_symbol_for_maps_node_ids_to_python_symbols() -> None:
+    assert symbol_for("t/test_a.py::test_b") == "py:t/test_a.py:test_b"
+    assert symbol_for("t/test_a.py::TestA::test_b[1-x]") == "py:t/test_a.py:TestA.test_b"
+    assert symbol_for("t/test_a.py") is None
+    assert symbol_for("t/a.txt::x") is None
+
+
+def test_discover_and_run_store_each_result(project: Path, services: Services) -> None:
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+    with pytest.raises(CodeIthaxError) as e:
+        services.start_test_discovery(wid)
+    assert e.value.code == "untrusted_workspace"
+    set_trusted(project, True)
+
+    job = services.start_test_discovery(wid)["job_id"]
+    services.jobs.wait(job, timeout=60)
+    found = services.job_status(wid, job)
+    assert found["state"] == "done", found
+    assert found["result"]["tests"] == 6 and found["result"]["broken"] == 1
+    listed = {t["id"]: t for t in services.list_tests(wid, limit=100)["items"]}
+    add = listed["pytest:test_calc.py::test_add"]
+    assert add["symbol_id"] == "py:test_calc.py:test_add" and add["line"] == 5 and add["state"] == "runnable"
+    assert listed["pytest:test_calc.py::test_param[1]"]["params"] == {"n": "1"}
+    assert listed["pytest:test_calc.py::TestCalc::test_zero"]["symbol_id"] == "py:test_calc.py:TestCalc.test_zero"
+    broken = listed["pytest:test_broken.py"]
+    assert broken["state"] == "broken" and "SyntaxError" in (broken["collect_error"] or "")
+    assert all(t["last_status"] is None for t in listed.values())
+    assert not (project / ".pytest_cache").exists()
+
+    mark = services.bus.seq
+    run = services.start_test_run(wid)["job_id"]
+    services.jobs.wait(run, timeout=120)
+    seen = [(e.data["test_id"], e.data["status"]) for e in services.bus.since(mark) or [] if e.type == "tests.result"]
+    assert services.job_status(wid, run)["result"]["counts"] == {"passed": 4, "failed": 1, "skipped": 1, "error": 0}
+    assert ("pytest:test_calc.py::test_fail", "failed") in seen and len(seen) == 6
+    failed = services.list_tests(wid, last="failed")["items"]
+    assert [t["id"] for t in failed] == ["pytest:test_calc.py::test_fail"]
+    assert "one and one" in failed[0]["last_message"]
+    assert services.list_tests(wid, last="none")["total"] == 1  # the broken file never runs
+
+    (project / "calc.py").write_text("def add(a, b):\n    return 3\n")  # now test_fail passes, test_add too
+    one = services.start_test_run(wid, ["pytest:test_calc.py::test_fail"])["job_id"]
+    services.jobs.wait(one, timeout=60)
+    assert services.job_status(wid, one)["result"]["counts"]["passed"] == 1
+    assert services.list_tests(wid, last="failed")["total"] == 0  # the last result wins
+    with pytest.raises(CodeIthaxError) as e:
+        services.start_test_run(wid, ["pytest:nope"])
+    assert e.value.code == "not_found"
+    with pytest.raises(CodeIthaxError, match="last must be"):
+        services.list_tests(wid, last="green")
+
+
+def test_a_run_reports_tests_that_never_finished(project: Path, services: Services) -> None:
+    (project / "test_slow.py").write_text("import time\n\n\ndef test_slow():\n    time.sleep(60)\n")
+    set_trusted(project, True)
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_test_discovery(wid)["job_id"], timeout=60)
+    run = services.start_test_run(wid, ["pytest:test_slow.py::test_slow"])["job_id"]
+    time.sleep(1.5)
+    services.jobs.cancel(run)
+    services.jobs.wait(run, timeout=30)
+    last = services.list_tests(wid, last="error")["items"]
+    assert [t["id"] for t in last] == ["pytest:test_slow.py::test_slow"]
+    assert "stopped or timed out" in last[0]["last_message"]
+
+
+def test_rest_routes_for_tests(project: Path, services: Services) -> None:
+    from fastapi.testclient import TestClient
+
+    from codeithax.api.app import create_app
+
+    port, token = 47125, "t" * 40
+    with TestClient(create_app(services, token, port), base_url=f"http://127.0.0.1:{port}") as c:
+        c.headers["Authorization"] = f"Bearer {token}"
+        wid = c.post("/api/v1/ws", json={"root": str(project)}).json()["id"]
+        assert c.get(f"/api/v1/ws/{wid}/tests").json() == {"total": 0, "offset": 0, "items": []}
+        r = c.post(f"/api/v1/ws/{wid}/tests/discover")
+        assert r.status_code >= 400 and r.json()["code"] == "untrusted_workspace"
+        set_trusted(project, True)
+        r = c.post(f"/api/v1/ws/{wid}/tests/run", json={"test_ids": ["pytest:nope"]})
+        assert r.status_code == 404 and r.json()["code"] == "not_found"
+        assert c.get(f"/api/v1/ws/{wid}/tests", params={"last": "green"}).status_code == 400
+        assert "tests.run" in c.get("/api/v1/hello").json()["capabilities"]
+
+
+def test_a_run_that_fails_as_a_whole_fails_the_job(project: Path, services: Services) -> None:
+    set_trusted(project, True)
+    wid = str(services.open_workspace(project)["id"])
+    (project / "conftest.py").write_text("import not_a_module_anywhere\n")
+    run = services.start_test_run(wid)["job_id"]
+    services.jobs.wait(run, timeout=60)
+    job = services.job_status(wid, run)
+    assert job["state"] == "failed" and "not_a_module_anywhere" in job["result"]["error"]
