@@ -765,6 +765,10 @@ architecture names Roaring bitmaps, which would add a dependency before any set 
   and it gives no `covers` edge and no coverage link or status until the test is measured again. Rows
   from before this addendum have no hash and are stale. Rules out re-mapping old lines onto new
   content: measuring again is the only way back.
+- Addendum 4 (measured, 2026-12-11): each test's last coverage run is kept on its own
+  (`coverage_runs`, state.db version 5, filled from the rows already stored), so `/tests/coverage`
+  gives `run_id` and `measured` also for a test that was measured and reached no indexed symbol; a test
+  never measured, or whose framework gave no coverage that was its alone, has `measured: false`.
 
 ## ADR-35 Calls seen during pytest coverage runs confirm call edges
 
@@ -794,7 +798,8 @@ changing.
   decorators, as code objects do). It confirms the static edge, or is a new edge when there is none.
   A higher-confidence edge is never disputed by Jedi.
 - Runtime evidence does not count as a site: `site_count` leaves it out, and a reference list shows it
-  only for an edge with no other evidence.
+  only for an edge with no other evidence at the asked confidence (so a list of high-confidence uses
+  still shows a confirmed call whose static site is low). The callers are found in one query per pass.
 
 **Consequences.**
 - A call that ran is confirmed until either file changes; the next coverage run confirms it again.

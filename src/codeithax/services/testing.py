@@ -354,9 +354,11 @@ def coverage_of(ws: Workspace, test_id: str) -> dict[str, Any]:
     if not found:
         raise CodeIthaxError("unknown_test", f"no test {test_id}")
     rows = ws.store.coverage_of(test_id)
+    run_id = ws.store.coverage_run(test_id)
     return {
         "test_id": test_id,
-        "run_id": rows[0][3] if rows else None,
+        "run_id": run_id,
+        "measured": run_id is not None,
         "items": [
             {"symbol_id": s, "lines": lines, "line_ratio": ratio, "stale": stale} for s, lines, ratio, _, stale in rows
         ],

@@ -150,7 +150,7 @@ def test_state_v2_adds_the_last_result_index_and_keeps_every_row(tmp_path: Path)
     names = {r[0] for r in raw.execute("SELECT name FROM sqlite_master WHERE type='index'")}
     assert "test_runs_by_test" in names
     assert raw.execute("SELECT run_id, test_id, status FROM test_runs").fetchall() == [("r", "t", "passed")]
-    assert raw.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == ("4",)
+    assert raw.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == ("5",)
     raw.close()
     assert list(data.glob("state.v1.*.bak"))
 
@@ -171,7 +171,7 @@ def test_state_v3_indexes_coverage_by_symbol_and_keeps_every_row(tmp_path: Path)
     plan = raw.execute("EXPLAIN QUERY PLAN SELECT test_id FROM coverage_links WHERE symbol_id='s'").fetchall()
     assert any("coverage_links_by_symbol" in str(r) for r in plan), plan  # no table scan per /tests/for
     assert raw.execute("SELECT test_id, symbol_id, run_id FROM coverage_links").fetchall() == [("t", "s", "r")]
-    assert raw.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == ("4",)
+    assert raw.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == ("5",)
     raw.close()
     assert list(data.glob("state.v2.*.bak"))
 
@@ -194,9 +194,29 @@ def test_state_v4_adds_observed_calls_and_keeps_every_row(tmp_path: Path) -> Non
     assert cols[:4] == ["caller_path", "caller_line", "caller_name", "line"] and "callee_hash" in cols
     assert raw.execute("SELECT run_id, test_id FROM test_runs").fetchall() == [("r", "t")]
     assert raw.execute("SELECT test_id, symbol_id FROM coverage_links").fetchall() == [("t", "s")]
-    assert raw.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == ("4",)
+    assert raw.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == ("5",)
     raw.close()
     assert list(data.glob("state.v3.*.bak"))
+
+
+def test_state_v5_keeps_each_measured_tests_run(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    open_workspace_db(data).close()
+    raw = sqlite3.connect(data / "state.db")
+    with raw:  # back to a version 4 store, with one measured test
+        raw.execute("DROP TABLE coverage_runs")
+        raw.execute("UPDATE meta SET value='4' WHERE key='schema_version'")
+        raw.execute(
+            "INSERT INTO coverage_links(test_id, symbol_id, lines, line_ratio, run_id) VALUES ('t','s',x'01',1,'r1')"
+        )
+    raw.close()
+    open_workspace_db(data).close()
+    raw = sqlite3.connect(data / "state.db")
+    assert raw.execute("SELECT test_id, run_id FROM coverage_runs").fetchall() == [("t", "r1")]
+    assert raw.execute("SELECT test_id, symbol_id FROM coverage_links").fetchall() == [("t", "s")]
+    assert raw.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == ("5",)
+    raw.close()
+    assert list(data.glob("state.v4.*.bak"))
 
 
 def test_newer_state_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
