@@ -16,6 +16,7 @@ from typing import Any, ClassVar
 from codeithax.core.ids import make_id
 from codeithax.core.models import Confidence, EdgeKind, FileFacts, Resolver, SymbolKind
 from codeithax.store.db import open_reader, open_workspace_db
+from codeithax.store.test_links import wanted_links
 
 _WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 
@@ -975,8 +976,43 @@ class Store:
                     resolved += 1
             self._settle_cpp(c)
             self._refresh_edges(c)
+            self._link_tests(c)
             c.execute("UPDATE idx.meta SET value=CAST(value AS INTEGER)+1 WHERE key='index_gen'")
         return resolved
+
+    def _link_tests(self, c: sqlite3.Connection) -> None:
+        """Bring the ``tests`` edges in line with what the index implies now (``store.test_links``): only
+        the evidence that changed is written, so an unchanged link keeps its edge."""
+        want = wanted_links(c)
+        have: dict[tuple[int, int, int, int, int], int] = {}
+        for rowid, *key in c.execute(
+            """SELECT ev.rowid, e.src, e.dst, ev.resolver, ev.confidence, ev.file_id FROM idx.edges e
+               JOIN idx.edge_evidence ev ON ev.edge_id=e.id WHERE e.kind=?""",
+            (int(EdgeKind.TESTS),),
+        ):
+            have[(int(key[0]), int(key[1]), int(key[2]), int(key[3]), int(key[4] or 0))] = int(rowid)
+        c.executemany("DELETE FROM idx.edge_evidence WHERE rowid=?", [(r,) for k, r in have.items() if k not in want])
+        for src, dst, resolver, conf, file_id in want - have.keys():
+            self._add_evidence(
+                c, src, dst, EdgeKind.TESTS, Resolver(resolver), Confidence(conf), file_id, None, None, None
+            )
+        self._refresh_edges(c)
+
+    def relink_tests(self) -> None:
+        """Link tests to code again, after a precise indexer confirmed or disputed calls."""
+        with self.tx() as c:
+            self._link_tests(c)
+
+    def test_links(self, symbol_id: str | None = None) -> list[tuple[str, str, str, str]]:
+        """``tests`` edges as (test symbol, its file, code symbol, confidence), all or into one symbol."""
+        sql = """SELECT a.s, fp.s, b.s, e.confidence FROM idx.edges e JOIN idx.strs a ON a.id=e.src
+                   JOIN idx.strs b ON b.id=e.dst JOIN idx.symbols s ON s.sid=e.src
+                   JOIN idx.files f ON f.id=s.file_id JOIN idx.strs fp ON fp.id=f.path_sid WHERE e.kind=?"""
+        params: list[object] = [int(EdgeKind.TESTS)]
+        if symbol_id is not None:
+            sql += " AND e.dst=(SELECT id FROM idx.strs WHERE s=?)"
+            params.append(symbol_id)
+        return [(r[0], r[1], r[2], Confidence(r[3]).name.lower()) for r in self._read(sql, params)]
 
     def _settle_cpp(self, c: sqlite3.Connection) -> None:
         """What a C++ file cannot know alone, decided again on every pass from the index as it is, so an

@@ -101,7 +101,8 @@ def run(ws: Workspace, ctx: JobContext, bus: EventBus, test_ids: list[str] | Non
             )
             ctx.progress(min(done / expected, 0.99), f"{done} tests finished")
     except RuntimeError as e:  # the run failed as a whole: no interpreter, no pytest, a broken conftest
-        raise JobFailed(str(e), "user_code") from e
+        if not ctx.cancelled():  # stopped before pytest collected anything: a cancelled run, not a failure
+            raise JobFailed(str(e), "user_code") from e
     return {"framework": FRAMEWORK, "python": python, "counts": counts}
 
 
@@ -121,6 +122,65 @@ def listing(ws: Workspace, last: str | None, limit: int, offset: int) -> dict[st
         raise CodeIthaxError("bad_request", "limit must be 1 to 1000 and offset 0 or more")
     items, total = ws.store.tests(FRAMEWORK, last=last, limit=limit, offset=offset)
     return {"total": total, "offset": offset, "items": [_item(t) for t in items]}
+
+
+STATUS = ("failing", "passing", "not_run")  # worst first; a symbol with no link is untested
+
+
+def _tests_by_source(ws: Workspace) -> tuple[dict[str, list[TestInfo]], dict[str, list[TestInfo]]]:
+    """Discovered tests by their own symbol and each symbol around it (a test class stands for its tests),
+    and by file (a test module stands for every test in it)."""
+    by_symbol: dict[str, list[TestInfo]] = {}
+    by_file: dict[str, list[TestInfo]] = {}
+    for t in ws.store.tests(limit=-1)[0]:
+        if t.symbol_id:
+            head, _, qual = t.symbol_id.rpartition(":")
+            parts = qual.split(".")
+            for i in range(1, len(parts) + 1):
+                by_symbol.setdefault(f"{head}:{'.'.join(parts[:i])}", []).append(t)
+        if t.file:
+            by_file.setdefault(t.file, []).append(t)
+    return by_symbol, by_file
+
+
+def _linked(
+    src: str, path: str, by_symbol: dict[str, list[TestInfo]], by_file: dict[str, list[TestInfo]]
+) -> list[TestInfo]:
+    """The discovered tests a linked test symbol stands for: itself, the tests of a test class, or every
+    test of a test module's file."""
+    return by_file.get(path, []) if src.endswith(":<module>") else by_symbol.get(src, [])
+
+
+def _status(tests: list[TestInfo]) -> str:
+    last = {t.last_status for t in tests}
+    if last & {"failed", "error"}:
+        return "failing"
+    return "passing" if "passed" in last else "not_run"
+
+
+def status_map(ws: Workspace) -> dict[str, Any]:
+    """Test status per linked code symbol (VIEW-05 Tests filter): failing when any linked test's last
+    result failed, passing when one passed and none failed, else not_run. Symbols left out are untested,
+    also when their links stand for no discovered test."""
+    by_symbol, by_file = _tests_by_source(ws)
+    linked: dict[str, list[TestInfo]] = {}
+    for src, path, dst, _ in ws.store.test_links():
+        linked.setdefault(dst, []).extend(_linked(src, path, by_symbol, by_file))
+    return {"symbols": {dst: _status(ts) for dst, ts in sorted(linked.items()) if ts}}  # no test found: untested
+
+
+def tests_for(ws: Workspace, symbol_id: str) -> dict[str, Any]:
+    """The discovered tests linked to one symbol, each with the best confidence of its links."""
+    by_symbol, by_file = _tests_by_source(ws)
+    best: dict[str, tuple[int, TestInfo]] = {}
+    rank = {"low": 1, "medium": 2, "high": 3}
+    for src, path, _, conf in ws.store.test_links(symbol_id):
+        for t in _linked(src, path, by_symbol, by_file):
+            if rank[conf] > best.get(t.id, (0, t))[0]:
+                best[t.id] = (rank[conf], t)
+    items = sorted(best.values(), key=lambda b: (b[1].file or "", b[1].line or 0, b[1].id))
+    names = {v: k for k, v in rank.items()}
+    return {"items": [{**_item(t), "link_confidence": names[r]} for r, t in items]}
 
 
 def _item(t: TestInfo) -> dict[str, Any]:

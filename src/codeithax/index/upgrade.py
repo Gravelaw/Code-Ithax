@@ -81,4 +81,7 @@ def upgrade_calls(
         report.calls, report.reads = report.calls + len(refs) - len(read_ids), report.reads + len(read_ids)
         if progress and i % 10 == 0:
             progress((i + 1) / len(files), f"Checked calls and reads in {i + 1} of {len(files)} files")
+    if report.files:
+        with lock:
+            store.relink_tests()  # confirmed and disputed calls change what tests reach
     return report
