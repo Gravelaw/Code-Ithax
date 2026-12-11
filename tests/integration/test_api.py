@@ -432,3 +432,50 @@ def test_clusters_and_the_module_graph_by_cluster(client: TestClient, services: 
     assert (r.json()["name"], r.json()["renamed"], r.json()["pinned"]) == (first["name"], False, False)
     r = client.patch(f"/api/v1/ws/{wid}/clusters/nope", json={"name": "x"})
     assert r.status_code == 404 and r.json()["code"] == "not_found"
+
+
+async def test_trace_error_over_rest_and_mcp(services: Services, py_small: Path) -> None:
+    """POST /errors and MCP trace_error (both backends) store and group one traced error (ADR-50)."""
+    import httpx
+
+    from codeithax.mcp.server import RemoteBackend
+
+    app = create_app(services, TOKEN, PORT)
+    wid = services.open_workspace(py_small)["id"]
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+    trace = (
+        "Traceback (most recent call last):\n"
+        '  File "/ci/pkg/app.py", line 9, in main\n'
+        '  File "/ci/pkg/app.py", line 5, in total_area\n'
+        "TypeError: bad radius password=hunter22\n"
+    )
+    with TestClient(app, base_url=BASE) as c:
+        c.headers["Authorization"] = f"Bearer {TOKEN}"
+        made = c.post(f"/api/v1/ws/{wid}/errors", json={"trace": trace})
+        assert made.status_code == 201
+        err = made.json()
+        assert (err["source"], err["error_type"], err["count"], err["repeated"]) == ("paste", "TypeError", 1, False)
+        assert "hunter22" not in err["message"] and "hunter22" not in err["raw_trace"]
+        assert [(f["symbol_id"], f["state"], f["edge_from_caller"]) for f in err["frames"]] == [
+            ("py:pkg/app.py:main", "mapped", None),
+            ("py:pkg/app.py:total_area", "mapped", True),
+        ]
+        bad = c.post(f"/api/v1/ws/{wid}/errors", json={"trace": "no trace"})
+        assert bad.status_code == 400 and bad.json()["code"] == "bad_request"
+
+        local = await _tool(build_mcp(LocalBackend(services)), "trace_error", {"workspace": wid, "trace": trace})
+        assert (local["id"], local["count"], local["source"]) == (err["id"], 2, "mcp")
+        remote = RemoteBackend(BASE, TOKEN)
+        await remote.client.aclose()
+        remote.client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url=BASE, headers={"Authorization": f"Bearer {TOKEN}"}
+        )
+        over_rest = await remote.call("trace_error", workspace=wid, trace=trace, source="mcp")
+        await remote.client.aclose()
+        assert (over_rest["id"], over_rest["count"], over_rest["repeated"]) == (err["id"], 3, True)
+
+        listed = c.get(f"/api/v1/ws/{wid}/errors").json()
+        assert listed["total"] == 1 and listed["items"][0]["count"] == 3
+        assert c.get(f"/api/v1/ws/{wid}/errors/{err['id']}").json()["frames"][1]["line"] == 5
+        assert c.delete(f"/api/v1/ws/{wid}/errors/{err['id']}").status_code == 204
+        assert c.get(f"/api/v1/ws/{wid}/errors/{err['id']}").status_code == 404

@@ -406,6 +406,36 @@ def test_state_v13_adds_note_blocks_and_keeps_every_note(tmp_path: Path) -> None
     assert list(data.glob("state.v12.*.bak"))
 
 
+def test_state_v14_adds_error_columns_and_keeps_every_error(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    open_workspace_db(data).close()
+    raw = sqlite3.connect(data / "state.db")
+    with raw:  # back to a version 13 store, with an error and a frame in it
+        raw.execute("DROP INDEX errors_by_path")
+        for col in ("lang", "error_type", "causes"):
+            raw.execute(f"ALTER TABLE errors DROP COLUMN {col}")
+        for col in ("name", "path"):
+            raw.execute(f"ALTER TABLE error_frames DROP COLUMN {col}")
+        raw.execute("UPDATE meta SET value='13' WHERE key='schema_version'")
+        raw.execute(
+            "INSERT INTO errors(id, source, message, first_seen, last_seen) VALUES ('e', 'paste', 'm', 't', 't')"
+        )
+        raw.execute("INSERT INTO error_frames(error_id, idx, file, line) VALUES ('e', 0, 'a.py', 3)")
+    raw.close()
+    open_workspace_db(data).close()
+    raw = sqlite3.connect(data / "state.db")
+    assert raw.execute("SELECT id, message, lang, error_type, causes FROM errors").fetchall() == [
+        ("e", "m", None, None, None)
+    ]
+    assert raw.execute("SELECT file, line, name, path FROM error_frames").fetchall() == [("a.py", 3, None, None)]
+    assert raw.execute("SELECT 1 FROM sqlite_master WHERE name='errors_by_path'").fetchone() == (1,)
+    assert raw.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == (
+        str(db.STATE_SCHEMA_VERSION),
+    )
+    raw.close()
+    assert list(data.glob("state.v13.*.bak"))
+
+
 def test_newer_state_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     data = tmp_path / "data"
     open_workspace_db(data).close()

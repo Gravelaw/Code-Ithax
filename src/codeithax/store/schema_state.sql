@@ -118,11 +118,14 @@ CREATE TABLE IF NOT EXISTS agent_activity (
 CREATE TABLE IF NOT EXISTS errors (
   id TEXT PRIMARY KEY, source TEXT NOT NULL,     -- test|block|paste|mcp
   message TEXT, raw_trace BLOB, path_fingerprint TEXT,
-  first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 1
+  first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 1,
+  lang TEXT, error_type TEXT, causes TEXT         -- causes: JSON list of "Type: message" (ADR-50)
 );
+CREATE INDEX IF NOT EXISTS errors_by_path ON errors(path_fingerprint);
 CREATE TABLE IF NOT EXISTS error_frames (
   error_id TEXT NOT NULL REFERENCES errors(id) ON DELETE CASCADE, idx INTEGER NOT NULL,
   symbol_id TEXT, file TEXT, line INTEGER, is_library INTEGER NOT NULL DEFAULT 0,
+  name TEXT, path TEXT,                          -- the function the trace names; the indexed file (ADR-50)
   PRIMARY KEY (error_id, idx)
 );
 CREATE TABLE IF NOT EXISTS suspects (

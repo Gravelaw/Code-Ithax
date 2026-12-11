@@ -1,0 +1,198 @@
+"""Traced errors: a pasted or captured stack trace, its frames mapped to symbols, repeats grouped
+(TRACE-02, -03, -10, -11; ADR-50).
+
+A trace is parsed (``codeithax.errors``), each frame is mapped to the indexed file and the innermost
+symbol whose lines hold the frame's line, and frames in installed packages or the standard library are
+marked as library frames. A project frame whose file the index does not hold is kept, unmapped. Secrets
+are redacted from the message and the trace before anything is stored, so no later reader (the Errors
+screen, an agent, an LLM route in Phase 5) sees them. Errors with the same exception type and the same
+project frames are one entry with a count and the time last seen.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import uuid
+from pathlib import PurePosixPath, PureWindowsPath
+from typing import Any
+
+from codeithax.core.errors import CodeIthaxError
+from codeithax.core.logging import redact
+from codeithax.core.models import Confidence, EdgeKind
+from codeithax.errors import python
+from codeithax.services.workspaces import Workspace
+from codeithax.store.repo import now
+
+MAX_TRACE = 1_000_000  # characters of one pasted trace
+MAX_FRAMES = 1_000  # a deeper trace (runaway recursion) keeps its outermost and innermost frames
+SOURCES = frozenset({"paste", "mcp", "test", "block"})
+_LIBRARY_PARTS = frozenset({"site-packages", "dist-packages", "node_modules"})
+
+
+def _norm(file: str) -> str:
+    return file.replace("\\", "/")
+
+
+def _is_absolute(file: str) -> bool:
+    return PurePosixPath(file).is_absolute() or PureWindowsPath(file).is_absolute()
+
+
+def _library(file: str) -> bool:
+    """A frame in an installed package, the standard library or code with no file (``<frozen ...>``,
+    ``<string>``)."""
+    if file.startswith("<"):
+        return True
+    parts = _norm(file).split("/")
+    if _LIBRARY_PARTS & set(parts):
+        return True
+    # A standard library file: .../lib/python3.12/x.py, or C:/Python312/Lib/x.py on Windows.
+    low = [p.lower() for p in parts]
+    return any(
+        p.startswith("python3") and ((i > 0 and low[i - 1] == "lib") or (i + 1 < len(low) and low[i + 1] == "lib"))
+        for i, p in enumerate(low)
+    )
+
+
+def _project_path(ws: Workspace, file: str, indexed: set[str]) -> str | None:
+    """The indexed path a frame's file names: relative to the workspace root, or else the longest
+    indexed path its path ends with (a trace from another checkout or a CI machine)."""
+    norm = _norm(file)
+    root = _norm(str(ws.root)).rstrip("/") + "/"
+    if norm.startswith(root) or (PureWindowsPath(file).drive and norm.lower().startswith(root.lower())):
+        rel = norm[len(root) :]
+        return rel if rel in indexed else None
+    if not _is_absolute(file) and (rel := norm.removeprefix("./")) in indexed:
+        return rel
+    parts = [p for p in norm.split("/") if p]
+    for i in range(1, len(parts)):  # the longest tail first
+        if (tail := "/".join(parts[i:])) in indexed:
+            return tail
+    return None
+
+
+def _symbol(ws: Workspace, path: str, line: int, name: str, named: dict[str, dict[str, list[str]]]) -> str | None:
+    """The innermost symbol whose lines hold ``line``. When that symbol is not the function the frame
+    names (a trace from an older or newer version of the file, whose lines have moved), the one symbol of
+    the file with that name, if there is exactly one."""
+    around = ws.store.symbols_around(path, line)
+    inner = around[-1] if around else None
+    if not name or name.startswith("<") or (inner is not None and inner.name == name):
+        return inner.id if inner else None
+    if path not in named:
+        named[path] = {}
+        for sym in ws.store.symbols_in_file(path):
+            named[path].setdefault(sym.name, []).append(sym.id)
+    same = named[path].get(name, [])
+    if len(same) == 1:
+        return same[0]
+    return inner.id if inner else None
+
+
+def _frames(ws: Workspace, parsed: python.ParsedError) -> list[dict[str, Any]]:
+    frames = parsed.frames
+    if len(frames) > MAX_FRAMES:
+        frames = frames[: MAX_FRAMES // 2] + frames[-MAX_FRAMES // 2 :]
+    indexed = ws.store.indexed_paths()
+    named: dict[str, dict[str, list[str]]] = {}  # path -> function name -> symbol ids
+    out: list[dict[str, Any]] = []
+    for i, f in enumerate(frames):
+        library = _library(f.file)
+        path = None if library else _project_path(ws, f.file, indexed)
+        symbol_id = None if path is None else _symbol(ws, path, f.line, f.name, named)
+        out.append(
+            {
+                "idx": i,
+                "file": redact(f.file),
+                "line": f.line,
+                "name": f.name,
+                "path": path,
+                "symbol_id": symbol_id,
+                "is_library": library,
+            }
+        )
+    return out
+
+
+def _fingerprint(error_type: str, frames: list[dict[str, Any]]) -> str:
+    """The exception type and the project frames (their symbols; file and function when unmapped), so
+    the same failure is one entry whatever its message, line numbers or library frames."""
+    own = [f for f in frames if not f["is_library"]] or frames
+    keys = [f["symbol_id"] or f"{f['path'] or f['file']}:{f['name']}" for f in own]
+    return hashlib.sha256("\n".join([error_type, *keys]).encode()).hexdigest()
+
+
+def _steps(ws: Workspace, frames: list[dict[str, Any]]) -> None:
+    """Mark each frame whose caller (the frame before it) has a call edge to it in the index: ``True``
+    or ``False`` when both are symbols, ``None`` otherwise. A ``False`` step is a call the static index
+    does not know (a dynamic call, or one it could not resolve)."""
+    ids = sorted({f["symbol_id"] for f in frames if f["symbol_id"]})
+    calls = {
+        (src, e.other_id)
+        for src, e in ws.store.edges_of(ids, "out", [EdgeKind.CALLS], Confidence.LOW, include_disputed=True)
+    }
+    prev: str | None = None
+    for f in frames:
+        sid = f["symbol_id"]
+        if prev is None or sid is None:
+            f["edge_from_caller"] = None
+        else:
+            f["edge_from_caller"] = sid == prev or (prev, sid) in calls  # a recursive call is its own edge
+        prev = sid
+
+
+def _state(frame: dict[str, Any]) -> str:
+    if frame["is_library"]:
+        return "library"
+    return "mapped" if frame["symbol_id"] else "unmapped"
+
+
+def _served(ws: Workspace, err: dict[str, Any]) -> dict[str, Any]:
+    if "frames" in err:
+        for f in err["frames"]:
+            f["state"] = _state(f)
+        _steps(ws, err["frames"])
+    return err
+
+
+def trace(ws: Workspace, text: str, source: str = "paste") -> dict[str, Any]:
+    """Parse a stack trace, map its frames and store it, or count it as a repeat (``repeated``)."""
+    if source not in SOURCES:
+        raise CodeIthaxError("bad_request", f"source must be one of {sorted(SOURCES)}")
+    if len(text) > MAX_TRACE:
+        raise CodeIthaxError("bad_request", f"a trace has at most {MAX_TRACE} characters")
+    parsed = python.parse(text)
+    if parsed is None:
+        raise CodeIthaxError("bad_request", "no Python traceback or pytest failure report found in the text")
+    frames = _frames(ws, parsed)
+    err = {
+        "id": uuid.uuid4().hex,
+        "source": source,
+        "lang": "python",
+        "error_type": parsed.type,
+        "message": redact(parsed.message),
+        "causes": [redact(c) for c in parsed.causes],
+        "path_fingerprint": _fingerprint(parsed.type, frames),
+        "last_seen": now(),
+    }
+    error_id, repeated = ws.store.record_error(err, redact(text.replace("\r\n", "\n")), frames)
+    return {**get(ws, error_id), "repeated": repeated}
+
+
+def get(ws: Workspace, error_id: str) -> dict[str, Any]:
+    err = ws.store.get_error(error_id)
+    if err is None:
+        raise CodeIthaxError("not_found", f"no error {error_id}")
+    return _served(ws, err)
+
+
+def listing(ws: Workspace, limit: int = 100, offset: int = 0) -> dict[str, Any]:
+    """Traced errors, last seen first, one entry per repeated path (TRACE-10)."""
+    if not 1 <= limit <= 1000 or offset < 0:
+        raise CodeIthaxError("bad_request", "limit is 1 to 1000 and offset 0 or more")
+    total, items = ws.store.errors(limit, offset)
+    return {"items": items, "total": total}
+
+
+def delete(ws: Workspace, error_id: str) -> None:
+    if not ws.store.delete_error(error_id):
+        raise CodeIthaxError("not_found", f"no error {error_id}")

@@ -89,9 +89,10 @@ class RemoteBackend:
         "list_notes": ("GET", "/api/v1/ws/{workspace}/notes"),
         "agent_run_tests": ("POST", "/api/v1/ws/{workspace}/tests/agent-run"),
         "agent_add_note": ("POST", "/api/v1/ws/{workspace}/notes/agent-add"),
+        "trace_error": ("POST", "/api/v1/ws/{workspace}/errors"),
     }
     # Methods whose arguments go in a JSON body (test ids may hold commas).
-    BODY: ClassVar[frozenset[str]] = frozenset({"agent_run_tests", "agent_add_note"})
+    BODY: ClassVar[frozenset[str]] = frozenset({"agent_run_tests", "agent_add_note", "trace_error"})
     QUERY_NAMES: ClassVar[dict[str, str]] = {
         "query": "q",
         "symbol_id": "id",
@@ -542,6 +543,17 @@ def build_mcp(backend: Backend) -> MCPServer:
         return await backend.call(
             "agent_add_note", workspace=workspace, symbol_id=symbol_id, body=body, tags=tags, approval_id=approval_id
         )
+
+    @mcp.tool(
+        description="Trace an error: give a Python traceback or a pytest failure report as text. Each frame is "
+        "mapped to the innermost symbol holding its line (state 'mapped'), or marked 'library' (installed "
+        "packages, the standard library) or 'unmapped' (a project file the index does not hold); "
+        "edge_from_caller says whether the index has a call edge from the frame before. Secrets are redacted "
+        "before the error is stored. The same exception through the same project frames is counted as a "
+        "repeat ('repeated', 'count')."
+    )
+    async def trace_error(workspace: str, trace: str) -> Any:
+        return await backend.call("trace_error", workspace=workspace, trace=trace, source="mcp")
 
     @mcp.tool(
         description="Lines no test reaches: for each application file under path_prefix (a folder or file; "
