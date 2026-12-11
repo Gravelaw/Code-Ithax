@@ -227,7 +227,8 @@ def build_mcp(backend: Backend) -> MCPServer:
         "with confidence and resolver. min_confidence (low, medium or high) drops less certain uses; "
         "kinds (comma-separated edge kinds other than contains, e.g. 'calls,imports') keeps only those; "
         "symbol_kinds (e.g. 'function,method') "
-        "keeps uses from those kinds of symbol; langs (e.g. 'py,ts') keeps uses in files of those languages. "
+        "keeps uses from those kinds of symbol; langs (e.g. 'py,ts') keeps uses in files of those languages; "
+        "test_states (failing, passing, not_run, untested) keeps uses from symbols with that test status. "
         "total counts what is kept; page with offset. include_disputed also returns uses a precise indexer "
         "checked and did not confirm, marked disputed."
     )
@@ -241,6 +242,7 @@ def build_mcp(backend: Backend) -> MCPServer:
         symbol_kinds: str = "",
         langs: str = "",
         include_disputed: bool = False,
+        test_states: str = "",
     ) -> Any:
         return await backend.call(
             "find_references",
@@ -253,6 +255,7 @@ def build_mcp(backend: Backend) -> MCPServer:
             symbol_kinds=symbol_kinds,
             langs=langs,
             include_disputed=include_disputed,
+            test_states=test_states,
         )
 
     calls_help = (

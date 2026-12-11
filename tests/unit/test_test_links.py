@@ -282,3 +282,48 @@ def test_records_two_xdist_workers_wrote_into_each_other_are_skipped(tmp_path: P
     item = '{"t": "item", "id": "t.py::a", "file": "t.py", "line": 1, "name": "a", "params": {}}'
     out.write_text(f'{item}\n{{"t": "item", "id": "t.py::b{item}\n{item}\n[1]\n')
     assert [r["id"] for r in _read(out)] == ["t.py::a"]  # torn line and duplicate dropped
+
+
+def test_references_by_test_state_and_links_of_a_test(project: Path, services: Services) -> None:
+    from fastapi.testclient import TestClient
+
+    from codeithax.api.app import create_app
+    from codeithax.core.errors import CodeIthaxError
+
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+    store = services.workspaces.get(wid).store
+    rows = [
+        Row(f"pytest:tests/test_geometry.py::{n}", f"{T}{n.replace('::', '.')}", f"tests/test_geometry.py::{n}",
+                "tests/test_geometry.py", line, {}, "runnable")
+        for n, line in (("test_area", 8), ("test_hyp", 12), ("TestShape::test_size", 17))
+    ]  # fmt: skip
+    store.replace_tests("pytest", ".", rows)
+    store.record_test_result("r1", rows[2].id, "failed", 1, "no", None, "2026-12-11T00:00:01")
+
+    def users(states: str) -> list[str]:
+        got = services.find_references(wid, f"{G}area", test_states=states)
+        assert got["total"] == len(got["items"])
+        return sorted({i["user_id"] for i in got["items"]})
+
+    every = users("")
+    assert f"{G}Shape.size" in every and f"{T}test_area" in every
+    assert users("failing") == [f"{G}Shape.size"]  # test_size reaches size and failed
+    assert users("passing,not_run") == []
+    assert users("untested") == [u for u in every if u != f"{G}Shape.size"]
+    assert users("untested,failing") == every
+    with pytest.raises(CodeIthaxError, match="unknown test state"):
+        users("green")
+
+    port, token = 47127, "t" * 40
+    with TestClient(create_app(services, token, port), base_url=f"http://127.0.0.1:{port}") as c:
+        c.headers["Authorization"] = f"Bearer {token}"
+        r = c.get(f"/api/v1/ws/{wid}/references", params={"id": f"{G}area", "test_states": "failing"}).json()
+        assert [i["user_id"] for i in r["items"]] == [f"{G}Shape.size"]
+        got = c.get(f"/api/v1/ws/{wid}/tests/links", params={"test": rows[2].id}).json()
+        linked = {i["id"]: i["link_confidence"] for i in got["items"]}
+        assert got["test_id"] == rows[2].id
+        # From the test itself (Shape() medium, .size() and area through it low), its class TestShape (by
+        # name: Shape, low, below the call's medium) and its file's module (by file name). Not test_hyp's hyp.
+        assert linked == {f"{G}Shape": "medium", f"{G}Shape.size": "low", f"{G}area": "low", f"{G}<module>": "low"}
+        assert c.get(f"/api/v1/ws/{wid}/tests/links", params={"test": "pytest:nope"}).status_code == 404

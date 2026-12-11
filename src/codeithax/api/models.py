@@ -127,6 +127,15 @@ class LinkedTestsOut(BaseModel):
     items: list[LinkedTestOut]
 
 
+class LinkedSymbolOut(SymbolOut):
+    link_confidence: Literal["high", "medium", "low"]
+
+
+class TestLinksOut(BaseModel):
+    test_id: str
+    items: list[LinkedSymbolOut]
+
+
 class DefinitionOut(BaseModel):
     path: str
     line: int

@@ -236,3 +236,30 @@ def test_a_runner_that_cannot_start_fails_only_its_framework(
     assert "pytest:test_more.py::test_more" in {t["id"] for t in services.list_tests(wid, limit=100)["items"]}
     ran = _done(services, wid, services.start_test_run(wid, ["vitest:test/a.test.ts::adds"])["job_id"])
     assert ran["counts"]["error"] == 1  # the chosen test gets the reason, the job ends
+
+
+def test_a_cancelled_discovery_keeps_every_frameworks_tests(
+    project: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    wid = str(services.open_workspace(project)["id"])
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    before = {t["id"] for t in services.list_tests(wid, limit=100)["items"]}
+    stopped: list[bool] = []
+
+    def stop_then_fail(self: FakeVitest, project: SubProject, opts: RunOptions | None = None) -> list[Case]:
+        stopped.append(True)  # the job is cancelled while vitest lists, and the listing fails
+        raise RuntimeError("vitest could not list the tests: it was stopped")
+
+    monkeypatch.setattr(FakeVitest, "discover", stop_then_fail)
+    later: list[str] = []
+    monkeypatch.setattr(FakeMocha, "detect", lambda self, p: True)
+    monkeypatch.setattr(FakeMocha, "discover", lambda self, p, o=None: later.append("mocha") or [])
+    (project / "test_more.py").write_text("def test_more():\n    pass\n")
+    ctx = SimpleNamespace(job_id="j", cancelled=lambda: bool(stopped), progress=lambda *a, **k: None)
+    got = testing.discover(services.workspaces.get(wid), ctx)  # type: ignore[arg-type]
+    assert "vitest" not in got["frameworks"]  # not failed: cancelled
+    after = {t["id"] for t in services.list_tests(wid, limit=100)["items"]}
+    assert before <= after  # vitest keeps its tests; pytest listed before the cancel
+    assert later == []  # the runners after the cancel never start
