@@ -12,8 +12,10 @@ export function showCommand(argv: string[]): string {
   return argv.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
 }
 
-/** What to open: a symbol by its id, or an indexed file by its path (at its first line). */
-export type EditorTarget = { id: string } | { path: string };
+/** What to open: a symbol by its id, or an indexed file by its path (at its first line). A symbol
+ * target may name its file too, opened when the index does not hold the symbol (a test's id is
+ * built from its node id, which an inherited test method has no symbol for). */
+export type EditorTarget = { id: string; path?: string } | { path: string };
 
 /** "Open in editor" (NAV-03, Screens.md: a secondary button in the inspector header, for a symbol or a
  * file). The browser opens VS Code and JetBrains through their links; the person's own command runs on
@@ -21,15 +23,29 @@ export type EditorTarget = { id: string } | { path: string };
 export function OpenInEditor({ ws, target }: { ws: string; target: EditorTarget }) {
   const api = useApi();
   const [open, setOpen] = useState(false);
-  const query = "id" in target ? { id: target.id } : { path: target.path };
+  const first = "id" in target ? { id: target.id } : { path: target.path };
+  const fallback = "id" in target && target.path ? { path: target.path } : undefined;
   const links = useQuery({
-    queryKey: ["editor", ws, query],
+    queryKey: ["editor", ws, first, fallback],
     enabled: open,
-    queryFn: async () => must((await api.GET("/api/v1/ws/{ws}/editor", { params: { path: { ws }, query } })).data),
+    queryFn: async () => {
+      const get = async (query: { id: string } | { path: string }) => ({
+        query,
+        data: must((await api.GET("/api/v1/ws/{ws}/editor", { params: { path: { ws }, query } })).data),
+      });
+      try {
+        return await get(first);
+      } catch (e) {
+        if (fallback && e instanceof ApiError && e.problem.status === 404) return await get(fallback);
+        throw e;
+      }
+    },
   });
+  // Opening uses whichever target the links came from.
+  const query = links.data?.query ?? first;
   const command = useQuery({
     queryKey: ["editor-command"],
-    enabled: open && Boolean(links.data?.command),
+    enabled: open && Boolean(links.data?.data.command),
     queryFn: async () => must((await api.GET("/api/v1/settings/editor")).data),
   });
   const run = useMutation({
@@ -66,19 +82,19 @@ export function OpenInEditor({ ws, target }: { ws: string; target: EditorTarget 
           ) : (
             <>
               <p className="cx-faint cx-mono">
-                {links.data.path}:{links.data.line}
+                {links.data.data.path}:{links.data.data.line}
               </p>
-              {links.data.links.vscode && (
-                <a className="cx-button" href={links.data.links.vscode}>
+              {links.data.data.links.vscode && (
+                <a className="cx-button" href={links.data.data.links.vscode}>
                   VS Code
                 </a>
               )}
-              {links.data.links.jetbrains && (
-                <a className="cx-button" href={links.data.links.jetbrains}>
+              {links.data.data.links.jetbrains && (
+                <a className="cx-button" href={links.data.data.links.jetbrains}>
                   JetBrains IDE
                 </a>
               )}
-              {links.data.command ? (
+              {links.data.data.command ? (
                 <>
                   <Button className="cx-button" isDisabled={run.isPending} onPress={() => run.mutate()}>
                     Your command
