@@ -175,3 +175,15 @@ def test_the_last_result_is_the_last_one_written(project: Path, services: Servic
     store.record_test_result("run-a", "pytest:t.py::a", "failed", 1, "late", None, "2026-12-11T00:00:01")
     (only,) = services.list_tests(wid)["items"]
     assert only["last_status"] == "failed"  # run A started first but finished last
+
+
+def test_a_chosen_run_that_fails_stores_the_output_per_test(project: Path, services: Services) -> None:
+    set_trusted(project, True)
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_test_discovery(wid)["job_id"], timeout=60)
+    (project / "conftest.py").write_text("import not_a_module_anywhere\n")
+    run = services.start_test_run(wid, ["pytest:test_calc.py::test_add"])["job_id"]
+    services.jobs.wait(run, timeout=60)
+    assert services.job_status(wid, run)["state"] == "done"
+    (row,) = services.list_tests(wid, last="error")["items"]
+    assert row["id"] == "pytest:test_calc.py::test_add" and row["last_message"].startswith("No result")

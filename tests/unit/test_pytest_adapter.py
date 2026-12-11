@@ -281,3 +281,13 @@ def test_an_xdist_worker_writes_no_results(tmp_path: Path) -> None:
         adapter.run(SubProject(root, ".", "python"), [Case("test_calc.py::test_add", "pytest", "")], RunOptions())
     )
     assert [r.status for r in got] == ["passed"]
+
+
+def test_a_chosen_run_that_fails_as_a_whole_reports_each_test(tmp_path: Path) -> None:
+    root = make_project(tmp_path / "p")
+    (root / "conftest.py").write_text("import not_a_module_anywhere\n")
+    adapter = PytestAdapter(venv_python(root))
+    tests = [Case("test_calc.py::test_add", "pytest", ""), Case("test_calc.py::test_fail", "pytest", "")]
+    got = list(adapter.run(SubProject(root, ".", "python"), tests, RunOptions()))
+    assert [r.status for r in got] == ["error", "error"]
+    assert all("not_a_module_anywhere" in (r.stack or "") for r in got)

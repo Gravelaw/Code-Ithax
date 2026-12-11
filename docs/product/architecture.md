@@ -308,7 +308,7 @@ Caveat: Python code that runs at import time lands in no test context. We record
 
 - Tests run in subprocesses, in the project's own environment. We detect venv, uv, poetry and conda for Python; npm, pnpm and yarn for Node; the build folder for C++.
 - C++ tests need a build. Code-Ithax runs the user's configured build command first, and shows build errors as a failed job.
-- Results stream over WebSocket as each test finishes, and are stored in test\_runs with the current revision.
+- Results stream over WebSocket as each test finishes (`tests.result`), and are stored in test\_runs; a test's last result is the last row written.
 
 ## Notes, change tracking and block runner
 
@@ -393,8 +393,9 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/graph/overview?level=module | Aggregated overview graph |
 | GET /ws/{ws}/graph/focus?id=&hops=2&min_confidence=&limit=&kinds= | Neighbourhood graph: 1 to 3 hops both ways, capped at 2,000 nodes; each node names its `parent` (the class, namespace, function or module it is in) (MCP `focus_graph`) |
 | GET /ws/{ws}/graph/calltree/{id}?dir=out | Layered call tree |
-| GET /ws/{ws}/tests, GET /ws/{ws}/tests/for/{id} | Tests, and tests linked to a symbol |
-| POST /ws/{ws}/runs | Start a test run or coverage job |
+| GET /ws/{ws}/tests, GET /ws/{ws}/tests/for/{id} | Tests with their last result (`last=` filters on it), and tests linked to a symbol |
+| POST /ws/{ws}/tests/discover | Discover tests with the project's interpreter, as a job (trusted workspaces) |
+| POST /ws/{ws}/tests/run | Run tests by id, or all, as a job whose id is the run id; coverage jobs come with the coverage linker |
 | POST /ws/{ws}/blocks/{id}/run | Run a block with inputs |
 | GET, POST, PATCH, DELETE /ws/{ws}/notes | Notes |
 | GET /ws/{ws}/history/{id}, GET /ws/{ws}/diff/{id}?from=&to= | Symbol history and diff |
@@ -408,7 +409,7 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET, POST, DELETE /ws/{ws}/bookmarks; PUT /ws/{ws}/node-styles/{id} | Bookmarks and custom node labels, colours and tooltips |
 | POST /ws/{ws}/query | Read-only graph query over documented views |
 
-**WebSocket /api/v1/events** pushes: index.progress, index.file\_updated, job.progress, test.result, note.anchor\_changed, error.traced, hypothesis.checked, stats.updated. The UI invalidates cached queries based on these events.
+**WebSocket /api/v1/events** pushes: index.progress, index.file\_updated, job.progress, tests.result, note.anchor\_changed, error.traced, hypothesis.checked, stats.updated. The UI invalidates cached queries based on these events.
 
 Messages on the socket (ADR-19) are JSON objects told apart by `type`. The client starts with `{"type": "hello", "since": n}`; the server answers `hello` (API version, capabilities, current `seq`), then replays missed events or sends `resync`. A request is `{"type": "request", "id", "method", "params"}` and its answer `{"type": "response", "id", "result"}` or `{..., "error"}`. An event is sent as itself: `{"type": "<event name>", "seq", "workspace", "data", "at"}`, for example `job.created` or `index.updated`. The server needs a WebSocket library (`websockets`); `codeithax doctor` checks for it.
 
