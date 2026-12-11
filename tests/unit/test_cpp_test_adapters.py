@@ -513,3 +513,42 @@ def test_an_unreadable_program_is_not_a_script(monkeypatch: pytest.MonkeyPatch, 
 
     monkeypatch.setattr(Path, "open", refuse)
     assert adapters._script(program) is False
+
+
+def test_the_project_root_as_working_folder_is_inside(fake: Fake, project: SubProject) -> None:
+    def root(listing: dict[str, Any]) -> None:
+        for t in _gtest_tests(listing):
+            t["properties"] = [{"name": "WORKING_DIRECTORY", "value": str(project.root)}]  # ${CMAKE_SOURCE_DIR}
+
+    fake.edit = root
+    g = GoogleTestAdapter(project.root)
+    cases = g.discover(project)
+    assert cases
+    fake.calls.clear()
+    list(g.run(project, cases[:1], RunOptions()))
+    assert [r["cwd"] for r in fake.runs] == [project.root]
+
+
+@pytest.mark.parametrize("spec", ["[fast]", "~[slow]", "adds*", "adds two numbers,divides by zero"])
+def test_catch2_specs_that_pick_some_tests_are_left_to_ctest(fake: Fake, project: SubProject, spec: str) -> None:
+    def give(listing: dict[str, Any]) -> None:
+        for t in listing["tests"]:
+            if t["command"][0].endswith("calc_catch"):
+                t["command"] = [t["command"][0], spec]
+
+    fake.edit = give
+    assert _ids(project)[1] == 0
+    assert adapters._selects("catch2", [r"needs \[escaping\]\, really"])  # catch_discover_tests escapes names
+
+
+def test_ctest_and_stored_tests_may_spell_the_executable_differently(fake: Fake, project: SubProject) -> None:
+    def roundabout(listing: dict[str, Any]) -> None:
+        for t in _gtest_tests(listing):
+            t["command"][0] = str(project.root / "build" / ".." / "build" / "calc_gtest")
+
+    fake.edit = roundabout
+    g = GoogleTestAdapter(project.root)
+    cases = g.discover(project)
+    assert cases and cases[0].params["executable"] == "build/calc_gtest"
+    results = list(GoogleTestAdapter(project.root).run(project, cases[:2], RunOptions()))
+    assert [r.status for r in results] == ["passed", "failed"]  # not "ctest no longer runs it"
