@@ -13,12 +13,21 @@ that file (``.<worker id>`` added under pytest-xdist, one file per process) as
 ``{"tests": {node id: {file: [lines]}}}``, or ``{"error": ...}`` when coverage.py cannot be used. Code
 that runs at import time is in no test's context and is left out. Test code (test files, conftest.py,
 anything under a test or tests folder) and files outside the project folder are left out too.
+
+While coverage is measured, the plugin also records the calls that ran between project functions
+(ADR-35): a profile hook sees each Python call and keeps, once each, the caller's code (file, first
+line, name), the line of the call and the callee's code, when both are in project files outside
+environments; they are written beside the coverage as ``"calls": [[caller file, caller first line,
+caller name, call line, callee file, callee first line, callee name], ...]``. Test code counts here: a
+test's own calls are what static links follow.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import sys
+import threading
 from typing import Any
 
 _OUT = os.environ.get("CODEITHAX_PYTEST_OUT")
@@ -28,6 +37,34 @@ _worker = False  # under pytest-xdist, workers report to the controller, which w
 _cov: Any = None  # the coverage.Coverage measuring this process
 _cov_out = ""
 _test_files: set[str] = set()
+_calls: set[tuple[str, int, str, int, str, int, str]] = set()
+_where: dict[str, str | None] = {}  # code file -> its path relative to the root, None when not project code
+_root = ""
+_skip: tuple[str, ...] = ()  # environments inside the root
+
+
+def _place(filename: str) -> str | None:
+    rel = _where.get(filename, "")
+    if rel == "":
+        path = os.path.normpath(filename)  # "<frozen os>", "<string>" and the like are not files
+        inside = os.path.isabs(path) and path.startswith(_root + os.sep) and not path.startswith(_skip)
+        rel = _rel(path, _root) if inside else None
+        _where[filename] = rel
+    return rel
+
+
+def _profile(frame: Any, event: str, arg: Any) -> None:
+    if event != "call":
+        return
+    back = frame.f_back
+    if back is None:
+        return
+    callee, caller = frame.f_code, back.f_code
+    to, src = _place(callee.co_filename), _place(caller.co_filename)
+    if to is not None and src is not None:
+        _calls.add(
+            (src, caller.co_firstlineno, caller.co_name, back.f_lineno, to, callee.co_firstlineno, callee.co_name)
+        )
 
 
 def pytest_configure(config: Any) -> None:
@@ -52,6 +89,11 @@ def pytest_configure(config: Any) -> None:
     root = str(config.rootpath)
     _cov = coverage.Coverage(data_file=None, source=[root], config_file=False, omit=_omit(root))
     _cov.start()
+    global _root, _skip
+    _root = os.path.abspath(root)
+    _skip = tuple(o[:-1] for o in _omit(_root))  # "<root>/.venv/*" -> "<root>/.venv/"
+    threading.setprofile(_profile)
+    sys.setprofile(_profile)
 
 
 def _omit(root: str) -> list[str]:
@@ -90,6 +132,8 @@ def pytest_runtest_logstart(nodeid: str, location: Any) -> None:
 def pytest_unconfigure(config: Any) -> None:
     if _cov is None:
         return
+    sys.setprofile(None)
+    threading.setprofile(None)
     _cov.stop()
     data = _cov.get_data()
     root = str(config.rootpath)
@@ -105,7 +149,7 @@ def pytest_unconfigure(config: Any) -> None:
     for files in tests.values():
         for lines in files.values():
             lines.sort()
-    _write_cov({"tests": tests})
+    _write_cov({"tests": tests, "calls": sorted(_calls)})
 
 
 def pytest_collection_modifyitems(session: Any, config: Any, items: list[Any]) -> None:

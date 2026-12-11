@@ -344,6 +344,18 @@ def test_per_test_coverage_from_one_run(tmp_path: Path) -> None:
     assert got["test_shapes.py::test_three"] == {}  # a conftest fixture is test code
     assert got["test_helped.py::test_one"] == {}  # so is a helper under tests/
     assert "test_broken.py" not in got and not (root / ".coverage").exists()
+    # The same run saw the calls between project functions (ADR-35), test code included, each side named
+    # by its code's file, first line (decorators included) and name; nothing from the environment,
+    # pytest or the standard library (whose frozen modules have no file).
+    calls = {(c.caller_file, c.caller_line, c.caller_name, c.line, c.callee_file, c.callee_line, c.callee_name)
+             for c in adapter.observed_calls(project)}  # fmt: skip
+    assert ("shapes.py", 4, "double", 5, "calc.py", 1, "add") in calls
+    assert ("test_shapes.py", 5, "two", 7, "shapes.py", 4, "double") in calls  # a fixture, from its decorator
+    assert ("test_calc.py", 5, "test_add", 6, "calc.py", 1, "add") in calls  # a test's own call
+    assert all(not c[0].startswith((".venv", "<")) and not c[4].startswith((".venv", "<")) for c in calls)
+    assert {c[0] for c in calls} | {c[4] for c in calls} <= {
+        "calc.py", "shapes.py", "test_calc.py", "test_shapes.py", "conftest.py", "test_helped.py", "tests/helpers.py"
+    }  # fmt: skip
     double = Case("test_shapes.py::test_double", "pytest", "test_shapes.py")
     assert adapter.run_with_coverage(project, double, RunOptions()) == {"calc.py": [2], "shapes.py": [5]}
     nope = Case("test_calc.py::nope", "pytest", "test_calc.py")

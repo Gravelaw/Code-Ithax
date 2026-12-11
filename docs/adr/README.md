@@ -29,3 +29,4 @@ checks in AGENTS.md "Code Review Rules" (ADR-26).
 | 32 | pytest runs in the project's interpreter with our own plugin; test adapters are synchronous (addendum: registry; amendment 2: coverage) | [0013](0013-phase-0-foundation-decisions.md#adr-32-pytest-runs-in-the-projects-interpreter-with-our-own-plugin-test-adapters-are-synchronous) |
 | 33 | Tests link to code from the index on every pass; test status per symbol | [0013](0013-phase-0-foundation-decisions.md#adr-33-tests-link-to-code-from-the-index-on-every-pass-test-status-per-symbol) |
 | 34 | Per-test coverage is a job; lines are stored per test and symbol | [0013](0013-phase-0-foundation-decisions.md#adr-34-per-test-coverage-is-a-job-lines-are-stored-per-test-and-symbol) |
+| 35 | Calls seen during pytest coverage runs confirm call edges | [0013](0013-phase-0-foundation-decisions.md#adr-35-calls-seen-during-pytest-coverage-runs-confirm-call-edges) |
