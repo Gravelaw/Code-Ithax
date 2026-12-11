@@ -6,7 +6,8 @@ symbol reads at the raising line. Each gets up to five signals, weighted and sum
 
 - ``coverage``: the Ochiai score of the tests that ran it, by their last results:
   ``f / sqrt(F * (f + p))``, with ``f`` and ``p`` its failing and passing tests and ``F`` all failing ones;
-- ``distance``: ``1 / (1 + d)``, ``d`` the number of other symbols between it and the raising frame;
+- ``distance``: ``1 / (1 + d)``, ``d`` its position among the path's distinct mapped symbols counted from the raising
+  frame (the raising symbol 0, its direct caller 1);
 - ``changed``: its file changed since its tests last measured it, or a commit changed it after the last
   passing run of a test that runs it;
 - ``writes``: it writes a variable read at the raising line;

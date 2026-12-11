@@ -1,0 +1,163 @@
+"""The path of a traced error on the graph (TRACE-04, ADR-53)."""
+
+from __future__ import annotations
+
+import traceback
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from codeithax.core.errors import CodeIthaxError
+from codeithax.index.indexer import index_workspace
+from codeithax.services.core import Services
+from codeithax.store.repo import TestRow as Row
+
+CALC = """\
+RATE = 1
+
+
+def set_rate(r):
+    global RATE
+    RATE = r
+
+
+def price(n):
+    return n / RATE
+
+
+def total(items):
+    return sum(price(i) for i in items)
+
+
+def checkout(items):
+    return total(items)
+
+
+def report(items):
+    return checkout(items)
+
+
+def audit(items):
+    return checkout(items)
+"""
+
+TESTS = """\
+from app.calc import price, total
+
+
+def test_total():
+    assert total([1]) == 1
+
+
+def test_price():
+    assert price(2) == 2
+"""
+
+P = "py:app/calc.py:"
+PRICE, TOTAL, CHECKOUT, RATE = P + "price", P + "total", P + "checkout", P + "RATE"
+REPORT, AUDIT = P + "report", P + "audit"
+T_TOTAL, T_PRICE = "py:tests/test_calc.py:test_total", "py:tests/test_calc.py:test_price"
+
+
+def _trace(calc: Path) -> str:
+    """The ZeroDivisionError Python prints for checkout([1]) once RATE is 0, from the file's real path."""
+    scope: dict[str, object] = {}
+    exec(compile(calc.read_text(), str(calc), "exec"), scope)
+    scope["set_rate"](0)  # type: ignore[operator]
+    try:
+        scope["checkout"]([1])  # type: ignore[operator]
+    except ZeroDivisionError as e:
+        return "".join(traceback.format_exception(e))
+    raise AssertionError("no error")
+
+
+@pytest.fixture
+def proj(tmp_path: Path) -> Iterator[tuple[Services, str, Path]]:
+    root = tmp_path / "p"
+    (root / "app").mkdir(parents=True)
+    (root / "tests").mkdir()
+    (root / "app" / "__init__.py").write_text("")
+    (root / "app" / "calc.py").write_text(CALC)
+    (root / "tests" / "test_calc.py").write_text(TESTS)
+    services = Services(workers=1)
+    wid = str(services.open_workspace(root)["id"])
+    ws = services.workspaces.get(wid)
+    index_workspace(ws.root, ws.store)
+    rows = [
+        Row(f"pytest:tests/test_calc.py::{n}", f"py:tests/test_calc.py:{n}", f"tests/test_calc.py::{n}",
+            "tests/test_calc.py", 4, {}, "runnable")
+        for n in ("test_total", "test_price")
+    ]  # fmt: skip
+    ws.store.replace_tests("pytest", "", rows)
+    ws.store.relink_tests()
+    yield services, wid, root / "app" / "calc.py"
+    services.close()
+
+
+def test_the_path_runs_from_the_entry_to_the_raise_with_callers_data_and_tests(
+    proj: tuple[Services, str, Path],
+) -> None:
+    services, wid, calc = proj
+    err = services.trace_error(wid, _trace(calc))
+    g = services.error_graph(wid, err["id"])
+    # checkout -> total (and its generator expression, same symbol) -> price, which raised the error
+    assert g["path"] == [CHECKOUT, TOTAL, PRICE]
+    nodes = {n["id"]: n for n in g["nodes"]}
+    assert [(nodes[s]["role"], nodes[s]["step"]) for s in g["path"]] == [("path", 0), ("path", 1), ("path", 2)]
+    assert nodes[PRICE]["line"] == 10  # the raising line
+    assert nodes[CHECKOUT]["line"] == 18  # the call it made
+    steps = [(e["src"], e["dst"], e["indexed"], e["kind"]) for e in g["edges"] if e["on_path"]]
+    assert steps == [(CHECKOUT, TOTAL, True, "calls"), (TOTAL, PRICE, True, "calls")]
+    # around the path: the callers of checkout, RATE that price reads, the tests linked to total and price
+    assert {s for s, n in nodes.items() if n["role"] == "caller"} == {REPORT, AUDIT}
+    assert {s for s, n in nodes.items() if n["role"] == "data"} == {RATE}
+    assert {s for s, n in nodes.items() if n["role"] == "test"} == {T_TOTAL, T_PRICE}
+    assert all(n["step"] is None and n["line"] is None for n in nodes.values() if n["role"] != "path")
+    off = {(e["src"], e["dst"], e["kind"]) for e in g["edges"] if not e["on_path"]}
+    assert {(REPORT, CHECKOUT, "calls"), (AUDIT, CHECKOUT, "calls"), (PRICE, RATE, "reads")} <= off
+    # a test that also calls a path symbol is drawn as a test, and no edge between path symbols is off the path
+    assert not any(e["src"] in g["path"] and e["dst"] in g["path"] for e in g["edges"] if not e["on_path"])
+    assert not g["truncated"]
+
+
+def test_a_call_only_the_trace_shows_is_marked_not_indexed(proj: tuple[Services, str, Path]) -> None:
+    services, wid, calc = proj
+    trace = (
+        "Traceback (most recent call last):\n"
+        f'  File "{calc}", line 18, in checkout\n'
+        "    return total(items)\n"
+        f'  File "{calc}", line 10, in price\n'
+        "    return n / RATE\n"
+        "ZeroDivisionError: division by zero\n"
+    )
+    g = services.error_graph(wid, services.trace_error(wid, trace)["id"])
+    assert g["path"] == [CHECKOUT, PRICE]
+    [step] = [e for e in g["edges"] if e["on_path"]]
+    assert (step["src"], step["dst"], step["indexed"], step["resolver"], step["confidence"], step["line"]) == (
+        CHECKOUT, PRICE, False, "trace", None, 18,
+    )  # fmt: skip
+
+
+def test_around_limits_the_neighbours_and_sets_truncated(proj: tuple[Services, str, Path]) -> None:
+    services, wid, calc = proj
+    eid = services.trace_error(wid, _trace(calc))["id"]
+    bare = services.error_graph(wid, eid, around=0)
+    assert {n["role"] for n in bare["nodes"]} == {"path"} and not bare["truncated"]
+    assert all(e["on_path"] for e in bare["edges"])
+    one = services.error_graph(wid, eid, around=1)
+    assert one["truncated"]  # checkout has two callers, report and audit
+    assert {n["id"] for n in one["nodes"] if n["role"] == "caller"} == {AUDIT}  # by confidence, then ID
+    assert services.error_graph(wid, eid, min_confidence="high")["path"] == [CHECKOUT, TOTAL, PRICE]
+
+
+def test_unknown_errors_and_bad_arguments_are_refused(proj: tuple[Services, str, Path]) -> None:
+    services, wid, calc = proj
+    eid = services.trace_error(wid, _trace(calc))["id"]
+    with pytest.raises(CodeIthaxError) as e:
+        services.error_graph(wid, "nope")
+    assert e.value.code == "not_found"
+    for kw in ({"around": -1}, {"around": 21}, {"min_confidence": "sure"}):
+        with pytest.raises(CodeIthaxError) as e:
+            services.error_graph(wid, eid, **kw)  # type: ignore[arg-type]
+        assert e.value.code == "bad_request"
