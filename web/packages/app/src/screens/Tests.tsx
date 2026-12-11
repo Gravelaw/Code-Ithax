@@ -88,13 +88,13 @@ function TestActions({ ws, tests }: { ws: string; tests: TestRow[] }) {
     ws,
     async () => must((await api.POST("/api/v1/ws/{ws}/tests/discover", { params: { path: { ws } } })).data),
     "test discovery",
-    ["tests"],
+    ["tests", "test-gaps"],
   );
   const runAll = useJobRun(
     ws,
     async () => must((await api.POST("/api/v1/ws/{ws}/tests/run", { params: { path: { ws } }, body: {} })).data),
     "test run",
-    ["tests"],
+    ["tests", "test-gaps"],
   );
   const failed = tests.filter(failing).map((t) => t.id);
   const runFailed = useJobRun(
@@ -104,7 +104,7 @@ function TestActions({ ws, tests }: { ws: string; tests: TestRow[] }) {
         (await api.POST("/api/v1/ws/{ws}/tests/run", { params: { path: { ws } }, body: { test_ids: failed } })).data,
       ),
     "test run",
-    ["tests"],
+    ["tests", "test-gaps"],
   );
   const live = [useLiveJob(ws, "tests.discover"), useLiveJob(ws, "tests.run"), useLiveJob(ws, "tests.coverage")].find(
     Boolean,
@@ -258,7 +258,7 @@ function TestDetails({ ws, test }: { ws: string; test: TestRow }) {
         (await api.POST("/api/v1/ws/{ws}/tests/run", { params: { path: { ws } }, body: { test_ids: [test.id] } })).data,
       ),
     "test run",
-    ["tests"],
+    ["tests", "test-gaps"],
   );
   const measure = useJobRun(
     ws,
@@ -268,7 +268,7 @@ function TestDetails({ ws, test }: { ws: string; test: TestRow }) {
           .data,
       ),
     "coverage run",
-    ["test-coverage", "test-links"],
+    ["test-coverage", "test-links", "test-gaps"],
   );
   const params = Object.entries(test.params);
   const busy = [useLiveJob(ws, "tests.discover"), useLiveJob(ws, "tests.run"), useLiveJob(ws, "tests.coverage")].some(

@@ -184,7 +184,7 @@ export function applyEvent(
     });
     if (unknown) unknownJob?.(ws, id);
     if (ENDED.has(ev.type))
-      for (const key of ["files", "tests", "test-status", "tests-for", "test-links", "test-coverage"])
+      for (const key of ["files", "tests", "test-status", "tests-for", "test-links", "test-coverage", "test-gaps"])
         void client.invalidateQueries({ queryKey: [key] });
   }
 }
