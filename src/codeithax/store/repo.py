@@ -241,6 +241,12 @@ class JobRow:
     attempt: int
 
 
+def _chunked[T](values: Sequence[T], size: int = 500) -> Iterator[Sequence[T]]:
+    """Slices of ``values`` small enough for one ``IN (?, ...)`` list."""
+    for i in range(0, len(values), size):
+        yield values[i : i + size]
+
+
 _CALLABLE = f"({int(SymbolKind.FUNCTION)}, {int(SymbolKind.METHOD)})"  # constants, not values
 _CONTAINERS = (int(SymbolKind.NAMESPACE), int(SymbolKind.CLASS), int(SymbolKind.STRUCT))
 _RUNS = f"({int(SymbolKind.FUNCTION)}, {int(SymbolKind.METHOD)}, {int(SymbolKind.TEST)})"  # code a frame runs
@@ -329,6 +335,7 @@ class Store:
         self._str_cache: dict[str, int] = {}
         # Names of C++ functions that rewritten or removed files held, for the C++ scope tier (ADR-41).
         self._cpp_dropped: set[str] = set()
+        self._cpp_quals: set[str] = set()  # C++ qualified names rewritten files held (``_settle_cpp``)
 
     def close(self) -> None:
         with self._rlock:
@@ -504,14 +511,15 @@ class Store:
         to unresolved, so the next resolve pass can rebind them (incremental = full re-index).
         """
         old = [int(r[0]) for r in c.execute("SELECT sid FROM idx.symbols WHERE file_id=?", (file_id,))]
-        self._cpp_dropped.update(
-            r[0]
-            for r in c.execute(
-                f"""SELECT DISTINCT n.s FROM idx.symbols s JOIN idx.strs n ON n.id=s.name_sid
-                    JOIN idx.files f ON f.id=s.file_id WHERE s.file_id=? AND f.lang='cpp' AND s.kind IN {_CALLABLE}""",
-                (file_id,),
-            )
-        )
+        for name, qual, kind in c.execute(
+            """SELECT n.s, q.s, s.kind FROM idx.symbols s JOIN idx.strs n ON n.id=s.name_sid
+               JOIN idx.strs q ON q.id=s.qualname_sid JOIN idx.files f ON f.id=s.file_id
+               WHERE s.file_id=? AND f.lang='cpp'""",
+            (file_id,),
+        ):
+            self._cpp_quals.add(qual)
+            if kind in (SymbolKind.FUNCTION, SymbolKind.METHOD):
+                self._cpp_dropped.add(name)
         c.executemany("DELETE FROM idx.symbols_fts WHERE rowid=?", [(s,) for s in old])
         gone = [s for s in old if s not in keep]
         for i in range(0, len(gone), 500):
@@ -1118,10 +1126,12 @@ class Store:
                     ).rowcount
         return done, disputed
 
-    def resolve_pending(self) -> int:
+    def resolve_pending(self, changed: Collection[str] | None = None) -> int:
         """Bind unresolved refs to a unique symbol with the same name (low confidence).
 
         Phase 1 adds import-table resolution before this; the name fallback stays as the last tier.
+        ``changed`` names the files written since the last pass (None: any file may have changed), so
+        the C++ checks look only at what those files can affect.
         """
         resolved = 0
         with self.tx() as c:
@@ -1150,7 +1160,7 @@ class Store:
                         ref_id=ref_id,
                     )
                     resolved += 1
-            self._settle_cpp(c)
+            self._settle_cpp(c, changed)
             self._refresh_edges(c)
             self._link_tests(c)
             c.execute("UPDATE idx.meta SET value=CAST(value AS INTEGER)+1 WHERE key='index_gen'")
@@ -1356,27 +1366,71 @@ class Store:
             out.append((r[0], r[1], r[2], Confidence(r[3]).name.lower(), how))
         return out
 
-    def _settle_cpp(self, c: sqlite3.Connection) -> None:
+    def _settle_cpp(self, c: sqlite3.Connection, changed: Collection[str] | None = None) -> None:
         """What a C++ file cannot know alone, decided again on every pass from the index as it is, so an
         incremental index stays equal to a full one (ADR-29):
 
         - an out-of-line definition ``X::f`` of an ``X`` its file does not define is a method when the
           index has a C++ class ``X``, a function when it has only a namespace ``X``, else a method;
         - a call its file bound to a namespace function is low when another file holds an overload of it
-          that the file does not show (``_UNSEEN_OVERLOAD``), else medium.
+          that the file does not show (``_UNSEEN_OVERLOAD``), else medium, as is a call to a method.
+
+        With ``changed`` (the files written since the last pass) only what they can affect is decided
+        again: the definitions in them and those whose ``X`` is a name they define now or did before,
+        and the calls in them and those to a function whose qualified name they define now or did
+        before. Both decisions read nothing else, so the result is that of a full check (ADR-41).
         """
-        unseen = c.execute(
-            f"""SELECT s.sid, s.kind, q.s, n.s FROM idx.files f JOIN idx.symbols s ON s.file_id=f.id
+        with self._lock:
+            dropped, self._cpp_quals = self._cpp_quals, set()
+        files: list[int] = []
+        quals: set[str] = set()
+        if changed is not None:
+            files = [
+                fid
+                for chunk in _chunked(sorted(changed))
+                for (fid,) in c.execute(
+                    f"""SELECT f.id FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid
+                        WHERE f.lang='cpp' AND p.s IN ({",".join("?" * len(chunk))})""",
+                    chunk,
+                )
+            ]
+            quals = dropped | {
+                q
+                for chunk in _chunked(files)
+                for (q,) in c.execute(
+                    f"""SELECT DISTINCT q.s FROM idx.symbols s JOIN idx.strs q ON q.id=s.qualname_sid
+                        WHERE s.file_id IN ({",".join("?" * len(chunk))})""",
+                    chunk,
+                )
+            }
+            if not quals and not files:
+                return
+        unseen_sql = f"""SELECT s.sid, s.kind, q.s, n.s FROM idx.symbols s JOIN idx.files f ON f.id=s.file_id
                 JOIN idx.strs q ON q.id=s.qualname_sid JOIN idx.strs n ON n.id=s.name_sid
                 LEFT JOIN idx.symbols p ON p.sid=s.parent_sid LEFT JOIN idx.strs pq ON pq.id=p.qualname_sid
                 WHERE f.lang='cpp' AND s.kind IN {_CALLABLE} AND instr(q.s, '::')
                   AND q.s <> COALESCE(pq.s, '') || '::' || n.s"""
-        ).fetchall()
+        if changed is None:
+            unseen = c.execute(unseen_sql).fetchall()
+        else:
+            # The definitions of each X::... by a range of the unique index on strs.s (':' + 1 is ';').
+            got = {
+                tuple(row)
+                for chunk in _chunked(files)
+                for row in c.execute(unseen_sql + f" AND s.file_id IN ({','.join('?' * len(chunk))})", chunk)
+            }
+            for qual in sorted(quals):
+                got.update(
+                    tuple(row)
+                    for row in c.execute(
+                        unseen_sql + " AND q.id IN (SELECT id FROM idx.strs WHERE s >= ? AND s < ?)",
+                        (qual + "::", qual + ":;"),
+                    )
+                )
+            unseen = sorted(got)
         wanted = {q[: -len(n) - 2] for _, _, q, n in unseen if q.endswith("::" + n)}
         found: dict[str, set[int]] = {}
-        names = sorted(wanted)
-        for i in range(0, len(names), 500):
-            chunk = names[i : i + 500]
+        for chunk in _chunked(sorted(wanted)):
             for qual, kind in c.execute(
                 f"""SELECT q.s, s.kind FROM idx.strs q JOIN idx.symbols s ON s.qualname_sid=q.id
                     JOIN idx.files f ON f.id=s.file_id
@@ -1391,19 +1445,35 @@ class Store:
             want = SymbolKind.FUNCTION if kinds == {int(SymbolKind.NAMESPACE)} else SymbolKind.METHOD
             if kind != want:
                 c.execute("UPDATE idx.symbols SET kind=? WHERE sid=?", (int(want), sid))
-        changed = [
-            (conf, rowid)
-            for rowid, current, conf in c.execute(
-                f"""SELECT ev.rowid, ev.confidence,
-                           CASE WHEN {_UNSEEN_OVERLOAD} THEN {int(Confidence.LOW)} ELSE {int(Confidence.MEDIUM)} END
+                quals.add(q)  # a call to it may now count, or no longer count, as a namespace function's
+        # A call to what is no longer a namespace function goes back to medium, as its file wrote it.
+        calls_sql = f"""SELECT ev.rowid, ev.confidence,
+                           CASE WHEN t.kind={int(SymbolKind.FUNCTION)} AND {_UNSEEN_OVERLOAD}
+                                THEN {int(Confidence.LOW)} ELSE {int(Confidence.MEDIUM)} END
                     FROM idx.files f JOIN idx.refs r ON r.file_id=f.id JOIN idx.symbols t ON t.sid=r.dst
                     JOIN idx.edge_evidence ev ON ev.ref_id=r.id
-                    WHERE f.lang='cpp' AND r.how='local' AND r.kind=? AND t.kind=? AND ev.resolver=?""",
-                (int(EdgeKind.CALLS), int(SymbolKind.FUNCTION), int(Resolver.TREESITTER)),
-            )
-            if current != conf
-        ]
-        c.executemany("UPDATE idx.edge_evidence SET confidence=? WHERE rowid=?", changed)
+                    WHERE f.lang='cpp' AND r.how='local' AND r.kind=? AND (t.kind=? OR ev.confidence<>?)
+                      AND ev.resolver=?"""
+        kinds_args = (int(EdgeKind.CALLS), int(SymbolKind.FUNCTION), int(Confidence.MEDIUM), int(Resolver.TREESITTER))
+        if changed is None:
+            rows = c.execute(calls_sql, kinds_args).fetchall()
+        else:
+            picked: dict[int, tuple[int, int, int]] = {}
+            for chunk in _chunked(files):
+                for row in c.execute(
+                    calls_sql + f" AND r.file_id IN ({','.join('?' * len(chunk))})", (*kinds_args, *chunk)
+                ):
+                    picked[row[0]] = tuple(row)
+            for chunk in _chunked(sorted(quals)):
+                for row in c.execute(
+                    calls_sql
+                    + f" AND t.qualname_sid IN (SELECT id FROM idx.strs WHERE s IN ({','.join('?' * len(chunk))}))",
+                    (*kinds_args, *chunk),
+                ):
+                    picked[row[0]] = tuple(row)
+            rows = list(picked.values())
+        changed_conf = [(conf, rowid) for rowid, current, conf in rows if current != conf]
+        c.executemany("UPDATE idx.edge_evidence SET confidence=? WHERE rowid=?", changed_conf)
 
     def edge_snapshot(self) -> set[tuple[str, str, str, str]]:
         """All active edges as text tuples, for tests that compare incremental and full indexing."""
