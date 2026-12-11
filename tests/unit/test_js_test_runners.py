@@ -479,7 +479,7 @@ def test_mocha_ignores_a_broken_file_by_a_glob_that_matches_only_its_name() -> N
         "--ignore",
         "t/p[(]q[)][*][?].js",
         "--ignore",
-        "t/?x,y??.js",
+        "t/?x,y?!.js",
     ]
     pattern = glob_literal("t/[id].spec.js")
     assert fnmatch.fnmatchcase("t/[id].spec.js", pattern)
@@ -573,3 +573,25 @@ def test_the_jest_and_vitest_reporters_write_lines_and_never_throw(tmp_path: Pat
     ]
     env["CODEITHAX_JS_LIVE"] = str(tmp_path / "no" / "such" / "dir" / "live.jsonl")
     subprocess.run([NODE, "-e", script], check=True, env=env, timeout=60)  # nowhere to write: no throw
+
+
+def test_mocha_does_not_ignore_a_broken_file_by_a_glob_that_matches_a_neighbour(tmp_path: Path) -> None:
+    # `?` stands for a leading `!` or a brace group's braces: "?b.spec.js" would also leave out
+    # the healthy "ab.spec.js".
+    for name in ("!b.spec.js", "ab.spec.js", "[id].spec.js", "c{d,e}.spec.js"):
+        (tmp_path / name).write_text("")
+    m = Mocha()
+    files = ["!b.spec.js", "[id].spec.js", "c{d,e}.spec.js"]
+    assert m.exclude_args(files, tmp_path) == ["--ignore", "[[]id[]].spec.js", "--ignore", "c?d,e?.spec.js"]
+    assert m.exclude_args(files) == [a for f in sorted(files) for a in ("--ignore", glob_literal(f))]
+
+
+def test_mocha_does_not_ignore_by_a_glob_whose_folder_part_matches_a_neighbour(tmp_path: Path) -> None:
+    # "t{a,b}/a.spec.js" -> "t?a,b?/a.spec.js", which would also leave out the healthy "txa,bx/a.spec.js".
+    for folder in ("t{a,b}", "txa,bx", "u{v,w}"):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "a.spec.js").write_text("")
+    assert Mocha().exclude_args(["t{a,b}/a.spec.js", "u{v,w}/a.spec.js"], tmp_path) == [
+        "--ignore",
+        "u?v,w?/a.spec.js",
+    ]

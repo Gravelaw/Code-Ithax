@@ -8,6 +8,7 @@ their V8 provider, Mocha under c8. All three write Istanbul's coverage-final.jso
 
 from __future__ import annotations
 
+import glob
 import re
 from collections.abc import Collection, Iterable, Sequence
 from pathlib import Path
@@ -34,17 +35,41 @@ from codeithax.tests_sub.js.common import (
 
 REPORT = "report.json"
 # A Mocha hook's full title: `<suite titles> "before each" hook for "<test>"` (or after/all, or
-# `hook in "<suite>"`). A root hook has no suite part.
-_HOOK = re.compile(r'^(?:(.*?) )?"(before|after) (?:each|all)" hook(?: for "(.*)")?')
-# Mocha reads --ignore as a glob. A character class makes these literal on every platform;
-# braces and "!" cannot be put in a class, so they become "?" (one character, any).
+# `hook in "<suite>"`; a named hook function adds `: <name>` after `hook`). A root hook has no
+# suite part.
+_HOOK = re.compile(r'^(?:(.*?) )?"(before|after) (?:each|all)" hook(?:: .*?)?(?: for "(.*)"| in ".*")?$')
+# Mocha reads --ignore as a glob (minimatch). A character class makes `[ ] ( ) * ?` literal on
+# every platform. `!` is literal except at the start, and braces are literal unless a group
+# holds `,` or `..` (checked against Mocha 12); those cannot go in a class, so they become `?`
+# (one character, any), and `_matches_another` checks that `?` hits nothing else.
 _GLOB_CLASS = frozenset("[]()*?")
-_GLOB_ANY = frozenset("{}!")
+_BRACE_GROUP = re.compile(r"\{[^{}]*(?:,|\.\.)[^{}]*\}")
 
 
 def glob_literal(path: str) -> str:
     """`path` as a glob that matches it: `t/[id].spec.js` -> `t/[[]id[]].spec.js`."""
-    return "".join(f"[{c}]" if c in _GLOB_CLASS else "?" if c in _GLOB_ANY else c for c in path)
+    expands = {i for m in _BRACE_GROUP.finditer(path) for i in (m.start(), m.end() - 1)}
+    out = []
+    for i, c in enumerate(path):
+        if c in _GLOB_CLASS:
+            out.append(f"[{c}]")
+        elif (c == "!" and i == 0) or (c in "{}" and i in expands):
+            out.append("?")
+        else:
+            out.append(c)
+    return "".join(out)
+
+
+def _matches_another(root: Path, file: str, pattern: str) -> bool:
+    """True when `pattern` (from `glob_literal(file)`) also matches another path under `root`.
+    Only `?` can do that, in the file's name or in any folder name on its way."""
+    if "?" not in pattern.replace("[?]", ""):
+        return False
+    try:
+        found = glob.glob(pattern, root_dir=root)
+    except OSError:
+        return False
+    return any(Path(f).as_posix() != file for f in found)
 
 
 COVERAGE = "coverage"
@@ -81,9 +106,12 @@ class JsRunner:
         """Every test the report names, before `select` keeps the ones asked for."""
         raise NotImplementedError
 
-    def live_results(self, line: bytes | str, project: SubProject, ran: Sequence[str] = ()) -> list[TestResult]:
+    def live_results(
+        self, line: bytes | str, project: SubProject, ran: Sequence[str] = (), listed: Sequence[str] = ()
+    ) -> list[TestResult]:
         """The results in one line of the live reporter: a file entry of the JSON report with the
-        one test that just finished. `ran` is the IDs given so far, in order."""
+        one test that just finished. `ran` and `listed` are the IDs so far, in order, of the
+        tests that ran and of every test reported (Mocha's hooks use them)."""
         data = load_json(line)
         return [] if "fileEnd" in data else self.all_results({"testResults": [data]}, project)
 
@@ -98,6 +126,10 @@ class JsRunner:
         """A test's held result and a later line with its ID."""
         return fold(given, later)
 
+    def ran(self, line: bytes | str, project: SubProject) -> list[str]:
+        """The IDs in a live line of tests that ran, for `live_results`' `ran` (Mocha's only)."""
+        return []
+
     def discover_command(self, project: SubProject, scratch: Path) -> Command:
         raise NotImplementedError
 
@@ -111,9 +143,9 @@ class JsRunner:
     def coverage_command(self, project: SubProject, test: TestCase, scratch: Path) -> Command:
         raise NotImplementedError
 
-    def exclude_args(self, files: Collection[str]) -> list[str]:
-        """Arguments that leave `files` (broken test files) out of a listing or a full run. Jest
-        needs none: it reports a file that fails to load and carries on."""
+    def exclude_args(self, files: Collection[str], root: Path | None = None) -> list[str]:
+        """Arguments that leave `files` (broken test files, relative to `root`) out of a listing or
+        a full run. Jest needs none: it reports a file that fails to load and carries on."""
         return []
 
     def parse_results(
@@ -191,7 +223,7 @@ class Vitest(JsRunner):
     def all_results(self, data: Any, project: SubProject) -> list[TestResult]:
         return assertion_results(data, project.root) if isinstance(data, dict) else []
 
-    def exclude_args(self, files: Collection[str]) -> list[str]:
+    def exclude_args(self, files: Collection[str], root: Path | None = None) -> list[str]:
         return [a for f in sorted(files) for a in ("--exclude", f)]
 
 
@@ -270,8 +302,18 @@ class Mocha(JsRunner):
         out = scratch / REPORT
         return Command([*self._base(project, out), "--dry-run"], project.root, report=out)
 
-    def exclude_args(self, files: Collection[str]) -> list[str]:
-        return [a for f in sorted(files) for a in ("--ignore", glob_literal(f))]
+    def exclude_args(self, files: Collection[str], root: Path | None = None) -> list[str]:
+        """`--ignore` for each file, as a glob that matches it. Where `?` stands for `{ } !` it
+        could match a healthy neighbour too (`t/a?.spec.js` for `t/a!.spec.js` and `t/ab.spec.js`):
+        such a file is not left out, so its listing still fails, rather than the neighbour's tests
+        silently going missing."""
+        args = []
+        for f in sorted(files):
+            pattern = glob_literal(f)
+            if root is not None and _matches_another(root, f, pattern):
+                continue
+            args += ["--ignore", pattern]
+        return args
 
     def _tests(self, data: Any, project: SubProject, key: str) -> list[tuple[str, dict[str, Any]]]:
         out = []
@@ -323,15 +365,32 @@ class Mocha(JsRunner):
                 results.append(res)
         return results
 
-    def live_results(self, line: bytes | str, project: SubProject, ran: Sequence[str] = ()) -> list[TestResult]:
+    def live_results(
+        self, line: bytes | str, project: SubProject, ran: Sequence[str] = (), listed: Sequence[str] = ()
+    ) -> list[TestResult]:
         """A live line is `{"passes"|"failures"|"pending": [test]}`. A failed `after` hook also
-        gives the test it ran after (`_ran_after`), as a `Teardown` that `merge_live` folds in."""
+        gives the test it ran after (`_teardown`), as a `Teardown` that `merge_live` folds in."""
         results = self.all_results(load_json(line), project)
-        seen = [*ran, *(r.test_id for r in results)]
-        return [t for r in results for t in [r, _teardown(r, seen)] if t is not None]
+        seen = [*ran, *self.ran(line, project)]
+        every = [*listed, *(r.test_id for r in results)]
+        return [t for r in results for t in [r, _teardown(r, seen, every)] if t is not None]
 
     def merge_live(self, given: TestResult, later: TestResult) -> TestResult:
         return with_teardown(given, later) if isinstance(later, Teardown) else fold(given, later)
+
+    def ran(self, line: bytes | str, project: SubProject) -> list[str]:
+        """The tests in a live line that ran: passed, failed, or skipped while running
+        (`this.skip()`, after which the `afterEach` hooks still run). A test skipped before it
+        started (`it.skip`) has no duration and never ran; nor did a hook."""
+        return self._ran(load_json(line), project, ("passes", "failures", "pending"))
+
+    def _ran(self, data: Any, project: SubProject, keys: tuple[str, ...]) -> list[str]:
+        out = []
+        for key in keys:
+            for file, t in self._tests(data, project, key):
+                if (key != "pending" or "duration" in t) and not _HOOK.match(str(t["fullTitle"])):
+                    out.append(f"{file}::{t['fullTitle']}")
+        return out
 
     def parse_results(
         self, raw: bytes | str, project: SubProject, tests: list[TestCase], known: Collection[str] = ()
@@ -345,14 +404,18 @@ class Mocha(JsRunner):
         above."""
         data = load_json(raw)
         results = self.all_results(data, project)
-        ran = [f"{file}::{t['fullTitle']}" for file, t in self._tests(data, project, "tests")]  # run order
+        # Run order; `ran` leaves out tests skipped before they started.
+        pending = {f"{file}::{t['fullTitle']}" for file, t in self._tests(data, project, "pending")}
+        pending -= set(self._ran(data, project, ("pending",)))
+        listed = [f"{file}::{t['fullTitle']}" for file, t in self._tests(data, project, "tests")]
+        ran = [t for t in listed if t not in pending]
         hooks = []
         for r in results:
             file, _, title = r.test_id.partition("::")
             m = _HOOK.match(title)
             if m and r.status == "failed":
                 hooks.append((file, m.group(1) or "", title, r))
-                teardown = _teardown(r, ran)
+                teardown = _teardown(r, ran, listed)
                 results = [
                     with_teardown(t, teardown) if teardown is not None and t.test_id == teardown.test_id else t
                     for t in results
@@ -384,24 +447,45 @@ class Teardown(TestResult):
     __slots__ = ()
 
 
-def _teardown(hook: TestResult, ran: Sequence[str]) -> Teardown | None:
+def _teardown(hook: TestResult, ran: Sequence[str], listed: Sequence[str] = ()) -> Teardown | None:
     """For a failed Mocha `after each`/`after all` hook, the test it ran after, as a `Teardown`
-    with the hook's error. `ran` is the test IDs that ran, in order. An `after all` runs after
-    its suite's last test, nested suites included, so it goes to the last test that ran inside
-    the suite (its title names the suite's last direct test, which may have run earlier, or not
-    at all under a name filter). An `after each` runs after the test its title names, which
-    may sit in a nested suite: the last one that ran inside the suite with that name. A root
-    `after all`, outside any suite, has no file in Mocha's output and is not given to a test."""
+    with the hook's error. `ran` is the IDs of the tests that ran, in order; `listed` is every
+    test reported, skipped ones too.
+
+    An `after each` runs after the test its title names, which may sit in a nested suite (an
+    inherited `afterEach`): the last test reported inside the hook's suite with that name. A
+    test skipped by `this.skip()` in a `beforeEach` has no duration yet still has its
+    `afterEach` run, and `it.skip` tests run no hooks, so every reported test counts here. An
+    `after all` runs after its suite's last test, nested suites included: the last test that
+    ran inside the suite (its title names the suite's last direct test, which may have run
+    earlier, or not at all). A root `after all`, outside any suite, has no file in Mocha's output
+    and is not given to a test.
+
+    The live lines stop at the hook. From the report alone they hold the whole run, and a title
+    prefix cannot tell a nested suite from a later sibling ("S b" after "S"): the later one
+    wins, which is right for a nested suite and wrong for such a sibling (a known limit of the
+    report-only path; the live lines are exact)."""
     file, _, title = hook.test_id.partition("::")
     m = _HOOK.match(title)
     if hook.status != "failed" or m is None or m.group(2) != "after":
         return None
-    prefix = f"{file}::{m.group(1)} " if m.group(1) else f"{file}::"
-    inside = [t for t in ran if t.startswith(prefix) and not _HOOK.match(t.partition("::")[2])]
+    suite = m.group(1) or ""
+    prefix = f"{file}::{suite} " if suite else f"{file}::"
+
+    def within(ids: Sequence[str]) -> list[str]:
+        return [t for t in ids if t.startswith(prefix) and not _HOOK.match(t.partition("::")[2])]
+
     name = m.group(3)
     each = '"after each"' in title
-    named = [t for t in inside if each and name is not None and (t == prefix + name or t.endswith(" " + name))]
-    candidates = named or inside
+    if each and name is not None:
+        named = [t for t in within(listed or ran) if t == prefix + name or t.endswith(" " + name)]
+        if named:
+            return Teardown(named[-1], "error", 0, f"{title}: {hook.message}", hook.stack)
+    # An `after each` without a usable name ran after the last test reported in its suite (a
+    # test skipped in a beforeEach included); an `after all` after the last one that ran.
+    # (When nothing in the suite ran, every test skipped before it started, the hook still ran
+    # and failed: it goes to the last test reported, so the failure is never lost.)
+    candidates = within(listed or ran) if each else (within(ran) or within(listed))
     if not candidates:
         return None
     return Teardown(candidates[-1], "error", 0, f"{title}: {hook.message}", hook.stack)

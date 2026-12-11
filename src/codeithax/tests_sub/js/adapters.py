@@ -93,7 +93,7 @@ class JsAdapter:
 
     def _without(self, cmd: Command, files: Collection[str]) -> Command:
         """`cmd` with `files` left out (a no-op for Jest)."""
-        argv = [*cmd.argv, *self.runner.exclude_args(files)]
+        argv = [*cmd.argv, *self.runner.exclude_args(files, cmd.cwd)]
         return Command(argv, cmd.cwd, cmd.report, cmd.coverage_dir, cmd.env)
 
     def remember(self, project: SubProject, cases: list[TestCase]) -> None:
@@ -110,7 +110,8 @@ class JsAdapter:
         """Run `tests`, or every test when the list is empty (discovered afresh first, so tests
         added or fixed since the last discovery count). Each asked test yields one result: a test.each
         template folds its rows, a test that never reported yields `error`, and so does a broken
-        test, which is left out of the run. A run that wrote no report raises RuntimeError."""
+        test, which is left out of the run. A run that wrote no report raises RuntimeError when
+        it gave no live result; after some, it keeps them and yields `error` for the rest."""
         cases = tests or self.discover(project, opts)  # afresh: tests added or fixed since count
         known = {c.id for c in self._known.get(project.root, [])} | {t.id for t in cases}
         broken = [c for c in cases if c.error]
@@ -171,7 +172,8 @@ class JsAdapter:
         worker.start()
         held: dict[str, dict[str, TestResult]] = {}  # per file, until it ends: results may still fold
         given: set[str] = set()
-        ran: list[str] = []  # every test ID given so far, in order (Mocha hooks need them)
+        ran: list[str] = []  # IDs of the tests that ran so far, in order (Mocha hooks need them)
+        listed: list[str] = []  # every ID reported so far, skipped tests and hooks too
         buf = b""
 
         def flush(files: Collection[str]) -> Iterator[TestResult]:
@@ -187,13 +189,15 @@ class JsAdapter:
                     for line in lines:
                         try:
                             done = self.runner.file_end(line, project)
-                            rows = [] if done is not None else self.runner.live_results(line, project, ran)
+                            rows = [] if done is not None else self.runner.live_results(line, project, ran, listed)
+                            started = [] if done is not None else self.runner.ran(line, project)
                         except (ValueError, KeyError, TypeError):
                             continue
                         if done is not None:
                             yield from flush([done])
+                        ran.extend(started)
+                        listed.extend(r.test_id for r in rows)
                         for r in rows:
-                            ran.append(r.test_id)
                             if r.test_id not in wanted or r.test_id in given:
                                 continue  # a hook, a test.each row, another test; or too late
                             file = r.test_id.partition("::")[0]
