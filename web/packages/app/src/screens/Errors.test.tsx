@@ -659,7 +659,9 @@ describe("errors", () => {
     const caption = screen.getByText(/^2 steps from where/).textContent;
     // No break is drawn, so the caption sends the reader to the table instead.
     expect(caption).not.toContain("A break marks");
-    expect(caption).toContain("The trace went back to an earlier step through frames left out: the table lists them.");
+    expect(caption).toContain(
+      "The trace also went back to an earlier step through frames left out: the table lists where.",
+    );
     await user.click(screen.getByRole("button", { name: "Show as table" }));
     const rows = within(screen.getByRole("table")).getAllByRole("row");
     expect(rows.slice(1).map((r) => r.textContent)).toEqual([
@@ -684,7 +686,10 @@ describe("errors", () => {
     app("/errors?error=e1", { graph: twice });
     await screen.findByRole("figure", { name: /^Error path/ });
     // One break is drawn, above b where it first appears; the second return only has its row.
-    expect(screen.getByText(/^2 steps from where/).textContent).toContain("A break marks frames left out");
+    // Mixed: one break drawn, one return listed only in the table, and the caption names both.
+    const caption = screen.getByText(/^2 steps from where/).textContent;
+    expect(caption).toContain("A break marks frames left out");
+    expect(caption).toContain("The trace also went back to an earlier step through frames left out");
     await user.click(screen.getByRole("button", { name: "Show as table" }));
     const rows = within(screen.getByRole("table")).getAllByRole("row");
     expect(rows.slice(2).map((r) => r.textContent)).toEqual([
@@ -693,5 +698,34 @@ describe("errors", () => {
     ]);
     expect(errors.mock.calls.some((c) => String(c[0]).includes("same key"))).toBe(false);
     errors.mockRestore();
+  });
+
+  it("names the failing test and run an error was captured from, opening the test on the Tests screen (TRACE-01)", async () => {
+    const user = userEvent.setup();
+    const fromTest: TracedError = {
+      ...ZERO,
+      source: "test",
+      test_id: "pytest:tests/test_area.py::test_zero",
+      run_id: "r0123456789abcdef",
+    };
+    const { history } = app("/errors?error=e1", { held: [fromTest] });
+    const list = await screen.findByRole("list", { name: "Errors list" });
+    await waitFor(() => expect(within(list).getByRole("button").textContent).toMatch(/ · in test_zero$/));
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    const line = await within(inspector).findByText(/^Raised in the failing test/);
+    expect(line.textContent).toBe(
+      "Raised in the failing test pytest:tests/test_area.py::test_zero in run r0123456 (the latest)",
+    );
+    expect(within(line).getByText("in run r0123456", { exact: false }).getAttribute("title")).toBe("r0123456789abcdef");
+    expect(within(inspector).getByText(/from a test$/)).toBeTruthy();
+    await user.click(within(line).getByRole("button", { name: "pytest:tests/test_area.py::test_zero" }));
+    await waitFor(() => expect(history.location.pathname).toBe("/tests"));
+    expect(new URLSearchParams(history.location.search).get("test")).toBe("pytest:tests/test_area.py::test_zero");
+    cleanup();
+    // A pasted error names no test.
+    app("/errors?error=e1");
+    const pasted = await screen.findByRole("complementary", { name: "Inspector" });
+    await within(pasted).findByText(/· pasted$/);
+    expect(within(pasted).queryByText(/^Raised in the failing test/)).toBeNull();
   });
 });
