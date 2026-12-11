@@ -83,6 +83,9 @@ class Definition:
     body_hash: bytes | None = None
     is_test: bool = False
     overload: str | None = None  # C++: a hash of the parameter types (core.ids.overload_tag)
+    # C++ functions: the arguments it needs by the defaults this declaration shows, and the most it
+    # takes (None when variadic). None for anything else.
+    arity: tuple[int, int | None] | None = None
 
     @property
     def key(self) -> str:
@@ -104,6 +107,10 @@ class Reference:
     args: str | None = None
     local_target: str | None = None  # key of a definition in the same file, when local resolution found one
     qualifier: str | None = None  # dotted name before the attribute, e.g. "geometry" in geometry.square()
+    # C++ calls the file could not bind: the scopes to look the name up in, as JSON, for the C++ scope
+    # tier (index/cpp_scope.py), and the argument count.
+    lookup: str | None = None
+    nargs: int | None = None
 
 
 @dataclass(slots=True)
@@ -130,6 +137,7 @@ class FileFacts:
     definitions: list[Definition] = field(default_factory=list)
     references: list[Reference] = field(default_factory=list)
     imports: list[ImportFact] = field(default_factory=list)
+    using_scopes: list[str] = field(default_factory=list)  # C++: namespaces ("" the file) with a `using`
     parse_errors: int = 0
     parse_error: str | None = None  # the first syntax error, e.g. "syntax error near line 3, column 5"
     loc_code: int = 0
