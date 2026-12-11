@@ -284,12 +284,14 @@ class TestAdapter(Protocol):
 | --- | --- | --- | --- |
 | pytest | Small plugin on pytest\_collection\_modifyitems, writes JSON with node ID, file, line | `pytest <node ids> --junitxml` or JSON report plugin | One run: `--cov --cov-context=test`, then `coverage json --show-contexts` |
 | unittest | Run through pytest, which collects unittest cases | Same as pytest | Same as pytest |
-| Vitest | `vitest list --json` | `vitest run <file> -t <name> --reporter=json` | One run per test with V8 coverage, or a reporter that snapshots coverage between tests |
-| Jest | `jest --listTests`, plus a custom reporter for names | `jest <path> -t <name> --json` | One run per test, or a custom environment calling v8.takeCoverage() |
-| Mocha | `mocha --dry-run --reporter json` | `mocha --grep <name> --reporter json` | One run per test with c8 |
+| Vitest | `vitest list --json=<file>` (file, line; a `test.each` set is one test with its template name; skipped tests are left out) | `vitest run --reporter=json --outputFile=<file> --includeTaskLocation -t <regex> <files>` | One run per test with `--coverage.provider=v8 --coverage.reporter=json`; file filters match as substrings, so a run that also ran another test is flagged |
+| Jest | No dry run: `jest --json --testLocationInResults --testNamePattern=(?!)` loads every test file and reports each test as pending, with its line (`test.each` rows expanded) | `jest --json --outputFile=<file> -t <regex> --runTestsByPath <files>` | One run per test with `--coverage --coverageProvider=v8 --coverageReporters=json` |
+| Mocha | `mocha --dry-run --reporter json --reporter-option output=<file>` (full title and file; no line) | `mocha --reporter json --reporter-option output=<file> --grep <regex> <files>` | One run per test under `c8 --reporter=json` |
 | GoogleTest | `--gtest_list_tests --gtest_output=json:<file>` (gives file and line) | `--gtest_filter=<Suite.Test> --gtest_output=json:<file>` | One process per test, own LLVM\_PROFILE\_FILE, then llvm-profdata merge and llvm-cov export |
 | Catch2 3.8+ | `--list-tests --reporter json --verbosity high` | `<name> --reporter json::out=<file>` | Same as GoogleTest |
 | CTest | `ctest -N --show-only=json-v1` | `ctest -R '^name$' --output-junit <file>` | Same as GoogleTest; each test is already a process |
+
+The JavaScript runners (`tests_sub/js/`) come from the project's own `node_modules/.bin`, searched up to the workspace root, else `npx --no-install` (never a download), with `CI=true` set. Each writes its report to a file in a scratch folder, never to stdout. A test ID is `file::outer > inner > name` (Mocha: `file::full title`), and a name filter is an anchored regex that accepts both separators the runners use (` > ` in Vitest 4 and later, a space elsewhere); a `test.each` template matches all its rows, which fold into one result. All three write Istanbul `coverage-final.json`; a line counts as covered when a statement starting on it ran. A test that the runner did not report is an `error`, so a crashed run never reads as a pass.
 
 Known issues to handle: GoogleTest JSON listing with a filter leaves empty suites and a wrong total, so we skip empty suites and count ourselves. Catch2 JSON output was incomplete in early 3.x, so we require 3.8 or later.
 

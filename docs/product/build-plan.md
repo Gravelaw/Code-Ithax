@@ -57,6 +57,12 @@ check (#50), review minors (#56).
 5. Phase 2, tests (TEST-*): the pytest adapter and test status per symbol, which also unblocks the
    frontend's Tests filter; then call tracing during test runs as evidence that confirms calls.
 
+**JS test lane** (Phase 2, parallel to the backend lane)
+
+1. In review: Vitest, Jest and Mocha commands and report parsers (TEST-01, TEST-03, TEST-05, TEST-08).
+2. Next, after the backend's TestAdapter contract merges: wrap them as synchronous TestAdapters that run
+   through `runner.limits.run_limited`, stream results, and mark files that fail to collect as broken.
+
 **Frontend lane** (restarted by the owner)
 
 1. Filter bar, rest of VIEW-05: the Tests filter (passing, failing, not run, untested), which needs
@@ -196,7 +202,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] Call tracing during pytest runs: a call that ran is runtime evidence for its edge, which confirms a low-confidence or disputed edge Jedi could not (owner's decision, 2026-12-11)
 
-- [ ] Vitest, Jest and Mocha adapters with per-test coverage jobs
+- [ ] Vitest, Jest and Mocha adapters with per-test coverage jobs (in progress: commands and report parsers in `tests_sub/js/`; the TestAdapter wrapper follows the Phase 2 contract)
 
 - [ ] GoogleTest, Catch2 and CTest adapters with LLVM per-test coverage; gcov fallback
 
