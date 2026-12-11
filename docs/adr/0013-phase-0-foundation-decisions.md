@@ -741,7 +741,12 @@ architecture names Roaring bitmaps, which would add a dependency before any set 
   changes loses its coverage until the test is measured again.
 - Coverage is not checked against file hashes yet. A test's coverage is from its last run, even if a
   file has changed since then.
-- `covers` edges, and coverage as a link type on `/tests/for` and `/tests/links`, come next, derived
-  from these rows on every pass as ADR-33 does for `tests` edges.
+- Addendum (covers edges, 2026-12-11): `covers` edges (high, resolver coverage) are derived from
+  these rows on every index pass, after discovery and after a coverage job, as ADR-33 does for `tests`
+  edges, writing only what changed. They run from the test's own symbol, or from its file's module when
+  it has none. Rows of tests no longer discovered give no edge. `/tests/for` and `/tests/links` give
+  each link's types (`static`, `naming`, `coverage`) beside its best confidence. Coverage counts for
+  test status like any other link, but always per test, from its own rows: a `covers` edge from a
+  module (JavaScript tests) is for the graph and is never widened to the other tests of the file.
 - Rules out Roaring bitmaps for now. They replace this encoding when suspect scoring needs set
   operations, by a state.db migration.
