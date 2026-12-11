@@ -69,8 +69,17 @@ class TestAdapter(Protocol):
         """Yield each result as the test finishes (TEST-05); a test that never reported yields ``error``."""
         ...
 
-    def run_with_coverage(self, test: TestCase) -> CoverageData: ...
-    def batch_coverage(self, tests: list[TestCase]) -> dict[str, CoverageData] | None: ...
+    def run_with_coverage(self, project: SubProject, test: TestCase, opts: RunOptions) -> CoverageData | None:
+        """The lines one test runs, {file: [lines]} relative to ``project.root``, test files left out
+        (TEST-03, ADR-32 amendment); None when there is no coverage that is this test's alone."""
+        ...
+
+    def batch_coverage(
+        self, project: SubProject, tests: list[TestCase], opts: RunOptions
+    ) -> dict[str, CoverageData] | None:
+        """Every test's coverage from one run, by test id; None when the framework cannot measure tests
+        apart in one run (the caller then asks ``run_with_coverage`` per test)."""
+        ...
 
 
 @dataclass(slots=True)
