@@ -343,7 +343,7 @@ def mocha_lines(source: str, grammar: str = "js") -> dict[str, int | None]:
             continue
         title = _unescape((first.text or b"").decode("utf-8", "surrogatepass")[1:-1])
         if title is not None:
-            out[title] = None if title in out else first.start_point.row + 1
+            out[title] = None if title in out else node.start_point.row + 1  # the call, as Vitest and Jest give
     return out
 
 

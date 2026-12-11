@@ -720,9 +720,17 @@ def test_mocha_discovery_parses_typescript_files_with_their_grammar(tmp_path: Pa
     ]
     (tmp_path / "t.spec.ts").write_text("\n".join(ts))
     (tmp_path / "t.spec.tsx").write_text("\n".join(tsx))
-    titles = {"t.spec.ts": ("a", "b"), "t.spec.tsx": ("a", "b", "x")}
+    (tmp_path / "t.spec.mts").write_text('it(\n  "a long title",\n  () => {},\n);')  # Prettier's split call
+    titles = {"t.spec.ts": ("a", "b"), "t.spec.tsx": ("a", "b", "x"), "t.spec.mts": ("a long title",)}
     tests = [{"title": t, "fullTitle": t, "file": (tmp_path / f).as_posix()} for f, ts in titles.items() for t in ts]
     raw = json.dumps({"stats": {}, "tests": tests, "pending": [], "failures": [], "passes": []})
     cases = Mocha().parse_discovery(raw, SubProject(tmp_path, "proj", "node"))
     lines = [(c.file, c.line) for c in cases]
-    assert lines == [("t.spec.ts", 3), ("t.spec.ts", 5), ("t.spec.tsx", 5), ("t.spec.tsx", 6), ("t.spec.tsx", None)]
+    assert lines == [
+        ("t.spec.ts", 3),
+        ("t.spec.ts", 5),
+        ("t.spec.tsx", 5),
+        ("t.spec.tsx", 6),
+        ("t.spec.tsx", None),
+        ("t.spec.mts", 1),
+    ]
