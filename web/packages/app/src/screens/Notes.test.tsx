@@ -43,8 +43,10 @@ function server(start: Note[]) {
     const p = url.pathname;
     if (p === "/api/v1/hello") return json(200, { version: "0.1.0" });
     if (p === "/api/v1/ws") return json(200, [{ id: "w1", name: "shapes", root: "/s", watch: "off" }]);
-    if (p === "/api/v1/ws/w1/notes/sharing")
-      return json(200, { enabled: req.method === "PUT" ? (sharing = Boolean(body?.enabled)) : sharing });
+    if (p === "/api/v1/ws/w1/notes/sharing") {
+      if (req.method === "PUT") sharing = Boolean(body?.enabled);
+      return json(200, { enabled: sharing });
+    }
     if (p === "/api/v1/ws/w1/notes/sync")
       return json(200, { enabled: true, read: 2, written: 1, deleted: 1, skipped: 0 });
     if (p === "/api/v1/ws/w1/notes" && req.method === "POST") {
