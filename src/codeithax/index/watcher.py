@@ -15,6 +15,7 @@ import watchfiles
 
 from codeithax.core.ids import normalize_path
 from codeithax.core.logging import get_logger
+from codeithax.index.cpp_config import is_compile_db
 from codeithax.index.ignore import IGNORE_FILES, IgnoreRules
 from codeithax.index.indexer import adapter_for, default_adapters
 from codeithax.index.js_config import extended_configs, is_config_file
@@ -39,6 +40,7 @@ class Watcher:
     MAX_WAIT_MS = 800  # and at the latest this long after its first change
     BATCH_LIMIT = 500  # above this many files, one full pass is cheaper than file by file
     POLL_MS = 1000  # how often a polled workspace is scanned
+    CONFIG_WAIT_S = 30.0  # how long a .json event waits for the set of extended configs
 
     def __init__(
         self,
@@ -53,13 +55,19 @@ class Watcher:
         self.state = "watching"  # watching | polling | stopped
         self.adapters = adapters or default_adapters()
         self.rules = IgnoreRules(root)
-        self._extended: set[str] | None = None  # base configs with other names, read when first needed
+        # Base configs with other names (and configs a reference names): read on a thread of their own
+        # when the watch starts and after a config or ignore file changes, never on the watcher's thread.
+        self._extended: set[str] | None = set()  # None: the last read failed
+        self._extended_ready = threading.Event()
+        self._extended_lock = threading.Lock()
+        self._extended_gen = 0
         self._stop = threading.Event()
         self._ready = threading.Event()
         self._thread = threading.Thread(target=self._run, name=f"watch:{root.name}", daemon=True)
 
     def start(self, timeout: float = 5.0) -> None:
         """Start watching; returns once the watch is in place (or after ``timeout``)."""
+        self._load_extended()
         self._thread.start()
         self._ready.wait(timeout)
 
@@ -86,9 +94,11 @@ class Watcher:
         folder, _, name = rel.rpartition("/")
         if name in IGNORE_FILES:  # tools write one into their own caches (.pytest_cache/.gitignore)
             return not folder or not self.rules.ignored(folder, is_dir=True)
+        if is_compile_db(rel):
+            return True  # in a build folder, which is usually ignored
         if adapter_for(name, self.adapters) is not None or is_config_file(name):
             return not self.rules.ignored(rel)
-        if name.endswith(".json") and rel in self._extended_configs():
+        if name.endswith(".json") and self._is_extended(rel):
             return True  # a base config that a tsconfig extends, wherever it is
         # Anything else matters only if it is a folder that appeared, or a path that went away and may
         # have been a folder of source files. Editors' temporary files are dropped here or cost a
@@ -99,7 +109,7 @@ class Watcher:
 
     def _batch(self, changes: set[tuple[watchfiles.Change, str]]) -> set[str] | None:
         paths: set[str] = set()
-        full = False
+        full = configs = False
         for _change, path in changes:
             rel = self._rel(path)
             if rel is None:
@@ -107,18 +117,51 @@ class Watcher:
             name = rel.rsplit("/", 1)[-1]
             if name in IGNORE_FILES:
                 self.rules = IgnoreRules(self.root)
-                full = True
-            elif is_config_file(name) or (name.endswith(".json") and rel in self._extended_configs()):
-                full = True  # tsconfig paths or a workspace package: a full pass reads them again
-                self._extended = None  # the configs may now extend other files
+                full = configs = True  # the configs outside ignored folders may be others now
+            elif is_compile_db(rel):
+                full = True  # C++ include folders: a full pass reads them again
+            elif is_config_file(name) or (name.endswith(".json") and self._is_extended(rel)):
+                full = configs = True  # tsconfig paths or a workspace package: a full pass reads them again
             else:
                 paths.add(rel)
+        if configs:
+            self._load_extended()  # the configs may now extend or reference other files
         return None if full or len(paths) > self.BATCH_LIMIT else paths
 
-    def _extended_configs(self) -> set[str]:
-        if self._extended is None:
-            self._extended = extended_configs(self.root, self.rules)
-        return self._extended
+    def _load_extended(self) -> None:
+        """Read the set of extended and referenced configs again, on a thread of its own."""
+        with self._extended_lock:
+            self._extended_gen += 1
+            gen, rules = self._extended_gen, self.rules
+            self._extended_ready.clear()
+
+        def work() -> None:
+            found: set[str] | None
+            try:
+                found = extended_configs(self.root, rules)
+            except Exception:
+                log.exception("reading the configs of %s failed", self.root)
+                found = None  # every .json counts as a config until a read succeeds
+            with self._extended_lock:
+                if gen == self._extended_gen:  # a later change started a newer read
+                    self._extended = found
+                    self._extended_ready.set()
+
+        threading.Thread(target=work, name=f"configs:{self.root.name}", daemon=True).start()
+
+    def _is_extended(self, rel: str) -> bool:
+        """Whether a .json path is a config that a tsconfig extends or references. When the set is still
+        being read after a wait, or its read failed, it is taken for one: a needless full pass is better
+        than a missed one."""
+        if not self._extended_gen:  # not started (a test drives the filter directly)
+            self._load_extended()
+        if not self._extended_ready.wait(self.CONFIG_WAIT_S):  # only a .json event right after a change waits
+            log.warning("%s: the config set is still being read; %s is treated as a config", self.root, rel)
+            return True
+        if self._extended is None:  # the last read failed: try again, and count this one meanwhile
+            self._load_extended()
+            return True
+        return rel in self._extended
 
     def _set_state(self, state: str, reason: str) -> None:
         # Report first, so whoever reads the new state can already find the event that explains it.
