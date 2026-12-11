@@ -59,6 +59,21 @@ class RunOptions:
 CoverageData = dict[str, list[int]]
 
 
+@dataclass(frozen=True, slots=True)
+class ObservedCall:
+    """A call that ran between two project functions during a test run (ADR-35): each side is a code
+    object, named by its file (relative to ``SubProject.root``), first line (where the symbol's span
+    starts, decorators included) and name; ``line`` is where the call was made."""
+
+    caller_file: str
+    caller_line: int
+    caller_name: str
+    line: int
+    callee_file: str
+    callee_line: int
+    callee_name: str
+
+
 @runtime_checkable
 class TestAdapter(Protocol):
     framework: str
@@ -80,6 +95,9 @@ class TestAdapter(Protocol):
         """Every test's coverage from one run, by test id; None when the framework cannot measure tests
         apart in one run (the caller then asks ``run_with_coverage`` per test)."""
         ...
+
+    # Optional (ADR-35): ``observed_calls(project) -> list[ObservedCall]``, the calls between project
+    # functions seen by this adapter's last coverage run; an adapter that cannot see calls has none.
 
 
 @dataclass(slots=True)

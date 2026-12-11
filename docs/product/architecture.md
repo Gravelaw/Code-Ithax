@@ -112,7 +112,7 @@ Edges come from five static resolvers of rising precision, plus three other kind
 | 3 | scip (scip-python, scip-typescript, scip-clang) | Background job, on demand or nightly | All | high | High, whole project, minutes on large repos |
 | 4 | lsp (clangd, pyright, tsserver) | On demand for one symbol | All | high | Medium per query, long-lived server |
 | — | coverage (per-test runtime data) | After a coverage job | All | high, but only for code that ran | High, one run per test for JS and C++ |
-| — | runtime (stack traces) | Whenever an error is traced | All | high, for the calls the trace shows | None extra |
+| — | runtime (stack traces; calls seen in a pytest coverage run, ADR-35) | Whenever an error is traced; after a coverage job | All (calls seen: Python) | high, for the calls the trace or run shows, while both files are unchanged | None extra for traces; a profile hook during the coverage run |
 | — | llm (suggestion) | On request, for low-confidence calls | All | Suggestion only: shown dotted, never upgrades other edges, promoted only when runtime, coverage or a precise indexer agrees | Provider cost per request |
 
 ### Module names for the import tier
@@ -126,7 +126,7 @@ The Jedi tier runs as a `precise` job after each index pass, for the files the p
 
 - Edge key is (source ID, target ID, kind). A new result with the same key updates resolver and confidence only if its tier is higher.
 - When a precise indexer finishes for a file, low-confidence call edges from that file that it did not confirm are marked "disputed" and hidden by default. Only a call it looked at counts: one it could not place in the parse tree, or that made it give up, is not disputed. A change to the edge's evidence (the file indexed again, say) makes it active until the indexer looks again. An edge is disputed only when the indexer checked every site of it in that file and confirmed none. Every edge, reference and graph read in REST and MCP takes `include_disputed` to show them, marked `disputed`.
-- Coverage edges never delete static edges. They add runtime evidence: a call that ran is shown as confirmed.
+- Coverage edges never delete static edges. They add runtime evidence: a call that ran is shown as confirmed. The calls a pytest coverage run saw (ADR-35) are runtime evidence on `calls` edges, a new edge where the index had none; they are not extra sites.
 - The UI and MCP can filter by minimum confidence.
 
 ## Graph data model and storage
@@ -192,6 +192,11 @@ CREATE TABLE coverage_links (
   PRIMARY KEY (test_id, symbol_id)
 );
 CREATE INDEX coverage_links_by_symbol ON coverage_links(symbol_id);  -- the tests covering a symbol
+CREATE TABLE observed_calls (  -- calls seen in a pytest coverage run (ADR-35)
+  caller_path TEXT, caller_line INTEGER, caller_name TEXT, line INTEGER,
+  callee_path TEXT, callee_line INTEGER, callee_name TEXT, caller_hash BLOB, callee_hash BLOB, run_id TEXT,
+  PRIMARY KEY (caller_path, caller_line, caller_name, line, callee_path, callee_line, callee_name)
+);
 
 CREATE TABLE notes (
   id TEXT PRIMARY KEY, body TEXT, tags TEXT, status TEXT, author TEXT,

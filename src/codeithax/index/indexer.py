@@ -34,6 +34,11 @@ POOL_AFTER = 64  # changed files extracted in this process before a process pool
 IN_FLIGHT = 8  # files queued per pool worker
 
 
+def content_hash(data: bytes) -> bytes:
+    """The hash a file's content is indexed under (``files.content_hash``)."""
+    return hashlib.blake2b(data, digest_size=16).digest()
+
+
 def default_adapters() -> list[LanguageAdapter]:
     return [PythonAdapter(), JavaScriptAdapter(), TypeScriptAdapter(), CppAdapter()]
 
@@ -234,7 +239,7 @@ def index_workspace(
                 store.mark_file(rel, ad.lang_id, "failed", f"cannot read the file: {e.strerror or e}", 0, 0)
                 report.failed += 1
                 continue
-            digest = hashlib.blake2b(src, digest_size=16).digest()
+            digest = content_hash(src)
             if stamp and stamp.state == "indexed" and stamp.content_hash == digest:
                 # Read again but unchanged: record when it was checked, so a touched or racy file can take
                 # the size-and-mtime shortcut next time instead of being read on every pass.
