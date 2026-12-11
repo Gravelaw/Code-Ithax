@@ -409,7 +409,7 @@ describe("explorer", () => {
     const pre = await within(inspector).findByLabelText("app/area.py, lines 3 to 4");
     expect(pre.textContent).toBe("3def total_area(w, h):\n4    return w * h\n");
     expect(within(inspector).getByRole("status").textContent).toMatch(/changed on disk/);
-    const src = requests.find((u) => u.pathname.endsWith("/source"));
+    const src = requests.find((u) => u.pathname.endsWith("/source") && u.searchParams.get("path") === "app/area.py");
     expect([src?.searchParams.get("path"), src?.searchParams.get("start"), src?.searchParams.get("end")]).toEqual([
       "app/area.py",
       "3",
@@ -820,6 +820,38 @@ describe("focus graph", () => {
     await user.click(within(graph).getByRole("button", { name: "Expand main.py (3 symbols)" }));
     await user.click(within(graph).getByRole("button", { name: "Expand Cli in main.py (2 symbols)" }));
     expect(within(graph).getByRole("button", { name: "method stop in main.py" })).toBeTruthy();
+  });
+
+  it("shows each use as code beside the graph, loads more on request, and can hide it", async () => {
+    const user = userEvent.setup();
+    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const code = await screen.findByRole("region", { name: "Code" });
+    // Uses on lines 4 and 9 of main.py are two lines apart at the edges, so they share one snippet.
+    const fig = await within(code).findByRole("figure", { name: "main.py, lines 4, 9" });
+    expect(within(code).getByText("2 of 3 uses loaded")).toBeTruthy();
+    const src = requests.filter((u) => u.pathname.endsWith("/source") && u.searchParams.get("path") === "main.py");
+    expect([src.at(-1)?.searchParams.get("start"), src.at(-1)?.searchParams.get("end")]).toEqual(["2", "11"]);
+    // The mock serves lines 3 and 4: line 4 holds a use, so it is marked.
+    await waitFor(() => expect(fig.querySelector("mark")?.textContent).toBe("    return w * h"));
+    expect(within(fig).getByRole("button", { name: /calls in run :4/ })).toBeTruthy();
+    await user.click(within(code).getByRole("button", { name: "Show more code" }));
+    expect(await within(code).findByRole("figure", { name: "main.py, lines 2, 4, 9" })).toBeTruthy();
+    expect(within(code).getByText("3 uses")).toBeTruthy();
+    expect(within(code).queryByRole("button", { name: "Show more code" })).toBeNull();
+    // Clicking the user of a use focuses it.
+    await user.click(within(code).getByRole("button", { name: /writes in setup :2/ }));
+    await waitFor(() =>
+      expect(
+        requests
+          .filter((u) => u.pathname.endsWith("/references"))
+          .at(-1)
+          ?.searchParams.get("id"),
+      ).toBe("py:main.py:setup"),
+    );
+    await user.click(screen.getByRole("button", { name: "Hide code" }));
+    expect(screen.queryByRole("region", { name: "Code" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Show code" }));
+    expect(await screen.findByRole("region", { name: "Code" })).toBeTruthy();
   });
 
   it("shows disputed calls dashed, and says so, only when asked and while low confidence is shown", async () => {
