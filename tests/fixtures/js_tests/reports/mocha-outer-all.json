@@ -1,0 +1,113 @@
+{
+  "stats": {
+    "suites": 3,
+    "tests": 4,
+    "passes": 4,
+    "pending": 0,
+    "failures": 2,
+    "start": "2026-12-11T04:47:31.481Z",
+    "end": "2026-12-11T04:47:31.483Z",
+    "duration": 2
+  },
+  "tests": [
+    {
+      "title": "y",
+      "fullTitle": "O y",
+      "file": "/work/proj/mh/outer.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "z",
+      "fullTitle": "O C z",
+      "file": "/work/proj/mh/outer.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "v",
+      "fullTitle": "k v",
+      "file": "/work/proj/mh/outer.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "w",
+      "fullTitle": "k w",
+      "file": "/work/proj/mh/outer.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    }
+  ],
+  "pending": [],
+  "failures": [
+    {
+      "title": "\"after each\" hook for \"z\"",
+      "fullTitle": "O \"after each\" hook for \"z\"",
+      "file": "/work/proj/mh/outer.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "err": {
+        "stack": "Error: each broke\n    at Context.<anonymous> (mh/outer.spec.js:2:69)\n    at process.processImmediate (node:internal/timers:484:21)",
+        "message": "each broke"
+      }
+    },
+    {
+      "title": "\"after all\" hook for \"w\"",
+      "fullTitle": "k \"after all\" hook for \"w\"",
+      "file": "/work/proj/mh/outer.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "err": {
+        "stack": "Error: all broke\n    at Context.<anonymous> (mh/outer.spec.js:7:29)\n    at process.processImmediate (node:internal/timers:484:21)",
+        "message": "all broke"
+      }
+    }
+  ],
+  "passes": [
+    {
+      "title": "y",
+      "fullTitle": "O y",
+      "file": "/work/proj/mh/outer.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "z",
+      "fullTitle": "O C z",
+      "file": "/work/proj/mh/outer.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "v",
+      "fullTitle": "k v",
+      "file": "/work/proj/mh/outer.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "w",
+      "fullTitle": "k w",
+      "file": "/work/proj/mh/outer.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    }
+  ]
+}

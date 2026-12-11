@@ -2,9 +2,11 @@
 
 Each adapter runs its runner's commands (runners.py) through `run_limited`: an allowlisted
 environment with the project's own node_modules/.bin first on PATH, time and memory limits, and
-`opts.cancelled` to stop the whole process tree. The JSON reporters write their report when the
-run ends, so a run's results are yielded together at its end. An adapter returns facts and never
-touches the store; the caller checks workspace trust first (ADR-18).
+`opts.cancelled` to stop the whole process tree. A run streams its results (TEST-05): a small
+reporter per runner (live/) appends a line per finished test to a file the adapter reads as the
+run goes, and the runner's JSON report, written when the run ends, gives the results the lines
+could not (test.each rows, tests a hook stopped, files that failed to load). An adapter returns
+facts and never touches the store; the caller checks workspace trust first (ADR-18).
 """
 
 from __future__ import annotations
@@ -12,6 +14,8 @@ from __future__ import annotations
 import os
 import re
 import tempfile
+import threading
+import time
 from collections.abc import Collection, Iterator
 from pathlib import Path
 
@@ -118,19 +122,96 @@ class JsAdapter:
             cmd = self.runner.run_command(project, runnable if tests else [], Path(tmp))
             # Broken files stay out of every run: Mocha's rc `spec` would load them again.
             cmd = self._without(cmd, {c.file for c in [*broken, *self._known.get(project.root, [])] if c.error})
-            res, report = self._exec(project, cmd, opts)
+            given: set[str] = set()
+            ended: list[tuple[RunResult, bytes | None]] = []
+            for item in self._live(project, cmd, opts, {c.id for c in runnable}, Path(tmp) / "live.jsonl"):
+                if isinstance(item, TestResult):
+                    given.add(item.test_id)
+                    yield item
+                else:
+                    ended.append(item)
+        res, report = ended[0]
         try:
             results = self.runner.parse_results(report, project, runnable, known) if report is not None else None
         except ValueError:
             results = None
         if results is None:
-            if res.timed_out:
-                yield from (
-                    TestResult(c.id, "error", 0, "No result: the run was stopped or timed out.") for c in runnable
-                )
-                return
-            raise self._fail("run the tests", res)
-        yield from results
+            if not res.timed_out and not given:
+                raise self._fail("run the tests", res)
+            why = "the run was stopped or timed out" if res.timed_out else str(self._fail("write its report", res))
+            results = [TestResult(c.id, "error", 0, f"No result: {why}.") for c in runnable]
+        yield from (r for r in results if r.test_id not in given)
+
+    def _live(
+        self, project: SubProject, cmd: Command, opts: RunOptions, wanted: set[str], live: Path
+    ) -> Iterator[TestResult | tuple[RunResult, bytes | None]]:
+        """Run `cmd` on a thread and yield the results of `wanted` as the run goes, then the run's
+        end (its result and report). A file's results are given when it ends (`file_end`), as a
+        later line may still fold into one. Mocha gives no such line, but once the root-level
+        tests of every file have run it runs each file's suites in turn, so a line from another
+        file ends the file's results so far; a failed Mocha `after` hook comes right after its
+        suite's tests and folds into one of them. A caller that stops iterating stops the run."""
+        live.touch()
+        cmd = Command(cmd.argv, cmd.cwd, cmd.report, cmd.coverage_dir, {**cmd.env, "CODEITHAX_JS_LIVE": str(live)})
+        closed = threading.Event()
+        user_stop = opts.cancelled
+        run_opts = RunOptions(
+            opts.timeout_s, opts.with_coverage, lambda: closed.is_set() or bool(user_stop and user_stop())
+        )
+        ended: list[tuple[RunResult, bytes | None]] = []
+        failed: list[BaseException] = []
+
+        def work() -> None:
+            try:
+                ended.append(self._exec(project, cmd, run_opts))
+            except Exception as e:  # node is missing, say: raised below, after the lines so far
+                failed.append(e)
+
+        worker = threading.Thread(target=work, daemon=True)
+        worker.start()
+        held: dict[str, dict[str, TestResult]] = {}  # per file, until it ends: results may still fold
+        given: set[str] = set()
+        ran: list[str] = []  # every test ID given so far, in order (Mocha hooks need them)
+        buf = b""
+
+        def flush(files: Collection[str]) -> Iterator[TestResult]:
+            for f in [f for f in held if f in files]:
+                given.update(held[f])
+                yield from held.pop(f).values()
+
+        try:
+            with live.open("rb") as fh:
+                while True:
+                    finished = not worker.is_alive()
+                    *lines, buf = (buf + fh.read()).split(b"\n")  # the last piece may be half written
+                    for line in lines:
+                        try:
+                            done = self.runner.file_end(line, project)
+                            rows = [] if done is not None else self.runner.live_results(line, project, ran)
+                        except (ValueError, KeyError, TypeError):
+                            continue
+                        if done is not None:
+                            yield from flush([done])
+                        for r in rows:
+                            ran.append(r.test_id)
+                            if r.test_id not in wanted or r.test_id in given:
+                                continue  # a hook, a test.each row, another test; or too late
+                            file = r.test_id.partition("::")[0]
+                            if self.runner.files_in_order:  # a line from the next file: the last one ended
+                                yield from flush([f for f in held if f != file])
+                            bucket = held.setdefault(file, {})
+                            old = bucket.get(r.test_id)
+                            bucket[r.test_id] = r if old is None else self.runner.merge_live(old, r)
+                    if finished:
+                        break
+                    time.sleep(0.05)
+            yield from flush(list(held))
+        finally:
+            closed.set()  # a no-op once the run has ended
+            worker.join()
+        if failed:
+            raise failed[0]
+        yield ended[0]
 
     def coverage(
         self,
