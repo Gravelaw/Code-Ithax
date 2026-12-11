@@ -1,3 +1,4 @@
+import { ApiError } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -139,45 +140,49 @@ function TestActions({ ws, tests }: { ws: string; tests: TestRow[] }) {
   );
 }
 
-/** What a test is linked to (TEST-02, TEST-03): the `tests` and `covers` edges out of its symbol, each
- * opening on the graph. A test the index has no symbol for links to nothing yet. */
+/** What a test is linked to (TEST-02, TEST-03): `GET /tests/links`, which counts links made from the
+ * test, its test class or its file's module (ADR-33), the same rule as a symbol's Tests tab. Each
+ * symbol opens on the graph. */
 function LinkedSymbols({ ws, id }: { ws: string; id: string }) {
   const api = useApi();
   const navigate = useNavigate();
-  const edges = useQuery({
+  const links = useQuery({
     queryKey: ["test-links", ws, id],
     retry: false,
-    queryFn: async () =>
-      must(
-        (
-          await api.GET("/api/v1/ws/{ws}/symbol/edges", {
-            params: { path: { ws }, query: { id, dir: "out", kinds: "tests,covers" } },
-          })
-        ).data,
-      ).items,
+    queryFn: async () => {
+      try {
+        return must(
+          (await api.GET("/api/v1/ws/{ws}/tests/links", { params: { path: { ws }, query: { test: id } } })).data,
+        ).items;
+      } catch (e) {
+        // A test the server does not know (yet) links to nothing.
+        if (e instanceof ApiError && e.problem.status === 404) return [];
+        throw e;
+      }
+    },
   });
-  if (edges.isError)
-    return <p className="cx-empty">Could not load what this test is linked to. {edges.error.message}</p>;
-  if (!edges.data) return null;
+  if (links.isError)
+    return <p className="cx-empty">Could not load what this test is linked to. {links.error.message}</p>;
+  if (!links.data) return null;
   return (
     <section className="cx-rel" aria-label="Tests these">
       <h3 className="cx-rel-head">
-        Tests these <span className="cx-faint">{edges.data.length}</span>
+        Tests these <span className="cx-faint">{links.data.length}</span>
       </h3>
-      {edges.data.length === 0 ? (
+      {links.data.length === 0 ? (
         <p className="cx-faint">No symbol is linked to this test yet.</p>
       ) : (
         <ul className="cx-rel-list">
-          {edges.data.map((e) => (
-            <li key={`${e.kind}:${e.other_id}`}>
+          {links.data.map((l) => (
+            <li key={l.id}>
               <button
                 type="button"
                 className="cx-edge-row"
-                onClick={() => navigate({ to: "/explorer", search: { symbol: e.other_id } })}
+                onClick={() => navigate({ to: "/explorer", search: { symbol: l.id } })}
               >
-                <span className="cx-mono">{e.other_name}</span>
-                <span className="cx-faint">{e.other_path}</span>
-                <span className="cx-faint">{e.confidence} confidence</span>
+                <span className="cx-mono">{l.name}</span>
+                <span className="cx-faint">{l.path}</span>
+                <span className="cx-faint">{l.link_confidence} confidence</span>
               </button>
             </li>
           ))}
@@ -254,7 +259,7 @@ function TestDetails({ ws, test }: { ws: string; test: TestRow }) {
           </Button>
         )}
       </div>
-      {test.symbol_id && <LinkedSymbols ws={ws} id={test.symbol_id} />}
+      <LinkedSymbols ws={ws} id={test.id} />
       {again.error && (
         <p className="cx-empty" role="alert">
           {again.error}

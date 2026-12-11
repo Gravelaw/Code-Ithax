@@ -6,15 +6,12 @@ import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
 import {
   disputedParam,
   type Filters,
+  isNarrowed,
   langsParam,
   referenceKindsParam,
   symbolKindsParam,
-  testsNarrowed,
-  usesNarrowed,
+  testStatesParam,
 } from "./FocusFilters.tsx";
-
-/** The server filters uses by kind, symbol and language, not yet by test state. */
-export const NO_TESTS_FILTER = "The Tests filter does not narrow uses yet.";
 
 const PAGE = 50;
 type Page = components["schemas"]["ReferencesOut"];
@@ -49,13 +46,14 @@ export function useReferences(ws: string, id: string, filters: Filters, present:
   const minConfidence = filters.minConfidence;
   const kinds = referenceKindsParam(filters.kinds);
   const symbolKinds = symbolKindsParam(filters.symbols);
+  const testStates = testStatesParam(filters.tests);
   const langs = langsParam(present, filters.hideLangs);
   const disputed = disputedParam(filters);
   const noLanguage = langs === ""; // every known language is hidden: nothing can match
   const pages = useInfiniteQuery({
     enabled: !noLanguage,
     // The server applies both filters before paging, so `total` counts only the uses they let through.
-    queryKey: ["references", ws, id, minConfidence, kinds, symbolKinds, langs, disputed],
+    queryKey: ["references", ws, id, minConfidence, kinds, symbolKinds, testStates, langs, disputed],
     initialPageParam: 0,
     getNextPageParam: (last: Page, all: Page[]) => {
       const loaded = all.reduce((n, p) => n + p.items.length, 0);
@@ -74,6 +72,7 @@ export function useReferences(ws: string, id: string, filters: Filters, present:
                 min_confidence: minConfidence,
                 ...(kinds ? { kinds } : {}),
                 ...(symbolKinds ? { symbol_kinds: symbolKinds } : {}),
+                ...(testStates ? { test_states: testStates } : {}),
                 ...(langs ? { langs } : {}),
                 ...disputed,
               },
@@ -108,7 +107,7 @@ export function References({
   if (total === 0)
     return (
       <p className="cx-empty">
-        {usesNarrowed(filters)
+        {isNarrowed(filters)
           ? "No uses match these filters. Clear filters to see them all."
           : "Nothing in the index uses this symbol."}
       </p>
@@ -122,7 +121,6 @@ export function References({
     <>
       <p className="cx-faint">
         {total} {total === 1 ? "use" : "uses"}
-        {testsNarrowed(filters) && ` · ${NO_TESTS_FILTER}`}
       </p>
       {groups.map((g) => (
         <section key={g.label} className="cx-rel" aria-label={g.label}>
