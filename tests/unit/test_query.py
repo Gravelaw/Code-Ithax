@@ -143,6 +143,8 @@ async def test_mcp_rest_and_the_stdio_proxy_serve_queries(proj: tuple[Services, 
         ("SELECT 1 /* ' */, (SELECT count(*) FROM \"strs\") /* ' */", "not the table strs"),
         ("WITH 'v_symbols' AS (SELECT * FROM 'strs') SELECT * FROM v_symbols", "names a view"),
         ("SELECT count(*) FROM 'meta'", "not the table meta"),
+        # Over-strict by design: a select-list string after a comma is read as a table name.
+        ("SELECT kind, 'edges' AS t FROM v_edges", "not the table edges"),
         ("WITH t(s) AS (SELECT 'a') SELECT s FROM t JOIN 'strs' USING (s)", "not the table strs"),
         ("WITH t(s) AS (SELECT 'a') SELECT s FROM t, 'strs' USING (s)", "not the table strs"),
         ("WITH t(id) AS (SELECT 1) SELECT id FROM t NATURAL JOIN ('strs')", "not the table strs"),
