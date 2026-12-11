@@ -338,7 +338,9 @@ class Services:
             "lang": langs,
         }
 
-    def get_symbol(self, wid: str, symbol_id: str) -> dict[str, Any]:
+    def get_symbol(self, wid: str, symbol_id: str, include_disputed: bool = False) -> dict[str, Any]:
+        """A symbol, its children, callers and callees; calls a precise indexer disputed (IDX-07) only
+        with ``include_disputed``."""
         self._check_id(symbol_id)
         store = self.workspaces.get(wid).store
         with store.snapshot():  # the symbol and its relations from one committed index
@@ -348,8 +350,8 @@ class Services:
             return {
                 **asdict(sym),
                 "children": [asdict(c) for c in store.children(symbol_id)],
-                "callers": [asdict(e) for e in store.edges(symbol_id, "in")],
-                "callees": [asdict(e) for e in store.edges(symbol_id, "out")],
+                "callers": [asdict(e) for e in store.edges(symbol_id, "in", include_disputed=include_disputed)],
+                "callees": [asdict(e) for e in store.edges(symbol_id, "out", include_disputed=include_disputed)],
             }
 
     def symbol_edges(
@@ -359,8 +361,10 @@ class Services:
         direction: str = "out",
         kinds: list[str] | None = None,
         min_confidence: str = "low",
+        include_disputed: bool = False,
     ) -> dict[str, Any]:
-        """A symbol's edges of these kinds, one way, at ``min_confidence`` or above (IDX-05)."""
+        """A symbol's edges of these kinds, one way, at ``min_confidence`` or above (IDX-05); disputed
+        ones (IDX-07) only with ``include_disputed``."""
         self._check_id(symbol_id)
         floor = self._confidence(min_confidence)
         if direction not in {"in", "out"}:
@@ -369,7 +373,7 @@ class Services:
             ks = [EdgeKind[k.upper()] for k in (kinds or ["calls"])]
         except KeyError as e:
             raise CodeIthaxError("bad_request", f"unknown edge kind {e.args[0]!r}") from e
-        rows = self.workspaces.get(wid).store.edges(symbol_id, direction, ks, floor)
+        rows = self.workspaces.get(wid).store.edges(symbol_id, direction, ks, floor, include_disputed)
         return {"items": [asdict(r) for r in rows]}
 
     SOURCE_MAX_LINES = 5000
@@ -479,6 +483,7 @@ class Services:
         kinds: str = "",
         symbol_kinds: str = "",
         langs: str = "",
+        include_disputed: bool = False,
     ) -> dict[str, Any]:
         """Every place that uses a symbol, by file and line, with how sure each one is (NAV-02), at
         ``min_confidence`` or above (IDX-05). ``kinds`` (comma-separated edge kinds), ``symbol_kinds``
@@ -498,7 +503,9 @@ class Services:
         with store.snapshot():
             if store.get_symbol(symbol_id) is None:
                 raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
-            total, rows = store.references(symbol_id, limit, offset, floor, ks, user_kinds, lang_codes)
+            total, rows = store.references(
+                symbol_id, limit, offset, floor, ks, user_kinds, lang_codes, include_disputed
+            )
         return {
             "symbol_id": symbol_id,
             "total": total,
@@ -524,6 +531,7 @@ class Services:
         depth: int = 1,
         min_confidence: str = "low",
         limit: int = 200,
+        include_disputed: bool = False,
     ) -> dict[str, Any]:
         """Callers (direction "in") or callees ("out") of a symbol, breadth first to ``depth`` levels,
         through call edges at ``min_confidence`` or above. ``nodes`` holds each symbol once with the
@@ -545,7 +553,7 @@ class Services:
             for level in range(1, depth + 1):
                 reached: list[str] = []
                 for sid in frontier:
-                    for e in store.edges(sid, direction):
+                    for e in store.edges(sid, direction, include_disputed=include_disputed):
                         if Confidence[e.confidence.upper()] < floor:
                             continue
                         if e.other_id not in nodes:
@@ -562,7 +570,14 @@ class Services:
                             reached.append(e.other_id)
                         src, dst = (e.other_id, sid) if direction == "in" else (sid, e.other_id)
                         edges.append(
-                            {"src": src, "dst": dst, "confidence": e.confidence, "resolver": e.resolver, "line": e.line}
+                            {
+                                "src": src,
+                                "dst": dst,
+                                "confidence": e.confidence,
+                                "resolver": e.resolver,
+                                "line": e.line,
+                                "disputed": e.disputed,
+                            }
                         )
                 frontier = reached
         return {
@@ -586,6 +601,7 @@ class Services:
         min_confidence: str = "low",
         limit: int = 500,
         kinds: str = "",
+        include_disputed: bool = False,
     ) -> dict[str, Any]:
         """The neighbourhood of a symbol (VIEW-02): every symbol within ``hops`` edges of it, following
         edges both ways (callers and callees, references, reads and writes, subclassing, imports, tests),
@@ -622,7 +638,7 @@ class Services:
             for hop in range(1, hops + 1):
                 reached: list[str] = []
                 for direction in ("out", "in"):
-                    for sid, e in store.edges_of(frontier, direction, ks, floor):
+                    for sid, e in store.edges_of(frontier, direction, ks, floor, include_disputed):
                         if e.other_id not in nodes:
                             if len(nodes) >= limit:
                                 truncated = True
@@ -646,6 +662,7 @@ class Services:
                                 "confidence": e.confidence,
                                 "resolver": e.resolver,
                                 "line": e.line,
+                                "disputed": e.disputed,
                             },
                         )
                 frontier = reached
@@ -658,7 +675,13 @@ class Services:
         }
 
     def module_graph(
-        self, wid: str, path_prefix: str = "", level: str = "folder", min_confidence: str = "low", limit: int = 200
+        self,
+        wid: str,
+        path_prefix: str = "",
+        level: str = "folder",
+        min_confidence: str = "low",
+        limit: int = 200,
+        include_disputed: bool = False,
     ) -> dict[str, Any]:
         """Files or folders under ``path_prefix`` and the dependencies between them (calls, imports,
         inherits), each link counting the symbol-level edges it stands for. Links that leave the
@@ -677,7 +700,7 @@ class Services:
 
         with store.snapshot():
             sizes = store.symbol_counts()
-            links = store.file_links(self.GRAPH_KINDS, floor)
+            links = store.file_links(self.GRAPH_KINDS, floor, include_disputed)
         nodes: dict[str, dict[str, Any]] = {}
         for path, n in sizes.items():
             if (key := node(path)) is not None:
@@ -690,12 +713,14 @@ class Services:
         if truncated:
             keep = sorted(nodes.values(), key=lambda x: (-x["symbols"], x["id"]))[:limit]
             nodes = {x["id"]: x for x in keep}
-        counted: dict[tuple[str, str, str], int] = {}
-        for src_path, dst_path, kind, n in links:
+        counted: dict[tuple[str, str, str], list[int]] = {}
+        for src_path, dst_path, kind, n, disputed in links:
             a, b = node(src_path), node(dst_path)
             if a is not None and b is not None:
                 if a != b and a in nodes and b in nodes:
-                    counted[(a, b, kind)] = counted.get((a, b, kind), 0) + n
+                    total = counted.setdefault((a, b, kind), [0, 0])
+                    total[0] += n
+                    total[1] += disputed
             elif a is not None and a in nodes:
                 nodes[a]["external_out"] += n
             elif b is not None and b in nodes:
@@ -704,7 +729,10 @@ class Services:
             "path_prefix": prefix,
             "level": level,
             "nodes": sorted(nodes.values(), key=lambda x: x["id"]),
-            "edges": [{"src": a, "dst": b, "kind": k, "count": n} for (a, b, k), n in sorted(counted.items())],
+            "edges": [
+                {"src": a, "dst": b, "kind": k, "count": n, "disputed": d}
+                for (a, b, k), (n, d) in sorted(counted.items())
+            ],
             "truncated": truncated,
         }
 

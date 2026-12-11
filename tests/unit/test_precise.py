@@ -516,3 +516,53 @@ def test_a_call_jedi_could_not_place_is_not_disputed(tmp_path: Path, store: Stor
     assert (GO, ENGINE_START, "low") in _calls(store)
     assert store.apply_precise("b.py", content_hash, [], checked=[start]) == ([], 1)
     assert store.apply_precise("b.py", content_hash, [], checked=[start]) == ([], 0)  # already disputed
+
+
+TWICE = "from a import make\n\n\ndef go(x, y):\n    make()\n    x.start()\n    y.start()\n"
+
+
+def test_an_edge_is_disputed_only_when_every_site_was_checked(tmp_path: Path, store: Store) -> None:
+    root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": TWICE})
+    index_workspace(root, store)
+    sites = store.precise_sites("b.py")
+    assert sites is not None
+    content_hash, refs = sites
+    first, second = [r for r, _, _, name, _ in refs if name == "start"]
+    # Two sites stand for one edge: the one the indexer could not place keeps it active.
+    assert store.apply_precise("b.py", content_hash, [], checked=[first]) == ([], 0)
+    assert (GO, ENGINE_START, "low") in _calls(store)
+    assert store.apply_precise("b.py", content_hash, [], checked=[first, second]) == ([], 1)
+    assert (GO, ENGINE_START, "low") not in _calls(store)
+
+
+def test_reads_can_include_disputed_edges(tmp_path: Path, services: Services) -> None:
+    root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": DYNAMIC})
+    wid = str(services.open_workspace(root)["id"])
+    ws = services.workspaces.get(wid)
+    index_workspace(root, ws.store)
+    upgrade_calls(root, ws.store, threading.Lock(), paths=["b.py"])
+
+    def callers(include: bool) -> list[tuple[str, bool]]:
+        rows = services.get_symbol(wid, ENGINE_START, include)["callers"]
+        return [(e["other_id"], e["disputed"]) for e in rows]
+
+    assert callers(False) == [] and callers(True) == [(GO, True)]
+    assert services.symbol_edges(wid, GO, "out", include_disputed=False)["items"][0]["disputed"] is False
+    out = {
+        (e["other_id"], e["disputed"]) for e in services.symbol_edges(wid, GO, "out", include_disputed=True)["items"]
+    }
+    assert out == {("py:a.py:make", False), (ENGINE_START, True)}
+    refs = services.find_references(wid, ENGINE_START, include_disputed=True)
+    assert refs["total"] == 1 and refs["items"][0]["disputed"] is True
+    assert services.find_references(wid, ENGINE_START)["total"] == 0
+    tree = services.call_hierarchy(wid, ENGINE_START, "in", include_disputed=True)
+    assert [(e["src"], e["disputed"]) for e in tree["edges"]] == [(GO, True)]
+    assert services.call_hierarchy(wid, ENGINE_START, "in")["edges"] == []
+    focus = services.focus_graph(wid, ENGINE_START, hops=1, include_disputed=True)
+    assert [(e["src"], e["disputed"]) for e in focus["edges"] if e["kind"] == "calls"] == [(GO, True)]
+    assert not [e for e in services.focus_graph(wid, ENGINE_START, hops=1)["edges"] if e["kind"] == "calls"]
+    links = services.module_graph(wid, level="file", include_disputed=True)["edges"]
+    calls = [(e["count"], e["disputed"]) for e in links if e["kind"] == "calls"]
+    assert calls == [(2, 1)]  # go -> make and go -> Engine.start, the second disputed
+    plain = services.module_graph(wid, level="file")["edges"]
+    assert [(e["count"], e["disputed"]) for e in plain if e["kind"] == "calls"] == [(1, 0)]

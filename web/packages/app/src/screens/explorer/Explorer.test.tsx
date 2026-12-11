@@ -1030,6 +1030,7 @@ describe("pruneCalls", () => {
       confidence: "high" as const,
       resolver: "jedi",
       line: 1,
+      disputed: false,
     });
     const tree = buildCallTree({
       root: "py:m.py:a",
@@ -1049,7 +1050,14 @@ describe("pruneCalls", () => {
 describe("buildCallTree", () => {
   it("stops at a symbol it already expanded, so recursion ends", () => {
     const n = (id: string) => ({ id, name: id, path: "m.py", kind: "function", depth: 0 });
-    const e = (src: string, dst: string) => ({ src, dst, confidence: "high" as const, resolver: "jedi", line: 1 });
+    const e = (src: string, dst: string) => ({
+      src,
+      dst,
+      confidence: "high" as const,
+      resolver: "jedi",
+      line: 1,
+      disputed: false,
+    });
     const tree = buildCallTree({
       root: "a",
       direction: "out",

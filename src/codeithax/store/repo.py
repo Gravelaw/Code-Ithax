@@ -73,6 +73,7 @@ class EdgeRow:
     args: str | None
     other_kind: str = ""
     other_parent: str | None = None  # the id of the class, namespace or function the other symbol is in
+    disputed: bool = False  # a precise indexer looked at it and did not confirm it (IDX-07)
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,6 +102,7 @@ class SiteRow:
     resolver: str
     user_kind: str = ""
     lang: str = ""
+    disputed: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -838,15 +840,27 @@ class Store:
                 )  # fmt: skip
                 done.append(ref_id)
             self._refresh_edges(c)  # sets every edge whose evidence changed back to active
+            # An edge is disputed only when the indexer checked every site of it in this file and confirmed
+            # none: a site it could not place still stands for the edge.
+            looked, confirmed = set(checked), set(done)
             disputed = 0
-            for ref_id in sorted(set(checked) - set(done)):
-                disputed += c.execute(
-                    """UPDATE idx.edges SET state=1 WHERE state=0 AND confidence=? AND kind=? AND id IN (
-                         SELECT e.id FROM idx.refs r JOIN idx.edges e
-                           ON e.src=r.src AND e.dst=r.dst AND e.kind=r.kind
-                         WHERE r.id=? AND r.file_id=?)""",
-                    (int(Confidence.LOW), int(EdgeKind.CALLS), ref_id, f[0]),
-                ).rowcount
+            for edge_id, src, dst in c.execute(
+                f"""SELECT DISTINCT e.id, e.src, e.dst FROM idx.refs r JOIN idx.edges e
+                      ON e.src=r.src AND e.dst=r.dst AND e.kind=r.kind
+                    WHERE r.file_id=? AND e.state=0 AND e.confidence=? AND e.kind=?
+                      AND r.id IN ({",".join("?" * len(looked - confirmed))})""",
+                (f[0], int(Confidence.LOW), int(EdgeKind.CALLS), *sorted(looked - confirmed)),
+            ).fetchall():
+                sites = {
+                    int(r[0])
+                    for r in c.execute(
+                        "SELECT id FROM idx.refs WHERE file_id=? AND src=? AND dst=? AND kind=?",
+                        (f[0], src, dst, int(EdgeKind.CALLS)),
+                    )
+                }
+                if sites <= looked and not sites & confirmed:
+                    c.execute("UPDATE idx.edges SET state=1 WHERE id=?", (edge_id,))
+                    disputed += 1
         return done, disputed
 
     def resolve_pending(self) -> int:
@@ -1000,13 +1014,15 @@ class Store:
         kinds: Sequence[EdgeKind] = (),
         user_kinds: Sequence[SymbolKind] = (),
         langs: Sequence[str] = (),
+        include_disputed: bool = False,
     ) -> tuple[int, list[SiteRow]]:
         """Every place that uses a symbol (calls, imports, inherits; not containment), by file and
         line, at ``min_confidence`` or above, and how many there are in all. ``kinds`` (edge kinds),
         ``user_kinds`` (the kind of the using symbol) and ``langs`` (the language of the file the use
-        is in) narrow them when given, before paging."""
-        target = "e.dst=(SELECT id FROM idx.strs WHERE s=?) AND e.kind<>? AND e.state=0 AND ev.confidence>=?"
-        params: tuple[Any, ...] = (symbol_id, int(EdgeKind.CONTAINS), int(min_confidence))
+        is in) narrow them when given, before paging. Uses on disputed edges are left out unless
+        ``include_disputed``."""
+        target = "e.dst=(SELECT id FROM idx.strs WHERE s=?) AND e.kind<>? AND e.state<=? AND ev.confidence>=?"
+        params: tuple[Any, ...] = (symbol_id, int(EdgeKind.CONTAINS), int(include_disputed), int(min_confidence))
         if kinds:
             target += f" AND e.kind IN ({','.join('?' * len(kinds))})"
             params += tuple(int(k) for k in kinds)
@@ -1027,7 +1043,7 @@ class Store:
             )
             rows = self._read(
                 f"""SELECT us.s AS user_id, un.s AS user_name, fp.s AS path, ev.line, e.kind, ev.confidence,
-                           ev.resolver, u.kind AS user_kind, f.lang
+                           ev.resolver, u.kind AS user_kind, f.lang, e.state
                     FROM idx.edges e
                     JOIN idx.edge_evidence ev ON ev.edge_id=e.id
                     JOIN idx.strs us ON us.id=e.src
@@ -1050,6 +1066,7 @@ class Store:
                 Resolver(r["resolver"]).name.lower(),
                 SymbolKind(r["user_kind"]).name.lower(),
                 r["lang"],
+                bool(r["state"]),
             )
             for r in rows
         ]
@@ -1070,14 +1087,16 @@ class Store:
         direction: str,
         kinds: Iterable[EdgeKind] = (EdgeKind.CALLS,),
         min_confidence: Confidence = Confidence.LOW,
+        include_disputed: bool = False,
     ) -> list[EdgeRow]:
-        """A symbol's edges of these kinds, one way, at ``min_confidence`` or above, by first line."""
+        """A symbol's edges of these kinds, one way, at ``min_confidence`` or above, by first line;
+        disputed ones only with ``include_disputed``."""
         mine, other = ("src", "dst") if direction == "out" else ("dst", "src")
         kind_list = [int(k) for k in kinds]
         marks = ",".join("?" * len(kind_list))
         rows = self._read(
             f"""SELECT os.s AS other_id, n.s AS other_name, fp.s AS other_path, sy.kind AS other_kind,
-                       pp.s AS other_parent, e.kind, e.confidence, e.resolver,
+                       pp.s AS other_parent, e.kind, e.confidence, e.resolver, e.state,
                        (SELECT ev.line FROM idx.edge_evidence ev WHERE ev.edge_id=e.id
                         ORDER BY ev.line LIMIT 1) AS line,
                        (SELECT ev.args FROM idx.edge_evidence ev WHERE ev.edge_id=e.id
@@ -1089,10 +1108,10 @@ class Store:
                 JOIN idx.files f ON f.id=sy.file_id
                 JOIN idx.strs fp ON fp.id=f.path_sid
                 LEFT JOIN idx.strs pp ON pp.id=sy.parent_sid
-                WHERE e.{mine}=(SELECT id FROM idx.strs WHERE s=?) AND e.kind IN ({marks}) AND e.state=0
+                WHERE e.{mine}=(SELECT id FROM idx.strs WHERE s=?) AND e.kind IN ({marks}) AND e.state<=?
                   AND e.confidence>=?
                 ORDER BY line""",
-            (symbol_id, *kind_list, int(min_confidence)),
+            (symbol_id, *kind_list, int(include_disputed), int(min_confidence)),
         )
         return [
             EdgeRow(
@@ -1106,12 +1125,18 @@ class Store:
                 r["args"],
                 SymbolKind(r["other_kind"]).name.lower(),
                 r["other_parent"],
+                bool(r["state"]),
             )
             for r in rows
         ]
 
     def edges_of(
-        self, symbol_ids: Sequence[str], direction: str, kinds: Iterable[EdgeKind], min_confidence: Confidence
+        self,
+        symbol_ids: Sequence[str],
+        direction: str,
+        kinds: Iterable[EdgeKind],
+        min_confidence: Confidence,
+        include_disputed: bool = False,
     ) -> list[tuple[str, EdgeRow]]:
         """Edges of many symbols in one query, as (symbol id, edge) pairs, at ``min_confidence`` or above:
         a breadth-first walk asks once per hop instead of once per node."""
@@ -1125,7 +1150,7 @@ class Store:
             rows += self._read(
                 f"""SELECT ms.s AS mine_id, os.s AS other_id, n.s AS other_name, fp.s AS other_path,
                            sy.kind AS other_kind, pp.s AS other_parent, e.kind, e.confidence, e.resolver,
-                           (SELECT MIN(ev.line) FROM idx.edge_evidence ev WHERE ev.edge_id=e.id) AS line
+                           e.state, (SELECT MIN(ev.line) FROM idx.edge_evidence ev WHERE ev.edge_id=e.id) AS line
                     FROM idx.strs ms
                     JOIN idx.edges e ON e.{mine}=ms.id
                     JOIN idx.strs os ON os.id=e.{other}
@@ -1135,9 +1160,9 @@ class Store:
                     JOIN idx.strs fp ON fp.id=f.path_sid
                     LEFT JOIN idx.strs pp ON pp.id=sy.parent_sid
                     WHERE ms.s IN ({",".join("?" * len(chunk))}) AND e.kind IN ({",".join("?" * len(kind_list))})
-                      AND e.state=0 AND e.confidence>=?
+                      AND e.state<=? AND e.confidence>=?
                     ORDER BY ms.s, line""",
-                (*chunk, *kind_list, int(min_confidence)),
+                (*chunk, *kind_list, int(include_disputed), int(min_confidence)),
             )
         # A walk near the node cap reads tens of thousands of rows: plain lookups, not enum calls, name
         # the codes (NFR-03).
@@ -1155,6 +1180,7 @@ class Store:
                     None,
                     _SYMBOL_NAMES[other_kind],
                     other_parent,
+                    state == 1,
                 ),
             )
             for (
@@ -1167,25 +1193,29 @@ class Store:
                 kind,
                 confidence,
                 resolver,
+                state,
                 line,
             ) in map(tuple, rows)
         ]
 
-    def file_links(self, kinds: Sequence[EdgeKind], min_confidence: Confidence) -> list[tuple[str, str, str, int]]:
-        """Edges between symbols in different files, counted per (source file, target file, kind)."""
+    def file_links(
+        self, kinds: Sequence[EdgeKind], min_confidence: Confidence, include_disputed: bool = False
+    ) -> list[tuple[str, str, str, int, int]]:
+        """Edges between symbols in different files, counted per (source file, target file, kind), with
+        how many of them are disputed (none unless ``include_disputed``)."""
         marks = ",".join("?" * len(kinds))
         rows = self._read(
-            f"""SELECT sp.s, dp.s, e.kind, COUNT(*)
+            f"""SELECT sp.s, dp.s, e.kind, COUNT(*), SUM(e.state)
                 FROM idx.edges e
                 JOIN idx.symbols s ON s.sid=e.src JOIN idx.files sf ON sf.id=s.file_id
                 JOIN idx.strs sp ON sp.id=sf.path_sid
                 JOIN idx.symbols d ON d.sid=e.dst JOIN idx.files df ON df.id=d.file_id
                 JOIN idx.strs dp ON dp.id=df.path_sid
-                WHERE e.state=0 AND e.kind IN ({marks}) AND e.confidence>=? AND sf.id<>df.id
+                WHERE e.state<=? AND e.kind IN ({marks}) AND e.confidence>=? AND sf.id<>df.id
                 GROUP BY sp.s, dp.s, e.kind""",
-            (*[int(k) for k in kinds], int(min_confidence)),
+            (int(include_disputed), *[int(k) for k in kinds], int(min_confidence)),
         )
-        return [(str(r[0]), str(r[1]), EdgeKind(r[2]).name.lower(), int(r[3])) for r in rows]
+        return [(str(r[0]), str(r[1]), EdgeKind(r[2]).name.lower(), int(r[3]), int(r[4])) for r in rows]
 
     def symbol_counts(self) -> dict[str, int]:
         """Path -> number of symbols in the file (its module symbol included)."""

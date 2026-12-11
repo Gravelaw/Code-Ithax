@@ -45,6 +45,7 @@ class EdgeOut(BaseModel):
     args: str | None
     other_kind: str
     other_parent: str | None
+    disputed: bool  # a precise indexer checked it and did not confirm it; only with include_disputed
 
 
 class SymbolSearchOut(BaseModel):
@@ -115,6 +116,7 @@ class SiteOut(BaseModel):
     resolver: str
     user_kind: str
     lang: str
+    disputed: bool
 
 
 class ReferencesOut(BaseModel):
@@ -139,6 +141,7 @@ class CallEdgeOut(BaseModel):
     confidence: Literal["high", "medium", "low"]
     resolver: str
     line: int | None
+    disputed: bool
 
 
 class CallHierarchyOut(BaseModel):
@@ -166,6 +169,7 @@ class FocusEdgeOut(BaseModel):
     confidence: Literal["high", "medium", "low"]
     resolver: str
     line: int | None
+    disputed: bool
 
 
 class FocusGraphOut(BaseModel):
@@ -189,6 +193,7 @@ class ModuleEdgeOut(BaseModel):
     dst: str
     kind: str
     count: int
+    disputed: int  # how many of count are disputed edges (0 unless include_disputed)
 
 
 class ModuleGraphOut(BaseModel):

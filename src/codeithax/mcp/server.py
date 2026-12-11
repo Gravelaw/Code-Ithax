@@ -147,13 +147,16 @@ def build_mcp(backend: Backend) -> MCPServer:
         )
 
     @mcp.tool(description="One symbol: location, signature, docstring, children, callers and callees.")
-    async def get_symbol(workspace: str, symbol_id: str) -> Any:
-        return await backend.call("get_symbol", workspace=workspace, symbol_id=symbol_id)
+    async def get_symbol(workspace: str, symbol_id: str, include_disputed: bool = False) -> Any:
+        return await backend.call(
+            "get_symbol", workspace=workspace, symbol_id=symbol_id, include_disputed=include_disputed
+        )
 
     @mcp.tool(
         description="Edges of a symbol. direction 'in' (who uses it) or 'out' (what it uses); "
         "kinds from calls, reads, writes, inherits, imports, contains. min_confidence (low, medium or "
-        "high) drops less certain edges."
+        "high) drops less certain edges; include_disputed also returns edges a precise indexer checked and "
+        "did not confirm, marked disputed."
     )
     async def symbol_edges(
         workspace: str,
@@ -161,6 +164,7 @@ def build_mcp(backend: Backend) -> MCPServer:
         direction: str = "out",
         kinds: list[str] | None = None,
         min_confidence: str = "low",
+        include_disputed: bool = False,
     ) -> Any:
         return await backend.call(
             "symbol_edges",
@@ -169,6 +173,7 @@ def build_mcp(backend: Backend) -> MCPServer:
             direction=direction,
             kinds=kinds,
             min_confidence=min_confidence,
+            include_disputed=include_disputed,
         )
 
     @mcp.tool(description="Outline of one file: its top-level symbols and their members.")
@@ -223,7 +228,8 @@ def build_mcp(backend: Backend) -> MCPServer:
         "kinds (comma-separated edge kinds other than contains, e.g. 'calls,imports') keeps only those; "
         "symbol_kinds (e.g. 'function,method') "
         "keeps uses from those kinds of symbol; langs (e.g. 'py,ts') keeps uses in files of those languages. "
-        "total counts what is kept; page with offset."
+        "total counts what is kept; page with offset. include_disputed also returns uses a precise indexer "
+        "checked and did not confirm, marked disputed."
     )
     async def find_references(
         workspace: str,
@@ -234,6 +240,7 @@ def build_mcp(backend: Backend) -> MCPServer:
         kinds: str = "",
         symbol_kinds: str = "",
         langs: str = "",
+        include_disputed: bool = False,
     ) -> Any:
         return await backend.call(
             "find_references",
@@ -245,16 +252,23 @@ def build_mcp(backend: Backend) -> MCPServer:
             kinds=kinds,
             symbol_kinds=symbol_kinds,
             langs=langs,
+            include_disputed=include_disputed,
         )
 
     calls_help = (
         " depth is 1 to 5 levels; min_confidence (low, medium or high) drops less certain edges. Each node "
-        "is listed once with the level it was first reached at; truncated means limit nodes cut the walk."
+        "is listed once with the level it was first reached at; truncated means limit nodes cut the walk. "
+        "include_disputed also follows calls a precise indexer checked and did not confirm, marked disputed."
     )
 
     @mcp.tool(description="Who calls a symbol, and who calls those, as a graph of nodes and edges." + calls_help)
     async def get_callers(
-        workspace: str, symbol_id: str, depth: int = 1, min_confidence: str = "low", limit: int = 100
+        workspace: str,
+        symbol_id: str,
+        depth: int = 1,
+        min_confidence: str = "low",
+        limit: int = 100,
+        include_disputed: bool = False,
     ) -> Any:
         return await backend.call(
             "call_hierarchy",
@@ -264,11 +278,17 @@ def build_mcp(backend: Backend) -> MCPServer:
             depth=depth,
             min_confidence=min_confidence,
             limit=limit,
+            include_disputed=include_disputed,
         )
 
     @mcp.tool(description="What a symbol calls, and what those call, as a graph of nodes and edges." + calls_help)
     async def get_callees(
-        workspace: str, symbol_id: str, depth: int = 1, min_confidence: str = "low", limit: int = 100
+        workspace: str,
+        symbol_id: str,
+        depth: int = 1,
+        min_confidence: str = "low",
+        limit: int = 100,
+        include_disputed: bool = False,
     ) -> Any:
         return await backend.call(
             "call_hierarchy",
@@ -278,16 +298,24 @@ def build_mcp(backend: Backend) -> MCPServer:
             depth=depth,
             min_confidence=min_confidence,
             limit=limit,
+            include_disputed=include_disputed,
         )
 
     @mcp.tool(
         description="The neighbourhood of a symbol: every symbol within hops (1 to 3) edges of it, both ways "
         "(callers and callees, references, reads and writes, subclassing, imports, tests), each with the hop "
         "it was reached at, and the edges with kind, confidence and resolver. Narrow with min_confidence "
-        "or kinds (comma-separated, e.g. 'calls,inherits'); truncated means limit nodes cut the walk short."
+        "or kinds (comma-separated, e.g. 'calls,inherits'); truncated means limit nodes cut the walk short. "
+        "include_disputed also follows edges a precise indexer checked and did not confirm, marked disputed."
     )
     async def focus_graph(
-        workspace: str, symbol_id: str, hops: int = 2, min_confidence: str = "low", limit: int = 200, kinds: str = ""
+        workspace: str,
+        symbol_id: str,
+        hops: int = 2,
+        min_confidence: str = "low",
+        limit: int = 200,
+        kinds: str = "",
+        include_disputed: bool = False,
     ) -> Any:
         return await backend.call(
             "focus_graph",
@@ -297,16 +325,23 @@ def build_mcp(backend: Backend) -> MCPServer:
             min_confidence=min_confidence,
             limit=limit,
             kinds=kinds,
+            include_disputed=include_disputed,
         )
 
     @mcp.tool(
         description="The project's structure as a dependency graph: folders (level 'folder') or files "
         "(level 'file') under path_prefix, with links counting the calls, imports and subclassing between "
         "them. external_out/external_in count links that leave the prefix. Start at the top, then narrow "
-        "path_prefix to the folder you care about."
+        "path_prefix to the folder you care about. include_disputed also counts edges a precise indexer "
+        "checked and did not confirm; each link's disputed says how many of its count those are."
     )
     async def module_graph(
-        workspace: str, path_prefix: str = "", level: str = "folder", min_confidence: str = "low", limit: int = 200
+        workspace: str,
+        path_prefix: str = "",
+        level: str = "folder",
+        min_confidence: str = "low",
+        limit: int = 200,
+        include_disputed: bool = False,
     ) -> Any:
         return await backend.call(
             "module_graph",
@@ -315,6 +350,7 @@ def build_mcp(backend: Backend) -> MCPServer:
             level=level,
             min_confidence=min_confidence,
             limit=limit,
+            include_disputed=include_disputed,
         )
 
     @mcp.tool(

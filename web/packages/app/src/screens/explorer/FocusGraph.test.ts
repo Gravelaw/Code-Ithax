@@ -10,6 +10,7 @@ const edge = (src: string, dst: string) => ({
   confidence: "high" as const,
   resolver: "jedi",
   line: 1,
+  disputed: false,
 });
 
 describe("focus graph filters", () => {

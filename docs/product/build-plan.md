@@ -50,10 +50,12 @@ check (#50), review minors (#56).
    an unseen namespace are methods; self-includes; architecture C++ row); use the compilation
    database's include folders to break ties between headers with the same path suffix; `using`
    declarations and directives; C++ in the dogfood and benchmark scripts.
-3. In review (owner-approved): CI jobs `test-sqlite-min` (the suite on SQLite 3.43.0) and `bench` (NFR-01
-   to NFR-03 budgets on the 106,000-line project). The last item for G1.
-4. Phase 2, tests (TEST-*): the pytest adapter and test status per symbol, which also unblocks the
-   frontend's Tests filter.
+3. Done (#87): CI jobs `test-sqlite-min` (the suite on SQLite 3.43.0) and `bench` (NFR-01 to NFR-03
+   budgets on the 106,000-line project; on a hosted runner the focus graph took 120 ms of its 200 ms).
+4. In review: `include_disputed` on every edge, reference and graph read (REST and MCP; `disputed` on
+   each edge row, a count on module-graph links), for the frontend's toggle to show disputed edges.
+5. Phase 2, tests (TEST-*): the pytest adapter and test status per symbol, which also unblocks the
+   frontend's Tests filter; then call tracing during test runs as evidence that confirms calls.
 
 **Frontend lane** (restarted by the owner)
 
@@ -192,6 +194,8 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] Static and naming linkers; coverage linker mapping lines to symbols
 
+- [ ] Call tracing during pytest runs: a call that ran is runtime evidence for its edge, which confirms a low-confidence or disputed edge Jedi could not (owner's decision, 2026-12-11)
+
 - [ ] Vitest, Jest and Mocha adapters with per-test coverage jobs
 
 - [ ] GoogleTest, Catch2 and CTest adapters with LLVM per-test coverage; gcov fallback
@@ -273,6 +277,10 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 - [ ] Export: JSON, GraphML, DOT, Mermaid
 
 - [ ] Beta with 5–10 outside users on real repos; fix list; 1.0 release
+
+### Backlog: after 1.0
+
+- [ ] Pyright (or basedpyright) as an optional second precise checker for Python edges, beside Jedi: a whole-file pass whose answers upgrade or dispute edges as Jedi's do (owner's decision, 2026-12-11; Phase 4's on-demand LSP lookup covers single symbols only)
 
 ## Quality and testing strategy
 

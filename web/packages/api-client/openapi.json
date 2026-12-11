@@ -11,6 +11,9 @@
             ],
             "type": "string"
           },
+          "disputed": {
+            "type": "boolean"
+          },
           "dst": {
             "type": "string"
           },
@@ -36,7 +39,8 @@
           "dst",
           "confidence",
           "resolver",
-          "line"
+          "line",
+          "disputed"
         ],
         "type": "object"
       },
@@ -214,6 +218,9 @@
             ],
             "type": "string"
           },
+          "disputed": {
+            "type": "boolean"
+          },
           "kind": {
             "type": "string"
           },
@@ -263,7 +270,8 @@
           "line",
           "args",
           "other_kind",
-          "other_parent"
+          "other_parent",
+          "disputed"
         ],
         "type": "object"
       },
@@ -439,6 +447,9 @@
             ],
             "type": "string"
           },
+          "disputed": {
+            "type": "boolean"
+          },
           "dst": {
             "type": "string"
           },
@@ -468,7 +479,8 @@
           "kind",
           "confidence",
           "resolver",
-          "line"
+          "line",
+          "disputed"
         ],
         "type": "object"
       },
@@ -667,6 +679,9 @@
           "count": {
             "type": "integer"
           },
+          "disputed": {
+            "type": "integer"
+          },
           "dst": {
             "type": "string"
           },
@@ -681,7 +696,8 @@
           "src",
           "dst",
           "kind",
-          "count"
+          "count",
+          "disputed"
         ],
         "type": "object"
       },
@@ -981,6 +997,9 @@
             ],
             "type": "string"
           },
+          "disputed": {
+            "type": "boolean"
+          },
           "kind": {
             "type": "string"
           },
@@ -1022,7 +1041,8 @@
           "confidence",
           "resolver",
           "user_kind",
-          "lang"
+          "lang",
+          "disputed"
         ],
         "type": "object"
       },
@@ -1829,6 +1849,15 @@
               "default": "",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "include_disputed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -1903,6 +1932,15 @@
             "schema": {
               "default": 200,
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_disputed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
             }
           }
         ],
@@ -2212,7 +2250,7 @@
     },
     "/api/v1/ws/{ws}/references": {
       "get": {
-        "description": "Every place that uses a symbol, at min_confidence or above. kinds (edge kinds), symbol_kinds\n(the using symbol's kind) and langs (the file's language) are comma-separated filters.",
+        "description": "Every place that uses a symbol, at min_confidence or above. kinds (edge kinds), symbol_kinds\n(the using symbol's kind) and langs (the file's language) are comma-separated filters; uses on\ndisputed edges only with include_disputed.",
         "operationId": "references_api_v1_ws__ws__references_get",
         "parameters": [
           {
@@ -2283,6 +2321,15 @@
             "schema": {
               "default": "",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_disputed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
             }
           }
         ],
@@ -2474,6 +2521,7 @@
     },
     "/api/v1/ws/{ws}/symbol": {
       "get": {
+        "description": "A symbol with its children, callers and callees; disputed calls only with include_disputed.",
         "operationId": "symbol_api_v1_ws__ws__symbol_get",
         "parameters": [
           {
@@ -2490,6 +2538,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_disputed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
             }
           }
         ],
@@ -2574,6 +2631,15 @@
               "default": 200,
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "include_disputed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -2646,6 +2712,15 @@
             "schema": {
               "default": "low",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_disputed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
             }
           }
         ],

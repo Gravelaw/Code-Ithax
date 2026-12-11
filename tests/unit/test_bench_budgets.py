@@ -50,3 +50,12 @@ def test_a_module_is_twenty_lines(tmp_path: Path) -> None:
     bench.make_project(tmp_path, 10)  # the size check in main counts 20 lines a module
     lines = sum(f.read_text().count("\n") + 1 for f in (tmp_path / "pkg").glob("m*.py"))
     assert lines == 200
+
+
+def test_check_fails_a_run_over_budget(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(bench, "bench", lambda n: FAST | {"focus2": 250.0})
+    assert bench.main(["--check", "5300"]) == 1
+    assert "over budget: focus2=250.000 > 200.0" in capsys.readouterr().err
+    assert bench.main(["5300"]) == 0  # without --check a miss is printed, not fatal
+    monkeypatch.setattr(bench, "bench", lambda n: FAST)
+    assert bench.main(["--check", "5300"]) == 0
