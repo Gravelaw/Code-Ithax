@@ -136,24 +136,26 @@ def test_run_of_everything_discovers_first_and_yields_one_result_per_test(fake: 
     assert sorted(r.status for r in got) == ["failed", "passed", "passed", "skipped"]
 
 
-def test_run_of_everything_folds_templates_and_gives_hook_failures_to_their_tests(fake: Callable[..., Fake]) -> None:
-    fake("vitest-each-list.json")
-    v = VitestAdapter()
-    template, sibling = v.discover(PROJ)
-    fake("vitest-each-run.json")
+def test_run_of_everything_folds_templates_and_gives_hook_failures_to_their_tests(
+    fake: Callable[..., Fake], tmp_path: Path
+) -> None:
+    ok = RunResult(0, b"", b"")
+    fake([("vitest-each-list.json", ok)])
+    template, sibling = VitestAdapter().discover(PROJ)
+    f = fake([("vitest-each-list.json", ok), ("vitest-each-run.json", ok)])
+    v = VitestAdapter()  # a fresh adapter: the full run discovers first
     assert [(r.test_id, r.status) for r in v.run(PROJ, [], RunOptions())] == [
         (template.id, "passed"),
         (sibling.id, "failed"),
     ]
+    assert len(f.calls) == 2
     # Mocha (project/mh/hook.spec.js): a throwing beforeEach in "h" keeps "h t" and "h u" from
-    # running; a full run still yields one result for each.
-    m = MochaAdapter()
-    m._known[PROJ.root] = [
-        Case(id=f"mh/hook.spec.js::{t}", framework="mocha", file="mh/hook.spec.js", name=t)
-        for t in ("h t", "h u", "ok v")
-    ]
-    fake("mocha-hook.json")
-    got = [(r.test_id.split("::")[1], r.status) for r in m.run(PROJ, [], RunOptions())]
+    # running; a full run still yields one result for each. Its dry run lists all three.
+    dry = tmp_path / "dry.json"
+    file = "/work/proj/mh/hook.spec.js"
+    dry.write_text(json.dumps({"tests": [{"fullTitle": t, "file": file} for t in ("h t", "h u", "ok v")]}))
+    fake([(str(dry), ok), ("mocha-hook.json", ok)])
+    got = [(r.test_id.split("::")[1], r.status) for r in MochaAdapter().run(PROJ, [], RunOptions())]
     assert got == [("h t", "error"), ("h u", "error"), ("ok v", "passed")]
 
 
@@ -176,19 +178,44 @@ def test_a_file_that_fails_to_load_is_broken_and_the_rest_are_still_found(fake: 
         b"    at Object.<anonymous> (/work/proj/mb/bad.spec.js:1:7)\n"
         b"    at Module._compile (node:internal/modules/cjs/loader:1781:14)"
     )
-    f = fake([(None, RunResult(1, b"", mocha)), ("mocha-dry.json", RunResult(0, b"", b""))])
+    ok = RunResult(0, b"", b"")
+    f = fake([(None, RunResult(1, b"", mocha)), ("mocha-dry.json", ok)])
     m = MochaAdapter()
     cases = m.discover(PROJ)
     assert f.calls[1]["cmd"][-2:] == ["--ignore", "mb/bad.spec.js"]
     assert [c.id for c in cases if c.error] == ["mb/bad.spec.js"]
-    # A full run leaves the broken file out and reports it as an error.
+    # A run of chosen tests leaves the broken file out (Mocha's rc `spec` would load it).
     f = fake("mocha-run.json")
+    assert [r.status for r in m.run(PROJ, [cases[0]], RunOptions())] == ["passed"]
+    assert f.calls[0]["cmd"][-2:] == ["--ignore", "mb/bad.spec.js"]
+    # A full run discovers afresh, leaves the broken file out and reports it as an error.
+    f = fake([(None, RunResult(1, b"", mocha)), ("mocha-dry.json", ok), ("mocha-run.json", ok)])
     got = {r.test_id: r.status for r in m.run(PROJ, [], RunOptions())}
-    assert got["mb/bad.spec.js"] == "error" and f.calls[0]["cmd"][-2:] == ["--ignore", "mb/bad.spec.js"]
+    assert got["mb/bad.spec.js"] == "error" and f.calls[2]["cmd"][-2:] == ["--ignore", "mb/bad.spec.js"]
     # So does a coverage run (Mocha's rc `spec` would load it again).
     f = fake("mocha-run.json", coverage="coverage-c8.json")
     m.coverage(PROJ, cases[0], RunOptions())
     assert f.calls[0]["cmd"][-2:] == ["--ignore", "mb/bad.spec.js"]
+
+
+def test_a_broken_source_module_marks_the_test_file_that_imported_it(fake: Callable[..., Fake]) -> None:
+    # Real Mocha 12 output when t/a.spec.js requires src/util.js, which has a syntax error.
+    out = (
+        b"\n Exception during run: /work/proj/src/util.js:2\n\n\n\nSyntaxError: Unexpected end of input\n"
+        b"    at wrapSafe (node:internal/modules/cjs/loader:1713:18)\n"
+        b"    at require (node:internal/modules/helpers:147:16)\n"
+        b"    at Object.<anonymous> (/work/proj/t/a.spec.js:1:11)\n"
+    )
+    ok = RunResult(0, b"", b"")
+    fail = RunResult(1, b"", out)
+    f = fake([(None, fail), (None, fail), ("mocha-dry.json", ok)])
+    cases = MochaAdapter().discover(PROJ)
+    assert f.calls[1]["cmd"][-2:] == ["--ignore", "src/util.js"]
+    assert f.calls[2]["cmd"][-4:] == ["--ignore", "src/util.js", "--ignore", "t/a.spec.js"]
+    # The test file is broken; the source module is no test, so it is not reported.
+    assert [(c.id, (c.error or "").splitlines()[0]) for c in cases if c.error] == [
+        ("t/a.spec.js", "Exception during run: /work/proj/src/util.js:2")
+    ]
 
 
 def test_a_listing_that_fails_without_naming_a_file_raises(fake: Callable[..., Fake]) -> None:

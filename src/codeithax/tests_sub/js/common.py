@@ -279,11 +279,13 @@ def select(results: list[TestResult], wanted: list[TestCase], known: Collection[
 _SOURCE_AT = re.compile(r"(?:file://)?((?:/|[A-Za-z]:[\\/])[^\s()'\"]+?\.[cm]?[jt]sx?):\d+")
 
 
-def failing_file(output: str, root: Path, among: Collection[str] = ()) -> str | None:
-    """The project file that the runner output names first, outside node_modules: the test file
-    that failed to load, when a whole listing failed. With `among`, only those files count."""
+def failing_files(output: str, root: Path) -> list[str]:
+    """The project files the runner output names, in order and once each, outside node_modules:
+    first the file that failed to load, then those down its stack (the test file that imported
+    it, when it is a source module)."""
+    seen: list[str] = []
     for m in _SOURCE_AT.finditer(output):
         rel = rel_path(m.group(1), root)
-        if rel is not None and (not among or rel in among):
-            return rel
-    return None
+        if rel is not None and rel not in seen:
+            seen.append(rel)
+    return seen

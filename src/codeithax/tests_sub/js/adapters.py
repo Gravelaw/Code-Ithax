@@ -17,7 +17,7 @@ from pathlib import Path
 
 from codeithax.lang.base import CoverageData, RunOptions, SubProject, TestCase, TestResult
 from codeithax.runner.limits import Limits, RunResult, run_limited
-from codeithax.tests_sub.js.common import Command, failing_file
+from codeithax.tests_sub.js.common import Command, failing_files
 from codeithax.tests_sub.js.runners import Jest, JsRunner, Mocha, Vitest
 
 
@@ -57,15 +57,16 @@ class JsAdapter:
     def discover(self, project: SubProject, opts: RunOptions | None = None) -> list[TestCase]:
         """Every test of the project. A test file that fails to load is a broken test (`error`
         set, ADR-32) and the rest are still found: Vitest and Mocha abort a whole listing on one
-        such file, so the file their output names is left out and the listing run again."""
+        such file, so the file their output names is left out and the listing run again. When
+        the named file is a source module a test file imports, leaving it out changes nothing
+        and the output names it again: then the next project file down the stack, the test file
+        that loaded it, is left out instead, and the source module is not reported."""
         opts = opts or RunOptions(timeout_s=120)
-        broken: dict[str, str] = {}
+        excluded: dict[str, str] = {}  # file -> the output that named it
+        useless: set[str] = set()  # left out, yet named again: not a test file
         while True:
             with tempfile.TemporaryDirectory(prefix=f"codeithax-{self.framework}-") as tmp:
-                cmd = self.runner.discover_command(project, Path(tmp))
-                cmd = Command(
-                    [*cmd.argv, *self.runner.exclude_args(broken)], cmd.cwd, cmd.report, cmd.coverage_dir, cmd.env
-                )
+                cmd = self._without(self.runner.discover_command(project, Path(tmp)), excluded)
                 res, report = self._exec(project, cmd, opts)
             try:
                 cases = self.runner.parse_discovery(report, project) if report is not None else None
@@ -74,13 +75,22 @@ class JsAdapter:
             if cases is not None:
                 break
             output = _output(res)
-            bad = None if res.timed_out else failing_file(output, project.root)
-            if bad is None or bad in broken or len(broken) >= self.MAX_BROKEN:
+            named = [] if res.timed_out else failing_files(output, project.root)
+            if named and named[0] in excluded:
+                useless.add(named[0])
+            bad = next((f for f in named if f not in excluded), None)
+            if bad is None or len(excluded) >= self.MAX_BROKEN:
                 raise self._fail("list the tests", res)
-            broken[bad] = output[:2000]
+            excluded[bad] = output[:2000]
+        broken = {f: why for f, why in excluded.items() if f not in useless}
         cases += [TestCase(id=f, framework=self.framework, file=f, name=f, error=why) for f, why in broken.items()]
         self._known[project.root] = cases
         return cases
+
+    def _without(self, cmd: Command, files: Collection[str]) -> Command:
+        """`cmd` with `files` left out (a no-op for Jest)."""
+        argv = [*cmd.argv, *self.runner.exclude_args(files)]
+        return Command(argv, cmd.cwd, cmd.report, cmd.coverage_dir, cmd.env)
 
     def _discovered(self, project: SubProject, opts: RunOptions) -> list[TestCase]:
         if project.root not in self._known:
@@ -88,11 +98,11 @@ class JsAdapter:
         return self._known[project.root]
 
     def run(self, project: SubProject, tests: list[TestCase], opts: RunOptions) -> Iterator[TestResult]:
-        """Run `tests`, or every test when the list is empty (the tests of the last discovery,
-        discovering first if there was none). Each asked test yields one result: a test.each
+        """Run `tests`, or every test when the list is empty (discovered afresh first, so tests
+        added or fixed since the last discovery count). Each asked test yields one result: a test.each
         template folds its rows, a test that never reported yields `error`, and so does a broken
         test, which is left out of the run. A run that wrote no report raises RuntimeError."""
-        cases = tests or self._discovered(project, opts)
+        cases = tests or self.discover(project, opts)  # afresh: tests added or fixed since count
         known = {c.id for c in self._known.get(project.root, [])} | {t.id for t in cases}
         broken = [c for c in cases if c.error]
         runnable = [c for c in cases if not c.error]
@@ -101,11 +111,8 @@ class JsAdapter:
             return
         with tempfile.TemporaryDirectory(prefix=f"codeithax-{self.framework}-") as tmp:
             cmd = self.runner.run_command(project, runnable if tests else [], Path(tmp))
-            if not tests:
-                skip = {c.file for c in broken}
-                cmd = Command(
-                    [*cmd.argv, *self.runner.exclude_args(skip)], cmd.cwd, cmd.report, cmd.coverage_dir, cmd.env
-                )
+            # Broken files stay out of every run: Mocha's rc `spec` would load them again.
+            cmd = self._without(cmd, {c.file for c in [*broken, *self._known.get(project.root, [])] if c.error})
             res, report = self._exec(project, cmd, opts)
         try:
             results = self.runner.parse_results(report, project, runnable, known) if report is not None else None
@@ -140,10 +147,7 @@ class JsAdapter:
         test_files = test_files or {c.file for c in found or []}
         broken = {c.file for c in found or [] if c.error}
         with tempfile.TemporaryDirectory(prefix=f"codeithax-{self.framework}-") as tmp:
-            cmd = self.runner.coverage_command(project, test, Path(tmp))
-            cmd = Command(
-                [*cmd.argv, *self.runner.exclude_args(broken)], cmd.cwd, cmd.report, cmd.coverage_dir, cmd.env
-            )
+            cmd = self._without(self.runner.coverage_command(project, test, Path(tmp)), broken)
             res, report = self._exec(project, cmd, opts)
             final = cmd.coverage_dir / "coverage-final.json" if cmd.coverage_dir is not None else None
             raw = final.read_bytes() if final is not None and final.is_file() else None
