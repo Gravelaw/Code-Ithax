@@ -1288,7 +1288,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
     changed here too and its `updated_at` is newer, in which case the note is written over the file; a
     note whose file was never written gets one. A note whose file was synced and is now gone is deleted
     only by an explicit sync, and only while the folder holds other note files; it is logged and
-    published as `note.deleted`. A pass keeps it and counts it as `missing`, so a checkout of a branch
+    published as `note.deleted`; notes read from files are published as `note.updated`. A file that is
+    there but skipped (a link, too large, unreadable) never counts as removed. A pass keeps it and counts it as `missing`, so a checkout of a branch
     without the folder, a stash or a clean deletes nothing. A file that is not a valid note (bad JSON, a
     name that is not a 32-hex note ID, wrong field types, a body or tags `POST /notes` would refuse,
     over 1 MB, a link) and a file with a private note's ID are left alone and counted as skipped.

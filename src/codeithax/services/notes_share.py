@@ -143,21 +143,25 @@ def export(ws: Workspace, note_id: str) -> None:
     ws.store.update_note(note_id, {"synced_hash": _digest(data)})
 
 
-def sync(ws: Workspace, deletions: bool = False) -> tuple[dict[str, int], list[str]]:
+def sync(ws: Workspace, deletions: bool = False) -> tuple[dict[str, int], list[str], list[str]]:
     """Bring the folder and state.db together (see the module docstring). Returns the counts of what
-    changed and the IDs of the notes deleted. A note whose file was synced and is gone is deleted only
-    when ``deletions`` is set (an explicit sync) and the folder holds other note files; otherwise it is
-    kept and counted as ``missing``, so a checkout or a clean that removes the files deletes nothing."""
+    changed, the IDs of the notes deleted and the IDs of the notes read from their files. A note whose
+    file was synced and is gone is deleted only when ``deletions`` is set (an explicit sync) and the
+    folder holds other note files; otherwise it is kept and counted as ``missing``, so a checkout or a
+    clean that removes the files deletes nothing. A file that is there but skipped is never gone."""
     counts = {"read": 0, "written": 0, "deleted": 0, "skipped": 0, "missing": 0}
     gone: list[str] = []
+    came: list[str] = []
     if not enabled(ws):
-        return counts, gone
+        return counts, gone, came
     if (folder := _safe_folder(ws)) is None:
         counts["skipped"] += 1
-        return counts, gone
+        return counts, gone, came
     files: dict[str, bytes] = {}
+    present: set[str] = set()  # every file name there, read or skipped: a skipped file is no deletion
     if folder.is_dir():
         for path in sorted(folder.glob("*.json")):
+            present.add(path.stem)
             try:
                 if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_FILE:
                     counts["skipped"] += 1
@@ -190,23 +194,24 @@ def sync(ws: Workspace, deletions: bool = False) -> tuple[dict[str, int], list[s
             continue
         ws.store.put_note(theirs)
         counts["read"] += 1
+        came.append(name)
     for note_id, note in local.items():
-        if note_id in files:
+        if note_id in present:
             continue
         if note["synced_hash"] is None:
             export(ws, note_id)
             counts["written"] += 1
-        elif deletions and files:  # its file was there and someone removed it
+        elif deletions and present:  # its file was there and someone removed it
             ws.store.delete_note(note_id)
             log.info("note %s deleted: its file was removed", note_id)
             counts["deleted"] += 1
             gone.append(note_id)
         else:
             counts["missing"] += 1
-    return counts, gone
+    return counts, gone, came
 
 
-def set_enabled(ws: Workspace, on: bool) -> dict[str, Any]:
+def set_enabled(ws: Workspace, on: bool) -> tuple[dict[str, Any], list[str]]:
     """Turn sharing on (and sync at once) or off. Turning it off leaves the files where they are and
     forgets what was written, so turning it on again writes every note afresh instead of reading a
     file removed meanwhile as a deletion."""
@@ -215,4 +220,5 @@ def set_enabled(ws: Workspace, on: bool) -> dict[str, Any]:
         for note in ws.store.notes():
             if note["synced_hash"] is not None:
                 ws.store.update_note(note["id"], {"synced_hash": None})
-    return {"enabled": on, **sync(ws)[0]}
+    counts, _, came = sync(ws)
+    return {"enabled": on, **counts}, came

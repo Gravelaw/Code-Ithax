@@ -355,8 +355,11 @@ def test_notes_shared_through_git_files(tmp_path: Path, services: Services) -> N
     (folder / "evil.json").write_text(json.dumps(dict(doc, id="evil")))
     bad = dict(doc, id="ef" * 16, anchor=dict(doc["anchor"], peers="not a list"))
     (folder / f"{bad['id']}.json").write_text(json.dumps(bad))
+    seq = services.bus.seq
     got = services.sync_notes(wid)
     assert got == {"enabled": True, "read": 2, "written": 0, "deleted": 1, "skipped": 3, "missing": 0}
+    events = {e.type: e.data["notes"] for e in services.bus.since(seq) or [] if e.type.startswith("note.")}
+    assert events["note.updated"] == sorted([before["id"], theirs["id"]]) and events["note.deleted"] == [third]
     assert services.get_note(wid, before["id"])["body"] == "Edited by a teammate"
     assert services.get_note(wid, theirs["id"])["body"] == "Their new note"
     with pytest.raises(CodeIthaxError):
@@ -472,6 +475,11 @@ def test_a_missing_notes_folder_deletes_no_note(tmp_path: Path, services: Servic
     _index(services, wid)
     assert services.get_note(wid, kept[0])["body"] == "note 0"  # a pass keeps it
     assert services.sync_notes(wid)["deleted"] == 1  # an explicit sync deletes it
+    big = folder / f"{kept[1]}.json"
+    big.write_bytes(b" " * 1_000_001)  # there but skipped: never read as removed
+    got = services.sync_notes(wid)
+    assert got["deleted"] == 0 and got["skipped"] == 1
+    assert services.get_note(wid, kept[1])["body"] == "note 1"
     with pytest.raises(CodeIthaxError):
         services.get_note(wid, kept[0])
 

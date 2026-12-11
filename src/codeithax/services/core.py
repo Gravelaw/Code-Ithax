@@ -185,12 +185,14 @@ class Services:
         """Keep notes on their symbols after a pass (NOTE-02); a failure is logged and never fails the pass."""
         try:
             with ws.index_lock, ws.notes_lock:  # never against an index another pass is part way through
-                notes_share.sync(ws)  # notes a pull brought, first, so they are placed too (ADR-46)
+                came = notes_share.sync(ws)[2]  # notes a pull brought, first, so they are placed too (ADR-46)
                 changed = notes.reanchor(ws)
-                notes_share.sync(ws)  # then the files of the notes that moved
+                came += notes_share.sync(ws)[2]  # then the files of the notes that moved
         except Exception:  # re-anchoring is a side effect of the pass: never fail it
             log.warning("re-anchoring notes failed", exc_info=True)
             return
+        if came:
+            self.bus.publish("note.updated", ws.id, notes=sorted(set(came)))
         if changed:
             self.bus.publish("note.anchor_changed", ws.id, notes=changed)
 
@@ -1062,15 +1064,20 @@ class Services:
         """Turn sharing through git on (writing and reading the files at once) or off."""
         ws = self.workspaces.get(wid)
         with ws.index_lock, ws.notes_lock:
-            return notes_share.set_enabled(ws, enabled)
+            got, came = notes_share.set_enabled(ws, enabled)
+        if came:
+            self.bus.publish("note.updated", ws.id, notes=came)
+        return got
 
     def sync_notes(self, wid: str) -> dict[str, Any]:
         """Read and write `.codeithax/notes` now, as after a pull; then place the notes that came in."""
         ws = self.workspaces.get(wid)
         with ws.index_lock, ws.notes_lock:
-            counts, gone = notes_share.sync(ws, deletions=True)
+            counts, gone, came = notes_share.sync(ws, deletions=True)
             changed = notes.reanchor(ws)
-            notes_share.sync(ws)
+            came += notes_share.sync(ws)[2]
+        if came:
+            self.bus.publish("note.updated", ws.id, notes=sorted(set(came)))
         if gone:
             self.bus.publish("note.deleted", ws.id, notes=gone)
         if changed:
