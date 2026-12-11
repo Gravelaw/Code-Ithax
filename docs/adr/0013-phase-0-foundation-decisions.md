@@ -313,6 +313,18 @@ posts its result: the prompt in the review and the owner's ability to re-review 
 author share a model family, so their blind spots overlap more than with Codex; the owner can still
 review any PR, and Codex resumes once its limit resets.
 
+**Addendum 2 (2026-12-11, by the repository owner): Claude review is the standing review.** After its
+usage limit reset, every Codex review failed with "couldn't find the commit": Codex cannot read this
+repository's SHA-256 objects (an open Codex report shows the same error on other SHA-256 repositories).
+The owner decided that the Claude review of the first addendum is now the standing review of every
+pull request, in place of Codex, and that the repository keeps its SHA-256 object format. The author no
+longer comments `@codex review`; after each push it starts the reviewer as described above, and its
+review body starts `Claude review of <head sha>`. Everything else in the first addendum stands: one
+review per head, the prompt quoted in the review, findings handled and resolved by AGENTS.md step 6,
+and an open P0 or P1 blocks the merge. This replaces the Codex parts of the decision above. What it
+rules out: a reviewer from another model family on every PR, unless Codex (or another tool) can read
+SHA-256 repositories later, which would need a new decision; the owner can still review any PR.
+
 ## ADR-27 Overview and call tree draw SVG from server-aggregated graphs; graph libraries wait for the focus graph
 
 Status: accepted 2026-12-10. Replaces ADR-05 (architecture doc) for the Overview (VIEW-01) and the call
