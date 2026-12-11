@@ -26,10 +26,11 @@ STATUSES = ("open", "resolved")
 STATES = ("attached", "moved", "needs_review")
 MAX_BODY = 100_000
 _TOKEN = re.compile(r"\w+|[^\w\s]")
+_INNER = frozenset({"anchor_fingerprint", "anchor_text", "anchor_peers", "synced_hash"})  # not served
 
 
 def _out(note: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in note.items() if k not in {"anchor_fingerprint", "anchor_text", "anchor_peers"}}
+    return {k: v for k, v in note.items() if k not in _INNER}
 
 
 def _lines(ws: Workspace, path: str) -> list[str]:
@@ -52,7 +53,9 @@ def _place(ws: Workspace, sym: SymbolRow) -> dict[str, Any]:
         "anchor_symbol": sym.id,
         "anchor_fingerprint": ws.store.body_hash(sym.id),
         "anchor_text": _text(ws, sym),
-        "anchor_peers": sorted(s.id for s in ws.store.symbols_in_file(sym.path) if s.id != sym.id),
+        "anchor_peers": {
+            sid: (h or b"").hex() for sid, h in sorted(ws.store.body_hashes_in_file(sym.path).items()) if sid != sym.id
+        },
     }
 
 
@@ -93,6 +96,7 @@ def add(ws: Workspace, symbol_id: str, body: str, tags: list[str], author: str, 
         "updated_at": at,
         **_place(ws, sym),
         "anchor_state": "attached",
+        "synced_hash": None,
     }
     ws.store.add_note(note)
     return get(ws, note_id)
@@ -175,7 +179,14 @@ def listing(
     return {"items": items, "total": len(items)}
 
 
-def _closest(ws: Workspace, old_id: str, text: str, peers: frozenset[str] | None) -> str | None:
+def _there_all_along(peers: dict[str, bytes | None], sid: str, body: bytes | None) -> bool:
+    """Whether ``sid`` was in the file when the note was placed. A peer whose fingerprint changed may be
+    another symbol that took its ID (ADR-16 duplicate suffixes renumber), so it counts only when its
+    fingerprint is the same as then, or was not kept."""
+    return sid in peers and (peers[sid] is None or peers[sid] == (body or b""))
+
+
+def _closest(ws: Workspace, old_id: str, text: str, peers: dict[str, bytes | None] | None) -> str | None:
     """The symbol of the old symbol's file, other than those the file held when the note was placed
     (``peers``) and the module, whose text, names set aside, is most like the note's stored text: at least
     ``LIKENESS`` alike, and no other as alike. None when ``peers`` is not known."""
@@ -191,8 +202,9 @@ def _closest(ws: Workspace, old_id: str, text: str, peers: frozenset[str] | None
     matcher = SequenceMatcher(None, autojunk=False)
     matcher.set_seq2(want)
     scored = []
+    bodies = ws.store.body_hashes_in_file(old.path)
     for sym in ws.store.symbols_in_file(old.path):
-        if sym.lang != old.lang or sym.id in peers or sym.kind == "module":
+        if sym.lang != old.lang or _there_all_along(peers, sym.id, bodies.get(sym.id)) or sym.kind == "module":
             continue
         matcher.set_seq1(_tokens(_text(ws, sym, lines), sym.name))
         if min(matcher.real_quick_ratio(), matcher.quick_ratio()) < LIKENESS:  # bounds first: ratio is slow
@@ -218,7 +230,8 @@ def reanchor(ws: Workspace) -> list[str]:
         if a.found:
             if a.state == "needs_review":  # the symbol is back
                 fields["anchor_state"] = "attached"
-            stale = a.body_now != a.fingerprint or a.peers is None  # edited in place, or stored before v9
+            # edited in place, or stored before the peers (state.db 9) or their fingerprints were kept
+            stale = a.body_now != a.fingerprint or a.peers is None or None in a.peers.values()
             if stale and (sym := store.get_symbol(a.symbol)) is not None:
                 fields |= _place(ws, sym)  # keep the fingerprint, text and peers current
         else:
@@ -226,7 +239,7 @@ def reanchor(ws: Workspace) -> list[str]:
             same = [
                 s
                 for s in (by_body.get(a.fingerprint, []) if a.fingerprint else [])
-                if s.startswith(lang) and (a.peers is None or s not in a.peers)  # not a twin there all along
+                if s.startswith(lang) and (a.peers is None or not _there_all_along(a.peers, s, a.fingerprint))
             ]
             target = same[0] if len(same) == 1 else _closest(ws, a.symbol, a.text, a.peers)
             if target is not None and (sym := store.get_symbol(target)) is not None:

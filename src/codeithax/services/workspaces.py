@@ -59,6 +59,9 @@ class Workspace:
     lock: OwnerLock
     # Held by every index pass, a job or the watcher's, so two never write the same files at once.
     index_lock: threading.Lock = field(default_factory=threading.Lock)
+    # Held while a note changes together with its shared file, and by every sync of .codeithax/notes, so
+    # a sync never reads a file its note is part way through changing (ADR-46). Taken after index_lock.
+    notes_lock: threading.RLock = field(default_factory=threading.RLock)
     # The job id of a full pass the watcher asked for that has not started its walk. The job clears it
     # once it holds index_lock, so a change after that asks for another pass, and one before it is not
     # queued twice. A job that ended without running (dropped at shutdown) no longer counts.

@@ -1262,3 +1262,53 @@ history is slow, so it cannot be redone on every request, and it must not run th
   peers on the next pass while its symbol is still there; until then it is placed by ID and
   fingerprint only. The likeness step reads the file once and skips a
   candidate whose quick bounds are under 0.8.
+- Addendum 2 (review of #159): peers are kept with their fingerprints then (`anchor_peers` holds ID ->
+  body hash). A peer counts as there all along only while its fingerprint is the same, since a duplicate
+  suffix can renumber (ADR-16: when the first of two `f` goes, `f~2` becomes `f`), and the note then
+  follows its symbol to the new ID. Peers stored as a plain list of IDs count by ID alone and are
+  refreshed with fingerprints on the next pass while the note's symbol is there.
+
+## ADR-46 Notes are shared through git as one JSON file each, synced by content hash
+
+- Status: accepted (2026-12-11).
+- Problem: NOTE-04 asks that teams share notes through git (any remote) with no sync server. Notes live in
+  state.db, outside the repository. Something must decide when a note becomes a file, when a file
+  becomes a note, what a file that vanished means, and which side wins when both changed.
+- Decision:
+  - Sharing is a per-workspace setting, off by default (`GET`/`PUT /notes/sharing`). While it is on,
+    every shared note (not private ones) is written to `.codeithax/notes/<id>.json` as soon as it is
+    added, edited, moved or re-anchored, and its file is removed when it is deleted. A file has sorted
+    keys, one field per line, `format_version` 1, the note's fields and its anchor (symbol, state,
+    fingerprint, text, peers), so changes merge line by line. Files are written whole through a
+    temporary file and a rename.
+  - state.db stores, per note, the SHA-256 of the file as last written or read (`synced_hash`, state.db
+    version 10). A sync (`POST /notes/sync`, on turning sharing on, and before and after re-anchoring
+    in every pass that was not cancelled) compares each file with it: an unchanged file is left alone
+    (and written again if the note changed here); a changed file replaces the note, unless the note
+    changed here too and its `updated_at` is newer, in which case the note is written over the file; a
+    note whose file was never written gets one. A note whose file was synced and is now gone is deleted
+    only by an explicit sync, and only while the folder holds other note files; it is logged and
+    published as `note.deleted`; notes read from files are published as `note.updated`. A file that is
+    there but skipped (a link, too large, unreadable) never counts as removed. A pass keeps it and counts it as `missing`, so a checkout of a branch
+    without the folder, a stash or a clean deletes nothing. A file that is not a valid note (bad JSON, a
+    name that is not a 32-hex note ID, wrong field types, a body or tags `POST /notes` would refuse,
+    over 1 MB, a link) and a file with a private note's ID are left alone and counted as skipped.
+  - The folder is never followed out of the workspace: when `.codeithax` or `.codeithax/notes` is a
+    link, or leads outside the workspace, nothing is read or written. A file is written as a new
+    temporary file in the folder and renamed over the note's name, so a link committed under that name
+    is replaced, never written through. A note's change and its file's write hold the workspace's notes
+    lock, which every sync holds too, so a sync never reads a file whose note is part way through a
+    change.
+  - Turning sharing off leaves the files and forgets every `synced_hash`, so turning it on again writes
+    every note afresh instead of reading a file removed meanwhile as a deletion.
+- Consequences: teammates share notes with plain commit, push and pull; Code-Ithax never runs git
+  itself. A pull's new and changed notes are read by the next index pass or an explicit sync; the
+  watcher ignores `.codeithax`, so a pull that changes only note files waits for one of them, and its
+  deletions wait for an explicit sync. Removing the last note file of a folder deletes nothing. Each note
+  is its own file, so two people's notes never conflict, and edits of one note conflict only on the
+  lines both changed, which git shows like any other conflict. When both sides edit one note between
+  syncs, the newer edit wins whole. Files carry the author name each note was written with.
+- Rules out, for now: a note deleted while sharing is off keeps its file and comes back when sharing
+  is turned on again (no tombstones); merging two edits of one note field by field, a sync server, encrypting files,
+  private notes in the repository, and writing notes over MCP (waits for the agent policy, ADR-37).
+

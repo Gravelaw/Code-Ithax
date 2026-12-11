@@ -70,7 +70,9 @@ class NoteAnchor:
     state: str  # attached | moved | needs_review
     found: bool  # the index holds the symbol
     body_now: bytes | None  # its body hash now
-    peers: frozenset[str] | None  # the file's other symbols when it was placed (None: not known)
+    # the file's other symbols when it was placed, each with its fingerprint then (b"" when it had none;
+    # None when not known: a stored list, from before the fingerprints were kept, gives None for each)
+    peers: dict[str, bytes | None] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -341,6 +343,13 @@ _UNSEEN_OVERLOAD = f"""EXISTS (
                AND EXISTS (SELECT 1 FROM idx.symbols m JOIN idx.strs ms ON ms.id=m.sid
                            WHERE m.qualname_sid=t.qualname_sid AND m.file_id=r.file_id AND m.body_hash IS NOT NULL
                              AND {_tag("ms")} IN ({_unmatched("t.qualname_sid", "IS NOT NULL")}))))"""
+
+
+def _peers(stored: Any) -> dict[str, bytes | None]:
+    """``anchor_peers`` as stored: a JSON object of ID -> fingerprint hex, or a list of IDs (state.db 9)."""
+    if isinstance(stored, dict):
+        return {str(k): bytes.fromhex(v) if isinstance(v, str) else None for k, v in stored.items()}
+    return dict.fromkeys(map(str, stored))
 
 
 class Store:
@@ -1699,6 +1708,15 @@ class Store:
         rows = self._read(self._SYMBOL_SELECT + " WHERE fp.s=? ORDER BY sy.start_line, si.s", (path,))
         return [self._symbol(r) for r in rows]
 
+    def body_hashes_in_file(self, path: str) -> dict[str, bytes | None]:
+        """Each symbol of one file -> its fingerprint (None when it has no body hash)."""
+        rows = self._read(
+            """SELECT si.s, sy.body_hash FROM idx.symbols sy JOIN idx.strs si ON si.id=sy.sid
+               JOIN idx.files f ON f.id=sy.file_id JOIN idx.strs fp ON fp.id=f.path_sid WHERE fp.s=?""",
+            (path,),
+        )
+        return {str(r[0]): bytes(r[1]) if r[1] is not None else None for r in rows}
+
     def body_hash(self, symbol_id: str) -> bytes | None:
         """A symbol's fingerprint: the hash of its text without whitespace and comments."""
         row = _first(
@@ -2409,7 +2427,7 @@ class Store:
     # ------------------------------------------------------------------ notes (state.db, NOTE-01 to NOTE-03)
     _NOTE_COLS = (
         "id, body, tags, status, visibility, author, author_kind, created_at, updated_at, "
-        "anchor_symbol, anchor_fingerprint, anchor_text, anchor_state, anchor_peers"
+        "anchor_symbol, anchor_fingerprint, anchor_text, anchor_state, anchor_peers, synced_hash"
     )
     _NOTE_JSON = frozenset({"tags", "anchor_peers"})
 
@@ -2430,13 +2448,24 @@ class Store:
                 [json.dumps(note[k]) if k in self._NOTE_JSON and note[k] is not None else note[k] for k in cols],
             )
 
+    def put_note(self, note: dict[str, Any]) -> None:
+        """Store a note read from a shared file, adding it or replacing every column of the one there."""
+        cols = [c.strip() for c in self._NOTE_COLS.split(",")]
+        sets = ", ".join(f"{c}=excluded.{c}" for c in cols if c != "id")
+        with self.tx() as c:
+            c.execute(
+                f"INSERT INTO notes({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))}) "
+                f"ON CONFLICT(id) DO UPDATE SET {sets}",
+                [json.dumps(note[k]) if k in self._NOTE_JSON and note[k] is not None else note[k] for k in cols],
+            )
+
     def get_note(self, note_id: str) -> dict[str, Any] | None:
         row = _first(self._read(f"SELECT {self._NOTE_COLS} FROM notes WHERE id=?", (note_id,)))
         return self._note(row) if row else None
 
     _NOTE_UPDATABLE = frozenset(
         {"body", "tags", "status", "updated_at", "anchor_symbol", "anchor_fingerprint", "anchor_text"}
-        | {"anchor_state", "anchor_peers"}
+        | {"anchor_state", "anchor_peers", "synced_hash"}
     )
 
     def update_note(self, note_id: str, fields: dict[str, Any], if_symbol: str | None = None) -> bool:
@@ -2489,7 +2518,7 @@ class Store:
                 str(r[4]),
                 bool(r[5]),
                 bytes(r[6]) if r[6] is not None else None,
-                frozenset(json.loads(r[7])) if r[7] is not None else None,
+                _peers(json.loads(r[7])) if r[7] is not None else None,
             )
             for r in rows
         ]
