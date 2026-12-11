@@ -1,5 +1,6 @@
 """Tests (TEST-01, TEST-04, TEST-05, TEST-08): discover and run the project's tests with every test
-framework it uses (pytest in its own environment; Vitest, Jest and Mocha with its own copies), store what
+framework it uses (pytest in its own environment; Vitest, Jest and Mocha with its own copies; GoogleTest,
+Catch2 and CTest from its CMake build folder), store what
 was found and each result, and stream results as ``tests.result`` events.
 
 The workspace must be trusted (ADR-18): discovery imports the project's test modules. One sub-project
@@ -20,6 +21,7 @@ from codeithax.runner.jobs import JobContext, JobFailed
 from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import TestInfo, TestRow, now
 from codeithax.tests_sub.adapters.pytest_adapter import PytestAdapter
+from codeithax.tests_sub.cpp import ADAPTERS as CPP_ADAPTERS
 from codeithax.tests_sub.js import ADAPTERS as JS_ADAPTERS
 from codeithax.tests_sub.python_env import find_python
 
@@ -71,6 +73,9 @@ def frameworks(ws: Workspace) -> tuple[dict[str, _Framework | None], str | None]
     for cls in JS_ADAPTERS:
         js = cls(ws.root)
         found[js.framework] = _Framework(js, SubProject(ws.root, SUBPROJECT, "node"))
+    for cpp_cls in CPP_ADAPTERS:  # the build folder is found from the workspace folder (compile_commands.json)
+        cpp = cpp_cls(ws.root)
+        found[cpp.framework] = _Framework(cpp, SubProject(ws.root, SUBPROJECT, "cmake"))
     return found, f"{env.python} ({env.how})" if env else None
 
 
@@ -126,6 +131,8 @@ def discover(ws: Workspace, ctx: JobContext) -> dict[str, Any]:
             found[name] = {"tests": len(rows) - broken, "broken": broken}
         if ctx.cancelled():
             break
+    with ws.index_lock:  # covers edges come only from tests that are still discovered (ADR-34)
+        ws.store.relink_tests()
     if errors and not ctx.cancelled():
         raise _failed(errors)
     return {
@@ -151,8 +158,8 @@ def run(ws: Workspace, ctx: JobContext, bus: EventBus, test_ids: list[str] | Non
     if test_ids is not None:
         found, _ = ws.store.tests(ids=test_ids, limit=max(len(test_ids), 1))
         for t in found:
-            if t.state == "runnable":
-                plan.setdefault(t.framework, []).append(TestCase(t.runner_id, t.framework, t.file or ""))
+            if t.state == "runnable":  # with its parameters: a C++ test names its executable there
+                plan.setdefault(t.framework, []).append(_case(t))
         expected = sum(len(v) for v in plan.values())
     else:
         plan = {n: [] for n, fw in known.items() if fw is not None and fw.adapter.detect(fw.project)}
@@ -260,6 +267,8 @@ def coverage(ws: Workspace, ctx: JobContext, test_ids: list[str] | None) -> dict
                         batch[case.id] = one
                     ctx.progress(min((i + 1) / max(len(chosen or mine), 1), 0.99), f"{i + 1} tests measured")
             for tid, data in batch.items():
+                if f"{name}:{tid}" not in stored:  # collected since the last discovery: not a known test
+                    continue
                 found = _symbol_lines(ws, data)
                 ws.store.replace_coverage(f"{name}:{tid}", ctx.job_id, found)
                 measured, links = measured + 1, links + len(found)
@@ -267,6 +276,9 @@ def coverage(ws: Workspace, ctx: JobContext, test_ids: list[str] | None) -> dict
             errors[name] = str(e)
         if ctx.cancelled():
             break
+    if measured:
+        with ws.index_lock:  # covers edges follow the stored coverage (ADR-34), as an index pass would
+            ws.store.relink_tests()
     if errors and not ctx.cancelled():
         raise _failed(errors)
     return {"frameworks": sorted(plan), "python": python, "tests": measured, "links": links}
@@ -306,11 +318,12 @@ def listing(ws: Workspace, last: str | None, limit: int, offset: int) -> dict[st
 STATUS = ("failing", "passing", "not_run")  # worst first; a symbol with no link is untested
 
 
-def _stands_for(t: TestInfo) -> list[str]:
+def _stands_for(t: TestInfo, at: dict[str, str] | None = None) -> list[str]:
     """The test symbols a discovered test is one of the tests of: its own symbol and each symbol around it
     (a test class stands for its tests). A test discovered before the index had its symbol was stored
-    without one (replace_tests keeps only indexed ids): its node id still names it."""
-    sid = t.symbol_id or (symbol_for(t.runner_id) if t.framework == PYTEST else None)
+    without one (replace_tests keeps only indexed ids): its node id still names it. A C++ test is the
+    ``TEST`` (or ``TEST_CASE``) symbol at its file and line, from ``at`` (``_at_lines``)."""
+    sid = t.symbol_id or (symbol_for(t.runner_id) if t.framework == PYTEST else (at or {}).get(t.id))
     if not sid:
         return []
     head, _, qual = sid.rpartition(":")
@@ -318,17 +331,37 @@ def _stands_for(t: TestInfo) -> list[str]:
     return [f"{head}:{'.'.join(parts[:i])}" for i in range(1, len(parts) + 1)]
 
 
-def _tests_by_source(ws: Workspace) -> tuple[dict[str, list[TestInfo]], dict[str, list[TestInfo]]]:
-    """Discovered tests by each test symbol they stand for (``_stands_for``), and by file (a test module
-    stands for every test in it)."""
+def _at_lines(ws: Workspace, tests: list[TestInfo]) -> dict[str, str]:
+    """The symbol each C++ test is, by test id: the innermost indexed symbol, not a module, around the
+    line its framework reports (the ``TEST(Suite, Name)`` macro line). Tests of other frameworks, and
+    ones whose line is in no symbol (a CTest test's ``add_test`` in CMakeLists.txt), have none."""
+    cpp = {cls.framework for cls in CPP_ADAPTERS}
+    mine = [t for t in tests if t.framework in cpp and t.file and t.line]
+    spans = ws.store.symbol_spans({t.file for t in mine if t.file})
+    out: dict[str, str] = {}
+    for t in mine:
+        around = [(b - a, s) for s, a, b in spans.get(t.file or "", []) if a <= (t.line or 0) <= b]
+        inner = min((x for x in around if not x[1].endswith(":<module>")), default=None)
+        if inner is not None:
+            out[t.id] = inner[1]
+    return out
+
+
+def _tests_by_source(
+    ws: Workspace,
+) -> tuple[dict[str, list[TestInfo]], dict[str, list[TestInfo]], dict[str, TestInfo]]:
+    """Discovered tests by each test symbol they stand for (``_stands_for``), by file (a test module
+    stands for every test in it), and by id."""
     by_symbol: dict[str, list[TestInfo]] = {}
     by_file: dict[str, list[TestInfo]] = {}
-    for t in ws.store.tests(limit=-1)[0]:
-        for sid in _stands_for(t):
+    every = ws.store.tests(limit=-1)[0]
+    at = _at_lines(ws, every)
+    for t in every:
+        for sid in _stands_for(t, at):
             by_symbol.setdefault(sid, []).append(t)
         if t.file:
             by_file.setdefault(t.file, []).append(t)
-    return by_symbol, by_file
+    return by_symbol, by_file, {t.id: t for t in every}
 
 
 def _linked(
@@ -350,25 +383,36 @@ def status_map(ws: Workspace) -> dict[str, Any]:
     """Test status per linked code symbol (VIEW-05 Tests filter): failing when any linked test's last
     result failed, passing when one passed and none failed, else not_run. Symbols left out are untested,
     also when their links stand for no discovered test."""
-    by_symbol, by_file = _tests_by_source(ws)
+    by_symbol, by_file, tests = _tests_by_source(ws)
     linked: dict[str, list[TestInfo]] = {}
-    for src, path, dst, _ in ws.store.test_links():
-        linked.setdefault(dst, []).extend(_linked(src, path, by_symbol, by_file))
+    for src, path, dst, _, how in ws.store.test_links():
+        if how != "coverage":  # coverage is per test: from its rows below, never widened to a file
+            linked.setdefault(dst, []).extend(_linked(src, path, by_symbol, by_file))
+    for test_id, dst in ws.store.coverage_pairs():
+        if test_id in tests:
+            linked.setdefault(dst, []).append(tests[test_id])
     return {"symbols": {dst: _status(ts) for dst, ts in sorted(linked.items()) if ts}}  # no test found: untested
 
 
+RANK = {"low": 1, "medium": 2, "high": 3}
+_NAMES = {v: k for k, v in RANK.items()}
+
+
 def tests_for(ws: Workspace, symbol_id: str) -> dict[str, Any]:
-    """The discovered tests linked to one symbol, each with the best confidence of its links."""
-    by_symbol, by_file = _tests_by_source(ws)
+    """The discovered tests linked to one symbol, each with the best confidence of its links and their
+    types (static, naming, coverage)."""
+    by_symbol, by_file, tests = _tests_by_source(ws)
     best: dict[str, tuple[int, TestInfo]] = {}
-    rank = {"low": 1, "medium": 2, "high": 3}
-    for src, path, _, conf in ws.store.test_links(symbol_id):
-        for t in _linked(src, path, by_symbol, by_file):
-            if rank[conf] > best.get(t.id, (0, t))[0]:
-                best[t.id] = (rank[conf], t)
+    types: dict[str, set[str]] = {}
+    found = [(t, conf, how) for src, path, _, conf, how in ws.store.test_links(symbol_id) if how != "coverage"
+             for t in _linked(src, path, by_symbol, by_file)]  # fmt: skip
+    found += [(tests[tid], "high", "coverage") for tid, _ in ws.store.coverage_pairs(symbol_id) if tid in tests]
+    for t, conf, how in found:
+        if RANK[conf] > best.get(t.id, (0, t))[0]:
+            best[t.id] = (RANK[conf], t)
+        types.setdefault(t.id, set()).add(how)
     items = sorted(best.values(), key=lambda b: (b[1].file or "", b[1].line or 0, b[1].id))
-    names = {v: k for k, v in rank.items()}
-    return {"items": [{**_item(t), "link_confidence": names[r]} for r, t in items]}
+    return {"items": [{**_item(t), "link_confidence": _NAMES[r], "link_types": sorted(types[t.id])} for r, t in items]}
 
 
 TEST_STATES = (*STATUS, "untested")
@@ -398,18 +442,20 @@ def links_of(ws: Workspace, test_id: str) -> dict[str, Any]:
     if not found:
         raise CodeIthaxError("unknown_test", f"no test {test_id}")
     t = found[0]
-    sources = set(_stands_for(t))
-    rank = {"low": 1, "medium": 2, "high": 3}
+    sources = set(_stands_for(t, _at_lines(ws, [t])))
     best: dict[str, int] = {}
-    for src, path, dst, conf in ws.store.test_links():
-        if src in sources or (src.endswith(":<module>") and t.file is not None and path == t.file):
-            best[dst] = max(best.get(dst, 0), rank[conf])
-    names = {v: k for k, v in rank.items()}
+    types: dict[str, set[str]] = {}
+    pairs = [(dst, conf, how) for src, path, dst, conf, how in ws.store.test_links() if how != "coverage" and (
+        src in sources or (src.endswith(":<module>") and t.file is not None and path == t.file))]  # fmt: skip
+    pairs += [(dst, "high", "coverage") for _, dst in ws.store.coverage_pairs(test_id=test_id)]
+    for dst, conf, how in pairs:
+        best[dst] = max(best.get(dst, 0), RANK[conf])
+        types.setdefault(dst, set()).add(how)
     items = []
     for dst, r in best.items():
         sym = ws.store.get_symbol(dst)
         if sym is not None:
-            items.append({**asdict(sym), "link_confidence": names[r]})
+            items.append({**asdict(sym), "link_confidence": _NAMES[r], "link_types": sorted(types[dst])})
     items.sort(key=lambda i: (i["path"], i["start_line"], i["id"]))
     return {"test_id": test_id, "items": items}
 

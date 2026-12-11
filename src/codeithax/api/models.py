@@ -121,6 +121,7 @@ class TestStatusOut(BaseModel):
 
 class LinkedTestOut(TestOut):
     link_confidence: Literal["high", "medium", "low"]
+    link_types: list[Literal["static", "naming", "coverage"]]
 
 
 class LinkedTestsOut(BaseModel):
@@ -141,6 +142,7 @@ class TestCoverageOut(BaseModel):
 
 class LinkedSymbolOut(SymbolOut):
     link_confidence: Literal["high", "medium", "low"]
+    link_types: list[Literal["static", "naming", "coverage"]]
 
 
 class TestLinksOut(BaseModel):

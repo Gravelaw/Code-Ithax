@@ -46,11 +46,11 @@ combined graph and code view in the browser app (ADPT-06, #97).
    fallback; include folders from `compile_commands.json` (angle includes only through them; ADR-29
    addendum 2), self-includes, tsconfig references to configs with other names, the extended-config set
    read off the watcher thread (IDX-03, IDX-06); GoogleTest, Catch2 and CTest reports and parsers (#108).
-   The C++ TestAdapters (`tests_sub/cpp/adapters.py`, #112; the backend registry adds
-   `tests_sub.cpp.ADAPTERS` next). In review: their #112 review minors (executables CTest runs in more
-   than one way, outside the project or with more than test selection are left to `ctest`; LLVM tools
-   in the build folder; a cut-short LCOV export is no coverage; Catch2 3.7+). Then: a per-workspace
-   build command run before C++ tests (WS-02).
+   The C++ TestAdapters (`tests_sub/cpp/adapters.py`, #112), driven by the backend registry (#118).
+   In review: their #112 review minors (executables CTest runs in more than one way, outside the
+   project or with more than test selection are left to `ctest`; LLVM tools in the build folder; a
+   cut-short LCOV export is no coverage; Catch2 3.7+). Then: a per-workspace build command run before
+   C++ tests (WS-02).
 2. C++ follow-ups after that: `using` declarations and directives; argument counts from an included
    header's declarations; C++ in the dogfood and benchmark scripts, and bounding the per-pass C++ store
    check (`Store._settle_cpp`) to the names a changed file touches once the benchmark measures it.
@@ -67,8 +67,11 @@ combined graph and code view in the browser app (ADPT-06, #97).
    the JS lane's Vitest, Jest and Mocha; ADR-32 addendum, #106). `/tests/links` (the symbols a test
    is linked to) and `test_states` on `/references` and MCP `find_references` (#109). The coverage
    methods of the TestAdapter interface take the project (ADR-32 amendment 2) and pytest measures
-   every test's coverage in one run (#111). In review: the `tests.coverage` job storing each test's
-   lines per symbol, and `/tests/coverage` (ADR-34). Next: `covers` edges and coverage as a link type; call tracing during test runs as evidence that confirms calls; MCP test tools and test
+   every test's coverage in one run (#111). The `tests.coverage` job storing each test's lines per
+   symbol, and `/tests/coverage` (ADR-34, #115). `covers` edges and coverage as a link type
+   (ADR-34 addendum, #116). In review: the C++ adapters in the framework registry, C++ tests counted
+   as their `TEST` symbols (ADR-33 addendum), state.db version 3. Next: coverage checked against file
+   hashes; call tracing during test runs as evidence that confirms calls; MCP test tools and test
    stats. The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 
 **JS test lane** (Phase 2, parallel to the backend lane)

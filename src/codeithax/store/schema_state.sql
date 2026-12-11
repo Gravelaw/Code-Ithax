@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS coverage_links (
   run_id TEXT NOT NULL, file_hash BLOB,
   PRIMARY KEY (test_id, symbol_id)
 );
+CREATE INDEX IF NOT EXISTS coverage_links_by_symbol ON coverage_links(symbol_id);  -- tests covering one symbol
 
 CREATE TABLE IF NOT EXISTS symbol_history (
   symbol_id TEXT NOT NULL, rev TEXT NOT NULL, rev_time TEXT, author TEXT, message TEXT,

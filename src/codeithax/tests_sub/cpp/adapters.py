@@ -72,7 +72,13 @@ class CppAdapter:
         self._known: dict[Path, list[TestCase]] = {}
         self._places: dict[str, tuple[Path, dict[str, str]]] = {}  # executable -> CTest's cwd and env
 
+    def detect(self, project: SubProject) -> bool:
+        raise NotImplementedError
+
     def discover(self, project: SubProject, opts: RunOptions | None = None) -> list[TestCase]:
+        raise NotImplementedError
+
+    def run(self, project: SubProject, tests: list[TestCase], opts: RunOptions) -> Iterator[TestResult]:
         raise NotImplementedError
 
     # Shared plumbing ------------------------------------------------------------------------------

@@ -159,3 +159,72 @@ def test_a_framework_that_cannot_measure_fails_the_job_after_the_others(
     failed = services.job_status(wid, job)
     assert failed["state"] == "failed" and failed["result"]["error"] == "jest: jest could not start"
     assert services.test_coverage(wid, "pytest:test_calc.py::test_add")["items"]  # pytest's was stored
+
+
+def test_coverage_links_tests_to_the_code_they_ran(project: Path, services: Services) -> None:
+    (project / "t").mkdir()
+    (project / "t" / "a.test.js").write_text("import { twice } from '../twice.js';\ntest('twice', () => twice(1));\n")
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    store = services.workspaces.get(wid).store
+    (project / "test_later.py").write_text("from calc import add\n\n\ndef test_later():\n    assert add(0, 0) == 0\n")
+    _done(services, wid, services.start_test_coverage(wid)["job_id"])
+    assert store.coverage_of("pytest:test_later.py::test_later") == []  # collected after discovery: not stored
+
+    def covers() -> set[tuple[str, str]]:
+        rows = store._read("SELECT src, dst FROM idx.v_edges WHERE kind='covers'")
+        return {(r[0], r[1]) for r in rows}
+
+    want = {
+        ("py:test_calc.py:test_add", "py:calc.py:add"),
+        ("py:test_calc.py:test_box", "py:calc.py:add"),
+        ("py:test_calc.py:test_box", "py:calc.py:Box.size"),
+        ("js:t/a.test.js:<module>", "js:twice.js:twice"),  # a JS test has no symbol: its file's module
+    }
+    assert covers() == want
+    box = {i["id"]: i for i in services.tests_for(wid, "py:calc.py:Box.size")["items"]}["pytest:test_calc.py::test_box"]
+    assert box["link_confidence"] == "high" and box["link_types"] == ["coverage", "static"]
+    linked = {i["id"]: i["link_types"] for i in services.test_links(wid, "pytest:test_calc.py::test_add")["items"]}
+    assert linked["py:calc.py:add"] == ["coverage", "static"]
+    assert services.test_status(wid)["symbols"]["py:calc.py:Box.size"] == "not_run"  # linked, never run
+
+    (project / "other.py").write_text("x = 1\n")  # an index pass keeps the covers edges
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    assert covers() == want
+    (project / "test_calc.py").write_text(TESTS.replace("def test_box", "def test_crate"))
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])  # discovery links again
+    # test_box is no longer discovered: its coverage gives nothing (not even from its file's module).
+    assert covers() == {
+        ("py:test_calc.py:test_add", "py:calc.py:add"),
+        ("js:t/a.test.js:<module>", "js:twice.js:twice"),
+    }
+
+
+def test_coverage_of_one_js_test_is_not_given_to_its_siblings(
+    project: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (project / "twice.js").write_text(JS + "export function half(x) {\n  return x / 2;\n}\n")
+    (project / "t").mkdir()
+    (project / "t" / "a.test.js").write_text("import { half, twice } from '../twice.js';\n")
+    cases = [Case("t/a.test.js::twice", "jest", "t/a.test.js", 1), Case("t/a.test.js::half", "jest", "t/a.test.js", 2)]
+    monkeypatch.setattr(FakeJest, "discover", lambda self, p, o=None: cases)
+    runs = {"t/a.test.js::twice": {"twice.js": [2]}, "t/a.test.js::half": {"twice.js": [5]}}
+    monkeypatch.setattr(FakeJest, "run_with_coverage", lambda self, p, test, o: runs[test.id])
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    _done(
+        services,
+        wid,
+        services.start_test_coverage(wid, ["jest:t/a.test.js::twice", "jest:t/a.test.js::half"])["job_id"],
+    )
+    # Both covers edges start at the file's module (JS tests have no symbol), yet each test keeps its own.
+    assert [t["id"] for t in services.tests_for(wid, "js:twice.js:twice")["items"]] == ["jest:t/a.test.js::twice"]
+    links = services.test_links(wid, "jest:t/a.test.js::half")["items"]
+    assert [(i["id"], i["link_types"]) for i in links] == [("js:twice.js:half", ["coverage"])]
+    store = services.workspaces.get(wid).store
+    store.record_test_result("r", "jest:t/a.test.js::half", "failed", 1, "no", None, "2026-12-11T00:00:01")
+    status = services.test_status(wid)["symbols"]
+    assert status["js:twice.js:half"] == "failing" and status["js:twice.js:twice"] == "not_run"

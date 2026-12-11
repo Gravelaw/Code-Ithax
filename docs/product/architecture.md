@@ -56,7 +56,7 @@ The backend is Python 3.12+ and the frontend is TypeScript with React. Versions 
 | LLM providers | MCP sampling and VS Code Language Model API (subscription); httpx client for hosted APIs (API key) and OpenAI-compatible local servers | latest | Summaries and error explanations on request, through a subscription, an API key or a local model |
 | Secret storage | keyring | latest | Stores provider API keys in the OS keychain |
 | Graph clustering | networkx Louvain communities | latest | BSD license, fits MIT; GPL options (igraph, leidenalg) are avoided |
-| Compact encodings | pyroaring (Roaring bitmaps); zstd (standard library in Python 3.14, zstandard package before that); array module for packed graphs | latest | Lossless, queryable storage for coverage, cold data and the graph cache |
+| Compact encodings | array module for covered lines (packed uint32, ADR-34; Roaring bitmaps later, when suspect scoring needs set operations); zstd (standard library in Python 3.14, zstandard package before that); array module for packed graphs | latest | Lossless, queryable storage for coverage, cold data and the graph cache |
 
 **Avoid:** Kùzu (archived October 2025), GitHub stack-graphs (archived September 2025), PyCG (archived 2023, fails on Python 3.12+), and the old tree-sitter-languages package.
 
@@ -187,9 +187,10 @@ CREATE TABLE test_runs (
   stack TEXT, started_at TEXT, code_rev TEXT, PRIMARY KEY (run_id, test_id)
 );
 CREATE TABLE coverage_links (
-  test_id TEXT, symbol_id TEXT, lines_hit TEXT, line_ratio REAL, run_id TEXT,
+  test_id TEXT, symbol_id TEXT, lines BLOB, line_ratio REAL, run_id TEXT,  -- lines: packed uint32 (ADR-34)
   PRIMARY KEY (test_id, symbol_id)
 );
+CREATE INDEX coverage_links_by_symbol ON coverage_links(symbol_id);  -- the tests covering a symbol
 
 CREATE TABLE notes (
   id TEXT PRIMARY KEY, body TEXT, tags TEXT, status TEXT, author TEXT,
@@ -248,7 +249,7 @@ The index keeps code facts in compact, lossless encodings that queries read dire
 | Names, paths, symbol IDs | Stored once in a strings table; other tables hold integer references | Edges and joins work on integers instead of long text keys |
 | Edges | Integer pairs plus small codes for kind, resolver and confidence | Smaller tables and indexes; more of the graph fits in memory |
 | In-memory graph | Packed integer arrays per sub-project (compressed sparse row) | Fast traversal with low memory use |
-| Coverage | Covered lines as compressed bitmaps (Roaring) | Small on disk; set operations for suspect scoring are fast |
+| Coverage | Covered lines per test and symbol, packed as little-endian uint32 (ADR-34); Roaring bitmaps when suspect scoring needs set operations | Lossless and dependency-free; small for per-symbol line sets |
 | Source code | Not copied; read from disk when shown | Spans and hashes are enough for the index |
 | Function bodies in history | Stored once per body hash | Unchanged functions across commits cost nothing |
 | Raw traces, old history, stats snapshots | zstd-compressed blobs | Rarely read, so the unpacking cost is acceptable |
@@ -278,7 +279,7 @@ class TestAdapter(Protocol):
     def batch_coverage(self, project: SubProject, tests: list[TestCase], opts: RunOptions) -> dict[str, CoverageData] | None: ...
 ```
 
-Every framework Code-Ithax drives is in one registry (`services/testing.py`): pytest, in the Python environment found for the project, and the JavaScript lane's Vitest, Jest and Mocha. A discovery job asks each one's `detect` and discovers with every framework the project uses; a framework it no longer uses has its stored tests removed. A full run runs every used framework in turn; a run of chosen tests gives each framework only its own (a stored id starts with its framework). A framework that cannot discover or run at all (no runner, a broken config) fails a discovery or a full run, naming it, after the others are stored or have run; its earlier discovery stays. pytest without a Python environment is the exception: it is left out (its tests kept) when another framework is used, and the job fails with cause `environment` when none is. In a run of chosen tests, the chosen tests of a framework that cannot run (pytest without an environment included) are stored as `error` with the reason and the others still run. A cancelled discovery stops after the framework it was in and stores nothing from it, so every framework keeps its tests. Adapters are made afresh per job; before a run of chosen tests a JavaScript adapter is given the stored discovery (`remember`), so broken files stay out of the run and a `test.each` template never takes a sibling's result. The job result lists the frameworks used with their counts. A pytest test found before the index had its symbol still counts for test status: its node id names the symbol.
+Every framework Code-Ithax drives is in one registry (`services/testing.py`): pytest, in the Python environment found for the project, the JavaScript lane's Vitest, Jest and Mocha, and the C++ lane's GoogleTest, Catch2 and CTest (on a CMake sub-project of the workspace folder; each finds its build folder from `compile_commands.json`). A discovery job asks each one's `detect` and discovers with every framework the project uses; a framework it no longer uses has its stored tests removed. A full run runs every used framework in turn; a run of chosen tests gives each framework only its own (a stored id starts with its framework). A framework that cannot discover or run at all (no runner, a broken config) fails a discovery or a full run, naming it, after the others are stored or have run; its earlier discovery stays. pytest without a Python environment is the exception: it is left out (its tests kept) when another framework is used, and the job fails with cause `environment` when none is. In a run of chosen tests, the chosen tests of a framework that cannot run (pytest without an environment included) are stored as `error` with the reason and the others still run. A cancelled discovery stops after the framework it was in and stores nothing from it, so every framework keeps its tests. Adapters are made afresh per job; before a run of chosen tests a JavaScript adapter is given the stored discovery (`remember`), so broken files stay out of the run and a `test.each` template never takes a sibling's result. The job result lists the frameworks used with their counts. A pytest test found before the index had its symbol still counts for test status: its node id names the symbol. A chosen test reaches its adapter with its stored parameters (a C++ test's executable). A C++ test counts for status as the innermost symbol around its reported line, its `TEST` macro (ADR-33 addendum).
 
 ### Per-framework commands
 
@@ -303,7 +304,7 @@ Known issues to handle: GoogleTest JSON listing with a filter leaves empty suite
 
 1. **Static pass** (after every index pass and precise job, ADR-33). A test is a symbol marked as a test, a C++ test macro (`TEST(...)`), or the module of a JavaScript, TypeScript or C++ test file with none (JavaScript tests are anonymous); import edges are not followed. Follow its active call and reference edges one or two steps into non-test code. Add `tests` edges at the lowest confidence on the way.
 2. **Naming pass.** Match `test_foo` to `foo`, `FooTest` and `TestFoo` to `Foo`, and `test_foo.py`, `foo_test.cpp` or `foo.test.ts` to the `foo` module, when one symbol or file in the language matches (a C++ header and its source count as one). Add low-confidence `tests` edges. Both passes are worked out again from the whole index, writing only what changed.
-3. **Coverage pass** (on demand, as a `tests.coverage` job, ADR-34). Measure each test's coverage (a batch in one run where the framework can), give each line to the innermost symbol around it, and write `coverage_links`; `covers` edges with high confidence follow from those rows.
+3. **Coverage pass** (on demand, as a `tests.coverage` job, ADR-34). Measure each test's coverage (a batch in one run where the framework can), give each line to the innermost symbol around it, and write `coverage_links`. `covers` edges (high, resolver coverage) from each still-discovered test's symbol, or its file's module, to each symbol it ran are worked out from those rows after every index pass, discovery and coverage job, writing only what changed.
 4. **Cache.** Coverage for a test is reused until the test or any file it covered changes content hash.
 
 **Status per symbol.** A code symbol is `failing` when a linked test's last result failed, `passing` when one passed and none failed, `not_run` otherwise, and untested with no link. A test class stands for its tests and a test module for its file's tests.
@@ -399,7 +400,7 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/graph/overview?level=module | Aggregated overview graph |
 | GET /ws/{ws}/graph/focus?id=&hops=2&min_confidence=&limit=&kinds= | Neighbourhood graph: 1 to 3 hops both ways, capped at 2,000 nodes; each node names its `parent` (the class, namespace, function or module it is in) (MCP `focus_graph`) |
 | GET /ws/{ws}/graph/calltree/{id}?dir=out | Layered call tree |
-| GET /ws/{ws}/tests, GET /ws/{ws}/tests/for?id=, GET /ws/{ws}/tests/links?test=, GET /ws/{ws}/tests/status | Tests with their last result (`last=` filters on it); tests linked to a symbol, with each link's confidence; the symbols one test is linked to (from the test, its test class or its file's module; the inverse of `/tests/for`); status of every linked symbol (failing, passing, not\_run; the rest are untested) |
+| GET /ws/{ws}/tests, GET /ws/{ws}/tests/for?id=, GET /ws/{ws}/tests/links?test=, GET /ws/{ws}/tests/status | Tests with their last result (`last=` filters on it); tests linked to a symbol, with each link's best confidence and its types (`static`, `naming`, `coverage`); the symbols one test is linked to (from the test, its test class or its file's module; the inverse of `/tests/for`); status of every linked symbol (failing, passing, not\_run; the rest are untested) |
 | POST /ws/{ws}/tests/discover | Discover tests with the project's interpreter, as a job (trusted workspaces) |
 | POST /ws/{ws}/tests/run | Run tests by id, or all, as a job whose id is the run id |
 | POST /ws/{ws}/tests/coverage, GET /ws/{ws}/tests/coverage?test= | Measure per-test coverage of tests by id, or all, as a `tests.coverage` job; one test's covered lines per symbol with the line ratio, from its last coverage run (ADR-34; `unknown_test` for a test never discovered) |
