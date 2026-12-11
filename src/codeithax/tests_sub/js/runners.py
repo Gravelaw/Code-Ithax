@@ -38,15 +38,26 @@ REPORT = "report.json"
 # `hook in "<suite>"`; a named hook function adds `: <name>` after `hook`). A root hook has no
 # suite part.
 _HOOK = re.compile(r'^(?:(.*?) )?"(before|after) (?:each|all)" hook(?:: .*?)?(?: for "(.*)"| in ".*")?$')
-# Mocha reads --ignore as a glob. A character class makes these literal on every platform;
-# braces and "!" cannot be put in a class, so they become "?" (one character, any).
+# Mocha reads --ignore as a glob (minimatch). A character class makes `[ ] ( ) * ?` literal on
+# every platform. `!` is literal except at the start, and braces are literal unless a group
+# holds `,` or `..` (checked against Mocha 12); those cannot go in a class, so they become `?`
+# (one character, any), and `_matches_another` checks that `?` hits nothing else.
 _GLOB_CLASS = frozenset("[]()*?")
-_GLOB_ANY = frozenset("{}!")
+_BRACE_GROUP = re.compile(r"\{[^{}]*(?:,|\.\.)[^{}]*\}")
 
 
 def glob_literal(path: str) -> str:
     """`path` as a glob that matches it: `t/[id].spec.js` -> `t/[[]id[]].spec.js`."""
-    return "".join(f"[{c}]" if c in _GLOB_CLASS else "?" if c in _GLOB_ANY else c for c in path)
+    expands = {i for m in _BRACE_GROUP.finditer(path) for i in (m.start(), m.end() - 1)}
+    out = []
+    for i, c in enumerate(path):
+        if c in _GLOB_CLASS:
+            out.append(f"[{c}]")
+        elif (c == "!" and i == 0) or (c in "{}" and i in expands):
+            out.append("?")
+        else:
+            out.append(c)
+    return "".join(out)
 
 
 def _matches_another(root: Path, file: str, pattern: str) -> bool:
@@ -472,7 +483,9 @@ def _teardown(hook: TestResult, ran: Sequence[str], listed: Sequence[str] = ()) 
             return Teardown(named[-1], "error", 0, f"{title}: {hook.message}", hook.stack)
     # An `after each` without a usable name ran after the last test reported in its suite (a
     # test skipped in a beforeEach included); an `after all` after the last one that ran.
-    candidates = within(listed or ran) if each else within(ran)
+    # (When nothing in the suite ran, every test skipped before it started, the hook still ran
+    # and failed: it goes to the last test reported, so the failure is never lost.)
+    candidates = within(listed or ran) if each else (within(ran) or within(listed))
     if not candidates:
         return None
     return Teardown(candidates[-1], "error", 0, f"{title}: {hook.message}", hook.stack)

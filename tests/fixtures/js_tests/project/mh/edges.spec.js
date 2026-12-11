@@ -30,3 +30,17 @@ describe("N", function () {
   it("a", function () {});
   it("b", function () {});
 });
+describe("A", function () {
+  before(function () { this.skip(); });
+  after(function () { throw new Error("a broke"); });
+  it("x", function () {});
+});
+describe("B", function () {
+  after(function () { throw new Error("b broke"); });
+  it.skip("y", function () {});
+});
+describe("C", function () {
+  beforeEach(function () { this.skip(); });
+  after(function () { throw new Error("c broke"); });
+  it("z", function () {});
+});
