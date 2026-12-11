@@ -913,6 +913,90 @@
         ],
         "type": "object"
       },
+      "EntriesOut": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/EntryOut"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entries",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "type": "object"
+      },
+      "EntryDeclOut": {
+        "properties": {
+          "line": {
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "line"
+        ],
+        "type": "object"
+      },
+      "EntryOut": {
+        "properties": {
+          "declared_at": {
+            "$ref": "#/components/schemas/EntryDeclOut"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "framework": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "symbol_kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "path",
+          "symbol_kind",
+          "line",
+          "kind",
+          "framework",
+          "detail",
+          "declared_at"
+        ],
+        "type": "object"
+      },
       "FileStatusItemOut": {
         "properties": {
           "error": {
@@ -995,6 +1079,138 @@
           "items",
           "limit",
           "offset"
+        ],
+        "type": "object"
+      },
+      "FlowEdgeOut": {
+        "properties": {
+          "confidence": {
+            "type": "string"
+          },
+          "disputed": {
+            "type": "boolean"
+          },
+          "dst": {
+            "type": "string"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "observed": {
+            "type": "boolean"
+          },
+          "resolver": {
+            "type": "string"
+          },
+          "src": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "src",
+          "dst",
+          "confidence",
+          "resolver",
+          "line",
+          "disputed",
+          "observed"
+        ],
+        "type": "object"
+      },
+      "FlowOut": {
+        "properties": {
+          "confirmed": {
+            "type": "boolean"
+          },
+          "confirmed_steps": {
+            "type": "integer"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/FlowEdgeOut"
+            },
+            "type": "array"
+          },
+          "entry": {
+            "$ref": "#/components/schemas/EntryOut"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/FlowStepOut"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "entry",
+          "steps",
+          "edges",
+          "confirmed_steps",
+          "confirmed"
+        ],
+        "type": "object"
+      },
+      "FlowStepOut": {
+        "properties": {
+          "covered": {
+            "type": "boolean"
+          },
+          "depth": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "path",
+          "kind",
+          "depth",
+          "covered"
+        ],
+        "type": "object"
+      },
+      "FlowsOut": {
+        "properties": {
+          "depth": {
+            "type": "integer"
+          },
+          "flows": {
+            "items": {
+              "$ref": "#/components/schemas/FlowOut"
+            },
+            "type": "array"
+          },
+          "root": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "root",
+          "depth",
+          "flows",
+          "truncated"
         ],
         "type": "object"
       },
@@ -4287,6 +4503,183 @@
           }
         },
         "summary": "File Status"
+      }
+    },
+    "/api/v1/ws/{ws}/flows": {
+      "get": {
+        "description": "Entry points of execution flows (ADPT-02, ADR-51): mains, CLI commands, HTTP routes and tests.",
+        "operationId": "entry_points_api_v1_ws__ws__flows_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prefix",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntriesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Entry Points"
+      }
+    },
+    "/api/v1/ws/{ws}/flows/trace": {
+      "get": {
+        "description": "The flow from an entry point (``entry``), or the flows through a symbol (``id``), each step marked\ncovered when a test ran it and each call observed when a test run saw it.",
+        "operationId": "trace_flow_api_v1_ws__ws__flows_trace_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "entry",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "depth",
+            "required": false,
+            "schema": {
+              "default": 3,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_confidence",
+            "required": false,
+            "schema": {
+              "default": "medium",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kinds",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_disputed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlowsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Trace Flow"
       }
     },
     "/api/v1/ws/{ws}/graph/focus": {

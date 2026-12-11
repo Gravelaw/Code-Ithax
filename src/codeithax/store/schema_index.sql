@@ -176,10 +176,24 @@ CREATE TABLE IF NOT EXISTS clusters (
   input_key TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS clusters_subproject ON clusters(subproject);
-CREATE TABLE IF NOT EXISTS flows (
-  id TEXT PRIMARY KEY, entry_sid INTEGER, entry_kind TEXT, steps BLOB,
-  confirmed_steps INTEGER, index_gen INTEGER
+
+-- Entry points of execution flows (ADPT-02, ADR-51): a main, CLI command or HTTP route that a file
+-- declares. The entry is sid, a symbol of the file, or else the symbol its handler reference ref_id is
+-- bound to (a Django URL or Express route naming a function elsewhere), read through refs.dst so that it
+-- follows the binding. Tests are entry points too, read from symbols.is_test. Flows themselves are walked
+-- over the call edges on request, not stored.
+CREATE TABLE IF NOT EXISTS entry_points (
+  file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+  sid INTEGER,
+  ref_id INTEGER REFERENCES refs(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,                            -- main|cli|route
+  framework TEXT NOT NULL,                       -- fastapi|flask|django|click|typer|express|'' (a main)
+  detail TEXT NOT NULL,                          -- "GET /users/{id}", a command name, "__main__"
+  line INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS entry_points_file ON entry_points(file_id);
+CREATE INDEX IF NOT EXISTS entry_points_sid ON entry_points(sid);
+CREATE INDEX IF NOT EXISTS entry_points_ref ON entry_points(ref_id);
 
 -- Read-only views with text keys, for query_graph and debugging.
 CREATE VIEW IF NOT EXISTS v_symbols AS

@@ -330,7 +330,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] MCP tools: list_notes, add_note, get_history, diff_symbol, impact
 
-- [ ] Adopted features, part 2 (clean-room): execution flows with framework entry points and coverage confirmation, flow-aware change detection, read-only query_graph and trace_flow MCP tools, flows as an MCP resource; clusters through the `list_clusters` tool (ADR-47)
+- [ ] Adopted features, part 2 (clean-room): execution flows with framework entry points and coverage confirmation (done: ADR-51, `GET /flows`, `GET /flows/trace`, MCP `list_entry_points` and `trace_flow`; entry points are the tool `list_entry_points`, not a resource), flow-aware change detection, read-only query_graph MCP tool; clusters through the `list_clusters` tool (ADR-47)
 
 - [ ] Error tracing: trace parsers (Python, Node with source maps, C++ sanitizers and debuggers), frame-to-symbol mapping, error path on the graph, runtime edges from traces, suspect ranking (coverage, changes, data writes, missing tests), Errors screen, trace_error MCP tool, secret redaction
 
