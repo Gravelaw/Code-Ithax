@@ -73,6 +73,12 @@ CREATE TABLE IF NOT EXISTS symbol_history (
   old_symbol_id TEXT, body_hash BLOB, lines_added INTEGER, lines_removed INTEGER,
   PRIMARY KEY (symbol_id, rev)
 );
+CREATE INDEX IF NOT EXISTS symbol_history_by_old ON symbol_history(old_symbol_id);
+CREATE INDEX IF NOT EXISTS symbol_history_by_rev ON symbol_history(rev);
+-- The commits the history walker has read (ADR-38): a commit read once is never read again.
+CREATE TABLE IF NOT EXISTS history_commits (
+  rev TEXT PRIMARY KEY, parent TEXT, rev_time TEXT NOT NULL, author TEXT, message TEXT, walked_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS bodies (body_hash BLOB PRIMARY KEY, body BLOB NOT NULL) WITHOUT ROWID;  -- zstd
 
 CREATE TABLE IF NOT EXISTS jobs (

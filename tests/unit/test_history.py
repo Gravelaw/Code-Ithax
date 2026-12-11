@@ -1,0 +1,236 @@
+"""Symbol history (HIST-01, HIST-04; ADR-38): the pygit2 walker, the history.walk job and the timeline."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pygit2
+import pytest
+
+from codeithax.core.errors import CodeIthaxError
+from codeithax.history.walker import HistoryError, walk
+from codeithax.index.indexer import default_adapters
+from codeithax.services.core import Services
+
+ADD = "def add(a, b):\n    total = a + b\n    return total\n"
+SUB = "def sub(a, b):\n    diff = a - b\n    return diff\n"
+
+
+class Repo:
+    """A SHA-1 git repository with one commit per step, a second apart."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.repo = pygit2.init_repository(str(root))
+        self.time = 1_700_000_000
+
+    def commit(self, message: str, files: dict[str, str | None]) -> str:
+        for name, text in files.items():
+            path = self.root / name
+            if text is None:
+                path.unlink()
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text)
+        index = self.repo.index
+        index.add_all()
+        for name, text in files.items():
+            if text is None and name in index:
+                index.remove(name)
+        index.write()
+        self.time += 1
+        who = pygit2.Signature("Dev", "dev@example.invalid", self.time, 0)
+        parents = [] if self.repo.head_is_unborn else [self.repo.head.target]
+        oid = self.repo.create_commit("HEAD", who, who, message + "\n\nbody", index.write_tree(), parents)
+        return str(oid)
+
+
+def _changes(root: Path, walked: set[str] | None = None, limit: int = 100) -> list[tuple[str, str, str, str | None]]:
+    out = []
+    for c in walk(root, default_adapters(), walked or set(), limit):
+        out += [(c.message, ch.change, ch.symbol_id, ch.old_symbol_id) for ch in c.changes]
+    return out
+
+
+def test_a_commit_tells_what_it_did_to_each_symbol(tmp_path: Path) -> None:
+    r = Repo(tmp_path)
+    r.commit("first", {"calc.py": ADD})
+    r.commit("second", {"calc.py": ADD + "\n\n" + SUB})
+    r.commit("change sub", {"calc.py": ADD + "\n\n" + SUB.replace("a - b", "b - a")})
+    r.commit("drop sub", {"calc.py": ADD})
+    r.commit("readme only", {"README.md": "hi\n"})
+    assert _changes(tmp_path) == [
+        ("drop sub", "deleted", "py:calc.py:sub", None),
+        ("change sub", "modified", "py:calc.py:sub", None),
+        ("second", "added", "py:calc.py:sub", None),
+        ("first", "added", "py:calc.py:add", None),
+    ]
+
+
+def test_renames_and_moves_are_one_symbol(tmp_path: Path) -> None:
+    r = Repo(tmp_path)
+    r.commit("first", {"calc.py": ADD + "\n\n" + SUB})
+    r.commit("rename", {"calc.py": ADD.replace("def add", "def plus") + "\n\n" + SUB})
+    r.commit("move", {"calc.py": ADD.replace("def add", "def plus"), "ops.py": SUB})
+    r.commit("rename file", {"ops.py": None, "minus.py": SUB})
+    edited = SUB.replace("def sub", "def minus").replace("    return diff", "    diff = diff * 1\n    return diff")
+    r.commit("rename and edit", {"minus.py": edited})
+    got = _changes(tmp_path)
+    assert got[:4] == [
+        ("rename and edit", "renamed", "py:minus.py:minus", "py:minus.py:sub"),
+        ("rename file", "moved", "py:minus.py:sub", "py:ops.py:sub"),
+        ("move", "moved", "py:ops.py:sub", "py:calc.py:sub"),
+        ("rename", "renamed", "py:calc.py:plus", "py:calc.py:add"),
+    ]
+
+
+def test_unlike_symbols_are_not_paired(tmp_path: Path) -> None:
+    r = Repo(tmp_path)
+    r.commit("first", {"calc.py": ADD})
+    r.commit("replace", {"calc.py": "def other(x):\n    if x:\n        print(x, x, x)\n    return [x] * 9\n"})
+    assert _changes(tmp_path, limit=1) == [
+        ("replace", "added", "py:calc.py:other", None),
+        ("replace", "deleted", "py:calc.py:add", None),
+    ]
+
+
+def test_walked_commits_are_not_read_again_and_limit_counts_new_ones(tmp_path: Path) -> None:
+    r = Repo(tmp_path)
+    first = r.commit("first", {"calc.py": ADD})
+    second = r.commit("second", {"calc.py": ADD + "\n\n" + SUB})
+    assert [c.rev for c in walk(tmp_path, default_adapters(), set(), 1)] == [second]
+    assert [c.rev for c in walk(tmp_path, default_adapters(), {second}, 1)] == [first]
+
+
+def test_a_workspace_in_a_subfolder_sees_its_own_paths(tmp_path: Path) -> None:
+    r = Repo(tmp_path)
+    r.commit("first", {"app/calc.py": ADD, "other/x.py": SUB})
+    assert _changes(tmp_path / "app") == [("first", "added", "py:calc.py:add", None)]
+
+
+def test_no_repository_is_a_history_error(tmp_path: Path) -> None:
+    with pytest.raises(HistoryError):
+        list(walk(tmp_path, default_adapters(), set(), 1))
+
+
+@pytest.fixture
+def services() -> Iterator[Services]:
+    s = Services(workers=1)
+    yield s
+    s.close()
+
+
+def _walk(services: Services, wid: str, limit: int | None = None) -> dict[str, object]:
+    job = services.start_history_walk(wid, limit)["job_id"]
+    services.jobs.wait(job, timeout=60)
+    status = services.job_status(wid, job)
+    assert status["state"] == "done", status
+    return dict(status["result"])
+
+
+def test_the_timeline_follows_a_symbol_back_past_renames_and_moves(tmp_path: Path, services: Services) -> None:
+    r = Repo(tmp_path)
+    r.commit("first", {"calc.py": ADD + "\n\n" + SUB})
+    r.commit("edit", {"calc.py": ADD + "\n\n" + SUB.replace("a - b", "b - a")})
+    r.commit("move", {"calc.py": ADD, "ops.py": SUB.replace("a - b", "b - a")})
+    r.commit("rename", {"ops.py": SUB.replace("a - b", "b - a").replace("def sub", "def minus")})
+    r.commit("new sub", {"calc.py": ADD + "\n\n" + SUB})  # a new symbol under the old ID
+    wid = str(services.open_workspace(tmp_path)["id"])  # never trusted: the walk runs no project code
+    assert services.get_history(wid, "py:ops.py:minus") == {"symbol_id": "py:ops.py:minus", "walked": 0, "items": []}
+    assert _walk(services, wid, 2) == {"commits": 2, "changes": 2, "walked": 2, "cancelled": False}
+    assert _walk(services, wid)["commits"] == 3
+    hist = services.get_history(wid, "py:ops.py:minus")
+    assert hist["walked"] == 5
+    assert [(i["message"], i["change"], i["symbol_id"]) for i in hist["items"]] == [
+        ("rename", "renamed", "py:ops.py:minus"),
+        ("move", "moved", "py:ops.py:sub"),
+        ("edit", "modified", "py:calc.py:sub"),
+        ("first", "added", "py:calc.py:sub"),
+    ]
+    first = hist["items"][-1]
+    assert first["author"] == "Dev" and first["time"] == "2023-11-14T22:13:21+00:00"
+    assert (first["lines_added"], first["lines_removed"]) == (3, 0)
+    assert hist["items"][2]["lines_added"] == 1 and hist["items"][2]["lines_removed"] == 1
+    newer = services.get_history(wid, "py:calc.py:sub")["items"]
+    assert [i["message"] for i in newer] == ["new sub", "edit", "first"]
+    assert _walk(services, wid)["commits"] == 0
+    assert len(services.get_history(wid, "py:ops.py:minus", limit=1)["items"]) == 1
+    with pytest.raises(CodeIthaxError):
+        services.get_history(wid, "py:ops.py:minus", limit=0)
+    with pytest.raises(CodeIthaxError):
+        services.start_history_walk(wid, 0)
+
+
+def test_a_workspace_without_git_fails_the_walk_job(tmp_path: Path, services: Services) -> None:
+    (tmp_path / "calc.py").write_text(ADD)
+    wid = str(services.open_workspace(tmp_path)["id"])
+    job = services.start_history_walk(wid)["job_id"]
+    services.jobs.wait(job, timeout=60)
+    status = services.job_status(wid, job)
+    assert status["state"] == "failed" and "git" in status["result"]["error"]
+
+
+def test_rest_routes_for_history(tmp_path: Path, services: Services) -> None:
+    from fastapi.testclient import TestClient
+
+    from codeithax.api.app import create_app
+
+    Repo(tmp_path).commit("first", {"calc.py": ADD})
+    port, token = 47126, "t" * 40
+    with TestClient(create_app(services, token, port), base_url=f"http://127.0.0.1:{port}") as c:
+        c.headers["Authorization"] = f"Bearer {token}"
+        wid = c.post("/api/v1/ws", json={"root": str(tmp_path)}).json()["id"]
+        assert c.post(f"/api/v1/ws/{wid}/history/walk", params={"limit": 0}).status_code == 400
+        job = c.post(f"/api/v1/ws/{wid}/history/walk", params={"limit": 5}).json()["job_id"]
+        services.jobs.wait(job, timeout=60)
+        body = c.get(f"/api/v1/ws/{wid}/history", params={"id": "py:calc.py:add"}).json()
+        assert body["walked"] == 1 and [i["change"] for i in body["items"]] == ["added"]
+        assert "history" in c.get("/api/v1/hello").json()["capabilities"]
+
+
+def test_a_short_symbol_renamed_everywhere_in_its_body_keeps_its_shape(tmp_path: Path) -> None:
+    r = Repo(tmp_path)
+    r.commit("first", {"calc.py": "def ab():\n    return ab\n"})  # too few tokens left alike by tokens alone
+    r.commit("rename", {"calc.py": "def cd():\n    return cd\n"})
+    assert _changes(tmp_path, limit=1) == [("rename", "renamed", "py:calc.py:cd", "py:calc.py:ab")]
+
+
+async def _tool(mcp: Any, wid: str, name: str, args: dict[str, object]) -> dict[str, object]:
+    res = await mcp.call_tool(name, {"workspace": wid, **args})
+    assert not getattr(res, "isError", False), res
+    sc = getattr(res, "structuredContent", None)
+    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    assert isinstance(out, dict)
+    return out
+
+
+async def test_mcp_history_tools_local_and_through_rest(tmp_path: Path, services: Services) -> None:
+    import httpx
+
+    from codeithax.api.app import create_app
+    from codeithax.mcp.server import LocalBackend, RemoteBackend, build_mcp
+
+    r = Repo(tmp_path)
+    r.commit("first", {"calc.py": ADD})
+    r.commit("rename", {"calc.py": ADD.replace("def add", "def plus")})
+    wid = str(services.open_workspace(tmp_path)["id"])
+    port, token = 47127, "t" * 40
+    remote = RemoteBackend(f"http://127.0.0.1:{port}", token)
+    await remote.client.aclose()
+    remote.client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(services, token, port)),
+        base_url=f"http://127.0.0.1:{port}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    for backend, limit in ((LocalBackend(services), 1), (remote, 5)):
+        mcp = build_mcp(backend)
+        job = await _tool(mcp, wid, "walk_history", {"limit": limit})
+        services.jobs.wait(str(job["job_id"]), timeout=60)
+        assert services.job_status(wid, str(job["job_id"]))["started_by"] == "agent"
+        hist = await _tool(mcp, wid, "get_history", {"symbol_id": "py:calc.py:plus"})
+        changes = [i["change"] for i in hist["items"]]  # type: ignore[union-attr]
+        assert changes == (["renamed"] if limit == 1 else ["renamed", "added"])
+    await remote.client.aclose()

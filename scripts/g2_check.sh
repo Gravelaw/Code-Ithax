@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Gate G2: run every test framework end to end on its sample project (tests/e2e/test_g2_frameworks.py)
-# and fail when any framework was skipped for a missing tool, so a pass means all seven ran.
+# and fail when any framework was skipped for a missing tool, so a pass means all eight ran (unittest
+# through the pytest adapter).
 # Needs: CODEITHAX_E2E_NODE_MODULES naming a node_modules folder with vitest, @vitest/coverage-v8,
 # jest, mocha and c8; CMake, Ninja, clang++ with llvm-profdata and llvm-cov, GoogleTest, and
 # Catch2 3.7 or later where CMake finds them (CMAKE_PREFIX_PATH).

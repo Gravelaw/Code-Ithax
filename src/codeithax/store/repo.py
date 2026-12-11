@@ -190,6 +190,24 @@ class TestRow:
 
 
 @dataclass(frozen=True, slots=True)
+class HistoryRow:
+    """What one commit did to one symbol (HIST-01, ADR-38)."""
+
+    symbol_id: str
+    rev: str
+    rev_time: str
+    author: str | None
+    message: str | None
+    change: str  # added|modified|renamed|moved|deleted
+    old_symbol_id: str | None
+    lines_added: int
+    lines_removed: int
+
+
+HISTORY_HOPS = 50  # renames and moves followed back from one symbol at most
+
+
+@dataclass(frozen=True, slots=True)
 class TestInfo:
     """A stored test with its last result."""
 
@@ -1089,6 +1107,62 @@ class Store:
                 (run_id,),
             )
             return int(c.execute("SELECT COUNT(*) FROM observed_calls").fetchone()[0])
+
+    def walked_commits(self) -> set[str]:
+        """The commits the history walker has read (ADR-38)."""
+        with self.tx() as c:
+            return {r[0] for r in c.execute("SELECT rev FROM history_commits")}
+
+    def walked_count(self) -> int:
+        with self.tx() as c:
+            return int(c.execute("SELECT COUNT(*) FROM history_commits").fetchone()[0])
+
+    def record_history(
+        self,
+        commits: Sequence[tuple[str, str | None, str, str, str]],
+        changes: Sequence[tuple[str, str, str, str | None, bytes | None, int, int]],
+        walked_at: str,
+    ) -> None:
+        """Keep walked commits (rev, parent, time, author, message) and what each did to each symbol
+        (symbol ID, rev, change, old ID, body hash, lines added, lines removed), in one transaction:
+        a commit is never marked walked without its changes."""
+        meta = {rev: (t, a, m) for rev, _, t, a, m in commits}
+        with self.tx() as c:
+            c.executemany(
+                """INSERT OR REPLACE INTO symbol_history(symbol_id, rev, rev_time, author, message, change,
+                   old_symbol_id, body_hash, lines_added, lines_removed) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                [(sid, rev, *meta[rev], ch, old, h, la, lr) for sid, rev, ch, old, h, la, lr in changes],
+            )
+            c.executemany(
+                """INSERT OR REPLACE INTO history_commits(rev, parent, rev_time, author, message, walked_at)
+                   VALUES (?,?,?,?,?,?)""",
+                [(*k, walked_at) for k in commits],
+            )
+
+    def symbol_history(self, symbol_id: str, limit: int = 200) -> list[HistoryRow]:
+        """One symbol's timeline, newest first: its own rows and, back past each rename or move, those of
+        the ID it had before (HIST-04), up to ``HISTORY_HOPS`` such steps."""
+        out: list[HistoryRow] = []
+        current, before, skip = symbol_id, None, None
+        with self.tx() as c:
+            for _ in range(HISTORY_HOPS):
+                rows = c.execute(
+                    """SELECT symbol_id, rev, rev_time, author, message, change, old_symbol_id,
+                              COALESCE(lines_added, 0), COALESCE(lines_removed, 0)
+                       FROM symbol_history WHERE symbol_id=? AND (? IS NULL OR rev_time <= ?) AND rev IS NOT ?
+                       ORDER BY rev_time DESC, rev LIMIT ?""",
+                    (current, before, before, skip, limit - len(out)),
+                ).fetchall()
+                step = None
+                for r in rows:
+                    out.append(HistoryRow(*r))
+                    if r[5] in ("renamed", "moved") and r[6]:
+                        step = (r[6], r[2], r[1])
+                        break
+                if step is None or len(out) >= limit:
+                    break
+                current, before, skip = step
+        return out
 
     def relink_tests(self) -> None:
         """Link tests to code again, after a precise indexer confirmed or disputed calls."""

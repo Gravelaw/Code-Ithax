@@ -142,6 +142,24 @@ class TestCoverageOut(BaseModel):
     items: list[CoveredSymbolOut]
 
 
+class HistoryChangeOut(BaseModel):
+    rev: str
+    time: str | None  # the commit time, ISO 8601 UTC
+    author: str | None
+    message: str | None  # the first line
+    change: str  # added|modified|renamed|moved|deleted
+    symbol_id: str  # the symbol's ID after this commit
+    old_symbol_id: str | None  # renamed or moved: its ID before
+    lines_added: int
+    lines_removed: int
+
+
+class HistoryOut(BaseModel):
+    symbol_id: str
+    walked: int  # commits read so far; 0 means the history was never walked
+    items: list[HistoryChangeOut]
+
+
 class CoverageGapsOut(BaseModel):
     path_prefix: str
     functions: int  # functions and methods of application code under the prefix

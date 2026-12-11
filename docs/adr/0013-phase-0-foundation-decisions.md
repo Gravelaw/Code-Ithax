@@ -902,3 +902,50 @@ a web page or anything holding the session token.
   `POST /tests/run` or the approval route itself, and an agent with a shell can run the tests directly;
   the threat model says so. Splitting the UI's token from the agents' token is a Phase 3 security review
   item.
+
+
+## ADR-38 Symbol history comes from a pygit2 walk that pairs renames and moves by fingerprint
+
+Status: accepted 2026-12-11 (HIST-01, HIST-04; Phase 3).
+
+**Problem.** A symbol's timeline (HIST-01) needs, for each commit, which symbols it added, changed or
+removed, and a rename or a move to another file must not end one timeline and start another (HIST-04).
+Git knows files and lines, not symbols, and its rename detection works on whole files. Walking a long
+history is slow, so it cannot be redone on every request, and it must not run the project's code.
+
+**Decision.**
+- A `history.walk` job walks commits with pygit2 (libgit2, no `git` process), newest first from HEAD
+  (topological, then by time), each against its first parent, up to a limit (1000 by default). Only
+  files a language adapter reads are parsed, both sides of each changed file, with the same adapters
+  the index uses; a file over 2 MB or a binary blob is skipped, and so is an adapter failure.
+  Paths are made relative to the workspace folder; files outside it are left out.
+- Classes, structs, functions, methods, tests, interfaces, enums and type aliases are tracked (not
+  variables). A symbol in both sides whose body hash or text differs is `modified`. A symbol that
+  leaves and one that appears in the same commit are one symbol, `renamed` (same file) or `moved`
+  (another file; git's file rename detection pairs the two sides of a renamed file), when they have the
+  same kind and: the same body hash; or the same tokens once their own names are set aside; or tokens at
+  least 0.8 alike (difflib), best pairs first, within 40,000 comparisons per commit. The rest are
+  `added` or `deleted`.
+- state.db keeps the rows in `symbol_history` (one per symbol and commit, with the commit's time,
+  author, first message line and lines added and removed) and each walked commit in `history_commits`
+  (state.db version 6, with indexes on `old_symbol_id` and `rev`). A commit and its rows are written in
+  one transaction, 50 commits at a time, and a commit read once is never read again: the next walk
+  goes on with commits not yet read, so a cancelled walk keeps what it read.
+- The walk reads git objects only and runs no project code, so it needs no workspace trust (ADR-18).
+  `POST /history/walk?limit=` starts it; `GET /history?id=&limit=` and MCP `get_history` read one
+  symbol's timeline, newest first: its own rows and, past each rename or move, the rows of the ID it
+  had before (up to its time), at most 50 such steps. MCP `walk_history` starts a walk.
+
+**Consequences.**
+- A timeline survives renames, moves and file renames, and an edited rename when most of the body
+  stays. A symbol split in two, or two merged into one, keeps one line of history at most.
+- Changes that come in through a merge commit are counted on the merge (first parent), not on the
+  side branch's commits.
+- libgit2 1.9 cannot open a SHA-256 repository: the walk fails with a clear error there (this
+  repository itself is one) until pygit2 supports them.
+- The symbol IDs stored are those of the adapters at walk time; an adapter that later names symbols
+  differently leaves older rows under the old IDs (history is not rebuilt with the index).
+- Rules out shelling out to `git log -M` per symbol (a process per request, file-level renames only)
+  and keeping history in index.db, which is rebuilt on any schema change.
+- Not yet: live edits (HIST-02), structural diffs (HIST-03), hotspots (HIST-05) and graph changes
+  (HIST-06).
