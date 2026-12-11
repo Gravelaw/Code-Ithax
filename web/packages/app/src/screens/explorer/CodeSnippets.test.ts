@@ -35,6 +35,25 @@ describe("snippetWindows", () => {
     expect(out.map((s) => [s.start, s.end, s.sites.map((x) => x.line)])).toEqual([[8, 22, [10, 15, 20]]]);
   });
 
+  it("joins every run of touching snippets, whatever order the uses come in", () => {
+    const out = snippetWindows([12, 32, 22, 17, 27].map((n) => site("a.py", n, `u${n}`)));
+    expect(out.map((s) => [s.start, s.end, s.sites.length])).toEqual([[10, 34, 5]]);
+  });
+
+  it("lists a use repeated across joined snippets once", () => {
+    const out = snippetWindows([site("a.py", 10), site("a.py", 20), site("a.py", 15), site("a.py", 20)]);
+    expect(out.map((s) => s.sites.map((x) => x.line))).toEqual([[10, 15, 20]]);
+  });
+
+  it("keeps the order of each snippet's first use, not file or line order", () => {
+    const out = snippetWindows([site("b.py", 5), site("a.py", 40), site("a.py", 5)]);
+    expect(out.map((s) => [s.path, s.start])).toEqual([
+      ["b.py", 3],
+      ["a.py", 38],
+      ["a.py", 3],
+    ]);
+  });
+
   it("leaves out uses with no line, and lists a repeated use once", () => {
     const out = snippetWindows([site("a.py", null), site("a.py", 5), site("a.py", 5)]);
     expect(out).toHaveLength(1);
