@@ -1,7 +1,10 @@
 """Index a generated Python project of N files and print timings (NFR-01, NFR-02, NFR-03, IDX-06).
 
-Run: uv run python scripts/bench_index.py [N ...]   (default: 250 1000; 5300 files is about 100,000
-lines, the size NFR-01 and NFR-03 are set for)
+Run: uv run python scripts/bench_index.py [--check] [N ...]   (default: 250 1000; 5300 files is about
+100,000 lines, the size NFR-01 and NFR-03 are set for)
+
+With ``--check`` it exits 1 when a size of at least 100,000 lines misses a budget of the spec (BUDGETS):
+CI runs ``--check 5300`` so a change that makes indexing or a query slower than its target fails.
 
 For each size it prints the full-index time per file, the time to re-index after one file
 changes, and the median time of the NFR-03 queries through the service layer: symbol search, a
@@ -27,6 +30,9 @@ from codeithax.index.indexer import index_workspace
 from codeithax.store.repo import Store
 
 QUERY_RUNS = 7
+# The spec's targets (NFR-01 to NFR-03), checked with --check on a project of 100,000 lines or more.
+BUDGETS = {"full": 60.0, "one_change": 1.0, "search": 50.0, "focus2": 200.0, "stats": 300.0}
+BUDGET_LINES = 100_000
 
 
 def make_project(root: Path, n: int) -> None:
@@ -43,7 +49,7 @@ def make_project(root: Path, n: int) -> None:
         (pkg / f"m{i}.py").write_text("\n".join(lines))
 
 
-def bench(n: int) -> None:
+def bench(n: int) -> dict[str, float]:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "proj"
         make_project(root, n)
@@ -67,8 +73,17 @@ def bench(n: int) -> None:
         search, focus, stats = queries(root, Path(tmp) / "home", n)
     print(
         f"files={n:6d} lines={lines:7d} edges={edges:7d} full={full:7.2f}s per_file={1000 * full / n:6.2f}ms "
-        f"one_change={one:6.3f}s search={search:6.1f}ms focus2={focus:6.1f}ms stats={stats:6.1f}ms"
+        f"one_change={one:6.3f}s search={search:6.1f}ms focus2={focus:6.1f}ms stats={stats:6.1f}ms",
+        flush=True,
     )
+    return {"lines": lines, "full": full, "one_change": one, "search": search, "focus2": focus, "stats": stats}
+
+
+def over_budget(result: dict[str, float]) -> list[str]:
+    """The budgets a run of 100,000 lines or more misses, as ``name=value > budget``."""
+    if result["lines"] < BUDGET_LINES:
+        return []
+    return [f"{k}={result[k]:.3f} > {b}" for k, b in BUDGETS.items() if result[k] > b]
 
 
 def _median_ms(call: Callable[[], object]) -> float:
@@ -106,9 +121,15 @@ def queries(root: Path, home: Path, n: int) -> tuple[float, float, float]:
 
 
 def main(argv: list[str]) -> int:
-    for n in [int(a) for a in argv] or [250, 1000]:
-        bench(n)
-    return 0
+    check = "--check" in argv
+    sizes = [int(a) for a in argv if a != "--check"] or [250, 1000]
+    if check and not any(n * 20 >= BUDGET_LINES for n in sizes):  # a module is 20 lines
+        print("--check needs a size of at least 100,000 lines (5,000 files or more)", file=sys.stderr)
+        return 2
+    missed = [m for n in sizes for m in over_budget(bench(n))]
+    for m in missed:
+        print(f"over budget: {m}", file=sys.stderr)
+    return 1 if check and missed else 0
 
 
 if __name__ == "__main__":

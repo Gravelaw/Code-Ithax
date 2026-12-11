@@ -1,0 +1,52 @@
+"""The benchmark's budget check (NFR-01 to NFR-03): what makes CI's timed job fail."""
+
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+
+def _load(name: str) -> ModuleType:
+    """Import scripts/<name>.py without adding scripts/ to sys.path for the whole session."""
+    path = Path(__file__).resolve().parents[2] / "scripts" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"scripts_{name}", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+bench = _load("bench_index")
+FAST = {"lines": 106_000, "full": 9.0, "one_change": 0.2, "search": 0.3, "focus2": 155.0, "stats": 94.0}
+
+
+def test_the_budgets_are_the_spec_targets() -> None:
+    assert bench.BUDGETS == {"full": 60.0, "one_change": 1.0, "search": 50.0, "focus2": 200.0, "stats": 300.0}
+
+
+def test_a_run_within_budget_passes() -> None:
+    assert bench.over_budget(FAST) == []
+
+
+@pytest.mark.parametrize("key", ["full", "one_change", "search", "focus2", "stats"])
+def test_each_budget_can_fail(key: str) -> None:
+    slow = FAST | {key: bench.BUDGETS[key] * 1.01}
+    assert [m.split("=")[0] for m in bench.over_budget(slow)] == [key]
+
+
+def test_a_small_run_is_not_judged() -> None:
+    assert bench.over_budget(FAST | {"lines": 99_999, "full": 600.0}) == []
+
+
+def test_check_refuses_a_size_too_small_to_judge(capsys: pytest.CaptureFixture[str]) -> None:
+    assert bench.main(["--check", "250"]) == 2
+    assert "100,000 lines" in capsys.readouterr().err
+
+
+def test_a_module_is_twenty_lines(tmp_path: Path) -> None:
+    bench.make_project(tmp_path, 10)  # the size check in main counts 20 lines a module
+    lines = sum(f.read_text().count("\n") + 1 for f in (tmp_path / "pkg").glob("m*.py"))
+    assert lines == 200
