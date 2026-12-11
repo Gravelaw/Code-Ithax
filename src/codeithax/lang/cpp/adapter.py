@@ -405,8 +405,8 @@ class _Extractor:
                 if named and _text(d) != tag_name:
                     self._define(item, outer, _join(scope, _text(d)), SymbolKind.TYPE_ALIAS, scope, _text(item))
         elif t == "using_declaration":
-            if cls is None and not self._collect:  # in a class it names a base's members
-                self._using(item, scope or "")
+            # in a class it names a base's members; a `using` of the standard library names no project code
+            if cls is None and not self._collect and self._using(item, scope or ""):
                 self.facts.using_scopes.append(scope or "")
         elif t == "alias_declaration":
             name = _text(item.child_by_field_name("name"))
@@ -563,12 +563,16 @@ class _Extractor:
         if default is not None and not self._collect:  # a member's default initializer
             self._calls(default, cls or scope or "<module>", scope or "")
 
-    def _using(self, item: Node, key: str) -> None:
+    def _using(self, item: Node, key: str) -> bool:
+        """Keep a using declaration or directive of the scope ``key``; False when it names nothing in the
+        project (the standard library)."""
         target = next((c for c in item.named_children if c.type in {"identifier", "qualified_identifier"}), None)
         parts = _name_parts(target)
-        if parts and parts[0] != "std":  # names from the standard library are never project code
-            directive = any(c.type == "namespace" for c in item.children)
-            self._usings.setdefault(key, []).append((directive, "::".join(parts)))
+        if not parts or parts[0] == "std":  # names from the standard library are never project code
+            return False
+        directive = any(c.type == "namespace" for c in item.children)
+        self._usings.setdefault(key, []).append((directive, "::".join(parts)))
+        return True
 
     # -- references ----------------------------------------------------------------
     def _include(self, item: Node) -> None:

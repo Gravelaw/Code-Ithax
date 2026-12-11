@@ -1106,3 +1106,14 @@ history is slow, so it cannot be redone on every request, and it must not run th
   pass, like the name fallback's unbound refs. Lookup ignores where in a scope a `using` stands.
 - Rules out: following a `using` in another file, transitive `using` directives, namespace aliases, argument-dependent lookup, templates and
   overload choice by parameter type; those stay with a precise indexer (IDX-07).
+- Addendum (the C++ benchmark, `scripts/bench_index.py --cpp`): the per-pass C++ store check
+  (`Store._settle_cpp`, ADR-29) now looks only at what the files written in a pass can affect: the
+  out-of-line definitions in them and those of an `X` that a qualified name they define now or did
+  before names, and the local calls in them and those to a function whose qualified name they define
+  now or did before, or whose kind the check has just changed. A pass that adds or removes files, or
+  whose include folders changed, checks everything as before. On 5,300 generated C++ files this takes
+  the check from 75 ms to 6 ms of a one-file pass of 0.55 to 0.63 s (full index 6.8 s); the scope
+  tier above takes 38 ms of it. A
+  local call to what stops being a namespace function goes back to medium, as its file wrote it, where
+  it kept a low confidence before; and a `using namespace std;` no longer counts as a `using` of its
+  scope for the tier. INDEX_SCHEMA_VERSION 25. Rules out nothing more.
