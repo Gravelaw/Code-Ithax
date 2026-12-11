@@ -118,9 +118,9 @@ describe("error path layout", () => {
     const { placed, breaks, height } = layoutPath(g);
     const band = SIZE.row + SIZE.boxGap / 2;
     expect(breaks).toEqual([
-      { y: band + (BREAK - SIZE.boxGap / 2) / 2, from: "a", to: "b" },
+      { at: 1, y: band + (BREAK - SIZE.boxGap / 2) / 2, from: "a", to: "b" },
       // Back into a, which has its band already: named, not drawn.
-      { y: null, from: "b", to: "a" },
+      { at: 2, y: null, from: "b", to: "a" },
     ]);
     expect(placed.map((n) => [n.id, n.y])).toEqual([
       ["a", 0],

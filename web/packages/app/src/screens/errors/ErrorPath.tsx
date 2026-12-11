@@ -86,8 +86,11 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
           <p className="cx-faint">
             {`${steps.length} ${steps.length === 1 ? "step" : "steps"} from where the trace enters the project to the raise, with what calls, uses and tests each one.`}
             {edges.some((e) => !e.indexed) && " Dash-dotted calls are seen only in the trace, not in the index."}
-            {(drawn?.breaks.length ?? 0) > 0 &&
+            {drawn?.breaks.some((b) => b.y !== null) &&
               " A break marks frames left out between two steps: a library, or code not in the index."}
+            {drawn?.breaks.length !== 0 &&
+              drawn?.breaks.every((b) => b.y === null) &&
+              " The trace went back to an earlier step through frames left out: the table lists them."}
             {g.truncated && " Only the strongest few beside each step are shown."}
           </p>
           <ToggleButton isSelected={asTable} onChange={setAsTable} className="cx-button">
@@ -171,7 +174,7 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
               {drawn.breaks.map((b) =>
                 b.y === null ? null : (
                   <text
-                    key={`break>${b.from}>${b.to}`}
+                    key={`break@${b.at}`}
                     x={SIZE.colW + SIZE.colGap + SIZE.colW / 2}
                     y={b.y}
                     className="cx-path-break"
@@ -227,7 +230,7 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
               </tr>
             ))}
             {drawn?.breaks.map((b) => (
-              <tr key={`break>${b.from}>${b.to}`}>
+              <tr key={`break@${b.at}`}>
                 <td className="cx-mono">{names.get(b.from)}</td>
                 <td>frames left out</td>
                 <td className="cx-mono">{names.get(b.to)}</td>
