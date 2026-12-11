@@ -1,0 +1,177 @@
+import { createApiClient } from "@codeithax/api-client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it } from "vitest";
+import { App } from "../App.tsx";
+import type { TracedError } from "./Errors.tsx";
+
+const TRACE = `Traceback (most recent call last):
+  File "/s/main.py", line 9, in main
+    run()
+  File "/s/app/area.py", line 3, in area
+    return w / h
+ZeroDivisionError: division by zero
+`;
+
+const frame = (idx: number, over: Partial<TracedError["frames"][number]>): TracedError["frames"][number] => ({
+  idx,
+  file: "/s/main.py",
+  path: "main.py",
+  line: 9,
+  name: "main",
+  state: "mapped",
+  symbol_id: "py:main.py:main",
+  is_library: false,
+  edge_from_caller: null,
+  ...over,
+});
+
+const ZERO: TracedError = {
+  id: "e1",
+  error_type: "ZeroDivisionError",
+  message: "division by zero",
+  causes: ["KeyError"],
+  count: 3,
+  first_seen: "2026-12-10T09:00:00Z",
+  last_seen: "2026-12-11T10:30:00Z",
+  lang: "python",
+  source: "paste",
+  path_fingerprint: "f1",
+  raw_trace: TRACE,
+  frames: [
+    frame(0, {}),
+    frame(1, {
+      file: "/s/app/area.py",
+      path: "app/area.py",
+      line: 3,
+      name: "area",
+      symbol_id: "py:app/area.py:area",
+      edge_from_caller: false,
+    }),
+    frame(2, {
+      file: "/usr/lib/python3.12/json/decoder.py",
+      path: null,
+      line: 40,
+      name: "decode",
+      state: "library",
+      symbol_id: null,
+      is_library: true,
+    }),
+    frame(3, { file: "/s/gen/out.py", path: "gen/out.py", line: 2, name: "emit", state: "unmapped", symbol_id: null }),
+  ],
+};
+
+type Seen = { url: URL; method: string; body: unknown };
+
+function app(path: string, opts: { held?: TracedError[]; total?: number } = {}) {
+  const seen: Seen[] = [];
+  const held = opts.held ?? [ZERO];
+  const fetch = (async (req: Request) => {
+    const url = new URL(req.url);
+    const body = req.method === "POST" ? await req.json() : undefined;
+    seen.push({ url, method: req.method, body });
+    const json = (status: number, b: unknown) =>
+      new Response(status === 204 ? null : JSON.stringify(b), {
+        status,
+        headers: { "content-type": status >= 400 ? "application/problem+json" : "application/json" },
+      });
+    const p = url.pathname;
+    if (p === "/api/v1/hello") return json(200, { version: "0.1.0" });
+    if (p === "/api/v1/ws") return json(200, [{ id: "w1", name: "shapes", root: "/s", watch: "off" }]);
+    if (p === "/api/v1/ws/w1/errors" && req.method === "GET") {
+      const limit = Number(url.searchParams.get("limit") ?? 100);
+      const offset = Number(url.searchParams.get("offset") ?? 0);
+      const items = held.map(({ frames: _f, raw_trace: _r, ...summary }) => summary);
+      return json(200, { items: items.slice(offset, offset + limit), total: opts.total ?? items.length });
+    }
+    if (p === "/api/v1/ws/w1/errors" && req.method === "POST") {
+      const known = held.find((e) => e.id === "e1");
+      if (known) known.count += 1;
+      return json(201, { ...(known ?? ZERO), repeated: Boolean(known) });
+    }
+    const one = p.match(/^\/api\/v1\/ws\/w1\/errors\/(.+)$/);
+    if (one) {
+      const at = held.findIndex((e) => e.id === one[1]);
+      if (at < 0) return json(404, { status: 404, detail: "no error" });
+      if (req.method === "DELETE") {
+        held.splice(at, 1);
+        return json(204, null);
+      }
+      return json(200, held[at]);
+    }
+    return json(404, { status: 404 });
+  }) as unknown as typeof globalThis.fetch;
+  const history = createMemoryHistory({ initialEntries: [path] });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <App api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })} history={history} />
+    </QueryClientProvider>,
+  );
+  return { seen, history, held };
+}
+
+afterEach(cleanup);
+
+describe("errors", () => {
+  it("traces a pasted stack trace, groups a repeat, and maps its frames to symbols (TRACE-02, -03, -10)", async () => {
+    const user = userEvent.setup();
+    const { seen, history } = app("/errors");
+    const list = await screen.findByRole("list", { name: "Errors list" });
+    await within(list).findByRole("button");
+    expect(within(list).getByRole("button").textContent).toMatch(/^ZeroDivisionError division by zero ×3 · last /);
+    await user.click(screen.getByRole("textbox", { name: "Stack trace" }));
+    await user.paste(TRACE);
+    await user.click(screen.getByRole("button", { name: "Trace" }));
+    await waitFor(() => expect(new URLSearchParams(history.location.search).get("error")).toBe("e1"));
+    expect(seen.find((x) => x.method === "POST")?.body).toEqual({ trace: TRACE, source: "paste" });
+    expect(await screen.findByText("Seen before: now 4 times.")).toBeTruthy();
+    expect((screen.getByRole("textbox", { name: "Stack trace" }) as HTMLTextAreaElement).value).toBe("");
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    const frames = await within(inspector).findByRole("list", { name: "Frames" });
+    expect(
+      within(frames)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual([
+      "main main.py:9 ",
+      "area app/area.py:3 call not in the index",
+      "decode /usr/lib/python3.12/json/decoder.py:40 library",
+      "emit gen/out.py:2 not in the index",
+    ]);
+    expect(within(inspector).getByText("2 of 4 frames mapped to symbols, outermost first.")).toBeTruthy();
+    expect(within(inspector).getByText("Caused by KeyError")).toBeTruthy();
+    expect(within(inspector).getByText(/^Seen 4 times, last .* · Python · pasted$/)).toBeTruthy();
+    // Only mapped frames are buttons; one opens on the graph.
+    expect(within(frames).getAllByRole("button")).toHaveLength(2);
+    await user.click(within(frames).getByRole("button", { name: /area/ }));
+    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
+    expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:app/area.py:area");
+  });
+
+  it("deletes an error, and says when one is gone or none are traced", async () => {
+    const user = userEvent.setup();
+    const { history, seen } = app("/errors?error=e1");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(history.location.search).toBe(""));
+    expect(seen.some((x) => x.method === "DELETE" && x.url.pathname.endsWith("/errors/e1"))).toBe(true);
+    expect(await screen.findByText(/No errors yet/)).toBeTruthy();
+    cleanup();
+    app("/errors?error=gone");
+    expect(await screen.findByText("This error was deleted.")).toBeTruthy();
+  });
+
+  it("pages through many errors by offset", async () => {
+    const user = userEvent.setup();
+    const held = Array.from({ length: 130 }, (_, i) => ({ ...ZERO, id: `e${i}`, message: `m${i}`, count: 1 }));
+    const { seen } = app("/errors", { held });
+    const list = await screen.findByRole("list", { name: "Errors list" });
+    await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(100));
+    await user.click(screen.getByRole("button", { name: "Show more (100 of 130)" }));
+    await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(130));
+    const pages = seen.filter((x) => x.method === "GET" && x.url.pathname === "/api/v1/ws/w1/errors");
+    expect(pages.map((x) => x.url.searchParams.get("offset"))).toEqual(["0", "100"]);
+  });
+});
