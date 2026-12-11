@@ -5,7 +5,8 @@ lists every test and the command that runs it. An executable inside the project 
 runs is a GoogleTest one when it answers ``--gtest_list_tests`` with a report (or cannot list, is no
 ``#!`` script, and every CTest command for it passes ``--gtest_*`` options), and a Catch2 one when it
 answers ``--list-tests --reporter json``; its tests are then run by name, and every other CTest
-test is run through ``ctest``. Nothing is built here: an executable that is not built yet is left out (CTest reports its test as not run).
+test is run through ``ctest``. Nothing is built here: an executable that is not built yet is left
+out (CTest reports its test as not run).
 An executable is left to CTest too when its CTest tests run it in more than one way (other working
 folders or environments), in a working folder outside the project (ADR-18: only ``ctest`` starts it
 there), or with arguments that do more than pick tests (a custom ``main``'s data path, a GoogleTest
