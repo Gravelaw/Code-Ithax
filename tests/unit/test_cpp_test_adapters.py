@@ -39,6 +39,11 @@ class Fake:
         self.edit: Callable[[dict[str, Any]], None] | None = None  # changes the CTest listing
         self.slow_probe: str | bool = False  # the Catch2 probe hits a limit: "time" or "memory"
 
+    @property
+    def runs(self) -> list[dict[str, Any]]:
+        """The calls other than CTest's listing (read again before every run)."""
+        return [c for c in self.calls if c["cmd"][1:] != ["--show-only=json-v1"]]
+
     def text(self, name: str) -> bytes:
         root = self.root.as_posix().encode()  # GoogleTest writes "\/" in its JSON
         return (
@@ -172,7 +177,7 @@ def test_run_yields_one_result_per_asked_test(fake: Fake, project: SubProject) -
     fake.calls.clear()
     results = list(g.run(project, cases[:2], opts))
     assert [(r.test_id, r.status) for r in results] == [(cases[0].id, "passed"), (cases[1].id, "failed")]
-    (call,) = fake.calls
+    (call,) = fake.runs
     assert call["cmd"][1] == "--gtest_filter=Calc.Adds:Calc.DividesBadly"
     assert Path(call["cmd"][0]) == project.root / "build" / "calc_gtest"
     everything = list(g.run(project, [], opts))  # discovered afresh, then the whole executable
@@ -212,7 +217,7 @@ def test_coverage_of_one_test_from_an_llvm_profile(fake: Fake, project: SubProje
     fake.calls.clear()
     fake.gtest_run = "gtest-one.json"
     assert g.run_with_coverage(project, cases[0], RunOptions()) == {"src/calc.cpp": [4, 5, 6]}
-    run, merge, export = fake.calls
+    run, merge, export = fake.runs
     assert run["env"]["LLVM_PROFILE_FILE"].endswith("prof-%p.profraw")
     assert run["cmd"][1] == "--gtest_filter=Calc.Adds"
     assert merge["cmd"][:3] == ["llvm-profdata", "merge", "-sparse"]
@@ -247,7 +252,7 @@ def test_coverage_from_gcov_data_in_the_scratch_folder(fake: Fake, project: SubP
     cases = g.discover(project)
     fake.calls.clear()
     assert g.run_with_coverage(project, cases[0], RunOptions()) == {"src/calc.cpp": [4, 5]}
-    run, gcov = fake.calls
+    run, gcov = fake.runs
     data = Path(gcov["cmd"][-1])
     assert gcov["cmd"][:3] == ["gcov", "--json-format", "--stdout"]
     assert data.as_posix().startswith(run["env"]["GCOV_PREFIX"])  # never in the project's build folder
@@ -305,7 +310,7 @@ def test_executables_run_where_and_how_ctest_runs_them(fake: Fake, project: SubP
     assert listing["cwd"] == work and listing["env"] == {"DATA_DIR": "fixtures"}
     fake.calls.clear()
     list(g.run(project, cases[:1], RunOptions()))
-    (call,) = fake.calls
+    (call,) = fake.runs
     assert call["cwd"] == work and call["env"] == {"DATA_DIR": "fixtures"}
     # A fresh adapter given tests found earlier reads where CTest runs them first.
     fake.calls.clear()
@@ -425,7 +430,7 @@ def test_where_ctest_runs_an_executable_is_read_again_on_discovery(fake: Fake, p
     g.discover(project)
     fake.calls.clear()
     list(g.run(project, cases[:1], RunOptions()))
-    assert [c["cwd"] for c in fake.calls] == [work]
+    assert [c["cwd"] for c in fake.runs] == [work]
 
 
 @pytest.mark.parametrize("limit", ["time", "memory"])
@@ -479,3 +484,32 @@ def test_the_fixture_project_for_real(tmp_path: Path) -> None:
     cov = c.run_with_coverage(project, ccases[0], RunOptions())
     assert cov is not None and cov["src/calc.cpp"] == [4, 5, 6]
     assert [x.id for x in t.discover(project)] == ["ctest::plain_ok"]
+
+
+def test_stored_tests_are_checked_again_before_they_run(fake: Fake, project: SubProject, tmp_path: Path) -> None:
+    cases = GoogleTestAdapter(project.root).discover(project)
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+
+    def move(listing: dict[str, Any]) -> None:
+        for t in _gtest_tests(listing):
+            t["properties"] = [{"name": "WORKING_DIRECTORY", "value": str(outside)}]
+
+    fake.edit = move  # the build changed after discovery: CTest now runs it outside the project
+    fresh = GoogleTestAdapter(project.root)  # as the service runs stored tests: no discovery first
+    fake.calls.clear()
+    (result,) = fresh.run(project, cases[:1], RunOptions())
+    assert result.status == "error" and "discover again" in (result.message or "")
+    assert fresh.run_with_coverage(project, cases[0], RunOptions()) is None
+    assert all(c["cwd"] != outside for c in fake.calls) and not [r for r in fake.runs if "calc_gtest" in r["cmd"][0]]
+
+
+def test_an_unreadable_program_is_not_a_script(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    program = tmp_path / "exec_only"
+    program.write_text("#!/bin/sh\n")
+
+    def refuse(*a: Any, **k: Any) -> Any:
+        raise PermissionError("execute-only")
+
+    monkeypatch.setattr(Path, "open", refuse)
+    assert adapters._script(program) is False

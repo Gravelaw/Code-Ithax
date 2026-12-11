@@ -127,11 +127,6 @@ class CppAdapter:
                 self._places.setdefault(str(exe), (cwd, dict(env)))
         return entries
 
-    def _load_places(self, project: SubProject, build: Path, opts: RunOptions) -> None:
-        """Where CTest runs each program, when no discovery in this adapter has read it yet."""
-        if not self._places:
-            self._read_places(project, build, opts)
-
     def _probe(self, exe: Path, build: Path, opts: RunOptions) -> str | None:
         st = exe.stat()
         key = (str(exe), st.st_mtime_ns, st.st_size)
@@ -256,16 +251,22 @@ class _ExecutableAdapter(CppAdapter):
 
     def run(self, project: SubProject, tests: list[TestCase], opts: RunOptions) -> Iterator[TestResult]:
         """Run ``tests``, or every test when the list is empty (discovered afresh first). Each asked
-        test yields one result; a test its executable did not report is an ``error``."""
+        test yields one result; a test its executable did not report is an ``error``, and so is one
+        whose executable CTest no longer runs as this framework's, in one place inside the project
+        (stored tests are checked again: the build may have changed since they were found)."""
         cases = tests or self.discover(project, opts)
         build = build_folder(project) or project.root
-        if build_folder(project) is not None:
-            self._load_places(project, build, opts)
+        kinds = self._executables(project, build, opts) if build_folder(project) is not None else {}
         yield from (TestResult(c.id, "error", 0, c.error) for c in cases if c.error)
         by_exe: dict[Path, list[TestCase]] = {}
         for c in (c for c in cases if not c.error):
             by_exe.setdefault(self._exe(project, c), []).append(c)
         for exe, group in by_exe.items():
+            if kinds.get(str(exe)) != self.framework:
+                name = self._rel_exe(project, str(exe))
+                why = f"No result: ctest no longer runs {name} as {self.framework} tests here; discover again."
+                yield from (TestResult(c.id, "error", 0, why) for c in group)
+                continue
             with tempfile.TemporaryDirectory(prefix=f"codeithax-{self.framework}-") as tmp:
                 report = Path(tmp) / "report.json"
                 cwd, env = self._where(exe, build)
@@ -284,7 +285,8 @@ class _ExecutableAdapter(CppAdapter):
             return None
         exe = self._exe(project, test)
         drop = {c.file for c in self._discovered(project, opts)} | {test.file}
-        self._load_places(project, build, opts)
+        if self._executables(project, build, opts).get(str(exe)) != self.framework:
+            return None  # CTest runs it otherwise now (run's docstring)
         with tempfile.TemporaryDirectory(prefix=f"codeithax-{self.framework}-cov-") as name:
             tmp = Path(name)
             report = tmp / "report.json"
@@ -417,8 +419,11 @@ def _program(entry: fmt.CTestEntry, build: Path) -> Path | None:
 
 def _script(path: Path) -> bool:
     """A program that starts with ``#!``: a wrapper, whose options say nothing of what it runs."""
-    with path.open("rb") as f:
-        return f.read(2) == b"#!"
+    try:
+        with path.open("rb") as f:
+            return f.read(2) == b"#!"
+    except OSError:  # execute-only: not a script a shell could read either
+        return False
 
 
 def _place(entry: fmt.CTestEntry, build: Path) -> tuple[Path, tuple[tuple[str, str], ...]]:

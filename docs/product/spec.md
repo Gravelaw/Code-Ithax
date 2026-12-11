@@ -69,7 +69,7 @@ Version 1.0 supports four languages, eight test tools and three operating system
 | Python | tree-sitter | Jedi (fast), scip-python (full) | pytest, unittest | coverage.py dynamic contexts | pyproject.toml, setup.cfg, venv, uv, poetry |
 | JavaScript | tree-sitter | scip-typescript | Jest, Vitest, Mocha | V8 coverage, one snapshot per test | package.json, npm, pnpm, yarn |
 | TypeScript | tree-sitter | scip-typescript | Jest, Vitest, Mocha | V8 coverage, one snapshot per test | tsconfig.json (paths, project references), workspaces |
-| C++ | tree-sitter | scip-clang or clangd (needs compile\_commands.json) | GoogleTest, Catch2 3.8+, CTest | LLVM source-based coverage; gcov and gcovr as fallback | CMakeLists.txt, Makefile with Bear |
+| C++ | tree-sitter | scip-clang or clangd (needs compile\_commands.json) | GoogleTest, Catch2 3.7+, CTest | LLVM source-based coverage; gcov and gcovr as fallback | CMakeLists.txt, Makefile with Bear |
 
 **Notebooks.** Jupyter notebooks (.ipynb) are indexed as Python. Each code cell is parsed by the Python adapter and becomes a symbol. Notebooks are not test targets.
 
