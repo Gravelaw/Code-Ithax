@@ -81,8 +81,8 @@ def _git_prefixed(names: str) -> bool:
 
 def _starts_file(rows: list[str], i: int) -> bool:
     """A ``--- ``/``+++ ``/``@@`` run at ``i`` that reads as the next file's headers, even inside a hunk
-    whose counts claim more lines (a diff written by hand or by an agent): both names are the same path
-    once a/ b/ are stripped, one is ``/dev/null``, or they carry diff -u's tab and timestamp. A removed
+    whose counts claim more lines (a diff written by hand or by an agent): the names carry a/ and b/, are
+    the same path, one is ``/dev/null``, or they carry diff -u's tab and timestamp. A removed
     ``-- c`` and an added ``++ d`` line (SQL comments) do not."""
     if not (
         rows[i].startswith("--- ")
@@ -94,6 +94,8 @@ def _starts_file(rows: list[str], i: int) -> bool:
     old, new = rows[i][4:], rows[i + 1][4:]
     if "\t" in old and "\t" in new:
         return True
+    if old.startswith("a/") and new.startswith("b/"):
+        return True  # git's own prefixes, a rename included
     old_path, new_path = _path(old), _path(new)
     return old_path is None or new_path is None or old_path == new_path
 

@@ -56,8 +56,8 @@ def _authorizer(action: int, a: str | None, b: str | None, db: str | None, inner
 
 _ID, _STR, _PUNCT = "id", "str", "punct"
 _TABLE_BEFORE = {("from", _ID), ("join", _ID), (",", _PUNCT), (".", _PUNCT), ("(", _PUNCT)}
-_FROM_ENDS = {"where", "group", "order", "limit", "having", "window", "union", "intersect", "except", "on", "using",
-              "select", "values"}  # fmt: skip
+_FROM_ENDS = {"where", "group", "order", "limit", "having", "window", "union", "intersect", "except",
+              "select", "values"}  # not ON or USING: a comma join may follow a join constraint  # fmt: skip
 
 
 def _tokens(sql: str) -> list[tuple[str, str]]:

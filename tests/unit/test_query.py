@@ -145,6 +145,9 @@ async def test_mcp_rest_and_the_stdio_proxy_serve_queries(proj: tuple[Services, 
         ("SELECT count(*) FROM 'strs'", "not the table strs"),
         ("SELECT count(*) FROM ('symbols')", "not the table symbols"),
         ("SELECT count(*) FROM v_files JOIN (('refs'))", "not the table refs"),
+        ("SELECT count(*) FROM v_files a JOIN v_files b ON 1, 'refs'", "not the table refs"),
+        ("SELECT count(*) FROM v_files a JOIN v_files b USING (path), 'refs'", "not the table refs"),
+        ("SELECT count(*) FROM v_files a JOIN v_files b ON (1), 'refs'", "not the table refs"),
         ("SELECT * FROM v_files, 'sqlite_master'", "not the table sqlite_master"),
         ("SELECT length(replace(printf('%.*c', 500000, 'x'), 'x', 'xxxx'))", "too big"),
     ],
@@ -171,7 +174,10 @@ def test_an_alias_may_share_a_tables_name(proj: tuple[Services, str]) -> None:
     assert out["columns"] == ["dst", "edges"]
     # A string that only reads like a table name is a value.
     assert services.query_graph(wid, "SELECT 'files' AS kind, 'v_symbols' AS v")["rows"] == [["files", "v_symbols"]]
-    listed = "SELECT count(*) FROM v_symbols WHERE name IN ('files', 'edges') OR upper('meta') = name"
+    listed = (
+        "SELECT count(*) FROM v_symbols a JOIN v_symbols b ON a.id = b.id AND a.name IN ('files', 'edges') "
+        "WHERE a.name IN ('files', 'edges') OR upper('meta') = a.name"
+    )
     assert services.query_graph(wid, listed)["rows"] == [[0]]
     _never_built(services, wid, "SELECT length(printf('%.*c', 300000000, 'x'))")
     named = services.query_graph(wid, "WITH s AS (SELECT * FROM v_symbols) SELECT count(*) AS n FROM s AS symbols")

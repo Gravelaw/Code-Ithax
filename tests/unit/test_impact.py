@@ -383,6 +383,8 @@ def test_plain_diff_hunks_that_end_on_comment_lines_and_long_git_lines() -> None
     # A hunk that claims one line too many still ends at the next file's headers.
     one_over = "--- a/a.py\n+++ b/a.py\n@@ -1,3 +1,3 @@\n keep\n-old\n+new\n--- a/b.py\n+++ b/b.py\n"
     assert parse_diff(one_over + "@@ -4 +4 @@\n-p\n+q\n") == {"a.py": {2}, "b.py": {4}}
+    renamed = one_over.replace("--- a/b.py\n+++ b/b.py\n", "--- a/old.py\n+++ b/new.py\n")
+    assert parse_diff(renamed + "@@ -4 +4 @@\n-p\n+q\n") == {"a.py": {2}, "new.py": {4}}
     stamped = "--- x.py\t2026-01-01 10:00\n+++ y.py\t2026-01-02 10:00\n"
     assert parse_diff(one_over.replace("--- a/b.py\n+++ b/b.py\n", stamped) + "@@ -4 +4 @@\n-p\n+q\n")["y.py"] == {4}
     # A "diff --git" line full of spaces is read in linear time: _has_prefix sees at most 3 characters.
