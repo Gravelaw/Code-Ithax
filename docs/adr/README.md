@@ -40,3 +40,4 @@ checks in AGENTS.md "Code Review Rules" (ADR-26).
 | 43 | Module clusters are Louvain communities of a sub-project's file graph, kept by overlap | [0013](0013-phase-0-foundation-decisions.md#adr-43-module-clusters-are-louvain-communities-of-a-sub-projects-file-graph-kept-by-overlap) |
 | 44 | Health counts: what counts as an import cycle and as unused code | [0013](0013-phase-0-foundation-decisions.md#adr-44-health-counts-what-counts-as-an-import-cycle-and-as-unused-code) |
 | 45 | Notes on symbols are kept on them by ID, fingerprint and text likeness after every pass | [0013](0013-phase-0-foundation-decisions.md#adr-45-notes-on-symbols-are-kept-on-them-by-id-fingerprint-and-text-likeness-after-every-pass) |
+| 47 | Users rename and pin module clusters; both are kept in state.db by their files | [0013](0013-phase-0-foundation-decisions.md#adr-47-users-rename-and-pin-module-clusters-both-are-kept-in-statedb-by-their-files) |

@@ -30,7 +30,12 @@ CREATE TABLE IF NOT EXISTS bookmarks (
 );
 CREATE TABLE IF NOT EXISTS node_styles (symbol_id TEXT PRIMARY KEY, label TEXT, color TEXT, tooltip TEXT);
 CREATE TABLE IF NOT EXISTS saved_views (id TEXT PRIMARY KEY, name TEXT NOT NULL, spec TEXT NOT NULL, created_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS cluster_pins (cluster_key TEXT PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS cluster_pins (cluster_key TEXT PRIMARY KEY, name TEXT NOT NULL);  -- never written; cluster_overrides holds renames and pins
+CREATE TABLE IF NOT EXISTS cluster_overrides (                   -- ADR-47: a user's rename or pin of a module cluster
+  id TEXT PRIMARY KEY, subproject TEXT NOT NULL, name TEXT,      -- name NULL: not renamed
+  pinned INTEGER NOT NULL DEFAULT 0, members TEXT NOT NULL,      -- members: JSON list of file paths
+  updated_at TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS block_cases (
   id TEXT PRIMARY KEY, symbol_id TEXT NOT NULL, name TEXT NOT NULL, inputs TEXT NOT NULL,

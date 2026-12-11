@@ -91,12 +91,12 @@ combined graph and code view in the browser app (ADPT-06, #97).
    `.codeithax/notes` JSON files (NOTE-04) and MCP `add_note` under the agent policy; notes on inner
    blocks; then labels and bookmarks (ADPT-07/08). Calls seen in JS and C++ runs stay optional (G2 asks
    only for pytest's). The JavaScript and C++ test adapters are other lanes' work, on the same interface.
-6. Module clusters on the server (ADPT-01, ADR-43; C++ lane). In review (this PR): Louvain clusters
-   per sub-project stored in `index.db` (INDEX_SCHEMA_VERSION 26) and computed again only when a
-   sub-project's files or links change; `GET /clusters`, `level=cluster` and `cluster=` on
-   `/graph/modules`, `cluster` on file and folder nodes. Next: renames and pins in `state.db` (a
-   version number from the backend lane), the `codeithax://clusters` MCP resource; then the CI change
-   for `scripts/dogfood.py` and `bench_index.py --cpp` (owner's approval).
+6. Module clusters on the server (ADPT-01; C++ lane). Done (#155, ADR-43): Louvain clusters per
+   sub-project stored in `index.db` (INDEX_SCHEMA_VERSION 26) and computed again only when a
+   sub-project's input changes; `GET /clusters`, `level=cluster` and `cluster=` on `/graph/modules`,
+   `cluster` on file and folder nodes. In review (this PR, ADR-47): renames and pins in `state.db`
+   (version 10, `cluster_overrides`), `PATCH /clusters/{id}`, MCP `list_clusters`, and #155's review
+   minors. The CI change for `scripts/dogfood.py` and `bench_index.py --cpp` is #160 (owner's approval).
 
 **JS test lane** (Phase 2, parallel to the backend lane)
 

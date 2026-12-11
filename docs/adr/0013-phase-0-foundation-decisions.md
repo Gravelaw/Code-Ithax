@@ -1164,14 +1164,16 @@ history is slow, so it cannot be redone on every request, and it must not run th
   - A file linked to more than 50 files and to more than 1 in 50 of its sub-project (whichever is
     more) is a hub (a shared header or helper): it is left out of community detection, which it slows
     (10 s to 0.3 s on the 5,300-file C++ benchmark) and blurs, and joins the cluster it has the most
-    link weight to.
-    Files with no links are grouped by folder.
+    link weight to. At most 1 in 50 files (at least one) is a hub, the most linked first, so a dense
+    group of files is still split by Louvain rather than taken out of it whole (ADR-47).
+    Files with no links to other non-hub files are grouped by folder.
   - A new cluster takes the id of an old one of the same sub-project when they share at least half of
     their files (Jaccard), largest overlap first; other clusters get an id from a digest of their
     files. A cluster is named by its deepest common folder and the word most of its files use in
     their symbol and file names (letters only, common words left out), made unique per sub-project.
   - Clusters are stored in `index.db` (`clusters`, INDEX_SCHEMA_VERSION 26) with a digest of the
-    sub-project's files and weighted links, and computed again on request (`/clusters`,
+    sub-project's files, weighted links, symbol names and pinned clusters (the last two since ADR-47),
+    and computed again on request (`/clusters`,
     `/graph/modules`) only for a sub-project whose digest changed. On the 106,000-line benchmarks the
     first computation takes 0.6 to 0.7 s and a request that finds them current 0.15 s.
   - `/graph/modules` gains `level=cluster` (nodes `cluster:<id>` with `name` and `folder`), a `cluster`
@@ -1252,3 +1254,34 @@ history is slow, so it cannot be redone on every request, and it must not run th
 - Rules out, for now: notes on inner blocks (block paths and text context), following git renames,
   likeness against symbols in other files, the `.codeithax/notes` files for git sharing (NOTE-04) and
   notes over MCP that write.
+
+## ADR-47 Users rename and pin module clusters; both are kept in state.db by their files
+
+- Status: accepted (2026-12-11). Amends ADR-43.
+- Problem: ADPT-01 lets the user rename and pin clusters. Cluster ids live in the disposable `index.db`
+  and change when a cluster loses most of its files or the index is rebuilt, so a rename or pin keyed
+  by id alone would be lost; clusters are computed again whenever a sub-project changes, so a pin must
+  hold its files against Louvain.
+- Decision:
+  - `state.db` version 10 adds `cluster_overrides` (id, subproject, name or NULL, pinned, members as a
+    JSON list of file paths, updated_at). The base schema's `cluster_pins` table was never written and
+    stays unused. `PATCH /clusters/{id}` with `name` ('' gives the computed name back, at most 200
+    characters, runs of spaces made one) and/or `pinned` writes it, with the cluster's files as they are
+    then; a row with neither a name nor a pin is removed.
+  - A pinned cluster keeps its id and its files that still exist: they are taken out before community
+    detection, the other files are clustered without them, and new files never join it. Pinned ids and
+    files are part of the sub-project's input digest, so a pin or unpin computes it again.
+  - A rename that is not pinned goes to the cluster of its sub-project that shares most of its files
+    (Jaccard at least 0.5, as ids are kept); its row then moves to that cluster's id and files, so it
+    follows a cluster that drifts slowly or gets a new id after a rebuild. One that matches no cluster
+    is kept, unshown, until one does.
+  - `/clusters` and `level=cluster` nodes show the user's name as `name`, with `auto_name`, `renamed`
+    and `pinned` on `/clusters`. MCP `list_clusters` reads them; agents cannot rename or pin.
+  - Symbol names are part of the input digest too, so a rename of symbols with the same links names the
+    cluster again (the stored names were stale before). Cluster computation locks per store, not per
+    process. These come from ADR-43's review.
+- Consequences: renames and pins outlast index rebuilds and schema bumps. A pinned cluster can grow
+  stale as the code changes (a file that moves leaves it); the user unpins it to let Louvain take it
+  back. Reading symbol names on every request keeps a current request at 0.14 s on the 5,300-file
+  benchmarks. Rules out: renames that move to a cluster sharing less than half their files, pins that
+  pull in new files, and renames or pins by agents.
