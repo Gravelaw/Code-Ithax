@@ -5,6 +5,7 @@ import { type ReactNode, useRef, useState } from "react";
 import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { type Edge, KIND_TAG, RELATIONS, type SymbolDetail } from "../../model.ts";
+import { type Mark, NoteMark, useNoteMarks } from "../notes/marks.tsx";
 import { SymbolNotes } from "../notes/NoteParts.tsx";
 import { StatusDot, testName } from "../Tests.tsx";
 import { CallTree } from "./CallTree.tsx";
@@ -158,6 +159,22 @@ function SourceView({ ws, symbol, onSelect }: { ws: string; symbol: SymbolDetail
       return must((await api.GET("/api/v1/ws/{ws}/source", { params: { path: { ws }, query } })).data);
     },
   });
+  // Note markers (NOTE-05) on the first line of this symbol and of each symbol in it with open notes;
+  // the file's outline says where those start, and is read only when the file has notes.
+  const marks = useNoteMarks(ws);
+  const outline = useQuery({
+    queryKey: ["outline", ws, symbol.path],
+    enabled: marks.paths.has(symbol.path),
+    queryFn: async () =>
+      must((await api.GET("/api/v1/ws/{ws}/outline", { params: { path: { ws }, query: { path: symbol.path } } })).data),
+  });
+  const lineMarks = new Map<number, Mark>();
+  for (const s of (outline.data?.items ?? []).flatMap((i) => [i, ...i.children])) {
+    const m = marks.symbols.get(s.id);
+    if (m && s.id !== symbol.id) lineMarks.set(s.start_line, m);
+  }
+  const own = marks.symbols.get(symbol.id);
+  if (own) lineMarks.set(symbol.start_line, own);
   if (source.isError) {
     return (
       <>
@@ -183,6 +200,12 @@ function SourceView({ ws, symbol, onSelect }: { ws: string; symbol: SymbolDetail
               <span className="cx-source-n" aria-hidden="true">
                 {n}
               </span>
+              {lineMarks.size > 0 && (
+                // A gutter of its own, so code keeps its indentation and copies without the markers.
+                <span className="cx-source-mark">
+                  <NoteMark mark={lineMarks.get(n)} />
+                </span>
+              )}
               <SourceLine
                 text={text}
                 onName={(column) => {
