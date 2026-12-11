@@ -413,14 +413,53 @@ def test_mocha_teardowns_after_a_nested_suite_or_a_failing_test_give_one_result_
     # afterEach fails too.
     f = "mh/nested.spec.js"
     cases = [Case(id=f"{f}::{t}", framework="mocha", file=f, name=t) for t in ("B y", "B C z", "A x")]
-    for live in ("live-mocha-nested.jsonl", None):  # the live path, then the report alone
-        fake("mocha-nested.json", live=live)
-        got = {r.test_id.split("::")[1]: (r.status, r.message) for r in MochaAdapter().run(PROJ, cases, RunOptions())}
-        assert got == {
-            "B y": ("passed", None),
-            "B C z": ("error", 'B "after all" hook for "y": after all broke'),
-            "A x": ("error", 'own failure\nA "after each" hook for "x": teardown broke'),
-        }, live
+    fake("mocha-nested.json", live="live-mocha-nested.jsonl")
+    got = {r.test_id.split("::")[1]: (r.status, r.message) for r in MochaAdapter().run(PROJ, cases, RunOptions())}
+    a_x = ("error", 'own failure\nA "after each" hook for "x": teardown broke')
+    b_hook = 'B "after all" hook for "y": after all broke'
+    assert got == {"B y": ("passed", None), "B C z": ("error", b_hook), "A x": a_x}
+    fake("mocha-nested.json")  # the report alone
+    got = {r.test_id.split("::")[1]: (r.status, r.message) for r in MochaAdapter().run(PROJ, cases, RunOptions())}
+    assert got == {"B y": ("passed", None), "B C z": ("error", b_hook), "A x": a_x}
+
+
+@pytest.mark.parametrize("live", [True, False])
+def test_a_mocha_after_all_skips_pending_tests_and_sibling_suites(fake: Callable[..., Fake], live: bool) -> None:
+    # Real Mocha 12 (project/mh/edges.spec.js): P's `after` fails after "P a" and names the
+    # skipped "P b"; S's `after` fails, and a later sibling suite "S b" shares its prefix; R's
+    # afterEach fails after "R b", which ran and skipped itself (`this.skip()`), and a later
+    # sibling suite "R x" has a "b" too; Q's beforeEach skips "Q b" (no duration), yet Q's
+    # afterEach still runs for it, and fails; N is Q with a named afterEach (`hook: cleanup`);
+    # in A (`before` skips), B (`it.skip`) and C (`beforeEach` skips) no test ran, yet the
+    # failing `after` hook still runs and names the suite's last test.
+    f = "mh/edges.spec.js"
+    cases = [
+        Case(id=f"{f}::{t}", framework="mocha", file=f, name=t)
+        for t in ("P a", "P b", "S x", "S b q", "R a", "R b", "R x b", "Q a", "Q b", "N a", "N b", "A x", "B y", "C z")
+    ]
+    fake("mocha-edges.json", live="live-mocha-edges.jsonl" if live else None)
+    got = {r.test_id.split("::")[1]: (r.status, r.message) for r in MochaAdapter().run(PROJ, cases, RunOptions())}
+    want = {
+        "P a": ("error", 'P "after all" hook for "b": p broke'),
+        "P b": ("skipped", None),
+        "S x": ("error", 'S "after all" hook for "x": s broke'),
+        "S b q": ("passed", None),
+        "R a": ("passed", None),
+        "R b": ("error", 'R "after each" hook for "b": r broke'),
+        "R x b": ("passed", None),
+        "Q a": ("passed", None),
+        "Q b": ("error", 'Q "after each" hook for "b": q broke'),
+        "N a": ("passed", None),
+        "N b": ("error", 'N "after each" hook: cleanup for "b": n broke'),
+        "A x": ("error", 'A "after all" hook for "x": a broke'),
+        "B y": ("error", 'B "after all" hook for "y": b broke'),
+        "C z": ("error", 'C "after all" hook for "z": c broke'),
+    }
+    if not live:
+        # From the report alone a title prefix cannot tell the later sibling suites "S b" and
+        # "R x" from nested ones, so the later test takes the hook: a known limit of that path.
+        want.update({"S x": ("passed", None), "S b q": want["S x"], "R b": ("skipped", None), "R x b": want["R b"]})
+    assert got == want
 
 
 class Stoppable:
@@ -510,3 +549,20 @@ def test_a_mocha_after_hook_finds_the_test_that_ran_before_it(fake: Callable[...
     fake("mocha-outer-kv.json", live="live-mocha-outer-kv.jsonl" if live else None)
     (res,) = MochaAdapter().run(PROJ, [cases[2]], RunOptions())
     assert (res.test_id, res.status, res.message) == (cases[2].id, "error", 'k "after all" hook for "w": all broke')
+
+
+def test_a_broken_file_that_cannot_be_ignored_alone_fails_the_listing_with_its_error(
+    fake: Callable[..., Fake], tmp_path: Path
+) -> None:
+    # "!b.spec.js" can only be ignored as "?b.spec.js", which would also hide the healthy
+    # "ab.spec.js": the listing then fails with the broken file's error, never quietly
+    # without the neighbour's tests.
+    for name in ("!b.spec.js", "ab.spec.js"):
+        (tmp_path / name).write_text("")
+    project = SubProject(tmp_path, "proj", "node")
+    err = f"Exception during run: {tmp_path / '!b.spec.js'}:1\nSyntaxError: Unexpected token".encode()
+    broken = RunResult(1, b"", err)
+    f = fake([(None, broken), (None, broken)])
+    with pytest.raises(RuntimeError, match=r"!b\.spec\.js"):
+        MochaAdapter().discover(project)
+    assert len(f.calls) == 2 and "--ignore" not in f.calls[1]["cmd"]
