@@ -50,18 +50,25 @@ def _frame(m: re.Match[str]) -> Frame | None:
 
 
 def _head(lines: list[str], first: int) -> int | None:
-    """The line that starts the error's message, before the first frame. A message may hold blank
-    lines (Node's assert does), so the head is the last unindented ``SomethingError`` line since the
-    source line's caret (or the text's start); without one, the first line of the block just above
-    the frames, as before."""
+    """The line that starts the error's message, before the first frame. First the block of
+    non-empty lines just above the frames: its first ``...Error`` line, else its first ``Type: text``
+    line. A message may hold blank lines (Node's assert does), so when that block has no head, the
+    nearest ``...Error`` line above it, never past the caret under Node's source line."""
     stop = next((i + 1 for i in range(first - 1, -1, -1) if _CARET.match(lines[i])), 0)
-    for i in range(first - 1, stop - 1, -1):
-        if (m := _HEAD.match(lines[i])) and m["type"].endswith(("Error", "Exception")):
-            return i
     start = first
     while start > stop and lines[start - 1].strip():
         start -= 1
-    return next((i for i in range(start, first) if _HEAD.match(lines[i])), None)
+    heads = [(i, m) for i in range(start, first) if (m := _HEAD.match(lines[i]))]
+    for i, m in heads:
+        if m["type"].endswith(("Error", "Exception")):
+            return i
+    for i, m in heads:
+        if m["msg"] is not None:
+            return i
+    for i in range(start - 1, stop - 1, -1):
+        if (m := _HEAD.match(lines[i])) and m["type"].endswith(("Error", "Exception")):
+            return i
+    return heads[0][0] if heads else None
 
 
 def parse(text: str) -> ParsedError | None:

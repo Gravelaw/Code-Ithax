@@ -1506,8 +1506,10 @@ history is slow, so it cannot be redone on every request, and it must not run th
   names `run`; an `eval` frame is left out and the frames around it are kept. Node's own modules
   (`node:...`) are library frames. A `new Widget` frame keeps the innermost symbol when that is a
   `constructor` of `Widget`; other frames still follow the moved-function rule above. Errors from
-  these stacks have `lang` `javascript`. The message head is the last unindented `...Error` line
-  since the caret under Node's source line (a message may hold blank lines, as `assert`'s do); a last
+  these stacks have `lang` `javascript`. The message head is in the block of non-empty lines just
+  above the frames (its first `...Error` line, else its first `Type: text` line); when that block has
+  none (a message may hold blank lines, as `assert`'s do), the nearest `...Error` line above it, never
+  past the caret under Node's source line. A last
   frame ending ` {` (the error's properties follow) is kept, and each `[cause]: Type: message` is a
   cause. Node 14's own modules (`internal/...`, not indexed) are library frames too. Not yet: source
   maps for compiled TypeScript, the frames of a cause, C++ backtraces.
