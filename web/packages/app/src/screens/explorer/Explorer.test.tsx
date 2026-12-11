@@ -11,7 +11,7 @@ import type { FileItem } from "../../model.ts";
 import { buildCallTree, pruneCalls } from "./CallTree.tsx";
 import { buildTree, filterOutline } from "./FileTree.tsx";
 import { NO_FILTERS } from "./FocusFilters.tsx";
-import { changeWords, HISTORY_LIMIT } from "./History.tsx";
+import { changeWords, HISTORY_LIMIT, localDate } from "./History.tsx";
 import { showCommand } from "./OpenInEditor.tsx";
 import { References } from "./References.tsx";
 import { IDENT } from "./SymbolInspector.tsx";
@@ -43,7 +43,7 @@ type Options = {
   editorSettings?: 500;
   testStatus?: 500;
   history?: ReturnType<typeof createMemoryHistory>;
-  git?: { walked: number; status?: 500; changes?: "none" | "many" | "exact"; walkFails?: boolean }; // the symbol history the server holds
+  git?: { walked: number; status?: 500; changes?: "none" | "many" | "exact"; walkFails?: boolean; reads?: number }; // the symbol history the server holds
   classCase?: boolean; // class Cli in main.py, whose start and stop call the focus
   foldCase?: boolean; // main.py holds run and cli; every link is high but cli -> run, inside main.py
 };
@@ -442,12 +442,12 @@ function setup(path = "/explorer", opts: Options = {}) {
                     ],
           };
         case "/api/v1/ws/w1/history/walk":
-          if (opts.git && !opts.git.walkFails) opts.git.walked = 40;
+          if (opts.git && !opts.git.walkFails) opts.git.walked += opts.git.reads ?? 40;
           return { job_id: "h1" };
         case "/api/v1/ws/w1/jobs/h1":
           return opts.git?.walkFails
             ? { id: "h1", type: "history.walk", state: "failed", result: { error: "not a git repository" } }
-            : { id: "h1", type: "history.walk", state: "done", result: { commits: 40 } };
+            : { id: "h1", type: "history.walk", state: "done", result: { commits: opts.git?.reads ?? 40 } };
         default:
           return { status: 404 };
       }
@@ -628,6 +628,32 @@ describe("explorer", () => {
     expect(
       await within(inspector).findByText(`${HISTORY_LIMIT} changes in the 900 commits read, newest first`),
     ).toBeTruthy();
+  });
+
+  it("says when a read finds no commit: an empty repository, or a history read to its start", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { git: { walked: 0, reads: 0 } });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "History" }));
+    const panel = await within(inspector).findByRole("region", { name: "History" });
+    await user.click(await within(panel).findByRole("button", { name: "Read the git history" }));
+    expect(await within(panel).findByText("This repository has no commits to read yet.")).toBeTruthy();
+    cleanup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { git: { walked: 40, reads: 0, changes: "none" } });
+    const again = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(again).findByRole("tab", { name: "History" }));
+    const tab = await within(again).findByRole("region", { name: "History" });
+    expect(within(tab).queryByText(/No commits left to read/)).toBeNull();
+    await user.click(await within(tab).findByRole("button", { name: "Read more of the git history" }));
+    expect(await within(tab).findByText("No commits left to read: the whole history is read.")).toBeTruthy();
+  });
+
+  it("dates a change in the local time zone", () => {
+    const iso = "2026-12-01T23:30:00+00:00";
+    const d = new Date(iso);
+    const want = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    expect(localDate(iso)).toBe(want);
+    expect(localDate("not a time")).toBe("not a time");
   });
 
   it("says when reading the git history fails", async () => {

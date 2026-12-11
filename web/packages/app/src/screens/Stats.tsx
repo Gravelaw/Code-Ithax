@@ -6,6 +6,7 @@ import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import { Panes } from "./Panes.tsx";
+import { TestStats } from "./TestStats.tsx";
 import "./stats.css";
 
 type Stats = components["schemas"]["ProjectStatsOut"];
@@ -100,7 +101,8 @@ export function blankKey(groupBy: GroupBy) {
   return groupBy === "subproject" ? "(no sub-project)" : groupBy === "folder" ? "(project root)" : "(none)";
 }
 
-/** Project stats: lines, languages, symbols and the largest files and functions (STATS-01, 02, 03, 06). */
+/** Project stats: lines, languages, symbols, tests and the largest files and functions (STATS-01, 02, 03,
+ * 05, 06). */
 export function StatsScreen() {
   const api = useApi();
   const { workspace } = useWorkspace();
@@ -156,6 +158,7 @@ export function StatsScreen() {
             )}
           </div>
           {s.languages.length > 0 && <LanguageShare langs={s.languages} />}
+          <TestStats ws={ws} />
           <section className="cx-stats-block" aria-labelledby="cx-groups-title">
             <h2 id="cx-groups-title" className="cx-block-title">
               Breakdown

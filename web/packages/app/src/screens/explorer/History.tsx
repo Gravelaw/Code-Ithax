@@ -18,6 +18,14 @@ const CHANGE: Record<string, string> = {
   deleted: "Deleted",
 };
 
+/** A commit's day in the person's own time zone, as YYYY-MM-DD. */
+export function localDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+
 /** The name a symbol id ends with, for "was …" after a rename or move. */
 function shortId(id: string): string {
   return id.split(":").slice(1).join(":") || id;
@@ -53,6 +61,8 @@ export function History({ ws, id }: { ws: string; id: string }) {
     ["history"],
   );
   const live = useLiveJob(ws, "history.walk");
+  // What the last walk started here read: none means the whole line was read already, or it is empty.
+  const lastRead = walk.job?.state === "done" ? Number(walk.job.result?.commits ?? 0) : undefined;
   const walking = walk.running || Boolean(live);
   const read = (label: string) => (
     <Button className="cx-button" onPress={walk.run} isDisabled={walking}>
@@ -67,7 +77,9 @@ export function History({ ws, id }: { ws: string; id: string }) {
   const items = history.data.items.slice(0, HISTORY_LIMIT);
   return (
     <section aria-label="History">
-      {walked === 0 ? (
+      {walked === 0 && lastRead === 0 ? (
+        <p className="cx-empty">This repository has no commits to read yet.</p>
+      ) : walked === 0 ? (
         <p className="cx-empty">The git history has not been read yet. Reading it runs none of the project's code.</p>
       ) : (
         <p className="cx-faint">
@@ -80,6 +92,7 @@ export function History({ ws, id }: { ws: string; id: string }) {
       )}
       {read(walked === 0 ? "Read the git history" : "Read more of the git history")}
       {walk.error && <p className="cx-empty">{walk.error}</p>}
+      {walked > 0 && lastRead === 0 && <p className="cx-faint">No commits left to read: the whole history is read.</p>}
       {items.length > 0 && (
         <ol className="cx-rel-list" aria-label="Changes">
           {items.map((c) => (
@@ -87,7 +100,7 @@ export function History({ ws, id }: { ws: string; id: string }) {
               <span>
                 <strong>{changeWords(c)}</strong>{" "}
                 <span className="cx-faint">
-                  {c.time ? c.time.slice(0, 10) : "no date"} · {c.author ?? "unknown author"} ·{" "}
+                  {c.time ? localDate(c.time) : "no date"} · {c.author ?? "unknown author"} ·{" "}
                   <span className="cx-mono">{c.rev.slice(0, 7)}</span> · +{c.lines_added} −{c.lines_removed}
                 </span>
               </span>
