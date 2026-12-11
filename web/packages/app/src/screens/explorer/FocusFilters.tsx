@@ -9,7 +9,21 @@ export type Filters = {
   symbols: string[];
   hideLangs: string[];
   disputed: boolean;
+  tests: TestState[];
+  /** Each tested symbol's state from `/tests/status`, which the Tests filter reads; a symbol it does not
+   * list is untested. Loaded by the Explorer, not picked by the person. */
+  status?: Record<string, string>;
 };
+
+/** What the tests linked to a symbol say (Screens.md "Filter bar": Tests). */
+export type TestState = "passing" | "failing" | "not_run" | "untested";
+export const TEST_STATES: [TestState, string][] = [
+  ["passing", "Passing"],
+  ["failing", "Failing"],
+  ["not_run", "Not run"],
+  ["untested", "Untested"],
+];
+export const ALL_TESTS = TEST_STATES.map(([k]) => k);
 
 /** Symbol kinds a person can pick (Screens.md "Filter bar": Symbols), each with the index kinds it
  * stands for. A kind in no group (module, namespace, block, cell) always shows. */
@@ -42,6 +56,7 @@ export const NO_FILTERS: Filters = {
   symbols: ALL_SYMBOLS,
   hideLangs: [],
   disputed: false,
+  tests: ALL_TESTS,
 };
 
 /** The `include_disputed` query parameter: sent only when the person asked to see disputed calls, and
@@ -57,8 +72,14 @@ export function isNarrowed(f: Filters): boolean {
     f.kinds.length < ALL_KINDS.length ||
     f.minConfidence !== "low" ||
     f.symbols.length < ALL_SYMBOLS.length ||
-    f.hideLangs.length > 0
+    f.hideLangs.length > 0 ||
+    testsNarrowed(f)
   );
+}
+
+/** Whether the Tests filter hides any state. */
+export function testsNarrowed(f: Filters): boolean {
+  return f.tests.length < ALL_TESTS.length;
 }
 
 /** Whether a filter the server applies to the focus graph (Edges or Confidence) is on: with nothing
@@ -88,6 +109,11 @@ export const INDEX_SYMBOL_KINDS = [
   "namespace",
 ];
 
+/** The `test_states` query parameter of /references for the picked test states; none when all are picked. */
+export function testStatesParam(tests: TestState[]): string | undefined {
+  return tests.length < ALL_TESTS.length ? tests.join(",") : undefined;
+}
+
 /** The `symbol_kinds` query parameter of /references for the picked groups; none when all are picked. */
 export function symbolKindsParam(symbols: string[]): string | undefined {
   if (symbols.length === ALL_SYMBOLS.length) return undefined;
@@ -103,12 +129,15 @@ export function langsParam(present: string[], hideLangs: string[]): string | und
   return present.filter((l) => !hideLangs.includes(l)).join(",");
 }
 
-/** Whether a symbol shows under the Symbols and Language filters. Its language is the first part of
- * its id (`py:app/area.py:total_area`), as the index writes it. */
+/** Whether a symbol shows under the Symbols, Language and Tests filters. Its language is the first part
+ * of its id (`py:app/area.py:total_area`), as the index writes it. Until the test states load, the
+ * Tests filter hides nothing. */
 export function showsSymbol(f: Filters, kind: string, id: string): boolean {
   if (f.hideLangs.includes(id.split(":", 1)[0] ?? "")) return false;
   const group = SYMBOL_KINDS.find(([, , kinds]) => kinds.includes(kind));
-  return !group || f.symbols.includes(group[0]);
+  if (group && !f.symbols.includes(group[0])) return false;
+  if (!testsNarrowed(f) || !f.status) return true;
+  return f.tests.includes((f.status[id] ?? "untested") as TestState);
 }
 
 /** The `kinds` query parameter of /graph/focus for the picked kinds; none when all are picked. The
@@ -300,6 +329,13 @@ export function FocusFilters({
           onPick={(shown) => onChange({ ...value, hideLangs: langs.map(([l]) => l).filter((l) => !shown.includes(l)) })}
         />
       )}
+      <CheckFilter
+        name="Tests"
+        label="Test states"
+        options={TEST_STATES}
+        picked={value.tests}
+        onPick={(tests) => onChange({ ...value, tests: tests as TestState[] })}
+      />
       {narrowed && (
         <Button className="cx-button cx-ghost" onPress={() => onChange({ ...NO_FILTERS, disputed: value.disputed })}>
           Clear filters

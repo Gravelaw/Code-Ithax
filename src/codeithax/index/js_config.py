@@ -4,8 +4,10 @@ A specifier that is not relative (``@/ui/button``, ``@acme/core``) names a packa
 maps it to its own files:
 
 - ``tsconfig.json`` (or ``jsconfig.json``) ``compilerOptions.paths`` and ``baseUrl``, for the files in
-  that config's folder and below. ``extends`` of another config file in the workspace is followed;
-  ``include``, ``files`` and project references are not read, so a config covers its whole folder;
+  that config's folder and below. ``extends`` of another config file in the workspace is followed. A
+  project reference to a config with another name (``tsconfig.lib.json``) is read for its folder when
+  that folder has no ``tsconfig.json``; ``include`` and ``files`` are not read, so a config covers its
+  whole folder;
 - workspace packages: every ``package.json`` with a ``name`` (npm, Yarn and pnpm workspaces all
   link their packages by that name). The package's entry is its ``exports``/``module``/``main``/``types``
   file, or the same path under ``src/`` (``dist/index.js`` is built from ``src/index.ts``), or its
@@ -189,11 +191,43 @@ def _entries(data: dict[str, Any]) -> list[str]:
     return [*dict.fromkeys(out), "src/index", "index"]
 
 
+def _scope(root: Path, rel: str, extended: set[str] | None) -> tuple[str, list[tuple[str, list[str]]], str | None]:
+    """A config's scope entry: (base folder for ``paths`` targets, patterns, baseUrl folder)."""
+    rel_dir = posixpath.dirname(rel)
+    base_url, paths_base, paths = _compiler_options(root, rel, extended=extended)
+    pairs = [
+        (p, [t for t in ts if isinstance(t, str)])
+        for p, ts in (paths or {}).items()  # in file order: tsc breaks ties by it
+        if isinstance(ts, list)
+    ]
+    # ``paths`` targets are relative to baseUrl, else to the config that sets ``paths``.
+    base = base_url if base_url is not None else paths_base if paths_base is not None else rel_dir
+    return base, pairs, base_url
+
+
+def _references(root: Path, rel: str) -> list[str]:
+    """The config files a config's project ``references`` name: a folder means its tsconfig.json."""
+    data = _load_jsonc(root / rel)
+    refs = data.get("references") if data else None
+    out: list[str] = []
+    for ref in refs if isinstance(refs, list) else []:
+        path = ref.get("path") if isinstance(ref, dict) else None
+        # Inside the workspace only, as for ``extends``: no absolute or Windows paths.
+        if isinstance(path, str) and path and not path.startswith("/") and "\\" not in path and ":" not in path:
+            target = _rel(posixpath.dirname(rel), path)
+            target = target if target.endswith(".json") else _rel(target, "tsconfig.json")
+            if not target.startswith(".."):
+                out.append(target)
+    return out
+
+
 def read_js_config(root: Path, rules: IgnoreRules | None = None, extended: set[str] | None = None) -> JsConfig:
     """The workspace's tsconfig/jsconfig path mappings and named packages, outside ignored folders. The
-    base configs reached through ``extends`` are added to ``extended``."""
+    base configs reached through ``extends``, and configs with other names that a project reference
+    names, are added to ``extended``."""
     rules = rules or IgnoreRules(root)
     cfg = JsConfig()
+    read: list[str] = []
     for dirpath, dirnames, filenames in os.walk(root):
         rel_dir = Path(dirpath).relative_to(root).as_posix()
         rel_dir = "" if rel_dir == "." else rel_dir
@@ -202,26 +236,35 @@ def read_js_config(root: Path, rules: IgnoreRules | None = None, extended: set[s
         names = set(filenames)
         for name in ("tsconfig.json", "jsconfig.json"):
             if name in names and not rules.match(prefix + name, is_dir=False):
-                base_url, paths_base, paths = _compiler_options(root, prefix + name, extended=extended)
-                pairs = [
-                    (p, [t for t in ts if isinstance(t, str)])
-                    for p, ts in (paths or {}).items()  # in file order: tsc breaks ties by it
-                    if isinstance(ts, list)
-                ]
-                # ``paths`` targets are relative to baseUrl, else to the config that sets ``paths``.
-                base = base_url if base_url is not None else paths_base if paths_base is not None else rel_dir
-                cfg.scopes[rel_dir] = (base, pairs, base_url)
+                cfg.scopes[rel_dir] = _scope(root, prefix + name, extended)
+                read.append(prefix + name)
                 break  # a folder with both: tsc reads tsconfig.json
         if "package.json" in names and not rules.match(prefix + "package.json", is_dir=False):
             data = _load_jsonc(root / (prefix + "package.json"))
             if data and isinstance(data.get("name"), str) and data["name"] not in cfg.packages:
                 cfg.packages[data["name"]] = (rel_dir, _entries(data))
+    # A project reference may name a config with another name (packages/core/tsconfig.lib.json): it governs
+    # its folder when that folder has no tsconfig.json or jsconfig.json of its own.
+    seen = set(read)
+    while read:
+        for target in _references(root, read.pop(0)):
+            if target in seen:
+                continue
+            seen.add(target)
+            if extended is not None and not is_config_file(posixpath.basename(target)):
+                extended.add(target)  # even while missing: creating it changes the mappings
+            folder = posixpath.dirname(target)
+            if folder in cfg.scopes or rules.ignored(target) or not (root / target).is_file():
+                continue
+            cfg.scopes[folder] = _scope(root, target, extended)
+            read.append(target)
     return cfg
 
 
 def extended_configs(root: Path, rules: IgnoreRules | None = None) -> set[str]:
     """Workspace-relative paths of the base configs that a tsconfig/jsconfig reaches through ``extends``
-    (``configs/base.json``): a change to one changes the mappings as a change to the config would."""
+    (``configs/base.json``), and of configs with other names that a project reference names: a change to
+    one changes the mappings as a change to the config would."""
     found: set[str] = set()
     read_js_config(root, rules, found)
     return found

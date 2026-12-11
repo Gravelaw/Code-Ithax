@@ -1,27 +1,46 @@
-"""Tests (TEST-01, TEST-04, TEST-05, TEST-08): discover and run pytest tests in the project's own
-environment, store what was found and each result, and stream results as ``tests.result`` events.
+"""Tests (TEST-01, TEST-04, TEST-05, TEST-08): discover and run the project's tests with every test
+framework it uses (pytest in its own environment; Vitest, Jest and Mocha with its own copies), store what
+was found and each result, and stream results as ``tests.result`` events.
 
 The workspace must be trusted (ADR-18): discovery imports the project's test modules. One sub-project
-for now, the workspace folder; sub-projects and the other frameworks come with their adapters.
+for now, the workspace folder (ADR-32).
 """
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Iterator
+from dataclasses import asdict, dataclass
+from typing import Any, Protocol
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.events import EventBus
 from codeithax.core.ids import SymbolIdError, make_id
-from codeithax.lang.base import RunOptions, SubProject, TestCase
+from codeithax.lang.base import RunOptions, SubProject, TestCase, TestResult
 from codeithax.runner.jobs import JobContext, JobFailed
 from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import TestInfo, TestRow, now
 from codeithax.tests_sub.adapters.pytest_adapter import PytestAdapter
+from codeithax.tests_sub.js import ADAPTERS as JS_ADAPTERS
 from codeithax.tests_sub.python_env import find_python
 
-FRAMEWORK = "pytest"
+PYTEST = "pytest"
 SUBPROJECT = "."
 LAST = ("passed", "failed", "skipped", "error", "none")
+NO_PYTHON = "no Python environment found for this project (.venv, venv, conda or python3)"
+
+
+class _Adapter(Protocol):
+    framework: str
+
+    def detect(self, project: SubProject) -> bool: ...
+    def discover(self, project: SubProject, opts: RunOptions | None = None) -> list[TestCase]: ...
+    def run(self, project: SubProject, tests: list[TestCase], opts: RunOptions) -> Iterator[TestResult]: ...
+
+
+@dataclass(slots=True)
+class _Framework:
+    adapter: _Adapter
+    project: SubProject
 
 
 def symbol_for(nodeid: str) -> str | None:
@@ -38,11 +57,17 @@ def symbol_for(nodeid: str) -> str | None:
         return None
 
 
-def _adapter(ws: Workspace) -> tuple[PytestAdapter, SubProject, str]:
+def frameworks(ws: Workspace) -> tuple[dict[str, _Framework | None], str | None]:
+    """Every framework Code-Ithax can drive, by name, with its adapter (None when pytest has no Python
+    environment to run in), and the Python environment found, for the job's result."""
     env = find_python(ws.root)
-    if env is None:
-        raise JobFailed("no Python environment found for this project (.venv, venv, conda or python3)", "environment")
-    return PytestAdapter(env.python), SubProject(ws.root, SUBPROJECT, "python"), f"{env.python} ({env.how})"
+    found: dict[str, _Framework | None] = {
+        PYTEST: _Framework(PytestAdapter(env.python), SubProject(ws.root, SUBPROJECT, "python")) if env else None
+    }
+    for cls in JS_ADAPTERS:
+        js = cls(ws.root)
+        found[js.framework] = _Framework(js, SubProject(ws.root, SUBPROJECT, "node"))
+    return found, f"{env.python} ({env.how})" if env else None
 
 
 def _check_trust(ws: Workspace) -> None:
@@ -50,65 +75,133 @@ def _check_trust(ws: Workspace) -> None:
         raise JobFailed("the workspace is no longer trusted", "untrusted")
 
 
+def _failed(errors: dict[str, str]) -> JobFailed:
+    return JobFailed("; ".join(f"{fw}: {why}" for fw, why in errors.items()), "user_code")
+
+
 def discover(ws: Workspace, ctx: JobContext) -> dict[str, Any]:
+    """Discover with every framework the project uses. A framework it does not use has its tests
+    removed; one whose discovery fails keeps what it found last, and the job fails naming it once the
+    others are stored."""
     _check_trust(ws)
-    adapter, project, python = _adapter(ws)
-    cases: list[TestCase] = []
-    if adapter.detect(project):
-        try:
-            cases = adapter.discover(project, RunOptions(timeout_s=300, cancelled=ctx.cancelled))
-        except RuntimeError as e:
-            raise JobFailed(str(e), "user_code") from e
-    rows = [
-        TestRow(
-            f"{FRAMEWORK}:{c.id}",
-            symbol_for(c.id),
-            c.id,
-            c.file,
-            c.line,
-            c.params,
-            "broken" if c.error else "runnable",
-            c.error,
-        )
-        for c in cases
-    ]
-    ws.store.replace_tests(FRAMEWORK, SUBPROJECT, rows)
-    broken = sum(r.state == "broken" for r in rows)
-    return {"framework": FRAMEWORK, "python": python, "tests": len(rows) - broken, "broken": broken}
+    known, python = frameworks(ws)
+    used = {name: fw for name, fw in known.items() if fw is not None and fw.adapter.detect(fw.project)}
+    if not used and known[PYTEST] is None:
+        raise JobFailed(NO_PYTHON, "environment")
+    found: dict[str, dict[str, int]] = {}
+    errors: dict[str, str] = {}
+    for name, fw in known.items():
+        if fw is None:
+            continue  # no Python environment: what pytest found last stays
+        cases: list[TestCase] = []
+        if name in used:
+            try:
+                cases = fw.adapter.discover(fw.project, RunOptions(timeout_s=300, cancelled=ctx.cancelled))
+            except (RuntimeError, OSError) as e:  # OSError: the runner's program (node) cannot start
+                errors[name] = str(e)
+            if ctx.cancelled():  # what a stopped listing found may be partial: every framework keeps its tests
+                break
+            if name in errors:
+                continue
+        rows = [
+            TestRow(
+                f"{name}:{c.id}",
+                symbol_for(c.id) if name == PYTEST else None,
+                c.id,
+                c.file,
+                c.line,
+                c.params,
+                "broken" if c.error else "runnable",
+                c.error,
+            )
+            for c in cases
+        ]
+        ws.store.replace_tests(name, SUBPROJECT, rows)
+        if name in used:
+            broken = sum(r.state == "broken" for r in rows)
+            found[name] = {"tests": len(rows) - broken, "broken": broken}
+        if ctx.cancelled():
+            break
+    if errors and not ctx.cancelled():
+        raise _failed(errors)
+    return {
+        "frameworks": found,
+        "python": python,
+        "tests": sum(f["tests"] for f in found.values()),
+        "broken": sum(f["broken"] for f in found.values()),
+    }
 
 
 def run(ws: Workspace, ctx: JobContext, bus: EventBus, test_ids: list[str] | None) -> dict[str, Any]:
-    """Run the given tests, or all when ``test_ids`` is None; each result is stored and published as it
-    comes. The run id is the job id."""
+    """Run the given tests, or every test of every framework the project uses when ``test_ids`` is None;
+    each result is stored and published as it comes. The run id is the job id.
+
+    A framework that cannot run at all (no runner, a broken config) fails a full run, naming it, after the
+    others have run; pytest without a Python environment is left out of a full run when another framework
+    is used, and fails it with cause ``environment`` when none is. In a run of chosen tests, the chosen
+    tests of a framework that cannot run are stored as ``error`` with the reason instead, as the adapters
+    do for a test that never reports."""
     _check_trust(ws)
-    adapter, project, python = _adapter(ws)
-    chosen: list[TestCase] = []
+    known, python = frameworks(ws)
+    plan: dict[str, list[TestCase]] = {}
     if test_ids is not None:
-        found, _ = ws.store.tests(FRAMEWORK, ids=test_ids, limit=max(len(test_ids), 1))
-        chosen = [TestCase(t.runner_id, FRAMEWORK, t.file or "") for t in found if t.state == "runnable"]
-        if not chosen:
-            return {"framework": FRAMEWORK, "python": python, "counts": {}}
-    expected = len(chosen) if chosen else max(ws.store.tests(FRAMEWORK, limit=1)[1], 1)
-    started, counts = now(), dict.fromkeys(LAST[:4], 0)
+        found, _ = ws.store.tests(ids=test_ids, limit=max(len(test_ids), 1))
+        for t in found:
+            if t.state == "runnable":
+                plan.setdefault(t.framework, []).append(TestCase(t.runner_id, t.framework, t.file or ""))
+        expected = sum(len(v) for v in plan.values())
+    else:
+        plan = {n: [] for n, fw in known.items() if fw is not None and fw.adapter.detect(fw.project)}
+        if not plan and known[PYTEST] is None:
+            raise JobFailed(NO_PYTHON, "environment")
+        expected = sum(ws.store.tests(n, limit=1)[1] for n in plan)
+    started, counts, done = now(), dict.fromkeys(LAST[:4], 0), 0
+    errors: dict[str, str] = {}
     opts = RunOptions(timeout_s=3600, cancelled=ctx.cancelled)
-    try:
-        for done, r in enumerate(adapter.run(project, chosen, opts), 1):
-            test_id = f"{FRAMEWORK}:{r.test_id}"
-            ws.store.record_test_result(ctx.job_id, test_id, r.status, r.duration_ms, r.message, r.stack, started)
-            counts[r.status] = counts.get(r.status, 0) + 1
-            bus.publish(
-                "tests.result", ws.id, run_id=ctx.job_id, test_id=test_id, status=r.status, duration_ms=r.duration_ms
-            )
-            ctx.progress(min(done / expected, 0.99), f"{done} tests finished")
-    except RuntimeError as e:  # the run failed as a whole: no interpreter, no pytest, a broken conftest
-        raise JobFailed(str(e), "user_code") from e
-    return {"framework": FRAMEWORK, "python": python, "counts": counts}
+
+    def record(test_id: str, status: str, ms: int, message: str | None, stack: str | None) -> None:
+        nonlocal done
+        done += 1
+        ws.store.record_test_result(ctx.job_id, test_id, status, ms, message, stack, started)
+        counts[status] = counts.get(status, 0) + 1
+        bus.publish("tests.result", ws.id, run_id=ctx.job_id, test_id=test_id, status=status, duration_ms=ms)
+        ctx.progress(min(done / max(expected, 1), 0.99), f"{done} tests finished")
+
+    for name, chosen in plan.items():
+        fw = known.get(name)
+        reported: set[str] = set()
+        try:
+            if fw is None:  # pytest without a Python environment, or a framework this version no longer drives
+                raise RuntimeError(NO_PYTHON if name == PYTEST else "no adapter for this framework")
+            remember = getattr(fw.adapter, "remember", None)
+            if chosen and callable(remember):  # a fresh JS adapter: the stored discovery, broken files included
+                remember(fw.project, [_case(t) for t in ws.store.tests(name, limit=-1)[0]])
+            for r in fw.adapter.run(fw.project, chosen, opts):
+                reported.add(r.test_id)
+                record(f"{name}:{r.test_id}", r.status, r.duration_ms, r.message, r.stack)
+        except (RuntimeError, OSError) as e:  # the run failed as a whole
+            if chosen and not ctx.cancelled():
+                for c in chosen:
+                    if c.id not in reported:
+                        record(f"{name}:{c.id}", "error", 0, f"No result: {name} could not run.", str(e)[-2000:])
+            else:
+                errors[name] = str(e)
+        if ctx.cancelled():
+            break
+    if errors and not ctx.cancelled():  # stopped before a runner collected anything: cancelled, not failed
+        raise _failed(errors)
+    return {"frameworks": sorted(plan), "python": python, "counts": counts}
+
+
+def _case(t: TestInfo) -> TestCase:
+    error = (t.collect_error or "failed to collect") if t.state == "broken" else None
+    return TestCase(t.runner_id, t.framework, t.file or "", t.line, params=t.params, error=error)
 
 
 def check_ids(ws: Workspace, test_ids: list[str]) -> None:
     if not 1 <= len(test_ids) <= 1000:
         raise CodeIthaxError("bad_request", "give 1 to 1000 test ids, or none to run every test")
-    found, _ = ws.store.tests(FRAMEWORK, ids=test_ids, limit=len(test_ids))
+    found, _ = ws.store.tests(ids=test_ids, limit=len(test_ids))
     missing = set(test_ids) - {t.id for t in found}
     if missing:
         raise CodeIthaxError("not_found", f"unknown test ids: {', '.join(sorted(missing)[:5])}")
@@ -119,8 +212,119 @@ def listing(ws: Workspace, last: str | None, limit: int, offset: int) -> dict[st
         raise CodeIthaxError("bad_request", f"last must be one of {', '.join(LAST)}")
     if not 1 <= limit <= 1000 or offset < 0:
         raise CodeIthaxError("bad_request", "limit must be 1 to 1000 and offset 0 or more")
-    items, total = ws.store.tests(FRAMEWORK, last=last, limit=limit, offset=offset)
+    items, total = ws.store.tests(last=last, limit=limit, offset=offset)
     return {"total": total, "offset": offset, "items": [_item(t) for t in items]}
+
+
+STATUS = ("failing", "passing", "not_run")  # worst first; a symbol with no link is untested
+
+
+def _stands_for(t: TestInfo) -> list[str]:
+    """The test symbols a discovered test is one of the tests of: its own symbol and each symbol around it
+    (a test class stands for its tests). A test discovered before the index had its symbol was stored
+    without one (replace_tests keeps only indexed ids): its node id still names it."""
+    sid = t.symbol_id or (symbol_for(t.runner_id) if t.framework == PYTEST else None)
+    if not sid:
+        return []
+    head, _, qual = sid.rpartition(":")
+    parts = qual.split(".")
+    return [f"{head}:{'.'.join(parts[:i])}" for i in range(1, len(parts) + 1)]
+
+
+def _tests_by_source(ws: Workspace) -> tuple[dict[str, list[TestInfo]], dict[str, list[TestInfo]]]:
+    """Discovered tests by each test symbol they stand for (``_stands_for``), and by file (a test module
+    stands for every test in it)."""
+    by_symbol: dict[str, list[TestInfo]] = {}
+    by_file: dict[str, list[TestInfo]] = {}
+    for t in ws.store.tests(limit=-1)[0]:
+        for sid in _stands_for(t):
+            by_symbol.setdefault(sid, []).append(t)
+        if t.file:
+            by_file.setdefault(t.file, []).append(t)
+    return by_symbol, by_file
+
+
+def _linked(
+    src: str, path: str, by_symbol: dict[str, list[TestInfo]], by_file: dict[str, list[TestInfo]]
+) -> list[TestInfo]:
+    """The discovered tests a linked test symbol stands for: itself, the tests of a test class, or every
+    test of a test module's file."""
+    return by_file.get(path, []) if src.endswith(":<module>") else by_symbol.get(src, [])
+
+
+def _status(tests: list[TestInfo]) -> str:
+    last = {t.last_status for t in tests}
+    if last & {"failed", "error"}:
+        return "failing"
+    return "passing" if "passed" in last else "not_run"
+
+
+def status_map(ws: Workspace) -> dict[str, Any]:
+    """Test status per linked code symbol (VIEW-05 Tests filter): failing when any linked test's last
+    result failed, passing when one passed and none failed, else not_run. Symbols left out are untested,
+    also when their links stand for no discovered test."""
+    by_symbol, by_file = _tests_by_source(ws)
+    linked: dict[str, list[TestInfo]] = {}
+    for src, path, dst, _ in ws.store.test_links():
+        linked.setdefault(dst, []).extend(_linked(src, path, by_symbol, by_file))
+    return {"symbols": {dst: _status(ts) for dst, ts in sorted(linked.items()) if ts}}  # no test found: untested
+
+
+def tests_for(ws: Workspace, symbol_id: str) -> dict[str, Any]:
+    """The discovered tests linked to one symbol, each with the best confidence of its links."""
+    by_symbol, by_file = _tests_by_source(ws)
+    best: dict[str, tuple[int, TestInfo]] = {}
+    rank = {"low": 1, "medium": 2, "high": 3}
+    for src, path, _, conf in ws.store.test_links(symbol_id):
+        for t in _linked(src, path, by_symbol, by_file):
+            if rank[conf] > best.get(t.id, (0, t))[0]:
+                best[t.id] = (rank[conf], t)
+    items = sorted(best.values(), key=lambda b: (b[1].file or "", b[1].line or 0, b[1].id))
+    names = {v: k for k, v in rank.items()}
+    return {"items": [{**_item(t), "link_confidence": names[r]} for r, t in items]}
+
+
+TEST_STATES = (*STATUS, "untested")
+
+
+def symbols_in_states(ws: Workspace, states: str) -> tuple[list[str], bool] | None:
+    """The code symbols whose test status is one of ``states`` (comma-separated, ``untested`` for symbols
+    no discovered test is linked to), as (symbol ids, exclude): with ``untested`` the ids are the tested
+    symbols to leave out, else the ones to keep. None when ``states`` is empty (no filter)."""
+    wanted = {s.strip() for s in states.split(",") if s.strip()}
+    if not wanted:
+        return None
+    unknown = wanted - set(TEST_STATES)
+    if unknown:
+        first = sorted(unknown)[0]
+        raise CodeIthaxError("bad_request", f"unknown test state {first!r}; one of {', '.join(TEST_STATES)}")
+    tested: dict[str, str] = status_map(ws)["symbols"]
+    if "untested" in wanted:
+        return sorted(s for s, st in tested.items() if st not in wanted), True
+    return sorted(s for s, st in tested.items() if st in wanted), False
+
+
+def links_of(ws: Workspace, test_id: str) -> dict[str, Any]:
+    """The code symbols one discovered test is linked to (the inverse of ``tests_for``): links from its
+    own symbol, from a test class around it, and from its file's module, each with its best confidence."""
+    found, _ = ws.store.tests(ids=[test_id], limit=1)
+    if not found:
+        raise CodeIthaxError("not_found", f"no test {test_id}")
+    t = found[0]
+    sources = set(_stands_for(t))
+    rank = {"low": 1, "medium": 2, "high": 3}
+    best: dict[str, int] = {}
+    for src, path, dst, conf in ws.store.test_links():
+        if src in sources or (src.endswith(":<module>") and t.file is not None and path == t.file):
+            best[dst] = max(best.get(dst, 0), rank[conf])
+    names = {v: k for k, v in rank.items()}
+    items = []
+    for dst, r in best.items():
+        sym = ws.store.get_symbol(dst)
+        if sym is not None:
+            items.append({**asdict(sym), "link_confidence": names[r]})
+    items.sort(key=lambda i: (i["path"], i["start_line"], i["id"]))
+    return {"test_id": test_id, "items": items}
 
 
 def _item(t: TestInfo) -> dict[str, Any]:

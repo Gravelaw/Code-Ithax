@@ -385,7 +385,7 @@ level 3) puts callers on the left, callees on the right and each symbol inside i
 
 ## ADR-29 C++ symbols: overload tags, declarations and includes
 
-Status: accepted 2026-12-10; amended 2026-12-11 by the addendum below (review follow-ups of #55).
+Status: accepted 2026-12-10; amended 2026-12-11 by the two addenda below (review follow-ups of #55, #96; include folders).
 
 **Problem.** C++ splits one function into a declaration in a header and a definition in a source file,
 overloads one name with different parameters, and finds headers through `#include` and include folders
@@ -441,7 +441,7 @@ Status: accepted 2026-12-11.
 give the wrong kind: a local lambda or callable parameter named like a namespace function took its calls;
 a data member (a callback field) did not hide an outer function; a declaration was passed over for a
 definition of another overload; a pick among the overloads one file shows was medium even when another
-file holds an overload it does not show; `const int x`
+file holds an overload it does not show; `<time.h>` bound to a project `src/util/time.h`; `const int x`
 and `int x` gave two tags for one function; `double geo::length(...)` of a namespace the file never
 opens was a method.
 
@@ -457,9 +457,11 @@ opens was a method.
   whole index: a method when the index has a C++ class or struct `X`, a function when it has only a
   namespace `X`, else a method (the adapter's guess). `int C::s = 3;` is a variable symbol under `C`.
 - The name fallback passes over a declaration for a definition with the same qualified name and the same
-  overload tag, or for one whose tag no declaration has (the same function with its parameter types
-  spelled another way, `std::string` and `string`). A declaration of an overload whose definition is not
-  in the index still counts, so a call is not bound to another overload's definition. When another C++
+  overload tag. It also passes over the one declaration of a qualified name whose tag no definition has
+  when there is exactly one definition whose tag no declaration has: the same function with its parameter
+  types spelled another way (`std::string` and `string`). With more of either, the declarations count, so
+  a call is not bound to another overload's definition. (#96 review: a lone declared library overload
+  next to a lone undeclared definition is still taken for one function, as before #96.) When another C++
   file declares or defines an overload of a namespace function that the referring file does not show, a
   call the file bound to that function in its own lookup is low, not medium.
 - Both store rules are decided again on every pass from the index as it is (`Store._settle_cpp`), so an
@@ -475,6 +477,38 @@ opens was a method.
   code; call operators are left to a precise indexer (IDX-07).
 - Still not modelled: `using` declarations and directives, macros, argument-dependent lookup; argument
   counts of free functions declared only in an included header (the name fallback decides those calls).
+
+### ADR-29 addendum 2: include folders from the compilation database
+
+Status: accepted 2026-12-11.
+
+**Problem.** The include rule above binds an include to the one project file whose path ends with it, so
+`#include <time.h>` lands on a project `src/util/time.h`, and two headers with the same path suffix stay
+unbound even when the build says which one is meant. A file that includes itself got an edge to itself.
+
+**Decision.**
+- The include folders come from `compile_commands.json` (found as before): the `-I`, `-isystem`,
+  `-idirafter`, `--include-directory=` and `-iquote` folders of every entry that lie inside the workspace,
+  pooled over all entries (`index/cpp_config.py`). They are read on full passes and kept in index.db like
+  the JavaScript configs; a change decides every import again. The watcher runs a full pass when
+  `compile_commands.json` changes at the root or in a build folder one level down, even an ignored one.
+- With a database that names a folder in the workspace: a quoted include is looked for next to the
+  including file first, then in the `-iquote` folders, then in the others, as a compiler looks; the first
+  group of folders that has it decides: found in exactly one folder it is bound, in more it is ambiguous.
+  Folders outside the workspace, on another drive included, are left out; a Windows `command` keeps its
+  backslashes. An angle include found in none is external; a quoted one falls back to
+  the path-suffix rule.
+- Without one: an angle include is bound by path suffix only when it names a folder (`<geo/vec.hpp>`); a
+  bare `<time.h>` is taken for a system header and is external.
+- A file that includes itself gets no edge.
+- With these, a name in parentheses (`int (max)(int, int)`, a guard against macros) is a function, not a
+  function pointer (INDEX_SCHEMA_VERSION 23).
+
+**Consequences.**
+- Without a compilation database, a project header included as `<name.h>` with no folder is not bound.
+- Folders are pooled across translation units, so a header found in two folders that different units use
+  stays ambiguous where a compiler would pick one per unit.
+- It keeps the layering rules: reading the database is in `index/`, and nothing runs project code.
 
 ## ADR-30 Open in editor: links for VS Code and JetBrains, and the user's own command run without a shell
 
@@ -598,6 +632,19 @@ an async iterator, while jobs run on worker threads with no event loop.
   folder). The service that stores tests prefixes the framework (`pytest:tests/test_a.py::test_b[1]`)
   and links a test to the Python symbol its node id names when the index has it.
 - A test yields one result: a failing teardown turns the call's result into `error`.
+- Addendum (registry, 2026-12-11): the service drives every adapter it knows (pytest and the
+  JavaScript adapters) through one registry. Discovery uses every adapter whose `detect` is true and
+  clears the tests of the rest; a full run runs each used framework, a chosen run gives each framework
+  its own stored tests. A framework that cannot discover or run at all (no runner, a broken config)
+  fails a discovery or a full run, naming it, after the others have finished; it keeps its earlier
+  tests. pytest without a Python environment is skipped (its tests kept) when another framework is
+  used; with no framework at all the job still fails with cause `environment`. In a run of chosen tests
+  the chosen tests of a framework that cannot run, pytest without an environment included, are stored
+  as `error` with the reason instead, and the others run. A cancelled discovery stops after the
+  framework it was in and stores nothing from it. Adapters
+  are made afresh per job, so before a run of chosen tests an adapter that has `remember(project,
+  cases)` (the JavaScript ones) is given the stored discovery: it leaves broken files out and knows
+  every test id. A runner program that cannot start (an `OSError`) counts as the framework failing.
 - Discovery and runs need workspace trust (ADR-18): the service that calls an adapter checks it when a
   job is asked for and again when it starts; adapters never check it.
 
@@ -606,3 +653,47 @@ an async iterator, while jobs run on worker threads with no event loop.
   through pytest. Rules out JUnit XML parsing and the `pytest-json-report` dependency.
 - With `-p no:cacheprovider`, `--lf` and `--ff` don't work in our runs; a run leaves no `.pytest_cache`.
 - The JavaScript and C++ adapters implement the same synchronous interface.
+
+## ADR-33 Tests link to code from the index on every pass; test status per symbol
+
+Status: accepted 2026-12-11 (TEST-02, VIEW-05).
+
+**Problem.** The Explorer's Tests filter needs to know, for each code symbol, whether a test reaches it
+and how that test last did. Coverage gives exact answers but needs a run per test; the static links in
+the architecture ("follow calls up to depth 2", "match test names") left open what a test is for a
+language whose tests are anonymous callbacks or macros, how names that match several symbols are
+treated, how links stay right as files change, and how a status is worked out from several tests.
+
+**Decision.**
+- A test is a symbol the adapter marks as a test (`test_*` functions and methods, `Test*` classes), a
+  C++ test macro (`TEST`, `TEST_F`, `TEST_P`, `TYPED_TEST`, Catch2's `TEST_CASE` and `SCENARIO`, which
+  the C++ adapter reads as functions named after the macro), or the module of a JavaScript, TypeScript
+  or C++ test file with none (JavaScript tests are anonymous, so their calls come from the module). A
+  Python test-folder module without tests (a conftest, a helper) is not a test and names no code file.
+- This narrows TEST-02 ("calls, imports and naming rules") for now: import edges are not followed,
+  because an import that is never called says little; TEST-02 stays partial until coverage links show
+  whether imports-only links are wanted.
+- Static links: every non-test symbol a test reaches through active `calls` and `references` edges in
+  one or two steps (through a helper in the test file, or through the code it calls), at the lowest
+  confidence on the way. Disputed edges are not followed.
+- Naming links, low: `test_foo` to `foo`; `TestFoo`, `FooTest`, `FooTests` to the class `Foo`; a test
+  file to the code file with its name (`test_geo.py`, `geo_test.cpp`, `geo.test.ts` to `geo`), module to
+  module (not `__init__`, `__main__`, `conftest` or `index`). Only when exactly one non-test symbol or file in the language has the name; a C++ header and
+  its source with one name count as one.
+- Links are evidence on `tests` edges in index.db, from the test's file. The store works them out again
+  at the end of every index pass and after a precise job, and writes only what changed, so an
+  incremental index links as a full one does and an unchanged link keeps its edge. A test file edited
+  again gets new edges for its tests.
+- A discovered test (state.db) stands for a linked test symbol when its symbol is that symbol or inside
+  it (a test class), or, for a test module, when it is in that file. A code symbol's status is `failing`
+  when any linked test's last result failed or errored, `passing` when one passed and none failed, else
+  `not_run`; a symbol with no link, or whose links stand for no discovered test, is untested. `GET /tests/status` lists the linked symbols;
+  `GET /tests/for?id=` lists a symbol's discovered tests with each link's best confidence.
+
+**Consequences.**
+- Static links over-link (a test of `hyp` also tests what `hyp` calls) and under-link (three steps
+  away, or calls the index left unbound); coverage links will tell them apart. A shared helper name in
+  two packages links nothing by name.
+- Linking adds a whole-index query to every pass that changed a file. Rules out keeping links in
+  state.db: they are derived facts, and the index is the one place that changes with the code.
+- `INDEX_SCHEMA_VERSION` 22 rebuilds older indexes, which have no links.

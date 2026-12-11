@@ -162,6 +162,23 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         """Run tests by id, or every test without ids, as a job; results stream as tests.result events."""
         return await call(services.start_test_run, ws, body.test_ids if body else None, started_by)
 
+    @app.get("/api/v1/ws/{ws}/tests/status", response_model=m.TestStatusOut)
+    async def test_status(ws: str) -> dict[str, Any]:
+        """Test status of each code symbol a test is linked to: failing, passing or not_run. A symbol left
+        out has no linked test (untested)."""
+        return await call(services.test_status, ws)
+
+    @app.get("/api/v1/ws/{ws}/tests/for", response_model=m.LinkedTestsOut)
+    async def tests_for(ws: str, id: str) -> dict[str, Any]:
+        """Discovered tests linked to a symbol, statically or by name, with each link's best confidence."""
+        return await call(services.tests_for, ws, id)
+
+    @app.get("/api/v1/ws/{ws}/tests/links", response_model=m.TestLinksOut)
+    async def test_links(ws: str, test: str) -> dict[str, Any]:
+        """Code symbols one discovered test is linked to (from its symbol, its test class or its file's
+        module), with each link's best confidence: the inverse of /tests/for."""
+        return await call(services.test_links, ws, test)
+
     @app.get("/api/v1/ws/{ws}/tests", response_model=m.TestsOut)
     async def list_tests(ws: str, last: str | None = None, limit: int = 100, offset: int = 0) -> dict[str, Any]:
         """Discovered tests with their last result; last=passed|failed|skipped|error|none filters on it."""
@@ -267,10 +284,12 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         symbol_kinds: str = "",
         langs: str = "",
         include_disputed: bool = False,
+        test_states: str = "",
     ) -> dict[str, Any]:
         """Every place that uses a symbol, at min_confidence or above. kinds (edge kinds), symbol_kinds
-        (the using symbol's kind) and langs (the file's language) are comma-separated filters; uses on
-        disputed edges only with include_disputed."""
+        (the using symbol's kind), langs (the file's language) and test_states (the using symbol's test
+        status: failing, passing, not_run, untested) are comma-separated filters; uses on disputed edges
+        only with include_disputed."""
         return await call(
             services.find_references,
             ws,
@@ -282,6 +301,7 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
             symbol_kinds,
             langs,
             include_disputed,
+            test_states,
         )
 
     @app.get("/api/v1/ws/{ws}/symbol/calls", response_model=m.CallHierarchyOut)

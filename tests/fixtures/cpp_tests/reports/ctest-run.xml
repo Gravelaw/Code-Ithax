@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="(empty)"
+	tests="9"
+	failures="3"
+	disabled="1"
+	skipped="1"
+	hostname=""
+	time="0"
+	timestamp="2026-12-11T04:37:39"
+	>
+	<testcase name="Calc.Adds" classname="Calc.Adds" time="0.00369073" status="run">
+		<properties/>
+		<system-out>Running main() from ./googletest/src/gtest_main.cc
+Note: Google Test filter = Calc.Adds
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from Calc
+[ RUN      ] Calc.Adds
+[       OK ] Calc.Adds (0 ms)
+[----------] 1 test from Calc (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+</system-out>
+	</testcase>
+	<testcase name="Calc.DividesBadly" classname="Calc.DividesBadly" time="0.0021901" status="fail">
+		<failure message="Failed"/>
+		<properties/>
+		<system-out>Running main() from ./googletest/src/gtest_main.cc
+Note: Google Test filter = Calc.DividesBadly
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from Calc
+[ RUN      ] Calc.DividesBadly
+/tmp/cs/tests/calc_gtest.cpp:9: Failure
+Expected equality of these values:
+  divide(7, 2)
+    Which is: 3
+  4
+
+[  FAILED  ] Calc.DividesBadly (0 ms)
+[----------] 1 test from Calc (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] Calc.DividesBadly
+
+ 1 FAILED TEST
+</system-out>
+	</testcase>
+	<testcase name="Calc.Later" classname="Calc.Later" time="0" status="disabled">
+		<properties/>
+		<system-out>Disabled</system-out>
+	</testcase>
+	<testcase name="Calc.Skips" classname="Calc.Skips" time="0.00240448" status="notrun">
+		<skipped message="SKIP_REGULAR_EXPRESSION_MATCHED"/>
+		<properties/>
+		<system-out>Running main() from ./googletest/src/gtest_main.cc
+Note: Google Test filter = Calc.Skips
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from Calc
+[ RUN      ] Calc.Skips
+/tmp/cs/tests/calc_gtest.cpp:17: Skipped
+not today
+
+[  SKIPPED ] Calc.Skips (0 ms)
+[----------] 1 test from Calc (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 0 tests.
+[  SKIPPED ] 1 test, listed below:
+[  SKIPPED ] Calc.Skips
+</system-out>
+	</testcase>
+	<testcase name="Calc.Throws" classname="Calc.Throws" time="0.00258566" status="fail">
+		<failure message="Failed"/>
+		<properties/>
+		<system-out>Running main() from ./googletest/src/gtest_main.cc
+Note: Google Test filter = Calc.Throws
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from Calc
+[ RUN      ] Calc.Throws
+unknown file: Failure
+C++ exception with description "divide by zero" thrown in the test body.
+
+[  FAILED  ] Calc.Throws (0 ms)
+[----------] 1 test from Calc (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] Calc.Throws
+
+ 1 FAILED TEST
+</system-out>
+	</testcase>
+	<testcase name="Small/Fixture.Positive/1" classname="Small/Fixture.Positive/1" time="0.00234385" status="run">
+		<properties/>
+		<system-out>Running main() from ./googletest/src/gtest_main.cc
+Note: Google Test filter = Small/Fixture.Positive/0
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from Small/Fixture
+[ RUN      ] Small/Fixture.Positive/0
+[       OK ] Small/Fixture.Positive/0 (0 ms)
+[----------] 1 test from Small/Fixture (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+</system-out>
+	</testcase>
+	<testcase name="Small/Fixture.Positive/2" classname="Small/Fixture.Positive/2" time="0.00229514" status="run">
+		<properties/>
+		<system-out>Running main() from ./googletest/src/gtest_main.cc
+Note: Google Test filter = Small/Fixture.Positive/1
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from Small/Fixture
+[ RUN      ] Small/Fixture.Positive/1
+[       OK ] Small/Fixture.Positive/1 (0 ms)
+[----------] 1 test from Small/Fixture (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (0 ms total)
+[  PASSED  ] 1 test.
+</system-out>
+	</testcase>
+	<testcase name="catch_all" classname="catch_all" time="0.00449149" status="fail">
+		<failure message="Failed"/>
+		<properties/>
+		<system-out>Randomness seeded to: 1352497480
+
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+calc_catch is a Catch2 v3.7.1 host application.
+Run with -? for options
+
+-------------------------------------------------------------------------------
+divides by zero
+  wrong on purpose
+-------------------------------------------------------------------------------
+/tmp/cs/tests/calc_catch.cpp:12
+...............................................................................
+
+/tmp/cs/tests/calc_catch.cpp:13: FAILED:
+  CHECK( divide(9, 3) == 4 )
+with expansion:
+  3 == 4
+
+-------------------------------------------------------------------------------
+skips for now
+-------------------------------------------------------------------------------
+/tmp/cs/tests/calc_catch.cpp:21
+...............................................................................
+
+/tmp/cs/tests/calc_catch.cpp:22: SKIPPED:
+explicitly with message:
+  not today
+
+-------------------------------------------------------------------------------
+throws unexpectedly
+-------------------------------------------------------------------------------
+/tmp/cs/tests/calc_catch.cpp:25
+...............................................................................
+
+/tmp/cs/tests/calc_catch.cpp:26: FAILED:
+  CHECK( divide(1, 0) == 1 )
+due to unexpected exception with message:
+  divide by zero
+
+================================================================================
+test cases: 4 | 1 passed | 2 failed | 1 skipped
+assertions: 4 | 2 passed | 2 failed
+
+</system-out>
+	</testcase>
+	<testcase name="plain_ok" classname="plain_ok" time="0.00707552" status="run">
+		<properties/>
+		<system-out></system-out>
+	</testcase>
+</testsuite>

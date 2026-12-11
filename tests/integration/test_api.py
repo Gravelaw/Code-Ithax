@@ -322,6 +322,8 @@ async def test_mcp_tools_local(services: Services, py_small: Path) -> None:
     assert (await _tool(mcp, "find_references", sq))["total"] == 3  # no kinds: every use
     assert (await _tool(mcp, "find_references", {**sq, "kinds": "imports"}))["total"] == 1
     assert (await _tool(mcp, "find_references", {**sq, "symbol_kinds": "function", "langs": "py"}))["total"] == 1
+    assert (await _tool(mcp, "find_references", {**sq, "test_states": "untested"}))["total"] == 3  # no tests yet
+    assert (await _tool(mcp, "find_references", {**sq, "test_states": "failing,passing"}))["total"] == 0
     one = await _tool(mcp, "search_symbols", {"workspace": wid, "query": "circle", "kind": "class"})
     assert [i["id"] for i in one["items"]] == ["py:pkg/geometry.py:Circle"]
     with pytest.raises(ToolError, match="unknown kind"):

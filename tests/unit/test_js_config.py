@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from pathlib import Path
 
+import pytest
 import watchfiles
 
+import codeithax.index.watcher as watcher_mod
+from codeithax.index.ignore import IgnoreRules
 from codeithax.index.indexer import index_workspace
 from codeithax.index.js_config import JsConfig, _matches, is_config_file, read_js_config
 from codeithax.index.watcher import Watcher
@@ -248,3 +253,166 @@ def test_js_and_ts_importers_share_one_mapping(tmp_path: Path) -> None:
         assert _calls(store, "js:src/c.js:useC") == {("ts:src/a.ts:f", "medium")}
     finally:
         store.close()
+
+
+def test_a_project_reference_to_a_config_with_another_name(tmp_path: Path) -> None:
+    """A reference to ``packages/core/tsconfig.lib.json`` (no tsconfig.json there) maps that folder;
+    one to a folder with its own tsconfig.json leaves that config in charge."""
+    _write(
+        tmp_path,
+        {
+            "tsconfig.json": (
+                '{"files": [], "references": [{"path": "./packages/core/tsconfig.lib.json"},'
+                ' {"path": "./packages/app"}, {"path": "./packages/ui/build.json"}, {"path": "../outside.json"},'
+                ' {"path": "/tmp/elsewhere/tsconfig.lib.json"}, {"path": "C:/x/tsconfig.json"}]}'
+            ),
+            "packages/core/tsconfig.lib.json": '{"compilerOptions": {"baseUrl": "src"}}',
+            "packages/app/tsconfig.json": '{"compilerOptions": {"baseUrl": "."}}',
+            "packages/app/tsconfig.lib.json": '{"compilerOptions": {"baseUrl": "lib"}}',
+            "packages/ui/build.json": '{"references": [{"path": "../shared/settings.json"}]}',
+            "packages/shared/settings.json": '{"compilerOptions": {"baseUrl": "x"}}',
+        },
+    )
+    found: set[str] = set()
+    cfg = read_js_config(tmp_path, extended=found)
+    assert cfg.scopes["packages/core"][2] == "packages/core/src"
+    assert cfg.scopes["packages/app"][2] == "packages/app"
+    assert cfg.scopes["packages/ui"][2] is None
+    assert cfg.scopes["packages/shared"][2] == "packages/shared/x"  # a reference of a referenced config
+    # Configs with names the watcher does not know are watched like extended ones.
+    assert found == {"packages/ui/build.json", "packages/shared/settings.json"}
+
+
+def test_the_watcher_reads_extended_configs_on_a_thread_of_its_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "p"
+    _write(root, {"a.ts": "", "tsconfig.json": '{"extends": "./base.json"}', "base.json": "{}"})
+    seen: list[str] = []
+    real = watcher_mod.extended_configs
+
+    def spy(root: Path, rules: IgnoreRules | None = None) -> set[str]:
+        seen.append(threading.current_thread().name)
+        return real(root, rules)
+
+    monkeypatch.setattr(watcher_mod, "extended_configs", spy)
+    w = Watcher(root, lambda _paths: None)
+    w._thread = threading.Thread(target=lambda: None)  # only the config read, not a real watch
+    w.start(timeout=0)
+    assert w._extended_ready.wait(5) and w._extended == {"base.json"}
+    assert seen == ["configs:p"]  # read at start, not on the watcher's thread at the first change
+    _write(root, {"tsconfig.json": '{"extends": "./other.json"}'})
+    assert w._batch({(watchfiles.Change.modified, str(root / "tsconfig.json"))}) is None
+    assert w._wanted(watchfiles.Change.added, str(root / "other.json"))  # waits for the new set
+    assert seen == ["configs:p", "configs:p"]
+    _write(root, {".gitignore": "x/\n"})
+    w._batch({(watchfiles.Change.modified, str(root / ".gitignore"))})
+    assert w._extended_ready.wait(5) and len(seen) == 3  # ignore rules changed: read again
+
+
+def test_a_slow_config_read_counts_a_json_change_as_a_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "p"
+    _write(root, {"tsconfig.json": '{"extends": "./base.json"}', "base.json": "{}"})
+    release = threading.Event()
+
+    def slow(root: Path, rules: IgnoreRules | None = None) -> set[str]:
+        release.wait(5)
+        return set()
+
+    monkeypatch.setattr(watcher_mod, "extended_configs", slow)
+    w = Watcher(root, lambda _paths: None)
+    w.CONFIG_WAIT_S = 0.05
+    try:
+        assert w._wanted(watchfiles.Change.modified, str(root / "base.json"))  # not read yet: taken for a config
+        assert w._batch({(watchfiles.Change.modified, str(root / "base.json"))}) is None
+    finally:
+        release.set()
+
+
+def test_a_failed_config_read_counts_a_json_change_as_a_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "p"
+    _write(root, {"tsconfig.json": '{"extends": "./base.json"}', "base.json": "{}"})
+    calls: list[int] = []
+    broken = [True]
+
+    def failing(root: Path, rules: IgnoreRules | None = None) -> set[str]:
+        calls.append(1)
+        if broken[0]:
+            raise OSError("disk went away")
+        return {"base.json"}
+
+    monkeypatch.setattr(watcher_mod, "extended_configs", failing)
+    w = Watcher(root, lambda _paths: None)
+    w._load_extended()
+    assert w._extended_ready.wait(5) and len(calls) == 1
+    for name in ("base.json", "other.json", "more.json"):  # failed: every .json is a config
+        assert w._wanted(watchfiles.Change.modified, str(root / name))
+    assert len(calls) == 1  # and no new read before CONFIG_RETRY_S
+    assert w._batch({(watchfiles.Change.modified, str(root / "other.json"))}) is None  # a full pass,
+    assert w._extended_ready.is_set() and len(calls) == 1  # yet no new read from a batch either
+    broken[0] = False
+    w.CONFIG_RETRY_S = 0.0
+    assert w._wanted(watchfiles.Change.modified, str(root / "other.json"))  # starts one read
+    assert w._extended_ready.wait(5) and len(calls) == 2  # which succeeds
+    assert w._batch({(watchfiles.Change.modified, str(root / "other.json"))}) == {"other.json"}
+    assert w._batch({(watchfiles.Change.modified, str(root / "base.json"))}) is None
+
+
+def test_a_slow_config_read_holds_the_watcher_well_under_a_second(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "p"
+    _write(root, {"tsconfig.json": "{}", "a.ts": "export const a = 1;\n"})
+    release = threading.Event()
+    calls: list[int] = []
+
+    def slow(root: Path, rules: IgnoreRules | None = None) -> set[str]:
+        calls.append(1)
+        release.wait(10)
+        return set()
+
+    monkeypatch.setattr(watcher_mod, "extended_configs", slow)
+    w = Watcher(root, lambda _paths: None)
+    try:
+        start = time.monotonic()
+        jsons = [(watchfiles.Change.modified, str(root / f"x{i}.json")) for i in range(6)]
+        assert all(w._wanted(c, p) for c, p in jsons)  # maybe configs, while the set is read
+        changes = {(watchfiles.Change.modified, str(root / "a.ts")), *jsons}
+        assert w._batch(changes) is None  # a full pass
+        assert w._batch(changes) is None
+        assert time.monotonic() - start < 0.8  # NFR-02: one wait of CONFIG_WAIT_S for the whole read
+        assert len(calls) == 1  # and the read in flight was never restarted
+        release.set()
+        assert w._extended_ready.wait(5)
+        assert not w._wanted(watchfiles.Change.modified, str(root / "x0.json"))  # known again: no config
+        assert w._batch({(watchfiles.Change.modified, str(root / "x0.json"))}) == {"x0.json"}
+        assert len(calls) == 1
+    finally:
+        release.set()
+
+
+def test_a_config_that_changed_while_it_was_read_is_read_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "p"
+    _write(root, {"tsconfig.json": '{"extends": "./base.json"}', "base.json": "{}"})
+    release = threading.Event()
+    calls: list[int] = []
+
+    def slow(root: Path, rules: IgnoreRules | None = None) -> set[str]:
+        calls.append(1)
+        release.wait(10)
+        return {"base.json"}
+
+    monkeypatch.setattr(watcher_mod, "extended_configs", slow)
+    w = Watcher(root, lambda _paths: None)
+    w.CONFIG_WAIT_S = 0.05
+    try:
+        assert w._batch({(watchfiles.Change.modified, str(root / "base.json"))}) is None  # maybe a config
+        assert len(calls) == 1
+        release.set()
+        for _ in range(100):  # the read ends, finds base.json among the configs, and starts again
+            if len(calls) == 2 and w._extended_ready.is_set():
+                break
+            time.sleep(0.05)
+        assert len(calls) == 2 and w._extended == {"base.json"}
+    finally:
+        release.set()

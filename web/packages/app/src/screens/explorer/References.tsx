@@ -10,6 +10,7 @@ import {
   langsParam,
   referenceKindsParam,
   symbolKindsParam,
+  testStatesParam,
 } from "./FocusFilters.tsx";
 
 const PAGE = 50;
@@ -45,13 +46,14 @@ export function useReferences(ws: string, id: string, filters: Filters, present:
   const minConfidence = filters.minConfidence;
   const kinds = referenceKindsParam(filters.kinds);
   const symbolKinds = symbolKindsParam(filters.symbols);
+  const testStates = testStatesParam(filters.tests);
   const langs = langsParam(present, filters.hideLangs);
   const disputed = disputedParam(filters);
   const noLanguage = langs === ""; // every known language is hidden: nothing can match
   const pages = useInfiniteQuery({
     enabled: !noLanguage,
     // The server applies both filters before paging, so `total` counts only the uses they let through.
-    queryKey: ["references", ws, id, minConfidence, kinds, symbolKinds, langs, disputed],
+    queryKey: ["references", ws, id, minConfidence, kinds, symbolKinds, testStates, langs, disputed],
     initialPageParam: 0,
     getNextPageParam: (last: Page, all: Page[]) => {
       const loaded = all.reduce((n, p) => n + p.items.length, 0);
@@ -70,6 +72,7 @@ export function useReferences(ws: string, id: string, filters: Filters, present:
                 min_confidence: minConfidence,
                 ...(kinds ? { kinds } : {}),
                 ...(symbolKinds ? { symbol_kinds: symbolKinds } : {}),
+                ...(testStates ? { test_states: testStates } : {}),
                 ...(langs ? { langs } : {}),
                 ...disputed,
               },

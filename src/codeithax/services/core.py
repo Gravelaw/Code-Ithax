@@ -485,10 +485,12 @@ class Services:
         symbol_kinds: str = "",
         langs: str = "",
         include_disputed: bool = False,
+        test_states: str = "",
     ) -> dict[str, Any]:
         """Every place that uses a symbol, by file and line, with how sure each one is (NAV-02), at
         ``min_confidence`` or above (IDX-05). ``kinds`` (comma-separated edge kinds), ``symbol_kinds``
-        (the using symbol's kind) and ``langs`` (the language of the file holding the use) narrow them
+        (the using symbol's kind), ``langs`` (the language of the file holding the use) and
+        ``test_states`` (the using symbol's test status: failing, passing, not_run, untested) narrow them
         (VIEW-05), so a filtered list pages on the server."""
         self._check_id(symbol_id)
         floor = self._confidence(min_confidence)
@@ -500,12 +502,14 @@ class Services:
             raise CodeIthaxError("bad_request", "contains is not a reference kind; see symbol edges")
         user_kinds, lang_codes = self._symbol_filters(symbol_kinds, langs)
         limit, offset = max(1, min(limit, 500)), max(0, offset)
-        store = self.workspaces.get(wid).store
+        ws = self.workspaces.get(wid)
+        store = ws.store
         with store.snapshot():
             if store.get_symbol(symbol_id) is None:
                 raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
+            users = testing.symbols_in_states(ws, test_states)
             total, rows = store.references(
-                symbol_id, limit, offset, floor, ks, user_kinds, lang_codes, include_disputed
+                symbol_id, limit, offset, floor, ks, user_kinds, lang_codes, include_disputed, users
             )
         return {
             "symbol_id": symbol_id,
@@ -795,6 +799,25 @@ class Services:
     def list_tests(self, wid: str, last: str | None = None, limit: int = 100, offset: int = 0) -> dict[str, Any]:
         """Discovered tests with their last result; ``last`` keeps one result (``none``: never ran)."""
         return testing.listing(self.workspaces.get(wid), last, limit, offset)
+
+    def test_status(self, wid: str) -> dict[str, Any]:
+        """Test status per code symbol that a test is linked to (TEST-02, VIEW-05); the rest are untested."""
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return testing.status_map(ws)
+
+    def test_links(self, wid: str, test_id: str) -> dict[str, Any]:
+        """The code symbols one discovered test is linked to, with each link's best confidence (TEST-02)."""
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return testing.links_of(ws, test_id)
+
+    def tests_for(self, wid: str, symbol_id: str) -> dict[str, Any]:
+        """The discovered tests linked to a symbol, statically or by name (TEST-02)."""
+        self._check_id(symbol_id)
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return testing.tests_for(ws, symbol_id)
 
     # -- open in editor (NAV-03, ADR-30) ------------------------------------------------------------
 

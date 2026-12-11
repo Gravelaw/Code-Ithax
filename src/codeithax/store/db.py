@@ -14,7 +14,7 @@ from pathlib import Path
 
 from codeithax.core.models import CODE_TABLES
 
-INDEX_SCHEMA_VERSION = 21
+INDEX_SCHEMA_VERSION = 23
 # 2: imports table (Python import resolution); 3: files.mtime_ns, files.error;
 # 4: files.content_hash is the hash of the facts held, even for failed and skipped files; imports.id
 # 5: no table change. Since #16 the Python adapter extracts definitions and calls inside
@@ -56,6 +56,10 @@ INDEX_SCHEMA_VERSION = 21
 # 21: index symbols_qualname. The C++ adapter extracts different facts (ADR-29 addendum): overload tags
 #     without top-level cv, locals and data members hide outer functions, `void e() {};` is a definition,
 #     `int C::s` and `typedef ... *P`; the store settles kinds of out-of-line definitions.
+# 22: no table change. Every pass links tests to code (`tests` edges, ADR-33); an older index has none,
+#     and a pass that changes no file never adds them.
+# 23: no table change. The C++ adapter reads `int (max)(int, int)` as a function, not a function pointer
+#     (ADR-29 addenda); unchanged C++ files must be extracted again.
 STATE_SCHEMA_VERSION = 2  # 2: index on test_runs(test_id), for each test's last result
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete
 

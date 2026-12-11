@@ -1,0 +1,297 @@
+{
+  "version": 1,
+  "metadata": {
+    "name": "calc_catch",
+    "rng-seed": 3543492144,
+    "catch2-version": "3.7.1"
+  },
+  "test-run": {
+    "test-cases": [
+      {
+        "test-info": {
+          "name": "adds two numbers",
+          "source-location": {
+            "filename": "/tmp/cs/tests/calc_catch.cpp",
+            "line": 4
+          },
+          "tags": [
+            "calc"
+          ],
+          "properties": [
+          ]
+        },
+        "runs": [
+          {
+            "run-idx": 0,
+            "path": [
+              {
+                "kind": "section",
+                "name": "adds two numbers",
+                "source-location": {
+                  "filename": "/tmp/cs/tests/calc_catch.cpp",
+                  "line": 4
+                },
+                "path": [
+                  {
+                    "kind": "assertion",
+                    "source-location": {
+                      "filename": "/tmp/cs/tests/calc_catch.cpp",
+                      "line": 5
+                    },
+                    "status": true
+                  }
+                ]
+              }
+            ],
+            "totals": {
+              "assertions": {
+                "passed": 1,
+                "failed": 0,
+                "fail-but-ok": 0,
+                "skipped": 0
+              }
+            }
+          }
+        ],
+        "totals": {
+          "assertions": {
+            "passed": 1,
+            "failed": 0,
+            "fail-but-ok": 0,
+            "skipped": 0
+          }
+        }
+      },
+      {
+        "test-info": {
+          "name": "divides by zero",
+          "source-location": {
+            "filename": "/tmp/cs/tests/calc_catch.cpp",
+            "line": 8
+          },
+          "tags": [
+            "!throws",
+            "calc"
+          ],
+          "properties": [
+            "throws"
+          ]
+        },
+        "runs": [
+          {
+            "run-idx": 0,
+            "path": [
+              {
+                "kind": "section",
+                "name": "divides by zero",
+                "source-location": {
+                  "filename": "/tmp/cs/tests/calc_catch.cpp",
+                  "line": 8
+                },
+                "path": [
+                  {
+                    "kind": "section",
+                    "name": "throws",
+                    "source-location": {
+                      "filename": "/tmp/cs/tests/calc_catch.cpp",
+                      "line": 9
+                    },
+                    "path": [
+                      {
+                        "kind": "assertion",
+                        "source-location": {
+                          "filename": "/tmp/cs/tests/calc_catch.cpp",
+                          "line": 10
+                        },
+                        "status": true
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "totals": {
+              "assertions": {
+                "passed": 1,
+                "failed": 0,
+                "fail-but-ok": 0,
+                "skipped": 0
+              }
+            }
+          },
+          {
+            "run-idx": 1,
+            "path": [
+              {
+                "kind": "section",
+                "name": "divides by zero",
+                "source-location": {
+                  "filename": "/tmp/cs/tests/calc_catch.cpp",
+                  "line": 8
+                },
+                "path": [
+                  {
+                    "kind": "section",
+                    "name": "wrong on purpose",
+                    "source-location": {
+                      "filename": "/tmp/cs/tests/calc_catch.cpp",
+                      "line": 12
+                    },
+                    "path": [
+                      {
+                        "kind": "assertion",
+                        "source-location": {
+                          "filename": "/tmp/cs/tests/calc_catch.cpp",
+                          "line": 13
+                        },
+                        "status": false
+                      }
+                    ]
+                  }
+                ]
+              }
+            ],
+            "totals": {
+              "assertions": {
+                "passed": 0,
+                "failed": 1,
+                "fail-but-ok": 0,
+                "skipped": 0
+              }
+            }
+          }
+        ],
+        "totals": {
+          "assertions": {
+            "passed": 1,
+            "failed": 1,
+            "fail-but-ok": 0,
+            "skipped": 0
+          }
+        }
+      },
+      {
+        "test-info": {
+          "name": "skips for now",
+          "source-location": {
+            "filename": "/tmp/cs/tests/calc_catch.cpp",
+            "line": 21
+          },
+          "tags": [
+          ],
+          "properties": [
+          ]
+        },
+        "runs": [
+          {
+            "run-idx": 0,
+            "path": [
+              {
+                "kind": "section",
+                "name": "skips for now",
+                "source-location": {
+                  "filename": "/tmp/cs/tests/calc_catch.cpp",
+                  "line": 21
+                },
+                "path": [
+                  {
+                    "kind": "assertion",
+                    "source-location": {
+                      "filename": "/tmp/cs/tests/calc_catch.cpp",
+                      "line": 22
+                    },
+                    "status": true
+                  }
+                ]
+              }
+            ],
+            "totals": {
+              "assertions": {
+                "passed": 0,
+                "failed": 0,
+                "fail-but-ok": 0,
+                "skipped": 1
+              }
+            }
+          }
+        ],
+        "totals": {
+          "assertions": {
+            "passed": 0,
+            "failed": 0,
+            "fail-but-ok": 0,
+            "skipped": 1
+          }
+        }
+      },
+      {
+        "test-info": {
+          "name": "throws unexpectedly",
+          "source-location": {
+            "filename": "/tmp/cs/tests/calc_catch.cpp",
+            "line": 25
+          },
+          "tags": [
+          ],
+          "properties": [
+          ]
+        },
+        "runs": [
+          {
+            "run-idx": 0,
+            "path": [
+              {
+                "kind": "section",
+                "name": "throws unexpectedly",
+                "source-location": {
+                  "filename": "/tmp/cs/tests/calc_catch.cpp",
+                  "line": 25
+                },
+                "path": [
+                  {
+                    "kind": "assertion",
+                    "source-location": {
+                      "filename": "/tmp/cs/tests/calc_catch.cpp",
+                      "line": 26
+                    },
+                    "status": false
+                  }
+                ]
+              }
+            ],
+            "totals": {
+              "assertions": {
+                "passed": 0,
+                "failed": 1,
+                "fail-but-ok": 0,
+                "skipped": 0
+              }
+            }
+          }
+        ],
+        "totals": {
+          "assertions": {
+            "passed": 0,
+            "failed": 1,
+            "fail-but-ok": 0,
+            "skipped": 0
+          }
+        }
+      }
+    ],
+    "totals": {
+      "assertions": {
+        "passed": 2,
+        "failed": 2,
+        "fail-but-ok": 0,
+        "skipped": 1
+      },
+      "test-cases": {
+        "passed": 1,
+        "failed": 2,
+        "fail-but-ok": 0,
+        "skipped": 1
+      }
+    }
+  }
+}

@@ -13,6 +13,7 @@ import {
   referenceKindsParam,
   showsSymbol,
   symbolKindsParam,
+  testStatesParam,
 } from "./FocusFilters.tsx";
 
 describe("focus filter kinds", () => {
@@ -84,5 +85,27 @@ describe("disputed calls", () => {
     expect(disputedParam({ ...NO_FILTERS, disputed: true })).toEqual({ include_disputed: true });
     expect(disputedParam({ ...NO_FILTERS, disputed: true, minConfidence: "medium" })).toEqual({});
     expect(isNarrowed({ ...NO_FILTERS, disputed: true })).toBe(false);
+  });
+});
+
+describe("Tests filter", () => {
+  const f = { ...NO_FILTERS, tests: ["failing" as const], status: { "py:a.py:f": "failing", "py:a.py:g": "passing" } };
+  it("keeps symbols whose tests are in a picked state, and counts as narrowing", () => {
+    expect(showsSymbol(f, "function", "py:a.py:f")).toBe(true);
+    expect(showsSymbol(f, "function", "py:a.py:g")).toBe(false);
+    // A symbol the status does not list is untested.
+    expect(showsSymbol(f, "function", "py:a.py:h")).toBe(false);
+    expect(showsSymbol({ ...f, tests: ["untested"] }, "function", "py:a.py:h")).toBe(true);
+    expect(isNarrowed(f)).toBe(true);
+    expect(isNarrowed({ ...NO_FILTERS, status: f.status })).toBe(false);
+  });
+  it("sends the picked states to /references, and nothing when all are picked", () => {
+    expect(testStatesParam(f.tests)).toBe("failing");
+    expect(testStatesParam(["passing", "untested"])).toBe("passing,untested");
+    expect(testStatesParam(NO_FILTERS.tests)).toBeUndefined();
+  });
+  it("hides nothing until the states load", () => {
+    const { status: _, ...loading } = f;
+    expect(showsSymbol(loading, "function", "py:a.py:g")).toBe(true);
   });
 });

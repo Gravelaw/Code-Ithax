@@ -16,6 +16,7 @@ from typing import Any, ClassVar
 from codeithax.core.ids import make_id
 from codeithax.core.models import Confidence, EdgeKind, FileFacts, Resolver, SymbolKind
 from codeithax.store.db import open_reader, open_workspace_db
+from codeithax.store.test_links import wanted_links
 
 _WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 
@@ -214,9 +215,10 @@ _CALLABLE = f"({int(SymbolKind.FUNCTION)}, {int(SymbolKind.METHOD)})"  # constan
 # Symbols a name fallback may bind to: the same name in the same language (JavaScript and TypeScript are
 # one, since each imports the other). A TypeScript call never lands on a Python function. A C++ function or
 # method declared with no body (body_hash NULL) is passed over when a C++ function or method with the same
-# qualified name and overload tag is defined, or by a definition whose tag no declaration has (the same
-# function, its parameter types spelled another way: `std::string` and `string`). A declaration of an
-# overload that has a definition of its own declared elsewhere still counts (ADR-29).
+# qualified name and overload tag is defined. A declaration is also taken for the same function with its
+# parameter types spelled another way (`std::string` and `string`) when it is the one declared overload of
+# that qualified name with no definition of its tag and exactly one defined overload has no declaration of
+# its tag (``_spelled``). Any other declaration counts, so a call is not bound to another overload (ADR-29).
 
 
 def _tag(strs: str) -> str:
@@ -225,42 +227,53 @@ def _tag(strs: str) -> str:
     return f"(CASE WHEN instr({strs}.s, '#') THEN substr({strs}.s, instr({strs}.s, '#')) ELSE '' END)"
 
 
+def _unmatched(qual: str, body: str) -> str:
+    """SQL for the distinct overload tags of C++ declarations (``body`` "IS NULL") or definitions ("IS NOT
+    NULL") with the qualified name ``qual`` that have no counterpart of the same tag."""
+    other = "IS NOT NULL" if body == "IS NULL" else "IS NULL"
+    return f"""SELECT DISTINCT {_tag("us")} FROM idx.symbols u JOIN idx.strs us ON us.id=u.sid
+                 JOIN idx.files uf ON uf.id=u.file_id
+               WHERE u.qualname_sid={qual} AND u.body_hash {body} AND u.kind IN {_CALLABLE} AND uf.lang='cpp'
+                 AND NOT EXISTS (SELECT 1 FROM idx.symbols v JOIN idx.strs vs ON vs.id=v.sid
+                                   JOIN idx.files vf ON vf.id=v.file_id
+                                 WHERE v.qualname_sid={qual} AND v.body_hash {other} AND v.kind IN {_CALLABLE}
+                                   AND vf.lang='cpp' AND {_tag("vs")}={_tag("us")})"""
+
+
+def _spelled(qual: str) -> str:
+    """SQL: the qualified name has one declaration and one definition left unpaired by tag, taken for one
+    function spelled two ways."""
+    return f"""((SELECT COUNT(*) FROM ({_unmatched(qual, "IS NULL")})) = 1
+                AND (SELECT COUNT(*) FROM ({_unmatched(qual, "IS NOT NULL")})) = 1)"""
+
+
 _SAME_LANGUAGE = f"""FROM idx.symbols s JOIN idx.files sf ON sf.id=s.file_id
                     WHERE s.name_sid=r.name_sid
                       AND (sf.lang=f.lang OR (sf.lang IN ('js', 'ts') AND f.lang IN ('js', 'ts')))
                       AND NOT (sf.lang='cpp' AND s.body_hash IS NULL
                                AND s.kind IN {_CALLABLE}
-                               AND EXISTS (SELECT 1 FROM idx.symbols d JOIN idx.files df ON df.id=d.file_id
-                                           JOIN idx.strs ds ON ds.id=d.sid, idx.strs ss
-                                           WHERE ss.id=s.sid
-                                             AND d.name_sid=s.name_sid AND d.qualname_sid=s.qualname_sid
-                                             AND d.kind IN {_CALLABLE} AND d.body_hash IS NOT NULL
-                                             AND df.lang='cpp'
-                                             AND ({_tag("ds")}={_tag("ss")}
-                                                  OR NOT EXISTS (
-                                                    SELECT 1 FROM idx.symbols e JOIN idx.strs es ON es.id=e.sid
-                                                    WHERE e.qualname_sid=d.qualname_sid AND e.body_hash IS NULL
-                                                      AND e.kind IN {_CALLABLE} AND {_tag("es")}={_tag("ds")}))))"""
+                               AND (EXISTS (SELECT 1 FROM idx.symbols d JOIN idx.files df ON df.id=d.file_id
+                                            JOIN idx.strs ds ON ds.id=d.sid, idx.strs ss
+                                            WHERE ss.id=s.sid
+                                              AND d.name_sid=s.name_sid AND d.qualname_sid=s.qualname_sid
+                                              AND d.kind IN {_CALLABLE} AND d.body_hash IS NOT NULL
+                                              AND df.lang='cpp' AND {_tag("ds")}={_tag("ss")})
+                                    OR {_spelled("s.qualname_sid")}))"""
 # A C++ call that its own file binds to a namespace function (`helper(1)`) was picked among the overloads
 # that file shows. When another file declares or defines an overload of that name the file does not show,
-# the pick is a guess: its evidence is low instead of medium (ADR-29). As in the name fallback, a declaration
-# whose tag no definition has is the same function spelled another way when the file defines an overload
-# whose tag no declaration has. ``r`` is the ref, ``t`` its target.
+# the pick is a guess: its evidence is low instead of medium (ADR-29). As in the name fallback, the one
+# unpaired declaration is no other overload when the one unpaired definition is in the referring file.
+# ``r`` is the ref, ``t`` its target.
 _UNSEEN_OVERLOAD = f"""EXISTS (
     SELECT 1 FROM idx.symbols o JOIN idx.files ofl ON ofl.id=o.file_id JOIN idx.strs os ON os.id=o.sid
     WHERE o.qualname_sid=t.qualname_sid AND o.name_sid=t.name_sid AND ofl.lang='cpp' AND o.kind IN {_CALLABLE}
       AND {_tag("os")} NOT IN (SELECT {_tag("ls")} FROM idx.symbols l JOIN idx.strs ls ON ls.id=l.sid
                                WHERE l.qualname_sid=t.qualname_sid AND l.file_id=r.file_id)
-      AND NOT (o.body_hash IS NULL
-               AND NOT EXISTS (SELECT 1 FROM idx.symbols d JOIN idx.strs ds ON ds.id=d.sid
-                               WHERE d.qualname_sid=t.qualname_sid AND d.body_hash IS NOT NULL
-                                 AND d.kind IN {_CALLABLE} AND {_tag("ds")}={_tag("os")})
+      AND NOT (o.body_hash IS NULL AND {_spelled("t.qualname_sid")}
+               AND {_tag("os")} IN ({_unmatched("t.qualname_sid", "IS NULL")})
                AND EXISTS (SELECT 1 FROM idx.symbols m JOIN idx.strs ms ON ms.id=m.sid
                            WHERE m.qualname_sid=t.qualname_sid AND m.file_id=r.file_id AND m.body_hash IS NOT NULL
-                             AND m.kind IN {_CALLABLE}
-                             AND NOT EXISTS (SELECT 1 FROM idx.symbols e JOIN idx.strs es ON es.id=e.sid
-                                             WHERE e.qualname_sid=t.qualname_sid AND e.body_hash IS NULL
-                                               AND e.kind IN {_CALLABLE} AND {_tag("es")}={_tag("ms")}))))"""
+                             AND {_tag("ms")} IN ({_unmatched("t.qualname_sid", "IS NOT NULL")}))))"""
 
 
 class Store:
@@ -963,8 +976,43 @@ class Store:
                     resolved += 1
             self._settle_cpp(c)
             self._refresh_edges(c)
+            self._link_tests(c)
             c.execute("UPDATE idx.meta SET value=CAST(value AS INTEGER)+1 WHERE key='index_gen'")
         return resolved
+
+    def _link_tests(self, c: sqlite3.Connection) -> None:
+        """Bring the ``tests`` edges in line with what the index implies now (``store.test_links``): only
+        the evidence that changed is written, so an unchanged link keeps its edge."""
+        want = wanted_links(c)
+        have: dict[tuple[int, int, int, int, int], int] = {}
+        for rowid, *key in c.execute(
+            """SELECT ev.rowid, e.src, e.dst, ev.resolver, ev.confidence, ev.file_id FROM idx.edges e
+               JOIN idx.edge_evidence ev ON ev.edge_id=e.id WHERE e.kind=?""",
+            (int(EdgeKind.TESTS),),
+        ):
+            have[(int(key[0]), int(key[1]), int(key[2]), int(key[3]), int(key[4] or 0))] = int(rowid)
+        c.executemany("DELETE FROM idx.edge_evidence WHERE rowid=?", [(r,) for k, r in have.items() if k not in want])
+        for src, dst, resolver, conf, file_id in want - have.keys():
+            self._add_evidence(
+                c, src, dst, EdgeKind.TESTS, Resolver(resolver), Confidence(conf), file_id, None, None, None
+            )
+        self._refresh_edges(c)
+
+    def relink_tests(self) -> None:
+        """Link tests to code again, after a precise indexer confirmed or disputed calls."""
+        with self.tx() as c:
+            self._link_tests(c)
+
+    def test_links(self, symbol_id: str | None = None) -> list[tuple[str, str, str, str]]:
+        """``tests`` edges as (test symbol, its file, code symbol, confidence), all or into one symbol."""
+        sql = """SELECT a.s, fp.s, b.s, e.confidence FROM idx.edges e JOIN idx.strs a ON a.id=e.src
+                   JOIN idx.strs b ON b.id=e.dst JOIN idx.symbols s ON s.sid=e.src
+                   JOIN idx.files f ON f.id=s.file_id JOIN idx.strs fp ON fp.id=f.path_sid WHERE e.kind=?"""
+        params: list[object] = [int(EdgeKind.TESTS)]
+        if symbol_id is not None:
+            sql += " AND e.dst=(SELECT id FROM idx.strs WHERE s=?)"
+            params.append(symbol_id)
+        return [(r[0], r[1], r[2], Confidence(r[3]).name.lower()) for r in self._read(sql, params)]
 
     def _settle_cpp(self, c: sqlite3.Connection) -> None:
         """What a C++ file cannot know alone, decided again on every pass from the index as it is, so an
@@ -1131,11 +1179,13 @@ class Store:
         user_kinds: Sequence[SymbolKind] = (),
         langs: Sequence[str] = (),
         include_disputed: bool = False,
+        users: tuple[Sequence[str], bool] | None = None,
     ) -> tuple[int, list[SiteRow]]:
         """Every place that uses a symbol (calls, imports, inherits; not containment), by file and
         line, at ``min_confidence`` or above, and how many there are in all. ``kinds`` (edge kinds),
         ``user_kinds`` (the kind of the using symbol) and ``langs`` (the language of the file the use
-        is in) narrow them when given, before paging. Uses on disputed edges are left out unless
+        is in) narrow them when given, before paging. ``users`` is (symbol ids, exclude): keep only uses
+        from those symbols, or with exclude leave them out. Uses on disputed edges are left out unless
         ``include_disputed``."""
         target = "e.dst=(SELECT id FROM idx.strs WHERE s=?) AND e.kind<>? AND e.state<=? AND ev.confidence>=?"
         params: tuple[Any, ...] = (symbol_id, int(EdgeKind.CONTAINS), int(include_disputed), int(min_confidence))
@@ -1148,6 +1198,11 @@ class Store:
         if langs:
             target += f" AND f.lang IN ({','.join('?' * len(langs))})"
             params += tuple(langs)
+        if users is not None:
+            ids, exclude = users
+            target += f" AND e.src {'NOT IN' if exclude else 'IN'} (SELECT id FROM idx.strs WHERE s IN "
+            target += "(SELECT value FROM json_each(?)))"
+            params += (json.dumps(list(ids)),)
         with self.snapshot():
             total = int(
                 self._read(
