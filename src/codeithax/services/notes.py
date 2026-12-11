@@ -76,6 +76,14 @@ def _check_body(body: str) -> str:
     return body
 
 
+def request(ws: Workspace, symbol_id: str, body: str, tags: list[str]) -> dict[str, Any]:
+    """A note an agent asks to add, checked as ``add`` would and with its tags in stored form: what the
+    user sees and allows (ADR-37 addendum)."""
+    if ws.store.get_symbol(symbol_id) is None:
+        raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
+    return {"symbol_id": symbol_id, "body": _check_body(body), "tags": _check_tags(tags)}
+
+
 def add(ws: Workspace, symbol_id: str, body: str, tags: list[str], author: str, author_kind: str) -> dict[str, Any]:
     """A new open note on a symbol the index holds (NOTE-01)."""
     if author_kind not in {"human", "agent"}:

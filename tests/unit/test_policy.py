@@ -22,8 +22,10 @@ def test_policy_defaults_to_ask_and_the_nearest_folder_wins(tmp_path: Path) -> N
     assert policy_for(inner, "run_tests") == "deny" and policy_for(tmp_path / "a", "run_tests") == "allow"
     set_policy(inner, "run_tests", None)
     assert policy_for(inner, "run_tests") == "allow"
+    set_policy(inner, "add_note", "allow")  # each tool on its own
+    assert policy_for(inner, "add_note") == "allow" and policy_for(tmp_path / "a", "add_note") == "ask"
     with pytest.raises(CodeIthaxError):
-        set_policy(inner, "add_note", "allow")  # not a gated tool yet
+        set_policy(inner, "delete_note", "allow")  # not a gated tool
     with pytest.raises(CodeIthaxError):
         set_policy(inner, "run_tests", "always")
 
@@ -42,7 +44,13 @@ def test_policy_command_sets_and_shows(tmp_path: Path, capsys: pytest.CaptureFix
     assert main(["policy", str(tmp_path)]) == 0
     assert json.loads(capsys.readouterr().out)["run_tests"] == "ask"
     assert main(["policy", str(tmp_path), "allow"]) == 0
-    assert json.loads(capsys.readouterr().out) == {"folder": str(tmp_path.resolve()), "run_tests": "allow"}
+    assert json.loads(capsys.readouterr().out) == {
+        "folder": str(tmp_path.resolve()),
+        "run_tests": "allow",
+        "add_note": "ask",
+    }
+    assert main(["policy", str(tmp_path), "allow", "--tool", "add_note"]) == 0
+    assert json.loads(capsys.readouterr().out)["add_note"] == "allow"
     assert main(["policy", str(tmp_path), "deny", "--tool", "run_tests"]) == 0
     assert json.loads(capsys.readouterr().out)["run_tests"] == "deny"
     assert main(["policy", str(tmp_path), "default"]) == 0

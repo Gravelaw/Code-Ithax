@@ -55,14 +55,24 @@ def _json(arguments: dict[str, Any]) -> str:
     return json.dumps(arguments, sort_keys=True, separators=(",", ":"))
 
 
-def _same(stored: dict[str, Any], request: dict[str, Any]) -> bool:
-    """A stored request answers a call when the call asks the same thing: by symbol, the same symbol (the
-    tests the user saw are the ones that run), else the same arguments. A request stored before requests
-    named their symbol has none."""
+def _same(stored: dict[str, Any], request: dict[str, Any], tool: str = "run_tests") -> bool:
+    """A stored request answers a call when the call asks the same thing. For run_tests by symbol, the
+    same symbol (the tests the user saw are the ones that run), else the same arguments; a request stored
+    before requests named their symbol has none. For any other tool, exactly the same arguments."""
+    if tool != "run_tests":
+        return stored == request
     if request.get("symbol_id"):
         keys = ("symbol_id", "with_coverage")
         return all(stored.get(k) == request.get(k) for k in keys)
     return {"symbol_id": None, **stored} == request
+
+
+def refuse_if_denied(ws: Workspace, client: str, tool: str, request: dict[str, Any]) -> None:
+    """Raise ``policy_denied``, logged, when the folder denies ``tool``: before a call checks its own
+    arguments, so a denied agent always hears the policy."""
+    if policy_for(ws.root, tool) == "deny":
+        ws.store.log_agent_activity(client, tool, _json(request), "denied by policy")
+        raise CodeIthaxError("policy_denied", f"this workspace's policy denies {tool} to agents")
 
 
 def gate(
@@ -91,7 +101,7 @@ def gate(
             row is None
             or row["tool"] != tool
             or row["client"] != client
-            or not _same(json.loads(row["arguments"]), request)
+            or not _same(json.loads(row["arguments"]), request, tool)
         ):
             ws.store.log_agent_activity(client, tool, _json(request), f"approval {approval_id} does not match")
             raise CodeIthaxError("bad_request", "no request with this approval_id for these arguments")
@@ -105,7 +115,8 @@ def gate(
     arguments = resolve()
     with ws.store.tx():  # one transaction, so two identical asks at once queue one request
         found = next(
-            (r for r in ws.store.pending_approvals(client, tool) if _same(json.loads(r["arguments"]), request)), None
+            (r for r in ws.store.pending_approvals(client, tool) if _same(json.loads(r["arguments"]), request, tool)),
+            None,
         )
         created = found is None
         approval_id = found["id"] if found else uuid.uuid4().hex[:16]

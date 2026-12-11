@@ -81,6 +81,13 @@ class AgentRunTests(BaseModel):
     approval_id: str | None = None
 
 
+class AgentAddNote(BaseModel):
+    symbol_id: str
+    body: str
+    tags: list[str] | None = None
+    approval_id: str | None = None
+
+
 def _host_ok(host: str | None, port: int) -> bool:
     if not host:
         return False
@@ -199,6 +206,13 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         return await call(
             services.agent_run_tests, ws, body.test_ids, body.symbol_id, body.with_coverage, body.approval_id
         )
+
+    @app.post("/api/v1/ws/{ws}/notes/agent-add", response_model=m.AgentNoteOut, response_model_exclude_none=True)
+    async def agent_add_note(ws: str, body: AgentAddNote) -> dict[str, Any]:
+        """An agent's note under the folder's agent policy (ADR-37 addendum): added, refused
+        (policy_denied, not_approved), or pending until the user allows it; `codeithax mcp` sends add_note
+        here."""
+        return await call(services.agent_add_note, ws, body.symbol_id, body.body, body.tags, body.approval_id)
 
     @app.get("/api/v1/ws/{ws}/approvals", response_model=m.ApprovalsOut)
     async def list_approvals(ws: str, state: str | None = None, limit: int = 100) -> dict[str, Any]:

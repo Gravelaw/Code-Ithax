@@ -16,6 +16,7 @@ from typing import Any
 
 from codeithax import API_VERSION, __version__
 from codeithax.core.paths import home, logs_dir, runtime_dir
+from codeithax.core.policy import GATED_TOOLS
 from codeithax.store.db import MIN_SQLITE, sqlite_capabilities
 
 
@@ -261,7 +262,7 @@ def cmd_build(args: argparse.Namespace) -> int:
 def cmd_policy(args: argparse.Namespace) -> int:
     """Set or show what agents over MCP may do in a folder: allow, ask or deny (ADR-37)."""
     from codeithax.core.errors import CodeIthaxError
-    from codeithax.core.policy import GATED_TOOLS, policy_for, set_policy
+    from codeithax.core.policy import policy_for, set_policy
 
     folder = Path(args.folder)
     try:
@@ -324,7 +325,7 @@ def main(argv: list[str] | None = None) -> int:
     po = sub.add_parser("policy", help="set what agents over MCP may do in a folder: allow, ask (default) or deny")
     po.add_argument("folder")
     po.add_argument("choice", nargs="?", choices=["allow", "ask", "deny", "default"], help="omit to show")
-    po.add_argument("--tool", default="run_tests", choices=["run_tests"], help="the gated tool (default run_tests)")
+    po.add_argument("--tool", default="run_tests", choices=list(GATED_TOOLS), help="the gated tool (default run_tests)")
     po.set_defaults(fn=cmd_policy)
 
     args = p.parse_args(argv)
