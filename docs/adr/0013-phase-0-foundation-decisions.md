@@ -794,7 +794,8 @@ changing.
   decorators, as code objects do). It confirms the static edge, or is a new edge when there is none.
   A higher-confidence edge is never disputed by Jedi.
 - Runtime evidence does not count as a site: `site_count` leaves it out, and a reference list shows it
-  only for an edge with no other evidence.
+  only for an edge with no other evidence at the asked confidence (so a list of high-confidence uses
+  still shows a confirmed call whose static site is low). The callers are found in one query per pass.
 
 **Consequences.**
 - A call that ran is confirmed until either file changes; the next coverage run confirms it again.

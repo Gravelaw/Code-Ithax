@@ -50,9 +50,11 @@ _SYMBOL_NAMES = {int(k): k.name.lower() for k in SymbolKind}
 # hashes were kept (NULL) is stale.
 _FRESH = "cl.file_hash = f.content_hash"
 # An evidence row (alias ``ev`` of edge ``e``) is a site of its own unless it is a call seen at run time
-# that confirms an edge with sites already (ADR-35): it is that call ran, not a second place that calls.
+# that confirms an edge with a site already listed at the asked confidence (``?``, ADR-35): it says that
+# call ran, not that a second place calls. A run-confirmed edge whose static sites are all below the
+# asked confidence still lists the confirmation.
 _SITE = f"""(ev.resolver<>{int(Resolver.RUNTIME)} OR NOT EXISTS (SELECT 1 FROM idx.edge_evidence o
-             WHERE o.edge_id=e.id AND o.resolver<>{int(Resolver.RUNTIME)}))"""
+             WHERE o.edge_id=e.id AND o.resolver<>{int(Resolver.RUNTIME)} AND o.confidence>=?))"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1047,33 +1049,25 @@ class Store:
     @staticmethod
     def _wanted_runtime(c: sqlite3.Connection) -> set[tuple[int, int, int, int, int]]:
         """A ``calls`` link, high, runtime, for each call seen during a test run (ADR-35) whose two files
-        still have the content they had then: from the innermost function, method or module around the
-        call's line to the function or method whose span starts at the callee's first line with its
-        name. A call the index cannot place gives nothing."""
-        callers: dict[tuple[int, int], tuple[int, int]] = {}  # (file id, line) -> (span, symbol)
+        still have the content they had then: from the innermost function, method, test or module around
+        the call's line to the function, method or test whose span starts at the callee's first line with
+        its name. A call the index cannot place gives nothing. One query, so a pass pays once for it."""
         rows = c.execute(
-            f"""SELECT cf.id, oc.line, ks.sid FROM observed_calls oc
-                JOIN idx.strs cp ON cp.s=oc.caller_path JOIN idx.files cf ON cf.path_sid=cp.id
-                     AND cf.content_hash=oc.caller_hash
-                JOIN idx.strs kp ON kp.s=oc.callee_path JOIN idx.files kf ON kf.path_sid=kp.id
-                     AND kf.content_hash=oc.callee_hash
-                JOIN idx.symbols ks ON ks.file_id=kf.id AND ks.start_line=oc.callee_line AND ks.kind IN {_RUNS}
-                JOIN idx.strs kn ON kn.id=ks.name_sid AND kn.s=oc.callee_name"""
-        ).fetchall()
-        for fid, line in {(int(r[0]), int(r[1])) for r in rows}:
-            for sid, span in c.execute(
-                f"""SELECT sid, end_line - start_line FROM idx.symbols WHERE file_id=? AND start_line<=?
-                    AND end_line>=? AND kind IN {_FRAMES}
-                    ORDER BY end_line - start_line LIMIT 1""",
-                (fid, line, line),
-            ):
-                callers[(fid, line)] = (int(span), int(sid))
-        out = set()
-        for fid, line, callee in rows:
-            caller = callers.get((int(fid), int(line)))
-            if caller is not None:
-                out.add((caller[1], int(callee), int(Resolver.RUNTIME), int(Confidence.HIGH), int(fid)))
-        return out
+            f"""SELECT caller, callee, fid FROM (
+                  SELECT cs.sid AS caller, ks.sid AS callee, cf.id AS fid, ROW_NUMBER() OVER (
+                    PARTITION BY oc.rowid ORDER BY cs.end_line - cs.start_line) AS n
+                  FROM observed_calls oc
+                  JOIN idx.strs cp ON cp.s=oc.caller_path JOIN idx.files cf ON cf.path_sid=cp.id
+                       AND cf.content_hash=oc.caller_hash
+                  JOIN idx.strs kp ON kp.s=oc.callee_path JOIN idx.files kf ON kf.path_sid=kp.id
+                       AND kf.content_hash=oc.callee_hash
+                  JOIN idx.symbols ks ON ks.file_id=kf.id AND ks.start_line=oc.callee_line AND ks.kind IN {_RUNS}
+                  JOIN idx.strs kn ON kn.id=ks.name_sid AND kn.s=oc.callee_name
+                  JOIN idx.symbols cs ON cs.file_id=cf.id AND cs.start_line<=oc.line AND cs.end_line>=oc.line
+                       AND cs.kind IN {_FRAMES})
+                WHERE n=1"""
+        )
+        return {(int(a), int(b), int(Resolver.RUNTIME), int(Confidence.HIGH), int(f)) for a, b, f in rows}
 
     def record_calls(
         self, run_id: str, calls: Sequence[tuple[str, int, str, int, str, int, str]], hashes: dict[str, bytes]
@@ -1294,6 +1288,7 @@ class Store:
         target = "e.dst=(SELECT id FROM idx.strs WHERE s=?) AND e.kind<>? AND e.state<=? AND ev.confidence>=?"
         target += f" AND {_SITE}"
         params: tuple[Any, ...] = (symbol_id, int(EdgeKind.CONTAINS), int(include_disputed), int(min_confidence))
+        params += (int(min_confidence),)
         if kinds:
             target += f" AND e.kind IN ({','.join('?' * len(kinds))})"
             params += tuple(int(k) for k in kinds)
