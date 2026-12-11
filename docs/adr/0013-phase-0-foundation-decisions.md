@@ -1519,20 +1519,23 @@ history is slow, so it cannot be redone on every request, and it must not run th
   LeakSanitizer, ThreadSanitizer, MemorySanitizer: the `ERROR:` or `WARNING:` line and the stack under
   it; the allocation and free stacks after it are left out; UndefinedBehaviorSanitizer: the
   `file:line:col: runtime error:` line, and the stack below it when `print_stacktrace=1` printed one)
-  and gdb and lldb backtraces (the longest run of frame lines, since lldb prints the stopped frame
-  alone before `bt`). The type is `<Sanitizer>: <kind>` (`AddressSanitizer: heap-buffer-overflow`),
+  and gdb and lldb backtraces: the stack of the thread that stopped, whose innermost frame is the one
+  the debugger printed when it stopped (gdb on the line after `Program received signal`, lldb under
+  `* thread #N`), else the longest run of frame lines. A gdb frame needs an address, a library
+  (`from`) or a source file (`at file:line`, the file a path or a name with an extension). The type is `<Sanitizer>: <kind>` (`AddressSanitizer: heap-buffer-overflow`; a UBSan kind with
+  its addresses and numbers replaced, `load of misaligned address <addr> for type 'int'`, so repeats group),
   the signal a debugger shows (`SIGABRT`), the exception type of `terminate called after throwing an
   instance of '...'` (message from `what():`), else `backtrace`. Names lose their scope, template
   arguments and parameters (`shop::Cart::total(int) const` names `total`), as the index names C++
   functions; they are printed demangled, and a mangled name is kept as it is. A frame with no source
   line is named by its module in angle brackets (`<libc.so.6>`) and is a library frame, so a project
   built without debug information has no mapped frames. A C or C++ frame the index does not hold is a
-  library frame (system headers, the C library, a sanitizer's runtime) when its file is an absolute
-  path outside the workspace, a path relative to where that library was built (`./nptl/pthread_kill.c`,
-  `../csu/libc-start.c`) or a bare file name no indexed file has; any other (a file inside the
-  workspace, a relative path such as `src/new.cpp`, a bare name two indexed files share) stays
-  unmapped. So an unindexed project file named by an absolute path from another machine, or by a
-  `./` path, is counted as library. lldb prints a bare file name (`b.cpp`): for every language a bare name now
+  library frame (system headers, the C library, a sanitizer's runtime) when no indexed file has its
+  file name and its file is an absolute path outside the workspace, a path relative to where that
+  library was built (`./nptl/pthread_kill.c`, `../csu/libc-start.c`) or a bare file name; any other (a
+  file inside the workspace, a relative path such as `src/new.cpp`, a file whose name an indexed file
+  has) stays unmapped. So an unindexed project file named by an absolute path from another machine,
+  or by a `./` path, is counted as library unless an indexed file has its name. lldb prints a bare file name (`b.cpp`): for every language a bare name now
   maps to the one indexed file of that name, and to none when two share it. This replaces "guessing a
   frame's file by its name alone" in the consequences above for that one case: the name must be
   unique in the index. Errors from these reports have `lang` `cpp`. Not yet: demangling with
@@ -1610,3 +1613,30 @@ history is slow, so it cannot be redone on every request, and it must not run th
   is refused. Consequences: the views are the contract, so a table can change under them without
   breaking agents' queries, and a view change needs an index schema bump. Rules out: writes of any
   kind, `ATTACH`, `PRAGMA`, reading base tables directly, Cypher or another graph language.
+
+## ADR-52 Suspects of an error are ranked on request from coverage, distance, changes, writes and tests
+
+- Status: accepted (2026-12-11). Leaves the planned `suspects` table unwritten.
+- Problem: TRACE-05 asks for a short list of likely causes of an error, each with the reasons behind
+  its score. The signals (tests' last results, coverage, history, the working tree) change after the
+  error is traced: a stored ranking would be stale after the next test run or commit.
+- Decision:
+  - Candidates are the mapped symbols on the error's path and the symbols with a `writes` edge to a
+    variable that the raising symbol (the innermost mapped frame) reads at the raising line, by the
+    evidence lines of its `reads` edges (not disputed).
+  - Each candidate gets up to five signals, each a value from 0 to 1 with a weight; the score is their
+    weighted sum: `coverage` 0.4, the Ochiai score `f / sqrt(F * (f + p))` with `f` and `p` the
+    candidate's failing and passing tests (by their last result, from `coverage_links`, stale rows
+    included) and `F` all tests whose last result is failed or error, given only when `f > 0`;
+    `distance` 0.25, `1 / (1 + d)` with `d` the number of other symbols between it and the raising frame
+    (path symbols only); `changed` 0.15, when its file changed since its coverage was measured, or its
+    newest history row is newer than the last passing run of a test that ran it; `writes` 0.15; and
+    `untested` 0.05, when no test is linked to it and none ran it. Ties go to the nearer symbol.
+  - Suspects are computed when asked: `GET /errors/{id}/suspects?limit=` (1 to 50, default 20) and MCP
+    `error_suspects`; `POST /errors` and MCP `trace_error` return the first five as `suspects`. Each
+    reason carries its signal, value, weight and a sentence, and the coverage reason the failing tests
+    (at most 10).
+- Consequences: a test run or a walked commit changes the ranking without a re-trace, and nothing goes
+  stale. Weights are constants for now; per-workspace weights come with the settings screen. Without
+  coverage and results the ranking rests on distance, writes and tests. Rules out: storing rankings
+  (the `suspects` table stays empty), and LLM input to the score (TRACE-06 explains, it does not rank).

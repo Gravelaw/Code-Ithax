@@ -99,8 +99,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
    Python tracebacks and pytest reports parsed, frames mapped to symbols (library and unmapped frames
    marked; a moved function found by its name), repeats grouped by path, secrets redacted; REST
    `/errors`, MCP `trace_error` (#177). Node and V8 stacks (ADR-50 addendum) and the #177 minor (#182).
-   In review: C++ sanitizer reports and gdb and lldb backtraces (ADR-50 addendum 2) and the #182
-   minors. Next: suspect ranking (TRACE-05), runtime edges from traces (TRACE-08),
+   C++ sanitizer reports and gdb and lldb backtraces (ADR-50 addendum 2) and the #182 minors (#185).
+   In review: suspects ranked on request (TRACE-05, ADR-52) and the #185 minors. Next: the error path
+   on the graph (TRACE-04, with the frontend), runtime edges from traces (TRACE-08),
    errors captured from failing tests (TRACE-01). Calls seen in JS and C++ runs stay optional (G2 asks
    only for pytest's). The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 6. Module clusters on the server (ADPT-01; C++ lane). Done (#155, ADR-43): Louvain clusters per

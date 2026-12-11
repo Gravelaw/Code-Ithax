@@ -578,3 +578,18 @@ def test_node_async_bare_frames_and_uncaught_heads() -> None:
     assert got is not None
     assert (got.type, got.message) == ("TypeError", "x is not a function")
     assert [(f.file, f.line, f.name) for f in got.frames] == [("/srv/p/main.mjs", 3, ""), ("/p/a.js", 1, "f")]
+
+
+def test_bare_file_names_map_in_python_traces_when_one_indexed_file_has_the_name(
+    tmp_path: Path, services: Services
+) -> None:
+    root, _ = _project(tmp_path)
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    text = 'Traceback (most recent call last):\n  File "calc.py", line 13, in main\nZeroDivisionError: x\n'
+    assert [(f["state"], f["path"]) for f in services.trace_error(wid, text)["frames"]] == [("mapped", "pkg/calc.py")]
+    (root / "other").mkdir()
+    (root / "other" / "calc.py").write_text(CALC)
+    _index(services, wid)
+    shared = services.trace_error(wid, text.replace("ZeroDivisionError", "ValueError"))
+    assert [(f["state"], f["path"]) for f in shared["frames"]] == [("unmapped", None)]

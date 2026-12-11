@@ -320,8 +320,70 @@ def test_relative_project_files_the_index_lacks_stay_unmapped(tmp_path: Path, se
     assert [(f["state"], f["file"]) for f in err["frames"]] == [("unmapped", "src/new.cpp")]
     built = services.trace_error(wid, "#0  f () at ../csu/libc-start.c:360\n#1  g () at /usr/include/c++/13/x.h:9\n")
     assert [f["state"] for f in built["frames"]] == ["library", "library"]
-    rooted = services.trace_error(wid, "#0  f () at /b.cpp:4\n")  # an absolute path never maps by name alone
-    assert [(f["state"], f["path"]) for f in rooted["frames"]] == [("library", None)]
+    # An absolute path never maps by name alone; an indexed file has that name, so it is not library.
+    rooted = services.trace_error(wid, "#0  f () at /b.cpp:4\n#1  g () at /ci/work/src/cart.cpp:7\n")
+    assert [(f["state"], f["path"]) for f in rooted["frames"]] == [("mapped", "src/cart.cpp"), ("unmapped", None)]
+    other = services.trace_error(wid, "#0  f () at /ci/work/main.cpp:4\n")  # no indexed main.cpp
+    assert [f["state"] for f in other["frames"]] == ["library"]
+
+
+GDB_THREADS = """\
+Thread 2 "worker" received signal SIGSEGV, Segmentation fault.
+[Switching to Thread 0x7ffff7a00640 (LWP 12)]
+Program received signal SIGSEGV, Segmentation fault.
+0x0000555555555199 in shop::price (n=-1) at b.cpp:5
+(gdb) thread apply all bt
+
+Thread 3 (Thread 0x7ffff6e00640 (LWP 13) "idle"):
+#0  0x00007ffff7c91117 in __futex_abstimed_wait_common () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff7c93a41 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x0000555555555300 in shop::wait_for_work () at b.cpp:20
+#3  0x0000555555555320 in shop::worker_loop () at b.cpp:25
+#4  0x00007ffff7c94ac3 in start_thread () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 2 (Thread 0x7ffff7a00640 (LWP 12) "worker"):
+#0  0x0000555555555199 in shop::price (n=-1) at b.cpp:5
+#1  0x00005555555551ce in main (argc=1) at b.cpp:7
+
+Thread 1 (Thread 0x7ffff7d8a740 (LWP 11) "b"):
+#0  0x00007ffff7c91117 in __futex_abstimed_wait_common () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff7c9a624 in __pthread_clockjoin_ex () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00005555555551ce in main (argc=1) at b.cpp:7
+"""
+
+
+def test_the_thread_that_stopped_is_traced_not_the_deepest() -> None:
+    got = cpp.parse(GDB_THREADS)
+    assert got is not None and got.type == "SIGSEGV"
+    assert [(f.file, f.line, f.name) for f in got.frames] == [("b.cpp", 7, "main"), ("b.cpp", 5, "price")]
+    # lldb: the stopped frame printed under "* thread #2" picks thread 2's stack in `bt all`
+    lldb = (
+        "* thread #2, name = 'worker', stop reason = signal SIGSEGV\n"
+        "    frame #0: 0x0000555555555199 b`shop::price(n=-1) at b.cpp:5:3\n"
+        "(lldb) bt all\n"
+        "  thread #1, name = 'b'\n"
+        "    frame #0: 0x00007ffff7c91117 libc.so.6`__futex_abstimed_wait_common + 103\n"
+        "    frame #1: 0x00007ffff7c9a624 libc.so.6`__pthread_clockjoin_ex + 324\n"
+        "    frame #2: 0x00005555555551ce b`main(argc=1) at b.cpp:7:3\n"
+        "* thread #2, name = 'worker', stop reason = signal SIGSEGV\n"
+        "  * frame #0: 0x0000555555555199 b`shop::price(n=-1) at b.cpp:5:3\n"
+        "    frame #1: 0x00005555555551ce b`main(argc=1) at b.cpp:7:3\n"
+    )
+    assert [(line, name) for _, line, name in _frames(lldb)] == [(7, "main"), (5, "price")]
+
+
+def test_ubsan_kinds_leave_out_the_values_of_one_run() -> None:
+    a = cpp.parse(
+        "a.cpp:3:5: runtime error: load of misaligned address 0x55d4c0a1 for type 'int', which requires 4 byte alignment\n"
+    )
+    b = cpp.parse(
+        "a.cpp:3:5: runtime error: load of misaligned address 0x7ffc0012 for type 'int', which requires 4 byte alignment\n"
+    )
+    assert a is not None and b is not None and a.type == b.type
+    assert a.type == "UndefinedBehaviorSanitizer: load of misaligned address <addr> for type 'int'"
+    i = cpp.parse("a.cpp:3:5: runtime error: index 7 out of bounds for type 'int [3]'\n")
+    assert i is not None and i.type == "UndefinedBehaviorSanitizer: index <n> out of bounds for type 'int [<n>]'"
+    assert cpp.parse("Release notes\n#1 Release at 2024:12\n") is None
 
 
 def test_cpp_library_rule_is_not_applied_to_other_languages(tmp_path: Path, services: Services) -> None:
