@@ -54,7 +54,7 @@ def _blocks(ws: Workspace, sym: SymbolRow) -> list[Block]:
         src = (ws.root / sym.path).read_bytes()
     except OSError:
         return []
-    return blocks(sym.lang, sym.path, src, sym.start_line, sym.end_line)
+    return blocks(sym.lang, sym.path, src, sym.start_line, sym.end_line, sym.start_col)
 
 
 def _block(b: Block) -> dict[str, Any]:

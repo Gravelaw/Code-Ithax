@@ -63,15 +63,18 @@ def _parser(lang: str, tsx: bool) -> Parser:
     return Parser(Language(tree_sitter_javascript.language()))
 
 
-def _symbol_node(root: Node, lang: str, start_line: int, end_line: int) -> Node | None:
-    """The outermost symbol node that starts within the symbol's lines and ends on its last line."""
+def _symbol_node(root: Node, lang: str, start_line: int, end_line: int, start_col: int) -> Node | None:
+    """The first symbol node that starts within the symbol's lines, at or after its start column (where its
+    definition starts, decorators or `export` included), and ends on its last line: of two symbols on one
+    line, the one asked for."""
+    first = (start_line - 1, start_col)
     best: Node | None = None
     stack = [root]
     while stack:
         n = stack.pop()
         if n.start_point[0] > end_line - 1 or n.end_point[0] < start_line - 1:
             continue
-        if n.type in _SYMBOLS[lang] and n.start_point[0] >= start_line - 1 and n.end_point[0] == end_line - 1:
+        if n.type in _SYMBOLS[lang] and tuple(n.start_point) >= first and n.end_point[0] == end_line - 1:
             if best is None or n.start_byte < best.start_byte:
                 best = n
             continue
@@ -79,13 +82,14 @@ def _symbol_node(root: Node, lang: str, start_line: int, end_line: int) -> Node 
     return best
 
 
-def blocks(lang: str, path: str, src: bytes, start_line: int, end_line: int) -> list[Block]:
-    """The inner blocks of the symbol on ``start_line``..``end_line`` of ``src``, in source order. Empty
-    for a language without blocks or when no symbol node has those lines."""
+def blocks(lang: str, path: str, src: bytes, start_line: int, end_line: int, start_col: int = 0) -> list[Block]:
+    """The inner blocks of the symbol on ``start_line``..``end_line`` of ``src`` whose definition starts at
+    byte column ``start_col``, in source order. Empty for a language without blocks or when no symbol node
+    has those lines."""
     if lang not in _KINDS:
         return []
     tree = _parser(lang, path.endswith(".tsx")).parse(src)
-    top = _symbol_node(tree.root_node, lang, start_line, end_line)
+    top = _symbol_node(tree.root_node, lang, start_line, end_line, start_col)
     if top is None:
         return []
     kinds, symbols = _KINDS[lang], _SYMBOLS[lang]

@@ -55,3 +55,15 @@ def test_js_ts_and_cpp_blocks() -> None:
         ("for[1]", 3, 3),
         ("try[1]", 4, 4),
     ]
+
+
+def test_of_two_symbols_on_one_line_the_one_asked_for() -> None:
+    js = "function a(){ for(;;){} } function b(){ if (x) {} }\n"
+    assert _blocks_at("js", js, 0) == [("for[1]", 1, 1)]
+    assert _blocks_at("js", js, js.index("function b")) == [("if[1]", 1, 1)]
+    cpp = "struct S {\n  int a() { if (x) {} return 1; } int b() { while (y) {} return 2; }\n};\n"
+    assert _blocks_at("cpp", cpp, cpp.splitlines()[1].index("int b"), line=2) == [("while[1]", 2, 2)]
+
+
+def _blocks_at(lang: str, src: str, col: int, line: int = 1) -> list[tuple[str, int, int]]:
+    return [(b.path, b.start_line, b.end_line) for b in blocks(lang, f"a.{lang}", src.encode(), line, line, col)]

@@ -199,12 +199,31 @@ async def test_notes_over_rest_and_mcp(tmp_path: Path, services: Services) -> No
         assert c.delete(f"/api/v1/ws/{wid}/notes/{nid}", headers=auth).status_code == 204
         assert c.get(f"/api/v1/ws/{wid}/notes/{nid}", headers=auth).status_code == 404
         assert c.post(f"/api/v1/ws/{wid}/notes", json={"symbol_id": weigh, "body": ""}, headers=auth).status_code == 400
+        # on an inner block (ADR-49)
+        r = c.post(f"/api/v1/ws/{wid}/notes", json={"symbol_id": f"{weigh}/for[1]", "body": "Loop"}, headers=auth)
+        assert r.status_code == 201 and (r.json()["block_path"], r.json()["block_lines"]) == ("for[1]", [3, 4])
+        bid = r.json()["id"]
+        missing = {"symbol_id": f"{weigh}/while[1]", "body": "x"}
+        assert c.post(f"/api/v1/ws/{wid}/notes", json=missing, headers=auth).status_code == 404
+        got = c.get(f"/api/v1/ws/{wid}/notes", params={"id": f"{weigh}/for[1]"}, headers=auth).json()
+        assert [n["id"] for n in got["items"]] == [bid]
+        r = c.patch(f"/api/v1/ws/{wid}/notes/{bid}", json={"symbol_id": weigh}, headers=auth)
+        assert (r.json()["block_path"], r.json()["block_lines"]) == (None, None)
+        assert c.patch(f"/api/v1/ws/{wid}/notes/{bid}", json=missing, headers=auth).status_code == 404
+        assert c.delete(f"/api/v1/ws/{wid}/notes/{bid}", headers=auth).status_code == 204
 
     services.add_note(wid, weigh, "For agents", ["a"])
     res = await build_mcp(LocalBackend(services)).call_tool("list_notes", {"workspace": wid, "tag": "a"})
     sc = getattr(res, "structuredContent", None)
     out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
     assert [n["body"] for n in out["items"]] == ["For agents"]
+    services.add_note(wid, f"{weigh}/for[1]", "On the loop", ["b"])
+    res = await build_mcp(LocalBackend(services)).call_tool(
+        "list_notes", {"workspace": wid, "symbol_id": f"{weigh}/for[1]"}
+    )
+    sc = getattr(res, "structuredContent", None)
+    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    assert [(n["body"], n["block_path"], n["block_lines"]) for n in out["items"]] == [("On the loop", "for[1]", [3, 4])]
 
 
 def test_a_deleted_near_duplicate_waits_for_review(tmp_path: Path, services: Services) -> None:
