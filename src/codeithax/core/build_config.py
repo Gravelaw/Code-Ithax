@@ -9,6 +9,7 @@ No file means the default (CMake: configure when needed, then build); ``{"comman
 from __future__ import annotations
 
 import json
+import os
 import threading
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,10 @@ def check_command(argv: Any) -> list[str]:
         raise CodeIthaxError("bad_request", "command must be a list of strings")
     if argv and (len(argv) > MAX_ARGS or any(len(a) > MAX_ARG for a in argv) or not argv[0].strip()):
         raise CodeIthaxError("bad_request", f"command takes 1 to {MAX_ARGS} items, the first naming a program")
+    if any("\0" in a for a in argv):
+        raise CodeIthaxError("bad_request", "an argument holds a NUL character")
+    if argv and not os.path.isabs(argv[0]) and (os.sep in argv[0] or (os.altsep and os.altsep in argv[0])):
+        raise CodeIthaxError("bad_request", "the program must be a bare name on PATH or an absolute path")
     return list(argv)
 
 

@@ -32,7 +32,7 @@ from codeithax.tests_sub.python_env import find_python
 PYTEST = "pytest"
 SUBPROJECT = "."
 LAST = ("passed", "failed", "skipped", "error", "none")
-NO_PYTHON = "no Python environment found for this project (.venv, venv, conda or python3)"
+NO_PYTHON = "no Python environment found for this project (.venv, venv, uv, Poetry, conda or python3)"
 CPP = frozenset(cls.framework for cls in CPP_ADAPTERS)
 
 

@@ -10,7 +10,9 @@ from pathlib import Path
 import pytest
 
 from codeithax.cli import main
+from codeithax.core import build_config
 from codeithax.core.build_config import load_command, save_command
+from codeithax.core.errors import CodeIthaxError
 from codeithax.lang.base import RunOptions, SubProject
 from codeithax.tests_sub import python_env
 from codeithax.tests_sub.cpp import GoogleTestAdapter, build_folder
@@ -187,9 +189,13 @@ def test_a_missing_program(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     with pytest.raises(RuntimeError, match=r"build command cannot start: .*Permission denied"):
         cpp_build.build(root, RunOptions())
     # A program named by a relative path would be the repository's own: only bare names or absolute paths.
-    save_command(root, ["./build.sh"])
-    with pytest.raises(RuntimeError, match="bare program name or an absolute path"):
-        cpp_build.build(root, RunOptions())
+    with pytest.raises(CodeIthaxError, match="bare name on PATH or an absolute path"):
+        save_command(root, ["./build.sh"])  # refused when set, not when a job runs
+    with pytest.raises(CodeIthaxError, match="NUL"):
+        save_command(root, ["make", "a\0b"])
+    # A file edited by hand to hold either is not a command: the default applies.
+    build_config._file(root).write_text('{"command": ["scripts/b.sh"]}')
+    assert load_command(root) is None
 
 
 def test_cli_sets_the_build_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -206,6 +212,8 @@ def test_cli_sets_the_build_command(tmp_path: Path, capsys: pytest.CaptureFixtur
     assert out("none", str(root)) == []
     assert out("clear", str(root)) is None
     assert main(["build", "set", str(root)]) == 2
+    assert main(["build", "set", str(root), "--", "./build.sh"]) == 2
+    assert "bare name on PATH" in capsys.readouterr().out
 
 
 def test_uv_and_poetry_environments_outside_the_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

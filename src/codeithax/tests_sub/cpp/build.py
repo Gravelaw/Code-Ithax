@@ -105,7 +105,7 @@ def build(root: Path, opts: RunOptions) -> list[str]:
         limits = Limits(timeout_s=BUILD_TIMEOUT_S, max_rss_mb=BUILD_MAX_RSS_MB, max_output_bytes=OUTPUT_MAX)
         try:
             res = run_limited([program, *step.argv[1:]], root, limits, env=env, stop=opts.cancelled)
-        except OSError as e:  # not there, not executable, not a program (an absolute path is not checked first)
+        except (OSError, ValueError) as e:  # not there, not executable, not a program; ValueError: a NUL
             if step.why != "user":
                 raise RuntimeError(f"build failed ({' '.join(step.argv)}: {e})") from e
             raise RuntimeError(f"{CANNOT_START}: {e}") from e
