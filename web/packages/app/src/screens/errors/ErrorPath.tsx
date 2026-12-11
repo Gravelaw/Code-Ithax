@@ -1,4 +1,4 @@
-import type { components } from "@codeithax/api-client";
+import { ApiError } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ToggleButton } from "react-aria-components";
@@ -10,8 +10,7 @@ import { SIZE } from "../explorer/focus/layout.ts";
 import "../overview/overview.css";
 import "./errors.css";
 import { type ErrorGraph, layoutPath, pathSteps, stepLine } from "./pathLayout.ts";
-
-type Suspects = components["schemas"]["SuspectsOut"];
+import { useSuspects } from "./suspects.ts";
 
 const PAD = 16;
 // Line style and end marker per kind (design/system/components/GraphEdge/README.md).
@@ -41,8 +40,9 @@ function evidence(e: Edge): string {
 /** The path an error took through the code (TRACE-04, ADR-53): its mapped symbols from where the trace enters
  * the project, at the top, to the one that raised it, with the callers on the left and the data and tests on
  * the right. The path's lines are drawn in the accent; a call only the trace shows is dash-dotted. Suspects
- * (TRACE-05) are marked with their rank. */
-export function ErrorPath({ ws, id, onOpen }: { ws: string; id: string; onOpen: (symbol: string) => void }) {
+ * (TRACE-05) are marked with their rank, as many as the Suspects list shows. */
+export function ErrorPath(props: { ws: string; id: string; suspects: number; onOpen: (symbol: string) => void }) {
+  const { ws, id, onOpen, suspects: limit } = props;
   const api = useApi();
   const [asTable, setAsTable] = useState(false);
   const graph = useQuery({
@@ -50,9 +50,7 @@ export function ErrorPath({ ws, id, onOpen }: { ws: string; id: string; onOpen: 
     queryFn: async () =>
       must((await api.GET("/api/v1/ws/{ws}/errors/{error_id}/graph", { params: { path: { ws, error_id: id } } })).data),
   });
-  // The first page of the Suspects list, read from its cache: the list in the inspector fetches it, and
-  // fetching here too would ask twice when it mounts.
-  const suspects = useQuery<Suspects>({ queryKey: ["error-suspects", ws, id, 20], enabled: false });
+  const suspects = useSuspects(ws, id, limit);
   const rank = new Map((suspects.data?.items ?? []).map((s, i) => [s.symbol_id, i + 1]));
   const g = graph.data;
   const drawn = g ? layoutPath(g) : undefined;
@@ -71,6 +69,8 @@ export function ErrorPath({ ws, id, onOpen }: { ws: string; id: string; onOpen: 
     const r = rank.get(n.id);
     return `${n.kind} ${n.name} in ${where}, ${what}${r ? `, suspect ${r}` : ""}`;
   };
+  // An error deleted elsewhere: the inspector says so, and there is no path to draw.
+  if (graph.error instanceof ApiError && graph.error.problem.status === 404) return null;
   return (
     <section aria-labelledby="cx-error-path-title">
       <h3 id="cx-error-path-title">Error path</h3>

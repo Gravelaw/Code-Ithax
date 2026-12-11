@@ -205,6 +205,7 @@ function app(
     const drawn = p.match(/^\/api\/v1\/ws\/w1\/errors\/([^/]+)\/graph$/);
     if (drawn) {
       if (opts.graph === 500) return json(500, { status: 500, detail: "store busy" });
+      if (!held.some((e) => e.id === drawn[1])) return json(404, { status: 404, detail: `no error ${drawn[1]}` });
       return json(200, opts.graph ?? { error_id: drawn[1], path: [], nodes: [], edges: [], truncated: false });
     }
     const why = p.match(/^\/api\/v1\/ws\/w1\/errors\/([^/]+)\/suspects$/);
@@ -570,5 +571,43 @@ describe("errors", () => {
     ]);
     // a to b runs straight down to the next step; b back up to a and a past b to c loop out to the right.
     expect(lines.map((l) => (l.getAttribute("d") ?? "").includes(" C"))).toEqual([false, true, true, true]);
+  });
+
+  it("marks a suspect ranked past 20 on the path once the list shows more", async () => {
+    const user = userEvent.setup();
+    const area = SUSPECTS.items[0] as Suspects["items"][number];
+    const many: Suspects = {
+      ...SUSPECTS,
+      items: Array.from({ length: 30 }, (_, i) => ({
+        ...area,
+        symbol_id: i === 25 ? area.symbol_id : `py:app/area.py:f${i}`,
+        name: i === 25 ? "area" : `f${i}`,
+      })),
+    };
+    app("/errors?error=e1", { graph: GRAPH, suspects: many });
+    const figure = await screen.findByRole("figure", { name: /^Error path/ });
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    await within(inspector).findByRole("button", { name: "Show more suspects" });
+    expect(
+      within(figure)
+        .getByRole("button", { name: /^function area/ })
+        .getAttribute("aria-label"),
+    ).toBe("function area in app/area.py:3, step 2 of 2, raised the error");
+    await user.click(within(inspector).getByRole("button", { name: "Show more suspects" }));
+    await waitFor(() =>
+      expect(
+        within(figure)
+          .getByRole("button", { name: /^function area/ })
+          .getAttribute("aria-label"),
+      ).toBe("function area in app/area.py:3, step 2 of 2, raised the error, suspect 26"),
+    );
+  });
+
+  it("draws no path for an error deleted elsewhere", async () => {
+    app("/errors?error=gone", { graph: GRAPH });
+    expect(await screen.findByText("This error was deleted.")).toBeTruthy();
+    // The section shows while the graph is read, and goes when the read answers that the error is gone.
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Error path" })).toBeNull());
+    expect(screen.queryByText(/Could not draw the error path/)).toBeNull();
   });
 });
