@@ -55,8 +55,23 @@ class PytestAdapter:
             ".",
             *args,
         ]
-        env = {"PYTHONPATH": str(PLUGIN_DIR), "CODEITHAX_PYTEST_OUT": str(out), "PYTHONDONTWRITEBYTECODE": "1"}
-        return run_limited(cmd, project.root, Limits(timeout_s=opts.timeout_s), env, stop=opts.cancelled)
+        return run_limited(cmd, project.root, Limits(timeout_s=opts.timeout_s), self._env(out), stop=opts.cancelled)
+
+    def _env(self, out: Path) -> dict[str, str]:
+        """The project's environment comes first: its interpreter's folder leads PATH, and VIRTUAL_ENV and
+        CONDA_PREFIX name it (or nothing), never the server's own (TEST-08). Our plugin's folder is added
+        before any PYTHONPATH the server was given."""
+        prefix = Path(os.path.abspath(self.python)).parent.parent
+        path = os.pathsep.join(p for p in (str(Path(os.path.abspath(self.python)).parent), os.environ.get("PATH")) if p)
+        pythonpath = os.pathsep.join(p for p in (str(PLUGIN_DIR), os.environ.get("PYTHONPATH")) if p)
+        return {
+            "PATH": path,
+            "PYTHONPATH": pythonpath,
+            "VIRTUAL_ENV": str(prefix) if (prefix / "pyvenv.cfg").is_file() else "",
+            "CONDA_PREFIX": str(prefix) if (prefix / "conda-meta").is_dir() else "",
+            "CODEITHAX_PYTEST_OUT": str(out),
+            "PYTHONDONTWRITEBYTECODE": "1",
+        }
 
     def discover(self, project: SubProject, opts: RunOptions | None = None) -> list[TestCase]:
         with tempfile.TemporaryDirectory(prefix="codeithax-pytest-") as tmp:
@@ -92,11 +107,18 @@ class PytestAdapter:
             out = Path(tmp) / "out.jsonl"
             out.touch()
             done: list[RunResult] = []
+            failed: list[BaseException] = []
+
+            def work() -> None:
+                try:
+                    done.append(self._pytest(project, args, out, run_opts))
+                except Exception as e:  # the interpreter is gone, say: the caller hears of it below
+                    failed.append(e)
+
             args = ["-q", "--continue-on-collection-errors", *(t.id for t in tests)]
-            worker = threading.Thread(
-                target=lambda: done.append(self._pytest(project, args, out, run_opts)), daemon=True
-            )
+            worker = threading.Thread(target=work, daemon=True)
             worker.start()
+            expected = [t.id for t in tests]
             seen: set[str] = set()
             buf = b""
             try:
@@ -106,7 +128,9 @@ class PytestAdapter:
                         *lines, buf = (buf + fh.read()).split(b"\n")  # the last piece may be half written
                         for raw in lines:
                             r = json.loads(raw)
-                            if r["t"] == "result":
+                            if r["t"] == "item" and not tests:
+                                expected.append(r["id"])  # a full run expects what it collected
+                            elif r["t"] == "result":
                                 seen.add(r["id"])
                                 yield TestResult(r["id"], r["status"], r["duration_ms"], r["message"], r["stack"])
                         if finished:
@@ -115,10 +139,17 @@ class PytestAdapter:
             finally:
                 closed.set()  # a no-op once pytest has finished
                 worker.join()
-        why = "the run was stopped or timed out" if done and done[0].timed_out else "pytest exited first"
-        for t in tests:
-            if t.id not in seen:
-                yield TestResult(t.id, "error", 0, f"No result: {why}.")
+        if failed:
+            raise RuntimeError(f"pytest could not start: {failed[0]}")
+        res = done[0]
+        tail = (res.stderr or res.stdout).decode("utf-8", "replace").strip()[-2000:]
+        if not seen and not res.timed_out and res.returncode not in (0, 5):
+            raise RuntimeError(f"pytest failed (exit {res.returncode}): {tail}")
+        why = "the run was stopped or timed out" if res.timed_out else f"pytest exited first (exit {res.returncode})"
+        for test_id in expected:
+            if test_id not in seen:
+                seen.add(test_id)
+                yield TestResult(test_id, "error", 0, f"No result: {why}.", None if res.timed_out else tail or None)
 
     def run_with_coverage(self, test: TestCase) -> dict[str, list[int]]:
         raise NotImplementedError("per-test coverage comes with the coverage linker")

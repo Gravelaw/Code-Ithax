@@ -197,3 +197,32 @@ def test_one_result_per_test_and_stopping_early_stops_pytest(tmp_path: Path) -> 
         time.sleep(0.05)
     it.close()  # the caller stops early: the generator stops pytest and waits for it to end
     assert not psutil.pid_exists(int(pid.read_text()))
+
+
+@posix_only
+def test_a_failed_run_is_an_error_and_runs_in_the_project_environment(tmp_path: Path) -> None:
+    root = make_project(tmp_path / "p")
+    project = SubProject(root, ".", "python")
+    adapter = PytestAdapter(root / ".venv" / "bin" / "python")
+    seen = tmp_path / "env.txt"
+    (root / "test_env.py").write_text(
+        "import os\n\n\ndef test_env():\n    first = os.environ['PATH'].split(os.pathsep)[0]\n"
+        f"    open({str(seen)!r}, 'w').write(os.environ['VIRTUAL_ENV'] + '|' + first)\n"
+    )
+    got = list(adapter.run(project, [Case("test_env.py::test_env", "pytest", "")], RunOptions()))
+    assert [r.status for r in got] == ["passed"]
+    venv, first = seen.read_text().split("|")
+    assert venv == str(root / ".venv") and first == str(root / ".venv" / "bin")
+
+    (root / "conftest.py").write_text("import not_a_module_anywhere\n")
+    with pytest.raises(RuntimeError, match="not_a_module_anywhere"):
+        list(adapter.run(project, [], RunOptions()))
+
+    bare = tmp_path / "bare"  # an environment without pytest
+    bare.mkdir()
+    (bare / "python").write_text(f'#!/bin/sh\nexec "{sys.executable}" -S "$@"\n')
+    (bare / "python").chmod(0o755)
+    with pytest.raises(RuntimeError, match="No module named pytest"):
+        list(PytestAdapter(bare / "python").run(project, [], RunOptions()))
+    with pytest.raises(RuntimeError, match="could not start"):
+        list(PytestAdapter(tmp_path / "gone" / "python").run(project, [], RunOptions()))
