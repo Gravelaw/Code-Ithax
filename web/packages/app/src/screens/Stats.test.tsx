@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
 import { ApiContext } from "../api.tsx";
 import { shareSeries } from "./Stats.tsx";
+import { sparkPath, TREND_LIMIT } from "./StatsTrend.tsx";
 import { TestStats } from "./TestStats.tsx";
 
 const lang = (l: string, code: number, share: number) => ({
@@ -20,7 +21,34 @@ const lang = (l: string, code: number, share: number) => ({
 // A summary for the folder "slow" waits until the test lets it go.
 let release: () => void = () => {};
 
-function setup() {
+const tally = (discovered: number, failed: number) => ({
+  passed: discovered - failed,
+  failed,
+  skipped: 0,
+  error: 0,
+  none: 0,
+  broken: 0,
+  flaky: 0,
+  runnable: discovered,
+  discovered,
+});
+const snap = (rev: string, code: number, tests: number, failed: number, line: number | null) => ({
+  rev,
+  taken_at: "2026-12-11T09:00:00+00:00",
+  app: { files: 10, code, comment: 0, blank: 0 },
+  tests: { files: 2, code: 50, comment: 0, blank: 0 },
+  symbols: code / 10,
+  test_counts: tally(tests, failed),
+  functions: 20,
+  tested: 10,
+  function_share: 0.5,
+  line_share: line,
+});
+const TREND = {
+  items: [snap("a".repeat(40), 1000, 8, 2, null), snap("b".repeat(40), 1200, 10, 0, 0.8)],
+};
+
+function setup(trend: unknown = TREND) {
   const requests: URL[] = [];
   const history = createMemoryHistory({ initialEntries: ["/stats"] });
   const fetch = (async (req: Request) => {
@@ -60,6 +88,7 @@ function setup() {
             },
           ],
         };
+      if (url.pathname === "/api/v1/ws/w1/stats/trend") return trend;
       if (url.pathname === "/api/v1/ws/w1/tests/summary") {
         const prefix = url.searchParams.get("prefix") ?? "";
         const counts = {
@@ -88,7 +117,30 @@ function setup() {
           };
         return {
           path_prefix: prefix,
-          tests: { ...counts, passed: 7, failed: 2, none: 1, broken: 1, flaky: 2 },
+          tests: { ...counts, passed: 7, failed: 2, none: 1, broken: 1, flaky: 2, runnable: 9, discovered: 10 },
+          groups: {
+            framework: [
+              {
+                key: "pytest",
+                tests: { ...counts, passed: 6, failed: 1, broken: 1, flaky: 2, runnable: 6, discovered: 7 },
+              },
+              { key: "vitest", tests: { ...counts, passed: 1, failed: 1, none: 1, runnable: 3, discovered: 3 } },
+            ],
+            language: [
+              {
+                key: "python",
+                tests: { ...counts, passed: 6, failed: 1, broken: 1, flaky: 2, runnable: 6, discovered: 7 },
+              },
+              { key: "typescript", tests: { ...counts, passed: 1, failed: 1, none: 1, runnable: 3, discovered: 3 } },
+            ],
+            folder: [
+              { key: "", tests: { ...counts, passed: 1, runnable: 1, discovered: 1 } },
+              {
+                key: "tests",
+                tests: { ...counts, passed: 6, failed: 2, none: 1, broken: 1, flaky: 2, runnable: 8, discovered: 9 },
+              },
+            ],
+          }[url.searchParams.get("group_by") ?? ""],
           functions: 40,
           tested: 30,
           function_share: 0.75,
@@ -123,6 +175,8 @@ describe("project stats", () => {
     expect(within(block).getAllByText("75%")).toHaveLength(2);
     const results = block.querySelector('dl[aria-label="Tests by last result"]');
     expect(results?.textContent).toBe("Passed7Failed2Not run1");
+    const states = block.querySelector('dl[aria-label="Tests by state"]');
+    expect(states?.textContent).toBe("Found10Runnable9Broken1");
     expect(within(block).getByText(/1 of these is broken/)).toBeTruthy();
     expect(within(block).getByText(/2 of these are flaky \(passed and failed on the\s+same code\)/)).toBeTruthy();
     // A folder narrows the stats once applied with Enter.
@@ -156,6 +210,81 @@ describe("project stats", () => {
     await user.clear(field);
     await user.type(field, "broken{Enter}");
     expect(await within(block).findByText(/Could not load the test stats\./)).toBeTruthy();
+  });
+
+  it("counts tests per framework, language or folder (STATS-04)", async () => {
+    const user = userEvent.setup();
+    const { requests } = setup();
+    const block = await screen.findByRole("region", { name: "Tests" });
+    const rows = async (name: string) =>
+      within(await within(block).findByRole("table", { name }))
+        .getAllByRole("row")
+        .map((r) => [...r.querySelectorAll("th,td")].map((c) => c.textContent).join("|"));
+    expect(await rows("Tests by framework")).toEqual([
+      "Framework|Found|Runnable|Broken|Passed|Failed|Error|Skipped|Not run|Flaky",
+      "pytest|7|6|1|6|1|0|0|0|2",
+      "vitest|3|3|0|1|1|0|0|1|0",
+    ]);
+    const group = within(block).getByRole("combobox", { name: "Group tests by" });
+    await user.selectOptions(group, "language");
+    expect((await rows("Tests by language")).slice(1).map((r) => r.split("|")[0])).toEqual(["Python", "TypeScript"]);
+    await user.selectOptions(group, "folder");
+    expect((await rows("Tests by folder")).slice(1).map((r) => r.split("|")[0])).toEqual(["(right here)", "tests"]);
+    expect(
+      requests
+        .filter((u) => u.pathname.endsWith("/tests/summary"))
+        .map((u) => u.searchParams.get("group_by"))
+        .filter((g, i, all) => all.indexOf(g) === i),
+    ).toEqual(["framework", "language", "folder"]);
+  });
+
+  it("draws a trend line per measure over the snapshots, oldest first, with every snapshot in a table", async () => {
+    const user = userEvent.setup();
+    const { requests } = setup();
+    const block = await screen.findByRole("region", { name: "Trend" });
+    expect(await within(block).findByText("2 snapshots, from commit aaaaaaa to bbbbbbb.")).toBeTruthy();
+    const lines = within(within(block).getByRole("list", { name: "Trend lines" })).getAllByRole("listitem");
+    expect(lines.map((l) => l.textContent)).toEqual([
+      "Code lines1,000 to 1,200",
+      "Symbols100 to 120",
+      "Tests found8 to 10",
+      "Failing tests2 to 0",
+      "Functions with a test50%",
+      "Lines reached80%",
+    ]);
+    // A share with nothing measured leaves a gap, not a zero: the line starts at the second snapshot.
+    expect(lines[5]?.querySelector("path")?.getAttribute("d")).toBe("M160.0 18.0");
+    expect(lines[0]?.querySelector("path")?.getAttribute("d")).toBe("M0.0 34.0 L160.0 2.0");
+    await user.click(within(block).getByText("Every snapshot"));
+    const rows = within(within(block).getByRole("table", { name: "Snapshots" })).getAllByRole("row");
+    expect(rows[1]?.textContent).toContain("aaaaaaa");
+    expect(rows[1]?.textContent).toContain("none");
+    expect(rows[2]?.textContent).toContain("80%");
+    expect(requests.find((u) => u.pathname.endsWith("/stats/trend"))?.searchParams.get("limit")).toBe(
+      String(TREND_LIMIT),
+    );
+  });
+
+  it("says when there are no snapshots yet, one only, or the trend fails to load", async () => {
+    setup({ items: [] });
+    const block = await screen.findByRole("region", { name: "Trend" });
+    expect(await within(block).findByText(/No snapshots yet/)).toBeTruthy();
+    cleanup();
+    setup({ items: [TREND.items[1]] });
+    const one = await screen.findByRole("region", { name: "Trend" });
+    expect(await within(one).findByText(/One snapshot, at commit bbbbbbb\./)).toBeTruthy();
+    expect(within(one).getByRole("list", { name: "Trend lines" }).textContent).toContain("Code lines1,200Symbols120");
+    cleanup();
+    setup("500");
+    const broken = await screen.findByRole("region", { name: "Trend" });
+    expect(await within(broken).findByText(/Could not load the trend\./)).toBeTruthy();
+  });
+
+  it("breaks a trend line where a value is missing", () => {
+    expect(sparkPath([])).toBe("");
+    expect(sparkPath([null, null])).toBe("");
+    expect(sparkPath([1, null, 1])).toBe("M0.0 18.0 M160.0 18.0");
+    expect(sparkPath([0, 5, 10])).toBe("M0.0 34.0 L80.0 18.0 L160.0 2.0");
   });
 
   it("shows totals, language share with words, groups and the largest functions", async () => {

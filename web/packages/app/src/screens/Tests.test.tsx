@@ -59,6 +59,7 @@ function setup(
     coverageError?: boolean;
     flaky?: string[]; // ids the server calls flaky
     historyError?: boolean;
+    flakyError?: boolean;
   } = {},
 ) {
   const tests = opts.tests ?? TESTS;
@@ -71,6 +72,7 @@ function setup(
       if (url.pathname === "/api/v1/hello") return { version: "0.1.0" };
       if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
       if (url.pathname === "/api/v1/ws/w1/tests" && url.searchParams.get("last") === "flaky") {
+        if (opts.flakyError) return "404";
         const items = tests.filter((t) => (opts.flaky ?? []).includes(t.id));
         return { total: items.length, offset: 0, items };
       }
@@ -282,6 +284,9 @@ describe("Tests screen", () => {
     await user.click(screen.getByRole("button", { name: /test_scale/ }));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     const runs = await within(inspector).findByRole("region", { name: "Run history" });
+    // Screens.md lists Run history before Tests these.
+    const linked = await within(inspector).findByRole("region", { name: "Tests these" });
+    expect(runs.compareDocumentPosition(linked) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(await within(runs).findByText("Flaky: this test has passed and failed on the same code.")).toBeTruthy();
     const items = within(within(runs).getByRole("list", { name: "Runs" })).getAllByRole("listitem");
     expect(items[0]?.textContent).toContain("Failed");
@@ -300,7 +305,7 @@ describe("Tests screen", () => {
     setup();
     await screen.findByRole("region", { name: "tests/test_io.py" });
     await user.click(screen.getByRole("radio", { name: "Flaky" }));
-    expect(screen.getByText("No flaky tests: none has passed and failed on the same code.")).toBeTruthy();
+    expect(await screen.findByText("No flaky tests: none has passed and failed on the same code.")).toBeTruthy();
     await user.click(screen.getByRole("radio", { name: "All" }));
     await user.click(screen.getByRole("button", { name: /test_read/ }));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
@@ -310,6 +315,15 @@ describe("Tests screen", () => {
     await user.click(await screen.findByRole("button", { name: /test_read/ }));
     const again = screen.getByRole("complementary", { name: "Inspector" });
     expect(await within(again).findByText(/Could not load the run history\./)).toBeTruthy();
+  });
+
+  it("does not say no test is flaky while the flaky list loads or when it fails to load", async () => {
+    const user = userEvent.setup();
+    setup(undefined, { flakyError: true });
+    await screen.findByRole("region", { name: "tests/test_io.py" });
+    await user.click(screen.getByRole("radio", { name: "Flaky" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Could not load the flaky tests. no such symbol");
+    expect(screen.queryByText(/No flaky tests/)).toBeNull();
   });
 
   it("finds tests, runs all, runs only the failed ones, and runs one from its inspector", async () => {
