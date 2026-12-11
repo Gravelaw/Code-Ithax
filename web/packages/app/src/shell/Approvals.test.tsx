@@ -90,6 +90,10 @@ describe("agent requests", () => {
     const { posts, sockets } = setup(state);
     await screen.findByText("Server 0.1.0");
     expect(screen.queryByRole("region", { name: "Agent requests" })).toBeNull();
+    // The polite live region is there, empty, before the first request, so its arrival is read out.
+    const status = screen.getByTestId("approvals-status");
+    expect(status.getAttribute("role")).toBe("status");
+    expect(status.textContent).toBe("");
     // An agent asks: the event makes the prompt read the pending list again.
     state.pending = [REQUEST];
     await waitFor(() => expect(sockets).toHaveLength(1));
@@ -97,6 +101,8 @@ describe("agent requests", () => {
     const panel = await screen.findByRole("region", { name: "Agent requests" });
     expect(within(panel).getByText("claude-code asks to run 2 tests with coverage.")).toBeTruthy();
     expect(within(panel).getByText("pytest:t.py::test_b")).toBeTruthy();
+    expect(screen.getByTestId("approvals-status")).toBe(status);
+    expect(status.textContent).toBe("1 agent request waiting");
     state.pending = [];
     await user.click(within(panel).getByRole("button", { name: "Allow once" }));
     await waitFor(() => expect(posts.at(-1)?.searchParams.get("decision")).toBe("allow"));

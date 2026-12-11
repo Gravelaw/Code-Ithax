@@ -722,3 +722,34 @@ def test_agent_approvals_hold_across_link_changes_failed_starts_and_racing_asks(
     assert "not started: RuntimeError" in outcomes
     assert sum(o.startswith("still waiting") for o in outcomes) == 3
     assert outcomes[-1] == f"approval {got[0]} does not match"
+
+
+def test_old_requests_still_match_and_a_gone_test_spends_the_approval(project: Path, services: Services) -> None:
+    """A request stored before requests named their symbol still answers the same call; an allowed request
+    whose tests are gone cannot start on any retry, so it is not given back (ADR-37)."""
+    from codeithax.services import approvals as approvals_mod
+
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    store = services.workspaces.get(wid).store
+    add = "pytest:test_calc.py::test_add"
+    store.add_approval("old1", "mcp", "run_tests", json.dumps({"test_ids": [add], "with_coverage": False}))
+    store.decide_approval("old1", ("pending",), "allowed", "user")
+    assert approvals_mod._same(
+        {"test_ids": [add], "with_coverage": False}, {"symbol_id": None, "test_ids": [add], "with_coverage": False}
+    )
+    started = services.agent_run_tests(wid, [add], approval_id="old1")
+    assert started["state"] == "started"
+    _done(services, wid, str(started["job_id"]))
+
+    aid = str(services.agent_run_tests(wid, symbol_id="py:calc.py:add")["approval_id"])
+    services.decide_approval(wid, aid, "allow")
+    (project / "test_calc.py").write_text("def test_other():\n    pass\n")
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])  # test_add is gone
+    with pytest.raises(CodeIthaxError) as e:
+        services.agent_run_tests(wid, symbol_id="py:calc.py:add", approval_id=aid)
+    assert e.value.code == "not_found" and "ask again" in e.value.detail
+    with pytest.raises(CodeIthaxError) as e:
+        services.agent_run_tests(wid, symbol_id="py:calc.py:add", approval_id=aid)
+    assert e.value.code == "not_approved"  # spent: no retry could have started it

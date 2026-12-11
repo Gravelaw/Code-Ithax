@@ -33,6 +33,7 @@ class JsAdapter:
         self.runner = self.runner_class(top)
         self.framework = self.runner.framework
         self._known: dict[Path, list[TestCase]] = {}  # the last discovery, per project
+        self._statements: dict[str, set[int]] = {}  # statement lines seen by this adapter's coverage runs
 
     def detect(self, project: SubProject) -> bool:
         return self.runner.detect(project)
@@ -246,9 +247,17 @@ class JsAdapter:
         try:
             if not self.runner.ran_alone(report, project, test, known):
                 return None
-            return self.runner.parse_coverage(raw, project, {*test_files, test.file})
+            covered = self.runner.parse_coverage(raw, project, {*test_files, test.file})
+            for path, lines in self.runner.parse_statements(raw, project, {*test_files, test.file}).items():
+                self._statements.setdefault(path, set()).update(lines)
+            return covered
         except ValueError:
             return None
+
+    def executable_lines(self, project: SubProject) -> CoverageData:
+        """The statement lines of each file this adapter's coverage runs measured, run or not (TEST-07,
+        ADR-39); each test runs alone, so module-level code is in every test's coverage."""
+        return {path: sorted(lines) for path, lines in sorted(self._statements.items())}
 
     def batch_coverage(
         self, project: SubProject, tests: list[TestCase], opts: RunOptions

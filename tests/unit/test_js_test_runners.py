@@ -172,6 +172,32 @@ def test_istanbul_coverage_gives_lines_that_ran(name: str, lines: list[int]) -> 
     assert not {6, 10} & set(cov["src/geometry.js"])
 
 
+@pytest.mark.parametrize(
+    ("name", "statements", "unreached"),
+    [
+        ("coverage-vitest.json", [2, 6, 10, 13], [6, 10]),
+        # V8: every line with code is a statement; perimeter and unused never ran, headers included.
+        ("coverage-jest.json", [1, 2, 3, 5, 6, 7, 9, 10, 11, 13], [5, 6, 7, 9, 10, 11]),
+        ("coverage-c8.json", [1, 2, 3, 5, 6, 7, 9, 10, 11, 13], [5, 6, 7, 9, 10, 11]),
+        ("coverage-nyc.json", [2, 6, 10, 13], [6, 10]),
+    ],
+)
+def test_istanbul_statements_are_what_a_test_could_reach(
+    tmp_path: Path, name: str, statements: list[int], unreached: list[int]
+) -> None:
+    """Statement lines (ADR-39) and covered lines share one line space, so the lines no test reached are
+    the statements less the covered lines: the functions that never ran. Blank lines hold none."""
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "geometry.js").write_text((REPORTS.parent / "project" / "src" / "geometry.js").read_text())
+    raw = report(name).decode().replace("/work/proj", str(tmp_path).replace("\\", "/"))
+    proj = SubProject(tmp_path, "proj", "node")
+    tests = ["mtest/geometry.spec.js"]
+    got = Vitest().parse_statements(raw, proj, tests)
+    assert got == {"src/geometry.js": statements}
+    covered = Vitest().parse_coverage(raw, proj, tests)["src/geometry.js"]
+    assert sorted(set(statements) - set(covered)) == unreached
+
+
 def test_coverage_drops_node_modules_and_files_outside_the_project() -> None:
     stmt = {"statementMap": {"0": {"start": {"line": 3, "column": 0}, "end": {"line": 3, "column": 1}}}, "s": {"0": 2}}
     data = {
@@ -223,6 +249,42 @@ def test_a_callback_that_never_ran_keeps_the_code_on_its_line(
     (tmp_path / "src" / "cb.js").write_text((here / source).read_text())
     data = json.loads((here / report).read_text().replace("/work/proj", json.dumps(tmp_path.as_posix())[1:-1]))
     assert istanbul_lines(data, tmp_path) == {"src/cb.js": lines}
+
+
+@pytest.mark.parametrize(
+    ("report", "source", "lines"), [("c8.json", "k.mjs", [1, 6, 7, 9, 10, 11]), ("nyc.json", "k.cjs", [7, 12])]
+)
+def test_an_uncalled_static_method_and_a_callback_end_line(
+    tmp_path: Path, report: str, source: str, lines: list[int]
+) -> None:
+    """Real c8 and nyc reports of a test that called K().size() but never K.make or the callback cb:
+    make's `static make() {` header is not covered; `}).concat([7]).length;`, where cb ends and code that
+    ran follows, is (c8 makes it one whole-line statement starting inside cb)."""
+    here = REPORTS.parent / "classes"
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "k.js").write_text((here / source).read_text())
+    data = json.loads((here / report).read_text().replace("/work/proj", json.dumps(tmp_path.as_posix())[1:-1]))
+    assert istanbul_lines(data, tmp_path) == {"src/k.js": lines}
+
+
+@pytest.mark.parametrize(
+    ("prefix", "covered"),
+    [("private async ", False), ("public static override get ", False), ("getset; ", True), ("asyncstatic; ", True)],
+)
+def test_keywords_before_an_uncalled_header_are_whole_words(tmp_path: Path, prefix: str, covered: bool) -> None:
+    """A line-form statement on the header line of a method that never ran, whose range V8 starts at its
+    name: modifiers before the name leave no code; a name made of such words (`getset`,
+    `asyncstatic`) is code that ran."""
+    header = "  " + prefix + "helper() {"
+    (tmp_path / "a.ts").write_text(header + "\n    return 1;\n  }\n")
+    entry = {
+        "path": str(tmp_path / "a.ts"),
+        "statementMap": {"0": {"start": {"line": 1, "column": 0}, "end": {"line": 1, "column": len(header)}}},
+        "s": {"0": 1},
+        "fnMap": {"0": {"loc": {"start": {"line": 1, "column": 2 + len(prefix)}, "end": {"line": 3, "column": 3}}}},
+        "f": {"0": 0},
+    }
+    assert istanbul_lines({entry["path"]: entry}, tmp_path) == ({"a.ts": [1]} if covered else {})
 
 
 def test_vitest_coverage_run_flags_another_test_that_ran() -> None:

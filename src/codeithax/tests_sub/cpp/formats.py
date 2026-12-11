@@ -336,9 +336,12 @@ def _keep(file: str | None, drop: Collection[str]) -> bool:
     return file is not None and file not in drop
 
 
-def parse_lcov(text: str, root: Path, drop: Collection[str] = ()) -> CoverageData:
+def parse_lcov(
+    text: str, root: Path, drop: Collection[str] = (), lines_of: dict[str, set[int]] | None = None
+) -> CoverageData:
     """Covered lines from ``llvm-cov export -format=lcov`` (``SF:`` file, ``DA:line,count``);
-    files outside the root and the files in ``drop`` (test sources) are left out."""
+    files outside the root and the files in ``drop`` (test sources) are left out. Every ``DA`` line,
+    run or not, is added to ``lines_of`` (the lines a test could reach, ADR-39)."""
     cov: dict[str, set[int]] = {}
     file: str | None = None
     for line in text.splitlines():
@@ -346,6 +349,8 @@ def parse_lcov(text: str, root: Path, drop: Collection[str] = ()) -> CoverageDat
             file = rel(line[3:].strip(), root)
         elif line.startswith("DA:") and _keep(file, drop):
             num, _, count = line[3:].partition(",")
+            if num.isdigit() and lines_of is not None:
+                lines_of.setdefault(file or "", set()).add(int(num))
             if num.isdigit() and count.split(",")[0].strip() not in ("", "0"):
                 cov.setdefault(file or "", set()).add(int(num))
         elif line.startswith("end_of_record"):
@@ -353,9 +358,12 @@ def parse_lcov(text: str, root: Path, drop: Collection[str] = ()) -> CoverageDat
     return {f: sorted(lines) for f, lines in sorted(cov.items())}
 
 
-def parse_gcov(raw: bytes | str, root: Path, drop: Collection[str] = ()) -> CoverageData:
+def parse_gcov(
+    raw: bytes | str, root: Path, drop: Collection[str] = (), lines_of: dict[str, set[int]] | None = None
+) -> CoverageData:
     """Covered lines from ``gcov --json-format --stdout``: one JSON document per line, each for one
-    data file; a source path is relative to that document's ``current_working_directory``."""
+    data file; a source path is relative to that document's ``current_working_directory``. Every line
+    gcov lists, run or not, is added to ``lines_of`` (ADR-39)."""
     text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw
     cov: dict[str, set[int]] = {}
     for doc in text.splitlines():
@@ -374,11 +382,10 @@ def parse_gcov(raw: bytes | str, root: Path, drop: Collection[str] = ()) -> Cove
             file = rel(full, root)
             if not _keep(file, drop):
                 continue
-            hit = {
-                x["line_number"]
-                for x in f.get("lines") or []
-                if isinstance(x, dict) and isinstance(x.get("line_number"), int) and x.get("count")
-            }
+            listed = [x for x in f.get("lines") or [] if isinstance(x, dict) and isinstance(x.get("line_number"), int)]
+            if lines_of is not None and listed:
+                lines_of.setdefault(file or "", set()).update(x["line_number"] for x in listed)
+            hit = {x["line_number"] for x in listed if x.get("count")}
             if hit:
                 cov.setdefault(file or "", set()).update(hit)
     return {f: sorted(lines) for f, lines in sorted(cov.items())}
