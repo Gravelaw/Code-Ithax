@@ -33,11 +33,17 @@ export function testStatus(t: TestRow): { word: string; tone: Tone } {
   }
 }
 
-/** The file a test is in, and its name inside that file (`file::Class::test[param]`). */
+/** The file a test is in, and its name inside that file. Ids are `framework:file::Class::test[param]`;
+ * a file that failed to collect is `framework:file`, with no test name. */
 export function testName(t: TestRow): { file: string; name: string } {
-  const cut = t.id.indexOf("::");
-  return { file: t.file ?? (cut < 0 ? "" : t.id.slice(0, cut)), name: cut < 0 ? t.id : t.id.slice(cut + 2) };
+  const node = t.id.startsWith(`${t.framework}:`) ? t.id.slice(t.framework.length + 1) : t.id;
+  const cut = node.indexOf("::");
+  const file = t.file ?? (cut < 0 ? node : node.slice(0, cut));
+  return { file, name: cut < 0 ? "(collecting the file)" : node.slice(cut + 2) };
 }
+
+/** The server takes at most this many test ids in one run. */
+export const MAX_IDS = 1000;
 
 const failing = (t: TestRow) => t.last_status === "failed" || t.last_status === "error";
 
@@ -108,9 +114,16 @@ function TestActions({ ws, tests }: { ws: string; tests: TestRow[] }) {
       <Button className="cx-button" onPress={runAll.run} isDisabled={busy || tests.length === 0}>
         Run all tests
       </Button>
-      <Button className="cx-button" onPress={runFailed.run} isDisabled={busy || failed.length === 0}>
+      <Button
+        className="cx-button"
+        onPress={runFailed.run}
+        isDisabled={busy || failed.length === 0 || failed.length > MAX_IDS}
+      >
         Run failed tests{failed.length > 0 ? ` (${failed.length})` : ""}
       </Button>
+      {failed.length > MAX_IDS && (
+        <span className="cx-faint">More than {MAX_IDS} tests failed: run all tests instead.</span>
+      )}
       {live && (
         <span className="cx-faint" role="status">
           {jobWords(live)}
@@ -140,11 +153,17 @@ function TestDetails({ ws, test }: { ws: string; test: TestRow }) {
     ["tests"],
   );
   const params = Object.entries(test.params);
+  const busy = [useLiveJob(ws, "tests.discover"), useLiveJob(ws, "tests.run")].some(Boolean);
   return (
     <>
       <div className="cx-file-head">
         <h2 className="cx-file-name">{name}</h2>
-        {file && <OpenInEditor ws={ws} target={{ path: file }} />}
+        {/* A test with a symbol opens at its line; otherwise at the file's first line. */}
+        {test.symbol_id ? (
+          <OpenInEditor ws={ws} target={{ id: test.symbol_id }} />
+        ) : (
+          file && <OpenInEditor ws={ws} target={{ path: file }} />
+        )}
       </div>
       <p>
         <StatusDot test={test} />
@@ -174,7 +193,7 @@ function TestDetails({ ws, test }: { ws: string; test: TestRow }) {
         )}
       </dl>
       <div className="cx-tests-actions">
-        <Button className="cx-button" onPress={again.run} isDisabled={again.running || test.state === "broken"}>
+        <Button className="cx-button" onPress={again.run} isDisabled={again.running || busy || test.state === "broken"}>
           {again.running ? "Running this test" : "Run this test"}
         </Button>
         {test.symbol_id && (
@@ -232,7 +251,8 @@ export function TestsScreen() {
       inspector={
         ws ? (
           chosen ? (
-            <TestDetails ws={ws} test={chosen} />
+            // Keyed by test, so a run started for one test never shows on another.
+            <TestDetails key={chosen.id} ws={ws} test={chosen} />
           ) : (
             <p className="cx-empty">Select a test to see its last result.</p>
           )

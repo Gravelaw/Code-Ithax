@@ -155,6 +155,8 @@ export function applyEvent(
               last_status: d.status as TestRow["last_status"],
               last_duration_ms: typeof d.duration_ms === "number" ? d.duration_ms : t.last_duration_ms,
               last_run_at: new Date().toISOString(),
+              // The event carries no message: an older one would read as this run's until the reload.
+              last_message: null,
             }
           : t,
       ),
