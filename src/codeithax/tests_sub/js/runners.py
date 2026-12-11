@@ -279,15 +279,36 @@ class Jest(JsRunner):
         return assertion_results(data, project.root) if isinstance(data, dict) else []
 
 
-# `it("title"`, `test('title'`, `specify.only(`title``: a Mocha test's own title as a string literal;
-# never a member call (`/re/.test("x")`, `obj.it(`).
+# `it("title"`, `xit('title'`, `specify.only(`title``: a Mocha test's own title as a string literal.
 _MOCHA_CALL = re.compile(
-    r"""(?<![\w$.])(?<!\.\s)(?:it|test|specify)(?:\.(?:only|skip))?\s*\(\s*"""
+    r"""(?<![\w$.])(?:x?it|x?test|x?specify)(?:\.(?:only|skip))?\s*\(\s*"""
     r"""(?:'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\$]|\\.)*)`)""",
     re.DOTALL,
 )
-_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "\n": ""}
+_ESCAPE = re.compile(r"\\(?:u\{([0-9a-fA-F]{1,6})\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(\r\n|.))", re.DOTALL)
+_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", "v": "\v", "0": "\0", "\n": "", "\r\n": "", "\r": ""}
 _MAX_SOURCE = 2_000_000
+
+
+def _unescape(raw: str) -> str | None:
+    """A JS string literal's text, or None when it holds an escape read here as something else
+    (`\\u` without four hex digits, a lone surrogate)."""
+
+    def one(m: re.Match[str]) -> str:
+        code = m.group(1) or m.group(2) or m.group(3)
+        if code is not None:
+            return chr(int(code, 16))
+        c = m.group(4)
+        if c in "ux":
+            raise ValueError(c)
+        return _ESCAPES.get(c, c)
+
+    try:
+        text = _ESCAPE.sub(one, raw)
+        text.encode("utf-8")
+    except (ValueError, UnicodeEncodeError):
+        return None
+    return text
 
 
 def mocha_lines(source: str) -> dict[str, int | None]:
@@ -295,15 +316,19 @@ def mocha_lines(source: str) -> dict[str, int | None]:
     written more than once (two suites with one test name), which a title alone cannot place.
     Comments and strings are not parsed: a test call written inside one counts too, so it makes
     a real title ambiguous (no line), and it could place a test whose own title is not a literal
-    (`it(name, ...)`): rare, and a line is only a pointer."""
+    (`it(name, ...)`): rare, and a line is only a pointer. A member call (`/re/.test("x")`,
+    `obj.\n  it(`) is never a test."""
     out: dict[str, int | None] = {}
     line, at = 1, 0
     for m in _MOCHA_CALL.finditer(source):
         line += source.count("\n", at, m.start())  # counted on from the last match: linear
         at = m.start()
-        raw = next(g for g in m.groups() if g is not None)
-        title = re.sub(r"\\(.)", lambda e: _ESCAPES.get(e.group(1), e.group(1)), raw, flags=re.DOTALL)
-        out[title] = None if title in out else line
+        before = source[max(0, m.start() - 200) : m.start()].rstrip()
+        if before.endswith("."):
+            continue
+        title = _unescape(next(g for g in m.groups() if g is not None))
+        if title is not None:
+            out[title] = None if title in out else line
     return out
 
 

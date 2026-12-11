@@ -614,11 +614,22 @@ def test_mocha_lines_reads_each_literal_once_and_gives_up_on_repeated_titles() -
             "  specify(`a\\nb`, () => {});",
             "  submit('not a test');",
             '  expect(/x/.test("same")).toBe(true); obj.it("member"); obj. test("spaced");',
+            '  foo.\n    it("chained");',
+            '  xit("pending"); xspecify("also pending");',
+            '  it("caf\\u00e9 \\x41\\u{1F600}\\0"); it("bad \\u12");',
             "});",
             'describe("B", () => { test.skip("same", () => {}); it("t\\\\x", () => {}); });',
         ]
     )
-    assert runners.mocha_lines(source) == {"same": None, 'it\'s "quoted"': 3, "a\nb": 4, "t\\x": 8}
+    assert runners.mocha_lines(source) == {
+        "same": None,
+        'it\'s "quoted"': 3,
+        "a\nb": 4,
+        "pending": 9,
+        "also pending": 9,
+        "caf\u00e9 A\U0001f600\x00": 10,
+        "t\\x": 12,
+    }
 
 
 def test_mocha_lines_counts_lines_in_one_pass_over_a_large_file() -> None:
