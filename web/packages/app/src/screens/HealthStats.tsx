@@ -1,0 +1,154 @@
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+import { Input, Label, SearchField } from "react-aria-components";
+import { must, useApi } from "../api.tsx";
+
+/** How many items of each list the block asks for; the counts are always whole. */
+export const HEALTH_LIMIT = 20;
+
+const fmt = new Intl.NumberFormat("en");
+const plural = (n: number, one: string, many: string) => `${fmt.format(n)} ${n === 1 ? one : many}`;
+
+/** "and N more" under a list cut at the limit. */
+function More({ shown, count }: { shown: number; count: number }) {
+  return count > shown ? <p className="cx-faint">and {fmt.format(count - shown)} more</p> : null;
+}
+
+/** Health counts under a folder or file (STATS-07; Screens.md "Project stats"): import cycles between
+ * files, functions nothing in the project uses, files that could not be read, and notes waiting for review
+ * (`GET /stats/health`). */
+export function HealthStats({ ws }: { ws: string }) {
+  // Keyed on the workspace, so another workspace starts with no folder and none of the last one's lists.
+  return <WorkspaceHealth key={ws} ws={ws} />;
+}
+
+function WorkspaceHealth({ ws }: { ws: string }) {
+  const api = useApi();
+  const navigate = useNavigate();
+  const [draft, setDraft] = useState("");
+  const [prefix, setPrefix] = useState("");
+  const health = useQuery({
+    queryKey: ["stats-health", ws, prefix],
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      must(
+        (
+          await api.GET("/api/v1/ws/{ws}/stats/health", {
+            params: { path: { ws }, query: { prefix, limit: HEALTH_LIMIT } },
+          })
+        ).data,
+      ),
+  });
+  const h = health.data;
+  // Worded from the folder the numbers are for, not the one being loaded.
+  const shown = h?.path_prefix ?? prefix;
+  const where = shown ? `under ${shown}` : "in the project";
+  return (
+    <section className="cx-stats-block" aria-labelledby="cx-health-title">
+      <h2 id="cx-health-title" className="cx-block-title">
+        Health
+      </h2>
+      <SearchField
+        className="cx-field"
+        value={draft}
+        onChange={setDraft}
+        onSubmit={() => setPrefix(draft.trim())}
+        onClear={() => setPrefix("")}
+      >
+        <Label className="cx-field-label">Folder or file</Label>
+        <Input className="cx-input" placeholder="src/app (Enter to apply)" />
+      </SearchField>
+      {health.isError && <p className="cx-empty">Could not load the health counts. {health.error.message}</p>}
+      {h && (
+        <>
+          <div className="cx-kpis">
+            <div className="cx-kpi">
+              <span className="cx-kpi-label">Import cycles</span>
+              <span className="cx-kpi-value">{fmt.format(h.cycles.count)}</span>
+              <span className="cx-faint">
+                {h.cycles.count === 0 ? `none ${where}` : `${plural(h.cycles.files, "file", "files")} ${where}`}
+              </span>
+            </div>
+            <div className="cx-kpi">
+              <span className="cx-kpi-label">Unused functions</span>
+              <span className="cx-kpi-value">{fmt.format(h.unused.count)}</span>
+              <span className="cx-faint">{where}; nothing calls or uses them</span>
+            </div>
+            <div className="cx-kpi">
+              <span className="cx-kpi-label">Unreadable files</span>
+              <span className="cx-kpi-value">{fmt.format(h.unreadable.count)}</span>
+              <span className="cx-faint">
+                {h.unreadable.count === 0 ? `none ${where}` : `${fmt.format(h.unreadable.failed)} could not be indexed`}
+              </span>
+            </div>
+            <div className="cx-kpi">
+              <span className="cx-kpi-label">Notes needing review</span>
+              <span className="cx-kpi-value">{fmt.format(h.notes_needing_review)}</span>
+              <span className="cx-faint">on symbols {where}</span>
+            </div>
+          </div>
+          {h.cycles.items.length > 0 && (
+            <section aria-labelledby="cx-cycles-title">
+              <h3 id="cx-cycles-title" className="cx-rel-head">
+                Import cycles, largest first
+              </h3>
+              <ol className="cx-rel-list" aria-labelledby="cx-cycles-title">
+                {h.cycles.items.map((c) => (
+                  <li key={c.files.join("\n")} className="cx-mono">
+                    {c.files.join(", ")}
+                  </li>
+                ))}
+              </ol>
+              <More shown={h.cycles.items.length} count={h.cycles.count} />
+            </section>
+          )}
+          {h.unused.items.length > 0 && (
+            <section aria-labelledby="cx-unused-title">
+              <h3 id="cx-unused-title" className="cx-rel-head">
+                Unused functions
+              </h3>
+              <ul className="cx-rel-list" aria-labelledby="cx-unused-title">
+                {h.unused.items.map((s) => (
+                  <li key={s.id}>
+                    <button
+                      type="button"
+                      className="cx-edge-row"
+                      onClick={() => navigate({ to: "/explorer", search: { symbol: s.id } })}
+                    >
+                      <span className="cx-mono">{s.qualname}</span>
+                      <span className="cx-faint">
+                        {s.path}:{s.start_line}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <More shown={h.unused.items.length} count={h.unused.count} />
+            </section>
+          )}
+          {h.unreadable.items.length > 0 && (
+            <section aria-labelledby="cx-unreadable-title">
+              <h3 id="cx-unreadable-title" className="cx-rel-head">
+                Unreadable files
+              </h3>
+              <ul className="cx-rel-list" aria-labelledby="cx-unreadable-title">
+                {h.unreadable.items.map((f) => (
+                  <li key={f.path}>
+                    <span className="cx-mono">{f.path}</span>{" "}
+                    <span className="cx-faint">
+                      {f.state === "failed"
+                        ? "could not be indexed"
+                        : `read with ${plural(f.parse_errors, "parse error", "parse errors")}`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <More shown={h.unreadable.items.length} count={h.unreadable.count} />
+            </section>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

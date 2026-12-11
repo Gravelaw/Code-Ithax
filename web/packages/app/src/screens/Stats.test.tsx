@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
 import { ApiContext } from "../api.tsx";
+import { HEALTH_LIMIT, HealthStats } from "./HealthStats.tsx";
 import { shareSeries } from "./Stats.tsx";
 import { sparkPath, TREND_LIMIT } from "./StatsTrend.tsx";
 import { TestStats } from "./TestStats.tsx";
@@ -89,6 +90,50 @@ function setup(trend: unknown = TREND) {
           ],
         };
       if (url.pathname === "/api/v1/ws/w1/stats/trend") return trend;
+      if (url.pathname === "/api/v1/ws/w1/stats/health") {
+        const prefix = url.searchParams.get("prefix") ?? "";
+        if (prefix === "broken") return "500";
+        if (prefix === "clean")
+          return {
+            path_prefix: prefix,
+            cycles: { count: 0, files: 0, items: [] },
+            unused: { count: 0, items: [] },
+            unreadable: { count: 0, failed: 0, items: [] },
+            notes_needing_review: 0,
+          };
+        return {
+          path_prefix: prefix,
+          cycles: { count: 21, files: 44, items: [{ files: ["app/a.py", "app/b.py"] }] },
+          unused: {
+            count: 1,
+            items: [
+              {
+                id: "py:app/a.py:old",
+                kind: "function",
+                name: "old",
+                qualname: "app.a.old",
+                path: "app/a.py",
+                lang: "python",
+                start_line: 9,
+                end_line: 12,
+                signature: null,
+                docstring: null,
+                parent_id: null,
+                is_test: false,
+              },
+            ],
+          },
+          unreadable: {
+            count: 2,
+            failed: 1,
+            items: [
+              { path: "app/bad.py", state: "failed", parse_errors: 0 },
+              { path: "app/odd.py", state: "indexed", parse_errors: 1 },
+            ],
+          },
+          notes_needing_review: 3,
+        };
+      }
       if (url.pathname === "/api/v1/ws/w1/tests/summary") {
         const prefix = url.searchParams.get("prefix") ?? "";
         const counts = {
@@ -140,6 +185,19 @@ function setup(trend: unknown = TREND) {
                 tests: { ...counts, passed: 6, failed: 2, none: 1, broken: 1, flaky: 2, runnable: 8, discovered: 9 },
               },
             ],
+            // Under a folder, the files right under it carry the folder itself as their key.
+            ...(prefix === "tests"
+              ? {
+                  folder: [
+                    { key: "tests", tests: { ...counts, passed: 1, runnable: 1, discovered: 1 } },
+                    { key: "tests/unit", tests: { ...counts, passed: 2, runnable: 2, discovered: 2 } },
+                  ],
+                }
+              : {}),
+            // A file as the filter: its tests carry the file's folder.
+            ...(prefix === "tests/test_a.py"
+              ? { folder: [{ key: "tests", tests: { ...counts, passed: 1, runnable: 1, discovered: 1 } }] }
+              : {}),
           }[url.searchParams.get("group_by") ?? ""],
           functions: 40,
           tested: 30,
@@ -229,7 +287,20 @@ describe("project stats", () => {
     await user.selectOptions(group, "language");
     expect((await rows("Tests by language")).slice(1).map((r) => r.split("|")[0])).toEqual(["Python", "TypeScript"]);
     await user.selectOptions(group, "folder");
-    expect((await rows("Tests by folder")).slice(1).map((r) => r.split("|")[0])).toEqual(["(right here)", "tests"]);
+    expect((await rows("Tests by folder")).slice(1).map((r) => r.split("|")[0])).toEqual(["(top level)", "tests"]);
+    const field = within(block).getByRole("searchbox", { name: "Folder or file" });
+    await user.type(field, "tests{Enter}");
+    await waitFor(async () =>
+      expect((await rows("Tests by folder")).slice(1).map((r) => r.split("|")[0])).toEqual([
+        "(right here)",
+        "tests/unit",
+      ]),
+    );
+    await user.clear(field);
+    await user.type(field, "tests/test_a.py{Enter}");
+    await waitFor(async () =>
+      expect((await rows("Tests by folder")).slice(1).map((r) => r.split("|")[0])).toEqual(["(this file)"]),
+    );
     expect(
       requests
         .filter((u) => u.pathname.endsWith("/tests/summary"))
@@ -253,7 +324,7 @@ describe("project stats", () => {
       "Lines reached80%",
     ]);
     // A share with nothing measured leaves a gap, not a zero: the line starts at the second snapshot.
-    expect(lines[5]?.querySelector("path")?.getAttribute("d")).toBe("M160.0 18.0");
+    expect(lines[5]?.querySelector("path")?.getAttribute("d")).toBe("M160.0 18.0 h0.01");
     expect(lines[0]?.querySelector("path")?.getAttribute("d")).toBe("M0.0 34.0 L160.0 2.0");
     await user.click(within(block).getByText("Every snapshot"));
     const rows = within(within(block).getByRole("table", { name: "Snapshots" })).getAllByRole("row");
@@ -280,10 +351,52 @@ describe("project stats", () => {
     expect(await within(broken).findByText(/Could not load the trend\./)).toBeTruthy();
   });
 
+  it("shows health counts under a folder: cycles, unused functions, unreadable files and notes (STATS-07)", async () => {
+    const user = userEvent.setup();
+    const { requests, history } = setup();
+    const block = await screen.findByRole("region", { name: "Health" });
+    expect(await within(block).findByText("44 files in the project")).toBeTruthy();
+    expect(within(block).getByText("1 could not be indexed")).toBeTruthy();
+    expect(within(block).getByText("on symbols in the project")).toBeTruthy();
+    const cycles = within(block).getByRole("list", { name: "Import cycles, largest first" });
+    expect(
+      within(cycles)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual(["app/a.py, app/b.py"]);
+    expect(within(block).getByText("and 20 more")).toBeTruthy();
+    const unreadable = within(block).getByRole("list", { name: "Unreadable files" });
+    expect(
+      within(unreadable)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual(["app/bad.py could not be indexed", "app/odd.py read with 1 parse error"]);
+    expect(requests.find((u) => u.pathname.endsWith("/stats/health"))?.searchParams.get("limit")).toBe(
+      String(HEALTH_LIMIT),
+    );
+    await user.click(within(block).getByRole("button", { name: /app\.a\.old/ }));
+    await waitFor(() => expect(history.location.search).toContain("py%3Aapp%2Fa.py%3Aold"));
+  });
+
+  it("says when a folder is healthy and when the health counts fail to load", async () => {
+    const user = userEvent.setup();
+    setup();
+    const block = await screen.findByRole("region", { name: "Health" });
+    const field = within(block).getByRole("searchbox", { name: "Folder or file" });
+    await user.type(field, "clean{Enter}");
+    expect(await within(block).findAllByText("none under clean")).toHaveLength(2);
+    expect(within(block).queryByRole("list")).toBeNull();
+    await user.clear(field);
+    await user.type(field, "broken{Enter}");
+    expect(await within(block).findByText(/Could not load the health counts\./)).toBeTruthy();
+  });
+
   it("breaks a trend line where a value is missing", () => {
     expect(sparkPath([])).toBe("");
     expect(sparkPath([null, null])).toBe("");
-    expect(sparkPath([1, null, 1])).toBe("M0.0 18.0 M160.0 18.0");
+    // A value alone between gaps is a dot: a tiny step for the round cap to show.
+    expect(sparkPath([1, null, 1])).toBe("M0.0 18.0 h0.01 M160.0 18.0 h0.01");
+    expect(sparkPath([null, 3])).toBe("M160.0 18.0 h0.01");
     expect(sparkPath([0, 5, 10])).toBe("M0.0 34.0 L80.0 18.0 L160.0 2.0");
   });
 
@@ -386,5 +499,42 @@ describe("shareSeries", () => {
     expect((screen.getByRole("searchbox", { name: "Folder or file" }) as HTMLInputElement).value).toBe("");
     releaseW2();
     expect(await screen.findByText("1 of 4 in the project")).toBeTruthy();
+  });
+
+  it("starts another workspace's health afresh: no folder, none of the last one's counts", async () => {
+    const user = userEvent.setup();
+    let releaseW2: () => void = () => {};
+    const fetch = (async (req: Request) => {
+      const url = new URL(req.url);
+      if (url.pathname.startsWith("/api/v1/ws/w2/")) await new Promise<void>((go) => (releaseW2 = go));
+      const w1 = url.pathname.startsWith("/api/v1/ws/w1/");
+      const body = {
+        path_prefix: url.searchParams.get("prefix") ?? "",
+        cycles: { count: w1 ? 5 : 0, files: w1 ? 12 : 0, items: [] },
+        unused: { count: 0, items: [] },
+        unreadable: { count: 0, failed: 0, items: [] },
+        notes_needing_review: 0,
+      };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    }) as unknown as typeof globalThis.fetch;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const api = createApiClient({ baseUrl: "http://127.0.0.1:1", fetch });
+    const view = (ws: string) => (
+      <QueryClientProvider client={client}>
+        <ApiContext.Provider value={api}>
+          <HealthStats ws={ws} />
+        </ApiContext.Provider>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view("w1"));
+    const field = screen.getByRole("searchbox", { name: "Folder or file" });
+    await user.type(field, "app{Enter}");
+    expect(await screen.findByText("12 files under app")).toBeTruthy();
+    rerender(view("w2"));
+    // While w2 loads, w1's counts are gone and the folder is cleared.
+    expect(screen.queryByText("12 files under app")).toBeNull();
+    expect((screen.getByRole("searchbox", { name: "Folder or file" }) as HTMLInputElement).value).toBe("");
+    releaseW2();
+    expect((await screen.findAllByText("none in the project")).length).toBeGreaterThan(0);
   });
 });

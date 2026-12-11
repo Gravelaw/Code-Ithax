@@ -285,9 +285,30 @@ def test_state_v8_indexes_snapshots_by_time_and_keeps_every_row(tmp_path: Path) 
     raw = sqlite3.connect(data / "state.db")
     assert "stats_snapshots_by_time" in {r[1] for r in raw.execute("PRAGMA index_list(stats_snapshots)")}
     assert raw.execute("SELECT run_id, test_id, status FROM test_runs").fetchall() == [("r", "t", "passed")]
-    assert raw.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == ("8",)
+    assert raw.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == (
+        str(db.STATE_SCHEMA_VERSION),
+    )
     raw.close()
     assert list(data.glob("state.v7.*.bak"))
+
+
+def test_state_v9_adds_note_peers_and_keeps_every_note(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    open_workspace_db(data).close()
+    raw = sqlite3.connect(data / "state.db")
+    with raw:  # back to a version 8 store, with a note in it
+        raw.execute("ALTER TABLE notes DROP COLUMN anchor_peers")
+        raw.execute("UPDATE meta SET value='8' WHERE key='schema_version'")
+        raw.execute(
+            "INSERT INTO notes(id, body, created_at, updated_at, anchor_symbol) VALUES ('n', 'b', 't', 't', 's')"
+        )
+    raw.close()
+    open_workspace_db(data).close()
+    raw = sqlite3.connect(data / "state.db")
+    assert raw.execute("SELECT id, body, anchor_symbol, anchor_peers FROM notes").fetchall() == [("n", "b", "s", None)]
+    assert raw.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == ("9",)
+    raw.close()
+    assert list(data.glob("state.v8.*.bak"))
 
 
 def test_newer_state_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
