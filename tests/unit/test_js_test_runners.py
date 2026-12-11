@@ -658,3 +658,79 @@ def test_mocha_discovery_without_a_readable_or_small_enough_file_gives_no_lines(
     assert [c.line for c in Mocha().parse_discovery(raw, project)] == [5, 9, 12, 13]
     monkeypatch.setattr(runners, "_MAX_SOURCE", 10)
     assert {c.line for c in Mocha().parse_discovery(raw, project)} == {None}
+
+
+def test_mocha_lines_reads_strings_and_comments_whole() -> None:
+    # A `//` in a string is not a comment, and a call in a comment or a string is not a test;
+    # a `.` before a call makes it a member call even across a line or a comment, but a
+    # number's own `.` does not.
+    source = "\n".join(
+        [
+            'const s = "a.//b";',
+            'it("real");',
+            'chain("http://x").',
+            ' it("member");',
+            '// it("commented") ends.',
+            '/* it("block") */',
+            "let q = 'it(\"in string\")';",
+            "foo. // a comment.",
+            ' it("chained"); x = 1.',
+            'it("after a number")',
+        ]
+    )
+    assert runners.mocha_lines(source) == {"real": 2, "after a number": 10}
+
+
+@pytest.mark.parametrize("typescript", [False, True])
+def test_mocha_lines_skips_regex_literals(typescript: bool) -> None:
+    # A regex holding `/*`, a backtick or a quote is no comment or string start.
+    source = "\n".join(
+        [
+            's.replace(/\\/*$/, "");',
+            "const re = /[`'\"]/;",
+            "const re2 = /[/*]/;",
+            'it("one", () => {});',
+            "it(`two`, () => {}); it(`t${x}`, () => {});",
+        ]
+    )
+    if typescript:
+        source += '\nconst n: number = 1 as number;\nit("three", (): void => {});'
+    want = {"one": 4, "two": 5} | ({"three": 7} if typescript else {})
+    assert runners.mocha_lines(source, "ts" if typescript else "js") == want
+
+
+def test_mocha_discovery_parses_typescript_files_with_their_grammar(tmp_path: Path) -> None:
+    # TS-only syntax before a test (a type assertion, an enum, generics) would make the JS
+    # grammar lose the tests after it; .ts and .tsx files are parsed as TypeScript, and .tsx as
+    # TSX, where `it("x")` inside JSX is text, not a test.
+    ts = [
+        "const v = <number>foo;",
+        "enum E { A }",
+        'it("a", () => {});',
+        "let s: Map<string, number[]>;",
+        'it("b", () => {});',
+    ]
+    tsx = [
+        "function wrap<T extends object>(v: T): T { return v; }",
+        "enum E { A }",
+        "let s: Map<string, number[]>;",
+        'const el = <div>it("x")</div>;',
+        'it("a", () => {});',
+        'it("b", () => {});',
+    ]
+    (tmp_path / "t.spec.ts").write_text("\n".join(ts))
+    (tmp_path / "t.spec.tsx").write_text("\n".join(tsx))
+    (tmp_path / "t.spec.mts").write_text('it(\n  "a long title",\n  () => {},\n);')  # Prettier's split call
+    titles = {"t.spec.ts": ("a", "b"), "t.spec.tsx": ("a", "b", "x"), "t.spec.mts": ("a long title",)}
+    tests = [{"title": t, "fullTitle": t, "file": (tmp_path / f).as_posix()} for f, ts in titles.items() for t in ts]
+    raw = json.dumps({"stats": {}, "tests": tests, "pending": [], "failures": [], "passes": []})
+    cases = Mocha().parse_discovery(raw, SubProject(tmp_path, "proj", "node"))
+    lines = [(c.file, c.line) for c in cases]
+    assert lines == [
+        ("t.spec.ts", 3),
+        ("t.spec.ts", 5),
+        ("t.spec.tsx", 5),
+        ("t.spec.tsx", 6),
+        ("t.spec.tsx", None),
+        ("t.spec.mts", 1),
+    ]
