@@ -502,8 +502,8 @@ def build_mcp(backend: Backend) -> MCPServer:
         )  # fmt: skip
 
     @mcp.tool(
-        description="What a change affects. Give symbol_id, or diff (a unified diff, e.g. `git diff` of the "
-        "working tree; its new-side lines are read against the index). Returns changed symbols, their callers "
+        description="What a change affects. Give symbol_id, or diff (a unified diff of the working tree, e.g. "
+        "`git diff --relative` run in the workspace folder; its new-side lines are read against the index). Returns changed symbols, their callers "
         "within depth calls (affected, each with the changed symbol it reaches as via), the entry points "
         "among them (flows) and the tests to run, best first: changed (the test itself), coverage (ran a "
         "changed symbol; stale when "

@@ -1538,7 +1538,7 @@ history is slow, so it cannot be redone on every request, and it must not run th
   lines are read against the index as it is, which holds the working tree: each added line, and for a
   removal no added line replaces, the lines either side of it (a removal at the end of a function names
   the function, and may name the next symbol too: more tests rather than fewer). Hunk line counts say
-  where a hunk ends, so a removed `-- ` line is not a file header. Each line names the innermost symbol
+  where a hunk ends, so a removed `-- ` line is not a file header; lines split at `\n` only, and git's C-quoted paths are unquoted. Paths are relative to the workspace folder (`git diff --relative` run there). Each line names the innermost symbol
   around it other than the module, else the module; a deleted or emptied file names every symbol the
   index still has for it, and paths the index lacks are listed as `unindexed`. Callers are walked over `calls` edges as flows are (default
   medium, depth 3), each keeping the changed symbol it reaches (`via`); the entry points among the

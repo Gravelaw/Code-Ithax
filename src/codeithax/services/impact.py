@@ -2,7 +2,8 @@
 changes, their callers, the execution flows that reach them and the tests to run, coverage links first.
 
 A diff is read against the index as it is: its new-side line numbers are taken to be the indexed file's,
-as they are for uncommitted changes the watcher has indexed (``git diff`` of the working tree).
+as they are for uncommitted changes the watcher has indexed (``git diff --relative`` of the working tree,
+run in the workspace folder, so that paths are relative to it).
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import re
 from typing import Any
 
 from codeithax.core.errors import CodeIthaxError
+from codeithax.core.ids import SymbolId
 from codeithax.core.models import Confidence, EdgeKind
 from codeithax.services import testing
 from codeithax.services.flows import MAX_DEPTH
@@ -22,8 +24,30 @@ _WHOLE = 0  # a deleted file: every symbol it had
 _TIERS = {"changed": 0, "coverage": 1, "static": 2, "naming": 3, "reachable": 4}
 
 
+def _unquote(name: str) -> str:
+    """A path git wrote C-quoted (``core.quotePath``: ``"b/caf\\303\\251.py"``), as text."""
+    if len(name) < 2 or name[0] != '"' or name[-1] != '"':
+        return name
+    raw, out, i = name[1:-1], bytearray(), 0
+    simple = {"n": 10, "t": 9, '"': 34, "\\": 92, "a": 7, "b": 8, "f": 12, "r": 13, "v": 11}
+    while i < len(raw):
+        c = raw[i]
+        if c == "\\" and i + 1 < len(raw):
+            if raw[i + 1 : i + 4].isdigit() and len(raw[i + 1 : i + 4]) == 3:
+                out.append(int(raw[i + 1 : i + 4], 8))
+                i += 4
+                continue
+            out.append(simple.get(raw[i + 1], ord(raw[i + 1])))
+            i += 2
+            continue
+        out += c.encode()
+        i += 1
+    return out.decode("utf-8", "replace")
+
+
 def _path(header: str) -> str | None:
-    name = header[4:].split("\t", 1)[0].strip()
+    name = header[4:].strip()
+    name = _unquote(name) if name.startswith('"') else name.split("\t", 1)[0].strip()
     if name == "/dev/null":
         return None
     return name[2:] if name[:2] in {"a/", "b/"} else name
@@ -39,7 +63,7 @@ def parse_diff(text: str) -> dict[str, set[int]]:
     lines: set[int] | None = None
     at = old_left = new_left = 0
     gap: set[int] = set()  # lines either side of removals not (yet) replaced by added lines
-    for raw in text.splitlines():
+    for raw in (line.removesuffix("\r") for line in text.split("\n")):  # not splitlines(): \f is text
         if old_left > 0 or new_left > 0:
             if lines is None or raw.startswith("\\"):
                 continue
@@ -109,7 +133,7 @@ def impact(
     to a changed symbol), ``reachable`` (linked to an affected caller, or one itself). At most ``limit``
     callers; ``truncated`` says the cap cut the walk."""
     if bool(symbol_id) == bool(diff):
-        raise CodeIthaxError("bad_request", "give symbol_id or diff, not both")
+        raise CodeIthaxError("bad_request", "give exactly one of symbol_id or diff")
     if not 1 <= depth <= MAX_DEPTH:
         raise CodeIthaxError("bad_request", f"depth must be 1 to {MAX_DEPTH}")
     if len(diff.encode()) > MAX_DIFF:
@@ -185,7 +209,7 @@ def _tests(ws: Workspace, changed: set[str], affected: set[str]) -> list[dict[st
         if sid in changed and sid not in by_symbol:
             # A change in a test file outside any test (module code, a fixture, a helper, a JS `it` body):
             # every test of that file.
-            for t in by_file.get(sid.rsplit(":", 1)[0].split(":", 1)[1], []):
+            for t in by_file.get(SymbolId.parse(sid).path, []):
                 offer(t.id, "changed", sid)
     return [
         {**testing._item(every[tid]), "reason": reason, "via": sid, "stale": stale}

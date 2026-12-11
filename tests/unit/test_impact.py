@@ -151,9 +151,9 @@ def test_a_symbol_and_the_limits(proj: tuple[Services, str]) -> None:
     assert len(cut["affected"]) == 1 and cut["truncated"] is True
     module = services.impact(wid, diff="--- a/app/store.py\n+++ b/app/store.py\n@@ -3 +3 @@\n-\n+# x\n")
     assert [_short(c["id"]) for c in module["changed"]] == ["app/store.py:<module>"]
-    with pytest.raises(CodeIthaxError, match="not both"):
+    with pytest.raises(CodeIthaxError, match="exactly one"):
         services.impact(wid)
-    with pytest.raises(CodeIthaxError, match="not both"):
+    with pytest.raises(CodeIthaxError, match="exactly one"):
         services.impact(wid, symbol_id="py:app/store.py:write", diff=DIFF)
     with pytest.raises(CodeIthaxError, match="diff over"):
         services.impact(wid, diff="\u00e9" * (5 * 1024 * 1024 // 2 + 1))  # bytes, not characters
@@ -266,3 +266,30 @@ def test_coverage_of_a_caller_names_only_its_own_test(proj: tuple[Services, str]
     out = services.impact(wid, symbol_id="py:app/store.py:save", depth=1)
     reasons = {t["id"].split("::")[1]: (t["reason"], _short(t["via"])) for t in out["tests"]}
     assert reasons["test_other"] == ("reachable", "app/service.py:handle")
+
+
+def test_quoted_paths_crlf_and_form_feeds_keep_their_lines() -> None:
+    quoted = '--- "a/caf\\303\\251.py"\n+++ "b/caf\\303\\251.py"\n@@ -1 +1 @@\n-a\n+b\n'
+    assert parse_diff(quoted) == {"café.py": {1}}
+    # A form feed inside a line is text, not a line break; CRLF line ends are stripped.
+    crlf = '--- a/x.py\r\n+++ b/x.py\r\n@@ -1,3 +1,3 @@\r\n x = "a\x0cb"\r\n-y = 1\r\n+y = 2\r\n z\r\n'
+    assert parse_diff(crlf) == {"x.py": {2}}
+
+
+def test_a_helper_in_a_cpp_test_file_runs_that_files_tests(tmp_path: Path) -> None:
+    root = tmp_path / "cx"
+    root.mkdir()
+    (root / "foo_test.cpp").write_text("namespace h {\nint helper() { return 1; }\n}\nTEST(Foo, Bar) {}\n")
+    services = Services(workers=1)
+    try:
+        wid = str(services.open_workspace(root)["id"])
+        ws = services.workspaces.get(wid)
+        index_workspace(ws.root, ws.store)
+        test = "googletest:build/foo_test::Foo.Bar"
+        ws.store.replace_tests("googletest", "", [Row(test, None, "Foo.Bar", "foo_test.cpp", 4, {}, "runnable")])
+        edit = "--- a/foo_test.cpp\n+++ b/foo_test.cpp\n@@ -2 +2 @@\n-int helper() { return 0; }\n+int helper() { return 1; }\n"
+        out = services.impact(wid, diff=edit)
+        assert [c["name"] for c in out["changed"]] == ["helper"]
+        assert [(t["id"], t["reason"]) for t in out["tests"]] == [(test, "changed")]
+    finally:
+        services.close()
