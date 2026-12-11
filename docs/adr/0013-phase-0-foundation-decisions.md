@@ -548,8 +548,10 @@ an async iterator, while jobs run on worker threads with no event loop.
 - `TestAdapter.run(project, tests, opts)` is synchronous and returns an iterator of results; an empty
   list runs every test. `RunOptions.cancelled` stops a run. A requested test that never reports is
   yielded as `error`. `TestCase.error` marks a test or file that failed to collect.
-- Test ids are `<framework>:<runner id>` (`pytest:tests/test_a.py::test_b[1]`). A test links to the
-  Python symbol its node id names when the index has it.
+- An adapter's test id is what its framework runs it by (a pytest node id, relative to the project
+  folder). The service that stores tests prefixes the framework (`pytest:tests/test_a.py::test_b[1]`)
+  and links a test to the Python symbol its node id names when the index has it.
+- A test yields one result: a failing teardown turns the call's result into `error`.
 - Discovery and runs need workspace trust (ADR-18): the service that calls an adapter checks it when a
   job is asked for and again when it starts; adapters never check it.
 

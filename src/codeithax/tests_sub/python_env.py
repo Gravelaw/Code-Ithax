@@ -30,21 +30,29 @@ def _venv_python(folder: Path) -> Path | None:
     return None
 
 
+def _ours(python: Path) -> bool:
+    """Whether ``python`` is in Code-Ithax's own environment. A venv's python is a link to the base
+    interpreter, so the check uses the path as given, never the resolved one."""
+    own = Path(os.path.abspath(sys.prefix))
+    here = Path(os.path.abspath(python))
+    return here == Path(os.path.abspath(sys.executable)) or here.is_relative_to(own)
+
+
 def find_python(root: Path) -> PythonEnv | None:
     for name in (".venv", "venv", "env"):
-        if (p := _venv_python(root / name)) is not None:
+        if (p := _venv_python(root / name)) is not None and not _ours(p):
             return PythonEnv(p, "venv")
-    own = Path(sys.prefix).resolve()
     conda = os.environ.get("CONDA_PREFIX")
     if conda and any((root / n).is_file() for n in ("environment.yml", "environment.yaml")):
         for rel in ("bin/python", "python.exe"):
-            if (Path(conda) / rel).is_file() and Path(conda).resolve() != own:
+            if (Path(conda) / rel).is_file() and not _ours(Path(conda) / rel):
                 return PythonEnv(Path(conda) / rel, "conda")
     active = os.environ.get("VIRTUAL_ENV")
-    if active and Path(active).resolve() != own and (p := _venv_python(Path(active))) is not None:
+    if active and (p := _venv_python(Path(active))) is not None and not _ours(p):
         return PythonEnv(p, "active")
-    for name in ("python3", "python"):
-        found = shutil.which(name)
-        if found and Path(found).resolve().parent.parent != own:
-            return PythonEnv(Path(found), "path")
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        for name in ("python3", "python", "python.exe"):
+            found = shutil.which(name, path=folder) if folder else None
+            if found and not _ours(Path(found)):
+                return PythonEnv(Path(found), "path")
     return None

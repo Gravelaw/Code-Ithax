@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import threading
 import time
 from pathlib import Path
 
+import psutil
 import pytest
 
 from codeithax.lang.base import RunOptions, SubProject
@@ -73,7 +75,38 @@ def test_find_python_prefers_the_project_venv(tmp_path: Path, monkeypatch: pytes
     monkeypatch.setenv("PATH", "")
     monkeypatch.delenv("VIRTUAL_ENV", raising=False)
     monkeypatch.delenv("CONDA_PREFIX", raising=False)
-    assert find_python(tmp_path / "nothing") is None  # never Code-Ithax's own interpreter
+    assert find_python(tmp_path / "nothing") is None
+
+
+@posix_only
+def test_find_python_never_picks_code_ithax_own_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    own = tmp_path / "own"  # the server's venv, first on PATH and active, as under `uv run`
+    own_py = make_venv(own)
+    other = tmp_path / "usr" / "bin"
+    other.mkdir(parents=True)
+    (other / "python3").symlink_to(own_py)  # resolves into our venv, but is another environment's path
+    monkeypatch.setattr(sys, "prefix", str(own / ".venv"))
+    monkeypatch.setenv("PATH", os.pathsep.join([str(own / ".venv" / "bin"), str(other)]))
+    monkeypatch.setenv("VIRTUAL_ENV", str(own / ".venv"))
+    monkeypatch.delenv("CONDA_PREFIX", raising=False)
+    project = tmp_path / "proj"
+    project.mkdir()
+    env = find_python(project)
+    assert env is not None and env.python == other / "python3" and env.how == "path"
+    monkeypatch.setenv("PATH", str(own / ".venv" / "bin"))
+    assert find_python(project) is None
+
+
+def test_detect_ignores_tests_inside_environments_and_hidden_folders(tmp_path: Path) -> None:
+    for rel in (".venv/lib/site/pkg/tests/test_x.py", "env2/lib/a/b/c/d/e/f/test_y.py", "node_modules/m/test_z.py"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text("")
+    (tmp_path / "env2" / "pyvenv.cfg").write_text("")
+    adapter = PytestAdapter(Path(sys.executable))
+    assert not adapter.detect(SubProject(tmp_path, ".", "python"))
+    (tmp_path / "src" / "pkg").mkdir(parents=True)
+    (tmp_path / "src" / "pkg" / "calc_test.py").write_text("")
+    assert adapter.detect(SubProject(tmp_path, ".", "python"))
 
 
 @posix_only
@@ -135,3 +168,32 @@ def test_results_stream_and_a_stopped_run_reports_the_rest(tmp_path: Path) -> No
     assert got[0][:2] == ("test_slow.py::test_quick", "passed")
     assert got[1][:2] == ("test_slow.py::test_slow", "error") and "stopped or timed out" in (got[1][2] or "")
     assert time.monotonic() - start < 30
+
+
+@posix_only
+def test_one_result_per_test_and_stopping_early_stops_pytest(tmp_path: Path) -> None:
+    root = make_project(tmp_path / "p")
+    (root / "test_teardown.py").write_text(
+        "import pytest\n\n\n@pytest.fixture\ndef res():\n    yield 1\n    raise RuntimeError('cleanup')\n\n\n"
+        "def test_uses(res):\n    assert res == 1\n"
+    )
+    project = SubProject(root, ".", "python")
+    adapter = PytestAdapter(root / ".venv" / "bin" / "python")
+    got = list(adapter.run(project, [Case("test_teardown.py::test_uses", "pytest", "test_teardown.py")], RunOptions()))
+    assert [(r.test_id, r.status) for r in got] == [("test_teardown.py::test_uses", "error")]
+    assert "cleanup" in (got[0].message or "")
+
+    pid = tmp_path / "pid"
+    slow = (
+        "import os\nimport time\n\n\ndef test_quick():\n    pass\n\n\ndef test_slow():\n"
+        f"    open({str(pid)!r}, 'w').write(str(os.getpid()))\n    time.sleep(60)\n"
+    )
+    (root / "test_slow.py").write_text(slow)
+    tests = [Case(f"test_slow.py::{n}", "pytest", "") for n in ("test_quick", "test_slow")]
+    it = adapter.run(project, tests, RunOptions(timeout_s=120))
+    assert next(it).status == "passed"
+    deadline = time.monotonic() + 30
+    while not pid.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    it.close()  # the caller stops early: the generator stops pytest and waits for it to end
+    assert not psutil.pid_exists(int(pid.read_text()))

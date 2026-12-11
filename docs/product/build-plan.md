@@ -124,7 +124,7 @@ Phases 1 to 3 each finish Python first, then JavaScript and TypeScript, then C++
 ### Gate exit criteria
 
 Every gate also needs every review finding from the phase's pull requests closed: fixed, or recorded
-as won't-fix with its reason (AGENTS.md, "Closing findings"). Carried findings are kept in
+as won't-fix with its reason (the owner's rule of 2026-12-11, also proposed for AGENTS.md step 6). Carried findings are kept in
 `code-ithax/review-minors.md` in the project's shared files, outside the repository; each fixing PR
 lists the ones it closes under "Review minors carried over".
 

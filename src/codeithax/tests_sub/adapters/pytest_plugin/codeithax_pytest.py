@@ -55,27 +55,39 @@ def pytest_collectreport(report: Any) -> None:
         _emit({"t": "error", "id": report.nodeid, "message": str(report.longrepr)[-4000:]})
 
 
+_pending: dict[str, dict[str, Any]] = {}
+
+
 def pytest_runtest_logreport(report: Any) -> None:
-    # One result per test: the call phase, or setup when it failed or skipped, or teardown when it failed.
-    if (
-        report.when == "call"
-        or (report.when == "setup" and not report.passed)
-        or (report.when == "teardown" and report.failed)
-    ):
+    # One result per test, written when the test finishes: the call phase's outcome, or setup's when it
+    # failed or skipped; a failing teardown turns any of them into ``error``.
+    if report.when == "call" or (report.when == "setup" and not report.passed):
         status = "passed" if report.passed else "skipped" if report.skipped else "failed"
-        if report.when != "call" and report.failed:
+        if report.when == "setup" and report.failed:
             status = "error"
-        message = None
-        if not report.passed:
-            crash = getattr(report.longrepr, "reprcrash", None)
-            message = crash.message if crash is not None else str(report.longrepr)[-2000:]
-        _emit(
-            {
-                "t": "result",
-                "id": report.nodeid,
-                "status": status,
-                "duration_ms": int(report.duration * 1000),
-                "message": message,
-                "stack": None if report.passed else str(report.longrepr)[-20000:],
-            }
-        )
+        _pending[report.nodeid] = _result(report, status)
+    elif report.when == "teardown" and report.failed:
+        first = _pending.get(report.nodeid)
+        res = _result(report, "error")
+        res["duration_ms"] += first["duration_ms"] if first else 0
+        _pending[report.nodeid] = res
+
+
+def pytest_runtest_logfinish(nodeid: str, location: Any) -> None:
+    if nodeid in _pending:
+        _emit(_pending.pop(nodeid))
+
+
+def _result(report: Any, status: str) -> dict[str, Any]:
+    message = None
+    if not report.passed:
+        crash = getattr(report.longrepr, "reprcrash", None)
+        message = crash.message if crash is not None else str(report.longrepr)[-2000:]
+    return {
+        "t": "result",
+        "id": report.nodeid,
+        "status": status,
+        "duration_ms": int(report.duration * 1000),
+        "message": message,
+        "stack": None if report.passed else str(report.longrepr)[-20000:],
+    }

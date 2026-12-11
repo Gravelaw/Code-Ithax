@@ -11,6 +11,7 @@ facts and never touches the store. The caller checks workspace trust first (ADR-
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import threading
 import time
@@ -39,7 +40,7 @@ class PytestAdapter:
             return True
         if "[tool.pytest" in _text(root / "pyproject.toml"):
             return True
-        return any(True for _ in _first(root.rglob("test_*.py"))) or any(True for _ in _first(root.rglob("*_test.py")))
+        return _has_test_file(root)
 
     def _pytest(self, project: SubProject, args: list[str], out: Path, opts: RunOptions) -> RunResult:
         cmd = [
@@ -78,29 +79,42 @@ class PytestAdapter:
         return cases
 
     def run(self, project: SubProject, tests: list[TestCase], opts: RunOptions) -> Iterator[TestResult]:
-        """Run ``tests``, or every test of the project when the list is empty, yielding results as they come."""
+        """Run ``tests``, or every test of the project when the list is empty, yielding results as they come.
+        A caller that stops iterating stops pytest too."""
+        closed = threading.Event()
+        user_stop = opts.cancelled
+
+        def stop() -> bool:
+            return closed.is_set() or (user_stop is not None and user_stop())
+
+        run_opts = RunOptions(opts.timeout_s, opts.with_coverage, stop)
         with tempfile.TemporaryDirectory(prefix="codeithax-pytest-") as tmp:
             out = Path(tmp) / "out.jsonl"
             out.touch()
             done: list[RunResult] = []
             args = ["-q", "--continue-on-collection-errors", *(t.id for t in tests)]
-            worker = threading.Thread(target=lambda: done.append(self._pytest(project, args, out, opts)), daemon=True)
+            worker = threading.Thread(
+                target=lambda: done.append(self._pytest(project, args, out, run_opts)), daemon=True
+            )
             worker.start()
             seen: set[str] = set()
             buf = b""
-            with out.open("rb") as fh:
-                while True:
-                    finished = not worker.is_alive()
-                    *lines, buf = (buf + fh.read()).split(b"\n")  # the last piece may be half written
-                    for raw in lines:
-                        r = json.loads(raw)
-                        if r["t"] == "result":
-                            seen.add(r["id"])
-                            yield TestResult(r["id"], r["status"], r["duration_ms"], r["message"], r["stack"])
-                    if finished:
-                        break
-                    time.sleep(0.05)
-            worker.join()
+            try:
+                with out.open("rb") as fh:
+                    while True:
+                        finished = not worker.is_alive()
+                        *lines, buf = (buf + fh.read()).split(b"\n")  # the last piece may be half written
+                        for raw in lines:
+                            r = json.loads(raw)
+                            if r["t"] == "result":
+                                seen.add(r["id"])
+                                yield TestResult(r["id"], r["status"], r["duration_ms"], r["message"], r["stack"])
+                        if finished:
+                            break
+                        time.sleep(0.05)
+            finally:
+                closed.set()  # a no-op once pytest has finished
+                worker.join()
         why = "the run was stopped or timed out" if done and done[0].timed_out else "pytest exited first"
         for t in tests:
             if t.id not in seen:
@@ -120,11 +134,18 @@ def _text(p: Path) -> str:
         return ""
 
 
-def _first(it: Iterator[Path]) -> Iterator[Path]:
-    for p in it:
-        if "node_modules" not in p.parts and not any(part.startswith(".") for part in p.parts[-6:-1]):
-            yield p
-            return
+_SKIP = {"node_modules", "venv", "env", "site-packages", "__pycache__", "build", "dist"}
+
+
+def _has_test_file(root: Path) -> bool:
+    """A ``test_*.py`` or ``*_test.py`` outside hidden folders, environments and dependencies."""
+    for here, dirs, files in os.walk(root):
+        if any((f.startswith("test_") and f.endswith(".py")) or f.endswith("_test.py") for f in files):
+            return True
+        dirs[:] = [
+            d for d in dirs if not d.startswith(".") and d not in _SKIP and not (Path(here, d) / "pyvenv.cfg").exists()
+        ]
+    return False
 
 
 def _read(out: Path) -> list[dict[str, Any]]:
