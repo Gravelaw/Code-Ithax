@@ -286,3 +286,15 @@ def test_package_managers_and_yarn_plug_n_play(tmp_path: Path) -> None:
     (root / ".pnp.cjs").write_text("")
     with pytest.raises(RunnerMissing, match=r"Yarn Plug'n'Play.*nodeLinker: node-modules"):
         bin_argv(root, "vitest", root)
+
+
+def test_build_folders_are_tried_root_first_then_by_name(tmp_path: Path) -> None:
+    root = tmp_path / "p"
+    root.mkdir()
+    for name in ("out", "cmake-build-debug", "build-release"):
+        ctest_folder(root / name)
+    assert cpp_build.test_folder(root) == root / "build-release"  # then cmake-build-*, then out
+    ctest_folder(root / "build")
+    assert cpp_build.test_folder(root) == root / "build"
+    ctest_folder(root)
+    assert cpp_build.test_folder(root) == root

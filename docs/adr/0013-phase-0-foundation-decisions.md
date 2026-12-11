@@ -835,7 +835,7 @@ a web page or anything holding the session token.
 - The default, for a project whose top `CMakeLists.txt` turns CTest on (`enable_testing()` or
   `include(CTest)`; only then does CTest write `CTestTestfile.cmake` at the top of the build folder):
   the adapters and the build use one build folder (`tests_sub/cpp/build.test_folder`), the first of the
-  root, `build`, `out`, `build-*` and `cmake-build-*` with both a `compile_commands.json` and a
+  root, then `build`, `build-*`, `cmake-build-*` and `out` (sorted by name) with both a `compile_commands.json` and a
   `CTestTestfile.cmake`. When there is none, or CMake did not configure it (no `CMakeCache.txt`),
   configure `cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON` (which also adds the export to a
   `build` configured without it); then `cmake --build <that folder>`. With no
