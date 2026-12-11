@@ -94,12 +94,13 @@ combined graph and code view in the browser app (ADPT-06, #97).
    as notes are and node labels, colours and tooltips by symbol ID (ADPT-07, -08; ADR-48, state.db
    version 12; REST `/bookmarks`, `/node-styles`; #169). Notes on inner blocks by block path
    confirmed by text (NOTE-01, -02; ADR-49, state.db version 13) with the #169 minors (#170). The #170
-   minors (blocks in anonymous callbacks, block lines kept out of shared files; #173). In review: error
+   minors (blocks in anonymous callbacks, block lines kept out of shared files; #173). Error
    tracing, part 1 (TRACE-02 for Python, TRACE-03, TRACE-10, TRACE-11; ADR-50, state.db version 14):
    Python tracebacks and pytest reports parsed, frames mapped to symbols (library and unmapped frames
    marked; a moved function found by its name), repeats grouped by path, secrets redacted; REST
-   `/errors`, MCP `trace_error`. Next: Node and C++ trace parsers, suspect ranking (TRACE-05), runtime
-   edges from traces (TRACE-08), errors captured from failing tests (TRACE-01). Calls seen in JS and C++ runs stay optional (G2 asks
+   `/errors`, MCP `trace_error` (#177). In review: Node and V8 stacks (ADR-50 addendum) and the #177
+   minor. Next: C++ trace parsers, suspect ranking (TRACE-05), runtime edges from traces (TRACE-08),
+   errors captured from failing tests (TRACE-01). Calls seen in JS and C++ runs stay optional (G2 asks
    only for pytest's). The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 6. Module clusters on the server (ADPT-01; C++ lane). Done (#155, ADR-43): Louvain clusters per
    sub-project stored in `index.db` (INDEX_SCHEMA_VERSION 26) and computed again only when a
