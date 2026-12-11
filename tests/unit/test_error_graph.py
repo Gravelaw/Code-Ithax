@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from codeithax.core.errors import CodeIthaxError
+from codeithax.core.models import Confidence, EdgeKind
 from codeithax.index.indexer import index_workspace
 from codeithax.services.core import Services
 from codeithax.store.repo import TestRow as Row
@@ -153,6 +154,39 @@ def test_a_call_the_trace_shows_becomes_runtime_evidence_that_outlives_the_error
     # hold the same row.
     services.delete_error(wid, eid)
     assert _step(services, wid, stale) == (CHECKOUT, PRICE, True, "runtime", "high")
+
+
+def test_a_lambda_called_back_is_no_call_to_the_function_around_it(tmp_path: Path) -> None:
+    root = tmp_path / "cb"
+    root.mkdir()
+    src = (
+        "def boom():\n    return 1 / 0\n\n\n"
+        "def apply(fn):\n    return fn()\n\n\n"
+        "def g():\n    return apply(lambda: boom())\n"
+    )
+    (root / "cb.py").write_text(src)
+    services = Services(workers=1)
+    try:
+        wid = str(services.open_workspace(root)["id"])
+        ws = services.workspaces.get(wid)
+        index_workspace(ws.root, ws.store)
+        scope: dict[str, object] = {}
+        exec(compile(src, str(root / "cb.py"), "exec"), scope)
+        try:
+            scope["g"]()  # type: ignore[operator]
+        except ZeroDivisionError as e:
+            trace = "".join(traceback.format_exception(e))
+        services.trace_error(wid, trace)
+        g, apply, boom = "py:cb.py:g", "py:cb.py:apply", "py:cb.py:boom"
+        runtime = {
+            (sid, e.other_id)
+            for sid, e in ws.store.edges_of([g, apply], "out", [EdgeKind.CALLS], Confidence.LOW)
+            if e.resolver == "runtime"
+        }
+        # g -> apply is proved; apply -> <lambda> is not a call to g, and <lambda> (in g) -> boom is g's
+        assert runtime == {(g, apply), (g, boom)}
+    finally:
+        services.close()
 
 
 def test_left_out_frames_break_the_path_instead_of_joining_it(proj: tuple[Services, str, Path]) -> None:

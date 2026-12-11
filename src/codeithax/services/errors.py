@@ -249,25 +249,27 @@ def calls_run(error_id: str) -> str:
 def _record_calls(ws: Workspace, error_id: str, frames: list[dict[str, Any]]) -> int:
     """Keep each call the trace shows between two project symbols as runtime evidence (TRACE-08, ADR-53
     addendum): two frames next to each other, each mapped to a symbol whose current span holds the
-    frame's line and that the frame names (or a ``<genexpr>``-like frame inside it), so the trace is of
-    the indexed version of the files; the callee a different symbol than the caller. Stored like a test
+    frame's line and that the frame names (a ``<genexpr>``-like frame counts for the function around it
+    as the caller only), which catches most traces of another version of the files (not one where the
+    function kept its name and lines); the callee a different symbol than the caller. Stored like a test
     run's calls (ADR-35), against the files' indexed content, so an edit to either file retires it, and
     kept when the error is deleted: the call still happened. Returns how many calls were kept."""
     syms = {sid: ws.store.get_symbol(sid) for sid in {f["symbol_id"] for f in frames if f["symbol_id"]}}
 
-    def placed(f: dict[str, Any]) -> Any:
+    def placed(f: dict[str, Any], callee: bool) -> Any:
         s = syms.get(f["symbol_id"]) if f["symbol_id"] else None
         if s is None or not s.start_line <= f["line"] <= s.end_line:
             return None
         name = f["name"] or ""
         last = name.rsplit("::", 1)[-1].rsplit(".", 1)[-1]
-        # the frame names the function whose lines hold it: a trace of the indexed version of the file
-        same = name.startswith("<") or s.name in (name, last) or (s.name == "constructor" and bool(name))
-        return s if same else None
+        # The frame names the function whose lines hold it. A "<lambda>"-like frame stands for the function
+        # around it only as a caller: as a callee the call went to the lambda, not to that function.
+        same = s.name in (name, last) or (s.name == "constructor" and bool(name))
+        return s if same or (not callee and name.startswith("<")) else None
 
     calls: list[tuple[str, int, str, int, str, int, str]] = []
     for a, b in pairwise(frames):
-        caller, callee = placed(a), placed(b)
+        caller, callee = placed(a, False), placed(b, True)
         if caller is None or callee is None or caller.id == callee.id:
             continue
         calls.append(
