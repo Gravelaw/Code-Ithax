@@ -62,6 +62,11 @@ check (#50), review minors (#56).
 1. Filter bar, rest of VIEW-05: the Tests filter (passing, failing, not run, untested), which needs
    test status per symbol from the Tests work (TEST-*), not started. Everything else in the bar is
    built, over the graph, the file tree and the inspector lists.
+2. Combined graph and code view (ADPT-06, Phase 1 "Adopted features, part 1"): beside the Focus graph,
+   the selected symbol's references as code snippets from `/source`. Frontend only.
+3. Custom node labels, colours and tooltips (ADPT-07) and bookmarks (ADPT-08): need per-workspace
+   storage in `state.db` and REST from the backend lane first; module clusters (ADPT-01) need the
+   clustering on the server.
 
 ## Repository layout
 

@@ -839,6 +839,8 @@ describe("focus graph", () => {
     expect(title.closest("path")?.getAttribute("class")).toContain("cx-fedge-disputed");
     expect(asked("/graph/focus").at(-1)?.searchParams.get("include_disputed")).toBe("true");
     expect(asked("/symbol").at(-1)?.searchParams.get("include_disputed")).toBe("true");
+    // The legend under the graph says what a dashed call means, without hovering.
+    expect(screen.getAllByText(/Dashed or marked disputed: Jedi checked the call/).length).toBeGreaterThan(0);
     // Relations names it disputed in words.
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     await user.click(within(inspector).getByRole("tab", { name: "Relations" }));
