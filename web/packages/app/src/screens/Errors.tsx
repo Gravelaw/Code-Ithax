@@ -1,7 +1,7 @@
 import { ApiError, type components } from "@codeithax/api-client";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
@@ -64,6 +64,7 @@ export function ErrorView({ ws, id, onDeleted }: { ws: string; id: string; onDel
   const api = useApi();
   const client = useQueryClient();
   const navigate = useNavigate();
+  const [confirm, setConfirm] = useState(false);
   const err = useQuery({
     queryKey: ["error", ws, id],
     queryFn: async () =>
@@ -110,9 +111,20 @@ export function ErrorView({ ws, id, onDeleted }: { ws: string; id: string; onDel
         <summary>Trace as pasted (secrets removed)</summary>
         <pre className="cx-mono">{e.raw_trace}</pre>
       </details>
-      <Button className="cx-button" isDisabled={remove.isPending} onPress={() => remove.mutate()}>
-        Delete
-      </Button>
+      {confirm ? (
+        <div className="cx-note-fields">
+          <Button className="cx-button" isDisabled={remove.isPending} onPress={() => remove.mutate()}>
+            Delete this error for good
+          </Button>
+          <Button className="cx-button" onPress={() => setConfirm(false)}>
+            Keep it
+          </Button>
+        </div>
+      ) : (
+        <Button className="cx-button" onPress={() => setConfirm(true)}>
+          Delete
+        </Button>
+      )}
       {remove.isError && <p className="cx-empty">Could not delete the error. {remove.error.message}</p>}
     </section>
   );
@@ -129,11 +141,22 @@ export function ErrorsScreen() {
   const selected = route.useSearch().error;
   const select = (error?: string) => navigate({ to: "/errors", search: error ? { error } : {} });
   const [draft, setDraft] = useState("");
+  // The draft and the selection belong to the workspace they were made in.
   const [draftOf, setDraftOf] = useState(ws);
+  // An error selected in the workspace before is not shown, and its selection is dropped.
+  const [leftBehind, setLeftBehind] = useState<string>();
   if (draftOf !== ws) {
     setDraftOf(ws);
     setDraft("");
+    if (draftOf) setLeftBehind(selected);
   }
+  const shown = selected && selected !== leftBehind ? selected : undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a workspace change drops the selection
+  useEffect(() => {
+    if (leftBehind && selected === leftBehind) void navigate({ to: "/errors", search: {} });
+  }, [leftBehind]);
+  const current = useRef(ws);
+  current.current = ws;
   const list = useInfiniteQuery({
     queryKey: ["errors", ws],
     enabled: Boolean(ws),
@@ -152,15 +175,19 @@ export function ErrorsScreen() {
       ),
   });
   const trace = useMutation({
-    mutationFn: async (text: string) =>
-      must(
+    mutationFn: async (text: string) => ({
+      ws,
+      e: must(
         (await api.POST("/api/v1/ws/{ws}/errors", { params: { path: { ws } }, body: { trace: text, source: "paste" } }))
           .data,
       ),
-    onSuccess: async (e) => {
+    }),
+    onSuccess: async ({ ws: tracedIn, e }) => {
+      await client.invalidateQueries({ queryKey: ["errors", tracedIn] });
+      await client.invalidateQueries({ queryKey: ["error", tracedIn, e.id] });
+      // Traced before another workspace opened: it is not this workspace's error.
+      if (current.current !== tracedIn) return;
       setDraft("");
-      await client.invalidateQueries({ queryKey: ["errors", ws] });
-      await client.invalidateQueries({ queryKey: ["error", ws, e.id] });
       select(e.id);
     },
   });
@@ -172,8 +199,8 @@ export function ErrorsScreen() {
       meta={list.data ? `${total} ${total === 1 ? "error" : "errors"}` : undefined}
       inspector={
         ws ? (
-          selected ? (
-            <ErrorView key={selected} ws={ws} id={selected} onDeleted={() => select()} />
+          shown ? (
+            <ErrorView key={shown} ws={ws} id={shown} onDeleted={() => select()} />
           ) : (
             <p className="cx-empty">Select an error to see its frames.</p>
           )
@@ -202,8 +229,8 @@ export function ErrorsScreen() {
         </Button>
       </form>
       {trace.isError && <p className="cx-empty">Could not trace it. {trace.error.message}</p>}
-      {trace.data?.repeated && trace.data.id === selected && (
-        <p className="cx-faint">{`Seen before: now ${trace.data.count} times.`}</p>
+      {trace.data?.e.repeated && trace.data.ws === ws && trace.data.e.id === shown && (
+        <p className="cx-faint">{`Seen before: now ${trace.data.e.count} times.`}</p>
       )}
       {list.isError && <p className="cx-empty">Could not load the errors. {list.error.message}</p>}
       {list.data && items.length === 0 && (
@@ -212,7 +239,7 @@ export function ErrorsScreen() {
       <ul className="cx-rel-list" aria-label="Errors list">
         {items.map((e) => (
           <li key={e.id}>
-            <button type="button" className="cx-edge-row" aria-pressed={e.id === selected} onClick={() => select(e.id)}>
+            <button type="button" className="cx-edge-row" aria-pressed={e.id === shown} onClick={() => select(e.id)}>
               <span className="cx-tag">{e.error_type ?? "Error"}</span>{" "}
               <span className="cx-mono">{e.message ?? ""}</span>{" "}
               <span className="cx-faint">{`${e.count > 1 ? `×${e.count} · ` : ""}last ${when(e.last_seen)}`}</span>
