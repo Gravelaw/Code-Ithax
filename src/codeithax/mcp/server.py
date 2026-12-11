@@ -78,7 +78,10 @@ class RemoteBackend:
         "test_links": ("GET", "/api/v1/ws/{workspace}/tests/links"),
         "test_coverage": ("GET", "/api/v1/ws/{workspace}/tests/coverage"),
         "coverage_gaps": ("GET", "/api/v1/ws/{workspace}/tests/gaps"),
+        "agent_run_tests": ("POST", "/api/v1/ws/{workspace}/tests/agent-run"),
     }
+    # Methods whose arguments go in a JSON body (test ids may hold commas).
+    BODY: ClassVar[frozenset[str]] = frozenset({"agent_run_tests"})
     QUERY_NAMES: ClassVar[dict[str, str]] = {
         "query": "q",
         "symbol_id": "id",
@@ -115,6 +118,11 @@ class RemoteBackend:
         if "workspace" in params:
             params["workspace"] = await self._workspace_id(params["workspace"])
         path = path.format(**params)
+        if method in self.BODY:
+            body = {k: v for k, v in params.items() if k != "workspace" and v is not None}
+            r = await self.client.request(verb, path, json=body)
+            self._raise(r)
+            return r.json()
         query = {
             self.QUERY_NAMES.get(k, k): v
             for k, v in params.items()
@@ -406,6 +414,30 @@ def build_mcp(backend: Backend) -> MCPServer:
     async def coverage_gaps(workspace: str, path_prefix: str = "", limit: int = 100, offset: int = 0) -> Any:
         return await backend.call(
             "coverage_gaps", workspace=workspace, path_prefix=path_prefix, limit=limit, offset=offset
+        )
+
+    @mcp.tool(
+        description="Run tests: by id (test_ids), the tests linked to a symbol (symbol_id), or every test "
+        "(neither); with_coverage also measures per-test coverage. Runs project code, so it follows the "
+        "workspace's agent policy: by default the user must allow each run in Code-Ithax. Then the answer is "
+        "state 'pending' with an approval_id: tell the user, and once they allow it call run_tests again "
+        "with the same arguments and that approval_id. 'started' gives a job_id: poll job_status, then read "
+        "results with list_tests."
+    )
+    async def run_tests(
+        workspace: str,
+        test_ids: list[str] | None = None,
+        symbol_id: str | None = None,
+        with_coverage: bool = False,
+        approval_id: str | None = None,
+    ) -> Any:
+        return await backend.call(
+            "agent_run_tests",
+            workspace=workspace,
+            test_ids=test_ids,
+            symbol_id=symbol_id,
+            with_coverage=with_coverage,
+            approval_id=approval_id,
         )
 
     @mcp.tool(description="State and progress of a background job.")

@@ -812,3 +812,40 @@ changing.
 - Addendum to ADR-34 addendum 3: coverage of a file the run saw with other content than the index has
   (edited after the last index pass) is stored without a hash, so it is stale from the start.
 
+
+## ADR-37 Agents run tests under a per-folder policy the user sets; under ask, the user allows each call
+
+- Status: accepted (2026-12-11).
+- Problem: MCP `run_tests` runs project code for an agent. Workspace trust (ADR-18) says the code may run
+  at all; it does not say an agent may start it. The spec asks for explicit approval set per workspace,
+  and the architecture for a policy of allow, ask or deny with ask as the default. The policy must not be
+  something an agent can change, and an approval must not be something an agent can give.
+- Decision:
+  - The policy lives in the user's own `~/.codeithax/policy.json`, keyed by folder like trust, and only
+    `codeithax policy FOLDER [TOOL] [allow|ask|deny|default]` sets it. A folder's setting covers the
+    folders inside it; the nearest setting wins; with none, the answer is `ask`. No REST route or MCP tool
+    reads or writes the file. `run_tests` is the only gated tool now; `add_note` and `save_summary` join
+    the same list when they exist.
+  - `deny` refuses the call (`policy_denied`, 403). `allow` starts the job at once, tagged
+    `started_by=agent`. `ask` stores a pending request in the state.db `approvals` table (the call's
+    arguments, with the test ids worked out, so the user sees which tests) and publishes
+    `approval.requested`; the tool answers `state: pending` with an `approval_id`. Asking again with the
+    same arguments gives the same request.
+  - The user answers in the UI over REST (`GET /approvals`, `POST /approvals/{id}?decision=allow|deny`).
+    No MCP tool lists or answers requests. The agent calls `run_tests` again with the same arguments and
+    the `approval_id`: an allowed request starts the job once and then expires (keeping who allowed it); a
+    denied or expired one raises `not_approved` (403). Requests unanswered or unused after an hour expire.
+  - Every gated call's outcome goes into `agent_activity`.
+  - `codeithax mcp` (stdio) forwards `run_tests` to `POST /tests/agent-run` on the owner server, so the
+    gate is in one place, in the services layer.
+- Consequences: an agent that only speaks MCP cannot run project code without the user's yes unless the
+  user chose `allow` for that folder. The UI needs an approvals prompt (the frontend lane), until then
+  requests can be answered over REST. No schema change: the `approvals` and `agent_activity` tables were
+  in state.db version 1.
+- Rules out: a policy kept in state.db or set over REST or the WebSocket, which the same session token
+  that MCP over HTTP uses would reach; and answering requests through MCP elicitation, which the agent's
+  client shows and answers, not Code-Ithax.
+- Limits: this governs MCP tool calls. A process that holds the session token can call REST routes such as
+  `POST /tests/run` or the approval route itself, and an agent with a shell can run the tests directly;
+  the threat model says so. Splitting the UI's token from the agents' token is a Phase 3 security review
+  item.
