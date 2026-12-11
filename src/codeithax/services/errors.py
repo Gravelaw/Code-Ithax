@@ -113,14 +113,21 @@ def _symbol(ws: Workspace, path: str, line: int, name: str, named: dict[str, dic
     return inner.id if inner else None
 
 
-def _outside(lang: str, file: str, rel: str | None) -> bool:
+def _outside(lang: str, file: str, rel: str | None, names: dict[str, list[str]]) -> bool:
     """A frame the index does not hold that is library code all the same: one of Node's own modules
-    as Node 14 and older print them (``internal/modules/cjs/loader.js``), or a C or C++ file outside the
-    workspace (system headers, the C library, a sanitizer's runtime), which may be relative to where
-    that library was built (``./nptl/pthread_kill.c``) or a bare file name (lldb)."""
+    as Node 14 and older print them (``internal/modules/cjs/loader.js``), or a C or C++ file of a
+    system header, the C library or a sanitizer's runtime: an absolute path outside the workspace, a
+    path relative to where that library was built (``./nptl/pthread_kill.c``, ``../csu/libc-start.c``),
+    or a bare file name (lldb) that no indexed file has. Any other C or C++ file (a relative path the
+    index does not hold, a bare name two indexed files share) stays unmapped."""
     if lang == "javascript":
         return file.startswith("internal/") and PurePosixPath(file).suffix in ("", ".js")
-    return lang == "cpp" and rel is None
+    if lang != "cpp" or rel is not None:
+        return False
+    norm = _norm(file)
+    if _is_absolute(file) or norm.startswith(("./", "../")):
+        return True
+    return "/" not in norm and not names.get(norm)
 
 
 def _frames(ws: Workspace, parsed: python.ParsedError, lang: str) -> list[dict[str, Any]]:
@@ -136,7 +143,7 @@ def _frames(ws: Workspace, parsed: python.ParsedError, lang: str) -> list[dict[s
         rel = _in_root(ws, f.file)  # only the part inside the root says library (.venv), not the root's own path
         library = _library(rel if rel is not None else f.file)
         path = None if library else _project_path(ws, f.file, indexed, names)
-        library = library or (path is None and _outside(lang, f.file, rel))
+        library = library or (path is None and _outside(lang, f.file, rel, names))
         symbol_id = None if path is None else _symbol(ws, path, f.line, f.name, named)
         out.append(
             {

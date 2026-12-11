@@ -1526,10 +1526,13 @@ history is slow, so it cannot be redone on every request, and it must not run th
   arguments and parameters (`shop::Cart::total(int) const` names `total`), as the index names C++
   functions; they are printed demangled, and a mangled name is kept as it is. A frame with no source
   line is named by its module in angle brackets (`<libc.so.6>`) and is a library frame, so a project
-  built without debug information has no mapped frames. A C or C++ frame the index does not hold whose
-  file is outside the workspace is a library frame (system headers, the C library and sanitizer
-  runtime, often printed relative to where they were built, `./nptl/pthread_kill.c`); one inside the
-  workspace stays unmapped. lldb prints a bare file name (`b.cpp`): for every language a bare name now
+  built without debug information has no mapped frames. A C or C++ frame the index does not hold is a
+  library frame (system headers, the C library, a sanitizer's runtime) when its file is an absolute
+  path outside the workspace, a path relative to where that library was built (`./nptl/pthread_kill.c`,
+  `../csu/libc-start.c`) or a bare file name no indexed file has; any other (a file inside the
+  workspace, a relative path such as `src/new.cpp`, a bare name two indexed files share) stays
+  unmapped. So an unindexed project file named by an absolute path from another machine, or by a
+  `./` path, is counted as library. lldb prints a bare file name (`b.cpp`): for every language a bare name now
   maps to the one indexed file of that name, and to none when two share it. This replaces "guessing a
   frame's file by its name alone" in the consequences above for that one case: the name must be
   unique in the index. Errors from these reports have `lang` `cpp`. Not yet: demangling with

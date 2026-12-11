@@ -26,13 +26,17 @@ _SAN_FRAME = re.compile(r"^\s*#\d+\s+(?:0x[0-9a-fA-F]+(?: in |\s+))?(?P<rest>.+)
 # "#5  0x00005555 in shop::Box<int>::get (this=0x7ff) at b.cpp:4", "#0  f (a=1) at x.c:3", "... from /lib/x.so"
 _GDB_FRAME = re.compile(r"^#\d+\s+(?:0x[0-9a-fA-F]+ in )?(?P<rest>.+)$")
 # "  * frame #5: 0x00005555 b`shop::Box<int>::get(this=0x7ff) const at b.cpp:4:78"
-_LLDB_FRAME = re.compile(r"^\s*\*?\s*frame #\d+: 0x[0-9a-fA-F]+ (?:(?P<module>[^`\s]+)`)?(?P<rest>.+)$")
+_LLDB_FRAME = re.compile(r"^\s*(?:\*\s*)?frame #\d+: 0x[0-9a-fA-F]+ (?:(?P<module>[^`\s]+)`)?(?P<rest>.+)$")
 _SIGNAL = re.compile(r"^Program (?:received|terminated with) signal (?P<sig>\w+), (?P<msg>.+?)\.?$")  # gdb
 _STOP = re.compile(r"stop reason = (?:signal )?(?P<sig>[\w.]+)(?: \((?P<msg>.*)\))?")  # lldb
 _THROW = re.compile(r"^terminate called after throwing an instance of '(?P<type>.+)'$")
 _WHAT = re.compile(r"^\s*what\(\):\s*(?P<msg>.*)$")
 _LOC = re.compile(r"^(?P<file>.+?):(?P<line>\d+)(?::\d+)?$")
-_MODULE = re.compile(r"\s+\((?P<module>[^()]+?)\+0x[0-9a-fA-F]+\)(?:\s+\(BuildId: [0-9a-fA-F]+\))?$")
+_MODULE = re.compile(r"\((?P<module>[^()]+)\+0x[0-9a-fA-F]+\)")  # fullmatched on a frame's last "(...)"
+_BUILD_ID = re.compile(r"\(BuildId: [0-9a-fA-F]+\)")
+_QUALIFIERS = ("const", "volatile", "&", "&&", "noexcept")
+# Every pattern here is anchored, or matched against one bracket group: frame lines can be long, and a
+# leading \s+ searched along a line would be quadratic in its whitespace runs.
 
 
 def _close(text: str, end: int) -> int:
@@ -50,14 +54,44 @@ def _close(text: str, end: int) -> int:
     return -1
 
 
+def _module(text: str) -> tuple[str, str] | None:
+    """A sanitizer frame's text without its trailing ``(module+0xoffset)`` and ``(BuildId: ...)``
+    groups, and the module, or None when it ends with no module group."""
+    text = text.rstrip()
+    for build in (True, False):
+        start = text.rfind("(")
+        if start <= 0 or not text[start - 1].isspace():
+            return None
+        if build and _BUILD_ID.fullmatch(text, start):
+            text = text[:start].rstrip()
+            continue
+        if (m := _MODULE.fullmatch(text, start)) is None:
+            return None
+        return text[:start].rstrip(), m["module"]
+    return None
+
+
+def _strip_qualifiers(name: str) -> str:
+    """``f(int) const &`` -> ``f(int)``: a word at a time from the end, never searching along the line."""
+    while True:
+        head, sep, word = name.rpartition(" ")
+        if not sep or word not in _QUALIFIERS:
+            return name
+        name = head.rstrip()
+
+
 def _name(raw: str) -> str:
     """The function a frame names, without its scope, template arguments and parameters:
     ``shop::Cart::total(std::vector<int> const&, int)`` -> ``total``; ``operator new[](unsigned long)``
     -> ``operator new[]``."""
     name = raw.strip().removeprefix("[inlined] ")
-    name = re.sub(r"\s+\+ \d+$", "", name)  # lldb: "_start + 37"
-    name = re.sub(r"(?:\s+(?:const|volatile|&&?|noexcept))+$", "", name)
-    while name.endswith((")", ">")) and not re.search(r"operator\s*(?:\(\)|<|>|<<|>>|<=|>=|->)$", name):
+    head, sep, offset = name.rpartition(" + ")  # lldb: "_start + 37"
+    if sep and offset.isdigit():
+        name = head.rstrip()
+    name = _strip_qualifiers(name)
+    for _ in range(3):  # parameters, then template arguments: "f<int>(int)"; a name has no more groups
+        if not name.endswith((")", ">")) or re.search(r"operator\s*(?:\(\)|<|>|<<|>>|<=|>=|->)$", name[-40:]):
+            break
         start = _close(name, len(name) - 1)
         if start <= 0:
             break
@@ -79,8 +113,8 @@ def _split(rest: str, at: str) -> tuple[str, str | None]:
     what comes before the location: " at " for debuggers, " " for sanitizers, which may print the module
     after it: "f /p/a.cpp:5:3 (app+0x1234)"."""
     rest = rest.rstrip()
-    if at == " ":
-        rest = _MODULE.sub("", rest)
+    if at == " " and (found := _module(rest)) is not None:
+        rest = found[0]
     head, sep, loc = rest.rpartition(at)
     if sep and _LOC.match(loc):
         return head, loc
@@ -90,14 +124,14 @@ def _split(rest: str, at: str) -> tuple[str, str | None]:
 def _frame(rest: str, at: str, module: str | None = None) -> Frame:
     text, loc = _split(rest, at)
     if loc is None:
-        if at == " " and (m := _MODULE.search(rest.rstrip())) is not None:  # "_start (/p/asan+0x1364)"
-            module, text = m["module"], rest.rstrip()[: m.start()]
+        if at == " " and (found := _module(rest)) is not None:  # "_start (/p/asan+0x1364)"
+            text, module = found
         elif at == " at " and " from " in text:  # gdb: "f () from /lib/x86_64-linux-gnu/libc.so.6"
             text, _, module = text.rpartition(" from ")
     if " [inlined] " in text:  # lldb: "__GI___pthread_kill [inlined] __pthread_kill_implementation(...)"
         text = text.rsplit(" [inlined] ", 1)[1]
-    if at == " at " and (args := re.search(r"\s\((?:[^()]|\([^()]*\))*\)$", text)) is not None:
-        text = text[: args.start()]  # gdb prints the arguments after a space: "f (a=1)"
+    if at == " at " and text.endswith(")") and (start := _close(text, len(text) - 1)) > 0 and text[start - 1] == " ":
+        text = text[:start].rstrip()  # gdb prints the arguments after a space: "f (a=1)"
     if loc is None:
         return Frame(f"<{(module or 'unknown').strip().rsplit('/', 1)[-1]}>", 0, _name(text))
     lm = _LOC.match(loc)

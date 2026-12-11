@@ -8,6 +8,7 @@ ThreadSanitizer documents.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -233,6 +234,26 @@ def test_text_without_a_cpp_report_is_none() -> None:
     assert cpp.parse("==1==ERROR: AddressSanitizer: SEGV on unknown address\n") is None  # no stack
 
 
+def test_long_lines_parse_in_linear_time() -> None:
+    """Frame lines may be long and hold long whitespace runs: no pattern may search along them."""
+    pad = " " * 9_900
+    lines = [
+        f"    #0 0x1 in f{pad}(x) const{pad}g",
+        f"    #1 0x1 in f(int{pad}) const",
+        f"    #2 0x1 in f{pad}+ (a",
+        f"    #3 0x1 in f (a{pad}(b+0x1)",
+    ]
+    for head, frame in (
+        ("==1==ERROR: AddressSanitizer: SEGV on unknown address", lines),
+        ("Program received signal SIGSEGV, Segmentation fault.", [f"#0  f{pad}({pad}) at a.cpp:1", f"#1  g ({pad} x"]),
+        ("", [f"  *{pad}frame #0: 0x1 b`f{pad}(a) at a.cpp:1", f"{pad}*{pad}x"]),
+    ):
+        text = "\n".join([head, *(frame * 25)]) + "\n"
+        start = time.perf_counter()
+        cpp.parse(text)
+        assert time.perf_counter() - start < 2.0
+
+
 @pytest.fixture
 def services() -> Iterator[Services]:
     s = Services(workers=1)
@@ -282,7 +303,17 @@ def test_bare_file_names_map_to_the_one_indexed_file_of_that_name(tmp_path: Path
     (tmp_path / "shop" / "lib" / "b.cpp").write_text(BOX)
     job = services.start_index(wid)["job_id"]
     services.jobs.wait(job, timeout=120)
-    assert all(f["path"] is None for f in services.trace_error(wid, GDB)["frames"])
+    frames = services.trace_error(wid, GDB)["frames"]
+    assert all(f["path"] is None for f in frames)
+    assert [f["state"] for f in frames if f["file"] == "b.cpp"] == ["unmapped"] * 3
+
+
+def test_relative_project_files_the_index_lacks_stay_unmapped(tmp_path: Path, services: Services) -> None:
+    wid = _shop(tmp_path, services)
+    err = services.trace_error(wid, "src/new.cpp:3:5: runtime error: division by zero\n")
+    assert [(f["state"], f["file"]) for f in err["frames"]] == [("unmapped", "src/new.cpp")]
+    built = services.trace_error(wid, "#0  f () at ../csu/libc-start.c:360\n#1  g () at /usr/include/c++/13/x.h:9\n")
+    assert [f["state"] for f in built["frames"]] == ["library", "library"]
 
 
 def test_cpp_library_rule_is_not_applied_to_other_languages(tmp_path: Path, services: Services) -> None:
