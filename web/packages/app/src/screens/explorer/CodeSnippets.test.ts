@@ -45,6 +45,15 @@ describe("snippetWindows", () => {
     expect(out.map((s) => s.sites.map((x) => x.line))).toEqual([[10, 15, 20]]);
   });
 
+  it("keeps the order of each snippet's first use, not file or line order", () => {
+    const out = snippetWindows([site("b.py", 5), site("a.py", 40), site("a.py", 5)]);
+    expect(out.map((s) => [s.path, s.start])).toEqual([
+      ["b.py", 3],
+      ["a.py", 38],
+      ["a.py", 3],
+    ]);
+  });
+
   it("leaves out uses with no line, and lists a repeated use once", () => {
     const out = snippetWindows([site("a.py", null), site("a.py", 5), site("a.py", 5)]);
     expect(out).toHaveLength(1);
