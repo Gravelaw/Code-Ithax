@@ -952,7 +952,8 @@ a web page or anything holding the session token.
     function (anywhere in it, as for its local names; not in a class, where it names a base's members;
     never `std`). A declaration makes `a::f` a name of `f` in its scope (a function's own come first); a
     directive makes `a::<name>` a name of every name in the nearest namespace that encloses both the
-    directive and `a`, as C++ does. A name written in a namespace is first taken as one inside it.
+    directive and `a`, as C++ does. A namespace written in a namespace is the one inside it when the file
+    defines that; otherwise both readings are kept, and the included files tell them apart.
   - A call the file cannot bind keeps the scopes it is looked up in, from the inside out, with the
     qualified names it may have in each, and its argument count (`refs.lookup`, `refs.nargs`). A scope the
     file does not define (the class of an out-of-line method) is marked, and a class with a base stops
@@ -967,12 +968,13 @@ a web page or anything holding the session token.
     variable in those files, and a scope where another of those files has a `using` of its own (kept per
     file in `cpp_usings`), whose names the tier does not follow. The call is bound, medium, to the definition of that
     overload wherever it is; with none, to the one definition no declaration pairs with when this is the
-    one declared overload without a definition (ADR-29: one function spelled two ways); else to its
-    declaration. What the tier cannot bind is left to the name fallback, and what it bound before and
+    one declared overload without a definition and takes as many parameters (ADR-29: one function spelled
+    two ways); else to its declaration. What the tier cannot bind is left to the name fallback, and what it bound before and
     cannot now is released to it.
   - An answer depends on the included files and on the definitions of the name anywhere. A pass that
     changes files decides again the calls in those files and in every file that includes one of them,
-    the calls named like a function those files declare or define, and the calls still unbound; a pass
+    the calls named like a function those files declare or define or did before, and the calls still
+    unbound; a pass
     that adds or removes files decides them all. Only changed answers are written.
 - Consequences: calls into headers become medium edges where they were low or missing, and IDs do not
   change. A call that has a lookup and stays unbound (a library function) is looked at again on every

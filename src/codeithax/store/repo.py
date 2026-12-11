@@ -309,6 +309,8 @@ class Store:
         self._rdepth = 0
         self._track_dirty_edges()
         self._str_cache: dict[str, int] = {}
+        # Names of C++ functions that rewritten or removed files held, for the C++ scope tier (ADR-41).
+        self._cpp_dropped: set[str] = set()
 
     def close(self) -> None:
         with self._rlock:
@@ -484,6 +486,14 @@ class Store:
         to unresolved, so the next resolve pass can rebind them (incremental = full re-index).
         """
         old = [int(r[0]) for r in c.execute("SELECT sid FROM idx.symbols WHERE file_id=?", (file_id,))]
+        self._cpp_dropped.update(
+            r[0]
+            for r in c.execute(
+                f"""SELECT DISTINCT n.s FROM idx.symbols s JOIN idx.strs n ON n.id=s.name_sid
+                    JOIN idx.files f ON f.id=s.file_id WHERE s.file_id=? AND f.lang='cpp' AND s.kind IN {_CALLABLE}""",
+                (file_id,),
+            )
+        )
         c.executemany("DELETE FROM idx.symbols_fts WHERE rowid=?", [(s,) for s in old])
         gone = [s for s in old if s not in keep]
         for i in range(0, len(gone), 500):
@@ -795,6 +805,12 @@ class Store:
                 out.update((r["id"], dict(r)) for r in self._own(q, chunk))
         out.update((r["id"], dict(r)) for r in self._own(sql + " AND r.dst IS NULL AND r.how IS NULL"))
         return list(out.values())
+
+    def take_cpp_dropped_names(self) -> set[str]:
+        """The names of C++ functions that files rewritten or removed since the last call held."""
+        with self._lock:
+            out, self._cpp_dropped = self._cpp_dropped, set()
+        return out
 
     def cpp_includes(self) -> list[tuple[int, int]]:
         """(file, included file) for every C++ ``#include`` bound to a project file."""

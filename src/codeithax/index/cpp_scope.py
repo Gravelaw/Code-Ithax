@@ -15,7 +15,8 @@ variable, binds nothing. A call the tier cannot bind is left to the name fallbac
 
 An answer depends on the files the referring file includes and on the definitions of the name anywhere.
 A pass that changes files decides again the calls in those files and in every file that includes one of
-them, the calls named like a function those files declare or define, and the calls still unbound.
+them, the calls named like a function those files declare or define or did before, and the calls still
+unbound.
 """
 
 from __future__ import annotations
@@ -75,9 +76,10 @@ def _choose(
             # declaration are one function with its parameter types spelled two ways (ADR-29).
             declared = {r[2] for r in every if not r[4]}
             defined = {r[2] for r in every if r[4]}
-            lone = [r[1] for r in every if r[4] and r[2] not in declared]
-            if declared - defined == {tag} and len(lone) == 1:
-                return lone[0]
+            lone = [r for r in every if r[4] and r[2] not in declared]
+            # ... with the same number of parameters, so the arguments fit it too.
+            if declared - defined == {tag} and len(lone) == 1 and lone[0][6] == span[(qual, tag)][1]:
+                return lone[0][1]
             return min(r[1] for r in found if r[0] == qual and r[2] == tag)
         if group.get("stop"):
             return None
@@ -98,12 +100,12 @@ def resolve_cpp_scopes(store: Store, changed: Collection[str] | None = None) -> 
         graph.setdefault(a, set()).add(b)
         back.setdefault(b, set()).add(a)
     files: set[int] | None = None
-    names: set[str] = set()
+    names = store.take_cpp_dropped_names()  # a function a changed file no longer has
     if changed is not None:
         files = set()
         for fid in store.file_ids(changed).values():
             files |= _reach(fid, back)  # the file and every file that includes it
-        names = store.cpp_callable_names(changed)
+        names |= store.cpp_callable_names(changed)
     refs = store.cpp_scope_refs(files, names)
     if not refs:
         return 0

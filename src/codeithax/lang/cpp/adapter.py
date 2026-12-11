@@ -627,10 +627,13 @@ class _Extractor:
                     kids.append(fn)  # make()(), (*fp)()
             stack.extend(reversed(kids))
 
-    def _relative(self, here: str, target: str) -> str:
-        """A namespace a ``using`` at ``here`` names: the one inside ``here`` when the file has it."""
+    def _relative(self, here: str, target: str) -> list[str]:
+        """The namespaces a ``using`` at ``here`` may name: the one inside ``here`` when the file has it,
+        else both readings, for the tier to tell apart by what the included files show."""
         inner = _join(here, target)
-        return inner if here and target and inner in self._namespaces else target
+        if not here or not target or target.startswith("::"):
+            return [target]
+        return [inner] if inner in self._namespaces else [inner, target]
 
     def _scopes(self, owner: str, scope: str, name: str) -> list[tuple[str | None, list[str]]]:
         """Where a name is looked up, from the inside out, each scope with the qualified names the name
@@ -644,16 +647,17 @@ class _Extractor:
         for key, here in [(owner, scope), *((lv, lv) for lv in levels if lv != owner)]:
             for directive, target in self._usings.get(key, []):
                 if directive:
-                    ns = self._relative(here, target)
-                    hp, tp = (here.split("::") if here else []), ns.split("::")
-                    k = 0
-                    while k < min(len(hp), len(tp)) and hp[k] == tp[k]:
-                        k += 1
-                    extra.setdefault(_join(*hp[:k]), []).append(_join(ns, name))
+                    for ns in self._relative(here, target):
+                        hp, tp = (here.split("::") if here else []), ns.split("::")
+                        k = 0
+                        while k < min(len(hp), len(tp)) and hp[k] == tp[k]:
+                            k += 1
+                        extra.setdefault(_join(*hp[:k]), []).append(_join(ns, name))
                 elif "::" not in name and target.rsplit("::", 1)[-1] == name:
                     head = target.rsplit("::", 1)[0] if "::" in target else ""
-                    full = _join(self._relative(here, head), name)
-                    extra.setdefault(None if key == owner and owner not in levels else here, []).append(full)
+                    at = None if key == owner and owner not in levels else here
+                    for ns in self._relative(here, head) if head else [""]:
+                        extra.setdefault(at, []).append(_join(ns, name))
         out: list[tuple[str | None, list[str]]] = [(None, extra[None])] if extra.get(None) else []
         for lv in levels:
             out.append((lv, list(dict.fromkeys([_join(lv, name), *extra.get(lv, [])]))))

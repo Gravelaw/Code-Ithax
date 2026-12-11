@@ -585,7 +585,7 @@ def test_a_header_declaration_spelled_another_way_is_no_other_overload(tmp_path:
     assert ("run#e706", "medium") in conf and ("go#e706", "low") in conf
 
 
-def test_a_declared_overload_in_a_library_keeps_a_call_ambiguous(tmp_path: Path) -> None:
+def test_a_declared_library_overload_that_fits_is_the_target(tmp_path: Path) -> None:
     store = _index(
         tmp_path,
         {

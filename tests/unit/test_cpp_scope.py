@@ -120,13 +120,19 @@ def test_the_tier_stops_where_cpp_lookup_would(tmp_path: Path) -> None:
     assert not any(s.startswith("s::run") for s, _, _ in calls)
 
 
-@pytest.mark.parametrize("change", ["header_overload", "header_include", "new_definition", "drop_definition"])
+@pytest.mark.parametrize(
+    "change", ["header_overload", "header_include", "new_definition", "drop_definition", "drop_elsewhere"]
+)
 def test_incremental_equals_full(tmp_path: Path, change: str) -> None:
     files = {
-        "a.hpp": '#pragma once\n#include "b.hpp"\nnamespace n { int f(int x); }\n',
+        "a.hpp": '#pragma once\n#include "b.hpp"\n#include "v.hpp"\nnamespace n { int f(int x); }\n',
         "b.hpp": "namespace n { int g(); }\n",
         "a.cpp": '#include "a.hpp"\nnamespace n { int f(int x) { return x; } }\n',
-        "main.cpp": '#include "a.hpp"\nint main() { return n::f(1) + n::g(); }\n',
+        "main.cpp": '#include "a.hpp"\nint main() { return n::f(1) + n::g() + n::h(V{}); }\n',
+        # Two definitions no declaration pairs with: the call keeps h's declaration until c.cpp drops one.
+        "v.hpp": "struct V {};\nnamespace n { int h(const V& v); }\n",
+        "b.cpp": '#include "v.hpp"\nnamespace n { int h(V const& v) { return 1; } }\n',
+        "c.cpp": "namespace n { int h(double d) { return 2; } }\n",
     }
     _write(tmp_path / "p", files)
     inc = Store(tmp_path / "inc")
@@ -135,10 +141,12 @@ def test_incremental_equals_full(tmp_path: Path, change: str) -> None:
     if change == "header_overload":  # a second overload that fits one argument: ambiguous
         (root / "b.hpp").write_text("namespace n { int g(); int f(long y); }\n")
     elif change == "header_include":  # b.hpp no longer reached: g is left to the name fallback
-        (root / "a.hpp").write_text("#pragma once\nnamespace n { int f(int x); }\n")
+        (root / "a.hpp").write_text('#pragma once\n#include "v.hpp"\nnamespace n { int f(int x); }\n')
     elif change == "new_definition":  # g gets a definition: the call moves from the declaration
         body = "namespace n { int f(int x) { return x; } int g() { return 1; } }\n"
         (root / "a.cpp").write_text('#include "a.hpp"\n' + body)
+    elif change == "drop_elsewhere":  # a file main.cpp does not include drops a function of the name
+        (root / "c.cpp").write_text("int other() { return 0; }\n")
     elif change == "drop_definition":  # f's definition goes: the call falls back to the declaration
         (root / "a.cpp").write_text('#include "a.hpp"\n')
     index_workspace(root, inc)
@@ -190,3 +198,33 @@ def test_the_base_class_check_reads_an_index(tmp_path: Path) -> None:
     finally:
         raw.close()
     assert any("refs_src" in str(r) for r in plan), plan  # no scan of refs per class (Store.cpp_containers)
+
+
+def test_the_lone_definition_must_take_as_many_arguments(tmp_path: Path) -> None:
+    calls = _calls(
+        tmp_path,
+        {
+            "lib.h": "void log(const char* msg);\n",
+            "util.cpp": "void log(int a, int b) {}\n",  # not the declared log spelled another way
+            "one.h": "void note(const char* msg);\n",
+            "one.cpp": "void note(const std::string& msg) {}\n",  # the declared note spelled another way
+            "main.cpp": '#include "lib.h"\n#include "one.h"\nint main() { log("hi"); note("x"); return 0; }\n',
+        },
+    )
+    got = {d.split(":")[0]: c for s, d, c in calls if s.startswith("main")}
+    assert got == {"lib.h": "medium", "one.cpp": "medium"}
+
+
+def test_a_directive_names_the_namespace_inside_when_an_included_file_has_it(tmp_path: Path) -> None:
+    calls = _calls(
+        tmp_path,
+        {
+            "d.hpp": "namespace detail { int f(int a); }\nnamespace app { namespace detail { int f(int a); } }\n",
+            "d.cpp": (
+                '#include "d.hpp"\nint detail::f(int a) { return a; }\n'
+                "namespace app { int detail::f(int a) { return a; } }\n"
+            ),
+            "main.cpp": '#include "d.hpp"\nnamespace app { using namespace detail; int run() { return f(1); } }\n',
+        },
+    )
+    assert not any(s.startswith("app::run") and d.endswith(f"d.cpp:detail::f#{tag('int', ')')}") for s, d, _ in calls)
