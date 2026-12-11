@@ -88,9 +88,8 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
             {edges.some((e) => !e.indexed) && " Dash-dotted calls are seen only in the trace, not in the index."}
             {drawn?.breaks.some((b) => b.y !== null) &&
               " A break marks frames left out between two steps: a library, or code not in the index."}
-            {drawn?.breaks.length !== 0 &&
-              drawn?.breaks.every((b) => b.y === null) &&
-              " The trace went back to an earlier step through frames left out: the table lists them."}
+            {drawn?.breaks.some((b) => b.y === null) &&
+              " The trace also went back to an earlier step through frames left out: the table lists where."}
             {g.truncated && " Only the strongest few beside each step are shown."}
           </p>
           <ToggleButton isSelected={asTable} onChange={setAsTable} className="cx-button">

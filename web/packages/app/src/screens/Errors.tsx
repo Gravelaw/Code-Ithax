@@ -37,6 +37,9 @@ const SOURCE: Record<string, string> = {
   block: "from a block",
 };
 
+/** A test's name without its file or framework: "pytest:tests/test_a.py::test_zero" is "test_zero". */
+const testName = (id: string) => id.split("::").pop() ?? id;
+
 /** When, in the reader's own clock: "2026-12-11 14:05". */
 const when = (iso: string) => {
   const d = new Date(iso);
@@ -166,6 +169,16 @@ export function ErrorView(props: {
         <span className="cx-tag">{e.error_type ?? "Error"}</span> <span className="cx-mono">{e.message ?? ""}</span>
       </p>
       {e.causes.length > 0 && <p className="cx-faint">{`Caused by ${e.causes.join(", then ")}`}</p>}
+      {e.test_id && (
+        <p className="cx-faint">
+          {"Raised in the failing test "}
+          <Button className="cx-link" onPress={() => navigate({ to: "/tests", search: { test: e.test_id ?? "" } })}>
+            {e.test_id}
+          </Button>
+          {e.run_id && <span title={e.run_id}>{` in run ${e.run_id.slice(0, 8)}`}</span>}
+          {e.count > 1 && " (the latest)"}
+        </p>
+      )}
       <p className="cx-faint">
         {`${e.count === 1 ? "Seen once" : `Seen ${e.count} times`}, last ${when(e.last_seen)}`}
         {e.count > 1 ? `, first ${when(e.first_seen)}` : ""}
@@ -350,7 +363,9 @@ export function ErrorsScreen() {
             <button type="button" className="cx-edge-row" aria-pressed={e.id === shown} onClick={() => select(e.id)}>
               <span className="cx-tag">{e.error_type ?? "Error"}</span>{" "}
               <span className="cx-mono">{e.message ?? ""}</span>{" "}
-              <span className="cx-faint">{`${e.count > 1 ? `×${e.count} · ` : ""}last ${when(e.last_seen)}`}</span>
+              <span className="cx-faint">
+                {`${e.count > 1 ? `×${e.count} · ` : ""}last ${when(e.last_seen)}${e.test_id ? ` · in ${testName(e.test_id)}` : ""}`}
+              </span>
             </button>
           </li>
         ))}
