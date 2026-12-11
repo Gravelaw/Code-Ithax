@@ -183,7 +183,8 @@ class Services:
     def _reanchor(self, ws: Workspace) -> None:
         """Keep notes on their symbols after a pass (NOTE-02); a failure is logged and never fails the pass."""
         try:
-            changed = notes.reanchor(ws)
+            with ws.index_lock:  # never against an index another pass is part way through
+                changed = notes.reanchor(ws)
         except Exception:  # re-anchoring is a side effect of the pass: never fail it
             log.warning("re-anchoring notes failed", exc_info=True)
             return

@@ -205,7 +205,8 @@ CREATE TABLE notes (
   created_at TEXT, updated_at TEXT,
   anchor_symbol TEXT, anchor_fingerprint TEXT, anchor_block_path TEXT,
   anchor_prefix TEXT, anchor_text TEXT, anchor_suffix TEXT,
-  anchor_state TEXT                -- attached|moved|needs_review
+  anchor_state TEXT,               -- attached|moved|needs_review
+  anchor_peers TEXT                -- JSON: the file's other symbols when placed (ADR-45 addendum)
 );
 
 CREATE TABLE symbol_history (
@@ -341,7 +342,7 @@ These three features share one base: the symbol ID plus the body fingerprint. Bo
 Each note stores four anchors. After every index of a file, the re-anchor step tries them in order and stops at the first match.
 
 1. **Symbol ID.** If the symbol still exists, the note stays. Edits inside the body do not matter.
-2. **Fingerprint.** If the ID is gone, look for a symbol with the same body hash anywhere in the workspace (a move): the one symbol of the note's language with it. If none, look for a high token similarity (0.8 or more, the symbol's own name set aside, texts of 16 tokens or more) in the old file (a rename). Built as ADR-45; similarity among symbols added in other files is not.
+2. **Fingerprint.** If the ID is gone, look for a symbol with the same body hash anywhere in the workspace (a move): the one symbol of the note's language with it. If none, look for a high token similarity (0.8 or more, the symbol's own name set aside, texts of 16 tokens or more) among the old file's symbols that were not there when the note was placed (a rename). Built as ADR-45; similarity among symbols added in other files is not.
 3. **Block path and text.** For notes on inner blocks, find the block by its tree path (e.g. `if[2]`), then confirm with the stored text snippet and its prefix and suffix. Use fuzzy match if the path changed.
 4. **Git rename data.** On commit, use `git diff -M` to follow file renames and update the path part of anchors.
 

@@ -118,10 +118,10 @@ def test_notes_follow_edits_moves_and_renames(tmp_path: Path, services: Services
 
     # moved to another file unchanged: found again by its fingerprint
     text = calc.read_text()
-    start = text.index("def weighted_sum(")
+    cut = text.index("def weighted_sum(")
     end = text.index("def other(")
-    (root / "pkg" / "util.py").write_text("def helper():\n    return 2\n\n\n" + text[start:end])
-    calc.write_text(text[:start] + text[end:])
+    (root / "pkg" / "util.py").write_text("def helper():\n    return 2\n\n\n" + text[cut:end])
+    calc.write_text(text[:cut] + text[end:])
     _index(services, wid)
     got = services.get_note(wid, note)
     assert (got["anchor_symbol"], got["anchor_state"]) == (make_id("py", "pkg/util.py", "weighted_sum"), "moved")
@@ -204,3 +204,41 @@ async def test_notes_over_rest_and_mcp(tmp_path: Path, services: Services) -> No
     sc = getattr(res, "structuredContent", None)
     out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
     assert [n["body"] for n in out["items"]] == ["For agents"]
+
+
+def test_a_deleted_near_duplicate_waits_for_review(tmp_path: Path, services: Services) -> None:
+    root = tmp_path / "proj"
+    root.mkdir()
+    twin = f"def first(items, weight):\n{BODY}\n\ndef second(items, weight):\n{BODY}"
+    (root / "m.py").write_text(twin)
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    note = services.add_note(wid, make_id("py", "m.py", "first"), "x")["id"]
+    (root / "m.py").write_text(f"def second(items, weight):\n{BODY}")  # `second` was there all along
+    _index(services, wid)
+    got = services.get_note(wid, note)
+    assert (got["anchor_symbol"], got["anchor_state"]) == (make_id("py", "m.py", "first"), "needs_review")
+
+
+def test_reanchoring_waits_for_the_index_and_keeps_a_hand_move(tmp_path: Path, services: Services) -> None:
+    import threading
+
+    from codeithax.index.indexer import IndexReport
+
+    root = _project(tmp_path)
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    other, third = make_id("py", "pkg/calc.py", "other"), make_id("py", "pkg/calc.py", "third")
+    note = services.add_note(wid, other, "x")["id"]
+    ws = services.workspaces.get(wid)
+    ws.store.remove_file("pkg/calc.py")
+    done = threading.Event()
+    with ws.index_lock:  # a pass is part way: re-anchoring waits for it
+        worker = threading.Thread(target=lambda: (services._after_index(ws, IndexReport()), done.set()))
+        worker.start()
+        assert not done.wait(0.3)
+    worker.join(10)
+    assert done.is_set() and services.get_note(wid, note)["anchor_state"] == "needs_review"
+    # a write made for the symbol the note was read on does not undo a move made meanwhile
+    assert not ws.store.update_note(note, {"anchor_state": "moved"}, if_symbol=third)
+    assert services.get_note(wid, note)["anchor_state"] == "needs_review"

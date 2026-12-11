@@ -1215,3 +1215,11 @@ history is slow, so it cannot be redone on every request, and it must not run th
 - Rules out, for now: notes on inner blocks (block paths and text context), following git renames,
   likeness against symbols in other files, the `.codeithax/notes` files for git sharing (NOTE-04) and
   notes over MCP that write.
+- Addendum (review of #157): re-anchoring holds the workspace's index lock, so it never reads an index
+  another pass is part way through, and each write holds only if the note is still on the symbol it was
+  read on, so a note a person moves meanwhile keeps their move. A note also stores the other symbols of
+  its file when it was placed, or last refreshed after an edit (`anchor_peers`, state.db version 9); the
+  likeness step leaves those out, and the module, so deleting one of two near-twins sends its note to
+  review instead of onto the twin that was there all along. A note stored before version 9 has no
+  peers and is placed by ID and fingerprint only. The likeness step reads the file once and skips a
+  candidate whose quick bounds are under 0.8.
