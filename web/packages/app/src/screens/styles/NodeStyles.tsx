@@ -73,7 +73,15 @@ function StyleEditor({ ws, id }: { ws: string; id: string }) {
     if (current?.color) setColor(current.color);
     setTooltip(current?.tooltip ?? "");
   }, [edited, current?.label, current?.color, current?.tooltip]);
-  const done = (words: string) => {
+  // The stored style as the server now holds it goes into the cache first, so the form, which then
+  // follows it again, never shows the values from before the write.
+  const done = (words: string, stored?: NodeStyle) => {
+    client.setQueryData(["node-styles", ws], (old: { items: NodeStyle[]; total: number } | undefined) => {
+      if (!old) return old;
+      const items = old.items.filter((x) => x.symbol_id !== id);
+      if (stored && (stored.label || stored.color || stored.tooltip)) items.push(stored);
+      return { items, total: items.length };
+    });
     setSaved(words);
     setEdited(false);
     return client.invalidateQueries({ queryKey: ["node-styles", ws] });
@@ -88,18 +96,13 @@ function StyleEditor({ ws, id }: { ws: string; id: string }) {
           })
         ).data,
       ),
-    onSuccess: (s) => done(s.label || s.color || s.tooltip ? "Saved." : "Nothing to keep, so the style is removed."),
+    onSuccess: (s) => done(s.label || s.color || s.tooltip ? "Saved." : "Nothing to keep, so the style is removed.", s),
   });
   const remove = useMutation({
     mutationFn: async () => {
       await api.DELETE("/api/v1/ws/{ws}/node-styles", { params: { path: { ws }, query: { id } } });
     },
-    onSuccess: () => {
-      setLabel("");
-      setUseColor(false);
-      setTooltip("");
-      return done("Style removed.");
-    },
+    onSuccess: () => done("Style removed."),
   });
   const busy = save.isPending || remove.isPending;
   const error = save.error?.message ?? remove.error?.message;

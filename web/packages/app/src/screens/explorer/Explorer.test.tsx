@@ -1002,10 +1002,27 @@ describe("explorer", () => {
     focusManager.setFocused(true);
     await waitFor(() => expect(label.value).toBe("New"));
     expect((within(form).getByRole("checkbox", { name: "Colour" }) as HTMLInputElement).checked).toBe(true);
+    // Once the user types, a change from elsewhere leaves their edits alone, and Save sends them.
+    await user.clear(label);
+    await user.type(label, "Mine");
+    styles.held["py:app/area.py:total_area"] = { label: "Theirs", color: null, tooltip: null };
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "function total_area in app/area.py (in focus), labelled Theirs" }),
+      ).toBeTruthy(),
+    );
+    expect(label.value).toBe("Mine");
     focusManager.setFocused(undefined);
+    await user.click(within(form).getByRole("button", { name: "Save" }));
+    expect((await within(form).findByRole("status")).textContent).toBe("Saved.");
+    expect(styles.writes.at(-1)?.body).toEqual({ label: "Mine", color: "#112233", tooltip: "From elsewhere" });
+    // Saved values stay in the form, never the ones from before the save.
+    expect(label.value).toBe("Mine");
     await user.click(within(form).getByRole("button", { name: "Remove style" }));
     expect((await within(form).findByRole("alert")).textContent).toMatch(/Could not change the style\. disk full/);
-    expect(label.value).toBe("New");
+    expect(label.value).toBe("Mine");
   });
 
   it("shows the file tree in the rail", async () => {
