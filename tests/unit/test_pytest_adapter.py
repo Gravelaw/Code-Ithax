@@ -325,7 +325,13 @@ def test_per_test_coverage_from_one_run(tmp_path: Path) -> None:
     (root / "shapes.py").write_text(SHAPES)
     (root / "test_shapes.py").write_text(
         "import pytest\nfrom shapes import double\n\n\n@pytest.fixture\ndef two():\n    return double(1)\n\n\n"
-        "def test_double(two):\n    assert two == 2\n"
+        "def test_double(two):\n    assert two == 2\n\n\ndef test_three(three):\n    assert three == 3\n"
+    )
+    (root / "conftest.py").write_text("import pytest\n\n\n@pytest.fixture\ndef three():\n    return 3\n")
+    (root / "tests").mkdir()
+    (root / "tests" / "helpers.py").write_text("def one():\n    return 1\n")
+    (root / "test_helped.py").write_text(
+        "import sys\nsys.path.insert(0, 'tests')\nfrom helpers import one\n\n\ndef test_one():\n    assert one() == 1\n"
     )
     project = SubProject(root, ".", "python")
     adapter = PytestAdapter(venv_python(root))
@@ -335,6 +341,8 @@ def test_per_test_coverage_from_one_run(tmp_path: Path) -> None:
     assert got["test_calc.py::TestCalc::test_later"] == {}  # skipped: ran no project code
     # A fixture's code counts for the test that used it; test files are never in the coverage.
     assert got["test_shapes.py::test_double"] == {"calc.py": [2], "shapes.py": [5]}
+    assert got["test_shapes.py::test_three"] == {}  # a conftest fixture is test code
+    assert got["test_helped.py::test_one"] == {}  # so is a helper under tests/
     assert "test_broken.py" not in got and not (root / ".coverage").exists()
     double = Case("test_shapes.py::test_double", "pytest", "test_shapes.py")
     assert adapter.run_with_coverage(project, double, RunOptions()) == {"calc.py": [2], "shapes.py": [5]}
@@ -351,6 +359,10 @@ def test_coverage_needs_coverage_py_in_the_project(tmp_path: Path, monkeypatch: 
     monkeypatch.setenv("PYTHONPATH", str(block.parent))
     adapter = PytestAdapter(venv_python(root))
     with pytest.raises(RuntimeError, match=r"coverage\.py is not installed"):
+        adapter.batch_coverage(SubProject(root, ".", "python"), [], RunOptions())
+    monkeypatch.delenv("PYTHONPATH")
+    (root / "conftest.py").write_text("import not_a_module_anywhere\n")  # pytest stops before the plugin starts
+    with pytest.raises(RuntimeError, match=r"(?s)wrote no coverage \(exit \d+\): .*not_a_module_anywhere"):
         adapter.batch_coverage(SubProject(root, ".", "python"), [], RunOptions())
 
 

@@ -652,7 +652,10 @@ an async iterator, while jobs run on worker threads with no event loop.
   is `{file: [lines]}` relative to the project folder, without test files. pytest measures a batch in
   one run: our plugin starts the project's own coverage.py, when `CODEITHAX_PYTEST_COVERAGE` names an
   output file, and switches its dynamic context to each test's node id from setup to teardown; lines
-  run at import time belong to no test. This replaces the architecture's `--cov --cov-context=test`
+  run at import time belong to no test, and test code (test files, conftest.py, test folders, by the
+  Python adapter's rule) is left out. The plugin sets `COVERAGE_CORE` to a line tracer (`ctrace`, else
+  `pytrace`): with sys.monitoring, the default on Python 3.14, a line is reported once, to the first
+  test that ran it. This replaces the architecture's `--cov --cov-context=test`
   plus `coverage json` (two processes, and pytest-cov besides). The project needs coverage.py in its
   environment; without it the coverage run fails with that reason. A project whose own `addopts`
   starts pytest-cov runs two coverage tracers; that is not handled.

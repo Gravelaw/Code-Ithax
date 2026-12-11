@@ -168,7 +168,7 @@ class PytestAdapter:
                 closed.set()  # a no-op once pytest has finished
                 worker.join()
             if coverage is not None and not failed:
-                coverage.append(_coverage(Path(tmp)))
+                coverage.append(_coverage(Path(tmp), done[0] if done else None))
         if failed:
             raise RuntimeError(f"pytest could not start: {failed[0]}")
         res = done[0]
@@ -246,12 +246,15 @@ def _read(out: Path) -> list[dict[str, Any]]:
     return found
 
 
-def _coverage(folder: Path) -> dict[str, CoverageData]:
-    """Merge what each pytest process wrote (one file, or one per xdist worker)."""
+def _coverage(folder: Path, res: RunResult | None = None) -> dict[str, CoverageData]:
+    """Merge what each pytest process wrote (one file, or one per xdist worker). With none written, the
+    error says how pytest ended (a broken conftest, a usage error, a coverage.py too old to load)."""
     merged: dict[str, CoverageData] = {}
     files = [f for f in folder.glob("coverage*") if f.stat().st_size]
     if not files:
-        raise RuntimeError("pytest wrote no coverage (the run was stopped, or the plugin did not load)")
+        why = "the run was stopped or timed out" if res is None or res.timed_out else f"exit {res.returncode}"
+        tail = "" if res is None else (res.stderr or res.stdout).decode("utf-8", "replace").strip()[-2000:]
+        raise RuntimeError(f"pytest wrote no coverage ({why}){': ' + tail if tail else ''}")
     for f in files:
         try:
             data = json.loads(f.read_text("utf-8"))

@@ -11,8 +11,8 @@ project's own coverage.py (imported only then): each test's setup, call and tear
 context named by its node id, and at the end the lines each test ran, per project file, are written to
 that file (``.<worker id>`` added under pytest-xdist, one file per process) as
 ``{"tests": {node id: {file: [lines]}}}``, or ``{"error": ...}`` when coverage.py cannot be used. Code
-that runs at import time is in no test's context and is left out. Test files and files outside the
-project folder are left out too.
+that runs at import time is in no test's context and is left out. Test code (test files, conftest.py,
+anything under a test or tests folder) and files outside the project folder are left out too.
 """
 
 from __future__ import annotations
@@ -41,6 +41,14 @@ def pytest_configure(config: Any) -> None:
     except ImportError:
         _write_cov({"error": "coverage.py is not installed in the project's environment"})
         return
+    # sys.monitoring (coverage.py's default core on Python 3.14) reports a line once, to whichever test ran
+    # it first, so a line two tests run would count for one only: trace every line, as contexts need.
+    try:
+        from coverage.tracer import CTracer  # noqa: F401
+    except ImportError:
+        os.environ["COVERAGE_CORE"] = "pytrace"
+    else:
+        os.environ["COVERAGE_CORE"] = "ctrace"
     root = str(config.rootpath)
     _cov = coverage.Coverage(data_file=None, source=[root], config_file=False, omit=_omit(root))
     _cov.start()
@@ -53,6 +61,20 @@ def _omit(root: str) -> list[str]:
         if os.path.isfile(os.path.join(root, name, "pyvenv.cfg")) or name in {"node_modules", "site-packages"}:
             out.append(os.path.join(root, name, "*"))
     return out
+
+
+def _is_test_path(rel: str) -> bool:
+    """Test code by the Python adapter's rule (``lang/python/adapter.py`` ``is_test_path``, which this
+    file cannot import): ``test_*.py``, ``*_test.py``, ``conftest.py`` or anything under a ``test`` or
+    ``tests`` folder, so fixtures and helpers are not code under test."""
+    *folders, name = rel.split("/")
+    stem = name.rsplit(".", 1)[0]
+    return (
+        stem.startswith("test_")
+        or stem.endswith("_test")
+        or stem == "conftest"
+        or bool({"test", "tests"} & set(folders))
+    )
 
 
 def _write_cov(obj: dict[str, Any]) -> None:
@@ -74,7 +96,7 @@ def pytest_unconfigure(config: Any) -> None:
     tests: dict[str, dict[str, list[int]]] = {}
     for path in data.measured_files():
         rel = _rel(path, root)
-        if rel.startswith("../") or os.path.isabs(rel) or rel in _test_files:
+        if rel.startswith("../") or os.path.isabs(rel) or rel in _test_files or _is_test_path(rel):
             continue
         for line, contexts in data.contexts_by_lineno(path).items():
             for ctx in contexts:
