@@ -188,6 +188,10 @@ def test_one_result_per_test_and_stopping_early_stops_pytest(tmp_path: Path) -> 
     while not pid.exists() and time.monotonic() < deadline:
         time.sleep(0.05)
     it.close()  # the caller stops early: the generator stops pytest and waits for it to end
+    try:  # Windows ends a killed process a moment later; it is still gone well before the 60 s sleep
+        psutil.Process(int(pid.read_text())).wait(timeout=10)
+    except psutil.NoSuchProcess:
+        pass
     assert not psutil.pid_exists(int(pid.read_text()))
 
 
