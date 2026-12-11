@@ -745,7 +745,7 @@ architecture names Roaring bitmaps, which would add a dependency before any set 
 - Coverage is user data, measured at a cost, so it stays across index rebuilds. A symbol whose ID
   changes loses its coverage until the test is measured again.
 - Coverage is not checked against file hashes yet. A test's coverage is from its last run, even if a
-  file has changed since then.
+  file has changed since then. (Replaced by addendum 3.)
 - Addendum (covers edges, 2026-12-11): `covers` edges (high, resolver coverage) are derived from
   these rows on every index pass, after discovery and after a coverage job, as ADR-33 does for `tests`
   edges, writing only what changed. They run from the test's own symbol, or from its file's module when
@@ -759,3 +759,9 @@ architecture names Roaring bitmaps, which would add a dependency before any set 
   `coverage_links(symbol_id)` (state.db version 3, a migration that keeps every row), and a test counts
   on both sides (`/tests/for` and the status as well as `/tests/links`) even when its framework gives
   it no file.
+- Addendum 3 (stale coverage, 2026-12-11): each row keeps the content hash the index had for its
+  symbol's file when it was measured (`coverage_links.file_hash`). The lines are positions in that
+  content, so once the file changes the row is stale: `/tests/coverage` serves it with `stale: true`,
+  and it gives no `covers` edge and no coverage link or status until the test is measured again. Rows
+  from before this addendum have no hash and are stale. Rules out re-mapping old lines onto new
+  content: measuring again is the only way back.

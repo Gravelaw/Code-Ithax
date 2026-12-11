@@ -188,6 +188,7 @@ CREATE TABLE test_runs (
 );
 CREATE TABLE coverage_links (
   test_id TEXT, symbol_id TEXT, lines BLOB, line_ratio REAL, run_id TEXT,  -- lines: packed uint32 (ADR-34)
+  file_hash BLOB,  -- content hash of the symbol's file when measured; another hash = stale
   PRIMARY KEY (test_id, symbol_id)
 );
 CREATE INDEX coverage_links_by_symbol ON coverage_links(symbol_id);  -- the tests covering a symbol
@@ -304,7 +305,7 @@ Known issues to handle: GoogleTest JSON listing with a filter leaves empty suite
 
 1. **Static pass** (after every index pass and precise job, ADR-33). A test is a symbol marked as a test, a C++ test macro (`TEST(...)`), or the module of a JavaScript, TypeScript or C++ test file with none (JavaScript tests are anonymous); import edges are not followed. Follow its active call and reference edges one or two steps into non-test code. Add `tests` edges at the lowest confidence on the way.
 2. **Naming pass.** Match `test_foo` to `foo`, `FooTest` and `TestFoo` to `Foo`, and `test_foo.py`, `foo_test.cpp` or `foo.test.ts` to the `foo` module, when one symbol or file in the language matches (a C++ header and its source count as one). Add low-confidence `tests` edges. Both passes are worked out again from the whole index, writing only what changed.
-3. **Coverage pass** (on demand, as a `tests.coverage` job, ADR-34). Measure each test's coverage (a batch in one run where the framework can), give each line to the innermost symbol around it, and write `coverage_links`. `covers` edges (high, resolver coverage) from each still-discovered test's symbol, or its file's module, to each symbol it ran are worked out from those rows after every index pass, discovery and coverage job, writing only what changed.
+3. **Coverage pass** (on demand, as a `tests.coverage` job, ADR-34). Measure each test's coverage (a batch in one run where the framework can), give each line to the innermost symbol around it, and write `coverage_links`. `covers` edges (high, resolver coverage) from each still-discovered test's symbol, or its file's module, to each symbol it ran are worked out from those rows after every index pass, discovery and coverage job, writing only what changed. A row whose symbol's file has changed since it was measured is stale (its lines may have moved): it is served with `stale: true` and links nothing until the test is measured again.
 4. **Cache.** Coverage for a test is reused until the test or any file it covered changes content hash.
 
 **Status per symbol.** A code symbol is `failing` when a linked test's last result failed, `passing` when one passed and none failed, `not_run` otherwise, and untested with no link. A test class stands for its tests and a test module for its file's tests.
