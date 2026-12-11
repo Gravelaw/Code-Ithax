@@ -338,6 +338,8 @@ class ErrorSummaryOut(BaseModel):
     first_seen: str
     last_seen: str
     count: int  # times this path was traced (TRACE-10)
+    test_id: str | None = None  # the failing test it was captured from, last time (TRACE-01); None: pasted
+    run_id: str | None = None  # that test run's job ID
 
 
 class ErrorOut(ErrorSummaryOut):

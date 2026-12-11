@@ -1540,6 +1540,19 @@ history is slow, so it cannot be redone on every request, and it must not run th
   frame's file by its name alone" in the consequences above for that one case: the name must be
   unique in the index. Errors from these reports have `lang` `cpp`. Not yet: demangling with
   llvm-cxxfilt, sanitizer frames whose paths hold spaces, Windows debuggers (WinDbg, Visual Studio).
+- Addendum 3 (errors from failing tests, TRACE-01): a test run stores the error of each failing test
+  whose result carries a stack, with source `test` and the test's ID and the run's job ID (`errors.test_id`
+  and `run_id`, state.db version 15; a repeat takes the latest test and run). A pytest result's stack is
+  pytest's long report, which ADR-50 already reads. A JavaScript result's stack (`    at` lines) gives the
+  frames; the type is the one the message's first line names (`TypeError: ...`, `AssertionError
+  [ERR_ASSERTION]: ...`), else `Error` (Mocha's `expected 2 to equal 3`, Jest's `expect(received).toBe(...)`),
+  and the message is the rest of it, kept whole, so a matcher's `Expected: 3` line is never the type. A stack no parser reads (a C++ assertion with no frames) stores no error. The
+  errors are stored at the end of the run, after its results, and each is announced as `error.traced`;
+  the run's result counts them (`errors`). A result the runner made up for a test that never reported
+  (stopped, timed out, could not start) stores none: it says nothing about the code. Their calls are
+  runtime evidence as a pasted trace's are (ADR-53 addendum), with one edge sync for the run, not one per
+  failure. Rules out: errors from block runs until the block runner exists (Phase 4), and asking before
+  storing a failing test's error: the run was asked for, on trusted code.
 
 ## ADR-51 Entry points are index facts; execution flows are walked over call edges on request
 
@@ -1701,4 +1714,13 @@ history is slow, so it cannot be redone on every request, and it must not run th
   the flows whose edges they cover as observed (ADR-51), so a pasted trace can confirm a flow. The calls
   are checked and stored, and the edges synced, under the workspace's index lock, as an index pass is. Rules out: evidence from frames
   separated by library code (a callback through a framework) until the framework's call is known.
+- Addendum 2 (reviews of #196): a `<module>` frame is module-level code when no function, method or test
+  holds its line, and then stands for the module (a line such as `app = create_app()` holds only a
+  variable, which the frame never names). A call already kept against the same content of both files is
+  not stored again and syncs no edges, so a repeated error costs no sync. The work waits for an index pass
+  that is running, so `POST /errors` and `trace_error` can take as long as that pass: the frames must be
+  checked against one index. Rules out: taking evidence back. Deleting an error keeps its calls, so a
+  mistaken paste (a trace from another branch whose function kept its name and lines) leaves high runtime
+  edges until either file changes; telling which other run or error also showed a call needs a run in the
+  key of `observed_calls`, which this does not add.
 
