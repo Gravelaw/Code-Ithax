@@ -287,7 +287,10 @@ def test_a_helper_in_a_cpp_test_file_runs_that_files_tests(tmp_path: Path) -> No
         index_workspace(ws.root, ws.store)
         test = "googletest:build/foo_test::Foo.Bar"
         ws.store.replace_tests("googletest", "", [Row(test, None, "Foo.Bar", "foo_test.cpp", 4, {}, "runnable")])
-        edit = "--- a/foo_test.cpp\n+++ b/foo_test.cpp\n@@ -2 +2 @@\n-int helper() { return 0; }\n+int helper() { return 1; }\n"
+        edit = (
+            "--- a/foo_test.cpp\n+++ b/foo_test.cpp\n@@ -2 +2 @@\n"
+            "-int helper() { return 0; }\n+int helper() { return 1; }\n"
+        )
         out = services.impact(wid, diff=edit)
         assert [c["name"] for c in out["changed"]] == ["helper"]
         assert [(t["id"], t["reason"]) for t in out["tests"]] == [(test, "changed")]
