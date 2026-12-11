@@ -617,6 +617,9 @@ def test_mocha_lines_reads_each_literal_once_and_gives_up_on_repeated_titles() -
             '  foo.\n    it("chained");',
             '  xit("pending"); xspecify("also pending");',
             '  it("caf\\u00e9 \\x41\\u{1F600}\\0"); it("bad \\u12");',
+            "  // Checks the area.",
+            '  it("after a comment", () => {}); // done.',
+            '  it("after another", () => {});',
             "});",
             'describe("B", () => { test.skip("same", () => {}); it("t\\\\x", () => {}); });',
         ]
@@ -628,7 +631,9 @@ def test_mocha_lines_reads_each_literal_once_and_gives_up_on_repeated_titles() -
         "pending": 9,
         "also pending": 9,
         "caf\u00e9 A\U0001f600\x00": 10,
-        "t\\x": 12,
+        "after a comment": 12,
+        "after another": 13,
+        "t\\x": 15,
     }
 
 
