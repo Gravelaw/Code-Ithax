@@ -595,3 +595,26 @@ def test_mocha_does_not_ignore_by_a_glob_whose_folder_part_matches_a_neighbour(t
         "--ignore",
         "u?v,w?/a.spec.js",
     ]
+
+
+def test_mocha_tests_get_the_line_where_the_file_writes_their_title() -> None:
+    # Mocha's JSON gives no line: a title written once as a literal in its file gives it.
+    root = REPORTS.parent / "project"
+    raw = report("mocha-dry.json").replace(b"/work/proj", root.as_posix().encode())
+    cases = Mocha().parse_discovery(raw, SubProject(root, "proj", "node"))
+    assert [c.line for c in cases] == [5, 9, 12, 13]
+
+
+def test_mocha_lines_reads_each_literal_once_and_gives_up_on_repeated_titles() -> None:
+    source = "\n".join(
+        [
+            'describe("A", () => {',
+            '  it("same", () => {});',
+            "  it.only('it\\'s \"quoted\"', () => {});",
+            "  specify(`a\\nb`, () => {});",
+            "  submit('not a test');",
+            "});",
+            'describe("B", () => { test.skip("same", () => {}); it("t\\\\x", () => {}); });',
+        ]
+    )
+    assert runners.mocha_lines(source) == {"same": None, 'it\'s "quoted"': 3, "a\nb": 4, "t\\x": 7}

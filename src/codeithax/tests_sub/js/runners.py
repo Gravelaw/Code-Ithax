@@ -37,7 +37,9 @@ REPORT = "report.json"
 # A Mocha hook's full title: `<suite titles> "before each" hook for "<test>"` (or after/all, or
 # `hook in "<suite>"`; a named hook function adds `: <name>` after `hook`). A root hook has no
 # suite part.
-_HOOK = re.compile(r'^(?:(.*?) )?"(before|after) (?:each|all)" hook(?:: .*?)?(?: for "(.*)"| in ".*")?$')
+_HOOK = re.compile(
+    r'^(?:(.*?) )?"(before|after) (?:each|all)" hook(?:: .*?)?(?: for "(.*)"| in ".*")?$', re.DOTALL
+)  # DOTALL: Mocha keeps a newline in a title
 # Mocha reads --ignore as a glob (minimatch). A character class makes `[ ] ( ) * ?` literal on
 # every platform. `!` is literal except at the start, and braces are literal unless a group
 # holds `,` or `..` (checked against Mocha 12); those cannot go in a class, so they become `?`
@@ -277,9 +279,31 @@ class Jest(JsRunner):
         return assertion_results(data, project.root) if isinstance(data, dict) else []
 
 
+# `it("title"`, `test('title'`, `specify.only(`title``: a Mocha test's own title as a string literal.
+_MOCHA_CALL = re.compile(
+    r"""\b(?:it|test|specify)(?:\.(?:only|skip))?\s*\(\s*"""
+    r"""(?:'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\$]|\\.)*)`)""",
+    re.DOTALL,
+)
+_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "\n": ""}
+_MAX_SOURCE = 2_000_000
+
+
+def mocha_lines(source: str) -> dict[str, int | None]:
+    """The line of each test title written once as a literal in `source`; None for a title
+    written more than once (two suites with one test name), which a title alone cannot place."""
+    out: dict[str, int | None] = {}
+    for m in _MOCHA_CALL.finditer(source):
+        raw = next(g for g in m.groups() if g is not None)
+        title = re.sub(r"\\(.)", lambda e: _ESCAPES.get(e.group(1), e.group(1)), raw, flags=re.DOTALL)
+        out[title] = None if title in out else source.count("\n", 0, m.start()) + 1
+    return out
+
+
 class Mocha(JsRunner):
     """Mocha's JSON names a test only by its full title (titles joined by spaces) and gives no
-    line, so a Mocha test ID is `file::full title` and its line is left to the static linker."""
+    line, so a Mocha test ID is `file::full title`, and its line is where the file writes its own
+    title as a literal, when it does so once (`mocha_lines`)."""
 
     files_in_order = True
 
@@ -324,10 +348,24 @@ class Mocha(JsRunner):
         return out
 
     def parse_discovery(self, raw: bytes | str, project: SubProject) -> list[TestCase]:
-        return [
-            make_case(self.framework, f, [t["fullTitle"]], None)
-            for f, t in self._tests(load_json(raw), project, "tests")
-        ]
+        lines: dict[str, dict[str, int | None]] = {}
+        cases = []
+        for f, t in self._tests(load_json(raw), project, "tests"):
+            if f not in lines:
+                lines[f] = self._lines(project.root / f)
+            title = t.get("title")
+            line = lines[f].get(title) if isinstance(title, str) else None
+            cases.append(make_case(self.framework, f, [t["fullTitle"]], line))
+        return cases
+
+    @staticmethod
+    def _lines(path: Path) -> dict[str, int | None]:
+        try:
+            if path.stat().st_size > _MAX_SOURCE:
+                return {}
+            return mocha_lines(path.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            return {}
 
     def run_command(self, project: SubProject, tests: list[TestCase], scratch: Path) -> Command:
         out = scratch / REPORT
