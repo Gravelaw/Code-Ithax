@@ -100,9 +100,10 @@ combined graph and code view in the browser app (ADPT-06, #97).
    marked; a moved function found by its name), repeats grouped by path, secrets redacted; REST
    `/errors`, MCP `trace_error` (#177). Node and V8 stacks (ADR-50 addendum) and the #177 minor (#182).
    C++ sanitizer reports and gdb and lldb backtraces (ADR-50 addendum 2) and the #182 minors (#185).
-   Suspects ranked on request (TRACE-05, ADR-52) and the #185 minors (#190). In review: the error path
-   on the graph (TRACE-04 server side, ADR-53; the screen is the frontend's) and the #190 minors.
-   Next: runtime edges from traces (TRACE-08), errors captured from failing tests (TRACE-01). Calls seen in JS and C++ runs stay optional (G2 asks
+   Suspects ranked on request (TRACE-05, ADR-52) and the #185 minors (#190). The error path on the graph
+   (TRACE-04 server side, ADR-53; the screen is the frontend's) and the #190 minors (#194). In review:
+   runtime edges from traces (TRACE-08, ADR-53 addendum) and the #194 minors. Next: errors captured
+   from failing tests (TRACE-01). Calls seen in JS and C++ runs stay optional (G2 asks
    only for pytest's). The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 6. Module clusters on the server (ADPT-01; C++ lane). Done (#155, ADR-43): Louvain clusters per
    sub-project stored in `index.db` (INDEX_SCHEMA_VERSION 26) and computed again only when a
@@ -349,7 +350,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] Adopted features, part 2 (clean-room): execution flows with framework entry points and coverage confirmation (done: ADR-51, `GET /flows`, `GET /flows/trace`, MCP `list_entry_points` and `trace_flow`; entry points are the tool `list_entry_points`, not a resource), flow-aware change detection (done: `POST /impact`, MCP `impact`, ADR-51 addendum), read-only query_graph MCP tool (done: `POST /query`, MCP `query_graph`, ADR-51 addendum 2); clusters through the `list_clusters` tool (ADR-47)
 
-- [ ] *In progress.* Error tracing: trace parsers (Python, Node with source maps, C++ sanitizers and debuggers), frame-to-symbol mapping, error path on the graph, runtime edges from traces, suspect ranking (coverage, changes, data writes, missing tests), Errors screen, trace_error MCP tool, secret redaction (ADR-50 and its addenda, suspects ADR-52, error path ADR-53). Open: Node source maps, runtime edges from traces
+- [ ] *In progress.* Error tracing: trace parsers (Python, Node with source maps, C++ sanitizers and debuggers), frame-to-symbol mapping, error path on the graph, runtime edges from traces, suspect ranking (coverage, changes, data writes, missing tests), Errors screen, trace_error MCP tool, secret redaction (ADR-50 and its addenda, suspects ADR-52, error path ADR-53). Open: Node source maps, errors captured from failing tests
 
 ### Phase 4: Block runner, precise mode and LLM features
 

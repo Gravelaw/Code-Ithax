@@ -397,6 +397,7 @@ class ErrorGraphEdgeOut(BaseModel):
 class ErrorGraphOut(BaseModel):
     error_id: str
     path: list[str]  # symbol IDs, outermost first; the last raised the error
+    gaps: list[int]  # positions in path whose step follows left-out frames (library, unmapped, gone): no edge to it
     nodes: list[ErrorGraphNodeOut]
     edges: list[ErrorGraphEdgeOut]
     truncated: bool  # some path symbol had more than ``around`` callers, data or tests

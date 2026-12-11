@@ -29,6 +29,7 @@ describe("error path layout", () => {
     const g: ErrorGraph = {
       error_id: "e1",
       path: ["main", "run", "area"],
+      gaps: [],
       truncated: false,
       nodes: [
         node("main", "path", 0),
@@ -73,13 +74,13 @@ describe("error path layout", () => {
   });
 
   it("draws nothing for an error with no mapped step, and a straight line between steps", () => {
-    expect(layoutPath({ error_id: "e1", path: [], nodes: [node("x", "caller")], edges: [], truncated: false })).toEqual(
-      {
-        placed: [],
-        width: 3 * SIZE.colW + 2 * SIZE.colGap,
-        height: 0,
-      },
-    );
+    expect(
+      layoutPath({ error_id: "e1", path: [], gaps: [], nodes: [node("x", "caller")], edges: [], truncated: false }),
+    ).toEqual({
+      placed: [],
+      width: 3 * SIZE.colW + 2 * SIZE.colGap,
+      height: 0,
+    });
     const a = { x: 10, y: 0, w: 100, column: 1 };
     const b = { x: 10, y: 50, w: 100, column: 1 };
     expect(stepLine(a, b)).toBe(`M60 ${SIZE.row - 4} L60 50`);
@@ -89,6 +90,7 @@ describe("error path layout", () => {
     const g: ErrorGraph = {
       error_id: "e1",
       path: ["a", "b", "a", "c"],
+      gaps: [],
       truncated: false,
       nodes: [node("a", "path", 0), node("b", "path", 1), node("c", "path", 3), node("t", "test")],
       edges: [edge("a", "b"), edge("b", "a"), edge("a", "c"), edge("t", "c", "tests")],
