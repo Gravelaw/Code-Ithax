@@ -203,6 +203,20 @@ class ClusterRow:
     folder: str
     members: tuple[str, ...]
     input_key: str
+    auto_name: str = ""  # the computed name when the user renamed the cluster, else ""
+    pinned: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ClusterOverride:
+    """A user's rename or pin of a module cluster, in state.db (ADR-47). ``members`` are the cluster's
+    files when it was last matched: a pinned cluster keeps them, a renamed one is found again by them."""
+
+    id: str
+    subproject: str
+    name: str | None
+    pinned: bool
+    members: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -1910,6 +1924,27 @@ class Store:
         with self.tx() as c:
             keep = sorted(subprojects)
             c.execute(f"DELETE FROM idx.clusters WHERE subproject NOT IN ({','.join('?' * len(keep))})", keep)
+
+    def cluster_overrides(self) -> list[ClusterOverride]:
+        """Every rename and pin of a module cluster (ADR-47), by id."""
+        return [
+            ClusterOverride(
+                str(r[0]), str(r[1]), None if r[2] is None else str(r[2]), bool(r[3]), tuple(json.loads(r[4]))
+            )
+            for r in self._read("SELECT id, subproject, name, pinned, members FROM cluster_overrides ORDER BY id")
+        ]
+
+    def put_cluster_override(self, row: ClusterOverride, replaces: str | None = None) -> None:
+        """Store a rename or pin (under ``replaces``' id when it moved to another cluster); one with
+        neither a name nor a pin is removed."""
+        with self.tx() as c:
+            c.execute("DELETE FROM cluster_overrides WHERE id IN (?, ?)", (row.id, replaces or row.id))
+            if row.name is not None or row.pinned:
+                c.execute(
+                    "INSERT INTO cluster_overrides(id, subproject, name, pinned, members, updated_at) "
+                    "VALUES (?,?,?,?,?,?)",
+                    (row.id, row.subproject, row.name, int(row.pinned), json.dumps(list(row.members)), now()),
+                )
 
     def symbol_counts(self) -> dict[str, int]:
         """Path -> number of symbols in the file (its module symbol included)."""

@@ -77,15 +77,29 @@ class Cluster:
     members: tuple[str, ...]  # file paths, sorted
 
 
-def input_key(files: Iterable[str], links: Iterable[tuple[str, str, int]]) -> str:
-    """A digest of one sub-project's clustering input: its files and weighted links. The clusters of a
-    sub-project are computed again only when this changes."""
+def input_key(
+    files: Iterable[str],
+    links: Iterable[tuple[str, str, int]],
+    names: Mapping[str, Sequence[str]] | None = None,
+    pinned: Iterable[Cluster] = (),
+) -> str:
+    """A digest of one sub-project's clustering input: its files, weighted links, the symbol names of
+    its files (they name the clusters) and its pinned clusters. The clusters of a sub-project are
+    computed again only when this changes."""
     h = hashlib.sha256()
-    for f in sorted(files):
+    files = sorted(files)
+    for f in files:
         h.update(f.encode() + b"\0")
     h.update(b"\1")
     for a, b, n in sorted(links):
         h.update(f"{a}\0{b}\0{n}\0".encode())
+    h.update(b"\1")
+    for f in files:
+        for word in sorted((names or {}).get(f, ())):
+            h.update(f"{f}\0{word}\0".encode())
+    h.update(b"\1")
+    for c in sorted(pinned, key=lambda c: c.id):
+        h.update(("\0".join([c.id, *sorted(c.members)]) + "\1").encode())
     return h.hexdigest()
 
 
@@ -125,10 +139,13 @@ def _communities(files: Sequence[str], links: Sequence[tuple[str, str, int]]) ->
         if a != b:
             graph.add_edge(a, b, weight=graph.get_edge_data(a, b, {"weight": 0})["weight"] + n)
     cap = max(MIN_HUB_DEGREE, len(files) // HUB_SHARE)
-    hubs = sorted(n for n, d in graph.degree() if d > cap)
+    # At most one file in HUB_SHARE (at least one) is a hub, the most linked first, so a dense group of
+    # files is still split by Louvain rather than taken out of it whole.
+    over = sorted((-d, n) for n, d in graph.degree() if d > cap)
+    hubs = sorted(n for _d, n in over[: max(1, len(files) // HUB_SHARE)])
     rest = graph.subgraph(n for n in graph if n not in set(hubs))
     found = [set(c) for c in nx.community.louvain_communities(rest, weight="weight", seed=SEED)]
-    # One-file communities (files with no links) are grouped by folder instead.
+    # One-file communities (files with no links to other non-hub files) are grouped by folder instead.
     groups = [c for c in found if len(c) > 1]
     loose: dict[str, set[str]] = {}
     for c in found:
@@ -167,12 +184,26 @@ def cluster_files(
     names: Mapping[str, Sequence[str]],
     previous: Sequence[Cluster] = (),
     taken: Iterable[str] = (),
+    pinned: Sequence[Cluster] = (),
 ) -> list[Cluster]:
     """The clusters of one sub-project's files. ``links`` are (file, file, weight) within it, ``names``
-    the symbol names of each file, ``previous`` the clusters it had (whose ids are kept by overlap) and
-    ``taken`` the ids other sub-projects use."""
-    groups = [sorted(g) for g in _communities(files, links)]
-    used = set(taken)
+    the symbol names of each file, ``previous`` the clusters it had (whose ids are kept by overlap),
+    ``taken`` the ids other sub-projects use and ``pinned`` the clusters the user pinned: they keep
+    their id and those of their files that still exist, and the other files are clustered without them."""
+    present = set(files)
+    fixed: list[tuple[str, list[str]]] = []
+    held: set[str] = set()
+    for pin in sorted(pinned, key=lambda c: c.id):
+        members = sorted(set(pin.members) & present - held)
+        if members:
+            fixed.append((pin.id, members))
+            held |= set(members)
+    free = [f for f in files if f not in held]
+    groups = [
+        sorted(g) for g in _communities(free, [(a, b, n) for a, b, n in links if a not in held and b not in held])
+    ]
+    used = set(taken) | {cid for cid, _m in fixed}
+    previous = [old for old in previous if old.id not in used]
     # Greedy matching by overlap, largest first, so a cluster that grows or shrinks keeps its id.
     pairs = sorted(
         (
@@ -190,9 +221,12 @@ def cluster_files(
             used.add(old_id)
     out: list[Cluster] = []
     seen_names: Counter[str] = Counter()
-    for i, members in sorted(enumerate(groups), key=lambda e: (-len(e[1]), e[1][0])):
+    chosen = [(cid, members) for cid, members in fixed]
+    for i, members in enumerate(groups):
         cid = ids.get(i) or _new_id(subproject, members, used)
         used.add(cid)
+        chosen.append((cid, members))
+    for cid, members in sorted(chosen, key=lambda e: (-len(e[1]), e[1][0])):
         folder = folder_of(members)
         name = _name(folder, members, names)
         seen_names[name] += 1

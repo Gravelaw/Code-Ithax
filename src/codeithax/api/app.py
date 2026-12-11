@@ -69,6 +69,11 @@ class SharingIn(BaseModel):
     enabled: bool
 
 
+class ClusterPatch(BaseModel):
+    name: str | None = None  # '' gives back the computed name
+    pinned: bool | None = None
+
+
 class AgentRunTests(BaseModel):
     test_ids: list[str] | None = None
     symbol_id: str | None = None
@@ -499,6 +504,12 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         """Module clusters (ADPT-01) with a file under a path prefix, largest first, with their files."""
         return await call(services.clusters, ws, prefix)
 
+    @app.patch("/api/v1/ws/{ws}/clusters/{cluster_id}", response_model=m.ClusterOut)
+    async def update_cluster(ws: str, cluster_id: str, body: ClusterPatch) -> dict[str, Any]:
+        """Rename a module cluster ('' gives back the computed name), or pin it so that it keeps its
+        files when the clusters are computed again (ADPT-01, ADR-47). Kept in state.db."""
+        return await call(services.update_cluster, ws, cluster_id, body.name, body.pinned)
+
     # -- WebSocket (ADR-19): hello/capabilities, request/response, events with seq/since ----------
     RPC: dict[str, Callable[..., Any]] = {
         "list_workspaces": services.list_workspaces,
@@ -514,6 +525,7 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         "focus_graph": services.focus_graph,
         "module_graph": services.module_graph,
         "clusters": services.clusters,
+        "update_cluster": services.update_cluster,
         "file_status": services.file_status,
         "start_index": services.start_index,
         "start_precise": services.start_precise,

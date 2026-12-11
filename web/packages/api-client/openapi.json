@@ -275,6 +275,9 @@
       },
       "ClusterOut": {
         "properties": {
+          "auto_name": {
+            "type": "string"
+          },
           "files": {
             "type": "integer"
           },
@@ -293,6 +296,12 @@
           "name": {
             "type": "string"
           },
+          "pinned": {
+            "type": "boolean"
+          },
+          "renamed": {
+            "type": "boolean"
+          },
           "subproject": {
             "type": "string"
           },
@@ -303,12 +312,40 @@
         "required": [
           "id",
           "name",
+          "auto_name",
+          "renamed",
+          "pinned",
           "subproject",
           "folder",
           "files",
           "symbols",
           "members"
         ],
+        "type": "object"
+      },
+      "ClusterPatch": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pinned": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
         "type": "object"
       },
       "ClustersOut": {
@@ -3357,6 +3394,63 @@
           }
         },
         "summary": "Clusters"
+      }
+    },
+    "/api/v1/ws/{ws}/clusters/{cluster_id}": {
+      "patch": {
+        "description": "Rename a module cluster ('' gives back the computed name), or pin it so that it keeps its\nfiles when the clusters are computed again (ADPT-01, ADR-47). Kept in state.db.",
+        "operationId": "update_cluster_api_v1_ws__ws__clusters__cluster_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cluster_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClusterPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClusterOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Cluster"
       }
     },
     "/api/v1/ws/{ws}/definition": {

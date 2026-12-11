@@ -188,3 +188,128 @@ def test_file_and_folder_views_tag_nodes_without_computing_clusters(
     assert tagged["pay/p4.py"] is None  # not in the clusters as last computed
     services.module_graph(wid, level="cluster")
     assert writes == [""]  # the cluster view did
+
+
+def test_a_dense_group_is_split_by_louvain_not_taken_out_whole_as_hubs() -> None:
+    left = [f"left/f{i:02}.py" for i in range(60)]
+    right = [f"right/f{i:02}.py" for i in range(60)]
+    links = [*_ring(left, 1), *_ring(right, 1), (left[0], right[0], 1)]  # every file has degree 59 or more
+    out = cluster_files("", left + right, links, {})
+    assert sorted(c.members for c in out) == [tuple(left), tuple(right)]
+
+
+def test_the_input_key_covers_symbol_names_and_pins() -> None:
+    base = gc.input_key(A, LINKS, NAMES)
+    assert gc.input_key(A, LINKS, NAMES) == base
+    assert gc.input_key(A, LINKS, {**NAMES, A[0]: ["Basket"]}) != base  # a rename with the same links
+    assert gc.input_key(A, LINKS, NAMES, [Cluster("c1", "", "", "", (A[0],))]) != base
+
+
+def test_a_pinned_cluster_keeps_its_id_and_files() -> None:
+    pin = Cluster("cpinned", "", "", "", (A[0], A[1], B[0], "gone.py"))
+    out = cluster_files("", A + B, LINKS, NAMES, pinned=[pin])
+    held = next(c for c in out if c.id == "cpinned")
+    assert held.members == (A[0], A[1], B[0])  # files that no longer exist drop out
+    rest = [c for c in out if c.id != "cpinned"]
+    assert sorted(c.members for c in rest) == [tuple(A[2:]), tuple(B[1:])]  # the others clustered without it
+    assert not {p for c in rest for p in c.members} & set(held.members)
+    # An old cluster with the pinned id is not matched again.
+    again = cluster_files("", A + B, LINKS, NAMES, previous=out, pinned=[pin])
+    assert again == out
+
+
+def test_renames_and_pins_are_kept_while_clusters_are_computed_again(ws: tuple[Services, str, Path]) -> None:
+    services, wid, root = ws
+    listing = services.clusters(wid)["clusters"]
+    cart = next(c for c in listing if "cart/m0.py" in c["members"])
+    renamed = services.update_cluster(wid, cart["id"], name="  Shopping   cart ")
+    assert (renamed["name"], renamed["auto_name"], renamed["renamed"], renamed["pinned"]) == (
+        "Shopping cart",
+        cart["name"],
+        True,
+        False,
+    )
+    graph = services.module_graph(wid, level="cluster")
+    assert next(n for n in graph["nodes"] if n["id"] == f"cluster:{cart['id']}")["name"] == "Shopping cart"
+    # An index rebuild loses the stored clusters, so a cluster that also gained a file gets a new id:
+    # the rename moves with it, to the cluster that shares most of its files.
+    (root / "cart" / "m4.py").write_text("from cart.m0 import f0\n\ndef f4():\n    return f0()\n")
+    store = services.workspaces.get(wid).store
+    index_workspace(services.workspaces.get(wid).root, store)
+    store.replace_clusters("", [])
+    grown = next(c for c in services.clusters(wid)["clusters"] if "cart/m0.py" in c["members"])
+    assert grown["id"] != cart["id"] and "cart/m4.py" in grown["members"]
+    assert grown["name"] == "Shopping cart" and grown["renamed"]
+    stored = services.workspaces.get(wid).store.cluster_overrides()
+    assert [(o.id, o.members) for o in stored] == [(grown["id"], tuple(grown["members"]))]  # it followed
+    # '' gives the computed name back, and with no pin the override is gone.
+    back = services.update_cluster(wid, grown["id"], name="")
+    assert (back["name"], back["renamed"]) == (grown["auto_name"], False)
+    assert services.workspaces.get(wid).store.cluster_overrides() == []
+
+
+def test_a_pinned_cluster_keeps_its_files_when_links_change(ws: tuple[Services, str, Path]) -> None:
+    services, wid, root = ws
+    pay = next(c for c in services.clusters(wid)["clusters"] if "pay/p0.py" in c["members"])
+    assert services.update_cluster(wid, pay["id"], pinned=True)["pinned"]
+    # p3 now calls only the cart files: unpinned, it would move to the cart cluster.
+    (root / "pay" / "p3.py").write_text(
+        "".join(f"from cart.m{i} import f{i}\n" for i in range(4)) + "\ndef g3():\n    return f0() + f1() + f2()\n"
+    )
+    (root / "pay" / "p2.py").write_text("def g2():\n    return 2\n")
+    index_workspace(services.workspaces.get(wid).root, services.workspaces.get(wid).store)
+    after = next(c for c in services.clusters(wid)["clusters"] if c["id"] == pay["id"])
+    assert sorted(after["members"]) == sorted(pay["members"]) and after["pinned"]
+    unpinned = services.update_cluster(wid, pay["id"], pinned=False)
+    assert not unpinned["pinned"] and services.workspaces.get(wid).store.cluster_overrides() == []
+
+
+def test_a_symbol_rename_renames_the_cluster(ws: tuple[Services, str, Path]) -> None:
+    services, wid, root = ws
+    before = next(c for c in services.clusters(wid)["clusters"] if "pay/p0.py" in c["members"])
+    for i in range(4):  # the same links, other symbol words
+        (root / "pay" / f"p{i}.py").write_text(
+            f"from pay.p{(i + 1) % 4} import invoice{(i + 1) % 4}\n\n"
+            f"def invoice{i}():\n    return invoice{(i + 1) % 4}()\n"
+        )
+    index_workspace(services.workspaces.get(wid).root, services.workspaces.get(wid).store)
+    after = next(c for c in services.clusters(wid)["clusters"] if "pay/p0.py" in c["members"])
+    assert after["id"] == before["id"] and after["name"] != before["name"] and "invoice" in after["name"]
+
+
+def test_changing_an_unknown_cluster_or_a_long_name_is_refused(ws: tuple[Services, str, Path]) -> None:
+    services, wid, _ = ws
+    with pytest.raises(CodeIthaxError) as e:
+        services.update_cluster(wid, "nope", name="x")
+    assert e.value.code == "not_found"
+    some = services.clusters(wid)["clusters"][0]["id"]
+    with pytest.raises(CodeIthaxError) as e:
+        services.update_cluster(wid, some, name="x" * 201)
+    assert e.value.code == "bad_request"
+
+
+def test_each_store_computes_under_its_own_lock(tmp_path: Path) -> None:
+    from codeithax.services import clusters as sc
+
+    one, two = Store(tmp_path / "a"), Store(tmp_path / "b")
+    try:
+        assert sc._lock(one) is sc._lock(one) and sc._lock(one) is not sc._lock(two)
+    finally:
+        one.close()
+        two.close()
+
+
+async def test_list_clusters_over_mcp(ws: tuple[Services, str, Path]) -> None:
+    import json
+
+    from codeithax.mcp.server import LocalBackend, build_mcp
+
+    services, wid, _ = ws
+    cart = next(c for c in services.clusters(wid)["clusters"] if "cart/m0.py" in c["members"])
+    services.update_cluster(wid, cart["id"], name="Shop")
+    res = await build_mcp(LocalBackend(services)).call_tool("list_clusters", {"workspace": wid, "path_prefix": "cart"})
+    sc = getattr(res, "structuredContent", None)
+    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    got = {c["id"]: (c["name"], c["auto_name"]) for c in out["clusters"]}
+    assert got[cart["id"]] == ("Shop", cart["name"])
+    assert all(any(p.startswith("cart/") for p in c["members"]) for c in out["clusters"])
