@@ -15,6 +15,26 @@ function setup() {
     const body = (() => {
       if (url.pathname === "/api/v1/hello") return { version: "0.1.0" };
       if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
+      if (url.pathname === "/api/v1/ws/w1/graph/modules" && url.searchParams.get("cluster") === "gone") return "404";
+      if (url.pathname === "/api/v1/ws/w1/graph/modules" && url.searchParams.get("cluster"))
+        return {
+          path_prefix: url.searchParams.get("prefix") ?? "",
+          level: "file",
+          nodes: [n("app/api/routes.py"), n("lib/shapes.py")],
+          edges: [{ src: "app/api/routes.py", dst: "lib/shapes.py", kind: "calls", count: 3 }],
+          truncated: false,
+        };
+      if (url.pathname === "/api/v1/ws/w1/graph/modules" && url.searchParams.get("level") === "cluster")
+        return {
+          path_prefix: url.searchParams.get("prefix") ?? "",
+          level: "cluster",
+          nodes: [
+            { ...n("cluster:c1"), name: "api routes", folder: "app/api" },
+            { ...n("cluster:gone"), name: "shapes", folder: "" },
+          ],
+          edges: [{ src: "cluster:c1", dst: "cluster:gone", kind: "calls", count: 4 }],
+          truncated: true,
+        };
       if (url.pathname === "/api/v1/ws/w1/graph/modules")
         return url.searchParams.get("level") === "file"
           ? {
@@ -39,6 +59,11 @@ function setup() {
             };
       return {};
     })();
+    if (body === "404")
+      return new Response(JSON.stringify({ title: "not found", status: 404, detail: "no cluster gone" }), {
+        status: 404,
+        headers: { "content-type": "application/problem+json" },
+      });
     return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
   }) as unknown as typeof globalThis.fetch;
   render(
@@ -134,5 +159,56 @@ describe("overview", () => {
         "Only the 2 files with the most symbols are shown. Switch to Folders, or type a folder path above, and open a folder box to see the files in it.",
       ),
     ).toBeTruthy();
+  });
+
+  it("shows module clusters by name, opens one to list all its files, and goes back (ADPT-01)", async () => {
+    const user = userEvent.setup();
+    const requests = setup();
+    await screen.findByRole("button", { name: /^app\/api: / });
+    const path = screen.getByRole("textbox", { name: /Folder path/ });
+    await user.type(path, "app{Enter}");
+    await user.click(screen.getByRole("radio", { name: "Clusters" }));
+    const box = await screen.findByRole("button", { name: "api routes: 2 files, 9 symbols" });
+    expect(box.getAttribute("title")).toBe("api routes, in app/api");
+    expect(screen.getByRole("button", { name: "shapes: 2 files, 9 symbols" }).getAttribute("title")).toBe(
+      "shapes, in the project root",
+    );
+    expect(screen.getByText(/Only the 2 largest clusters are shown/)).toBeTruthy();
+    const asked = requests.filter((u) => u.searchParams.get("level") === "cluster").at(-1);
+    expect(asked?.searchParams.get("prefix")).toBe("app");
+    // The table names clusters, not their ids.
+    await user.click(screen.getByRole("button", { name: "Show as table" }));
+    expect(screen.getByRole("row", { name: /api routes shapes calls 4/ })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Show as graph" }));
+    await user.click(screen.getByRole("button", { name: "api routes: 2 files, 9 symbols" }));
+    // An opened cluster lists all its files, wherever they are.
+    expect(await screen.findByRole("button", { name: /^lib\/shapes.py: / })).toBeTruthy();
+    const files = requests.filter((u) => u.searchParams.get("cluster")).at(-1);
+    expect(files?.searchParams.get("cluster")).toBe("c1");
+    expect(files?.searchParams.get("level")).toBe("file");
+    expect(files?.searchParams.get("prefix")).toBe("");
+    const crumbs = screen.getByRole("navigation", { name: "Path" });
+    expect(crumbs.textContent).toBe("Project / Clusters / api routes");
+    await user.click(within(crumbs).getByRole("button", { name: "Clusters" }));
+    expect(await screen.findByRole("button", { name: "api routes: 2 files, 9 symbols" })).toBeTruthy();
+    expect(
+      requests
+        .filter((u) => u.searchParams.get("level") === "cluster")
+        .at(-1)
+        ?.searchParams.get("prefix"),
+    ).toBe("app");
+  });
+
+  it("says when an opened cluster is gone and offers the clusters again", async () => {
+    const user = userEvent.setup();
+    setup();
+    await screen.findByRole("button", { name: /^app\/api: / });
+    await user.click(screen.getByRole("radio", { name: "Clusters" }));
+    await user.click(await screen.findByRole("button", { name: "shapes: 2 files, 9 symbols" }));
+    expect(
+      await screen.findByText(/Could not load this cluster's files: the clusters may have changed\./),
+    ).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Show the clusters again" }));
+    expect(await screen.findByRole("button", { name: "api routes: 2 files, 9 symbols" })).toBeTruthy();
   });
 });

@@ -138,6 +138,35 @@ jobs:
           enable-cache: true
       - run: uv sync --locked
       - run: uv run python scripts/bench_index.py --check 5300
+      # The same budgets on 5,300 generated C++ files (106,001 lines: headers with include chains,
+      # `using`, overloads), so the C++ scope tier and store checks stay within them (ADR-41).
+      - run: uv run python scripts/bench_index.py --check --cpp 5300
+
+  # Dogfood (build plan principle 4): index this repository, which holds Python, TypeScript,
+  # JavaScript and C++ (its test fixtures), on every run, the nightly one included.
+  # scripts/dogfood.py exits 1 when a file fails or a language has no symbols.
+  dogfood:
+    runs-on: ubuntu-latest
+    steps:
+      # This repository uses SHA-256 object IDs. actions/checkout creates a SHA-1 repository and then
+      # cannot fetch a 64-character commit ID ("couldn't find remote ref"), so check out by hand.
+      - name: Checkout (SHA-256 repository)
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch -q --no-tags --depth=1 origin "$GITHUB_REF"
+          git checkout -q --detach FETCH_HEAD
+          git log --oneline -1
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run python scripts/dogfood.py
 
   # macOS jobs run one after the other: this account only gets one macOS runner at a time,
   # and a second parallel macOS job waited until GitHub cancelled it. A macOS runner often takes

@@ -288,6 +288,15 @@ class NoteOut(BaseModel):
     anchor_state: str  # attached | moved (found again after a move or rename) | needs_review
 
 
+class NotesSyncOut(BaseModel):
+    enabled: bool
+    read: int | None = None  # notes updated or added from their files
+    written: int | None = None  # files written from notes
+    deleted: int | None = None  # notes whose file someone removed
+    skipped: int | None = None  # files that are not valid notes, left alone
+    missing: int | None = None  # synced notes whose file is gone, kept: only an explicit sync deletes them
+
+
 class NotesOut(BaseModel):
     items: list[NoteOut]
     total: int

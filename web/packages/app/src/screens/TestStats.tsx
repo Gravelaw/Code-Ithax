@@ -21,7 +21,9 @@ const groupName = (by: GroupBy, key: string, prefix: string) => {
   if (by === "language") return LANGUAGES[key] ?? key;
   if (by !== "folder") return key || "(unknown)";
   if (prefix === "") return key || "(top level)";
-  return key === prefix ? "(right here)" : key;
+  if (key === prefix) return "(right here)";
+  // A file as the filter: its tests carry the file's folder, which holds the file, not the other way round.
+  return prefix.startsWith(`${key}/`) ? "(this file)" : key;
 };
 
 const fmt = new Intl.NumberFormat("en");

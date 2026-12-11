@@ -65,6 +65,10 @@ class NotePatch(BaseModel):
     symbol_id: str | None = None  # move the note to another symbol
 
 
+class SharingIn(BaseModel):
+    enabled: bool
+
+
 class ClusterPatch(BaseModel):
     name: str | None = None  # '' gives back the computed name
     pinned: bool | None = None
@@ -287,6 +291,21 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
     async def add_note(ws: str, body: NoteIn) -> dict[str, Any]:
         """A new open note on a symbol (NOTE-01), anchored by its ID, fingerprint and text (NOTE-02)."""
         return await call(services.add_note, ws, body.symbol_id, body.body, body.tags, body.author)
+
+    @app.get("/api/v1/ws/{ws}/notes/sharing", response_model=m.NotesSyncOut, response_model_exclude_none=True)
+    async def notes_sharing(ws: str) -> dict[str, Any]:
+        """Whether notes are shared through git as `.codeithax/notes/<id>.json` files (NOTE-04)."""
+        return await call(services.notes_sharing, ws)
+
+    @app.put("/api/v1/ws/{ws}/notes/sharing", response_model=m.NotesSyncOut, response_model_exclude_none=True)
+    async def set_notes_sharing(ws: str, body: SharingIn) -> dict[str, Any]:
+        """Turn sharing through git on (the files are written and read at once) or off (they stay)."""
+        return await call(services.set_notes_sharing, ws, body.enabled)
+
+    @app.post("/api/v1/ws/{ws}/notes/sync", response_model=m.NotesSyncOut, response_model_exclude_none=True)
+    async def sync_notes(ws: str) -> dict[str, Any]:
+        """Read and write `.codeithax/notes` now, as after a pull (ADR-46)."""
+        return await call(services.sync_notes, ws)
 
     @app.get("/api/v1/ws/{ws}/notes/{note_id}", response_model=m.NoteOut)
     async def get_note(ws: str, note_id: str) -> dict[str, Any]:

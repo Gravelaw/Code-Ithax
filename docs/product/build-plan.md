@@ -50,12 +50,12 @@ combined graph and code view in the browser app (ADPT-06, #97).
    Their review minors (#117), and #117's: CTest properties that change results, probes per place
    and only for the executables a run needs. The per-workspace build command run before C++ tests
    (WS-02, ADR-36) and environment detection (uv, Poetry, conda, pnpm and yarn).
-2. Done (#143 and this PR): C++ follow-ups. `using` declarations and directives; calls looked up in
+2. Done (#143, #149 and this PR): C++ follow-ups. `using` declarations and directives; calls looked up in
    the files a file includes, with argument counts from their declarations (ADR-41); C++ in the
    benchmark (`scripts/bench_index.py --cpp`) and the dogfood check (`scripts/dogfood.py`, every
    language of this repository, C++ from its fixtures); the per-pass C++ store check bounded to what
-   the changed files touch (ADR-41 addendum). A daily CI run of `scripts/dogfood.py` and of the C++
-   benchmark needs a workflow change, which is the owner's.
+   the changed files touch (ADR-41 addendum). CI runs both (jobs `dogfood` and `bench`), on every
+   run and nightly; that workflow change waits for the owner's approval.
 3. Done (#87): CI jobs `test-sqlite-min` (the suite on SQLite 3.43.0) and `bench` (NFR-01 to NFR-03
    budgets on the 106,000-line project; on a hosted runner the focus graph took 120 ms of its 200 ms).
 4. Done (#88): `include_disputed` on every edge, reference and graph read (REST and MCP; `disputed` on
@@ -87,17 +87,17 @@ combined graph and code view in the browser app (ADPT-06, #97).
    unused functions, unreadable files, notes needing review; `GET /stats/health`, MCP
    `get_project_health`; #154). Phase 3 notes: notes on symbols kept on them by ID,
    fingerprint and text likeness after every pass, needs-review, filters (NOTE-01, -02, -03, -06;
-   ADR-45; REST `/notes`, MCP `list_notes`; #157). In review: the #157 minors (re-anchoring under the
-   index lock, peers left out of the likeness step, state.db version 9). Next: git sharing as
-   `.codeithax/notes` JSON files (NOTE-04) and MCP `add_note` under the agent policy; notes on inner
-   blocks; then labels and bookmarks (ADPT-07/08). Calls seen in JS and C++ runs stay optional (G2 asks
+   ADR-45; REST `/notes`, MCP `list_notes`; #157). The #157 minors (re-anchoring under the
+   index lock, peers left out of the likeness step, state.db version 9; #159). In review: git sharing
+   as `.codeithax/notes` JSON files (NOTE-04, ADR-46, state.db version 10) with the #159 minors. Next:
+   MCP `add_note` under the agent policy; notes on inner blocks; then labels and bookmarks (ADPT-07/08). Calls seen in JS and C++ runs stay optional (G2 asks
    only for pytest's). The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 6. Module clusters on the server (ADPT-01; C++ lane). Done (#155, ADR-43): Louvain clusters per
    sub-project stored in `index.db` (INDEX_SCHEMA_VERSION 26) and computed again only when a
    sub-project's input changes; `GET /clusters`, `level=cluster` and `cluster=` on `/graph/modules`,
    `cluster` on file and folder nodes. In review (this PR, ADR-47): renames and pins in `state.db`
    (version 11, `cluster_overrides`), `PATCH /clusters/{id}`, MCP `list_clusters`, and #155's review
-   minors. The CI change for `scripts/dogfood.py` and `bench_index.py --cpp` is #160 (owner's approval).
+   minors. CI runs `scripts/dogfood.py` and `bench_index.py --cpp` (#160).
 
 **JS test lane** (Phase 2, parallel to the backend lane)
 
@@ -146,11 +146,11 @@ combined graph and code view in the browser app (ADPT-06, #97).
    (STATS-05 web), flaky tests with each test's run history (TEST-06 web), and test counts by state
    and per framework, language or folder on Project stats (STATS-04 web), and trend lines over the
    stats snapshots (STATS-08 web) are built. A Health block on Project stats
-   (STATS-07 web) is built too. Next: module clusters on the Overview (ADPT-01, below).
+   (STATS-07 web) is built too, and the Overview by module cluster (ADPT-01 web: a Clusters level,
+   each cluster opening on all its files). Next: renaming and pinning clusters once the server stores
+   them.
 2. Custom node labels, colours and tooltips (ADPT-07) and bookmarks (ADPT-08): need per-workspace
-   storage in `state.db` and REST from the backend lane first. Module clusters (ADPT-01): the server
-   side is backend item 6 (`/clusters`, `/graph/modules?level=cluster`); next is the Overview by
-   cluster.
+   storage in `state.db` and REST from the backend lane first.
 
 ## Repository layout
 

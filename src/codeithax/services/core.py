@@ -22,7 +22,7 @@ from codeithax.index.upgrade import UpgradeReport, upgrade_calls
 from codeithax.index.watcher import Watcher
 from codeithax.precise.jedi_upgrade import close_helper, safe_for
 from codeithax.runner.jobs import JobContext, JobFailed, JobManager
-from codeithax.services import approvals, clusters, editor, health, history, notes, stats, testing, trend
+from codeithax.services import approvals, clusters, editor, health, history, notes, notes_share, stats, testing, trend
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
 from codeithax.store.repo import FileRow
 
@@ -184,11 +184,15 @@ class Services:
     def _reanchor(self, ws: Workspace) -> None:
         """Keep notes on their symbols after a pass (NOTE-02); a failure is logged and never fails the pass."""
         try:
-            with ws.index_lock:  # never against an index another pass is part way through
+            with ws.index_lock, ws.notes_lock:  # never against an index another pass is part way through
+                came = notes_share.sync(ws)[2]  # notes a pull brought, first, so they are placed too (ADR-46)
                 changed = notes.reanchor(ws)
+                came += notes_share.sync(ws)[2]  # then the files of the notes that moved
         except Exception:  # re-anchoring is a side effect of the pass: never fail it
             log.warning("re-anchoring notes failed", exc_info=True)
             return
+        if came:
+            self.bus.publish("note.updated", ws.id, notes=sorted(set(came)))
         if changed:
             self.bus.publish("note.anchor_changed", ws.id, notes=changed)
 
@@ -1028,7 +1032,11 @@ class Services:
     ) -> dict[str, Any]:  # fmt: skip
         """A new open note on a symbol."""
         self._check_id(symbol_id)
-        return notes.add(self.workspaces.get(wid), symbol_id, body, tags or [], author, author_kind)
+        ws = self.workspaces.get(wid)
+        with ws.notes_lock:
+            note = notes.add(ws, symbol_id, body, tags or [], author, author_kind)
+            notes_share.export(ws, note["id"])
+        return note
 
     def get_note(self, wid: str, note_id: str) -> dict[str, Any]:
         return notes.get(self.workspaces.get(wid), note_id)
@@ -1041,13 +1049,46 @@ class Services:
         if symbol_id is not None:
             self._check_id(symbol_id)
         ws = self.workspaces.get(wid)
-        note = notes.update(ws, note_id, body, tags, status, symbol_id)
+        with ws.notes_lock:
+            note = notes.update(ws, note_id, body, tags, status, symbol_id)
+            notes_share.export(ws, note_id)
         if symbol_id is not None:
             self.bus.publish("note.anchor_changed", ws.id, notes=[note_id])
         return note
 
     def delete_note(self, wid: str, note_id: str) -> None:
-        notes.delete(self.workspaces.get(wid), note_id)
+        ws = self.workspaces.get(wid)
+        with ws.notes_lock:
+            notes.delete(ws, note_id)
+            notes_share.export(ws, note_id)  # removes its file
+
+    def notes_sharing(self, wid: str) -> dict[str, Any]:
+        """Whether notes are shared through git as `.codeithax/notes/<id>.json` files (NOTE-04, ADR-46)."""
+        return {"enabled": notes_share.enabled(self.workspaces.get(wid))}
+
+    def set_notes_sharing(self, wid: str, enabled: bool) -> dict[str, Any]:
+        """Turn sharing through git on (writing and reading the files at once) or off."""
+        ws = self.workspaces.get(wid)
+        with ws.index_lock, ws.notes_lock:
+            got, came = notes_share.set_enabled(ws, enabled)
+        if came:
+            self.bus.publish("note.updated", ws.id, notes=came)
+        return got
+
+    def sync_notes(self, wid: str) -> dict[str, Any]:
+        """Read and write `.codeithax/notes` now, as after a pull; then place the notes that came in."""
+        ws = self.workspaces.get(wid)
+        with ws.index_lock, ws.notes_lock:
+            counts, gone, came = notes_share.sync(ws, deletions=True)
+            changed = notes.reanchor(ws)
+            came += notes_share.sync(ws)[2]
+        if came:
+            self.bus.publish("note.updated", ws.id, notes=sorted(set(came)))
+        if gone:
+            self.bus.publish("note.deleted", ws.id, notes=gone)
+        if changed:
+            self.bus.publish("note.anchor_changed", ws.id, notes=changed)
+        return {"enabled": notes_share.enabled(ws), **counts}
 
     def test_history(self, wid: str, test_id: str, limit: int = 50) -> dict[str, Any]:
         """One test's runs, newest first, with the code each ran on, and whether it is flaky (TEST-06)."""

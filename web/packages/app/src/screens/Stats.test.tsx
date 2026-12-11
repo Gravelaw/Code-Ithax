@@ -6,7 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
 import { ApiContext } from "../api.tsx";
-import { HEALTH_LIMIT } from "./HealthStats.tsx";
+import { HEALTH_LIMIT, HealthStats } from "./HealthStats.tsx";
 import { shareSeries } from "./Stats.tsx";
 import { sparkPath, TREND_LIMIT } from "./StatsTrend.tsx";
 import { TestStats } from "./TestStats.tsx";
@@ -194,6 +194,10 @@ function setup(trend: unknown = TREND) {
                   ],
                 }
               : {}),
+            // A file as the filter: its tests carry the file's folder.
+            ...(prefix === "tests/test_a.py"
+              ? { folder: [{ key: "tests", tests: { ...counts, passed: 1, runnable: 1, discovered: 1 } }] }
+              : {}),
           }[url.searchParams.get("group_by") ?? ""],
           functions: 40,
           tested: 30,
@@ -291,6 +295,11 @@ describe("project stats", () => {
         "(right here)",
         "tests/unit",
       ]),
+    );
+    await user.clear(field);
+    await user.type(field, "tests/test_a.py{Enter}");
+    await waitFor(async () =>
+      expect((await rows("Tests by folder")).slice(1).map((r) => r.split("|")[0])).toEqual(["(this file)"]),
     );
     expect(
       requests
@@ -490,5 +499,42 @@ describe("shareSeries", () => {
     expect((screen.getByRole("searchbox", { name: "Folder or file" }) as HTMLInputElement).value).toBe("");
     releaseW2();
     expect(await screen.findByText("1 of 4 in the project")).toBeTruthy();
+  });
+
+  it("starts another workspace's health afresh: no folder, none of the last one's counts", async () => {
+    const user = userEvent.setup();
+    let releaseW2: () => void = () => {};
+    const fetch = (async (req: Request) => {
+      const url = new URL(req.url);
+      if (url.pathname.startsWith("/api/v1/ws/w2/")) await new Promise<void>((go) => (releaseW2 = go));
+      const w1 = url.pathname.startsWith("/api/v1/ws/w1/");
+      const body = {
+        path_prefix: url.searchParams.get("prefix") ?? "",
+        cycles: { count: w1 ? 5 : 0, files: w1 ? 12 : 0, items: [] },
+        unused: { count: 0, items: [] },
+        unreadable: { count: 0, failed: 0, items: [] },
+        notes_needing_review: 0,
+      };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    }) as unknown as typeof globalThis.fetch;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const api = createApiClient({ baseUrl: "http://127.0.0.1:1", fetch });
+    const view = (ws: string) => (
+      <QueryClientProvider client={client}>
+        <ApiContext.Provider value={api}>
+          <HealthStats ws={ws} />
+        </ApiContext.Provider>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view("w1"));
+    const field = screen.getByRole("searchbox", { name: "Folder or file" });
+    await user.type(field, "app{Enter}");
+    expect(await screen.findByText("12 files under app")).toBeTruthy();
+    rerender(view("w2"));
+    // While w2 loads, w1's counts are gone and the folder is cleared.
+    expect(screen.queryByText("12 files under app")).toBeNull();
+    expect((screen.getByRole("searchbox", { name: "Folder or file" }) as HTMLInputElement).value).toBe("");
+    releaseW2();
+    expect((await screen.findAllByText("none in the project")).length).toBeGreaterThan(0);
   });
 });

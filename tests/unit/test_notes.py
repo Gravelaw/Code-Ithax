@@ -4,6 +4,7 @@ NOTE-06; ADR-45)."""
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -269,6 +270,42 @@ def test_a_same_body_twin_that_was_there_all_along_is_not_a_move(tmp_path: Path,
     assert services.get_note(wid, note)["anchor_state"] == "needs_review"
 
 
+def test_a_note_follows_its_symbol_when_a_duplicate_suffix_renumbers(tmp_path: Path, services: Services) -> None:
+    root = tmp_path / "proj"
+    root.mkdir()
+    first = "    def f(x):\n        return x + 1\n"
+    second = "    def f(x):\n        return x * 2\n"
+    (root / "m.py").write_text(f"if X:\n{first}else:\n{second}")
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    note = services.add_note(wid, make_id("py", "m.py", "f~2"), "x")["id"]
+    (root / "m.py").write_text(f"if X:\n    pass\nelse:\n{second}")  # the second f is now plain f
+    _index(services, wid)
+    got = services.get_note(wid, note)
+    assert (got["anchor_symbol"], got["anchor_state"]) == (make_id("py", "m.py", "f"), "moved")
+
+
+def test_a_note_with_peers_stored_as_a_list_is_placed_and_refreshed(tmp_path: Path, services: Services) -> None:
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "m.py").write_text(
+        "class A:\n    def run(self):\n        return 1\n\n\nclass B:\n    def run(self):\n        return 1\n"
+    )
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    note = services.add_note(wid, make_id("py", "m.py", "A.run"), "x")["id"]
+    ws = services.workspaces.get(wid)
+    listed = sorted(ws.store.get_note(note)["anchor_peers"])
+    ws.store.update_note(note, {"anchor_peers": listed})  # as state.db 9 stored them: IDs only
+    (root / "m.py").write_text("class B:\n    def run(self):\n        return 1\n")
+    _index(services, wid)
+    assert services.get_note(wid, note)["anchor_state"] == "needs_review"  # a listed peer stays a twin
+    other = services.add_note(wid, make_id("py", "m.py", "B.run"), "y")["id"]
+    ws.store.update_note(other, {"anchor_peers": ["py:m.py:B"]})
+    _index(services, wid)
+    assert isinstance(ws.store.get_note(other)["anchor_peers"], dict)  # refreshed with fingerprints
+
+
 def test_a_note_stored_before_peers_gets_them_on_the_next_pass(tmp_path: Path, services: Services) -> None:
     root = _project(tmp_path)
     wid = str(services.open_workspace(root)["id"])
@@ -280,3 +317,191 @@ def test_a_note_stored_before_peers_gets_them_on_the_next_pass(tmp_path: Path, s
     _index(services, wid)
     peers = ws.store.get_note(note)["anchor_peers"]
     assert peers is not None and make_id("py", "pkg/calc.py", "other") in peers
+
+
+def test_notes_shared_through_git_files(tmp_path: Path, services: Services) -> None:
+    root = _project(tmp_path)
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    folder = root / ".codeithax" / "notes"
+    weigh = make_id("py", "pkg/calc.py", "weigh")
+    before = services.add_note(wid, weigh, "Made before sharing", ["t"])
+    assert not folder.exists()  # sharing is off until turned on
+    assert services.notes_sharing(wid) == {"enabled": False}
+
+    got = services.set_notes_sharing(wid, True)
+    assert got == {"enabled": True, "read": 0, "written": 1, "deleted": 0, "skipped": 0, "missing": 0}
+    path = folder / f"{before['id']}.json"
+    doc = json.loads(path.read_text())
+    assert doc["body"] == "Made before sharing" and doc["anchor"]["symbol"] == weigh and doc["format_version"] == 1
+    assert path.read_text().endswith("}\n") and '\n  "body"' in path.read_text()  # one field per line
+
+    # edits here are written at once; a deletion here removes the file
+    services.update_note(wid, before["id"], body="Edited here")
+    assert json.loads(path.read_text())["body"] == "Edited here"
+    gone = services.add_note(wid, weigh, "Short-lived")["id"]
+    assert (folder / f"{gone}.json").exists()
+    services.delete_note(wid, gone)
+    assert not (folder / f"{gone}.json").exists()
+
+    # a pull changes one note, adds another and removes a third
+    doc["body"], doc["updated_at"] = "Edited by a teammate", "2999-01-01T00:00:00.000+00:00"
+    path.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n")
+    theirs = dict(doc, id="ab" * 16, body="Their new note")
+    (folder / f"{theirs['id']}.json").write_text(json.dumps(theirs, indent=2, sort_keys=True) + "\n")
+    third = services.add_note(wid, weigh, "Removed upstream")["id"]
+    (folder / f"{third}.json").unlink()
+    (folder / ("cd" * 16 + ".json")).write_text("{not json")
+    (folder / "evil.json").write_text(json.dumps(dict(doc, id="evil")))
+    bad = dict(doc, id="ef" * 16, anchor=dict(doc["anchor"], peers="not a list"))
+    (folder / f"{bad['id']}.json").write_text(json.dumps(bad))
+    seq = services.bus.seq
+    got = services.sync_notes(wid)
+    assert got == {"enabled": True, "read": 2, "written": 0, "deleted": 1, "skipped": 3, "missing": 0}
+    events = {e.type: e.data["notes"] for e in services.bus.since(seq) or [] if e.type.startswith("note.")}
+    assert events["note.updated"] == sorted([before["id"], theirs["id"]]) and events["note.deleted"] == [third]
+    assert services.get_note(wid, before["id"])["body"] == "Edited by a teammate"
+    assert services.get_note(wid, theirs["id"])["body"] == "Their new note"
+    with pytest.raises(CodeIthaxError):
+        services.get_note(wid, third)
+    assert services.sync_notes(wid)["read"] == 0  # nothing new the second time
+
+    # both sides changed (here, as when a re-anchor ran before the pull was read): the newer edit wins
+    ws = services.workspaces.get(wid)
+    ws.store.update_note(theirs["id"], {"body": "Mine, newer", "updated_at": "2998-01-01T00:00:00.000+00:00"})
+    stale = dict(theirs, body="Theirs, older", updated_at="2000-01-01T00:00:00.000+00:00")
+    (folder / f"{theirs['id']}.json").write_text(json.dumps(stale, indent=2, sort_keys=True) + "\n")
+    assert services.sync_notes(wid)["written"] == 1
+    assert json.loads((folder / f"{theirs['id']}.json").read_text())["body"] == "Mine, newer"
+
+    # a note that moves is written again after the pass
+    calc = root / "pkg" / "calc.py"
+    calc.write_text(calc.read_text().replace("def weigh(", "def weighted(").replace("total = 0", "total = 0.0"))
+    _index(services, wid)
+    assert json.loads(path.read_text())["anchor"] == json.loads(path.read_text())["anchor"] | {
+        "symbol": make_id("py", "pkg/calc.py", "weighted"),
+        "state": "moved",
+    }
+
+    # off: files stay, nothing more is written; on again: every note written afresh, none lost
+    assert services.set_notes_sharing(wid, False)["enabled"] is False
+    services.update_note(wid, before["id"], body="Not written")
+    assert json.loads(path.read_text())["body"] != "Not written"
+    for f in folder.glob("*.json"):
+        f.unlink()
+    got = services.set_notes_sharing(wid, True)
+    assert got["deleted"] == 0 and got["written"] == 2
+    assert json.loads(path.read_text())["body"] == "Not written"
+
+
+def test_notes_sharing_over_rest(tmp_path: Path, services: Services) -> None:
+    from fastapi.testclient import TestClient
+
+    from codeithax.api.app import create_app
+
+    root = _project(tmp_path)
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    token, port = "t" * 40, 47138
+    auth = {"Authorization": f"Bearer {token}"}
+    with TestClient(create_app(services, token, port), base_url=f"http://127.0.0.1:{port}") as c:
+        assert c.get(f"/api/v1/ws/{wid}/notes/sharing", headers=auth).json() == {"enabled": False}
+        r = c.put(f"/api/v1/ws/{wid}/notes/sharing", json={"enabled": True}, headers=auth)
+        assert r.json()["enabled"] is True
+        assert c.post(f"/api/v1/ws/{wid}/notes/sync", headers=auth).json()["read"] == 0
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="links need extra rights on Windows")
+def test_shared_note_files_never_lead_out_of_the_workspace(tmp_path: Path, services: Services) -> None:
+    root = _project(tmp_path)
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    weigh = make_id("py", "pkg/calc.py", "weigh")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    victim = outside / "victim.txt"
+    victim.write_text("keep me")
+    (root / ".codeithax").mkdir()
+    (root / ".codeithax" / "notes").symlink_to(outside, target_is_directory=True)  # a committed link
+    services.set_notes_sharing(wid, True)
+    services.add_note(wid, weigh, "a note")
+    assert sorted(p.name for p in outside.iterdir()) == ["victim.txt"]  # nothing written through the link
+
+    (root / ".codeithax" / "notes").unlink()
+    note = services.add_note(wid, weigh, "another")["id"]
+    folder = root / ".codeithax" / "notes"
+    doc = json.loads((folder / f"{note}.json").read_text())
+    (folder / f"{note}.json").unlink()
+    (folder / f"{note}.json").symlink_to(victim)  # a file link: replaced, never written through
+    services.update_note(wid, note, body="edited")
+    assert victim.read_text() == "keep me" and not (folder / f"{note}.json").is_symlink()
+    linked = "ab" * 16
+    (folder / f"{linked}.json").symlink_to(outside / "theirs.json")
+    (outside / "theirs.json").write_text(json.dumps(dict(doc, id=linked), indent=2, sort_keys=True))
+    got = services.sync_notes(wid)
+    assert got["skipped"] == 1 and got["read"] == 0  # a linked file is never read
+    with pytest.raises(CodeIthaxError):
+        services.get_note(wid, linked)
+
+
+def test_a_missing_notes_folder_deletes_no_note(tmp_path: Path, services: Services) -> None:
+    root = _project(tmp_path)
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    weigh = make_id("py", "pkg/calc.py", "weigh")
+    services.set_notes_sharing(wid, True)
+    kept = [services.add_note(wid, weigh, f"note {i}")["id"] for i in range(2)]
+    folder = root / ".codeithax" / "notes"
+    saved = {p.name: p.read_bytes() for p in folder.iterdir()}
+    for p in folder.iterdir():  # a checkout of a branch without the folder, or git clean
+        p.unlink()
+    folder.rmdir()
+    _index(services, wid)  # a pass never deletes
+    got = services.sync_notes(wid)  # nor does an explicit sync when no note file is there at all
+    assert got["deleted"] == 0 and got["missing"] == 2
+    assert [services.get_note(wid, n)["body"] for n in kept] == ["note 0", "note 1"]
+    folder.mkdir()
+    for name, data in saved.items():  # the files come back
+        (folder / name).write_bytes(data)
+    assert services.sync_notes(wid) == {
+        "enabled": True,
+        "read": 0,
+        "written": 0,
+        "deleted": 0,
+        "skipped": 0,
+        "missing": 0,
+    }
+    (folder / f"{kept[0]}.json").unlink()  # a pull that removes one note
+    _index(services, wid)
+    assert services.get_note(wid, kept[0])["body"] == "note 0"  # a pass keeps it
+    assert services.sync_notes(wid)["deleted"] == 1  # an explicit sync deletes it
+    big = folder / f"{kept[1]}.json"
+    big.write_bytes(b" " * 1_000_001)  # there but skipped: never read as removed
+    got = services.sync_notes(wid)
+    assert got["deleted"] == 0 and got["skipped"] == 1
+    assert services.get_note(wid, kept[1])["body"] == "note 1"
+    with pytest.raises(CodeIthaxError):
+        services.get_note(wid, kept[0])
+
+
+def test_a_shared_file_cannot_replace_a_private_note_or_break_note_rules(tmp_path: Path, services: Services) -> None:
+    root = _project(tmp_path)
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    weigh = make_id("py", "pkg/calc.py", "weigh")
+    services.set_notes_sharing(wid, True)
+    folder = root / ".codeithax" / "notes"
+    shared = services.add_note(wid, weigh, "shared")["id"]
+    doc = json.loads((folder / f"{shared}.json").read_text())
+    ws = services.workspaces.get(wid)
+    private = services.add_note(wid, weigh, "private")["id"]
+    with ws.store.tx() as c:  # no route makes a private note yet
+        c.execute("UPDATE notes SET visibility='private', synced_hash=NULL WHERE id=?", (private,))
+    (folder / f"{private}.json").write_text(json.dumps(dict(doc, id=private, body="taken over")))
+    huge = "cd" * 16
+    (folder / f"{huge}.json").write_text(json.dumps(dict(doc, id=huge, body="x" * 100_001)))
+    blank = "ef" * 16
+    (folder / f"{blank}.json").write_text(json.dumps(dict(doc, id=blank, tags=[" "])))
+    got = services.sync_notes(wid)
+    assert got["skipped"] == 3 and got["read"] == 0
+    assert services.get_note(wid, private)["body"] == "private"
