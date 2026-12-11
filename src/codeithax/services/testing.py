@@ -528,6 +528,26 @@ def links_of(ws: Workspace, test_id: str) -> dict[str, Any]:
     return {"test_id": test_id, "items": items}
 
 
+def gaps(ws: Workspace, path_prefix: str, limit: int, offset: int) -> dict[str, Any]:
+    """Coverage gaps (TEST-07): the functions and methods of application code under ``path_prefix`` that
+    no discovered test is linked to (statically, by name or by fresh coverage), by path and line, with
+    how many there are of each, so the tested share follows (STATS-05)."""
+    if not 1 <= limit <= 1000 or offset < 0:
+        raise CodeIthaxError("bad_request", "limit must be 1 to 1000 and offset 0 or more")
+    prefix = path_prefix.strip("/")
+    every = ws.store.code_functions(prefix)
+    tested = status_map(ws)["symbols"]
+    untested = [s for s in every if s.id not in tested]
+    return {
+        "path_prefix": prefix,
+        "functions": len(every),
+        "tested": len(every) - len(untested),
+        "total": len(untested),
+        "offset": offset,
+        "items": [asdict(s) for s in untested[offset : offset + limit]],
+    }
+
+
 def _item(t: TestInfo) -> dict[str, Any]:
     return {
         "id": t.id, "symbol_id": t.symbol_id, "framework": t.framework, "file": t.file, "line": t.line,

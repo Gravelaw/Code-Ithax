@@ -192,7 +192,7 @@ CREATE TABLE coverage_links (
   PRIMARY KEY (test_id, symbol_id)
 );
 CREATE INDEX coverage_links_by_symbol ON coverage_links(symbol_id);  -- the tests covering a symbol
-CREATE TABLE coverage_runs (test_id TEXT PRIMARY KEY, run_id TEXT);  -- last coverage run, rows or none
+CREATE TABLE coverage_runs (test_id TEXT PRIMARY KEY, run_id TEXT NOT NULL);  -- last coverage run, rows or none
 CREATE TABLE observed_calls (  -- calls seen in a pytest coverage run (ADR-35)
   caller_path TEXT, caller_line INTEGER, caller_name TEXT, line INTEGER,
   callee_path TEXT, callee_line INTEGER, callee_name TEXT, caller_hash BLOB, callee_hash BLOB, run_id TEXT,
@@ -414,7 +414,8 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/tests, GET /ws/{ws}/tests/for?id=, GET /ws/{ws}/tests/links?test=, GET /ws/{ws}/tests/status | Tests with their last result (`last=` filters on it); tests linked to a symbol, with each link's best confidence and its types (`static`, `naming`, `coverage`); the symbols one test is linked to (from the test, its test class or its file's module; the inverse of `/tests/for`); status of every linked symbol (failing, passing, not\_run; the rest are untested) |
 | POST /ws/{ws}/tests/discover | Discover tests with the project's interpreter, as a job (trusted workspaces) |
 | POST /ws/{ws}/tests/run | Run tests by id, or all, as a job whose id is the run id |
-| POST /ws/{ws}/tests/coverage, GET /ws/{ws}/tests/coverage?test= | Measure per-test coverage of tests by id, or all, as a `tests.coverage` job; one test's covered lines per symbol with the line ratio, from its last coverage run (ADR-34; `unknown_test` for a test never discovered) |
+| POST /ws/{ws}/tests/coverage, GET /ws/{ws}/tests/coverage?test= | Measure per-test coverage of tests by id, or all, as a `tests.coverage` job; one test's covered lines per symbol with the line ratio, from its last coverage run, with `measured` and each row's `stale` (ADR-34; `unknown_test` for a test never discovered) |
+| GET /ws/{ws}/tests/gaps?prefix=&limit=&offset= | Coverage gaps (TEST-07): functions and methods of application code under a folder or file that no discovered test is linked to, by path and line, with `functions`, `tested` and `total` (untested) (MCP `coverage_gaps`) |
 | POST /ws/{ws}/blocks/{id}/run | Run a block with inputs |
 | GET, POST, PATCH, DELETE /ws/{ws}/notes | Notes |
 | GET /ws/{ws}/history/{id}, GET /ws/{ws}/diff/{id}?from=&to= | Symbol history and diff |
