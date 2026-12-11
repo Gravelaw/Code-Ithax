@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS notes (
   anchor_state TEXT NOT NULL DEFAULT 'attached', -- attached|moved|needs_review
   anchor_peers TEXT,                             -- JSON IDs of the file's other symbols when placed (ADR-45)
   synced_hash TEXT,                              -- hash of its .codeithax/notes file, last written or read (ADR-46)
+  anchor_block TEXT,                             -- JSON path, text, start, end: a note on an inner block (ADR-49)
   format_version INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS note_replies (

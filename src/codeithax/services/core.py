@@ -195,20 +195,26 @@ class Services:
         return {k: v for k, v in asdict(rep).items() if k != "written"}
 
     def _reanchor(self, ws: Workspace) -> None:
-        """Keep notes on their symbols after a pass (NOTE-02); a failure is logged and never fails the pass."""
+        """Keep notes, then bookmarks, on their symbols after a pass (NOTE-02, ADR-48). A failure is logged
+        and never fails the pass; one in bookmarks never holds back the notes' events."""
         try:
             with ws.index_lock, ws.notes_lock:  # never against an index another pass is part way through
                 came = notes_share.sync(ws)[2]  # notes a pull brought, first, so they are placed too (ADR-46)
                 changed = notes.reanchor(ws)
                 came += notes_share.sync(ws)[2]  # then the files of the notes that moved
-                marks = notes.reanchor(ws, "bookmarks")  # bookmarks are anchored as notes are (ADR-48)
         except Exception:  # re-anchoring is a side effect of the pass: never fail it
             log.warning("re-anchoring notes failed", exc_info=True)
+        else:
+            if came:
+                self.bus.publish("note.updated", ws.id, notes=sorted(set(came)))
+            if changed:
+                self.bus.publish("note.anchor_changed", ws.id, notes=changed)
+        try:
+            with ws.index_lock, ws.notes_lock:
+                marks = notes.reanchor(ws, "bookmarks")  # bookmarks are anchored as notes are (ADR-48)
+        except Exception:
+            log.warning("re-anchoring bookmarks failed", exc_info=True)
             return
-        if came:
-            self.bus.publish("note.updated", ws.id, notes=sorted(set(came)))
-        if changed:
-            self.bus.publish("note.anchor_changed", ws.id, notes=changed)
         if marks:
             self.bus.publish("bookmark.anchor_changed", ws.id, bookmarks=marks)
 

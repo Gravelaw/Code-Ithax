@@ -286,6 +286,8 @@ class NoteOut(BaseModel):
     updated_at: str
     anchor_symbol: str | None
     anchor_state: str  # attached | moved (found again after a move or rename) | needs_review
+    block_path: str | None = None  # a note on an inner block of anchor_symbol, e.g. "if[2]/for[1]" (ADR-49)
+    block_lines: list[int] | None = None  # that block's first and last line, as of the last index pass
 
 
 class NotesSyncOut(BaseModel):

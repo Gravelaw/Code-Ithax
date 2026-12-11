@@ -205,7 +205,7 @@ CREATE TABLE observed_calls (  -- calls seen in a pytest coverage run (ADR-35)
 CREATE TABLE notes (
   id TEXT PRIMARY KEY, body TEXT, tags TEXT, status TEXT, author TEXT,
   created_at TEXT, updated_at TEXT,
-  anchor_symbol TEXT, anchor_fingerprint TEXT, anchor_block_path TEXT,
+  anchor_symbol TEXT, anchor_fingerprint TEXT, anchor_block TEXT,  -- ADR-49: JSON path, text, lines
   anchor_prefix TEXT, anchor_text TEXT, anchor_suffix TEXT,
   anchor_state TEXT,               -- attached|moved|needs_review
   anchor_peers TEXT,               -- JSON: the file's other symbols when placed, ID -> body hash (ADR-45 addenda)
@@ -347,10 +347,10 @@ Each note stores four anchors. After every index of a file, the re-anchor step t
 
 1. **Symbol ID.** If the symbol still exists, the note stays. Edits inside the body do not matter.
 2. **Fingerprint.** If the ID is gone, look for a symbol with the same body hash anywhere in the workspace (a move): the one symbol of the note's language with it. If none, look for a high token similarity (0.8 or more, the symbol's own name set aside, texts of 16 tokens or more) among the old file's symbols that were not there when the note was placed (a rename). Built as ADR-45; similarity among symbols added in other files is not.
-3. **Block path and text.** For notes on inner blocks, find the block by its tree path (e.g. `if[2]`), then confirm with the stored text snippet and its prefix and suffix. Use fuzzy match if the path changed.
+3. **Block path and text.** For notes on inner blocks, find the block in the placed symbol by its path (e.g. `if[2]/for[1]`), confirmed by the stored block text (0.8 token likeness). If the path changed, take the one block of the symbol that is as alike (an exact copy, or of 16 tokens or more). Built as ADR-49; prefix and suffix context are not used.
 4. **Git rename data.** On commit, use `git diff -M` to follow file renames and update the path part of anchors.
 
-If no step matches with confidence, the note's state becomes needs\_review. It is never deleted, and it is attached again when its symbol ID returns or the user moves it. The Notes screen has a queue for these. Steps 3 and 4 are not built yet (ADR-45). Re-anchoring runs after every index pass that was not cancelled, the watcher's too, and publishes `note.anchor_changed`.
+If no step matches with confidence, the note's state becomes needs\_review. It is never deleted, and it is attached again when its symbol ID returns or the user moves it. The Notes screen has a queue for these. Step 4 is not built yet (ADR-45). Re-anchoring runs after every index pass that was not cancelled, the watcher's too, and publishes `note.anchor_changed`.
 
 ### Change tracking
 
@@ -436,7 +436,7 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/tests/summary?prefix=&group_by= | Test stats (STATS-04, STATS-05): `tests` (counts by state: discovered, runnable, broken; by last result: passed, failed, skipped, error, none; and flaky, ADR-40), `functions`, `tested`, `function_share`, `measured_files`, `executable`, `reached`, `line_share` (a share is null when there is nothing to count); with `group_by` (framework, language or folder) also `groups`, each with its `tests` counts (MCP `get_test_stats`) |
 | GET /ws/{ws}/tests/history?test=&limit= | One test's runs, newest first, each with status, duration, message, start time and `code_rev` (the indexed code it ran on), and `flaky` (TEST-06, ADR-40; MCP `get_test_history`). `GET /tests?last=flaky` lists flaky tests |
 | POST /ws/{ws}/blocks/{id}/run | Run a block with inputs |
-| GET /ws/{ws}/notes?id=&status=&state=&author=&tag=&prefix=, POST /ws/{ws}/notes, GET, PATCH, DELETE /ws/{ws}/notes/{id} | Notes on symbols: list (newest first, filtered), add (`symbol_id`, `body`, `tags`, `author`), read, edit (`body`, `tags`, `status`, or `symbol_id` to move it), delete (NOTE-01, NOTE-06, ADR-45; MCP `list_notes`, and `add_note` under the agent policy) |
+| GET /ws/{ws}/notes?id=&status=&state=&author=&tag=&prefix=, POST /ws/{ws}/notes, GET, PATCH, DELETE /ws/{ws}/notes/{id} | Notes on symbols: list (newest first, filtered), add (`symbol_id`, `body`, `tags`, `author`; a `symbol_id` that ends in a block path puts the note on that inner block, served as `block_path` and `block_lines`, ADR-49), read, edit (`body`, `tags`, `status`, or `symbol_id` to move it), delete (NOTE-01, NOTE-06, ADR-45; `id=` with a block path lists that block's notes, without one the symbol's and its blocks'; MCP `list_notes`, and `add_note` under the agent policy) |
 | GET, PUT /ws/{ws}/notes/sharing, POST /ws/{ws}/notes/sync | Git sharing of notes as `.codeithax/notes/<id>.json`: read or set the setting (`enabled`; turning it on syncs at once), and read a pull now, deleting notes whose files it removed (counts `read`, `written`, `deleted`, `skipped`, `missing`; `note.deleted` event; notes read from files publish `note.updated`) (NOTE-04, ADR-46) |
 | POST /ws/{ws}/history/walk?limit=, GET /ws/{ws}/history?id=&limit= | Read commits not read before into per-symbol changes, as a `history.walk` job (no trust needed); one symbol's timeline, newest first, followed back past renames and moves, with `walked` (commits read so far) (ADR-38; MCP `walk_history`, `get_history`) |
 | GET /ws/{ws}/diff/{id}?from=&to= | Symbol diff |
@@ -453,7 +453,7 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/node-styles, PUT, DELETE /ws/{ws}/node-styles?id= | Custom node labels (80 characters), colours (`#rrggbb`) and tooltips (2,000 characters) by symbol ID (ADPT-07, ADR-48); a PUT with none of them removes the style; `node_style.changed` events |
 | POST /ws/{ws}/query | Read-only graph query over documented views |
 
-**WebSocket /api/v1/events** pushes: index.progress, index.file\_updated, job.progress, tests.result, note.anchor\_changed, note.updated, note.deleted, error.traced, hypothesis.checked, stats.updated. The UI invalidates cached queries based on these events.
+**WebSocket /api/v1/events** pushes: index.progress, index.file\_updated, job.progress, tests.result, note.anchor\_changed, note.updated, note.deleted, bookmark.anchor\_changed, node\_style.changed, error.traced, hypothesis.checked, stats.updated. The UI invalidates cached queries based on these events.
 
 Messages on the socket (ADR-19) are JSON objects told apart by `type`. The client starts with `{"type": "hello", "since": n}`; the server answers `hello` (API version, capabilities, current `seq`), then replays missed events or sends `resync`. A request is `{"type": "request", "id", "method", "params"}` and its answer `{"type": "response", "id", "result"}` or `{..., "error"}`. An event is sent as itself: `{"type": "<event name>", "seq", "workspace", "data", "at"}`, for example `job.created` or `index.updated`. The server needs a WebSocket library (`websockets`); `codeithax doctor` checks for it.
 

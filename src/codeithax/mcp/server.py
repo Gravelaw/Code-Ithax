@@ -530,7 +530,8 @@ def build_mcp(backend: Backend) -> MCPServer:
         )
 
     @mcp.tool(
-        description="Add a note (Markdown body, optional tags) on a symbol. Notes are the user's data, so this "
+        description="Add a note (Markdown body, optional tags) on a symbol, or on one of its inner blocks "
+        "(symbol ID then a block path such as /if[2]/for[1]). Notes are the user's data, so this "
         "follows the workspace's agent policy: by default the user must allow each note in Code-Ithax. Then "
         "the answer is state 'pending' with an approval_id: tell the user, and once they allow it call "
         "add_note again with the same arguments and that approval_id. 'added' gives the note."

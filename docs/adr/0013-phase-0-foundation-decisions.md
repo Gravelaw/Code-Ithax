@@ -1260,7 +1260,7 @@ history is slow, so it cannot be redone on every request, and it must not run th
   rename together with a move to another file, or a heavy rewrite, goes to review. A cancelled pass
   never moves a note, as its index may be part way. Re-anchoring reads the files of notes whose
   symbol is gone, and each moved note's text, so its cost follows the notes that lost their symbol.
-- Rules out, for now: notes on inner blocks (block paths and text context), following git renames,
+- Rules out, for now: notes on inner blocks (block paths and text context; since built as ADR-49), following git renames,
   likeness against symbols in other files, the `.codeithax/notes` files for git sharing (NOTE-04, since
   built as ADR-46) and notes over MCP that write (since built as the ADR-37 addendum: `add_note` only).
 - Addendum (review of #157): re-anchoring holds the workspace's index lock, so it never reads an index
@@ -1402,3 +1402,37 @@ history is slow, so it cannot be redone on every request, and it must not run th
   not a rename or a move to another file (the user styles the new ID). Rules out: bookmarks in shared
   files, styles that follow renames, colours outside `#rrggbb` (theme names), and agent writes to
   either.
+
+## ADR-49 Notes on inner blocks are found by block path, confirmed by the block's text
+
+- Status: accepted (2026-12-11). Extends ADR-45 (its third anchor) and ADR-46 (the file format).
+- Problem: NOTE-01 and UC-07 allow notes on inner blocks, and the symbol ID format has a block part
+  (`.../if[2]/for[1]`), but the index holds no blocks and ADR-45 left the block anchor out. A block
+  moves within its symbol as code is added above it, and its path changes when a sibling of its kind
+  is added before it.
+- Decision:
+  - `lang/blocks.py` lists a symbol's inner blocks from a tree-sitter parse of its file, on request:
+    `if`, `for`, `while`, `do`, `try`, `with` and `match` (Python), `switch` (JS, TS, C++); a segment is
+    `<kind>[n]`, n counting from 1 the blocks of that kind directly in the same parent, in source order.
+    Nested functions, lambdas and classes are symbols of their own, so their blocks are not counted. The
+    symbol's node is the outermost function or class node that starts within its lines and ends on its
+    last line. Blocks are not stored in `index.db`: no schema change there and no cost to indexing.
+  - `state.db` version 13 adds `notes.anchor_block` (JSON path, text, first and last line; NULL for a
+    note on a whole symbol). A note's `anchor_symbol` stays the symbol, so ADR-45's steps place it
+    first; `POST /notes` (and MCP `add_note`, and a move by `PATCH`) take a symbol ID with a block path
+    and refuse one with no such block (404). Notes serve `block_path` and `block_lines`.
+  - After the symbol is placed on a pass, the block is the one at the same path whose text is at least
+    0.8 alike (token likeness), its lines and text then kept current; else the one block of the symbol
+    that is as alike, needing an exact copy for texts under 16 tokens (`moved`); else `needs_review`,
+    with the block kept, and `attached` again when it comes back. Path changes publish
+    `note.anchor_changed`.
+  - Shared files: a note on a block is written as `format_version` 2 with `anchor.block`; a note on a
+    whole symbol stays version 1. A Code-Ithax that reads only version 1 skips such a file (a skipped
+    file is never a deletion), so it never strips the block. A version 2 file needs a valid block.
+- Consequences: notes on blocks survive edits above them, new sibling blocks and symbol renames. Every
+  pass parses the files of notes on blocks once per note, which follows the number of such notes, not
+  the size of the project. A person's hand move to another block of the same symbol made between
+  re-anchoring's read and write can be overwritten, as the write checks only the symbol. Rules out:
+  blocks as graph nodes or tree rows (VIEW-03 inner blocks need their own decision), bookmarks on
+  blocks, `else` and `elif` arms as blocks of their own, and prefix or suffix context.
+
