@@ -1,0 +1,165 @@
+"""Entry points of execution flows (ADPT-02, ADR-51), found from the parse tree: facts only.
+
+A flow starts where something outside the code calls in: a ``main``, a CLI command or an HTTP route. Each
+detector reads a framework's documented way of declaring one, and only in a file that imports the
+framework, so a ``@cache.get("/x")`` in a file without FastAPI or Flask is no route. Tests are entry points
+too; the store takes them from the symbols it holds (``is_test``), so no adapter repeats them here.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+
+from tree_sitter import Node
+
+from codeithax.core.models import EdgeKind, EntryFact, FileFacts, SymbolKind
+from codeithax.lang.common import _text
+
+ROUTE_METHODS = frozenset({"get", "post", "put", "delete", "patch", "head", "options"})
+_PY_ROUTE = ROUTE_METHODS | {"route", "api_route", "websocket"}
+_CALLABLE = (SymbolKind.FUNCTION, SymbolKind.METHOD)
+
+
+def _walk(root: Node, types: frozenset[str]) -> Iterator[Node]:
+    stack = [root]  # a loop, not recursion: generated files nest deeper than Python's stack allows
+    while stack:
+        n = stack.pop()
+        if n.type in types:
+            yield n
+        stack.extend(reversed(n.named_children))
+
+
+def _frameworks(facts: FileFacts) -> set[str]:
+    """Top-level packages the file imports (``from flask import Flask``: flask; ``require("express")``:
+    express, also when the call binds no name)."""
+    names = [i.module for i in facts.imports] + [r.name for r in facts.references if r.kind == EdgeKind.IMPORTS]
+    return {n.split(".")[0].split("/")[0] for n in names if n and not n.startswith(".")}
+
+
+def _string(node: Node | None) -> str | None:
+    """The value of a plain string literal (no f-string or template substitutions), else None."""
+    if node is None or node.type not in {"string", "template_string"}:
+        return None
+    if any(c.type in {"interpolation", "template_substitution"} for c in node.named_children):
+        return None
+    return "".join(_text(c) for c in node.named_children if c.type in {"string_content", "string_fragment"})
+
+
+def _positional(args: Node | None) -> list[Node]:
+    if args is None:
+        return []
+    return [a for a in args.named_children if a.type not in {"keyword_argument", "comment"}]
+
+
+def _keyword(args: Node | None, name: str) -> Node | None:
+    for a in args.named_children if args is not None else []:
+        if a.type == "keyword_argument" and _text(a.child_by_field_name("name")) == name:
+            return a.child_by_field_name("value")
+    return None
+
+
+def _is_main_guard(cond: Node | None, names: tuple[str, str]) -> bool:
+    """``if __name__ == "__main__":`` (Python) or ``if (require.main === module)`` (Node), either order."""
+    text = "".join(_text(cond).split()).strip("()").replace("'", '"')
+    a, b = names
+    return text in {f"{a}=={b}", f"{b}=={a}", f"{a}==={b}", f"{b}==={a}"}
+
+
+# -- Python ----------------------------------------------------------------------------------------------
+
+
+def _py_methods(args: Node | None) -> str:
+    """``methods=["GET", "POST"]`` as ``GET|POST``; GET when not given (Flask's and FastAPI's default)."""
+    value = _keyword(args, "methods")
+    names = [s.upper() for c in (value.named_children if value is not None else []) if (s := _string(c))]
+    return "|".join(names) or "GET"
+
+
+def _py_decorator(dec: Node, found: set[str]) -> tuple[str, str, str] | None:
+    """(kind, framework, detail) for a route or CLI decorator, else None."""
+    expr = dec.named_children[0] if dec.named_children else None
+    args = None
+    if expr is not None and expr.type == "call":
+        args, expr = expr.child_by_field_name("arguments"), expr.child_by_field_name("function")
+    if expr is None or expr.type != "attribute":
+        return None
+    attr = _text(expr.child_by_field_name("attribute"))
+    first = _positional(args)
+    path = _string(first[0]) if first else None
+    web = [f for f in ("fastapi", "flask") if f in found]
+    if attr in _PY_ROUTE and web and path is not None and path.startswith("/"):
+        method = {"route": _py_methods(args), "api_route": _py_methods(args), "websocket": "WS"}.get(attr, attr.upper())
+        return "route", web[0], f"{method} {path}"
+    cli = [f for f in ("click", "typer") if f in found]
+    if attr in {"command", "group"} and cli:
+        name = _string(first[0]) if first else None
+        return "cli", cli[0], name or _string(_keyword(args, "name")) or ""
+    return None
+
+
+def python_entries(root: Node, facts: FileFacts) -> None:
+    """Routes (FastAPI, Flask, Django ``path``), CLI commands (click, typer) and the ``__main__`` guard."""
+    found = _frameworks(facts)
+    at = {(d.start_line, d.start_col): d.key for d in facts.definitions if d.kind in _CALLABLE}
+    for node in _walk(root, frozenset({"decorated_definition", "if_statement", "call"})):
+        line = node.start_point[0] + 1
+        if node.type == "decorated_definition":
+            key = at.get((line, node.start_point[1]))
+            for dec in (c for c in node.named_children if c.type == "decorator"):
+                hit = _py_decorator(dec, found) if key else None
+                if hit:
+                    facts.entries.append(EntryFact(*hit, line=line, target=key))
+                    break
+        elif node.type == "if_statement":
+            top = node.parent is not None and node.parent.type == "module"
+            if top and _is_main_guard(node.child_by_field_name("condition"), ("__name__", '"__main__"')):
+                facts.entries.append(EntryFact("main", "", "__main__", line, target="<module>"))
+        elif "django" in found:
+            fn = node.child_by_field_name("function")
+            if fn is not None and fn.type == "attribute":
+                fn = fn.child_by_field_name("attribute")
+            name = _text(fn)
+            args = _positional(node.child_by_field_name("arguments"))
+            route = _string(args[0]) if args else None
+            if name in {"path", "re_path"} and route is not None and len(args) > 1:
+                view = args[1]
+                if view.type in {"identifier", "attribute"}:
+                    row, col = view.start_point
+                    facts.entries.append(EntryFact("route", "django", route, row + 1, ref_col=col))
+
+
+# -- JavaScript and TypeScript ---------------------------------------------------------------------------
+
+
+def js_entries(root: Node, facts: FileFacts) -> None:
+    """Express routes whose handler is a named function (``app.get("/users", auth, listUsers)``) and the
+    ``require.main === module`` guard. An inline handler has no symbol of its own, so it is left out."""
+    express = "express" in _frameworks(facts)
+    for node in _walk(root, frozenset({"call_expression", "if_statement"})):
+        line = node.start_point[0] + 1
+        if node.type == "if_statement":
+            top = node.parent is not None and node.parent.type == "program"
+            if top and _is_main_guard(node.child_by_field_name("condition"), ("require.main", "module")):
+                facts.entries.append(EntryFact("main", "", "require.main", line, target="<module>"))
+            continue
+        fn = node.child_by_field_name("function")
+        if not express or fn is None or fn.type != "member_expression":
+            continue
+        method = _text(fn.child_by_field_name("property"))
+        args = _positional(node.child_by_field_name("arguments"))
+        path = _string(args[0]) if args else None
+        if method in ROUTE_METHODS | {"all"} and path is not None and path.startswith("/") and len(args) > 1:
+            handler = args[-1]
+            if handler.type in {"identifier", "member_expression"}:
+                row, col = handler.start_point
+                facts.entries.append(EntryFact("route", "express", f"{method.upper()} {path}", row + 1, ref_col=col))
+
+
+# -- C++ -------------------------------------------------------------------------------------------------
+
+
+def cpp_entries(facts: FileFacts) -> None:
+    """A ``main`` function at file scope (not inside a namespace or class)."""
+    for d in facts.definitions:
+        if d.name == "main" and d.kind == SymbolKind.FUNCTION and d.parent_qualname == "<module>":
+            facts.entries.append(EntryFact("main", "", "main", d.start_line, target=d.key))

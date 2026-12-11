@@ -27,6 +27,7 @@ from codeithax.services import (
     bookmarks,
     clusters,
     editor,
+    flows,
     health,
     history,
     node_styles,
@@ -827,6 +828,31 @@ class Services:
         """The module clusters (ADPT-01) with a file under ``path_prefix``, largest first, with their
         member files. Computed when the index changed since they were stored (ADR-43)."""
         return clusters.listing(self.workspaces.get(wid).store, path_prefix.strip("/"))
+
+    def entry_points(
+        self, wid: str, kind: str = "", path_prefix: str = "", limit: int = 100, offset: int = 0
+    ) -> dict[str, Any]:
+        """Where execution starts (ADPT-02, ADR-51): mains, CLI commands, HTTP routes and tests, paged."""
+        return flows.entries(self.workspaces.get(wid).store, kind, path_prefix, limit, offset)
+
+    def trace_flow(
+        self,
+        wid: str,
+        entry_id: str = "",
+        symbol_id: str = "",
+        depth: int = 3,
+        min_confidence: str = "medium",
+        limit: int = 50,
+        kinds: str = "",
+        include_disputed: bool = False,
+    ) -> dict[str, Any]:
+        """Execution flows from an entry point, or through a symbol, with coverage confirmation (ADR-51)."""
+        for sid in (entry_id, symbol_id):
+            if sid:
+                self._check_id(sid)
+        store = self.workspaces.get(wid).store
+        floor = self._confidence(min_confidence)
+        return flows.trace(store, entry_id, symbol_id, depth, floor, limit, kinds, include_disputed)
 
     def file_outline(self, wid: str, path: str) -> dict[str, Any]:
         store = self.workspaces.get(wid).store

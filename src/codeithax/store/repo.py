@@ -589,6 +589,7 @@ class Store:
             "DELETE FROM idx.edge_evidence WHERE file_id=? AND resolver IN (?, ?)",
             (file_id, int(Resolver.NAMING), int(Resolver.TREESITTER)),
         )
+        c.execute("DELETE FROM idx.entry_points WHERE file_id=?", (file_id,))
         c.execute("DELETE FROM idx.refs WHERE file_id=?", (file_id,))
         c.execute("DELETE FROM idx.imports WHERE file_id=?", (file_id,))
         c.execute("DELETE FROM idx.cpp_usings WHERE file_id=?", (file_id,))
@@ -762,6 +763,7 @@ class Store:
                 marks = ",".join("?" * len(chunk))
                 self._unresolve(c, f"how='name' AND name_sid IN ({marks})", tuple(chunk))
 
+            ref_at: dict[tuple[int, int], int] = {}  # (line, col) -> refs.id, for entry points (ADR-51)
             for r in facts.references:
                 src = new_sids.get(r.src_qualname)
                 if src is None:
@@ -786,6 +788,7 @@ class Store:
                         r.nargs,
                     ),
                 )
+                ref_at.setdefault((r.line, r.col), int(cur.lastrowid or 0))
                 if target is not None:
                     self._add_evidence(
                         c,
@@ -807,6 +810,17 @@ class Store:
             c.executemany(
                 "INSERT INTO idx.cpp_usings(file_id, scope) VALUES (?,?)",
                 [(file_id, scope) for scope in sorted(set(facts.using_scopes))],
+            )
+            # An entry names its symbol, or the reference to its handler; one the file left out is dropped.
+            entries = [
+                (file_id, new_sids.get(e.target) if e.target else None, ref_at.get((e.line, e.ref_col or 0))
+                 if e.ref_col is not None else None, e.kind, e.framework, e.detail, e.line)
+                for e in facts.entries
+            ]  # fmt: skip
+            c.executemany(
+                """INSERT INTO idx.entry_points(file_id, sid, ref_id, kind, framework, detail, line)
+                   VALUES (?,?,?,?,?,?,?)""",
+                [e for e in entries if e[1] is not None or e[2] is not None],
             )
             self._refresh_edges(c)
 
@@ -2667,6 +2681,98 @@ class Store:
                 part,
             ):
                 found.setdefault(bytes(r[0]), []).append(str(r[1]))
+        return found
+
+    # -- entry points and flows (ADPT-02, ADR-51) ----------------------------------------------------------
+
+    # Every entry point: those files declare (the symbol, or the one their handler reference is bound to)
+    # and every test function or method.
+    _ENTRIES = f"""SELECT COALESCE(ep.sid, r.dst) AS sid, ep.kind AS entry_kind, ep.framework, ep.detail,
+                          ep.file_id AS decl_file, ep.line AS decl_line
+                   FROM idx.entry_points ep LEFT JOIN idx.refs r ON r.id = ep.ref_id
+                   UNION ALL
+                   SELECT sy.sid, 'test', '', '', sy.file_id, sy.start_line FROM idx.symbols sy
+                   WHERE sy.is_test = 1 AND sy.kind IN {_RUNS}"""
+    _ENTRY_FROM = f"""FROM ({_ENTRIES}) e JOIN idx.symbols sy ON sy.sid = e.sid
+                      JOIN idx.strs si ON si.id = sy.sid JOIN idx.strs n ON n.id = sy.name_sid
+                      JOIN idx.files f ON f.id = sy.file_id JOIN idx.strs fp ON fp.id = f.path_sid
+                      JOIN idx.files df ON df.id = e.decl_file JOIN idx.strs dp ON dp.id = df.path_sid"""
+    _ENTRY_COLUMNS = """SELECT si.s, n.s, fp.s, sy.kind, sy.start_line, e.entry_kind, e.framework, e.detail, dp.s,
+                               e.decl_line"""
+
+    @staticmethod
+    def _entry(r: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": r[0],
+            "name": r[1],
+            "path": r[2],
+            "symbol_kind": _SYMBOL_NAMES[r[3]],
+            "line": r[4],
+            "kind": r[5],
+            "framework": r[6],
+            "detail": r[7],
+            "declared_at": {"path": r[8], "line": r[9]},
+        }
+
+    def entry_points(
+        self, kind: str = "", prefix: str = "", limit: int = 100, offset: int = 0
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Entry points of one kind (main, cli, route, test; empty for all) whose symbol is in a file under
+        ``prefix``, mains first, then CLI commands, routes and tests, by path and line; and how many there
+        are. An entry whose handler reference is not bound to a symbol is left out."""
+        where = """ WHERE (? = '' OR e.entry_kind = ?)
+                      AND (? = '' OR fp.s = ? OR substr(fp.s, 1, length(?) + 1) = ? || '/')"""
+        params = (kind, kind, prefix, prefix, prefix, prefix)
+        total = int(self._read("SELECT COUNT(*) " + self._ENTRY_FROM + where, params)[0][0])
+        rows = self._read(
+            f"""{self._ENTRY_COLUMNS} {self._ENTRY_FROM} {where}
+                ORDER BY CASE e.entry_kind WHEN 'main' THEN 0 WHEN 'cli' THEN 1 WHEN 'route' THEN 2 ELSE 3 END,
+                         fp.s, sy.start_line, si.s, dp.s, e.decl_line LIMIT ? OFFSET ?""",
+            (*params, limit, offset),
+        )
+        return [self._entry(r) for r in rows], total
+
+    def entries_of(self, symbol_ids: Collection[str]) -> dict[str, list[dict[str, Any]]]:
+        """Symbol ID -> the entry points it is, for those of ``symbol_ids`` that are any."""
+        found: dict[str, list[dict[str, Any]]] = {}
+        for part in _chunked(sorted(set(symbol_ids))):
+            for r in self._read(
+                f"""{self._ENTRY_COLUMNS} {self._ENTRY_FROM} WHERE si.s IN ({",".join("?" * len(part))})
+                    ORDER BY si.s, dp.s, e.decl_line""",
+                part,
+            ):
+                found.setdefault(str(r[0]), []).append(self._entry(r))
+        return found
+
+    def covered(self, symbol_ids: Collection[str]) -> set[str]:
+        """Those of ``symbol_ids`` that a test's fresh coverage ran: a ``covers`` edge reaches them (ADR-34)."""
+        found: set[str] = set()
+        for part in _chunked(sorted(set(symbol_ids))):
+            found.update(
+                str(r[0])
+                for r in self._read(
+                    f"""SELECT s.s FROM idx.strs s WHERE s.s IN ({",".join("?" * len(part))}) AND EXISTS (
+                          SELECT 1 FROM idx.edges e WHERE e.dst = s.id AND e.kind = ? AND e.state = 0)""",
+                    (*part, int(EdgeKind.COVERS)),
+                )
+            )
+        return found
+
+    def observed_calls(self, caller_ids: Collection[str]) -> set[tuple[str, str]]:
+        """(caller, callee) call edges from ``caller_ids`` that a test run saw happen (runtime evidence,
+        ADR-35)."""
+        found: set[tuple[str, str]] = set()
+        for part in _chunked(sorted(set(caller_ids))):
+            found.update(
+                (str(r[0]), str(r[1]))
+                for r in self._read(
+                    f"""SELECT a.s, b.s FROM idx.strs a JOIN idx.edges e ON e.src = a.id AND e.kind = ?
+                        JOIN idx.strs b ON b.id = e.dst
+                        WHERE a.s IN ({",".join("?" * len(part))}) AND EXISTS (
+                          SELECT 1 FROM idx.edge_evidence ev WHERE ev.edge_id = e.id AND ev.resolver = ?)""",
+                    (int(EdgeKind.CALLS), *part, int(Resolver.RUNTIME)),
+                )
+            )
         return found
 
 

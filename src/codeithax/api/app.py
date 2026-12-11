@@ -580,6 +580,28 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         """Module clusters (ADPT-01) with a file under a path prefix, largest first, with their files."""
         return await call(services.clusters, ws, prefix)
 
+    @app.get("/api/v1/ws/{ws}/flows", response_model=m.EntriesOut)
+    async def entry_points(
+        ws: str, kind: str = "", prefix: str = "", limit: int = 100, offset: int = 0
+    ) -> dict[str, Any]:
+        """Entry points of execution flows (ADPT-02, ADR-51): mains, CLI commands, HTTP routes and tests."""
+        return await call(services.entry_points, ws, kind, prefix, limit, offset)
+
+    @app.get("/api/v1/ws/{ws}/flows/trace", response_model=m.FlowsOut)
+    async def trace_flow(
+        ws: str,
+        entry: str = "",
+        id: str = "",
+        depth: int = 3,
+        min_confidence: str = "medium",
+        limit: int = 50,
+        kinds: str = "",
+        include_disputed: bool = False,
+    ) -> dict[str, Any]:
+        """The flow from an entry point (``entry``), or the flows through a symbol (``id``), each step marked
+        covered when a test ran it and each call observed when a test run saw it."""
+        return await call(services.trace_flow, ws, entry, id, depth, min_confidence, limit, kinds, include_disputed)
+
     @app.patch("/api/v1/ws/{ws}/clusters/{cluster_id}", response_model=m.ClusterOut)
     async def update_cluster(ws: str, cluster_id: str, body: ClusterPatch) -> dict[str, Any]:
         """Rename a module cluster ('' gives back the computed name), or pin it so that it keeps its
@@ -602,6 +624,8 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         "module_graph": services.module_graph,
         "clusters": services.clusters,
         "update_cluster": services.update_cluster,
+        "entry_points": services.entry_points,
+        "trace_flow": services.trace_flow,
         "file_status": services.file_status,
         "start_index": services.start_index,
         "start_precise": services.start_precise,

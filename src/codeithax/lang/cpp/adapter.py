@@ -36,6 +36,7 @@ from codeithax.core.ids import overload_tag
 from codeithax.core.models import Definition, EdgeKind, FileFacts, Reference, SymbolKind
 from codeithax.lang.base import SubProject
 from codeithax.lang.common import GENERATED_MARK, _body_hash, _count_errors, _count_lines, _first_error, _text
+from codeithax.lang.entries import cpp_entries
 
 _CPP = Language(tree_sitter_cpp.language())
 _TEXT = Query(_CPP, "(comment) @comment (raw_string_literal) @string")
@@ -304,6 +305,7 @@ class _Extractor:
                 for c in QueryCursor(_TEXT).captures(root).get("comment", [])
             )
         )
+        cpp_entries(self.facts)
         return self.facts
 
     # -- definitions ---------------------------------------------------------------

@@ -129,6 +129,20 @@ class ImportFact:
 
 
 @dataclass(slots=True)
+class EntryFact:
+    """Where execution can start (ADPT-02, ADR-51): a ``main`` guard or function, a CLI command or an HTTP
+    route. The entry is a definition of this file (``target``, its ``Definition.key``), or the symbol that the
+    reference starting at (``line``, ``ref_col``) is bound to, as for a Django URL or an Express handler."""
+
+    kind: str  # main|cli|route
+    framework: str  # e.g. fastapi, flask, django, click, typer, express; "" for a main
+    detail: str  # e.g. "GET /users/{id}", a command name, "__main__"
+    line: int
+    target: str | None = None
+    ref_col: int | None = None
+
+
+@dataclass(slots=True)
 class FileFacts:
     """Everything an adapter extracts from one file. Holds no database code."""
 
@@ -138,6 +152,7 @@ class FileFacts:
     references: list[Reference] = field(default_factory=list)
     imports: list[ImportFact] = field(default_factory=list)
     using_scopes: list[str] = field(default_factory=list)  # C++: namespaces ("" the file) with a `using`
+    entries: list[EntryFact] = field(default_factory=list)  # entry points of execution flows (ADR-51)
     parse_errors: int = 0
     parse_error: str | None = None  # the first syntax error, e.g. "syntax error near line 3, column 5"
     loc_code: int = 0
