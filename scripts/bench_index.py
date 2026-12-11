@@ -114,15 +114,21 @@ def make_cpp_project(root: Path, n: int) -> None:
         (src / f"m{i}.cpp").write_text("\n".join(source))
 
 
+def age(root: Path) -> None:
+    """Date every file a minute back, as files saved well before indexing are in a real project;
+    otherwise every file is "racy" (changed within 2 s of being read) and the one-change pass reads
+    them all again. Every file: the C++ headers and sources too."""
+    old = time.time_ns() - 60_000_000_000
+    for f in root.rglob("*"):
+        if f.is_file():
+            os.utime(f, ns=(old, old))
+
+
 def bench(n: int, cpp: bool = False) -> dict[str, float]:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "proj"
         (make_cpp_project if cpp else make_project)(root, n)
-        # Files saved well before indexing, as in a real project; otherwise every file is "racy"
-        # (changed within 2 s of being read) and the one-change pass re-reads them all.
-        old = time.time_ns() - 60_000_000_000
-        for f in root.rglob("*.py"):
-            os.utime(f, ns=(old, old))
+        age(root)
         store = Store(Path(tmp) / "data")
         t0 = time.perf_counter()
         index_workspace(root, store)
