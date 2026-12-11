@@ -294,6 +294,7 @@ class NotesSyncOut(BaseModel):
     written: int | None = None  # files written from notes
     deleted: int | None = None  # notes whose file someone removed
     skipped: int | None = None  # files that are not valid notes, left alone
+    missing: int | None = None  # synced notes whose file is gone, kept: only an explicit sync deletes them
 
 
 class NotesOut(BaseModel):

@@ -184,7 +184,7 @@ class Services:
     def _reanchor(self, ws: Workspace) -> None:
         """Keep notes on their symbols after a pass (NOTE-02); a failure is logged and never fails the pass."""
         try:
-            with ws.index_lock:  # never against an index another pass is part way through
+            with ws.index_lock, ws.notes_lock:  # never against an index another pass is part way through
                 notes_share.sync(ws)  # notes a pull brought, first, so they are placed too (ADR-46)
                 changed = notes.reanchor(ws)
                 notes_share.sync(ws)  # then the files of the notes that moved
@@ -1025,8 +1025,9 @@ class Services:
         """A new open note on a symbol."""
         self._check_id(symbol_id)
         ws = self.workspaces.get(wid)
-        note = notes.add(ws, symbol_id, body, tags or [], author, author_kind)
-        notes_share.export(ws, note["id"])
+        with ws.notes_lock:
+            note = notes.add(ws, symbol_id, body, tags or [], author, author_kind)
+            notes_share.export(ws, note["id"])
         return note
 
     def get_note(self, wid: str, note_id: str) -> dict[str, Any]:
@@ -1040,16 +1041,18 @@ class Services:
         if symbol_id is not None:
             self._check_id(symbol_id)
         ws = self.workspaces.get(wid)
-        note = notes.update(ws, note_id, body, tags, status, symbol_id)
-        notes_share.export(ws, note_id)
+        with ws.notes_lock:
+            note = notes.update(ws, note_id, body, tags, status, symbol_id)
+            notes_share.export(ws, note_id)
         if symbol_id is not None:
             self.bus.publish("note.anchor_changed", ws.id, notes=[note_id])
         return note
 
     def delete_note(self, wid: str, note_id: str) -> None:
         ws = self.workspaces.get(wid)
-        notes.delete(ws, note_id)
-        notes_share.export(ws, note_id)  # removes its file
+        with ws.notes_lock:
+            notes.delete(ws, note_id)
+            notes_share.export(ws, note_id)  # removes its file
 
     def notes_sharing(self, wid: str) -> dict[str, Any]:
         """Whether notes are shared through git as `.codeithax/notes/<id>.json` files (NOTE-04, ADR-46)."""
@@ -1058,16 +1061,18 @@ class Services:
     def set_notes_sharing(self, wid: str, enabled: bool) -> dict[str, Any]:
         """Turn sharing through git on (writing and reading the files at once) or off."""
         ws = self.workspaces.get(wid)
-        with ws.index_lock:
+        with ws.index_lock, ws.notes_lock:
             return notes_share.set_enabled(ws, enabled)
 
     def sync_notes(self, wid: str) -> dict[str, Any]:
         """Read and write `.codeithax/notes` now, as after a pull; then place the notes that came in."""
         ws = self.workspaces.get(wid)
-        with ws.index_lock:
-            counts = notes_share.sync(ws)
+        with ws.index_lock, ws.notes_lock:
+            counts, gone = notes_share.sync(ws, deletions=True)
             changed = notes.reanchor(ws)
             notes_share.sync(ws)
+        if gone:
+            self.bus.publish("note.deleted", ws.id, notes=gone)
         if changed:
             self.bus.publish("note.anchor_changed", ws.id, notes=changed)
         return {"enabled": notes_share.enabled(ws), **counts}

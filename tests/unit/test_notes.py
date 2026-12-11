@@ -4,6 +4,7 @@ NOTE-06; ADR-45)."""
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -329,7 +330,7 @@ def test_notes_shared_through_git_files(tmp_path: Path, services: Services) -> N
     assert services.notes_sharing(wid) == {"enabled": False}
 
     got = services.set_notes_sharing(wid, True)
-    assert got == {"enabled": True, "read": 0, "written": 1, "deleted": 0, "skipped": 0}
+    assert got == {"enabled": True, "read": 0, "written": 1, "deleted": 0, "skipped": 0, "missing": 0}
     path = folder / f"{before['id']}.json"
     doc = json.loads(path.read_text())
     assert doc["body"] == "Made before sharing" and doc["anchor"]["symbol"] == weigh and doc["format_version"] == 1
@@ -355,7 +356,7 @@ def test_notes_shared_through_git_files(tmp_path: Path, services: Services) -> N
     bad = dict(doc, id="ef" * 16, anchor=dict(doc["anchor"], peers="not a list"))
     (folder / f"{bad['id']}.json").write_text(json.dumps(bad))
     got = services.sync_notes(wid)
-    assert got == {"enabled": True, "read": 2, "written": 0, "deleted": 1, "skipped": 3}
+    assert got == {"enabled": True, "read": 2, "written": 0, "deleted": 1, "skipped": 3, "missing": 0}
     assert services.get_note(wid, before["id"])["body"] == "Edited by a teammate"
     assert services.get_note(wid, theirs["id"])["body"] == "Their new note"
     with pytest.raises(CodeIthaxError):
@@ -405,3 +406,94 @@ def test_notes_sharing_over_rest(tmp_path: Path, services: Services) -> None:
         r = c.put(f"/api/v1/ws/{wid}/notes/sharing", json={"enabled": True}, headers=auth)
         assert r.json()["enabled"] is True
         assert c.post(f"/api/v1/ws/{wid}/notes/sync", headers=auth).json()["read"] == 0
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="links need extra rights on Windows")
+def test_shared_note_files_never_lead_out_of_the_workspace(tmp_path: Path, services: Services) -> None:
+    root = _project(tmp_path)
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    weigh = make_id("py", "pkg/calc.py", "weigh")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    victim = outside / "victim.txt"
+    victim.write_text("keep me")
+    (root / ".codeithax").mkdir()
+    (root / ".codeithax" / "notes").symlink_to(outside, target_is_directory=True)  # a committed link
+    services.set_notes_sharing(wid, True)
+    services.add_note(wid, weigh, "a note")
+    assert sorted(p.name for p in outside.iterdir()) == ["victim.txt"]  # nothing written through the link
+
+    (root / ".codeithax" / "notes").unlink()
+    note = services.add_note(wid, weigh, "another")["id"]
+    folder = root / ".codeithax" / "notes"
+    doc = json.loads((folder / f"{note}.json").read_text())
+    (folder / f"{note}.json").unlink()
+    (folder / f"{note}.json").symlink_to(victim)  # a file link: replaced, never written through
+    services.update_note(wid, note, body="edited")
+    assert victim.read_text() == "keep me" and not (folder / f"{note}.json").is_symlink()
+    linked = "ab" * 16
+    (folder / f"{linked}.json").symlink_to(outside / "theirs.json")
+    (outside / "theirs.json").write_text(json.dumps(dict(doc, id=linked), indent=2, sort_keys=True))
+    got = services.sync_notes(wid)
+    assert got["skipped"] == 1 and got["read"] == 0  # a linked file is never read
+    with pytest.raises(CodeIthaxError):
+        services.get_note(wid, linked)
+
+
+def test_a_missing_notes_folder_deletes_no_note(tmp_path: Path, services: Services) -> None:
+    root = _project(tmp_path)
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    weigh = make_id("py", "pkg/calc.py", "weigh")
+    services.set_notes_sharing(wid, True)
+    kept = [services.add_note(wid, weigh, f"note {i}")["id"] for i in range(2)]
+    folder = root / ".codeithax" / "notes"
+    saved = {p.name: p.read_bytes() for p in folder.iterdir()}
+    for p in folder.iterdir():  # a checkout of a branch without the folder, or git clean
+        p.unlink()
+    folder.rmdir()
+    _index(services, wid)  # a pass never deletes
+    got = services.sync_notes(wid)  # nor does an explicit sync when no note file is there at all
+    assert got["deleted"] == 0 and got["missing"] == 2
+    assert [services.get_note(wid, n)["body"] for n in kept] == ["note 0", "note 1"]
+    folder.mkdir()
+    for name, data in saved.items():  # the files come back
+        (folder / name).write_bytes(data)
+    assert services.sync_notes(wid) == {
+        "enabled": True,
+        "read": 0,
+        "written": 0,
+        "deleted": 0,
+        "skipped": 0,
+        "missing": 0,
+    }
+    (folder / f"{kept[0]}.json").unlink()  # a pull that removes one note
+    _index(services, wid)
+    assert services.get_note(wid, kept[0])["body"] == "note 0"  # a pass keeps it
+    assert services.sync_notes(wid)["deleted"] == 1  # an explicit sync deletes it
+    with pytest.raises(CodeIthaxError):
+        services.get_note(wid, kept[0])
+
+
+def test_a_shared_file_cannot_replace_a_private_note_or_break_note_rules(tmp_path: Path, services: Services) -> None:
+    root = _project(tmp_path)
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    weigh = make_id("py", "pkg/calc.py", "weigh")
+    services.set_notes_sharing(wid, True)
+    folder = root / ".codeithax" / "notes"
+    shared = services.add_note(wid, weigh, "shared")["id"]
+    doc = json.loads((folder / f"{shared}.json").read_text())
+    ws = services.workspaces.get(wid)
+    private = services.add_note(wid, weigh, "private")["id"]
+    with ws.store.tx() as c:  # no route makes a private note yet
+        c.execute("UPDATE notes SET visibility='private', synced_hash=NULL WHERE id=?", (private,))
+    (folder / f"{private}.json").write_text(json.dumps(dict(doc, id=private, body="taken over")))
+    huge = "cd" * 16
+    (folder / f"{huge}.json").write_text(json.dumps(dict(doc, id=huge, body="x" * 100_001)))
+    blank = "ef" * 16
+    (folder / f"{blank}.json").write_text(json.dumps(dict(doc, id=blank, tags=[" "])))
+    got = services.sync_notes(wid)
+    assert got["skipped"] == 3 and got["read"] == 0
+    assert services.get_note(wid, private)["body"] == "private"

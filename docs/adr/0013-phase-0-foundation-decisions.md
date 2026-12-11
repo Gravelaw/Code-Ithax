@@ -1286,16 +1286,28 @@ history is slow, so it cannot be redone on every request, and it must not run th
     in every pass that was not cancelled) compares each file with it: an unchanged file is left alone
     (and written again if the note changed here); a changed file replaces the note, unless the note
     changed here too and its `updated_at` is newer, in which case the note is written over the file; a
-    file that was synced before and is now gone was deleted elsewhere, so the note is deleted; a note
-    whose file was never written gets one. A file that is not a valid note (bad JSON, a name that is not
-    a 32-hex note ID, wrong field types, over 1 MB) is left alone, logged and counted as skipped.
+    note whose file was never written gets one. A note whose file was synced and is now gone is deleted
+    only by an explicit sync, and only while the folder holds other note files; it is logged and
+    published as `note.deleted`. A pass keeps it and counts it as `missing`, so a checkout of a branch
+    without the folder, a stash or a clean deletes nothing. A file that is not a valid note (bad JSON, a
+    name that is not a 32-hex note ID, wrong field types, a body or tags `POST /notes` would refuse,
+    over 1 MB, a link) and a file with a private note's ID are left alone and counted as skipped.
+  - The folder is never followed out of the workspace: when `.codeithax` or `.codeithax/notes` is a
+    link, or leads outside the workspace, nothing is read or written. A file is written as a new
+    temporary file in the folder and renamed over the note's name, so a link committed under that name
+    is replaced, never written through. A note's change and its file's write hold the workspace's notes
+    lock, which every sync holds too, so a sync never reads a file whose note is part way through a
+    change.
   - Turning sharing off leaves the files and forgets every `synced_hash`, so turning it on again writes
     every note afresh instead of reading a file removed meanwhile as a deletion.
 - Consequences: teammates share notes with plain commit, push and pull; Code-Ithax never runs git
-  itself. A pull is read by the next pass (the watcher sees the checkout) or an explicit sync. Each note
+  itself. A pull's new and changed notes are read by the next index pass or an explicit sync; the
+  watcher ignores `.codeithax`, so a pull that changes only note files waits for one of them, and its
+  deletions wait for an explicit sync. Removing the last note file of a folder deletes nothing. Each note
   is its own file, so two people's notes never conflict, and edits of one note conflict only on the
   lines both changed, which git shows like any other conflict. When both sides edit one note between
   syncs, the newer edit wins whole. Files carry the author name each note was written with.
-- Rules out, for now: merging two edits of one note field by field, a sync server, encrypting files,
+- Rules out, for now: a note deleted while sharing is off keeps its file and comes back when sharing
+  is turned on again (no tombstones); merging two edits of one note field by field, a sync server, encrypting files,
   private notes in the repository, and writing notes over MCP (waits for the agent policy, ADR-37).
 

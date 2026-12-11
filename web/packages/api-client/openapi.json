@@ -1634,6 +1634,16 @@
           "enabled": {
             "type": "boolean"
           },
+          "missing": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "read": {
             "anyOf": [
               {
