@@ -1,0 +1,292 @@
+"""Where the history walker reads git from (ADR-38): pygit2, or the `git` program for a repository
+pygit2 cannot open (libgit2 1.9 reads no SHA-256 repository). Both give the same facts: HEAD's
+first-parent line, each commit's metadata, the files it changed against a parent with renames
+detected, and blob contents. Reading git runs nothing of the project: the `git` program gets the
+server's filtered environment, no system or global configuration, and only plumbing commands, which
+run no hooks, filters, text conversions or external diffs.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import threading
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import IO, Protocol
+
+import pygit2
+
+from codeithax.runner.limits import safe_env
+
+MAX_BLOB = 2_000_000  # a larger file is not parsed (as the index skips large files)
+GIT_TIMEOUT_S = 600.0  # one `git` listing (rev-list, log, diff-tree)
+
+
+class HistoryError(Exception):
+    """The workspace's history cannot be read (no repository, or none this machine can read)."""
+
+
+@dataclass(frozen=True, slots=True)
+class CommitInfo:
+    rev: str
+    parent: str | None  # the first parent
+    time: str  # ISO 8601, UTC, from the committer's time
+    author: str
+    message: str  # the first line
+    boundary: bool = False  # a shallow clone's oldest commit: its parent is not here, so it is not read
+
+
+@dataclass(frozen=True, slots=True)
+class FileChange:
+    old_path: str | None  # None: added
+    old_blob: str | None
+    new_path: str | None  # None: deleted
+    new_blob: str | None
+
+
+class GitSource(Protocol):
+    workdir: Path
+
+    def line(self) -> list[CommitInfo]:
+        """HEAD's first-parent line, newest first; empty for a repository with no commit."""
+        ...
+
+    def changes(self, commit: CommitInfo) -> list[FileChange]:
+        """The files ``commit`` changed against its first parent (against nothing for a root commit),
+        with renames paired."""
+        ...
+
+    def blob(self, oid: str) -> bytes | None:
+        """A blob's bytes; None when it is over ``MAX_BLOB``, binary or missing."""
+        ...
+
+    def close(self) -> None: ...
+
+
+def open_source(root: Path) -> GitSource:
+    """pygit2 when it can open the repository around ``root``, else the `git` program when that can."""
+    try:
+        path = pygit2.discover_repository(str(root))
+        if path is None:
+            raise HistoryError(f"{root} is not inside a git repository")
+        return _Pygit2(pygit2.Repository(path), root)
+    except pygit2.GitError as e:  # libgit2 1.9 cannot open a SHA-256 repository, for one
+        if shutil.which("git") is None:
+            raise HistoryError(f"git history cannot be read: {e}; and no git program is on PATH") from e
+        return _GitProgram(root, str(e))
+
+
+def _first_line(message: str) -> str:
+    return message.strip().split("\n", 1)[0]
+
+
+def _iso(seconds: int) -> str:
+    return datetime.fromtimestamp(seconds, UTC).isoformat()
+
+
+def _binary(data: bytes) -> bool:
+    return b"\0" in data[:8000]  # git's own test
+
+
+class _Pygit2:
+    def __init__(self, repo: pygit2.Repository, root: Path) -> None:
+        self.repo = repo
+        self.workdir = Path(repo.workdir or root).resolve()
+
+    def line(self) -> list[CommitInfo]:
+        if self.repo.head_is_unborn:
+            return []
+        walker = self.repo.walk(self.repo.head.target, pygit2.enums.SortMode.TOPOLOGICAL)
+        walker.simplify_first_parent()
+        shallow = self.repo.is_shallow
+        return [
+            CommitInfo(
+                str(c.id),
+                str(c.parent_ids[0]) if c.parent_ids else None,
+                _iso(c.commit_time),
+                c.author.name,
+                _first_line(c.message),
+                shallow and not c.parent_ids,
+            )
+            for c in walker
+        ]
+
+    def changes(self, commit: CommitInfo) -> list[FileChange]:
+        new = self.repo.get(commit.rev)
+        assert isinstance(new, pygit2.Commit)
+        if commit.parent is not None:
+            old = self.repo.get(commit.parent)
+            assert isinstance(old, pygit2.Commit)
+            diff = old.tree.diff_to_tree(new.tree)
+        else:
+            diff = new.tree.diff_to_tree(swap=True)
+        diff.find_similar()  # file renames, so a moved file's symbols pair up
+        out = []
+        for d in diff.deltas:
+            added = d.status == pygit2.enums.DeltaStatus.ADDED
+            deleted = d.status == pygit2.enums.DeltaStatus.DELETED
+            out.append(
+                FileChange(
+                    None if added else d.old_file.path,
+                    None if added else str(d.old_file.id),
+                    None if deleted else d.new_file.path,
+                    None if deleted else str(d.new_file.id),
+                )
+            )
+        return out
+
+    def blob(self, oid: str) -> bytes | None:
+        blob = self.repo.get(oid)
+        if not isinstance(blob, pygit2.Blob) or blob.size > MAX_BLOB or blob.is_binary:
+            return None
+        return bytes(blob.data)
+
+    def close(self) -> None:
+        self.repo.free()
+
+
+class _GitProgram:
+    """The `git` program, plumbing only. Every call reads; none writes to the repository."""
+
+    def __init__(self, root: Path, why: str) -> None:
+        self.root = root
+        top = self._run(["rev-parse", "--show-toplevel"], check=False)
+        if top is None:
+            raise HistoryError(f"git history cannot be read: {why}; and git cannot read it either")
+        self.workdir = Path(top.decode().strip()).resolve()
+        self._batch: subprocess.Popen[bytes] | None = None
+        self._lock = threading.Lock()
+
+    def _env(self) -> dict[str, str]:
+        # No system or global configuration (only the repository's own), no prompts, no optional locks.
+        return safe_env(
+            {
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_CONFIG_GLOBAL": os.devnull,
+                "GIT_TERMINAL_PROMPT": "0",
+                "GIT_OPTIONAL_LOCKS": "0",
+                "LC_ALL": "C",
+            }
+        )
+
+    def _cmd(self, args: list[str]) -> list[str]:
+        return ["git", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", *args]
+
+    def _run(self, args: list[str], check: bool = True) -> bytes | None:
+        try:
+            res = subprocess.run(
+                self._cmd(args),
+                cwd=self.root,
+                env=self._env(),
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=GIT_TIMEOUT_S,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as e:
+            if check:
+                raise HistoryError(f"git {args[0]} failed: {e}") from e
+            return None
+        if res.returncode != 0:
+            if check:
+                raise HistoryError(f"git {args[0]} failed: {res.stderr.decode('utf-8', 'replace').strip()[-500:]}")
+            return None
+        return res.stdout
+
+    def line(self) -> list[CommitInfo]:
+        if self._run(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], check=False) is None:
+            return []  # no commit yet
+        raw = self._run(
+            [
+                "log",
+                "--first-parent",
+                "--topo-order",
+                "--no-color",
+                "-z",
+                "--format=%H%x1f%P%x1f%ct%x1f%an%x1f%s",
+                "HEAD",
+            ]
+        )
+        shallow = (self._run(["rev-parse", "--is-shallow-repository"]) or b"").strip() == b"true"
+        out = []
+        for rec in (raw or b"").split(b"\0"):
+            if not rec.strip():
+                continue
+            rev, parents, ctime, author, subject = rec.decode("utf-8", "replace").split("\x1f", 4)
+            first = parents.split()[0] if parents.split() else None
+            out.append(
+                CommitInfo(rev.strip(), first, _iso(int(ctime)), author, _first_line(subject), shallow and not first)
+            )
+        return out
+
+    def changes(self, commit: CommitInfo) -> list[FileChange]:
+        base = ["diff-tree", "-r", "-M", "-z", "--no-commit-id", "--no-ext-diff", "--no-textconv", "--raw"]
+        args = [*base, commit.parent, commit.rev] if commit.parent else [*base, "--root", commit.rev]
+        fields = (self._run(args) or b"").split(b"\0")
+        out: list[FileChange] = []
+        i = 0
+        while i < len(fields) and fields[i].startswith(b":"):
+            meta = fields[i][1:].decode().split()
+            old_blob, new_blob, status = meta[2], meta[3], meta[4]
+            if status[0] in "RC":
+                old, new = fields[i + 1].decode("utf-8", "replace"), fields[i + 2].decode("utf-8", "replace")
+                i += 3
+            else:
+                old = new = fields[i + 1].decode("utf-8", "replace")
+                i += 2
+            if status[0] == "A":
+                out.append(FileChange(None, None, new, new_blob))
+            elif status[0] == "D":
+                out.append(FileChange(old, old_blob, None, None))
+            elif status[0] == "C":
+                out.append(FileChange(None, None, new, new_blob))  # a copy adds a file; its source stays
+            else:
+                out.append(FileChange(old, old_blob, new, new_blob))
+        return out
+
+    def blob(self, oid: str) -> bytes | None:
+        with self._lock:
+            proc = self._batch
+            if proc is None or proc.poll() is not None:
+                proc = self._batch = subprocess.Popen(
+                    self._cmd(["cat-file", "--batch"]),
+                    cwd=self.root,
+                    env=self._env(),
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                )
+            assert proc.stdin is not None and proc.stdout is not None
+            proc.stdin.write(oid.encode() + b"\n")
+            proc.stdin.flush()
+            header = proc.stdout.readline().split()
+            if len(header) != 3 or header[1] != b"blob":
+                return None  # "<oid> missing"
+            data = _read(proc.stdout, int(header[2]) + 1)[:-1]  # the content and its newline
+        if len(data) > MAX_BLOB or _binary(data):
+            return None
+        return data
+
+    def close(self) -> None:
+        if self._batch is not None:
+            if self._batch.stdin is not None:
+                self._batch.stdin.close()
+            try:
+                self._batch.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self._batch.kill()
+            self._batch = None
+
+
+def _read(stream: IO[bytes], n: int) -> bytes:
+    parts = []
+    while n > 0:
+        chunk = stream.read(n)
+        if not chunk:
+            break
+        parts.append(chunk)
+        n -= len(chunk)
+    return b"".join(parts)
