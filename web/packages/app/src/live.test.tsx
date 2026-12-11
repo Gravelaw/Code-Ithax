@@ -4,7 +4,7 @@ import { createMemoryHistory } from "@tanstack/react-router";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "./App.tsx";
-import { useLive } from "./live.ts";
+import { applyEvent, useLive } from "./live.ts";
 
 class FakeSocket implements SocketLike {
   sent: string[] = [];
@@ -196,5 +196,36 @@ describe("live updates", () => {
     jobs.push({ id: "p7", type: "precise", state: "running", progress: 0.3, detail: null, started_by: "system" });
     s.emit({ seq: 3, type: "job.progress", workspace: "w1", data: { id: "p7", progress: 0.4 } });
     await waitFor(() => expect(footer.textContent).toContain("Checking calls with Jedi 40%"));
+  });
+});
+
+describe("job end", () => {
+  it("marks the files, tests and every test-link query stale, and only when the job ends", () => {
+    const client = new QueryClient();
+    const keys = [
+      ["files", "w1"],
+      ["tests", "w1"],
+      ["test-status", "w1"],
+      ["tests-for", "w1", "py:a.py:f"],
+      ["test-links", "w1", "pytest:t.py::test_f"],
+    ];
+    for (const k of keys) client.setQueryData(k, {});
+    const stale = () => keys.map((k) => client.getQueryState(k)?.isInvalidated);
+    applyEvent(client, {
+      seq: 1,
+      at: "2026-12-11T00:00:00Z",
+      type: "job.progress",
+      workspace: "w1",
+      data: { id: "j1", type: "tests.run" },
+    });
+    expect(stale()).toEqual(keys.map(() => false));
+    applyEvent(client, {
+      seq: 2,
+      at: "2026-12-11T00:00:00Z",
+      type: "job.done",
+      workspace: "w1",
+      data: { id: "j1", type: "tests.run" },
+    });
+    expect(stale()).toEqual(keys.map(() => true));
   });
 });

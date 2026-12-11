@@ -35,7 +35,7 @@ export function buildCallTree(h: Hierarchy): Branch[] {
   return grow(h.root, "");
 }
 
-/** The branches whose symbol shows under the Symbols and Language filters. A hidden symbol takes its
+/** The branches whose symbol shows under the Symbols, Language and Tests filters. A hidden symbol takes its
  * branch with it, since lifting its callers up would show calls that do not exist; `hidden` counts
  * every symbol left out that way. */
 export function pruneCalls(branches: Branch[], filters: Filters): { kept: Branch[]; hidden: number } {
@@ -161,7 +161,7 @@ export function CallTree({
           <Rows branches={branches} onSelect={onSelect} />
           {hidden > 0 && (
             <p className="cx-faint">
-              {hidden} {hidden === 1 ? "call is" : "calls are"} hidden by the Symbols or Language filter.
+              {hidden} {hidden === 1 ? "call is" : "calls are"} hidden by the Symbols, Language or Tests filter.
             </p>
           )}
           <ConfidenceLegend items={keptEdges(branches)} />

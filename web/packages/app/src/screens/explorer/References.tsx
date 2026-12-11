@@ -6,11 +6,15 @@ import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
 import {
   disputedParam,
   type Filters,
-  isNarrowed,
   langsParam,
   referenceKindsParam,
   symbolKindsParam,
+  testsNarrowed,
+  usesNarrowed,
 } from "./FocusFilters.tsx";
+
+/** The server filters uses by kind, symbol and language, not yet by test state. */
+export const NO_TESTS_FILTER = "The Tests filter does not narrow uses yet.";
 
 const PAGE = 50;
 type Page = components["schemas"]["ReferencesOut"];
@@ -104,7 +108,7 @@ export function References({
   if (total === 0)
     return (
       <p className="cx-empty">
-        {isNarrowed(filters)
+        {usesNarrowed(filters)
           ? "No uses match these filters. Clear filters to see them all."
           : "Nothing in the index uses this symbol."}
       </p>
@@ -118,6 +122,7 @@ export function References({
     <>
       <p className="cx-faint">
         {total} {total === 1 ? "use" : "uses"}
+        {testsNarrowed(filters) && ` · ${NO_TESTS_FILTER}`}
       </p>
       {groups.map((g) => (
         <section key={g.label} className="cx-rel" aria-label={g.label}>

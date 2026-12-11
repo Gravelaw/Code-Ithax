@@ -16,7 +16,7 @@ const PAD = 24;
 export function fitPath(path: string, room = 27): string {
   return path.length <= room ? path : `…${path.slice(path.length - room + 1)}`;
 }
-/** The focus graph after the Symbols and Language filters, which the client applies: the server walks
+/** The focus graph after the Symbols, Language and Tests filters, which the client applies: the server walks
  * every kind of symbol. The symbol in focus always stays. `hidden` counts every symbol the filters
  * took out of the drawing, including those whose only link ran through a hidden one. */
 export function filterFocus(f: Focus, filters: Filters) {
@@ -216,7 +216,7 @@ export function FocusGraph({
       )}
       {hidden > 0 && (
         <p className="cx-faint">
-          {hidden} linked {hidden === 1 ? "symbol is" : "symbols are"} hidden by the Symbols or Language filter.
+          {hidden} linked {hidden === 1 ? "symbol is" : "symbols are"} hidden by the Symbols, Language or Tests filter.
         </p>
       )}
       {drawn && drawnEdges.length === 0 && (
