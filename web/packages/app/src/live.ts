@@ -198,6 +198,7 @@ export function applyEvent(
         "test-gaps",
         "test-unreached",
         "history",
+        "test-summary",
       ])
         void client.invalidateQueries({ queryKey: [key] });
   }

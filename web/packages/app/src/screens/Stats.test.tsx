@@ -15,12 +15,16 @@ const lang = (l: string, code: number, share: number) => ({
   code_share: share,
 });
 
+// A summary for the folder "slow" waits until the test lets it go.
+let release: () => void = () => {};
+
 function setup() {
   const requests: URL[] = [];
   const history = createMemoryHistory({ initialEntries: ["/stats"] });
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
     requests.push(url);
+    if (url.searchParams.get("prefix") === "slow") await new Promise<void>((go) => (release = go));
     const body = (() => {
       if (url.pathname === "/api/v1/hello") return { version: "0.1.0" };
       if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
@@ -54,8 +58,37 @@ function setup() {
             },
           ],
         };
+      if (url.pathname === "/api/v1/ws/w1/tests/summary") {
+        const prefix = url.searchParams.get("prefix") ?? "";
+        const counts = { passed: 0, failed: 0, skipped: 0, error: 0, none: 0, broken: 0 };
+        if (prefix === "broken") return "500";
+        if (prefix === "docs" || prefix === "slow")
+          return {
+            path_prefix: prefix,
+            tests: counts,
+            functions: 0,
+            tested: 0,
+            function_share: null,
+            measured_files: 0,
+            executable: 0,
+            reached: 0,
+            line_share: null,
+          };
+        return {
+          path_prefix: prefix,
+          tests: { ...counts, passed: 7, failed: 2, none: 1, broken: 1 },
+          functions: 40,
+          tested: 30,
+          function_share: 0.75,
+          measured_files: 3,
+          executable: 200,
+          reached: 150,
+          line_share: 0.75,
+        };
+      }
       return {};
     })();
+    if (body === "500") return new Response(JSON.stringify({ status: 500, detail: "disk full" }), { status: 500 });
     return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
   }) as unknown as typeof globalThis.fetch;
   render(
@@ -69,6 +102,49 @@ function setup() {
 afterEach(cleanup);
 
 describe("project stats", () => {
+  it("shows test stats under a folder: functions with a test, lines reached and tests by last result", async () => {
+    const user = userEvent.setup();
+    const { requests } = setup();
+    const block = await screen.findByRole("region", { name: "Tests" });
+    expect(await within(block).findByText("30 of 40 in the project")).toBeTruthy();
+    expect(within(block).getByText("150 of 200 in 3 measured files")).toBeTruthy();
+    expect(within(block).getAllByText("75%")).toHaveLength(2);
+    const results = block.querySelector('dl[aria-label="Tests by last result"]');
+    expect(results?.textContent).toBe("Passed7Failed2Not run1");
+    expect(within(block).getByText(/1 of these is broken/)).toBeTruthy();
+    // A folder narrows the stats once applied with Enter.
+    const field = within(block).getByRole("searchbox", { name: "Folder or file" });
+    await user.type(field, "docs{Enter}");
+    expect(await within(block).findByText("no functions under docs")).toBeTruthy();
+    expect(within(block).getByText("not measured")).toBeTruthy();
+    expect(within(block).getByText("Measure coverage from a test on the Tests screen")).toBeTruthy();
+    expect(within(block).getByText("No tests found under docs. Find tests on the Tests screen.")).toBeTruthy();
+    expect(
+      requests
+        .filter((u) => u.pathname.endsWith("/tests/summary"))
+        .at(-1)
+        ?.searchParams.get("prefix"),
+    ).toBe("docs");
+    // While another folder loads, the numbers on screen keep the folder they are for.
+    await user.clear(field);
+    await user.type(field, "slow{Enter}");
+    await waitFor(() =>
+      expect(
+        requests
+          .filter((u) => u.pathname.endsWith("/tests/summary"))
+          .at(-1)
+          ?.searchParams.get("prefix"),
+      ).toBe("slow"),
+    );
+    expect(within(block).getByText("no functions under docs")).toBeTruthy();
+    expect(within(block).queryByText(/under slow/)).toBeNull();
+    release();
+    expect(await within(block).findByText("no functions under slow")).toBeTruthy();
+    await user.clear(field);
+    await user.type(field, "broken{Enter}");
+    expect(await within(block).findByText(/Could not load the test stats\./)).toBeTruthy();
+  });
+
   it("shows totals, language share with words, groups and the largest functions", async () => {
     const user = userEvent.setup();
     const { requests, history } = setup();

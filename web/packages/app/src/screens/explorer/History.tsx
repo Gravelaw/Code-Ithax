@@ -7,7 +7,7 @@ import { useJobRun } from "../jobs.ts";
 
 type Change = components["schemas"]["HistoryChangeOut"];
 
-/** The most changes the tab asks for; a symbol with more shows its latest ones and says so. */
+/** The most changes the tab shows; a symbol with more shows its latest ones and says so. */
 export const HISTORY_LIMIT = 200;
 
 const CHANGE: Record<string, string> = {
@@ -17,6 +17,14 @@ const CHANGE: Record<string, string> = {
   moved: "Moved",
   deleted: "Deleted",
 };
+
+/** A commit's day in the person's own time zone, as YYYY-MM-DD. */
+export function localDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
 
 /** The name a symbol id ends with, for "was …" after a rename or move. */
 function shortId(id: string): string {
@@ -39,8 +47,11 @@ export function History({ ws, id }: { ws: string; id: string }) {
     queryKey: ["history", ws, id],
     queryFn: async () =>
       must(
-        (await api.GET("/api/v1/ws/{ws}/history", { params: { path: { ws }, query: { id, limit: HISTORY_LIMIT } } }))
-          .data,
+        (
+          await api.GET("/api/v1/ws/{ws}/history", {
+            params: { path: { ws }, query: { id, limit: HISTORY_LIMIT + 1 } },
+          })
+        ).data,
       ),
   });
   const walk = useJobRun(
@@ -50,6 +61,8 @@ export function History({ ws, id }: { ws: string; id: string }) {
     ["history"],
   );
   const live = useLiveJob(ws, "history.walk");
+  // What the last walk started here read: none means the whole line was read already, or it is empty.
+  const lastRead = walk.job?.state === "done" ? Number(walk.job.result?.commits ?? 0) : undefined;
   const walking = walk.running || Boolean(live);
   const read = (label: string) => (
     <Button className="cx-button" onPress={walk.run} isDisabled={walking}>
@@ -58,22 +71,28 @@ export function History({ ws, id }: { ws: string; id: string }) {
   );
   if (history.isError) return <p className="cx-empty">Could not load the history. {history.error.message}</p>;
   if (!history.data) return <p className="cx-empty">Loading the history.</p>;
-  const { walked, items } = history.data;
+  // One more than shown is asked for, so a longer timeline can say that older changes are left out.
+  const { walked } = history.data;
+  const more = history.data.items.length > HISTORY_LIMIT;
+  const items = history.data.items.slice(0, HISTORY_LIMIT);
   return (
     <section aria-label="History">
-      {walked === 0 ? (
+      {walked === 0 && lastRead === 0 ? (
+        <p className="cx-empty">This repository has no commits to read yet.</p>
+      ) : walked === 0 ? (
         <p className="cx-empty">The git history has not been read yet. Reading it runs none of the project's code.</p>
       ) : (
         <p className="cx-faint">
           {items.length === 0
             ? `No change to this symbol in the ${walked} commit${walked === 1 ? "" : "s"} read.`
-            : items.length >= HISTORY_LIMIT
+            : more
               ? `The ${items.length} latest changes in the ${walked} commits read, newest first; older ones are not shown`
               : `${items.length} change${items.length === 1 ? "" : "s"} in the ${walked} commit${walked === 1 ? "" : "s"} read, newest first`}
         </p>
       )}
       {read(walked === 0 ? "Read the git history" : "Read more of the git history")}
       {walk.error && <p className="cx-empty">{walk.error}</p>}
+      {walked > 0 && lastRead === 0 && <p className="cx-faint">No commits left to read: the whole history is read.</p>}
       {items.length > 0 && (
         <ol className="cx-rel-list" aria-label="Changes">
           {items.map((c) => (
@@ -81,7 +100,7 @@ export function History({ ws, id }: { ws: string; id: string }) {
               <span>
                 <strong>{changeWords(c)}</strong>{" "}
                 <span className="cx-faint">
-                  {c.time ? c.time.slice(0, 10) : "no date"} · {c.author ?? "unknown author"} ·{" "}
+                  {c.time ? localDate(c.time) : "no date"} · {c.author ?? "unknown author"} ·{" "}
                   <span className="cx-mono">{c.rev.slice(0, 7)}</span> · +{c.lines_added} −{c.lines_removed}
                 </span>
               </span>
