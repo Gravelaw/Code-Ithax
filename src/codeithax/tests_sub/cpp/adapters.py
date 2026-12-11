@@ -15,7 +15,10 @@ checks workspace trust first (ADR-18).
 Per-test coverage runs one test alone with ``LLVM_PROFILE_FILE`` in a scratch folder, then
 ``llvm-profdata merge`` and ``llvm-cov export -format=lcov``; a gcc build writes its ``.gcda`` files
 under ``GCOV_PREFIX`` in the same scratch folder instead, read with ``gcov --json-format`` next to
-copies of their ``.gcno`` files, so the project's own build folder is never written to.
+copies of their ``.gcno`` files, so a GoogleTest or Catch2 coverage run never writes to the
+project's build folder (a run through ``ctest`` leaves CTest's own logs there, as ctest always does).
+GoogleTest and Catch2 executables run in the working folder and with the environment that their
+CTest tests give them.
 """
 
 from __future__ import annotations
@@ -61,6 +64,7 @@ class CppAdapter:
     def __init__(self, top: Path | None = None) -> None:
         self.top = top
         self._known: dict[Path, list[TestCase]] = {}
+        self._places: dict[str, tuple[Path, dict[str, str]]] = {}  # executable -> CTest's cwd and env
 
     def discover(self, project: SubProject, opts: RunOptions | None = None) -> list[TestCase]:
         raise NotImplementedError
@@ -88,6 +92,8 @@ class CppAdapter:
             if fmt.rel(str(exe), project.root) is None or not exe.is_file():
                 continue
             out.setdefault(str(exe), None)
+            env = dict(v.split("=", 1) for v in e.env)
+            self._places.setdefault(str(exe), (Path(e.cwd) if e.cwd else build, env))
             if any(a.startswith("--gtest_") for a in e.command[1:]):
                 hinted.add(str(exe))
         for path in out:
@@ -101,13 +107,19 @@ class CppAdapter:
             probe = RunOptions(timeout_s=min(opts.timeout_s, PROBE_TIMEOUT_S), cancelled=opts.cancelled)
             with tempfile.TemporaryDirectory(prefix="codeithax-probe-") as tmp:
                 report = Path(tmp) / "list.json"
-                self._exec([str(exe), *fmt.gtest_list_args(report)], build, probe)
+                res = self._exec([str(exe), *fmt.gtest_list_args(report)], build, probe)
                 kind = fmt.GTEST if _parses(report.read_bytes() if report.is_file() else b"", "testsuites") else None
-            if kind is None:  # Catch2 rejects the GoogleTest options, so it is asked second
+            if kind is None and not res.timed_out:  # Catch2 rejects the GoogleTest options: asked second
                 res = self._exec([str(exe), *fmt.catch_list_args()], build, probe)
                 kind = fmt.CATCH2 if res.returncode == 0 and _parses(res.stdout, "listings") else None
+            if kind is None and res.timed_out:  # stopped or too slow: no answer, asked again next time
+                return None
             _PROBES[key] = kind
         return _PROBES[key]
+
+    def _where(self, exe: Path, build: Path) -> tuple[Path, dict[str, str]]:
+        """The working folder and environment the CTest test running ``exe`` gives it."""
+        return self._places.get(str(exe), (build, {}))
 
     def _rel_exe(self, project: SubProject, exe: str) -> str:
         return fmt.rel(exe, project.root) or exe
@@ -116,6 +128,14 @@ class CppAdapter:
         if project.root not in self._known:
             self.discover(project, opts)
         return self._known[project.root]
+
+    def run_with_coverage(self, project: SubProject, test: TestCase, opts: RunOptions) -> CoverageData | None:
+        raise NotImplementedError
+
+    def coverage(self, project: SubProject, test: TestCase, opts: RunOptions) -> CoverageData | None:
+        """The JS adapters' name for ``run_with_coverage`` until the protocol takes the project
+        (ADR-32 amendment): both answer the same."""
+        return self.run_with_coverage(project, test, opts)
 
     def batch_coverage(
         self, project: SubProject, tests: list[TestCase], opts: RunOptions
@@ -212,7 +232,8 @@ class _ExecutableAdapter(CppAdapter):
         for exe, group in by_exe.items():
             with tempfile.TemporaryDirectory(prefix=f"codeithax-{self.framework}-") as tmp:
                 report = Path(tmp) / "report.json"
-                res = self._exec([str(exe), *self._run_args(group if tests else [], report)], build, opts)
+                cwd, env = self._where(exe, build)
+                res = self._exec([str(exe), *self._run_args(group if tests else [], report)], cwd, opts, env)
                 raw = report.read_bytes() if report.is_file() else None
             try:
                 yield from self._results(raw, group) if raw is not None else _no_report(group, res)
@@ -230,7 +251,8 @@ class _ExecutableAdapter(CppAdapter):
         with tempfile.TemporaryDirectory(prefix=f"codeithax-{self.framework}-cov-") as name:
             tmp = Path(name)
             report = tmp / "report.json"
-            res = self._exec([str(exe), *self._run_args([test], report)], build, opts, self._coverage_env(tmp))
+            cwd, env = self._where(exe, build)
+            res = self._exec([str(exe), *self._run_args([test], report)], cwd, opts, {**env, **self._coverage_env(tmp)})
             if res.timed_out or not report.is_file():
                 return None
             try:
@@ -247,7 +269,7 @@ class GoogleTestAdapter(_ExecutableAdapter):
     def _list(self, exe: Path, build: Path, project: SubProject, opts: RunOptions) -> list[TestCase]:
         with tempfile.TemporaryDirectory(prefix="codeithax-gtest-") as tmp:
             report = Path(tmp) / "list.json"
-            res = self._exec([str(exe), *fmt.gtest_list_args(report)], build, opts)
+            res = self._exec([str(exe), *fmt.gtest_list_args(report)], self._where(exe, build)[0], opts)
             raw = report.read_bytes() if report.is_file() else None
         try:
             if raw is not None:
@@ -271,7 +293,7 @@ class Catch2Adapter(_ExecutableAdapter):
     framework = fmt.CATCH2
 
     def _list(self, exe: Path, build: Path, project: SubProject, opts: RunOptions) -> list[TestCase]:
-        res = self._exec([str(exe), *fmt.catch_list_args()], build, opts)
+        res = self._exec([str(exe), *fmt.catch_list_args()], self._where(exe, build)[0], opts)
         try:
             return fmt.parse_catch_list(res.stdout, project.root, self._rel_exe(project, str(exe)), build)
         except ValueError:
@@ -311,6 +333,8 @@ class CTestAdapter(CppAdapter):
 
     def run(self, project: SubProject, tests: list[TestCase], opts: RunOptions) -> Iterator[TestResult]:
         cases = tests or self.discover(project, opts)
+        if not cases:  # no -R would run every test, those of the other two adapters too
+            return
         build = build_folder(project) or project.root
         with tempfile.TemporaryDirectory(prefix="codeithax-ctest-") as tmp:
             report = Path(tmp) / "junit.xml"
@@ -328,7 +352,7 @@ class CTestAdapter(CppAdapter):
             return None
         entry = next((e for e in self._ctest(project, build, opts) if e.name == test.name), None)
         exe = _program(entry, build) if entry is not None else None
-        if exe is None:
+        if exe is None or fmt.rel(str(exe), project.root) is None:  # a tool outside the project: no coverage to read
             return None
         drop = {c.file for c in self._discovered(project, opts) if c.file.endswith((".cpp", ".cc", ".cxx"))}
         with tempfile.TemporaryDirectory(prefix="codeithax-ctest-cov-") as name:

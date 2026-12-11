@@ -220,6 +220,7 @@ class CTestEntry:
     cwd: str | None
     file: str | None  # the CMake file that added it, relative to the root
     line: int | None
+    env: tuple[str, ...] = ()  # its ENVIRONMENT property, NAME=value each
 
 
 def ctest_list_args() -> list[str]:
@@ -248,7 +249,9 @@ def parse_ctest_list(raw: bytes | str, root: Path) -> list[CTestEntry]:
         props = {p.get("name"): p.get("value") for p in t.get("properties") or []}
         cwd = props.get("WORKING_DIRECTORY")
         cmd = [str(a) for a in t.get("command") or []]
-        out.append(CTestEntry(str(t.get("name", "")), cmd, str(cwd) if cwd else None, file, line))
+        raw_env = props.get("ENVIRONMENT") or []
+        env = tuple(str(v) for v in (raw_env if isinstance(raw_env, list) else [raw_env]) if "=" in str(v))
+        out.append(CTestEntry(str(t.get("name", "")), cmd, str(cwd) if cwd else None, file, line, env))
     return out
 
 

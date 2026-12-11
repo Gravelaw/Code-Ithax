@@ -8,6 +8,7 @@ GoogleTest and Catch2's amalgamated sources are at hand.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -35,6 +36,8 @@ class Fake:
         self.calls: list[dict[str, Any]] = []
         self.profile = True  # coverage runs write an LLVM profile (else gcov data)
         self.crash = False  # the test executables die before writing a report
+        self.edit: Callable[[dict[str, Any]], None] | None = None  # changes the CTest listing
+        self.slow_probe = False  # the Catch2 probe times out
 
     def text(self, name: str) -> bytes:
         root = self.root.as_posix().encode()  # GoogleTest writes "\/" in its JSON
@@ -48,8 +51,13 @@ class Fake:
         self.calls.append({"cmd": cmd, "cwd": cwd, "env": env, "stop": stop, "timeout": limits.timeout_s})
         prog, args = Path(cmd[0]).name, cmd[1:]
         if prog == "ctest" and args == ["--show-only=json-v1"]:
-            return RunResult(0, self.text("ctest-list.json"), b"")
+            listing = json.loads(self.text("ctest-list.json"))
+            if self.edit is not None:
+                self.edit(listing)
+            return RunResult(0, json.dumps(listing).encode(), b"")
         if prog == "ctest":
+            if env and "LLVM_PROFILE_FILE" in env:
+                self._coverage(env)
             Path(args[args.index("--output-junit") + 1]).write_bytes(self.text("ctest-run.xml"))
             return RunResult(8, b"", b"")
         if prog == "llvm-profdata":
@@ -65,6 +73,8 @@ class Fake:
             if not self.crash:
                 Path(out).write_bytes(self.text("gtest-list.json" if "--gtest_list_tests" in args else self.gtest_run))
             return RunResult(0 if "--gtest_list_tests" in args else 1, b"", b"")
+        if prog == "calc_catch" and self.slow_probe:
+            return RunResult(None, b"", b"", timed_out=True)
         if prog == "calc_catch" and "--list-tests" in args:
             return RunResult(0, self.text("catch-list.json"), b"")
         if prog == "calc_catch" and any(a.startswith("json::out=") for a in args):
@@ -224,11 +234,63 @@ def test_coverage_from_gcov_data_in_the_scratch_folder(fake: Fake, project: SubP
     assert run["env"]["GCOV_PREFIX_STRIP"] == "0"
 
 
+def _plain(listing: dict[str, Any], command: list[str]) -> None:
+    for t in listing["tests"]:
+        if t["name"] == "plain_ok":
+            t["command"] = command
+
+
 def test_ctest_coverage_reads_the_tests_executable(fake: Fake, project: SubProject) -> None:
     t = CTestAdapter(project.root)
     (case,) = t.discover(project)
-    assert t.run_with_coverage(project, case, RunOptions()) is None  # cmake -E true: outside the project
+    fake.calls.clear()
+    assert t.run_with_coverage(project, case, RunOptions()) is None  # cmake -E true: a tool outside the project
+    assert all(c["cmd"][1:] == ["--show-only=json-v1"] for c in fake.calls)  # so nothing was run
+    program = project.root / "build" / "calc_plain"
+    program.write_text("x")
+    fake.edit = lambda listing: _plain(listing, [str(program)])
+    adapters._PROBES[(str(program), program.stat().st_mtime_ns, program.stat().st_size)] = None  # plain
+    fake.calls.clear()
+    assert t.coverage(project, case, RunOptions()) == {"src/calc.cpp": [4, 5, 6], "tests/calc_gtest.cpp": [4, 5, 6]}
+    run, merge, export = (c for c in fake.calls if c["cmd"][1:] != ["--show-only=json-v1"])
+    assert run["cmd"][1:3] == ["-R", "^(plain_ok)$"] and run["env"]["LLVM_PROFILE_FILE"].endswith("prof-%p.profraw")
+    assert merge["cmd"][1] == "merge" and export["cmd"][-1] == str(program)
     assert t.batch_coverage(project, [case], RunOptions()) is None
+
+
+def test_a_full_ctest_run_with_nothing_of_its_own_runs_nothing(fake: Fake, project: SubProject) -> None:
+    fake.edit = lambda listing: listing.update(tests=[x for x in listing["tests"] if x["name"] != "plain_ok"])
+    t = CTestAdapter(project.root)
+    assert list(t.run(project, [], RunOptions())) == []
+    assert all(c["cmd"][1:] == ["--show-only=json-v1"] for c in fake.calls if Path(c["cmd"][0]).name == "ctest")
+
+
+def test_executables_run_where_and_how_ctest_runs_them(fake: Fake, project: SubProject) -> None:
+    work = project.root / "data"
+    work.mkdir()
+
+    def place(listing: dict[str, Any]) -> None:
+        for t in listing["tests"]:
+            if t["name"].startswith("Calc."):
+                t["properties"] = [
+                    {"name": "WORKING_DIRECTORY", "value": str(work)},
+                    {"name": "ENVIRONMENT", "value": ["DATA_DIR=fixtures", "junk"]},
+                ]
+
+    fake.edit = place
+    g = GoogleTestAdapter(project.root)
+    cases = g.discover(project)
+    fake.calls.clear()
+    list(g.run(project, cases[:1], RunOptions()))
+    (call,) = fake.calls
+    assert call["cwd"] == work and call["env"] == {"DATA_DIR": "fixtures"}
+
+
+def test_a_probe_that_timed_out_is_asked_again(fake: Fake, project: SubProject) -> None:
+    fake.slow_probe = True
+    assert Catch2Adapter(project.root).discover(project) == []
+    fake.slow_probe = False
+    assert len(Catch2Adapter(project.root).discover(project)) == 4  # not kept as "no framework"
 
 
 def _have_toolchain() -> bool:
