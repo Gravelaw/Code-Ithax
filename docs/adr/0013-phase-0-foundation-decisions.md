@@ -1112,7 +1112,7 @@ history is slow, so it cannot be redone on every request, and it must not run th
   before names, and the local calls in them and those to a function whose qualified name they define
   now or did before, or whose kind the check has just changed. A pass that adds or removes files, or
   whose include folders changed, checks everything as before. On 5,300 generated C++ files this takes
-  the check from 75 ms to 6 ms of a one-file pass of 0.55 to 0.63 s (full index 6.8 s); the scope
+  the check from 75 ms to 6 ms of a one-file pass (0.21 s; full index 7 s); the scope
   tier above takes 38 ms of it. A
   local call to what stops being a namespace function goes back to medium, as its file wrote it, where
   it kept a low confidence before; and a `using namespace std;` no longer counts as a `using` of its

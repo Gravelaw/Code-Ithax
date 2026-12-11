@@ -76,3 +76,14 @@ def test_the_cpp_benchmark_binds_its_calls(tmp_path: Path, monkeypatch: pytest.M
     # its own header and those of modules i - 1, i - 7 and 0, a header that of module i // 2.
     includes = sum(len({i, max(i - 1, 0), max(i - 7, 0), 0}) + (i > 0) for i in range(8))
     assert (result["calls"], result["imports"]) == (8 * 9, includes)
+
+
+def test_every_generated_file_is_dated_back(tmp_path: Path) -> None:
+    import time
+
+    bench.make_cpp_project(tmp_path / "cpp", 4)
+    bench.make_project(tmp_path / "py", 2)
+    bench.age(tmp_path)
+    files = [f for f in tmp_path.rglob("*") if f.is_file()]
+    assert {f.suffix for f in files} == {".h", ".cpp", ".py"}
+    assert all(f.stat().st_mtime_ns < time.time_ns() - 50_000_000_000 for f in files)  # none is racy
