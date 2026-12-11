@@ -119,6 +119,20 @@ class _Callable:
     most: int | None  # arguments it takes; None when variadic
     defined: bool  # False for a declaration: it stops the scope lookup but is not a local target
     needs: int  # arguments it needs by the defaults this file shows
+    field: bool = False  # a data member: a call through it is not a call of a function
+
+
+def _drop_top_cv(t: str) -> str:
+    """A parameter type without its top-level ``const`` or ``volatile``, which is not part of the
+    function's type: ``const int`` and ``int* const`` are ``int`` and ``int*``; ``const int*`` and
+    ``const Vec3&`` keep theirs."""
+    outer = t
+    while (inner := re.sub(r"<[^<>]*>", "", outer)) != outer:  # template arguments do not count
+        outer = inner
+    if not re.search(r"[*&\[(]", outer):
+        return " ".join(w for w in t.split(" ") if w not in {"const", "volatile"}) or t
+    m = re.fullmatch(r"(.*[*])(?:const|volatile| )+", t)
+    return m.group(1) if m and not re.search(r"[&\[(]", outer[outer.rfind("*") :]) else t
 
 
 def _params(fdecl: Node) -> tuple[list[str], int, int | None]:
@@ -149,7 +163,7 @@ def _params(fdecl: Node) -> tuple[list[str], int, int | None]:
         if ident is not None:
             s, e = ident.start_byte - p.start_byte, ident.end_byte - p.start_byte
             cut = [(a, min(b, s)) for a, b in cut] + [(e, b) for a, b in cut if b > e]
-        types.append(_squeeze(b"".join(raw[a:b] for a, b in cut).decode("utf-8", "replace")))
+        types.append(_drop_top_cv(_squeeze(b"".join(raw[a:b] for a, b in cut).decode("utf-8", "replace"))))
         if p.type == "variadic_parameter_declaration":
             variadic = True
             least -= 1
@@ -179,14 +193,51 @@ def _function_declarator(node: Node | None) -> Node | None:
 
 
 def _decl_name(node: Node | None) -> str:
-    """A variable declarator's name (``x``, ``*x``, ``x[4]``, ``x = 1``), or "" for anything else."""
-    while node is not None and node.type != "identifier":
-        if node.type not in {*_WRAPPERS, "init_declarator", "array_declarator"}:
+    """A variable's or data member's name (``x``, ``*x``, ``x[4]``, ``x = 1``, a function pointer
+    ``(*x)(int)``), or "" for anything else."""
+    while node is not None and node.type not in {"identifier", "field_identifier"}:
+        if node.type == "function_declarator" and not _is_pointer(node):
+            return ""
+        if node.type not in {*_WRAPPERS, "init_declarator", "array_declarator", "function_declarator"} | {
+            "parenthesized_declarator"
+        }:
             return ""
         node = node.child_by_field_name("declarator") or next(
-            (c for c in node.named_children if c.type == "identifier" or "declarator" in c.type), None
+            (c for c in node.named_children if c.type.endswith("identifier") or "declarator" in c.type), None
         )
     return _text(node)
+
+
+def _is_pointer(fdecl: Node) -> bool:
+    """Whether a function declarator declares a function pointer variable (``void (*cb)(int)``)."""
+    node = fdecl.child_by_field_name("declarator")
+    if node is None or node.type != "parenthesized_declarator":
+        return False
+    while node is not None and node.type in {*_WRAPPERS, "parenthesized_declarator"}:
+        node = next((c for c in node.named_children if c.type.endswith("identifier") or "declarator" in c.type), None)
+    return node is not None and node.type in {"identifier", "field_identifier"}
+
+
+def _locals(item: Node) -> frozenset[str]:
+    """Names a function binds anywhere in it: parameters (its lambdas' too), local variables and
+    range-for variables. A call to one of them (a lambda, a callable parameter) is not a call of a
+    function with that name outside. Conservative, as in the JavaScript adapter: a name bound anywhere
+    in the function hides the outer one in all of it."""
+    found: set[str] = set()
+    stack = [item]
+    while stack:
+        n = stack.pop()
+        t = n.type
+        if t in {"parameter_declaration", "optional_parameter_declaration", "variadic_parameter_declaration"}:
+            found.add(_decl_name(n.child_by_field_name("declarator")))
+        elif t in {"declaration", "for_range_loop", "condition_clause"}:
+            for i, d in enumerate(n.children):
+                if n.field_name_for_child(i) == "declarator":
+                    found.add(_decl_name(d))
+        elif t == "structured_binding_declarator":
+            found.update(_text(c) for c in n.named_children if c.type == "identifier")
+        stack.extend(n.named_children)
+    return frozenset(found - {""})
 
 
 def _doc(outer: Node) -> str | None:
@@ -339,11 +390,10 @@ class _Extractor:
                 self._type(kind, kind, scope)
                 tag_name = (_name_parts(kind.child_by_field_name("name")) or [""])[-1]
             for i, d in enumerate(item.children):
-                if (
-                    item.field_name_for_child(i) == "declarator"
-                    and d.type == "type_identifier"
-                    and _text(d) != tag_name
-                ):
+                while d.type in _WRAPPERS or d.type == "array_declarator":  # typedef struct Q {...} Q, *QP;
+                    d = d.child_by_field_name("declarator") or d.named_children[-1]
+                named = item.field_name_for_child(i) == "declarator" and d.type == "type_identifier"
+                if named and _text(d) != tag_name:
                     self._define(item, outer, _join(scope, _text(d)), SymbolKind.TYPE_ALIAS, scope, _text(item))
         elif t == "alias_declaration":
             name = _text(item.child_by_field_name("name"))
@@ -405,9 +455,10 @@ class _Extractor:
             return
         qual = key.split("#")[0]
         container = qual.rsplit("::", 1)[0] if "::" in qual else ""
+        local = _locals(item)
         for i, part in enumerate(item.children):
             if part.is_named and item.field_name_for_child(i) not in {"type", "declarator"}:
-                self._calls(part, key, container)
+                self._calls(part, key, container, local)
 
     def _callable(
         self, item: Node, outer: Node, fdecl: Node, scope: str | None, cls: str | None, body: bool
@@ -432,6 +483,7 @@ class _Extractor:
             container = _join(scope, *parts[:-1])
             known = container in self._classes or container in self._namespaces
             parent = container if known else scope
+            # A container the file does not define is taken for a class; the store settles it (ADR-29).
             kind = SymbolKind.FUNCTION if container in self._namespaces else SymbolKind.METHOD
         else:
             parent, kind = scope, SymbolKind.METHOD if cls else SymbolKind.FUNCTION
@@ -440,6 +492,8 @@ class _Extractor:
         start = item.child_by_field_name("body")
         sig = _text(item)[: start.start_byte - item.start_byte] if start is not None else _text(item).rstrip(";")
         needs = least
+        if not body and not self._collect and f"{qual}#{tag}" in self._declared:
+            least = needs = min(least, self._declared[f"{qual}#{tag}"])  # a later redeclaration may add defaults
         if body and not cls:
             # Default arguments may be on a declaration: one in this file, or one we cannot see (a header).
             declared = self._declared.get(f"{qual}#{tag}")
@@ -456,15 +510,33 @@ class _Extractor:
             if item.field_name_for_child(i) != "declarator":
                 continue
             fdecl = _function_declarator(d)
-            if fdecl is not None:
-                self._callable(item, outer, fdecl, scope, cls, body=False)
-                continue
+            default = item.child_by_field_name("default_value")
+            if fdecl is not None and not _is_pointer(fdecl):
+                inline = cls is not None and default is not None and default.type == "initializer_list"
+                if not inline:
+                    self._callable(item, outer, fdecl, scope, cls, body=False)
+                    continue
+                # `void e() {};` in a class is read as a member with an initializer: it is a definition.
+                key = self._callable(item, outer, fdecl, scope, cls, body=True)
+                if key is not None and default is not None and not self._collect:
+                    qual = key.split("#")[0]
+                    self._calls(default, key, qual.rsplit("::", 1)[0] if "::" in qual else "", _locals(item))
+                return
             value = d.child_by_field_name("value") if d.type == "init_declarator" else None
             name = _decl_name(d)
-            if cls is None and name and ("extern" not in words or value is not None):
-                const = bool(words & {"const", "constexpr"})
-                kind_ = SymbolKind.CONSTANT if const else SymbolKind.VARIABLE
+            target = d.child_by_field_name("declarator") if d.type == "init_declarator" else None
+            parts = _name_parts(target) if target is not None and target.type == "qualified_identifier" else None
+            const = bool(words & {"const", "constexpr"})
+            kind_ = SymbolKind.CONSTANT if const else SymbolKind.VARIABLE
+            if cls is None and parts and len(parts) > 1:  # int C::s = 3; a static member defined out of line
+                container = _join(scope, *parts[:-1])
+                parent = container if container in self._classes or container in self._namespaces else scope
+                self._define(item, outer, _join(scope, *parts), kind_, parent, _text(item).rstrip(";"), name=parts[-1])
+            elif cls is None and name and ("extern" not in words or value is not None):
                 self._define(item, outer, _join(scope, name), kind_, scope, _text(item).rstrip(";"))
+            elif cls is not None and name and not self._collect:
+                # A data member hides functions of the same name outside the class (a callback field).
+                self._names.setdefault(_join(cls, name), []).append(_Callable("", 0, None, False, 0, field=True))
             if value is not None and not self._collect:
                 self._calls(value, scope or "<module>", scope or "")
         default = item.child_by_field_name("default_value")
@@ -497,8 +569,9 @@ class _Extractor:
             nargs = sum(1 for a in args.named_children if a.type != "comment") if args is not None else 0
             self._pending.append((ref, scope, nargs))
 
-    def _calls(self, node: Node, owner: str, scope: str) -> None:
-        """Calls and ``new`` in a statement or expression; a lambda's calls belong to its owner."""
+    def _calls(self, node: Node, owner: str, scope: str, local: frozenset[str] = frozenset()) -> None:
+        """Calls and ``new`` in a statement or expression; a lambda's calls belong to its owner. A call of
+        a name in ``local`` (a lambda or callable the function binds itself) is not recorded."""
         stack = [node]
         while stack:
             n = stack.pop()
@@ -520,7 +593,8 @@ class _Extractor:
                     top = (
                         fn is not None and fn.type == "qualified_identifier" and fn.child_by_field_name("scope") is None
                     )
-                    self._call(owner, "" if top else scope, n, parts, args)  # ::f() names the global f
+                    if top or len(parts) > 1 or parts[0] not in local:
+                        self._call(owner, "" if top else scope, n, parts, args)  # ::f() names the global f
                 elif fn is not None and n.type == "call_expression":
                     kids.append(fn)  # make()(), (*fp)()
             stack.extend(reversed(kids))
@@ -529,12 +603,16 @@ class _Extractor:
         """Bind calls and bases to a definition in this file, looking from the innermost scope out; the
         first scope that has the name decides, as in C++. The lookup stops at a class whose members it
         cannot all see, and the name fallback decides instead."""
+        through: set[int] = set()
         for ref, scope, nargs in self._pending:
             name = _join(ref.qualifier, ref.name)
             parts = scope.split("::") if scope else []
             for i in range(len(parts), -1, -1):
                 here = _join(*parts[:i])
                 found = self._names.get(_join(here, name))
+                if found and all(c.field for c in found):
+                    through.add(id(ref))  # a call through a data member, not of a function
+                    break
                 if found:
                     # A class defined in another file may have overloads this file does not show.
                     seen = not i or here in self._classes or here in self._namespaces
@@ -545,6 +623,8 @@ class _Extractor:
                     break
                 if i and (here in self._based or (here not in self._classes and here not in self._namespaces)):
                     break  # members we cannot see (a base class, or a class defined in another file) may hide it
+        if through:
+            self.facts.references = [r for r in self.facts.references if id(r) not in through]
 
 
 class CppAdapter:
