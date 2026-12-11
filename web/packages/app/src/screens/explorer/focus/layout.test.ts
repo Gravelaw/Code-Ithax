@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { edgePath, fitPath, foldLines } from "../FocusGraph.tsx";
-import { collapse, columns, type FocusEdge, type FocusNode, layout, parentLabel, SIZE } from "./layout.ts";
+import {
+  collapse,
+  columns,
+  distinctLabels,
+  type FocusEdge,
+  type FocusNode,
+  layout,
+  parentLabel,
+  SIZE,
+} from "./layout.ts";
 
 const e = (src: string, dst: string): FocusEdge => ({
   src,
@@ -175,6 +184,29 @@ describe("class boxes", () => {
     // A folded class's header anchors at its own indent and width.
     const shut = collapse("f", drawn, new Set(["1:x.py#py:x.py:K"])).anchors.get("k2");
     expect([shut?.x, shut?.w, shut?.column]).toEqual([k1.x, k1.w, 1]);
+  });
+
+  it("counts the disputed calls of a merged line and dashes it only when all are disputed", () => {
+    const shut = collapse("f", layout("f", nodes, edges), new Set(["1:x.py#py:x.py:K"]));
+    const call = (dst: string, disputed: boolean) => ({
+      ...e("f", dst),
+      confidence: "low" as const,
+      line: null,
+      disputed,
+    });
+    const some = foldLines([call("k1", true), call("k2", false)], shut.anchors);
+    expect([some[0]?.count, some[0]?.disputed]).toEqual([2, 1]);
+    const all = foldLines([call("k1", true), call("k2", true)], shut.anchors);
+    expect([all[0]?.count, all[0]?.disputed]).toEqual([2, 2]);
+  });
+
+  it("tells parents with one name apart by their overload tag", () => {
+    expect(distinctLabels(["cpp:a.cpp:ns::f#int", "cpp:a.cpp:ns::f#char", "cpp:a.cpp:K"])).toEqual([
+      { parent: "cpp:a.cpp:ns::f#int", label: "ns::f(int)" },
+      { parent: "cpp:a.cpp:ns::f#char", label: "ns::f(char)" },
+      { parent: "cpp:a.cpp:K", label: "K" },
+    ]);
+    expect(distinctLabels(["cpp:a.cpp:ns::f#int"])).toEqual([{ parent: "cpp:a.cpp:ns::f#int", label: "ns::f" }]);
   });
 
   it("names a parent by its id without the language and file", () => {

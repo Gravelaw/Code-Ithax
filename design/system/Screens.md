@@ -63,7 +63,10 @@ Sits under the Explorer toolbar, one row, `control-height` 30, on `ground`.
   **Edges** (calls, reads, writes, references, tests, inherits, imports; each row shows its line sample
   from the edge table), **Symbols** (fn, method, class, const, var, attr, test), **Language** (only
   languages present in the workspace, with counts), **Confidence** (high, medium, low; "at least"
-  semantics, shown as a `RadioGroup`), **Tests** (passing, failing, not run, untested).
+  semantics, shown as a `RadioGroup`; under it a "Show disputed calls" checkbox, off by default and
+  enabled only at low, that also shows the low-confidence calls Jedi checked and could not confirm;
+  the button then reads "Confidence · with disputed", and "Clear filters" keeps it, since it shows
+  more rather than hiding anything), **Tests** (passing, failing, not run, untested).
 - A button with a filter applied reads "Edges · 3 of 7" and gets an `accent` text colour plus the
   count, never colour alone. "Clear filters" (ghost `Button`) appears when any filter is on.
 - Filters apply to graph, tree and inspector lists alike. When a filter hides the selected item, the

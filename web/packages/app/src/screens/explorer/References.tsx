@@ -3,7 +3,14 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
-import { type Filters, isNarrowed, langsParam, referenceKindsParam, symbolKindsParam } from "./FocusFilters.tsx";
+import {
+  disputedParam,
+  type Filters,
+  isNarrowed,
+  langsParam,
+  referenceKindsParam,
+  symbolKindsParam,
+} from "./FocusFilters.tsx";
 
 const PAGE = 50;
 type Page = components["schemas"]["ReferencesOut"];
@@ -50,11 +57,12 @@ export function References({
   const kinds = referenceKindsParam(filters.kinds);
   const symbolKinds = symbolKindsParam(filters.symbols);
   const langs = langsParam(present, filters.hideLangs);
+  const disputed = disputedParam(filters);
   const noLanguage = langs === ""; // every known language is hidden: nothing can match
   const pages = useInfiniteQuery({
     enabled: !noLanguage,
     // The server applies both filters before paging, so `total` counts only the uses they let through.
-    queryKey: ["references", ws, id, minConfidence, kinds, symbolKinds, langs],
+    queryKey: ["references", ws, id, minConfidence, kinds, symbolKinds, langs, disputed],
     initialPageParam: 0,
     getNextPageParam: (last: Page, all: Page[]) => {
       const loaded = all.reduce((n, p) => n + p.items.length, 0);
@@ -74,6 +82,7 @@ export function References({
                 ...(kinds ? { kinds } : {}),
                 ...(symbolKinds ? { symbol_kinds: symbolKinds } : {}),
                 ...(langs ? { langs } : {}),
+                ...disputed,
               },
             },
           })
@@ -120,6 +129,7 @@ export function References({
                   <Evidence
                     confidence={s.confidence}
                     resolver={s.resolver}
+                    disputed={s.disputed}
                     {...(g.label === "Other" ? { kind: s.kind } : {})}
                   />
                 </button>

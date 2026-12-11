@@ -88,6 +88,20 @@ function useJobRun(ws: string, start: () => Promise<unknown>, what: string) {
   return { run: () => begin.mutate(), running, error, job: running ? undefined : state.data };
 }
 
+/** What a finished Jedi check did: calls and reads it confirmed, and calls it disputed (IDX-07). */
+export function jediWords(done: Record<string, number>): string {
+  const n = (k: string) => (typeof done[k] === "number" ? done[k] : undefined);
+  const [confirmed, calls, files] = [n("confirmed"), n("calls"), n("files")];
+  if (confirmed === undefined || calls === undefined || files === undefined) return "The Jedi check finished.";
+  const reads = n("reads");
+  const readsDone = n("confirmed_reads");
+  const disputed = n("disputed") ?? 0;
+  const parts = [`${confirmed} of ${calls} calls`];
+  if (reads !== undefined && readsDone !== undefined && reads > 0) parts.push(`${readsDone} of ${reads} reads`);
+  const tail = disputed > 0 ? `; ${disputed} ${disputed === 1 ? "call is" : "calls are"} disputed and hidden` : "";
+  return `Jedi confirmed ${parts.join(" and ")} in ${files} files${tail}.`;
+}
+
 function percent(p: number | undefined): string {
   return typeof p === "number" ? ` ${Math.round(p * 100)}%` : "";
 }
@@ -129,9 +143,7 @@ function WorkspaceActions({ ws }: { ws: string }) {
           {preciseJob?.detail && <p className="cx-faint">{preciseJob.detail}</p>}
           {done && (
             <p className="cx-faint" role="status">
-              {[done.confirmed, done.calls, done.files].every((n) => typeof n === "number")
-                ? `Jedi confirmed ${done.confirmed} of ${done.calls} calls in ${done.files} files.`
-                : "The Jedi check finished."}
+              {jediWords(done)}
             </p>
           )}
           {precise.error && (

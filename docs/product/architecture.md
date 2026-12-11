@@ -602,7 +602,7 @@ Code-Ithax runs other people's code (tests and blocks), so the local server is t
 | ADR-02 | tree-sitter for all structure; precise tools as upgrades | One fast pipeline for four languages | Per-language compiler APIs as the main path (four runtimes) |
 | ADR-03 | Stable symbol IDs from path and qualified name | Notes, history and links survive edits | Line-based or database row IDs |
 | ADR-04 | Resolver and confidence on every edge | Honest about dynamic languages; enables upgrades | Single "truth" graph |
-| ADR-05 | Two graph libraries: Sigma.js and Cytoscape.js (replaced by ADR-27 for the Overview and call tree) | WebGL scale for overview, nested boxes for focus | One library for all views |
+| ADR-05 | Two graph libraries: Sigma.js and Cytoscape.js (replaced by ADR-27 for the Overview and call tree, and by ADR-28 and ADR-31 for the Focus graph) | WebGL scale for overview, nested boxes for focus | One library for all views |
 | ADR-06 | Official MCP SDK 2.x | Current protocol, supported | Standalone fastmcp (version line unclear in 2026) |
 | ADR-07 | Build, not fork | GitNexus is PolyForm Noncommercial and NumbatUI is GPL-3.0; chosen features are rewritten clean-room in Python and improved | Fork or wrap GitNexus, NumbatUI or Code-Graph-RAG |
 | ADR-08 | Extensions are thin clients of the local server | One engine and one index; the same results in every front end | Indexing inside the editor process |

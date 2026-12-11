@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { CONFIDENCE_MARK, ConfidenceLegend, Evidence, RESOLVER_WORDS } from "./Evidence.tsx";
-import { type Filters, kindsParam, listNarrowed, showsSymbol } from "./FocusFilters.tsx";
+import { disputedParam, type Filters, kindsParam, listNarrowed, showsSymbol } from "./FocusFilters.tsx";
 import { type Anchor, boxKey, classKey, collapse, layout, SIZE } from "./focus/layout.ts";
 import "../overview/overview.css";
 import "./focus/focus.css";
@@ -35,16 +35,17 @@ type DrawnEdge = Focus["edges"][number];
  * The line keeps the weakest confidence among those it stands for, so a mark is never lost. */
 export function foldLines(edges: DrawnEdge[], anchors: Map<string, Anchor>) {
   const rank: Record<string, number> = { low: 0, medium: 1, high: 2 };
-  const lines = new Map<string, { edge: DrawnEdge; a: Anchor; b: Anchor; count: number }>();
+  const lines = new Map<string, { edge: DrawnEdge; a: Anchor; b: Anchor; count: number; disputed: number }>();
   for (const e of edges) {
     const a = anchors.get(e.src);
     const b = anchors.get(e.dst);
     if (!a || !b || (a.box && a.box === b.box)) continue;
     const key = `${a.box ?? e.src}>${b.box ?? e.dst}:${e.kind}`;
     const seen = lines.get(key);
-    if (!seen) lines.set(key, { edge: e, a, b, count: 1 });
+    if (!seen) lines.set(key, { edge: e, a, b, count: 1, disputed: e.disputed ? 1 : 0 });
     else {
       seen.count += 1;
+      if (e.disputed) seen.disputed += 1;
       if ((rank[e.confidence] ?? 0) < (rank[seen.edge.confidence] ?? 0)) seen.edge = e;
     }
   }
@@ -146,7 +147,7 @@ export function FocusGraph({
   };
   const kinds = kindsParam(filters.kinds);
   const focus = useQuery({
-    queryKey: ["focus", ws, id, hops, kinds, filters.minConfidence],
+    queryKey: ["focus", ws, id, hops, kinds, filters.minConfidence, disputedParam(filters)],
     // Keep the old picture only while the hop count changes, not when another symbol is focused.
     placeholderData: (previous, query) => (query?.queryKey[2] === id ? previous : undefined),
     queryFn: async (): Promise<Focus> =>
@@ -155,7 +156,13 @@ export function FocusGraph({
           await api.GET("/api/v1/ws/{ws}/graph/focus", {
             params: {
               path: { ws },
-              query: { id, hops: Number(hops), min_confidence: filters.minConfidence, ...(kinds ? { kinds } : {}) },
+              query: {
+                id,
+                hops: Number(hops),
+                min_confidence: filters.minConfidence,
+                ...(kinds ? { kinds } : {}),
+                ...disputedParam(filters),
+              },
             },
           })
         ).data,
@@ -325,7 +332,7 @@ export function FocusGraph({
                     </g>
                   );
                 })}
-              {lines.map(({ edge: e, a, b, count }) => {
+              {lines.map(({ edge: e, a, b, count, disputed }) => {
                 const { d, mid } = edgePath(a, b);
                 const kind = STYLE[e.kind] ?? "references";
                 const hot = e.src === f?.root || e.dst === f?.root;
@@ -334,14 +341,14 @@ export function FocusGraph({
                   <g key={`${a.box ?? e.src}>${b.box ?? e.dst}:${e.kind}`}>
                     <path
                       d={d}
-                      className={`cx-fedge cx-fedge-${kind}${hot ? " cx-fedge-sel" : ""}${e.confidence === "low" ? " cx-fedge-low" : ""}`}
+                      className={`cx-fedge cx-fedge-${kind}${hot ? " cx-fedge-sel" : ""}${e.confidence === "low" ? " cx-fedge-low" : ""}${disputed === count ? " cx-fedge-disputed" : ""}`}
                       markerEnd={MARKER[kind] ? `url(#${MARKER[kind]})` : undefined}
                       data-kind={kind}
                     >
                       <title>
                         {count > 1
-                          ? `${count} ${e.kind} links between ${a.box ? "a folded box" : names.get(e.src)} and ${b.box ? "a folded box" : names.get(e.dst)} · weakest: ${e.confidence}`
-                          : `${names.get(e.src)} ${e.kind} ${names.get(e.dst)}${e.line ? ` at line ${e.line}` : ""} · ${RESOLVER_WORDS[e.resolver] ?? e.resolver} · ${e.confidence}`}
+                          ? `${count} ${e.kind} links between ${a.box ? "a folded box" : names.get(e.src)} and ${b.box ? "a folded box" : names.get(e.dst)} · weakest: ${e.confidence}${disputed ? ` · ${disputed} disputed` : ""}`
+                          : `${names.get(e.src)} ${e.kind} ${names.get(e.dst)}${e.line ? ` at line ${e.line}` : ""} · ${RESOLVER_WORDS[e.resolver] ?? e.resolver} · ${e.confidence}${e.disputed ? " · disputed" : ""}`}
                       </title>
                     </path>
                     {mark && (
@@ -390,7 +397,7 @@ export function FocusGraph({
                 <td>{e.kind}</td>
                 <td className="cx-mono">{names.get(e.dst)}</td>
                 <td>
-                  <Evidence confidence={e.confidence} resolver={e.resolver} />
+                  <Evidence confidence={e.confidence} resolver={e.resolver} disputed={e.disputed} />
                 </td>
               </tr>
             ))}

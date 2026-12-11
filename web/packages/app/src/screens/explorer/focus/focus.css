@@ -80,6 +80,10 @@
 .cx-fedge-low {
   stroke-width: 1;
 }
+/* A disputed call (Jedi checked it and could not confirm it), shown only on request: short dashes. */
+.cx-fedge-disputed {
+  stroke-dasharray: 3 3;
+}
 .cx-fedge-sel {
   stroke: var(--accent);
   stroke-width: 1.75;
@@ -112,6 +116,16 @@
 }
 .cx-check-label {
   flex: 1;
+}
+/* "Show disputed calls" under the confidence levels: set apart, with what it means under it. */
+.cx-check-sep {
+  margin-top: var(--space-1);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+.cx-check-note {
+  display: block;
+  font-size: var(--type-meta-size);
 }
 /* The line sample of each edge kind in the Edges popover, drawn like the graph's edges. */
 .cx-line-sample {

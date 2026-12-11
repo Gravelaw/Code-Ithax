@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
-import { type Filters, showsSymbol } from "./FocusFilters.tsx";
+import { disputedParam, type Filters, showsSymbol } from "./FocusFilters.tsx";
 
 type Hierarchy = components["schemas"]["CallHierarchyOut"];
 type CallEdge = components["schemas"]["CallEdgeOut"];
@@ -70,7 +70,7 @@ function Rows({ branches, onSelect }: { branches: Branch[]; onSelect: (id: strin
               {b.edge.line ? `:${b.edge.line}` : ""}
               {b.seen ? " · already listed" : ""}
             </span>
-            <Evidence confidence={b.edge.confidence} resolver={b.edge.resolver} />
+            <Evidence confidence={b.edge.confidence} resolver={b.edge.resolver} disputed={b.edge.disputed} />
           </button>
           {b.children.length > 0 && <Rows branches={b.children} onSelect={onSelect} />}
         </li>
@@ -97,8 +97,9 @@ export function CallTree({
   // The confidence floor is the Explorer's filter bar's, shared with the graph and the other lists.
   const minConfidence = filters.minConfidence;
   const callsOff = !filters.kinds.includes("calls");
+  const disputed = disputedParam(filters);
   const tree = useQuery({
-    queryKey: ["calls", ws, id, dir, depth, minConfidence],
+    queryKey: ["calls", ws, id, dir, depth, minConfidence, disputed],
     enabled: !callsOff,
     // Keep the old tree while changing direction, depth or confidence, not when the symbol changes.
     placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[2] === id ? previous : undefined),
@@ -106,7 +107,7 @@ export function CallTree({
       must(
         (
           await api.GET("/api/v1/ws/{ws}/symbol/calls", {
-            params: { path: { ws }, query: { id, dir, depth, min_confidence: minConfidence } },
+            params: { path: { ws }, query: { id, dir, depth, min_confidence: minConfidence, ...disputed } },
           })
         ).data,
       ),

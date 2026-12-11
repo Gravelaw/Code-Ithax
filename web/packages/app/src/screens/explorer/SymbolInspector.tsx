@@ -6,7 +6,7 @@ import { must, useApi } from "../../api.tsx";
 import { type Edge, KIND_TAG, RELATIONS, type SymbolDetail } from "../../model.ts";
 import { CallTree } from "./CallTree.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
-import { type Filters, isNarrowed, passes, showsSymbol } from "./FocusFilters.tsx";
+import { disputedParam, type Filters, isNarrowed, passes, showsSymbol } from "./FocusFilters.tsx";
 import { OpenInEditor } from "./OpenInEditor.tsx";
 import { References } from "./References.tsx";
 
@@ -19,7 +19,12 @@ function EdgeRow({ edge, showKind, onSelect }: { edge: Edge; showKind: boolean; 
           {edge.other_path}
           {edge.line ? `:${edge.line}` : ""}
         </span>
-        <Evidence confidence={edge.confidence} resolver={edge.resolver} {...(showKind ? { kind: edge.kind } : {})} />
+        <Evidence
+          confidence={edge.confidence}
+          resolver={edge.resolver}
+          disputed={edge.disputed}
+          {...(showKind ? { kind: edge.kind } : {})}
+        />
       </button>
     </li>
   );
@@ -212,11 +217,17 @@ export function SymbolInspector({
   onSelect: (id: string) => void;
 }) {
   const api = useApi();
+  const disputed = disputedParam(filters);
   const detail = useQuery({
-    queryKey: ["symbol", ws, id],
+    queryKey: ["symbol", ws, id, disputed],
     enabled: Boolean(id),
+    // Keep the symbol in view while the disputed toggle changes, not when another symbol is picked.
+    placeholderData: (previous, query) => (query?.queryKey[2] === id ? previous : undefined),
     queryFn: async () =>
-      must((await api.GET("/api/v1/ws/{ws}/symbol", { params: { path: { ws }, query: { id: id ?? "" } } })).data),
+      must(
+        (await api.GET("/api/v1/ws/{ws}/symbol", { params: { path: { ws }, query: { id: id ?? "", ...disputed } } }))
+          .data,
+      ),
   });
   if (!id) return <p className="cx-empty">Select a symbol to see its code and relations.</p>;
   if (detail.isError) {
