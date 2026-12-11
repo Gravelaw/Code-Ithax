@@ -25,7 +25,9 @@ class UpgradeReport:
     files: int = 0
     calls: int = 0
     reads: int = 0
-    confirmed: int = 0
+    confirmed: int = 0  # calls
+    confirmed_reads: int = 0
+    disputed: int = 0  # low-confidence call edges Jedi did not confirm
     cancelled: bool = False
 
 
@@ -64,16 +66,19 @@ def upgrade_calls(
             continue
         if hashlib.blake2b(data, digest_size=16).digest() != content_hash:
             continue  # changed since it was indexed; the next index pass asks again
-        found = resolver.resolve(
+        found, checked = resolver.resolve(
             path, data, [CallSite(r, line, col, name, kind == EdgeKind.READS) for r, line, col, name, kind in refs]
         )
         with lock:
-            report.confirmed += store.apply_precise(
-                path, content_hash, [(t.ref_id, t.path, t.line, t.name) for t in found]
+            done, disputed = store.apply_precise(
+                path, content_hash, [(t.ref_id, t.path, t.line, t.name) for t in found], checked
             )
+        read_ids = {r for r, *_, kind in refs if kind == EdgeKind.READS}
+        report.confirmed_reads += sum(r in read_ids for r in done)
+        report.confirmed += sum(r not in read_ids for r in done)
+        report.disputed += disputed
         report.files += 1
-        reads = sum(kind == EdgeKind.READS for *_, kind in refs)
-        report.calls, report.reads = report.calls + len(refs) - reads, report.reads + reads
+        report.calls, report.reads = report.calls + len(refs) - len(read_ids), report.reads + len(read_ids)
         if progress and i % 10 == 0:
             progress((i + 1) / len(files), f"Checked calls and reads in {i + 1} of {len(files)} files")
     return report

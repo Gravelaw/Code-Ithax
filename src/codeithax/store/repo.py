@@ -424,8 +424,9 @@ class Store:
         )
 
     def _refresh_edges(self, c: sqlite3.Connection) -> int:
-        """For edges whose evidence changed: drop those with none left, and recompute effective
-        confidence, resolver and site count from evidence. Returns how many edges were looked at."""
+        """For edges whose evidence changed: drop those with none left, recompute effective confidence,
+        resolver and site count from evidence, and make them active again (a precise indexer disputes an
+        edge after this, from the evidence as it now is). Returns how many edges were looked at."""
         n = int(c.execute("SELECT COUNT(*) FROM temp.dirty_edges").fetchone()[0])
         if n == 0:
             return 0
@@ -438,7 +439,8 @@ class Store:
                  confidence=(SELECT MAX(confidence) FROM idx.edge_evidence ev WHERE ev.edge_id=edges.id),
                  resolver=(SELECT resolver FROM idx.edge_evidence ev WHERE ev.edge_id=edges.id
                            ORDER BY confidence DESC, resolver DESC LIMIT 1),
-                 site_count=(SELECT COUNT(*) FROM idx.edge_evidence ev WHERE ev.edge_id=edges.id)
+                 site_count=(SELECT COUNT(*) FROM idx.edge_evidence ev WHERE ev.edge_id=edges.id),
+                 state=0
                WHERE id IN (SELECT edge_id FROM temp.dirty_edges)"""
         )
         c.execute("DELETE FROM temp.dirty_edges")
@@ -788,23 +790,30 @@ class Store:
         )
         return bytes(rows[0][0]), [(int(r[0]), int(r[1]), int(r[2] or 0), str(r[3]), EdgeKind(r[4])) for r in calls]
 
-    def apply_precise(self, path: str, content_hash: bytes, targets: list[tuple[int, str, int, str]]) -> int:
+    def apply_precise(
+        self,
+        path: str,
+        content_hash: bytes,
+        targets: list[tuple[int, str, int, str]],
+        checked: Collection[int] = (),
+    ) -> tuple[list[int], int]:
         """Record a precise indexer's answers for calls and reads in one file: (ref id, target path, target line,
         target name), the target being the innermost symbol with that name around that line.
 
         Each answer becomes the ref's only evidence, JEDI at high confidence; a ref bound to another
         target is rebound, because a higher tier proves a lower one wrong (System Architecture, "Upgrade
-        rules"). Nothing is written if the file's facts no longer match ``content_hash``. Returns the refs
-        it confirmed.
+        rules"). A call in ``checked`` (refs the indexer looked at) that it did not confirm leaves its
+        low-confidence edge disputed, which edge reads leave out. Nothing is written if the file's facts no
+        longer match ``content_hash``. Returns the refs it confirmed and the edges it disputed.
         """
-        done = 0
+        done: list[int] = []
         with self.tx() as c:
             f = c.execute(
                 "SELECT f.id FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid WHERE p.s=? AND f.content_hash=?",
                 (path, content_hash),
             ).fetchone()
             if f is None:
-                return 0
+                return [], 0
             for ref_id, target_path, line, name in targets:
                 hit = c.execute(
                     """SELECT sy.sid FROM idx.symbols sy JOIN idx.files tf ON tf.id=sy.file_id
@@ -827,9 +836,18 @@ class Store:
                     c, ref[0], target, EdgeKind(ref[2]), Resolver.JEDI, Confidence.HIGH, f[0], ref[3], ref[4],
                     content_hash, ref_id=ref_id,
                 )  # fmt: skip
-                done += 1
-            self._refresh_edges(c)
-        return done
+                done.append(ref_id)
+            self._refresh_edges(c)  # sets every edge whose evidence changed back to active
+            disputed = 0
+            for ref_id in sorted(set(checked) - set(done)):
+                disputed += c.execute(
+                    """UPDATE idx.edges SET state=1 WHERE state=0 AND confidence=? AND kind=? AND id IN (
+                         SELECT e.id FROM idx.refs r JOIN idx.edges e
+                           ON e.src=r.src AND e.dst=r.dst AND e.kind=r.kind
+                         WHERE r.id=? AND r.file_id=?)""",
+                    (int(Confidence.LOW), int(EdgeKind.CALLS), ref_id, f[0]),
+                ).rowcount
+        return done, disputed
 
     def resolve_pending(self) -> int:
         """Bind unresolved refs to a unique symbol with the same name (low confidence).

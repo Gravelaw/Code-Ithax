@@ -231,9 +231,10 @@ class JediResolver:
             self.root, load_unsafe_extensions=False, smart_sys_path=False, added_sys_path=[str(self.root)]
         )
 
-    def resolve(self, path: str, data: bytes, sites: list[CallSite]) -> list[Target]:
+    def resolve(self, path: str, data: bytes, sites: list[CallSite]) -> tuple[list[Target], set[int]]:
         """Targets for the calls and reads in one file whose definitions are in the project; those into
-        the standard library, installed packages or nowhere are left out."""
+        the standard library, installed packages or nowhere are left out. Also the ref ids Jedi answered
+        for at all: a site it could not place, or that made it give up, is not among them."""
         global _workspace
         with _JEDI:
             _workspace = self.root
@@ -242,15 +243,16 @@ class JediResolver:
             finally:
                 _workspace = None
 
-    def _resolve(self, path: str, data: bytes, sites: list[CallSite]) -> list[Target]:
+    def _resolve(self, path: str, data: bytes, sites: list[CallSite]) -> tuple[list[Target], set[int]]:
         code = data.decode("utf-8", "replace")
         try:
             script = jedi.Script(code, path=str(self.root / path), project=self.project, environment=_environment())
         except Exception:
             log.warning("jedi could not read %s", path, exc_info=True)
-            return []
+            return [], set()
         lines = data.split(b"\n")  # the file's own bytes, so tree-sitter's byte columns line up
         out: list[Target] = []
+        checked: set[int] = set()
         spots = _called_names(_PARSER.parse(data).root_node, sites)
         for site in sites:
             if site.ref_id not in spots:
@@ -262,6 +264,7 @@ class JediResolver:
             except Exception:  # Jedi gives up on some code; the static edge stays as it is
                 log.debug("jedi could not resolve %s:%d", path, site.line, exc_info=True)
                 continue
+            checked.add(site.ref_id)
             for n in names:
                 rel = self._relative(n.module_path)
                 # A read may name a module-level variable (a "statement"); a call names a function or class.
@@ -269,7 +272,7 @@ class JediResolver:
                 if rel is not None and n.line is not None and n.type in kinds:
                     out.append(Target(site.ref_id, rel, n.line, n.name))
                     break
-        return out
+        return out, checked
 
     def _relative(self, module_path: Path | None) -> str | None:
         if module_path is None:

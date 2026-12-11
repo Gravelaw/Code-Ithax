@@ -102,10 +102,10 @@ def test_a_precise_answer_rebinds_a_wrong_target(tmp_path: Path, store: Store) -
     content_hash, calls = sites
     start = next(ref_id for ref_id, _, _, name, _ in calls if name == "start")
     # A later answer that names Car.start (defined on line 11) moves the edge there: the higher tier decides.
-    assert store.apply_precise("b.py", content_hash, [(start, "a.py", 11, "start")]) == 1
+    assert store.apply_precise("b.py", content_hash, [(start, "a.py", 11, "start")]) == ([start], 0)
     assert (GO, CAR_START, "high") in _calls(store)
     assert not any(d == ENGINE_START for _, d, _ in _calls(store))
-    assert store.apply_precise("b.py", b"stale hash", [(start, "a.py", 2, "start")]) == 0
+    assert store.apply_precise("b.py", b"stale hash", [(start, "a.py", 2, "start")]) == ([], 0)
 
 
 @pytest.fixture
@@ -481,5 +481,38 @@ def test_reads_are_confirmed_too(tmp_path: Path, store: Store) -> None:
     reads = lambda: {(d, c) for s, d, k, c in store.edge_snapshot() if k == "reads" and s == GO}  # noqa: E731
     assert reads() == {("py:a.py:LIMIT", "medium"), ("py:a.py:make", "medium")}
     rep = upgrade_calls(root, store, threading.Lock(), paths=["b.py"])
-    assert rep.reads == 3 and rep.confirmed == 3  # a.LIMIT, LIMIT and make: one edge each, three sites
+    assert rep.reads == 3 and rep.confirmed_reads == 3  # a.LIMIT, LIMIT and make: three sites, two edges
+    assert rep.confirmed == 0  # confirmed counts calls only, as the Index status message says
     assert reads() == {("py:a.py:LIMIT", "high"), ("py:a.py:make", "high")}
+
+
+DYNAMIC = "from a import make\n\n\ndef go(x):\n    make()\n    x.start()\n"
+
+
+def test_a_low_confidence_call_jedi_cannot_confirm_is_disputed(tmp_path: Path, store: Store) -> None:
+    root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": DYNAMIC})
+    index_workspace(root, store)
+    # x.start(): x is a parameter of no known type, so only the unique-name fallback binds it.
+    assert (GO, ENGINE_START, "low") in _calls(store)
+    rep = upgrade_calls(root, store, threading.Lock(), paths=["b.py"])
+    assert (rep.confirmed, rep.disputed) == (1, 1)
+    assert _calls(store) == {(GO, "py:a.py:make", "high")}  # a disputed edge is left out of edge reads
+    disputed = store._read("SELECT src, dst FROM idx.v_edges WHERE state='disputed'")
+    assert [tuple(r) for r in disputed] == [(GO, ENGINE_START)]
+    # Re-indexing the file drops the dispute with the evidence; the next upgrade decides again.
+    _write(root, {"b.py": DYNAMIC + "\n# edited\n"})
+    index_workspace(root, store)
+    assert (GO, ENGINE_START, "low") in _calls(store)
+
+
+def test_a_call_jedi_could_not_place_is_not_disputed(tmp_path: Path, store: Store) -> None:
+    root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": DYNAMIC})
+    index_workspace(root, store)
+    sites = store.precise_sites("b.py")
+    assert sites is not None
+    content_hash, refs = sites
+    start = next(r for r, _, _, name, _ in refs if name == "start")
+    assert store.apply_precise("b.py", content_hash, [], checked=[]) == ([], 0)  # never asked about x.start()
+    assert (GO, ENGINE_START, "low") in _calls(store)
+    assert store.apply_precise("b.py", content_hash, [], checked=[start]) == ([], 1)
+    assert store.apply_precise("b.py", content_hash, [], checked=[start]) == ([], 0)  # already disputed
