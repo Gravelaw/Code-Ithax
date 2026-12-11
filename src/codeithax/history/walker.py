@@ -15,13 +15,12 @@ import difflib
 import re
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path
 
-import pygit2
-
 from codeithax.core.ids import SymbolIdError, make_id
+from codeithax.core.logging import get_logger
 from codeithax.core.models import Definition, SymbolKind
+from codeithax.history.source import CommitInfo, GitSource, HistoryError, open_source
 from codeithax.index.ignore import IgnoreRules
 from codeithax.index.indexer import adapter_for
 from codeithax.lang.base import LanguageAdapter
@@ -29,7 +28,6 @@ from codeithax.lang.base import LanguageAdapter
 SIMILAR = 0.8  # the share of tokens two bodies must share to be one symbol renamed or moved
 MIN_TOKENS = 16  # a shorter body pairs with one of another name in another file only by name or file
 MAX_PAIRS = 40_000  # removed x added symbols compared by tokens in one commit; past it, hash and text only
-MAX_BLOB = 2_000_000  # a larger file is not parsed (as the index skips large files)
 TRACKED = {
     SymbolKind.CLASS,
     SymbolKind.STRUCT,
@@ -41,10 +39,7 @@ TRACKED = {
     SymbolKind.TYPE_ALIAS,
 }
 _TOKEN = re.compile(r"\w+|[^\w\s]")
-
-
-class HistoryError(Exception):
-    """The workspace's history cannot be read (no repository, or one this pygit2 cannot open)."""
+log = get_logger("history")
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,26 +80,15 @@ class _Sym:
         return tuple("\0" if t == self.name else t for t in self.tokens())
 
 
-def open_repo(root: Path) -> pygit2.Repository:
-    try:
-        path = pygit2.discover_repository(str(root))
-        if path is None:
-            raise HistoryError(f"{root} is not inside a git repository")
-        return pygit2.Repository(path)
-    except pygit2.GitError as e:  # libgit2 1.9 cannot open a SHA-256 repository, for one
-        raise HistoryError(f"git history cannot be read: {e}") from e
-
-
-def first_parents(root: Path) -> list[str]:
+def first_parents(root: Path) -> list[CommitInfo]:
     """The commits on HEAD's first-parent line, newest first: the history the walker reads. A
     commit's place on it counted from the root commit (0) is its ``seq``, which orders timelines:
     commit times tie and jump after a rebase."""
-    repo = open_repo(root)
-    if repo.head_is_unborn:
-        return []
-    walker = repo.walk(repo.head.target, pygit2.enums.SortMode.TOPOLOGICAL)
-    walker.simplify_first_parent()
-    return [str(c.id) for c in walker]
+    source = open_source(root)
+    try:
+        return source.line()
+    finally:
+        source.close()
 
 
 def walk(
@@ -113,84 +97,85 @@ def walk(
     walked: set[str],
     limit: int,
     cancelled: Callable[[], bool] = lambda: False,
-    line: list[str] | None = None,
+    line: list[CommitInfo] | None = None,
 ) -> Iterator[Commit]:
     """Up to ``limit`` commits of HEAD's first-parent line (``line``, from ``first_parents``) not in
     ``walked``, newest first, each with what it did to each symbol against its first parent: a merge
     carries what its side branch brought, and the side branch's own commits are not read (ADR-38).
     Paths are relative to the workspace folder; files outside it, and those the index ignores, are
     left out."""
-    repo = open_repo(root)
-    if line is None:
-        line = first_parents(root)
-    workdir = Path(repo.workdir or root).resolve()
+    source = open_source(root)
     try:
-        prefix = Path(root).resolve().relative_to(workdir).as_posix()
-    except ValueError as e:
-        raise HistoryError(f"{root} is outside the repository's working folder") from e
-    prefix = "" if prefix == "." else prefix + "/"
-    rules = IgnoreRules(Path(root))
-    done = 0
-    for i, rev in enumerate(line):
-        if done >= limit or cancelled():
-            return
-        if rev in walked:
-            continue
-        commit = repo.get(rev)
-        if not isinstance(commit, pygit2.Commit):
-            continue
-        done += 1
-        yield _commit(repo, commit, adapters, prefix, rules, len(line) - 1 - i)
+        if line is None:
+            line = source.line()
+        try:
+            prefix = Path(root).resolve().relative_to(source.workdir).as_posix()
+        except ValueError as e:
+            raise HistoryError(f"{root} is outside the repository's working folder") from e
+        prefix = "" if prefix == "." else prefix + "/"
+        rules = IgnoreRules(Path(root))
+        done = 0
+        for i, info in enumerate(line):
+            if done >= limit or cancelled():
+                return
+            if info.rev in walked or info.boundary:  # a shallow clone's oldest commit waits for its parent
+                continue
+            done += 1
+            yield _commit(source, info, adapters, prefix, rules, len(line) - 1 - i)
+    finally:
+        source.close()
 
 
 def _commit(
-    repo: pygit2.Repository,
-    commit: pygit2.Commit,
+    source: GitSource,
+    info: CommitInfo,
     adapters: Sequence[LanguageAdapter],
     prefix: str,
     rules: IgnoreRules,
     seq: int,
 ) -> Commit:
-    parent = commit.parents[0] if commit.parents else None
-    diff = parent.tree.diff_to_tree(commit.tree) if parent is not None else commit.tree.diff_to_tree(swap=True)
-    diff.find_similar()  # file renames, so a moved file's symbols pair up
     before: dict[str, _Sym] = {}
     after: dict[str, _Sym] = {}
-    for delta in diff.deltas:
-        old, new = delta.old_file, delta.new_file
-        if delta.status != pygit2.enums.DeltaStatus.ADDED:
-            before.update(_symbols(repo, old.path, old.id, adapters, prefix, rules))
-        if delta.status != pygit2.enums.DeltaStatus.DELETED:
-            after.update(_symbols(repo, new.path, new.id, adapters, prefix, rules))
-    when = datetime.fromtimestamp(commit.commit_time, UTC).isoformat()
-    message = commit.message.strip().split("\n", 1)[0]
-    out = Commit(str(commit.id), str(parent.id) if parent else None, when, commit.author.name, message, seq)
+    for f in source.changes(info):
+        old = _symbols(source, f.old_path, f.old_blob, adapters, prefix, rules)
+        new = _symbols(source, f.new_path, f.new_blob, adapters, prefix, rules)
+        if old is None or new is None:
+            # A side that cannot be read (too large, binary, the adapter failed) would make every
+            # symbol of the other side look deleted or added and cut its timeline: leave the file out.
+            continue
+        before.update(old)
+        after.update(new)
+    out = Commit(info.rev, info.parent, info.time, info.author, info.message, seq)
     out.changes = compare(before, after)
     return out
 
 
 def _symbols(
-    repo: pygit2.Repository,
-    path: str,
-    oid: pygit2.Oid,
+    source: GitSource,
+    path: str | None,
+    oid: str | None,
     adapters: Sequence[LanguageAdapter],
     prefix: str,
     rules: IgnoreRules,
-) -> dict[str, _Sym]:
-    if not path.startswith(prefix):
+) -> dict[str, _Sym] | None:
+    """The tracked symbols of one side of a changed file; empty for no side or a file the walk does
+    not read, None for one it reads but cannot (too large, binary, missing, or the adapter failed)."""
+    if path is None or oid is None or not path.startswith(prefix):
         return {}
     rel = path[len(prefix) :]
     if rules.ignored(rel):  # the workspace's ignore files as they are now, as the index reads them
         return {}
     ad = adapter_for(Path(rel).name, list(adapters))
-    blob = repo.get(oid)
-    if ad is None or not isinstance(blob, pygit2.Blob) or blob.size > MAX_BLOB or blob.is_binary:
+    if ad is None:
         return {}
-    src = blob.data
+    src = source.blob(oid)
+    if src is None:
+        return None
     try:
         facts = ad.extract(rel, src)
     except Exception:  # adapters must not raise; one bad file never stops the walk
-        return {}
+        log.exception("history: %s failed on %s at blob %s", type(ad).__name__, rel, oid)
+        return None
     lines = src.decode("utf-8", "replace").splitlines()
     out: dict[str, _Sym] = {}
     for d in facts.definitions:
