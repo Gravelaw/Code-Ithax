@@ -149,8 +149,12 @@ export function applyEvent(
       "stats-trend",
       "stats-health",
       "test-summary",
+      "notes",
     ])
       void client.invalidateQueries({ queryKey: [key] });
+  } else if (ev.type.startsWith("note.")) {
+    // A note moved with its code, came from a pulled file or was deleted there (NOTE-02, NOTE-04).
+    if (ws) void client.invalidateQueries({ queryKey: ["notes", ws] });
   } else if (ev.type === "watch.state") {
     if (!ws) return;
     const watch: Watch = { state: d.state as WatchState, ...(d.reason ? { reason: String(d.reason) } : {}) };
