@@ -36,7 +36,8 @@ def _out(note: dict[str, Any]) -> dict[str, Any]:
     out = {k: v for k, v in note.items() if k not in _INNER}
     block = note.get("anchor_block")
     out["block_path"] = block["path"] if block else None  # the inner block, under anchor_symbol (ADR-49)
-    out["block_lines"] = [block["start"], block["end"]] if block else None  # as of the last index pass
+    lines = [block["start"], block["end"]] if block and block["start"] is not None else None
+    out["block_lines"] = lines  # as of the last index pass; None until a note read from a file is placed
     return out
 
 
@@ -54,7 +55,32 @@ def _blocks(ws: Workspace, sym: SymbolRow) -> list[Block]:
         src = (ws.root / sym.path).read_bytes()
     except OSError:
         return []
-    return blocks(sym.lang, sym.path, src, sym.start_line, sym.end_line, sym.start_col)
+    inner = [
+        (s.start_line, s.start_col, s.end_line)
+        for s in ws.store.symbols_in_file(sym.path)
+        if s.id != sym.id
+        and (s.start_line, s.start_col) > (sym.start_line, sym.start_col)
+        and s.end_line <= sym.end_line
+    ]
+    return blocks(sym.lang, sym.path, src, sym.start_line, sym.end_line, sym.start_col, inner)
+
+
+def symbol_blocks(ws: Workspace, symbol_id: str) -> dict[str, Any]:
+    """The inner blocks of a symbol the index holds, in source order, each with its path, kind and lines:
+    what a note on a block can be put on (ADR-49)."""
+    sym = ws.store.get_symbol(symbol_id)
+    if sym is None:
+        raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
+    items = [
+        {
+            "path": b.path,
+            "kind": b.path.rsplit("/", 1)[-1].split("[")[0],
+            "start_line": b.start_line,
+            "end_line": b.end_line,
+        }
+        for b in _blocks(ws, sym)
+    ]
+    return {"symbol_id": symbol_id, "items": items}
 
 
 def _block(b: Block) -> dict[str, Any]:
@@ -328,7 +354,7 @@ def reanchor(ws: Workspace, table: str = "notes") -> list[str]:
         moved = (
             fields.get("anchor_symbol", a.symbol) != a.symbol
             or fields.get("anchor_state", a.state) != a.state
-            or (fields.get("anchor_block") or a.block or {}).get("path") != (a.block or {}).get("path")
+            or "anchor_block" in fields  # a new path, or the same block on new lines
         )
         if fields and store.set_anchor(table, a.id, fields, if_symbol=a.symbol) and moved:
             changed.append(a.id)

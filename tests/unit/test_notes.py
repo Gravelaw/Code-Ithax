@@ -200,6 +200,10 @@ async def test_notes_over_rest_and_mcp(tmp_path: Path, services: Services) -> No
         assert c.get(f"/api/v1/ws/{wid}/notes/{nid}", headers=auth).status_code == 404
         assert c.post(f"/api/v1/ws/{wid}/notes", json={"symbol_id": weigh, "body": ""}, headers=auth).status_code == 400
         # on an inner block (ADR-49)
+        got = c.get(f"/api/v1/ws/{wid}/symbol/blocks", params={"id": weigh}, headers=auth).json()
+        assert got == {"symbol_id": weigh, "items": [{"path": "for[1]", "kind": "for", "start_line": 3, "end_line": 4}]}
+        nothing = make_id("py", "pkg/calc.py", "nothing")
+        assert c.get(f"/api/v1/ws/{wid}/symbol/blocks", params={"id": nothing}, headers=auth).status_code == 404
         r = c.post(f"/api/v1/ws/{wid}/notes", json={"symbol_id": f"{weigh}/for[1]", "body": "Loop"}, headers=auth)
         assert r.status_code == 201 and (r.json()["block_path"], r.json()["block_lines"]) == ("for[1]", [3, 4])
         bid = r.json()["id"]
@@ -823,7 +827,7 @@ def test_notes_on_inner_blocks_follow_edits(tmp_path: Path, services: Services) 
     _index(services, wid)
     assert services.get_note(wid, note["id"])["anchor_state"] == "attached"
     changed = [n for e in services.bus.since(start) or [] if e.type == "note.anchor_changed" for n in e.data["notes"]]
-    assert changed.count(note["id"]) == 4
+    assert changed.count(note["id"]) == 5  # new lines, new path, renamed, lost, back
 
     # moved by hand onto another block
     moved = services.update_note(wid, note["id"], symbol_id=make_id("py", "pkg/calc.py", "sort_heavy") + "/for[1]")
@@ -846,16 +850,23 @@ def test_notes_on_blocks_are_shared_as_format_2(tmp_path: Path, services: Servic
     doc = json.loads((folder / f"{on_block}.json").read_text())
     assert doc["format_version"] == 2 and doc["anchor"]["block"]["path"] == "for[1]"
     assert json.loads((folder / f"{plain}.json").read_text())["format_version"] == 1
-    assert notes_share.decode((folder / f"{on_block}.json").read_bytes(), on_block)["anchor_block"]["start"] == 3
+    assert doc["anchor"]["block"] == {"path": "for[1]", "text": LOOP.strip()}  # no lines: they move with every edit
+    read = notes_share.decode((folder / f"{on_block}.json").read_bytes(), on_block)
+    assert (read["anchor_block"]["start"], read["anchor_block"]["end"]) == (None, None)
 
     for bad in (
-        {"path": "for[1]/../x", "text": "", "start": 1, "end": 1},
-        {"path": "for[1]", "text": "", "start": True, "end": 1},
+        {"path": "for[1]/../x", "text": ""},
+        {"path": "for[1]", "text": "", "colour": "red"},
+        {"path": "for[1]", "text": 3},
         None,
     ):
         broken = dict(doc, anchor=dict(doc["anchor"], block=bad))
         assert notes_share.decode(json.dumps(broken).encode(), on_block) is None
     assert notes_share.decode(json.dumps(dict(doc, format_version=1)).encode(), on_block) is None  # a block needs 2
+
+    old = dict(doc, anchor=dict(doc["anchor"], block={"path": "for[1]", "text": "x", "start": 3, "end": 5}))
+    got = notes_share.decode(json.dumps(old).encode(), on_block)  # as #170 wrote it: lines read, not used
+    assert got is not None and (got["anchor_block"]["start"], got["anchor_block"]["text"]) == (None, "x")
 
     # another clone edits the block note: it comes back with its block
     doc["body"] = "Loop, edited"
@@ -864,3 +875,86 @@ def test_notes_on_blocks_are_shared_as_format_2(tmp_path: Path, services: Servic
     services.sync_notes(wid)
     got = services.get_note(wid, on_block)
     assert (got["body"], got["block_path"]) == ("Loop, edited", "for[1]")
+    assert got["block_lines"] == [3, 5]  # its own lines kept, as the path holds
+
+    # lines above the block move it: the database follows, the file does not change
+    before = (folder / f"{on_block}.json").read_bytes()
+    calc = root / "pkg" / "calc.py"
+    calc.write_text("import os\n\n" + calc.read_text())
+    _index(services, wid)
+    assert services.get_note(wid, on_block)["block_lines"] == [5, 7]
+    assert (folder / f"{on_block}.json").read_bytes() == before
+
+
+def test_block_paths_skip_indexed_inner_symbols_but_not_callbacks(tmp_path: Path, services: Services) -> None:
+    root = tmp_path / "proj"
+    (root / "pkg").mkdir(parents=True)
+    (root / "pkg" / "outer.py").write_text(
+        "def outer(xs):\n    def inner(y):\n        if y:\n            return 1\n    for x in xs:\n        pass\n"
+    )
+    (root / "pkg" / "cb.js").write_text("function run(xs) {\n  xs.forEach((x) => {\n    if (x) { go(x) }\n  })\n}\n")
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    outer = make_id("py", "pkg/outer.py", "outer")
+    assert services.add_note(wid, f"{outer}/for[1]", "x")["block_lines"] == [5, 6]
+    with pytest.raises(CodeIthaxError):  # the if is inner's, an indexed symbol of its own
+        services.add_note(wid, f"{outer}/if[1]", "x")
+    inner = make_id("py", "pkg/outer.py", "outer.inner")
+    assert services.add_note(wid, f"{inner}/if[1]", "x")["block_lines"] == [3, 4]
+    run = make_id("js", "pkg/cb.js", "run")
+    assert services.add_note(wid, f"{run}/if[1]", "in the callback")["block_lines"] == [3, 3]
+
+
+def test_a_block_note_from_another_clone_gets_its_lines_on_the_next_pass(tmp_path: Path, services: Services) -> None:
+    import uuid
+
+    from codeithax.services import notes_share
+
+    root = tmp_path / "proj"
+    (root / "pkg").mkdir(parents=True)
+    (root / "pkg" / "calc.py").write_text(f"def sort(items, limit):\n    heavy = []\n{LOOP}    return heavy\n")
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    services.set_notes_sharing(wid, True)
+    sort = make_id("py", "pkg/calc.py", "sort")
+    theirs = services.add_note(wid, f"{sort}/for[1]", "From a teammate")["id"]
+    data = (root / ".codeithax" / "notes" / f"{theirs}.json").read_bytes()
+    services.delete_note(wid, theirs)  # as if this clone never had it
+    nid = uuid.uuid4().hex
+    (root / ".codeithax" / "notes" / f"{nid}.json").write_bytes(data.replace(theirs.encode(), nid.encode()))
+    ws = services.workspaces.get(wid)
+    with ws.notes_lock:
+        notes_share.sync(ws)  # read without re-anchoring: no lines yet
+    got = services.get_note(wid, nid)
+    assert (got["block_path"], got["block_lines"]) == ("for[1]", None)
+    start = services.bus.seq
+    _index(services, wid)
+    assert services.get_note(wid, nid)["block_lines"] == [3, 5]
+    changed = [n for e in services.bus.since(start) or [] if e.type == "note.anchor_changed" for n in e.data["notes"]]
+    assert changed == [nid]
+
+
+def test_lines_are_kept_from_a_file_only_on_the_same_symbol(tmp_path: Path, services: Services) -> None:
+    from codeithax.services import notes_share
+
+    root = tmp_path / "proj"
+    (root / "pkg").mkdir(parents=True)
+    body = f"(items, limit):\n    heavy = []\n{LOOP}    return heavy\n"
+    (root / "pkg" / "calc.py").write_text(f"def f{body}\n\ndef g{body}")
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    services.set_notes_sharing(wid, True)
+    f, g = make_id("py", "pkg/calc.py", "f"), make_id("py", "pkg/calc.py", "g")
+    nid = services.add_note(wid, f"{f}/for[1]", "Loop")["id"]
+    path = root / ".codeithax" / "notes" / f"{nid}.json"
+    doc = json.loads(path.read_text())
+    doc["anchor"]["symbol"] = g  # a teammate moved it to g's loop
+    doc["updated_at"] = "9999"
+    path.write_text(json.dumps(doc))
+    ws = services.workspaces.get(wid)
+    with ws.notes_lock:
+        notes_share.sync(ws)
+    got = services.get_note(wid, nid)
+    assert (got["anchor_symbol"], got["block_lines"]) == (g, None)  # not f's lines
+    _index(services, wid)
+    assert services.get_note(wid, nid)["block_lines"] == [11, 13]

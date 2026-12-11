@@ -444,6 +444,12 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         """A symbol with its children, callers and callees; disputed calls only with include_disputed."""
         return await call(services.get_symbol, ws, id, include_disputed)
 
+    @app.get("/api/v1/ws/{ws}/symbol/blocks", response_model=m.SymbolBlocksOut)
+    async def symbol_blocks(ws: str, id: str) -> dict[str, Any]:
+        """A symbol's inner blocks (if, for, while, do, try, with, match, switch) in source order, each with
+        its block path (as in `<symbol id>/if[2]/for[1]`), kind and lines, read from the file now (ADR-49)."""
+        return await call(services.symbol_blocks, ws, id)
+
     @app.get("/api/v1/ws/{ws}/symbol/edges", response_model=m.EdgesOut)
     async def edges(
         ws: str,
