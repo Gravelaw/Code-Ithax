@@ -273,6 +273,62 @@
         ],
         "type": "object"
       },
+      "ClusterOut": {
+        "properties": {
+          "files": {
+            "type": "integer"
+          },
+          "folder": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "subproject": {
+            "type": "string"
+          },
+          "symbols": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "subproject",
+          "folder",
+          "files",
+          "symbols",
+          "members"
+        ],
+        "type": "object"
+      },
+      "ClustersOut": {
+        "properties": {
+          "clusters": {
+            "items": {
+              "$ref": "#/components/schemas/ClusterOut"
+            },
+            "type": "array"
+          },
+          "path_prefix": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path_prefix",
+          "clusters"
+        ],
+        "type": "object"
+      },
       "CoverageGapsOut": {
         "properties": {
           "functions": {
@@ -1319,7 +1375,8 @@
           "level": {
             "enum": [
               "file",
-              "folder"
+              "folder",
+              "cluster"
             ],
             "type": "string"
           },
@@ -1347,6 +1404,16 @@
       },
       "ModuleNodeOut": {
         "properties": {
+          "cluster": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "external_in": {
             "type": "integer"
           },
@@ -1356,8 +1423,28 @@
           "files": {
             "type": "integer"
           },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "symbols": {
             "type": "integer"
@@ -3152,6 +3239,54 @@
         "summary": "Decide Approval"
       }
     },
+    "/api/v1/ws/{ws}/clusters": {
+      "get": {
+        "description": "Module clusters (ADPT-01) with a file under a path prefix, largest first, with their files.",
+        "operationId": "clusters_api_v1_ws__ws__clusters_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prefix",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClustersOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clusters"
+      }
+    },
     "/api/v1/ws/{ws}/definition": {
       "get": {
         "description": "What the name at a 1-based line and column refers to.",
@@ -3494,7 +3629,7 @@
     },
     "/api/v1/ws/{ws}/graph/modules": {
       "get": {
-        "description": "Folders or files under a path prefix and the dependencies between them.",
+        "description": "Folders, files or module clusters under a path prefix and the dependencies between them;\n``cluster`` keeps the files of one cluster.",
         "operationId": "module_graph_api_v1_ws__ws__graph_modules_get",
         "parameters": [
           {
@@ -3548,6 +3683,21 @@
             "schema": {
               "default": false,
               "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cluster",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           }
         ],

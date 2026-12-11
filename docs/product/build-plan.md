@@ -91,6 +91,12 @@ combined graph and code view in the browser app (ADPT-06, #97).
    `.codeithax/notes` JSON files (NOTE-04) and MCP `add_note` under the agent policy; notes on inner
    blocks; then labels and bookmarks (ADPT-07/08). Calls seen in JS and C++ runs stay optional (G2 asks
    only for pytest's). The JavaScript and C++ test adapters are other lanes' work, on the same interface.
+6. Module clusters on the server (ADPT-01, ADR-43; C++ lane). In review (this PR): Louvain clusters
+   per sub-project stored in `index.db` (INDEX_SCHEMA_VERSION 26) and computed again only when a
+   sub-project's files or links change; `GET /clusters`, `level=cluster` and `cluster=` on
+   `/graph/modules`, `cluster` on file and folder nodes. Next: renames and pins in `state.db` (a
+   version number from the backend lane), the `codeithax://clusters` MCP resource; then the CI change
+   for `scripts/dogfood.py` and `bench_index.py --cpp` (owner's approval).
 
 **JS test lane** (Phase 2, parallel to the backend lane)
 
@@ -141,8 +147,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
    stats snapshots (STATS-08 web) are built. Next: a Health block on Project stats once
    `GET /stats/health` lands (STATS-07), and module clusters on the Overview (ADPT-01, below).
 2. Custom node labels, colours and tooltips (ADPT-07) and bookmarks (ADPT-08): need per-workspace
-   storage in `state.db` and REST from the backend lane first; module clusters (ADPT-01) need the
-   clustering on the server.
+   storage in `state.db` and REST from the backend lane first. Module clusters (ADPT-01): the server
+   side is backend item 6 (`/clusters`, `/graph/modules?level=cluster`); next is the Overview by
+   cluster.
 
 ## Repository layout
 

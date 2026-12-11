@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from dataclasses import asdict
 from pathlib import Path, PurePosixPath
 from typing import Any, ClassVar
@@ -21,7 +22,7 @@ from codeithax.index.upgrade import UpgradeReport, upgrade_calls
 from codeithax.index.watcher import Watcher
 from codeithax.precise.jedi_upgrade import close_helper, safe_for
 from codeithax.runner.jobs import JobContext, JobFailed, JobManager
-from codeithax.services import approvals, editor, health, history, notes, stats, testing, trend
+from codeithax.services import approvals, clusters, editor, health, history, notes, stats, testing, trend
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
 from codeithax.store.repo import FileRow
 
@@ -712,26 +713,41 @@ class Services:
         min_confidence: str = "low",
         limit: int = 200,
         include_disputed: bool = False,
+        cluster: str | None = None,
     ) -> dict[str, Any]:
-        """Files or folders under ``path_prefix`` and the dependencies between them (calls, imports,
-        inherits), each link counting the symbol-level edges it stands for. Links that leave the
-        prefix are counted on their node as ``external_out``/``external_in``. With more than ``limit``
-        nodes, the ones with the most symbols are kept and ``truncated`` is set."""
-        if level not in {"file", "folder"}:
-            raise CodeIthaxError("bad_request", "level must be 'file' or 'folder'")
+        """Files, folders or module clusters (ADPT-01) under ``path_prefix`` and the dependencies between
+        them (calls, imports, inherits), each link counting the symbol-level edges it stands for. Links
+        that leave the prefix are counted on their node as ``external_out``/``external_in``. With more
+        than ``limit`` nodes, the ones with the most symbols are kept and ``truncated`` is set.
+
+        File and folder nodes carry the ``cluster`` they are in as last computed (a folder: the one most
+        of its files are in); cluster nodes, ids ``cluster:<id>``, carry its ``name`` and ``folder``.
+        ``cluster`` keeps only the files of that cluster."""
+        if level not in {"file", "folder", "cluster"}:
+            raise CodeIthaxError("bad_request", "level must be 'file', 'folder' or 'cluster'")
         floor, limit = self._confidence(min_confidence), max(1, min(limit, 2000))
         prefix = path_prefix.strip("/")
         store = self.workspaces.get(wid).store
+        # Only a view by cluster computes clusters; file and folder nodes are tagged from the stored ones.
+        rows = clusters.ensure(store) if level == "cluster" or cluster is not None else clusters.stored(store)
+        where = clusters.of_files(rows)
+        if cluster is not None and cluster not in {c.id for c in rows}:
+            raise CodeIthaxError("not_found", f"no cluster {cluster}")
 
         def node(path: str) -> str | None:
             if prefix and path != prefix and not path.startswith(prefix + "/"):
                 return None
+            if cluster is not None and where.get(path) != cluster:
+                return None
+            if level == "cluster":
+                return f"cluster:{where[path]}" if path in where else None
             return path if level == "file" else (path.rsplit("/", 1)[0] if "/" in path else ".")
 
         with store.snapshot():
             sizes = store.symbol_counts()
             links = store.file_links(self.GRAPH_KINDS, floor, include_disputed)
         nodes: dict[str, dict[str, Any]] = {}
+        votes: dict[str, Counter[str]] = {}
         for path, n in sizes.items():
             if (key := node(path)) is not None:
                 entry = nodes.setdefault(
@@ -739,6 +755,14 @@ class Services:
                 )
                 entry["files"] += 1
                 entry["symbols"] += n
+                if path in where:
+                    votes.setdefault(key, Counter())[where[path]] += 1
+        named = {f"cluster:{c.id}": c for c in rows}
+        for key, entry in nodes.items():
+            if level == "cluster":
+                entry["name"], entry["folder"] = named[key].name, named[key].folder
+            elif key in votes:
+                entry["cluster"] = min(votes[key].items(), key=lambda kv: (-kv[1], kv[0]))[0]
         truncated = len(nodes) > limit
         if truncated:
             keep = sorted(nodes.values(), key=lambda x: (-x["symbols"], x["id"]))[:limit]
@@ -765,6 +789,11 @@ class Services:
             ],
             "truncated": truncated,
         }
+
+    def clusters(self, wid: str, path_prefix: str = "") -> dict[str, Any]:
+        """The module clusters (ADPT-01) with a file under ``path_prefix``, largest first, with their
+        member files. Computed when the index changed since they were stored (ADR-43)."""
+        return clusters.listing(self.workspaces.get(wid).store, path_prefix.strip("/"))
 
     def file_outline(self, wid: str, path: str) -> dict[str, Any]:
         store = self.workspaces.get(wid).store
