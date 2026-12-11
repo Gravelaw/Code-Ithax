@@ -29,16 +29,31 @@ _TOKEN = re.compile(r"\w+|[^\w\s]")
 
 
 def _out(note: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in note.items() if k not in {"anchor_fingerprint", "anchor_text"}}
+    return {k: v for k, v in note.items() if k not in {"anchor_fingerprint", "anchor_text", "anchor_peers"}}
 
 
-def _text(ws: Workspace, sym: SymbolRow) -> str:
-    """The symbol's lines as the file holds them now ("" when the file cannot be read)."""
+def _lines(ws: Workspace, path: str) -> list[str]:
     try:
-        lines = (ws.root / sym.path).read_text(encoding="utf-8", errors="replace").splitlines()
+        return (ws.root / path).read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
-        return ""
+        return []
+
+
+def _text(ws: Workspace, sym: SymbolRow, lines: list[str] | None = None) -> str:
+    """The symbol's lines as the file holds them now ("" when the file cannot be read)."""
+    lines = _lines(ws, sym.path) if lines is None else lines
     return "\n".join(lines[sym.start_line - 1 : sym.end_line])
+
+
+def _place(ws: Workspace, sym: SymbolRow) -> dict[str, Any]:
+    """The anchor columns for a note on ``sym`` as the index and the file hold it now: its ID, fingerprint
+    and text, and the other symbols of its file, which a later rename may not land on (ADR-45)."""
+    return {
+        "anchor_symbol": sym.id,
+        "anchor_fingerprint": ws.store.body_hash(sym.id),
+        "anchor_text": _text(ws, sym),
+        "anchor_peers": sorted(s.id for s in ws.store.symbols_in_file(sym.path) if s.id != sym.id),
+    }
 
 
 def _tokens(text: str, name: str) -> list[str]:
@@ -76,9 +91,7 @@ def add(ws: Workspace, symbol_id: str, body: str, tags: list[str], author: str, 
         "author_kind": author_kind,
         "created_at": at,
         "updated_at": at,
-        "anchor_symbol": symbol_id,
-        "anchor_fingerprint": ws.store.body_hash(symbol_id),
-        "anchor_text": _text(ws, sym),
+        **_place(ws, sym),
         "anchor_state": "attached",
     }
     ws.store.add_note(note)
@@ -114,12 +127,7 @@ def update(
         sym = ws.store.get_symbol(symbol_id)
         if sym is None:
             raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
-        fields |= {
-            "anchor_symbol": symbol_id,
-            "anchor_fingerprint": ws.store.body_hash(symbol_id),
-            "anchor_text": _text(ws, sym),
-            "anchor_state": "attached",
-        }
+        fields |= {**_place(ws, sym), "anchor_state": "attached"}
     fields["updated_at"] = now()
     if not ws.store.update_note(note_id, fields):
         raise CodeIthaxError("not_found", f"no note {note_id}")
@@ -167,25 +175,29 @@ def listing(
     return {"items": items, "total": len(items)}
 
 
-def _closest(ws: Workspace, old_id: str, text: str) -> str | None:
-    """The symbol of the old symbol's file whose text, names set aside, is most like the note's stored
-    text, when it is at least ``LIKENESS`` alike and no other is as alike."""
+def _closest(ws: Workspace, old_id: str, text: str, peers: frozenset[str] | None) -> str | None:
+    """The symbol of the old symbol's file, other than those the file held when the note was placed
+    (``peers``) and the module, whose text, names set aside, is most like the note's stored text: at least
+    ``LIKENESS`` alike, and no other as alike. None when ``peers`` is not known."""
     try:
         old = SymbolId.parse(old_id)
     except SymbolIdError:
         return None
-    if not text:
-        return None
     old_name = re.split(r"[.:]", old.qualname)[-1]
     want = _tokens(text, old_name)
-    if len(want) < MIN_TOKENS:
+    if peers is None or len(want) < MIN_TOKENS:
         return None
+    lines = _lines(ws, old.path)
+    matcher = SequenceMatcher(None, autojunk=False)
+    matcher.set_seq2(want)
     scored = []
     for sym in ws.store.symbols_in_file(old.path):
-        if sym.lang != old.lang:
+        if sym.lang != old.lang or sym.id in peers or sym.kind == "module":
             continue
-        ratio = SequenceMatcher(None, want, _tokens(_text(ws, sym), sym.name), autojunk=False).ratio()
-        if ratio >= LIKENESS:
+        matcher.set_seq1(_tokens(_text(ws, sym, lines), sym.name))
+        if min(matcher.real_quick_ratio(), matcher.quick_ratio()) < LIKENESS:  # bounds first: ratio is slow
+            continue
+        if (ratio := matcher.ratio()) >= LIKENESS:
             scored.append((ratio, sym.id))
     scored.sort(reverse=True)
     if not scored or (len(scored) > 1 and scored[1][0] == scored[0][0]):
@@ -195,7 +207,8 @@ def _closest(ws: Workspace, old_id: str, text: str) -> str | None:
 
 def reanchor(ws: Workspace) -> list[str]:
     """Keep each note on its symbol after an index pass (NOTE-02, NOTE-03). Returns the IDs of the notes
-    whose symbol or state changed."""
+    whose symbol or state changed. Each write holds only if the note is still on the symbol it was read
+    on, so a note a person moves meanwhile keeps their move. The caller holds the workspace's index lock."""
     store = ws.store
     anchors = store.note_anchors()
     by_body = store.symbols_with_body([a.fingerprint for a in anchors if not a.found and a.fingerprint])
@@ -205,24 +218,22 @@ def reanchor(ws: Workspace) -> list[str]:
         if a.found:
             if a.state == "needs_review":  # the symbol is back
                 fields["anchor_state"] = "attached"
-            if a.body_now != a.fingerprint:  # edited in place: keep the fingerprint and text current
-                sym = store.get_symbol(a.symbol)
-                fields |= {"anchor_fingerprint": a.body_now, "anchor_text": _text(ws, sym) if sym else a.text}
+            stale = a.body_now != a.fingerprint or a.peers is None  # edited in place, or stored before v9
+            if stale and (sym := store.get_symbol(a.symbol)) is not None:
+                fields |= _place(ws, sym)  # keep the fingerprint, text and peers current
         else:
             lang = a.symbol.partition(":")[0] + ":"
-            same = [s for s in by_body.get(a.fingerprint, []) if s.startswith(lang)] if a.fingerprint else []
-            target = same[0] if len(same) == 1 else _closest(ws, a.symbol, a.text)
+            same = [
+                s
+                for s in (by_body.get(a.fingerprint, []) if a.fingerprint else [])
+                if s.startswith(lang) and (a.peers is None or s not in a.peers)  # not a twin there all along
+            ]
+            target = same[0] if len(same) == 1 else _closest(ws, a.symbol, a.text, a.peers)
             if target is not None and (sym := store.get_symbol(target)) is not None:
-                fields = {
-                    "anchor_symbol": target,
-                    "anchor_fingerprint": store.body_hash(target),
-                    "anchor_text": _text(ws, sym),
-                    "anchor_state": "moved",
-                }
+                fields = {**_place(ws, sym), "anchor_state": "moved"}
             elif a.state != "needs_review":
                 fields = {"anchor_state": "needs_review"}
-        if fields:
-            store.update_note(a.id, fields)
-            if "anchor_symbol" in fields or fields.get("anchor_state", a.state) != a.state:
-                changed.append(a.id)
+        moved = fields.get("anchor_symbol", a.symbol) != a.symbol or fields.get("anchor_state", a.state) != a.state
+        if fields and store.update_note(a.id, fields, if_symbol=a.symbol) and moved:
+            changed.append(a.id)
     return changed

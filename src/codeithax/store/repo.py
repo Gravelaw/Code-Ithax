@@ -70,6 +70,7 @@ class NoteAnchor:
     state: str  # attached | moved | needs_review
     found: bool  # the index holds the symbol
     body_now: bytes | None  # its body hash now
+    peers: frozenset[str] | None  # the file's other symbols when it was placed (None: not known)
 
 
 @dataclass(frozen=True, slots=True)
@@ -2408,13 +2409,15 @@ class Store:
     # ------------------------------------------------------------------ notes (state.db, NOTE-01 to NOTE-03)
     _NOTE_COLS = (
         "id, body, tags, status, visibility, author, author_kind, created_at, updated_at, "
-        "anchor_symbol, anchor_fingerprint, anchor_text, anchor_state"
+        "anchor_symbol, anchor_fingerprint, anchor_text, anchor_state, anchor_peers"
     )
+    _NOTE_JSON = frozenset({"tags", "anchor_peers"})
 
     @staticmethod
     def _note(row: sqlite3.Row) -> dict[str, Any]:
         note = dict(row)
         note["tags"] = json.loads(note["tags"])
+        note["anchor_peers"] = json.loads(note["anchor_peers"]) if note["anchor_peers"] is not None else None
         note["anchor_fingerprint"] = note["anchor_fingerprint"] or None
         return note
 
@@ -2424,23 +2427,31 @@ class Store:
         with self.tx() as c:
             c.execute(
                 f"INSERT INTO notes({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
-                [json.dumps(note[k]) if k == "tags" else note[k] for k in cols],
+                [json.dumps(note[k]) if k in self._NOTE_JSON and note[k] is not None else note[k] for k in cols],
             )
 
     def get_note(self, note_id: str) -> dict[str, Any] | None:
         row = _first(self._read(f"SELECT {self._NOTE_COLS} FROM notes WHERE id=?", (note_id,)))
         return self._note(row) if row else None
 
-    def update_note(self, note_id: str, fields: dict[str, Any]) -> bool:
-        """Change the given columns (body, tags, status, anchor_*) of one note; False when there is none."""
-        allowed = {"body", "tags", "status", "updated_at", "anchor_symbol", "anchor_fingerprint", "anchor_text"}
-        allowed.add("anchor_state")
-        if bad := set(fields) - allowed:
+    _NOTE_UPDATABLE = frozenset(
+        {"body", "tags", "status", "updated_at", "anchor_symbol", "anchor_fingerprint", "anchor_text"}
+        | {"anchor_state", "anchor_peers"}
+    )
+
+    def update_note(self, note_id: str, fields: dict[str, Any], if_symbol: str | None = None) -> bool:
+        """Change the given columns (body, tags, status, anchor_*) of one note; False when there is none, or
+        when ``if_symbol`` is given and the note is no longer on that symbol (someone moved it meanwhile)."""
+        if bad := set(fields) - self._NOTE_UPDATABLE:
             raise ValueError(f"cannot update {sorted(bad)}")
         sets = ", ".join(f"{k}=?" for k in fields)
-        values = [json.dumps(v) if k == "tags" else v for k, v in fields.items()]
+        values = [
+            json.dumps(v) if k in self._NOTE_JSON and v is not None else v for k, v in fields.items()
+        ]  # None is NULL
+        check = " AND anchor_symbol=?" if if_symbol is not None else ""
+        args = (*values, note_id, *([if_symbol] if if_symbol is not None else []))
         with self.tx() as c:
-            return c.execute(f"UPDATE notes SET {sets} WHERE id=?", (*values, note_id)).rowcount > 0
+            return c.execute(f"UPDATE notes SET {sets} WHERE id=?{check}", args).rowcount > 0
 
     def delete_note(self, note_id: str) -> bool:
         with self.tx() as c:
@@ -2464,7 +2475,7 @@ class Store:
         the symbol has no body hash; ``found`` tells them apart), for re-anchoring (NOTE-02)."""
         rows = self._own(
             """SELECT n.id, n.anchor_symbol, n.anchor_fingerprint, n.anchor_text, n.anchor_state,
-                      y.sid IS NOT NULL, y.body_hash
+                      y.sid IS NOT NULL, y.body_hash, n.anchor_peers
                FROM notes n LEFT JOIN idx.strs s ON s.s = n.anchor_symbol
                LEFT JOIN idx.symbols y ON y.sid = s.id
                WHERE n.anchor_symbol IS NOT NULL"""
@@ -2478,6 +2489,7 @@ class Store:
                 str(r[4]),
                 bool(r[5]),
                 bytes(r[6]) if r[6] is not None else None,
+                frozenset(json.loads(r[7])) if r[7] is not None else None,
             )
             for r in rows
         ]
