@@ -279,3 +279,24 @@ describe("note events", () => {
     }
   });
 });
+
+describe("node style events", () => {
+  it("marks the workspace's node styles stale when one changes (ADPT-07)", () => {
+    const client = new QueryClient();
+    const mine = ["node-styles", "w1"];
+    const other = ["node-styles", "w2"];
+    client.setQueryData(mine, {});
+    client.setQueryData(other, {});
+    applyEvent(client, {
+      seq: 1,
+      at: "2026-12-11T00:00:00Z",
+      type: "node_style.changed",
+      workspace: "w1",
+      data: { symbols: ["py:a.py:f"] },
+    });
+    expect([client.getQueryState(mine)?.isInvalidated, client.getQueryState(other)?.isInvalidated]).toEqual([
+      true,
+      false,
+    ]);
+  });
+});

@@ -7,6 +7,7 @@ import { must, useApi } from "../../api.tsx";
 import { type Edge, KIND_TAG, RELATIONS, type SymbolDetail } from "../../model.ts";
 import { type Mark, NoteMark, useNoteMarks } from "../notes/marks.tsx";
 import { SymbolNotes } from "../notes/NoteParts.tsx";
+import { StyleLabel, StylePanel, useNodeStyles } from "../styles/NodeStyles.tsx";
 import { StatusDot, testName } from "../Tests.tsx";
 import { CallTree } from "./CallTree.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
@@ -169,12 +170,17 @@ function SourceView({ ws, symbol, onSelect }: { ws: string; symbol: SymbolDetail
       must((await api.GET("/api/v1/ws/{ws}/outline", { params: { path: { ws }, query: { path: symbol.path } } })).data),
   });
   const lineMarks = new Map<number, Mark>();
+  // Symbols that start on one line share its marker, their counts added.
+  const put = (line: number, m: Mark) => {
+    const was = lineMarks.get(line);
+    lineMarks.set(line, was ? { open: was.open + m.open, review: was.review + m.review } : m);
+  };
   for (const s of (outline.data?.items ?? []).flatMap((i) => [i, ...i.children])) {
     const m = marks.symbols.get(s.id);
-    if (m && s.id !== symbol.id) lineMarks.set(s.start_line, m);
+    if (m && s.id !== symbol.id) put(s.start_line, m);
   }
   const own = marks.symbols.get(symbol.id);
-  if (own) lineMarks.set(symbol.start_line, own);
+  if (own) put(symbol.start_line, own);
   if (source.isError) {
     return (
       <>
@@ -278,6 +284,7 @@ export function SymbolInspector({
 }) {
   const api = useApi();
   const disputed = disputedParam(filters);
+  const styles = useNodeStyles(ws);
   const detail = useQuery({
     queryKey: ["symbol", ws, id, disputed],
     enabled: Boolean(id),
@@ -308,7 +315,10 @@ export function SymbolInspector({
         <span className="cx-tag">{KIND_TAG[s.kind] ?? s.kind}</span> {s.path}:{s.start_line}–{s.end_line}
       </p>
       <div className="cx-symbol-head">
-        <h2 className="cx-symbol-name">{s.qualname}</h2>
+        <h2 className="cx-symbol-name">
+          {s.qualname}
+          <StyleLabel style={styles.get(s.id)} />
+        </h2>
         <OpenInEditor ws={ws} target={{ id: s.id }} />
       </div>
       <Tabs className="cx-tabs">
@@ -334,6 +344,9 @@ export function SymbolInspector({
           <Tab id="notes" className="cx-tab">
             Notes
           </Tab>
+          <Tab id="style" className="cx-tab">
+            Style
+          </Tab>
         </TabList>
         <TabPanel id="code">
           {s.docstring && <p className="cx-reading">{s.docstring}</p>}
@@ -353,6 +366,9 @@ export function SymbolInspector({
         </TabPanel>
         <TabPanel id="notes">
           <SymbolNotes key={s.id} ws={ws} id={s.id} />
+        </TabPanel>
+        <TabPanel id="style">
+          <StylePanel ws={ws} id={s.id} />
         </TabPanel>
         <TabPanel id="relations">
           <Relations detail={s} filters={filters} onSelect={onSelect} />
