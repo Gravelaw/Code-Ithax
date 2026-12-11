@@ -260,7 +260,8 @@ changes to code.
 ## ADR-26 Codex reviews pull requests; the role-review agents are removed
 
 Status: accepted 2026-12-10, by the repository owner. Replaces ADR-25 and its addendum. Addendum
-below; amended with #59 (the reviewer reads the rules from `main`; the comment fallback).
+below; amended with #59 (the reviewer reads the rules from `main`; the comment fallback). Addendum 2
+(2026-12-11) makes the Claude review standing: it replaces Codex in the decision below.
 
 **Problem.** The `role-review` workflow (ADR-25) called the Anthropic API through workload identity
 federation. On 2026-12-10 the organisation reached its API usage limit until 2027-01-01, and because the
@@ -312,6 +313,23 @@ changes.) The author still starts the reviewer and
 posts its result: the prompt in the review and the owner's ability to re-review are the check on that. What it gives up: the reviewer and the
 author share a model family, so their blind spots overlap more than with Codex; the owner can still
 review any PR, and Codex resumes once its limit resets.
+
+**Addendum 2 (2026-12-11, by the repository owner): Claude review is the standing review.** After its
+usage limit reset, every Codex review failed with "couldn't find the commit": Codex cannot read this
+repository's SHA-256 objects (an open Codex report shows the same error on other SHA-256 repositories).
+The owner decided that the Claude review of the first addendum is now the standing review of every
+pull request, in place of Codex, and that the repository keeps its SHA-256 object format. The author no
+longer comments `@codex review`; after each push it starts the reviewer as described above, and its
+review body starts `Claude review of <head sha>`. Everything else in the first addendum stands: one
+review per head, the prompt quoted in the review, findings handled and resolved by AGENTS.md step 6,
+and an open P0 or P1 blocks the merge. This replaces the Codex parts of the decision above. What it
+rules out: a reviewer from another model family on every PR, unless Codex (or another tool) can read
+SHA-256 repositories later, which would need a new decision; the owner can still review any PR. It
+also gives up a reviewer the author does not control: the author now starts, receives and posts every
+review, where Codex posted its own. What guards that: the reviewer gets only the PR number, the diff
+command and the rules from `main`, and that prompt is quoted in each review; pull requests that touch
+the human-owned paths (`.github/`, `AGENTS.md`, `CLAUDE.md`) still wait for the owner's approval; and
+the owner can re-run or spot-check any review.
 
 ## ADR-27 Overview and call tree draw SVG from server-aggregated graphs; graph libraries wait for the focus graph
 

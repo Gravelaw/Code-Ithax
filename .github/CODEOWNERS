@@ -1,4 +1,4 @@
-# Codex reviews every pull request against AGENTS.md "Code Review Rules" (ADR-26).
+# A Claude review checks every pull request against AGENTS.md "Code Review Rules" (AGENTS.md step 6).
 # What stays with a person: the review rules and the workflows.
 /.github/   @Gravelaw
 /AGENTS.md  @Gravelaw
