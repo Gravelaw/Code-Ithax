@@ -64,7 +64,7 @@ STATE_SCHEMA_VERSION = 6  # 2: index on test_runs(test_id), for each test's last
 # 3: index on coverage_links(symbol_id), for the tests that cover one symbol (/tests/for)
 # 4: observed_calls, the calls seen during test runs (ADR-35)
 # 5: coverage_runs, each test's last coverage run, also one that covered nothing
-# 6: history_commits, the commits the history walker has read (ADR-38); symbol_history by old ID and rev
+# 6: history_commits, the commits the history walker has read, with their order (ADR-38); symbol_history by rev
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete
 
 # Ordered migrations for state.db: version -> function. Version 1 is the base schema.
@@ -100,10 +100,9 @@ def _state_v5(conn: sqlite3.Connection) -> None:
 def _state_v6(conn: sqlite3.Connection) -> None:
     conn.execute(
         """CREATE TABLE IF NOT EXISTS history_commits (
-             rev TEXT PRIMARY KEY, parent TEXT, rev_time TEXT NOT NULL, author TEXT, message TEXT,
-             walked_at TEXT NOT NULL)"""
+             rev TEXT PRIMARY KEY, parent TEXT, seq INTEGER NOT NULL, rev_time TEXT NOT NULL, author TEXT,
+             message TEXT, walked_at TEXT NOT NULL)"""
     )
-    conn.execute("CREATE INDEX IF NOT EXISTS symbol_history_by_old ON symbol_history(old_symbol_id)")
     conn.execute("CREATE INDEX IF NOT EXISTS symbol_history_by_rev ON symbol_history(rev)")
 
 

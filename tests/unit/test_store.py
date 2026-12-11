@@ -227,7 +227,6 @@ def test_state_v6_adds_history_commits_and_keeps_every_row(tmp_path: Path) -> No
     raw = sqlite3.connect(data / "state.db")
     with raw:  # back to a version 5 store, with a history row in it
         raw.execute("DROP TABLE history_commits")
-        raw.execute("DROP INDEX symbol_history_by_old")
         raw.execute("DROP INDEX symbol_history_by_rev")
         raw.execute("UPDATE meta SET value='5' WHERE key='schema_version'")
         raw.execute("INSERT INTO symbol_history(symbol_id, rev, change) VALUES ('s', 'r', 'added')")
@@ -235,9 +234,9 @@ def test_state_v6_adds_history_commits_and_keeps_every_row(tmp_path: Path) -> No
     open_workspace_db(data).close()
     raw = sqlite3.connect(data / "state.db")
     cols = [r[1] for r in raw.execute("PRAGMA table_info(history_commits)")]
-    assert cols == ["rev", "parent", "rev_time", "author", "message", "walked_at"]
+    assert cols == ["rev", "parent", "seq", "rev_time", "author", "message", "walked_at"]
     indexes = {r[1] for r in raw.execute("PRAGMA index_list(symbol_history)")}
-    assert {"symbol_history_by_old", "symbol_history_by_rev"} <= indexes
+    assert "symbol_history_by_rev" in indexes
     assert raw.execute("SELECT symbol_id, rev, change FROM symbol_history").fetchall() == [("s", "r", "added")]
     assert raw.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == ("6",)
     raw.close()

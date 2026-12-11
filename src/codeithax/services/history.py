@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from codeithax.core.errors import CodeIthaxError
-from codeithax.history.walker import Commit, HistoryError, walk
+from codeithax.history.walker import Commit, HistoryError, first_parents, walk
 from codeithax.index.indexer import default_adapters
 from codeithax.runner.jobs import JobContext, JobFailed
 from codeithax.services.workspaces import Workspace
@@ -32,13 +32,18 @@ def check_limit(limit: int | None) -> int:
 def walk_history(ws: Workspace, ctx: JobContext, limit: int) -> dict[str, Any]:
     """Read up to ``limit`` commits not read before, newest first, and store what each did to each
     symbol."""
+    try:
+        line = first_parents(ws.root)
+    except HistoryError as e:
+        raise JobFailed(str(e), "environment") from e
+    forgotten = ws.store.keep_history(line)  # commits rewritten or reset away since the last walk
     walked = ws.store.walked_commits()
     batch: list[Commit] = []
     commits = changes = 0
 
     def flush() -> None:
         ws.store.record_history(
-            [(c.rev, c.parent, c.time, c.author, c.message) for c in batch],
+            [(c.rev, c.parent, c.seq, c.time, c.author, c.message) for c in batch],
             [
                 (ch.symbol_id, c.rev, ch.change, ch.old_symbol_id, ch.body_hash, ch.lines_added, ch.lines_removed)
                 for c in batch
@@ -49,7 +54,7 @@ def walk_history(ws: Workspace, ctx: JobContext, limit: int) -> dict[str, Any]:
         batch.clear()
 
     try:
-        for commit in walk(ws.root, default_adapters(), walked, limit, ctx.cancelled):
+        for commit in walk(ws.root, default_adapters(), walked, limit, ctx.cancelled, line):
             batch.append(commit)
             commits += 1
             changes += len(commit.changes)
@@ -61,7 +66,13 @@ def walk_history(ws: Workspace, ctx: JobContext, limit: int) -> dict[str, Any]:
     finally:
         if batch:
             flush()
-    return {"commits": commits, "changes": changes, "walked": len(walked) + commits, "cancelled": ctx.cancelled()}
+    return {
+        "commits": commits,
+        "changes": changes,
+        "walked": len(walked) + commits,
+        "forgotten": forgotten,
+        "cancelled": ctx.cancelled(),
+    }
 
 
 def timeline(ws: Workspace, symbol_id: str, limit: int) -> dict[str, Any]:

@@ -914,11 +914,13 @@ Git knows files and lines, not symbols, and its rename detection works on whole 
 history is slow, so it cannot be redone on every request, and it must not run the project's code.
 
 **Decision.**
-- A `history.walk` job walks commits with pygit2 (libgit2, no `git` process), newest first from HEAD
-  (topological, then by time), each against its first parent, up to a limit (1000 by default). Only
+- A `history.walk` job walks commits with pygit2 (libgit2, no `git` process) along HEAD's
+  first-parent line, newest first, each against its first parent, up to a limit (1000 by default): a
+  merge carries what its side branch brought, and the side branch's own commits are not read. Only
   files a language adapter reads are parsed, both sides of each changed file, with the same adapters
   the index uses; a file over 2 MB or a binary blob is skipped, and so is an adapter failure.
-  Paths are made relative to the workspace folder; files outside it are left out.
+  Paths are made relative to the workspace folder; files outside it, and files the index's ignore
+  rules leave out (as they are in the working folder now), are left out.
 - Classes, structs, functions, methods, tests, interfaces, enums and type aliases are tracked (not
   variables). A symbol in both sides whose body hash or text differs is `modified`. A symbol that
   leaves and one that appears in the same commit are one symbol, `renamed` (same file) or `moved`
@@ -928,19 +930,25 @@ history is slow, so it cannot be redone on every request, and it must not run th
   `added` or `deleted`.
 - state.db keeps the rows in `symbol_history` (one per symbol and commit, with the commit's time,
   author, first message line and lines added and removed) and each walked commit in `history_commits`
-  (state.db version 6, with indexes on `old_symbol_id` and `rev`). A commit and its rows are written in
+  with its `seq`, its place on the first-parent line counted from the root commit, which orders every
+  timeline (commit times tie after a rebase and can go backwards) (state.db version 6, with an index on
+  `symbol_history(rev)`). A commit and its rows are written in
   one transaction, 50 commits at a time, and a commit read once is never read again: the next walk
-  goes on with commits not yet read, so a cancelled walk keeps what it read.
+  goes on with commits not yet read, so a cancelled walk keeps what it read. Each walk first forgets
+  the walked commits no longer on HEAD's first-parent line (amended, rebased or reset away) and their
+  rows.
 - The walk reads git objects only and runs no project code, so it needs no workspace trust (ADR-18).
   `POST /history/walk?limit=` starts it; `GET /history?id=&limit=` and MCP `get_history` read one
   symbol's timeline, newest first: its own rows and, past each rename or move, the rows of the ID it
-  had before (up to its time), at most 50 such steps. MCP `walk_history` starts a walk.
+  had before (from earlier commits on the line), at most 50 such steps. MCP `walk_history` starts a walk.
 
 **Consequences.**
 - A timeline survives renames, moves and file renames, and an edited rename when most of the body
   stays. A symbol split in two, or two merged into one, keeps one line of history at most.
 - Changes that come in through a merge commit are counted on the merge (first parent), not on the
-  side branch's commits.
+  side branch's commits, whose authors and messages the timeline does not show.
+- The timeline follows the branch checked out: switching branches and walking again forgets the
+  commits that are not on the new branch's first-parent line, and reads its own.
 - libgit2 1.9 cannot open a SHA-256 repository: the walk fails with a clear error there (this
   repository itself is one) until pygit2 supports them.
 - The symbol IDs stored are those of the adapters at walk time; an adapter that later names symbols

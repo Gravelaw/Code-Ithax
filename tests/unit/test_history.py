@@ -47,6 +47,15 @@ class Repo:
         oid = self.repo.create_commit("HEAD", who, who, message + "\n\nbody", index.write_tree(), parents)
         return str(oid)
 
+    def snapshot(self, message: str, files: dict[str, str], parents: list[str], ref: str | None, when: int) -> str:
+        """A commit of exactly ``files``, made in git's object store only (for branches and merges)."""
+        index = pygit2.Index()
+        for name, text in files.items():
+            index.add(pygit2.IndexEntry(name, self.repo.create_blob(text.encode()), pygit2.enums.FileMode.BLOB))
+        who = pygit2.Signature("Dev", "dev@example.invalid", when, 0)
+        tree = index.write_tree(self.repo)
+        return str(self.repo.create_commit(ref, who, who, message, tree, [pygit2.Oid(hex=p) for p in parents]))
+
 
 def _changes(root: Path, walked: set[str] | None = None, limit: int = 100) -> list[tuple[str, str, str, str | None]]:
     out = []
@@ -140,7 +149,7 @@ def test_the_timeline_follows_a_symbol_back_past_renames_and_moves(tmp_path: Pat
     r.commit("new sub", {"calc.py": ADD + "\n\n" + SUB})  # a new symbol under the old ID
     wid = str(services.open_workspace(tmp_path)["id"])  # never trusted: the walk runs no project code
     assert services.get_history(wid, "py:ops.py:minus") == {"symbol_id": "py:ops.py:minus", "walked": 0, "items": []}
-    assert _walk(services, wid, 2) == {"commits": 2, "changes": 2, "walked": 2, "cancelled": False}
+    assert _walk(services, wid, 2) == {"commits": 2, "changes": 2, "walked": 2, "forgotten": 0, "cancelled": False}
     assert _walk(services, wid)["commits"] == 3
     hist = services.get_history(wid, "py:ops.py:minus")
     assert hist["walked"] == 5
@@ -234,3 +243,66 @@ async def test_mcp_history_tools_local_and_through_rest(tmp_path: Path, services
         changes = [i["change"] for i in hist["items"]]  # type: ignore[union-attr]
         assert changes == (["renamed"] if limit == 1 else ["renamed", "added"])
     await remote.client.aclose()
+
+
+def test_a_merge_carries_its_side_branch_and_the_side_commits_are_not_read(tmp_path: Path) -> None:
+    r = Repo(tmp_path)
+    t = r.time
+    first = r.snapshot("first", {"calc.py": ADD}, [], "refs/heads/main", t + 1)
+    edited = ADD.replace("a + b", "b + a")
+    side = r.snapshot("side edit", {"calc.py": edited}, [first], None, t + 2)
+    other = r.snapshot("main other", {"calc.py": ADD + "\n\n" + SUB}, [first], "refs/heads/main", t + 3)
+    r.snapshot("merge side", {"calc.py": edited + "\n\n" + SUB}, [other, side], "refs/heads/main", t + 4)
+    r.repo.set_head("refs/heads/main")
+    assert _changes(tmp_path) == [
+        ("merge side", "modified", "py:calc.py:add", None),
+        ("main other", "added", "py:calc.py:sub", None),
+        ("first", "added", "py:calc.py:add", None),
+    ]
+
+
+def test_commits_with_one_time_keep_their_order_in_the_timeline(tmp_path: Path, services: Services) -> None:
+    """A rebase gives commits one committer time: the first-parent line orders them, not the clock."""
+    r = Repo(tmp_path)
+    t = r.time
+    head = r.snapshot("first", {"calc.py": ADD}, [], "refs/heads/main", t)
+    plus = ADD.replace("def add", "def plus")
+    head = r.snapshot("rename", {"calc.py": plus}, [head], "refs/heads/main", t)
+    for n in range(6):
+        plus = plus.replace("    return total", f"    total += {n}\n    return total")
+        head = r.snapshot(f"edit {n}", {"calc.py": plus}, [head], "refs/heads/main", t)
+    r.repo.set_head("refs/heads/main")
+    wid = str(services.open_workspace(tmp_path)["id"])
+    _walk(services, wid)
+    items = services.get_history(wid, "py:calc.py:plus")["items"]
+    assert [i["message"] for i in items] == [f"edit {n}" for n in range(5, -1, -1)] + ["rename", "first"]
+
+
+def test_rewritten_commits_are_forgotten_on_the_next_walk(tmp_path: Path, services: Services) -> None:
+    r = Repo(tmp_path)
+    t = r.time
+    first = r.snapshot("first", {"calc.py": ADD}, [], "refs/heads/main", t + 1)
+    r.snapshot("edit", {"calc.py": ADD.replace("a + b", "b + a")}, [first], "refs/heads/main", t + 2)
+    r.repo.set_head("refs/heads/main")
+    wid = str(services.open_workspace(tmp_path)["id"])
+    assert _walk(services, wid)["commits"] == 2
+    amended = r.snapshot("edit, amended", {"calc.py": ADD.replace("a + b", "b + a + 0")}, [first], None, t + 3)
+    r.repo.references["refs/heads/main"].set_target(amended)
+    result = _walk(services, wid)
+    assert (result["commits"], result["forgotten"], result["walked"]) == (1, 1, 2)
+    items = services.get_history(wid, "py:calc.py:add")["items"]
+    assert [i["message"] for i in items] == ["edit, amended", "first"]
+
+
+def test_files_the_index_ignores_are_left_out(tmp_path: Path) -> None:
+    r = Repo(tmp_path)
+    r.commit(
+        "first",
+        {
+            ".codeithaxignore": "vendor/\n",
+            "calc.py": ADD,
+            "vendor/lib.py": SUB,
+            "node_modules/x.js": "function f() {}\n",
+        },
+    )
+    assert _changes(tmp_path) == [("first", "added", "py:calc.py:add", None)]

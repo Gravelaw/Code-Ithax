@@ -1119,14 +1119,14 @@ class Store:
 
     def record_history(
         self,
-        commits: Sequence[tuple[str, str | None, str, str, str]],
+        commits: Sequence[tuple[str, str | None, int, str, str, str]],
         changes: Sequence[tuple[str, str, str, str | None, bytes | None, int, int]],
         walked_at: str,
     ) -> None:
-        """Keep walked commits (rev, parent, time, author, message) and what each did to each symbol
+        """Keep walked commits (rev, parent, seq, time, author, message) and what each did to each symbol
         (symbol ID, rev, change, old ID, body hash, lines added, lines removed), in one transaction:
         a commit is never marked walked without its changes."""
-        meta = {rev: (t, a, m) for rev, _, t, a, m in commits}
+        meta = {rev: (t, a, m) for rev, _, _, t, a, m in commits}
         with self.tx() as c:
             c.executemany(
                 """INSERT OR REPLACE INTO symbol_history(symbol_id, rev, rev_time, author, message, change,
@@ -1134,34 +1134,48 @@ class Store:
                 [(sid, rev, *meta[rev], ch, old, h, la, lr) for sid, rev, ch, old, h, la, lr in changes],
             )
             c.executemany(
-                """INSERT OR REPLACE INTO history_commits(rev, parent, rev_time, author, message, walked_at)
-                   VALUES (?,?,?,?,?,?)""",
+                """INSERT OR REPLACE INTO history_commits(rev, parent, seq, rev_time, author, message, walked_at)
+                   VALUES (?,?,?,?,?,?,?)""",
                 [(*k, walked_at) for k in commits],
             )
 
+    def keep_history(self, line: Sequence[str]) -> int:
+        """Forget walked commits that are no longer on HEAD's first-parent line (``line``: amended,
+        rebased, reset away) and what they did; the number forgotten."""
+        with self.tx() as c:
+            c.execute("CREATE TEMP TABLE IF NOT EXISTS history_line(rev TEXT PRIMARY KEY)")
+            c.execute("DELETE FROM history_line")
+            c.executemany("INSERT OR IGNORE INTO history_line(rev) VALUES (?)", [(r,) for r in line])
+            gone = [r[0] for r in c.execute("SELECT rev FROM history_commits WHERE rev NOT IN history_line")]
+            c.executemany("DELETE FROM symbol_history WHERE rev=?", [(r,) for r in gone])
+            c.executemany("DELETE FROM history_commits WHERE rev=?", [(r,) for r in gone])
+            c.execute("DELETE FROM history_line")
+            return len(gone)
+
     def symbol_history(self, symbol_id: str, limit: int = 200) -> list[HistoryRow]:
-        """One symbol's timeline, newest first: its own rows and, back past each rename or move, those of
-        the ID it had before (HIST-04), up to ``HISTORY_HOPS`` such steps."""
+        """One symbol's timeline, newest first along HEAD's first-parent line: its own rows and, back past
+        each rename or move, those of the ID it had before (HIST-04), up to ``HISTORY_HOPS`` such steps."""
         out: list[HistoryRow] = []
-        current, before, skip = symbol_id, None, None
+        current, before = symbol_id, None
         with self.tx() as c:
             for _ in range(HISTORY_HOPS):
                 rows = c.execute(
-                    """SELECT symbol_id, rev, rev_time, author, message, change, old_symbol_id,
-                              COALESCE(lines_added, 0), COALESCE(lines_removed, 0)
-                       FROM symbol_history WHERE symbol_id=? AND (? IS NULL OR rev_time <= ?) AND rev IS NOT ?
-                       ORDER BY rev_time DESC, rev LIMIT ?""",
-                    (current, before, before, skip, limit - len(out)),
+                    """SELECT h.symbol_id, h.rev, h.rev_time, h.author, h.message, h.change, h.old_symbol_id,
+                              COALESCE(h.lines_added, 0), COALESCE(h.lines_removed, 0), k.seq
+                       FROM symbol_history h JOIN history_commits k ON k.rev = h.rev
+                       WHERE h.symbol_id=? AND (? IS NULL OR k.seq < ?)
+                       ORDER BY k.seq DESC LIMIT ?""",
+                    (current, before, before, limit - len(out)),
                 ).fetchall()
                 step = None
                 for r in rows:
-                    out.append(HistoryRow(*r))
+                    out.append(HistoryRow(*r[:9]))
                     if r[5] in ("renamed", "moved") and r[6]:
-                        step = (r[6], r[2], r[1])
+                        step = (r[6], r[9])
                         break
                 if step is None or len(out) >= limit:
                     break
-                current, before, skip = step
+                current, before = step
         return out
 
     def relink_tests(self) -> None:

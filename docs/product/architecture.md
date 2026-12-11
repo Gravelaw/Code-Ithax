@@ -212,8 +212,8 @@ CREATE TABLE symbol_history (
   change TEXT,                     -- added|modified|moved|renamed|deleted
   old_symbol_id TEXT, body_hash TEXT, lines_added INTEGER, lines_removed INTEGER
 );
-CREATE TABLE history_commits (rev TEXT PRIMARY KEY, parent TEXT, rev_time TEXT,  -- ADR-38
-  author TEXT, message TEXT, walked_at TEXT);  -- the commits the walker has read
+CREATE TABLE history_commits (rev TEXT PRIMARY KEY, parent TEXT, seq INTEGER,  -- ADR-38: read commits,
+  rev_time TEXT, author TEXT, message TEXT, walked_at TEXT);  -- seq: place on the first-parent line
 
 CREATE TABLE jobs (id TEXT PRIMARY KEY, type TEXT, state TEXT, progress REAL,
   created_at TEXT, finished_at TEXT, params TEXT, result TEXT, log TEXT);
@@ -347,7 +347,7 @@ If no step matches with confidence, the note's state becomes needs\_review. It i
 
 ### Change tracking
 
-- **Committed history.** A `history.walk` job walks commits with pygit2 (newest first, each against its first parent, up to a limit; a commit read once is never read again). For each commit it re-parses only touched files on both sides, computes symbols and body hashes, and writes rows to symbol\_history: added, modified, moved, renamed or deleted. A symbol that leaves and one that appears in the same commit are paired by fingerprint (same body hash, the same tokens with their own names set aside, or tokens at least 0.8 alike), so a timeline survives a rename or a move; the timeline query follows `old_symbol_id` back. The walk runs no project code, so it needs no trust. libgit2 cannot open SHA-256 repositories yet; the job fails with that message there (ADR-38).
+- **Committed history.** A `history.walk` job walks commits with pygit2 along HEAD's first-parent line (newest first, each against its first parent, up to a limit; a commit read once is never read again, and one rewritten or reset away is forgotten; files the index ignores are left out). For each commit it re-parses only touched files on both sides, computes symbols and body hashes, and writes rows to symbol\_history: added, modified, moved, renamed or deleted. A symbol that leaves and one that appears in the same commit are paired by fingerprint (same body hash, the same tokens with their own names set aside, or tokens at least 0.8 alike), so a timeline survives a rename or a move; the timeline query follows `old_symbol_id` back. The walk runs no project code, so it needs no trust. libgit2 cannot open SHA-256 repositories yet; the job fails with that message there (ADR-38).
 - **Live edits.** Every index event compares new body hashes with the last committed ones. Changed symbols get an "uncommitted" entry.
 - **Diffs.** A symbol diff takes the symbol's text at two revisions and runs difftastic on just those spans.
 - **Hotspots.** Change count over a window multiplied by symbol size (lines) or branch count gives a hotspot score.

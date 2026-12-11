@@ -1,7 +1,7 @@
 """The history walker (HIST-01, HIST-04; ADR-38): what each commit did to each symbol, from git with
 pygit2, without running anything of the project.
 
-Commits are walked newest first from HEAD, each against its first parent. Only files a language
+Commits are walked newest first along HEAD's first-parent line, each against its first parent. Only files a language
 adapter reads are parsed, both sides of each changed file, and the symbols are compared by ID and
 body hash. A symbol that leaves one place and one that appears in another in the same commit are
 one symbol renamed (same file) or moved (another file) when they match: the same body hash, the same
@@ -22,6 +22,7 @@ import pygit2
 
 from codeithax.core.ids import SymbolIdError, make_id
 from codeithax.core.models import Definition, SymbolKind
+from codeithax.index.ignore import IgnoreRules
 from codeithax.index.indexer import adapter_for
 from codeithax.lang.base import LanguageAdapter
 
@@ -62,6 +63,7 @@ class Commit:
     time: str  # ISO 8601, UTC, from the committer's time
     author: str
     message: str  # the first line
+    seq: int  # its place on HEAD's first-parent line, 0 for the root commit
     changes: list[Change] = field(default_factory=list)
 
 
@@ -92,36 +94,62 @@ def open_repo(root: Path) -> pygit2.Repository:
         raise HistoryError(f"git history cannot be read: {e}") from e
 
 
+def first_parents(root: Path) -> list[str]:
+    """The commits on HEAD's first-parent line, newest first: the history the walker reads. A
+    commit's place on it counted from the root commit (0) is its ``seq``, which orders timelines:
+    commit times tie and jump after a rebase."""
+    repo = open_repo(root)
+    if repo.head_is_unborn:
+        return []
+    walker = repo.walk(repo.head.target, pygit2.enums.SortMode.TOPOLOGICAL)
+    walker.simplify_first_parent()
+    return [str(c.id) for c in walker]
+
+
 def walk(
     root: Path,
     adapters: Sequence[LanguageAdapter],
     walked: set[str],
     limit: int,
     cancelled: Callable[[], bool] = lambda: False,
+    line: list[str] | None = None,
 ) -> Iterator[Commit]:
-    """Up to ``limit`` commits not in ``walked``, newest first from HEAD, each with what it did to each
-    symbol. Paths are relative to the workspace folder; files outside it are left out."""
+    """Up to ``limit`` commits of HEAD's first-parent line (``line``, from ``first_parents``) not in
+    ``walked``, newest first, each with what it did to each symbol against its first parent: a merge
+    carries what its side branch brought, and the side branch's own commits are not read (ADR-38).
+    Paths are relative to the workspace folder; files outside it, and those the index ignores, are
+    left out."""
     repo = open_repo(root)
-    if repo.head_is_unborn:
-        return
+    if line is None:
+        line = first_parents(root)
     workdir = Path(repo.workdir or root).resolve()
     try:
         prefix = Path(root).resolve().relative_to(workdir).as_posix()
     except ValueError as e:
         raise HistoryError(f"{root} is outside the repository's working folder") from e
     prefix = "" if prefix == "." else prefix + "/"
+    rules = IgnoreRules(Path(root))
     done = 0
-    for commit in repo.walk(repo.head.target, pygit2.enums.SortMode.TOPOLOGICAL | pygit2.enums.SortMode.TIME):
+    for i, rev in enumerate(line):
         if done >= limit or cancelled():
             return
-        rev = str(commit.id)
         if rev in walked:
             continue
+        commit = repo.get(rev)
+        if not isinstance(commit, pygit2.Commit):
+            continue
         done += 1
-        yield _commit(repo, commit, adapters, prefix)
+        yield _commit(repo, commit, adapters, prefix, rules, len(line) - 1 - i)
 
 
-def _commit(repo: pygit2.Repository, commit: pygit2.Commit, adapters: Sequence[LanguageAdapter], prefix: str) -> Commit:
+def _commit(
+    repo: pygit2.Repository,
+    commit: pygit2.Commit,
+    adapters: Sequence[LanguageAdapter],
+    prefix: str,
+    rules: IgnoreRules,
+    seq: int,
+) -> Commit:
     parent = commit.parents[0] if commit.parents else None
     diff = parent.tree.diff_to_tree(commit.tree) if parent is not None else commit.tree.diff_to_tree(swap=True)
     diff.find_similar()  # file renames, so a moved file's symbols pair up
@@ -130,22 +158,29 @@ def _commit(repo: pygit2.Repository, commit: pygit2.Commit, adapters: Sequence[L
     for delta in diff.deltas:
         old, new = delta.old_file, delta.new_file
         if delta.status != pygit2.enums.DeltaStatus.ADDED:
-            before.update(_symbols(repo, old.path, old.id, adapters, prefix))
+            before.update(_symbols(repo, old.path, old.id, adapters, prefix, rules))
         if delta.status != pygit2.enums.DeltaStatus.DELETED:
-            after.update(_symbols(repo, new.path, new.id, adapters, prefix))
+            after.update(_symbols(repo, new.path, new.id, adapters, prefix, rules))
     when = datetime.fromtimestamp(commit.commit_time, UTC).isoformat()
     message = commit.message.strip().split("\n", 1)[0]
-    out = Commit(str(commit.id), str(parent.id) if parent else None, when, commit.author.name, message)
+    out = Commit(str(commit.id), str(parent.id) if parent else None, when, commit.author.name, message, seq)
     out.changes = compare(before, after)
     return out
 
 
 def _symbols(
-    repo: pygit2.Repository, path: str, oid: pygit2.Oid, adapters: Sequence[LanguageAdapter], prefix: str
+    repo: pygit2.Repository,
+    path: str,
+    oid: pygit2.Oid,
+    adapters: Sequence[LanguageAdapter],
+    prefix: str,
+    rules: IgnoreRules,
 ) -> dict[str, _Sym]:
     if not path.startswith(prefix):
         return {}
     rel = path[len(prefix) :]
+    if rules.ignored(rel):  # the workspace's ignore files as they are now, as the index reads them
+        return {}
     ad = adapter_for(Path(rel).name, list(adapters))
     blob = repo.get(oid)
     if ad is None or not isinstance(blob, pygit2.Blob) or blob.size > MAX_BLOB or blob.is_binary:
