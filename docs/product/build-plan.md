@@ -125,7 +125,8 @@ combined graph and code view in the browser app (ADPT-06, #97).
 1. The Tests screen (list, Find tests, Run, live results, linked symbols with coverage bars, Measure
    coverage, Coverage gaps of untested functions, Unreached lines) and the Tests filter (VIEW-05) are
    built; Unreached lines shows JavaScript and C++ files once the server measures them.
-   The symbol inspector's History tab (HIST-01, HIST-04 web) is built.
+   The symbol inspector's History tab (HIST-01, HIST-04 web) and the Tests block on Project stats
+   (STATS-05 web) are built.
 2. Custom node labels, colours and tooltips (ADPT-07) and bookmarks (ADPT-08): need per-workspace
    storage in `state.db` and REST from the backend lane first; module clusters (ADPT-01) need the
    clustering on the server.
