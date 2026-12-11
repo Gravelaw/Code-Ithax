@@ -76,8 +76,18 @@ function setup(opts: { clustersFail?: boolean; marks?: boolean } = {}) {
             anchor_symbol: "py:app/api/routes.py:get",
             anchor_state: "attached",
           },
+          // Two in app/api/v2, one needing review.
+          ...["b2", "b3"].map((id) => ({
+            id,
+            category: null,
+            comment: null,
+            created_at: "",
+            updated_at: "",
+            anchor_symbol: "py:app/api/v2/views.py:show",
+            anchor_state: id === "b2" ? "needs_review" : "attached",
+          })),
         ];
-        return { items, total: 1, categories: [] };
+        return { items, total: 3, categories: [] };
       }
       if (url.pathname === "/api/v1/ws/w1/clusters")
         return opts.clustersFail ? "500" : { path_prefix: "", clusters: [c1] };
@@ -228,8 +238,17 @@ describe("overview", () => {
       ["✎1", false],
       ["★1", false],
     ]);
-    const v2 = screen.getByRole("button", { name: "app/api/v2: 2 files, 9 symbols, 1 open note, 1 needing review" });
-    expect(within(v2).getByRole("img").className).toContain("cx-note-mark-review");
+    const v2 = screen.getByRole("button", {
+      name: "app/api/v2: 2 files, 9 symbols, 1 open note, 1 needing review, 2 bookmarks, 1 needing review",
+    });
+    expect(
+      within(v2)
+        .getAllByRole("img")
+        .map((m) => [m.textContent, m.className.includes("cx-note-mark-review")]),
+    ).toEqual([
+      ["✎1", true],
+      ["★2", true],
+    ]);
     // Files right in the project root are the "." box.
     expect(screen.getByRole("button", { name: ".: 2 files, 9 symbols, 1 open note" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "app/core: 2 files, 9 symbols" })).toBeTruthy();
