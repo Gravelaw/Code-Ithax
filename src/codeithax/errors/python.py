@@ -30,6 +30,7 @@ class Frame:
     file: str
     line: int
     name: str  # the function, "<module>", or "" when the trace does not say
+    column: int = 0  # 1-based, when the trace gives one (Node, V8); 0 otherwise
 
 
 @dataclass(slots=True)

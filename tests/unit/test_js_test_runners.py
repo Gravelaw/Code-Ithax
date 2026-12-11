@@ -104,6 +104,8 @@ def test_mocha_discovery_and_results() -> None:
     assert [r.status for r in results] == ["passed", "passed", "skipped", "failed"]
     assert results[3].message == "Expected values to be strictly equal:\n\n4 !== 5\n"
     assert results[3].stack is not None and "geometry.spec.js:14:14" in results[3].stack
+    # the stack as Node printed it, whose head names the type err.message leaves out
+    assert results[3].stack.startswith("AssertionError [ERR_ASSERTION]: Expected values")
 
 
 def test_results_keep_only_the_asked_tests_in_order() -> None:
