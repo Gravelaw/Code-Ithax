@@ -41,9 +41,9 @@ from pathlib import Path
 
 from codeithax.core.logging import get_logger
 from codeithax.lang.base import CoverageData, RunOptions, SubProject, TestCase, TestResult
-from codeithax.lang.cpp.adapter import find_compile_commands
 from codeithax.runner.limits import Limits, RunResult, run_limited
 from codeithax.tests_sub.cpp import formats as fmt
+from codeithax.tests_sub.cpp.build import test_folder
 
 log = get_logger(__name__)
 
@@ -54,11 +54,8 @@ _PROBES: dict[tuple[str, int, int, _Place], str | None] = {}  # (executable, mti
 
 
 def build_folder(project: SubProject) -> Path | None:
-    """The CMake build folder with tests: where ``compile_commands.json`` is, if CTest set it up."""
-    db = find_compile_commands(project.root)
-    if db is None or not (db.parent / "CTestTestfile.cmake").is_file():
-        return None
-    return db.parent
+    """The CMake build folder with tests (``build.test_folder``, which the default build builds too)."""
+    return test_folder(project.root)
 
 
 def _tool(name: str) -> str | None:

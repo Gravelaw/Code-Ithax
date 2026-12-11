@@ -232,6 +232,32 @@ def cmd_editor(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_build(args: argparse.Namespace) -> int:
+    """Set, clear or show the command that builds a workspace before its C++ tests (WS-02, ADR-36)."""
+    from codeithax.core.build_config import load_command, save_command
+    from codeithax.core.errors import CodeIthaxError
+
+    folder = Path(args.folder).resolve()
+    try:
+        if args.action == "set":
+            command = list(args.command)
+            if command and command[0] == "--":
+                command = command[1:]
+            if not command:
+                print("give the program and its arguments: codeithax build set FOLDER -- cmake --build build")
+                return 2
+            save_command(folder, command)
+        elif args.action == "none":
+            save_command(folder, [])
+        elif args.action == "clear":
+            save_command(folder, None)
+    except CodeIthaxError as e:
+        print(e.detail)
+        return 2
+    print(json.dumps({"folder": str(folder), "command": load_command(folder)}))
+    return 0
+
+
 def cmd_policy(args: argparse.Namespace) -> int:
     """Set or show what agents over MCP may do in a folder: allow, ask or deny (ADR-37)."""
     from codeithax.core.errors import CodeIthaxError
@@ -288,6 +314,12 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("action", choices=["set", "clear", "show"])
     e.add_argument("command", nargs=argparse.REMAINDER, help="after set: -- PROGRAM ARGS")
     e.set_defaults(fn=cmd_editor)
+
+    b = sub.add_parser("build", help="set the command that builds a workspace before its C++ tests")
+    b.add_argument("action", choices=["set", "none", "clear", "show"], help="none: no build; clear: the default")
+    b.add_argument("folder")
+    b.add_argument("command", nargs=argparse.REMAINDER, help="after set: -- PROGRAM ARGS")
+    b.set_defaults(fn=cmd_build)
 
     po = sub.add_parser("policy", help="set what agents over MCP may do in a folder: allow, ask (default) or deny")
     po.add_argument("folder")
