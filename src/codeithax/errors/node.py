@@ -4,7 +4,8 @@ ADR-50).
 Facts only, in the shape of ``python.ParsedError``: the error's type and message, and its frames from
 the outermost call to the one that threw (V8 prints them innermost first). Each ``[cause]`` that
 Node prints through ``util.inspect`` is kept as its ``Type: message``; its frames are not followed yet.
-Source maps are not applied: a frame in compiled JavaScript names the compiled file.
+Each frame keeps its column, so that a frame in compiled JavaScript can be mapped through its source map
+(``errors/sourcemap.py``, applied where the files are read).
 """
 
 from __future__ import annotations
@@ -18,14 +19,15 @@ from codeithax.errors.python import MAX_LINE, Frame, ParsedError
 # ("async " also before a bare location: "    at async file:///p/main.mjs:3:1").
 # The last frame ends " {" when Node prints the error's properties or its [cause] after it.
 _AT = re.compile(r"^\s+at (?:(?P<name>[^()]*?) \((?P<loc>.*)\)|(?:async )?(?P<bare>.+?:\d+(?::\d+)?))(?:\s*\{)?\s*$")
-_LOC = re.compile(r"^(?P<file>.+?):(?P<line>\d+)(?::\d+)?$")
+_LOC = re.compile(r"^(?P<file>.+?):(?P<line>\d+)(?::(?P<col>\d+))?$")
 # "TypeError: x", "AssertionError [ERR_ASSERTION]: x"; the REPL and browsers print "Uncaught TypeError: x".
 _HEAD = re.compile(r"^(?:Uncaught )?(?P<type>[A-Za-z_$][\w$.]*)(?: \[[A-Z0-9_]+\])?(?::\s?(?P<msg>.*))?$")
 _CARET = re.compile(r"^\s*\^+\s*$")  # under the source line Node prints before an uncaught error
 _CAUSE = re.compile(r"^\s*\[cause\]: (?P<cause>\S.*)$")
 
 
-def _file(loc: str) -> str:
+def file_url(loc: str) -> str:
+    """The path a ``file://`` URL names, else ``loc`` as it is."""
     if loc.startswith("file://"):
         path = unquote(loc.removeprefix("file://"))
         return path[1:] if re.match(r"^/[A-Za-z]:/", path) else path  # file:///C:/x -> C:/x
@@ -48,7 +50,7 @@ def _frame(m: re.Match[str]) -> Frame | None:
         return Frame(loc, 0, _name(m["name"] or "")) if loc == "<anonymous>" else None
     if (lm := _LOC.match(loc)) is None:
         return None
-    return Frame(_file(lm["file"]), int(lm["line"]), _name(m["name"] or ""))
+    return Frame(file_url(lm["file"]), int(lm["line"]), _name(m["name"] or ""), int(lm["col"] or 0))
 
 
 def _head(lines: list[str], first: int) -> int | None:
