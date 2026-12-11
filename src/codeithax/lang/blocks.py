@@ -122,7 +122,8 @@ def blocks(
         if (kind := kinds.get(n.type)) is not None:
             counts[(parent, kind)] = counts.get((parent, kind), 0) + 1
             here = f"{parent}/{kind}[{counts[(parent, kind)]}]".lstrip("/")
-            text = (n.text or b"").decode("utf-8", "replace")
+            # "\n" line ends, so a clone with CRLF files (git on Windows) holds the same text
+            text = (n.text or b"").decode("utf-8", "replace").replace("\r\n", "\n")
             found.append(Block(here, n.start_point[0] + 1, n.end_point[0] + 1, text))
         stack.extend((c, here) for c in reversed(n.children))
     return found

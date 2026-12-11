@@ -1442,4 +1442,6 @@ history is slow, so it cannot be redone on every request, and it must not run th
   not its lines, which change with every edit above it: reading a file keeps the note's own lines when
   the path holds, else they are unknown (`block_lines` null) until the next pass places it. A change of
   lines alone publishes `note.anchor_changed`, so clients refresh `block_lines`. `GET /symbol/blocks?id=`
-  lists a symbol's blocks (path, kind, lines) for the web app to offer them.
+  lists a symbol's blocks (path, kind, lines) for the web app to offer them. A file that still holds
+  lines (as #170 wrote them) is read with its lines ignored. Block text is kept with `\n` line ends, so
+  clones with CRLF files hold the same text.

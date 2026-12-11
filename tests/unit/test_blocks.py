@@ -82,3 +82,10 @@ def _blocks_at(lang: str, src: str, col: int, line: int = 1) -> list[tuple[str, 
 def test_an_anonymous_callback_after_a_nested_symbol_on_its_line_is_the_outer_symbols() -> None:
     js = "function f(xs){\n const g = () => 1; xs.forEach(x => { if (x) {} })\n}\n"
     assert _paths("js", "a.js", js, 1, 3, inner=((2, 1, 2),)) == [("if[1]", 2, 2)]
+
+
+def test_block_text_has_the_same_line_ends_on_every_platform() -> None:
+    lf = "def f(x):\n    if x:\n        pass\n"
+    crlf = lf.replace("\n", "\r\n")
+    texts = [blocks("py", "a.py", s.encode(), 1, 3)[0].text for s in (lf, crlf)]
+    assert texts == ["if x:\n        pass"] * 2
