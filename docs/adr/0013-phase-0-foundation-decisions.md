@@ -1511,8 +1511,29 @@ history is slow, so it cannot be redone on every request, and it must not run th
   none (a message may hold blank lines, as `assert`'s do), the nearest `...Error` line above it, never
   past the caret under Node's source line. A last
   frame ending ` {` (the error's properties follow) is kept, and each `[cause]: Type: message` is a
-  cause. Node 14's own modules (`internal/...`, not indexed) are library frames too. Not yet: source
-  maps for compiled TypeScript, the frames of a cause, C++ backtraces.
+  cause. Node 14's own modules (`internal/...` with no extension or `.js`, not indexed, in JavaScript
+  errors only) are library frames too. `Uncaught TypeError: x` (the REPL, browsers) is a head, and
+  `at async file:///p/main.mjs:3:1` a frame. Not yet: source maps for compiled TypeScript, the frames
+  of a cause.
+- Addendum 2 (C and C++ reports, TRACE-02): `errors/cpp.py` reads sanitizer reports (AddressSanitizer,
+  LeakSanitizer, ThreadSanitizer, MemorySanitizer: the `ERROR:` or `WARNING:` line and the stack under
+  it; the allocation and free stacks after it are left out; UndefinedBehaviorSanitizer: the
+  `file:line:col: runtime error:` line, and the stack below it when `print_stacktrace=1` printed one)
+  and gdb and lldb backtraces (the longest run of frame lines, since lldb prints the stopped frame
+  alone before `bt`). The type is `<Sanitizer>: <kind>` (`AddressSanitizer: heap-buffer-overflow`),
+  the signal a debugger shows (`SIGABRT`), the exception type of `terminate called after throwing an
+  instance of '...'` (message from `what():`), else `backtrace`. Names lose their scope, template
+  arguments and parameters (`shop::Cart::total(int) const` names `total`), as the index names C++
+  functions; they are printed demangled, and a mangled name is kept as it is. A frame with no source
+  line is named by its module in angle brackets (`<libc.so.6>`) and is a library frame, so a project
+  built without debug information has no mapped frames. A C or C++ frame the index does not hold whose
+  file is outside the workspace is a library frame (system headers, the C library and sanitizer
+  runtime, often printed relative to where they were built, `./nptl/pthread_kill.c`); one inside the
+  workspace stays unmapped. lldb prints a bare file name (`b.cpp`): for every language a bare name now
+  maps to the one indexed file of that name, and to none when two share it. This replaces "guessing a
+  frame's file by its name alone" in the consequences above for that one case: the name must be
+  unique in the index. Errors from these reports have `lang` `cpp`. Not yet: demangling with
+  llvm-cxxfilt, sanitizer frames whose paths hold spaces, Windows debuggers (WinDbg, Visual Studio).
 
 ## ADR-51 Entry points are index facts; execution flows are walked over call edges on request
 

@@ -2,9 +2,9 @@
 ADR-50).
 
 Facts only, in the shape of ``python.ParsedError``: the error's type and message, and its frames from
-the outermost call to the one that threw (V8 prints them innermost first). ``[cause]`` chains, which
-Node prints through ``util.inspect``, are not followed yet. Source maps are not applied: a frame in
-compiled JavaScript names the compiled file.
+the outermost call to the one that threw (V8 prints them innermost first). Each ``[cause]`` that
+Node prints through ``util.inspect`` is kept as its ``Type: message``; its frames are not followed yet.
+Source maps are not applied: a frame in compiled JavaScript names the compiled file.
 """
 
 from __future__ import annotations
@@ -14,11 +14,13 @@ from urllib.parse import unquote
 
 from codeithax.errors.python import MAX_LINE, Frame, ParsedError
 
-# "    at name (file:line:col)", "    at file:line:col", with "async " or "new " before the name.
+# "    at name (file:line:col)", "    at file:line:col", with "async " or "new " before the name
+# ("async " also before a bare location: "    at async file:///p/main.mjs:3:1").
 # The last frame ends " {" when Node prints the error's properties or its [cause] after it.
-_AT = re.compile(r"^\s+at (?:(?P<name>[^()]*?) \((?P<loc>.*)\)|(?P<bare>.+?:\d+(?::\d+)?))(?:\s*\{)?\s*$")
+_AT = re.compile(r"^\s+at (?:(?P<name>[^()]*?) \((?P<loc>.*)\)|(?:async )?(?P<bare>.+?:\d+(?::\d+)?))(?:\s*\{)?\s*$")
 _LOC = re.compile(r"^(?P<file>.+?):(?P<line>\d+)(?::\d+)?$")
-_HEAD = re.compile(r"^(?P<type>[A-Za-z_$][\w$.]*)(?: \[[A-Z0-9_]+\])?(?::\s?(?P<msg>.*))?$")
+# "TypeError: x", "AssertionError [ERR_ASSERTION]: x"; the REPL and browsers print "Uncaught TypeError: x".
+_HEAD = re.compile(r"^(?:Uncaught )?(?P<type>[A-Za-z_$][\w$.]*)(?: \[[A-Z0-9_]+\])?(?::\s?(?P<msg>.*))?$")
 _CARET = re.compile(r"^\s*\^+\s*$")  # under the source line Node prints before an uncaught error
 _CAUSE = re.compile(r"^\s*\[cause\]: (?P<cause>\S.*)$")
 

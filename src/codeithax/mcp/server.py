@@ -608,8 +608,9 @@ def build_mcp(backend: Backend) -> MCPServer:
         )
 
     @mcp.tool(
-        description="Trace an error: give a Python traceback, a pytest failure report or a Node/V8 stack as "
-        "text. Each frame is mapped to the innermost symbol holding its line (state 'mapped'), or marked "
+        description="Trace an error: give a Python traceback, a pytest failure report, a Node/V8 stack, a C or "
+        "C++ sanitizer report or a gdb or lldb backtrace as text. Each frame is mapped to the innermost "
+        "symbol holding its line (state 'mapped'), or marked "
         "'library' (installed packages, the standard library) or 'unmapped' (a project file the index does "
         "not hold); "
         "edge_from_caller says whether the index has a call edge from the frame before. Secrets are redacted "

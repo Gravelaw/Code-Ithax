@@ -1,0 +1,166 @@
+"""C and C++ crash reports: sanitizer reports (AddressSanitizer, LeakSanitizer, ThreadSanitizer,
+MemorySanitizer, UndefinedBehaviorSanitizer) and gdb or lldb backtraces (TRACE-02, ADR-50).
+
+Facts only, in the shape of ``python.ParsedError``: the error's type and message, and the frames of the
+stack that shows where it happened, from the outermost call to the innermost (sanitizers and debuggers
+print them innermost first). A sanitizer's other stacks ("allocated by thread T0 here:", "previously
+freed by ...") are left out. A frame with no source line (code built without debug information, a
+system library) keeps its function name, and its file is the module in angle brackets, such as
+``<libc.so.6>``. Names are read as printed: sanitizers and debuggers print them demangled; a mangled
+name (``_Z...``) is kept as it is.
+"""
+
+from __future__ import annotations
+
+import re
+
+from codeithax.errors.python import MAX_LINE, Frame, ParsedError
+
+# "==12==ERROR: AddressSanitizer: heap-buffer-overflow on address ...", "WARNING: ThreadSanitizer: data race"
+_SANITIZER = re.compile(r"^(?:==\d+==)?(?:ERROR|WARNING): (?P<tool>\w+Sanitizer): (?P<rest>.+)$")
+# "a.cpp:3:53: runtime error: signed integer overflow: ..." (UndefinedBehaviorSanitizer)
+_UBSAN = re.compile(r"^(?P<file>\S.*?):(?P<line>\d+)(?::\d+)?: runtime error: (?P<msg>.+)$")
+# "    #0 0x55c3 in shop::f(int) /p/a.cpp:7:3", "    #5 0x55c3 in _start (/p/asan+0x1364) (BuildId: ...)",
+# "    #1 f /p/a.cpp:5:3 (app+0x1234)" (ThreadSanitizer)
+_SAN_FRAME = re.compile(r"^\s*#\d+\s+(?:0x[0-9a-fA-F]+(?: in |\s+))?(?P<rest>.+)$")
+# "#5  0x00005555 in shop::Box<int>::get (this=0x7ff) at b.cpp:4", "#0  f (a=1) at x.c:3", "... from /lib/x.so"
+_GDB_FRAME = re.compile(r"^#\d+\s+(?:0x[0-9a-fA-F]+ in )?(?P<rest>.+)$")
+# "  * frame #5: 0x00005555 b`shop::Box<int>::get(this=0x7ff) const at b.cpp:4:78"
+_LLDB_FRAME = re.compile(r"^\s*\*?\s*frame #\d+: 0x[0-9a-fA-F]+ (?:(?P<module>[^`\s]+)`)?(?P<rest>.+)$")
+_SIGNAL = re.compile(r"^Program (?:received|terminated with) signal (?P<sig>\w+), (?P<msg>.+?)\.?$")  # gdb
+_STOP = re.compile(r"stop reason = (?:signal )?(?P<sig>[\w.]+)(?: \((?P<msg>.*)\))?")  # lldb
+_THROW = re.compile(r"^terminate called after throwing an instance of '(?P<type>.+)'$")
+_WHAT = re.compile(r"^\s*what\(\):\s*(?P<msg>.*)$")
+_LOC = re.compile(r"^(?P<file>.+?):(?P<line>\d+)(?::\d+)?$")
+_MODULE = re.compile(r"\s+\((?P<module>[^()]+?)\+0x[0-9a-fA-F]+\)(?:\s+\(BuildId: [0-9a-fA-F]+\))?$")
+
+
+def _close(text: str, end: int) -> int:
+    """Where the bracket group that ends at ``text[end]`` opens, or -1."""
+    pairs = {")": "(", ">": "<", "]": "["}
+    depth = []
+    for i in range(end, -1, -1):
+        c = text[i]
+        if c in pairs:
+            depth.append(pairs[c])
+        elif depth and c == depth[-1]:
+            depth.pop()
+            if not depth:
+                return i
+    return -1
+
+
+def _name(raw: str) -> str:
+    """The function a frame names, without its scope, template arguments and parameters:
+    ``shop::Cart::total(std::vector<int> const&, int)`` -> ``total``; ``operator new[](unsigned long)``
+    -> ``operator new[]``."""
+    name = raw.strip().removeprefix("[inlined] ")
+    name = re.sub(r"\s+\+ \d+$", "", name)  # lldb: "_start + 37"
+    name = re.sub(r"(?:\s+(?:const|volatile|&&?|noexcept))+$", "", name)
+    while name.endswith((")", ">")) and not re.search(r"operator\s*(?:\(\)|<|>|<<|>>|<=|>=|->)$", name):
+        start = _close(name, len(name) - 1)
+        if start <= 0:
+            break
+        name = name[:start].rstrip()
+    depth = 0
+    cut = 0
+    for i, c in enumerate(name):  # the last "::" outside template arguments
+        if c in "<(":
+            depth += 1
+        elif c in ">)" and depth:
+            depth -= 1
+        elif c == ":" and depth == 0 and name[i : i + 2] == "::":
+            cut = i + 2
+    return name[cut:]
+
+
+def _split(rest: str, at: str) -> tuple[str, str | None]:
+    """A frame's text without its location, and the location (``file:line``) when it has one. ``at`` is
+    what comes before the location: " at " for debuggers, " " for sanitizers, which may print the module
+    after it: "f /p/a.cpp:5:3 (app+0x1234)"."""
+    rest = rest.rstrip()
+    if at == " ":
+        rest = _MODULE.sub("", rest)
+    head, sep, loc = rest.rpartition(at)
+    if sep and _LOC.match(loc):
+        return head, loc
+    return rest, None
+
+
+def _frame(rest: str, at: str, module: str | None = None) -> Frame:
+    text, loc = _split(rest, at)
+    if loc is None:
+        if at == " " and (m := _MODULE.search(rest.rstrip())) is not None:  # "_start (/p/asan+0x1364)"
+            module, text = m["module"], rest.rstrip()[: m.start()]
+        elif at == " at " and " from " in text:  # gdb: "f () from /lib/x86_64-linux-gnu/libc.so.6"
+            text, _, module = text.rpartition(" from ")
+    if " [inlined] " in text:  # lldb: "__GI___pthread_kill [inlined] __pthread_kill_implementation(...)"
+        text = text.rsplit(" [inlined] ", 1)[1]
+    if at == " at " and (args := re.search(r"\s\((?:[^()]|\([^()]*\))*\)$", text)) is not None:
+        text = text[: args.start()]  # gdb prints the arguments after a space: "f (a=1)"
+    if loc is None:
+        return Frame(f"<{(module or 'unknown').strip().rsplit('/', 1)[-1]}>", 0, _name(text))
+    lm = _LOC.match(loc)
+    assert lm is not None
+    return Frame(lm["file"], int(lm["line"]), _name(text))
+
+
+def _runs(lines: list[str], start: int, pattern: re.Pattern[str], at: str) -> list[list[Frame]]:
+    """Each run of consecutive frame lines at or after ``start``, its frames outermost first."""
+    runs: list[list[Frame]] = []
+    run: list[Frame] = []
+    for s in [*lines[start:], ""]:
+        m = pattern.match(s) if len(s) <= MAX_LINE else None
+        if m is not None:
+            run.append(_frame(m["rest"], at, m.groupdict().get("module")))
+        elif run:
+            runs.append(run[::-1])
+            run = []
+    return runs
+
+
+def _sanitizer(lines: list[str]) -> ParsedError | None:
+    for i, s in enumerate(lines):
+        if len(s) > MAX_LINE:
+            continue
+        if m := _SANITIZER.match(s):
+            rest = m["rest"].strip()
+            kind = re.split(r" on | at | \(|: ", rest, maxsplit=1)[0]
+            frames = next(iter(_runs(lines, i + 1, _SAN_FRAME, " ")), [])  # the stack under the header
+            first = next((k for k in range(i + 1, len(lines)) if _SAN_FRAME.match(lines[k])), len(lines))
+            more = [x.strip() for x in lines[i + 1 : first] if x.strip()]
+            return ParsedError(f"{m['tool']}: {kind}", "\n".join([rest, *more]), frames)
+        if m := _UBSAN.match(s):
+            msg = m["msg"].strip()
+            # print_stacktrace=1 puts the stack on the next lines; without it, the line is the one frame
+            below = _SAN_FRAME.match(lines[i + 1]) if i + 1 < len(lines) else None
+            frames = _runs(lines, i + 1, _SAN_FRAME, " ")[0] if below else [Frame(m["file"], int(m["line"]), "")]
+            return ParsedError(f"UndefinedBehaviorSanitizer: {msg.split(':')[0]}", msg, frames)
+    return None
+
+
+def _cause(lines: list[str]) -> tuple[str, str]:
+    """The signal or uncaught exception a debugger session shows, or ("backtrace", "") when it shows none."""
+    for i, s in enumerate(lines):
+        if m := _THROW.match(s):
+            what = next((w["msg"] for x in lines[i + 1 : i + 3] if (w := _WHAT.match(x))), "")
+            return m["type"], what
+    for s in lines:
+        if m := _SIGNAL.match(s):
+            return m["sig"], m["msg"]
+        if "stop reason = " in s and (m := _STOP.search(s)):
+            return m["sig"], m["msg"] or ""
+    return "backtrace", ""
+
+
+def parse(text: str) -> ParsedError | None:
+    """The error a pasted sanitizer report or gdb or lldb backtrace shows, or None when it holds none."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    if (found := _sanitizer(lines)) is not None:
+        return found if found.frames else None
+    for pattern in (_LLDB_FRAME, _GDB_FRAME):
+        # lldb prints the stopped frame alone before `bt` prints them all: the longest run, the last of equals
+        if runs := _runs(lines, 0, pattern, " at "):
+            error_type, message = _cause(lines)
+            return ParsedError(error_type, message, max(reversed(runs), key=len))
+    return None
