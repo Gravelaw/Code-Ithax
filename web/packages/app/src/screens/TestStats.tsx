@@ -14,9 +14,15 @@ const LANGUAGES: Record<string, string> = {
   javascript: "JavaScript",
 };
 
-/** A group's name: a folder key is "" for the test files right under the folder (or tests with no file). */
-const groupName = (by: GroupBy, key: string) =>
-  by === "language" ? (LANGUAGES[key] ?? key) : key || (by === "folder" ? "(right here)" : "(unknown)");
+/** A group's name. The server keys a folder group by the folder one level below the prefix, so the test
+ * files right under the prefix carry the prefix itself; under the project root their key is "", which
+ * also holds tests with no file. */
+const groupName = (by: GroupBy, key: string, prefix: string) => {
+  if (by === "language") return LANGUAGES[key] ?? key;
+  if (by !== "folder") return key || "(unknown)";
+  if (prefix === "") return key || "(top level)";
+  return key === prefix ? "(right here)" : key;
+};
 
 const fmt = new Intl.NumberFormat("en");
 const pct = (share: number) => `${Math.round(share * 100)}%`;
@@ -172,7 +178,7 @@ function WorkspaceTestStats({ ws }: { ws: string }) {
                 <tbody>
                   {(s.groups ?? []).map((g) => (
                     <tr key={g.key}>
-                      <td className="cx-mono">{groupName(s.by, g.key)}</td>
+                      <td className="cx-mono">{groupName(s.by, g.key, s.path_prefix)}</td>
                       <td className="cx-num">{fmt.format(g.tests.discovered)}</td>
                       <td className="cx-num">{fmt.format(g.tests.runnable)}</td>
                       <td className="cx-num">{fmt.format(g.tests.broken)}</td>

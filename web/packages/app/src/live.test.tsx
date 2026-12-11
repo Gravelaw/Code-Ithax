@@ -216,6 +216,7 @@ describe("job end", () => {
       ["tests-flaky", "w1"],
       ["test-history", "w1", "pytest:t.py::test_f"],
       ["stats-trend", "w1"],
+      ["stats-health", "w1", ""],
     ];
     for (const k of keys) client.setQueryData(k, {});
     const stale = () => keys.map((k) => client.getQueryState(k)?.isInvalidated);
@@ -235,5 +236,26 @@ describe("job end", () => {
       data: { id: "j1", type: "tests.run" },
     });
     expect(stale()).toEqual(keys.map(() => true));
+  });
+});
+
+describe("index pass", () => {
+  it("marks the project stats, trend, health and test stats stale, since a pass may take a snapshot", () => {
+    const client = new QueryClient();
+    const keys = [
+      ["stats", "w1", "folder", true, false],
+      ["stats-trend", "w1"],
+      ["stats-health", "w1", ""],
+      ["test-summary", "w1", "", "framework"],
+    ];
+    for (const k of keys) client.setQueryData(k, {});
+    applyEvent(client, {
+      seq: 1,
+      at: "2026-12-11T00:00:00Z",
+      type: "index.updated",
+      workspace: "w1",
+      data: { paths: ["a.py"] },
+    });
+    expect(keys.map((k) => client.getQueryState(k)?.isInvalidated)).toEqual(keys.map(() => true));
   });
 });

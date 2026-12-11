@@ -75,6 +75,8 @@ STATE_SCHEMA_VERSION = 10  # 2: index on test_runs(test_id), for each test's las
 # 7: history_commits, the commits the history walker has read, with their order (ADR-38);
 #    symbol_history by rev
 # 8: stats_snapshots_by_time, for a stats trend in time order; snapshot metrics are zlib JSON (ADR-42)
+# 9: notes.anchor_peers, the symbols of a note's file when it was placed, which a rename never lands on
+#    (ADR-45 addendum)
 # 10: cluster_overrides, a user's renames and pins of module clusters (ADR-47)
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete
 
@@ -130,6 +132,11 @@ def _state_v8(conn: sqlite3.Connection) -> None:
     )  # no snapshot was ever written before this version, so no stored metrics change format
 
 
+def _state_v9(conn: sqlite3.Connection) -> None:
+    if "anchor_peers" not in {r[1] for r in conn.execute("PRAGMA table_info(notes)")}:
+        conn.execute("ALTER TABLE notes ADD COLUMN anchor_peers TEXT")  # NULL: not known, no rename by likeness
+
+
 def _state_v10(conn: sqlite3.Connection) -> None:
     conn.execute(
         """CREATE TABLE IF NOT EXISTS cluster_overrides (
@@ -140,6 +147,7 @@ def _state_v10(conn: sqlite3.Connection) -> None:
 
 STATE_MIGRATIONS: dict[int, StateMigration] = {
     2: _state_v2, 3: _state_v3, 4: _state_v4, 5: _state_v5, 6: _state_v6, 7: _state_v7, 8: _state_v8,
+    9: _state_v9,
     10: _state_v10,
 }  # fmt: skip
 

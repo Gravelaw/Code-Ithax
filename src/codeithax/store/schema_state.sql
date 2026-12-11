@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS notes (
   anchor_symbol TEXT, anchor_fingerprint TEXT, anchor_block_path TEXT,
   anchor_prefix TEXT, anchor_text TEXT, anchor_suffix TEXT,
   anchor_state TEXT NOT NULL DEFAULT 'attached', -- attached|moved|needs_review
+  anchor_peers TEXT,                             -- JSON IDs of the file's other symbols when placed (ADR-45)
   format_version INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS note_replies (

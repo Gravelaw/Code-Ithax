@@ -31,7 +31,7 @@ const W = 160;
 const H = 36;
 
 /** One series as an SVG polyline over the snapshots, oldest at the left. A run of missing values breaks
- * the line. The y axis spans the series' own lowest to highest value. */
+ * the line, and a value alone between gaps is a dot. The y axis spans the series' own lowest to highest value. */
 export function sparkPath(values: (number | null)[]): string {
   const known = values.filter((v): v is number => v != null);
   if (known.length === 0) return "";
@@ -47,6 +47,9 @@ export function sparkPath(values: (number | null)[]): string {
       return;
     }
     d += `${pen ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)} `;
+    // A value with no neighbour would be a lone moveto, which draws nothing: a tiny step lets the round
+    // cap show it as a dot.
+    if (!pen && values[i + 1] == null) d += "h0.01 ";
     pen = true;
   });
   return d.trim();

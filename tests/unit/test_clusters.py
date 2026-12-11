@@ -224,7 +224,10 @@ def test_renames_and_pins_are_kept_while_clusters_are_computed_again(ws: tuple[S
     cart = next(c for c in listing if "cart/m0.py" in c["members"])
     renamed = services.update_cluster(wid, cart["id"], name="  Shopping   cart ")
     assert (renamed["name"], renamed["auto_name"], renamed["renamed"], renamed["pinned"]) == (
-        "Shopping cart", cart["name"], True, False
+        "Shopping cart",
+        cart["name"],
+        True,
+        False,
     )
     graph = services.module_graph(wid, level="cluster")
     assert next(n for n in graph["nodes"] if n["id"] == f"cluster:{cart['id']}")["name"] == "Shopping cart"
