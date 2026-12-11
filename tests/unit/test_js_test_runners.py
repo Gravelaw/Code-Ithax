@@ -679,3 +679,21 @@ def test_mocha_lines_reads_strings_and_comments_whole() -> None:
         ]
     )
     assert runners.mocha_lines(source) == {"real": 2, "after a number": 10}
+
+
+@pytest.mark.parametrize("typescript", [False, True])
+def test_mocha_lines_skips_regex_literals_and_reads_typescript(typescript: bool) -> None:
+    # A regex holding `/*`, a backtick or a quote is no comment or string start.
+    source = "\n".join(
+        [
+            's.replace(/\\/*$/, "");',
+            "const re = /[`'\"]/;",
+            "const re2 = /[/*]/;",
+            'it("one", () => {});',
+            "it(`two`, () => {}); it(`t${x}`, () => {});",
+        ]
+    )
+    if typescript:
+        source += '\nconst n: number = 1 as number;\nit("three", (): void => {});'
+    want = {"one": 4, "two": 5} | ({"three": 7} if typescript else {})
+    assert runners.mocha_lines(source, typescript) == want

@@ -90,7 +90,7 @@ combined graph and code view in the browser app (ADPT-06, #97).
    (ADR-32 amendment 2); a Mocha test's line from where its file writes its title; the #114 minor
    (a hook for a title with a newline).
 6. Done (#124): a `// comment.` before a Mocha test no longer hides its line.
-7. In review: the #124 minor (Mocha test lines read strings and comments as whole tokens). After it,
+7. In review: the #124 minor (Mocha test lines come from a tree-sitter parse of the file, so no comment, string or regex can hide or fake a test). After it,
    JS/TS test work goes to the backend lane's queue.
 
 **Frontend lane** (restarted by the owner)

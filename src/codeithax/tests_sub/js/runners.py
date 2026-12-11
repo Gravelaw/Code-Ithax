@@ -14,6 +14,10 @@ from collections.abc import Collection, Iterable, Sequence
 from pathlib import Path
 from typing import Any, ClassVar
 
+import tree_sitter_javascript
+import tree_sitter_typescript
+from tree_sitter import Language, Parser
+
 from codeithax.lang.base import CoverageData, SubProject, TestCase, TestResult
 from codeithax.tests_sub.js.common import (
     TITLE_SEP,
@@ -279,20 +283,13 @@ class Jest(JsRunner):
         return assertion_results(data, project.root) if isinstance(data, dict) else []
 
 
-# One pass over a test file, token by token: a comment, a string, a test call with its title as a
-# literal (`it("t"`, `xit('t'`, `specify.only(`t``), a name, or any other character. Strings and
-# comments are read whole, so a test call written inside one is never a test.
-_MOCHA_TOKEN = re.compile(
-    r"""(?P<comment>//[^\n]*|/\*.*?(?:\*/|\Z))"""
-    r"""|(?P<call>(?:x?it|x?test|x?specify)(?:\.(?:only|skip))?\s*\(\s*"""
-    r"""(?:'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\$]|\\.)*)`))"""
-    r"""|(?P<string>'(?:[^'\\\n]|\\.)*'?|"(?:[^"\\\n]|\\.)*"?|`(?:[^`\\]|\\.)*`?)"""
-    r"""|(?P<name>[A-Za-z_$][\w$]*)|(?P<number>\d[\w$]*\.?[\w$]*)|(?P<other>\S)""",
-    re.DOTALL,
-)
+_MOCHA_TESTS = frozenset({"it", "test", "specify", "xit", "xtest", "xspecify"})
+_JS = Language(tree_sitter_javascript.language())
+_TS = Language(tree_sitter_typescript.language_typescript())
 _ESCAPE = re.compile(r"\\(?:u\{([0-9a-fA-F]{1,6})\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(\r\n|.))", re.DOTALL)
 _ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", "v": "\v", "0": "\0", "\n": "", "\r\n": "", "\r": ""}
 _MAX_SOURCE = 2_000_000
+_TS_SUFFIXES = frozenset({".ts", ".mts", ".cts"})
 
 
 def _unescape(raw: str) -> str | None:
@@ -316,24 +313,35 @@ def _unescape(raw: str) -> str | None:
     return text
 
 
-def mocha_lines(source: str) -> dict[str, int | None]:
+def mocha_lines(source: str, typescript: bool = False) -> dict[str, int | None]:
     """The line of each test title written once as a literal in `source`; None for a title
     written more than once (two suites with one test name), which a title alone cannot place.
-    A call written in a comment or a string is not a test, and neither is a member call
-    (`/re/.test("x")`, `obj.\n  it(`): the last token before it is a `.`."""
+    The file is parsed (tree-sitter), so a call in a comment, a string or a regex is not a test,
+    and neither is a member call (`/re/.test("x")`); `it.only(`, `xit(` and the like are."""
+    parser = Parser(_TS if typescript else _JS)
     out: dict[str, int | None] = {}
-    line, at, last = 1, 0, ""
-    for m in _MOCHA_TOKEN.finditer(source):
-        kind = m.lastgroup
-        if kind == "comment":
+    stack = [parser.parse(source.encode("utf-8", "surrogatepass")).root_node]
+    while stack:
+        node = stack.pop()
+        stack.extend(reversed(node.named_children))
+        if node.type != "call_expression":
             continue
-        if kind == "call" and last != ".":
-            line += source.count("\n", at, m.start())  # counted on from the last call: linear
-            at = m.start()
-            title = _unescape(next(g for g in m.groups()[2:5] if g is not None))
-            if title is not None:
-                out[title] = None if title in out else line
-        last = m.group()
+        callee, args = node.child_by_field_name("function"), node.child_by_field_name("arguments")
+        if callee is not None and callee.type == "member_expression":
+            prop = callee.child_by_field_name("property")
+            if prop is None or prop.text not in (b"only", b"skip"):
+                continue
+            callee = callee.child_by_field_name("object")
+        if callee is None or callee.type != "identifier" or (callee.text or b"").decode() not in _MOCHA_TESTS:
+            continue
+        first = args.named_children[0] if args is not None and args.named_children else None
+        if first is None or first.type not in ("string", "template_string"):
+            continue
+        if any(c.type == "template_substitution" for c in first.named_children):
+            continue
+        title = _unescape((first.text or b"").decode("utf-8", "surrogatepass")[1:-1])
+        if title is not None:
+            out[title] = None if title in out else first.start_point.row + 1
     return out
 
 
@@ -400,7 +408,7 @@ class Mocha(JsRunner):
         try:
             if path.stat().st_size > _MAX_SOURCE:
                 return {}
-            return mocha_lines(path.read_text(encoding="utf-8", errors="replace"))
+            return mocha_lines(path.read_text(encoding="utf-8", errors="replace"), path.suffix in _TS_SUFFIXES)
         except OSError:
             return {}
 
