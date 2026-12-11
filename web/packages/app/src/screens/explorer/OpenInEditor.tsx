@@ -36,7 +36,14 @@ export function OpenInEditor({ ws, target }: { ws: string; target: EditorTarget 
       try {
         return await get(first);
       } catch (e) {
-        if (fallback && e instanceof ApiError && e.problem.status === 404) return await get(fallback);
+        if (fallback && e instanceof ApiError && e.problem.status === 404) {
+          try {
+            return await get(fallback);
+          } catch (again) {
+            // The file was asked for last, so a 404 now means the file is gone too.
+            throw again instanceof ApiError ? Object.assign(again, { askedFor: "path" }) : again;
+          }
+        }
         throw e;
       }
     },
@@ -72,7 +79,7 @@ export function OpenInEditor({ ws, target }: { ws: string; target: EditorTarget 
           {links.isError ? (
             <p className="cx-empty">
               {links.error instanceof ApiError && links.error.problem.status === 404
-                ? "id" in target
+                ? "id" in target && (links.error as ApiError & { askedFor?: string }).askedFor !== "path"
                   ? "This symbol is not in the index any more. Search again."
                   : "This file is not in the index any more. Re-index to check."
                 : "Could not get the editor links. Reload to try again."}

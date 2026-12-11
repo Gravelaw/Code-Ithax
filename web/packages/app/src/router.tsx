@@ -24,7 +24,14 @@ const explorer = createRoute({
 });
 const overview = createRoute({ getParentRoute: () => root, path: "/overview", component: OverviewScreen });
 const stats = createRoute({ getParentRoute: () => root, path: "/stats", component: StatsScreen });
-const tests = createRoute({ getParentRoute: () => root, path: "/tests", component: TestsScreen });
+const tests = createRoute({
+  getParentRoute: () => root,
+  path: "/tests",
+  component: TestsScreen,
+  // ?test=<id> is the selected test, so the symbol inspector can link to one.
+  validateSearch: (s: Record<string, unknown>): { test?: string } =>
+    typeof s.test === "string" ? { test: s.test } : {},
+});
 const indexStatus = createRoute({ getParentRoute: () => root, path: "/index-status", component: IndexStatusScreen });
 
 export const routeTree = root.addChildren([home, explorer, overview, stats, tests, indexStatus]);
