@@ -39,6 +39,11 @@ class Fake:
         self.edit: Callable[[dict[str, Any]], None] | None = None  # changes the CTest listing
         self.slow_probe: str | bool = False  # the Catch2 probe hits a limit: "time" or "memory"
 
+    @property
+    def runs(self) -> list[dict[str, Any]]:
+        """The calls other than CTest's listing (read again before every run)."""
+        return [c for c in self.calls if c["cmd"][1:] != ["--show-only=json-v1"]]
+
     def text(self, name: str) -> bytes:
         root = self.root.as_posix().encode()  # GoogleTest writes "\/" in its JSON
         return (
@@ -48,7 +53,16 @@ class Fake:
     def __call__(
         self, cmd: list[str], cwd: Path, limits: Any = None, env: Any = None, stop: Callable[[], bool] | None = None
     ) -> RunResult:
-        self.calls.append({"cmd": cmd, "cwd": cwd, "env": env, "stop": stop, "timeout": limits.timeout_s})
+        self.calls.append(
+            {
+                "cmd": cmd,
+                "cwd": cwd,
+                "env": env,
+                "stop": stop,
+                "timeout": limits.timeout_s,
+                "out": limits.max_output_bytes,
+            }
+        )
         prog, args = Path(cmd[0]).name, cmd[1:]
         if prog == "ctest" and args == ["--show-only=json-v1"]:
             listing = json.loads(self.text("ctest-list.json"))
@@ -63,7 +77,7 @@ class Fake:
         if prog == "llvm-profdata":
             return RunResult(0, b"", b"")
         if prog == "llvm-cov":
-            return RunResult(0, self.text("llvm-adds.lcov"), b"")
+            return RunResult(0, self.text("llvm-adds.lcov")[: limits.max_output_bytes], b"")
         if prog == "gcov":
             return RunResult(0, self.text("gcov-adds.json"), b"")
         if env and "LLVM_PROFILE_FILE" in env:
@@ -150,8 +164,7 @@ def test_discover_sorts_executables_between_the_frameworks(fake: Fake, project: 
     assert {call["cwd"] for call in fake.calls} == {project.root / "build"}
     assert {call["timeout"] for call in fake.calls} <= {7}
     assert all(call["stop"] is stop for call in fake.calls)
-    # calc_gtest was known from its --gtest_filter options; calc_catch was probed once, with the
-    # GoogleTest options first, and the probe is kept.
+    # Each executable was probed once (GoogleTest options first) and the probe is kept.
     probes = [call["cmd"][1:] for call in fake.calls if Path(call["cmd"][0]).name == "calc_catch"]
     assert probes[0][0] == "--gtest_list_tests" and probes[1][0] == "--list-tests"
     assert len(probes) == 3  # two probes, then the listing
@@ -164,7 +177,7 @@ def test_run_yields_one_result_per_asked_test(fake: Fake, project: SubProject) -
     fake.calls.clear()
     results = list(g.run(project, cases[:2], opts))
     assert [(r.test_id, r.status) for r in results] == [(cases[0].id, "passed"), (cases[1].id, "failed")]
-    (call,) = fake.calls
+    (call,) = fake.runs
     assert call["cmd"][1] == "--gtest_filter=Calc.Adds:Calc.DividesBadly"
     assert Path(call["cmd"][0]) == project.root / "build" / "calc_gtest"
     everything = list(g.run(project, [], opts))  # discovered afresh, then the whole executable
@@ -204,13 +217,23 @@ def test_coverage_of_one_test_from_an_llvm_profile(fake: Fake, project: SubProje
     fake.calls.clear()
     fake.gtest_run = "gtest-one.json"
     assert g.run_with_coverage(project, cases[0], RunOptions()) == {"src/calc.cpp": [4, 5, 6]}
-    run, merge, export = fake.calls
+    run, merge, export = fake.runs
     assert run["env"]["LLVM_PROFILE_FILE"].endswith("prof-%p.profraw")
     assert run["cmd"][1] == "--gtest_filter=Calc.Adds"
     assert merge["cmd"][:3] == ["llvm-profdata", "merge", "-sparse"]
     assert export["cmd"][:2] == ["llvm-cov", "export"] and export["cmd"][-1] == str(project.root / "build/calc_gtest")
-    # The project's build folder gets no profile: it went to the scratch folder.
+    # The project's build folder gets no profile: it went to the scratch folder. The LLVM tools run
+    # in the build folder, inside the workspace (ADR-18).
     assert not list((project.root / "build").glob("*.profraw"))
+    assert merge["cwd"] == export["cwd"] == project.root / "build" and export["out"] == adapters.LCOV_MAX_BYTES
+
+
+def test_coverage_cut_short_is_none(fake: Fake, project: SubProject, monkeypatch: pytest.MonkeyPatch) -> None:
+    g = GoogleTestAdapter(project.root)
+    cases = g.discover(project)
+    fake.gtest_run = "gtest-one.json"
+    monkeypatch.setattr(adapters, "LCOV_MAX_BYTES", len(fake.text("llvm-adds.lcov")))  # the answer fills it
+    assert g.run_with_coverage(project, cases[0], RunOptions()) is None  # never a partial set of lines
 
 
 def test_coverage_is_none_when_another_test_ran(fake: Fake, project: SubProject) -> None:
@@ -229,7 +252,7 @@ def test_coverage_from_gcov_data_in_the_scratch_folder(fake: Fake, project: SubP
     cases = g.discover(project)
     fake.calls.clear()
     assert g.run_with_coverage(project, cases[0], RunOptions()) == {"src/calc.cpp": [4, 5]}
-    run, gcov = fake.calls
+    run, gcov = fake.runs
     data = Path(gcov["cmd"][-1])
     assert gcov["cmd"][:3] == ["gcov", "--json-format", "--stdout"]
     assert data.as_posix().startswith(run["env"]["GCOV_PREFIX"])  # never in the project's build folder
@@ -274,7 +297,7 @@ def test_executables_run_where_and_how_ctest_runs_them(fake: Fake, project: SubP
 
     def place(listing: dict[str, Any]) -> None:
         for t in listing["tests"]:
-            if t["name"].startswith("Calc."):
+            if t["command"][0].endswith("calc_gtest"):
                 t["properties"] = [
                     {"name": "WORKING_DIRECTORY", "value": str(work)},
                     {"name": "ENVIRONMENT", "value": ["DATA_DIR=fixtures", "junk"]},
@@ -287,13 +310,127 @@ def test_executables_run_where_and_how_ctest_runs_them(fake: Fake, project: SubP
     assert listing["cwd"] == work and listing["env"] == {"DATA_DIR": "fixtures"}
     fake.calls.clear()
     list(g.run(project, cases[:1], RunOptions()))
-    (call,) = fake.calls
+    (call,) = fake.runs
     assert call["cwd"] == work and call["env"] == {"DATA_DIR": "fixtures"}
     # A fresh adapter given tests found earlier reads where CTest runs them first.
     fake.calls.clear()
     list(GoogleTestAdapter(project.root).run(project, cases[:1], RunOptions()))
     ctest, run = fake.calls
     assert ctest["cmd"][1:] == ["--show-only=json-v1"] and (run["cwd"], run["env"]) == (work, {"DATA_DIR": "fixtures"})
+
+
+def _gtest_tests(listing: dict[str, Any]) -> list[dict[str, Any]]:
+    return [t for t in listing["tests"] if t["command"][0].endswith("calc_gtest")]
+
+
+def _ids(project: SubProject) -> tuple[int, int, list[str]]:
+    """How many tests GoogleTest and Catch2 find, and which CTest keeps, from fresh adapters."""
+    g = GoogleTestAdapter(project.root).discover(project)
+    c = Catch2Adapter(project.root).discover(project)
+    return len(g), len(c), [x.name for x in CTestAdapter(project.root).discover(project)]
+
+
+def test_an_executable_run_in_two_ways_is_left_to_ctest(fake: Fake, project: SubProject) -> None:
+    other = project.root / "data"
+    other.mkdir()
+    fake.edit = lambda listing: _gtest_tests(listing)[0]["properties"].append(
+        {"name": "WORKING_DIRECTORY", "value": str(other)}
+    )
+    n_gtest, n_catch, plain = _ids(project)
+    assert (n_gtest, n_catch) == (0, 4) and len(plain) == 8 and "Calc.Adds" in plain
+    fake.edit = lambda listing: _gtest_tests(listing)[0]["properties"].append(
+        {"name": "ENVIRONMENT", "value": ["MODE=slow"]}
+    )
+    assert _ids(project)[0] == 0  # another environment for one of its tests
+
+
+def test_an_executable_whose_folder_is_outside_the_project_is_left_to_ctest(
+    fake: Fake, project: SubProject, tmp_path: Path
+) -> None:
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+
+    def move(listing: dict[str, Any]) -> None:
+        for t in _gtest_tests(listing):
+            t["properties"] = [{"name": "WORKING_DIRECTORY", "value": str(outside)}]
+
+    fake.edit = move
+    assert _ids(project)[0] == 0
+    assert all(c["cwd"] != outside for c in fake.calls)  # not even probed there (ADR-18)
+
+
+@pytest.mark.parametrize(
+    ("args", "kept"),
+    [
+        (["--gtest_filter=Calc.Adds", "--gtest_also_run_disabled_tests", "--gtest_output=xml:x.xml"], True),
+        (["--gtest_filter=Fast.*"], False),  # CTest runs only some of its tests
+        (["--gtest_filter=Calc.Adds", "data/input.txt"], False),  # a custom main's data path
+    ],
+)
+def test_gtest_commands_that_do_more_than_pick_tests_are_left_to_ctest(
+    fake: Fake, project: SubProject, args: list[str], kept: bool
+) -> None:
+    def give(listing: dict[str, Any]) -> None:
+        for t in _gtest_tests(listing):
+            t["command"] = [t["command"][0], *args]
+
+    fake.edit = give
+    assert (_ids(project)[0] > 0) is kept
+
+
+@pytest.mark.parametrize(
+    ("args", "kept"),
+    [
+        (["adds two numbers", "", ""], True),  # as catch_discover_tests writes it without REPORTER or OUTPUT_DIR
+        (["adds two numbers", "--reporter junit", "--out out/adds.xml"], True),  # and with them
+        (["adds two numbers", "--reporter", "console", "--out=x.txt"], True),
+        (["adds two numbers", "--data-dir fixtures"], False),
+        (["--data-dir", "fixtures"], False),
+    ],
+)
+def test_catch2_commands_that_do_more_than_pick_tests_are_left_to_ctest(
+    fake: Fake, project: SubProject, args: list[str], kept: bool
+) -> None:
+    def give(listing: dict[str, Any]) -> None:
+        for t in listing["tests"]:
+            if t["command"][0].endswith("calc_catch"):
+                t["command"] = [t["command"][0], *args]
+
+    fake.edit = give
+    assert (_ids(project)[1] > 0) is kept
+
+
+def test_a_wrapper_script_with_gtest_options_is_not_taken_for_googletest(fake: Fake, project: SubProject) -> None:
+    wrapper = project.root / "build" / "run_tests.sh"
+    wrapper.write_text('#!/bin/sh\nexec ./calc_gtest "$@"\n')
+
+    def wrap(listing: dict[str, Any]) -> None:
+        for t in _gtest_tests(listing):
+            t["command"][0] = str(wrapper)
+
+    fake.edit = wrap
+    n_gtest, _, plain = _ids(project)
+    assert n_gtest == 0 and "Calc.Adds" in plain  # its probe found no framework: CTest runs it
+    wrapper.write_text("x")  # a binary that cannot list its tests is still a broken GoogleTest one
+    adapters._PROBES.clear()
+    assert _ids(project)[0] == 1
+
+
+def test_where_ctest_runs_an_executable_is_read_again_on_discovery(fake: Fake, project: SubProject) -> None:
+    g = GoogleTestAdapter(project.root)
+    cases = g.discover(project)
+    work = project.root / "data"
+    work.mkdir()
+
+    def move(listing: dict[str, Any]) -> None:
+        for t in _gtest_tests(listing):
+            t["properties"] = [{"name": "WORKING_DIRECTORY", "value": str(work)}]
+
+    fake.edit = move
+    g.discover(project)
+    fake.calls.clear()
+    list(g.run(project, cases[:1], RunOptions()))
+    assert [c["cwd"] for c in fake.runs] == [work]
 
 
 @pytest.mark.parametrize("limit", ["time", "memory"])
@@ -347,3 +484,88 @@ def test_the_fixture_project_for_real(tmp_path: Path) -> None:
     cov = c.run_with_coverage(project, ccases[0], RunOptions())
     assert cov is not None and cov["src/calc.cpp"] == [4, 5, 6]
     assert [x.id for x in t.discover(project)] == ["ctest::plain_ok"]
+
+
+def test_stored_tests_are_checked_again_before_they_run(fake: Fake, project: SubProject, tmp_path: Path) -> None:
+    cases = GoogleTestAdapter(project.root).discover(project)
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+
+    def move(listing: dict[str, Any]) -> None:
+        for t in _gtest_tests(listing):
+            t["properties"] = [{"name": "WORKING_DIRECTORY", "value": str(outside)}]
+
+    fake.edit = move  # the build changed after discovery: CTest now runs it outside the project
+    fresh = GoogleTestAdapter(project.root)  # as the service runs stored tests: no discovery first
+    fake.calls.clear()
+    (result,) = fresh.run(project, cases[:1], RunOptions())
+    assert result.status == "error" and "discover again" in (result.message or "")
+    assert fresh.run_with_coverage(project, cases[0], RunOptions()) is None
+    assert all(c["cwd"] != outside for c in fake.calls) and not [r for r in fake.runs if "calc_gtest" in r["cmd"][0]]
+
+
+def test_an_unreadable_program_is_not_a_script(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    program = tmp_path / "exec_only"
+    program.write_text("#!/bin/sh\n")
+
+    def refuse(*a: Any, **k: Any) -> Any:
+        raise PermissionError("execute-only")
+
+    monkeypatch.setattr(Path, "open", refuse)
+    assert adapters._script(program) is False
+
+
+def test_the_project_root_as_working_folder_is_inside(fake: Fake, project: SubProject) -> None:
+    def root(listing: dict[str, Any]) -> None:
+        for t in _gtest_tests(listing):
+            t["properties"] = [{"name": "WORKING_DIRECTORY", "value": str(project.root)}]  # ${CMAKE_SOURCE_DIR}
+
+    fake.edit = root
+    g = GoogleTestAdapter(project.root)
+    cases = g.discover(project)
+    assert cases
+    fake.calls.clear()
+    list(g.run(project, cases[:1], RunOptions()))
+    assert [r["cwd"] for r in fake.runs] == [project.root]
+
+
+@pytest.mark.parametrize("spec", ["[fast]", "~[slow]", "adds*", "adds two numbers,divides by zero"])
+def test_catch2_specs_that_pick_some_tests_are_left_to_ctest(fake: Fake, project: SubProject, spec: str) -> None:
+    def give(listing: dict[str, Any]) -> None:
+        for t in listing["tests"]:
+            if t["command"][0].endswith("calc_catch"):
+                t["command"] = [t["command"][0], spec]
+
+    fake.edit = give
+    assert _ids(project)[1] == 0
+    assert adapters._selects("catch2", [r"needs \[escaping\]\, really"])  # catch_discover_tests escapes names
+
+
+def test_ctest_and_stored_tests_may_spell_the_executable_differently(fake: Fake, project: SubProject) -> None:
+    def roundabout(listing: dict[str, Any]) -> None:
+        for t in _gtest_tests(listing):
+            t["command"][0] = str(project.root / "build" / ".." / "build" / "calc_gtest")
+
+    fake.edit = roundabout
+    g = GoogleTestAdapter(project.root)
+    cases = g.discover(project)
+    assert cases and cases[0].params["executable"] == "build/calc_gtest"
+    results = list(GoogleTestAdapter(project.root).run(project, cases[:2], RunOptions()))
+    assert [r.status for r in results] == ["passed", "failed"]  # not "ctest no longer runs it"
+
+
+def test_two_spellings_of_one_program_are_one_executable(fake: Fake, project: SubProject) -> None:
+    work = project.root / "data"
+    work.mkdir()
+
+    def spell(listing: dict[str, Any], where: Path) -> None:
+        first = _gtest_tests(listing)[0]
+        first["command"][0] = str(project.root / "build" / ".." / "build" / "calc_gtest")
+        first["properties"] = [{"name": "WORKING_DIRECTORY", "value": str(where)}]
+
+    fake.edit = lambda listing: spell(listing, project.root / "build")  # same place: still one GoogleTest program
+    ids = [c.id for c in GoogleTestAdapter(project.root).discover(project)]
+    assert ids and len(ids) == len(set(ids))
+    fake.edit = lambda listing: spell(listing, work)  # another place: two ways, left to ctest
+    n_gtest, _, plain = _ids(project)
+    assert n_gtest == 0 and "Calc.Adds" in plain and "Calc.DividesBadly" in plain
