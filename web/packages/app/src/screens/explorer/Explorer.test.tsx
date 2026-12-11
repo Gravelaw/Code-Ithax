@@ -6,10 +6,12 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../../App.tsx";
 import { ApiContext } from "../../api.tsx";
+import { useLive } from "../../live.ts";
 import type { FileItem } from "../../model.ts";
 import { buildCallTree, pruneCalls } from "./CallTree.tsx";
 import { buildTree, filterOutline } from "./FileTree.tsx";
 import { NO_FILTERS } from "./FocusFilters.tsx";
+import { changeWords, HISTORY_LIMIT } from "./History.tsx";
 import { showCommand } from "./OpenInEditor.tsx";
 import { References } from "./References.tsx";
 import { IDENT } from "./SymbolInspector.tsx";
@@ -41,6 +43,7 @@ type Options = {
   editorSettings?: 500;
   testStatus?: 500;
   history?: ReturnType<typeof createMemoryHistory>;
+  git?: { walked: number; status?: 500; changes?: "none" | "many" }; // the symbol history the server holds
   classCase?: boolean; // class Cli in main.py, whose start and stop call the focus
   foldCase?: boolean; // main.py holds run and cli; every link is high but cli -> run, inside main.py
 };
@@ -391,6 +394,55 @@ function setup(path = "/explorer", opts: Options = {}) {
           return { launched: true, path: "/src/shapes/app/area.py", line: 3 };
         case "/api/v1/settings/editor":
           return { command: opts.editorCommand ?? [] };
+        case "/api/v1/ws/w1/history":
+          return {
+            symbol_id: url.searchParams.get("id"),
+            walked: opts.git?.walked ?? 0,
+            items:
+              !opts.git?.walked || opts.git.changes === "none"
+                ? []
+                : opts.git.changes === "many"
+                  ? Array.from({ length: Number(url.searchParams.get("limit")) }, (_, i) => ({
+                      rev: `r${i}`,
+                      time: null,
+                      author: null,
+                      message: null,
+                      change: "modified",
+                      symbol_id: "py:app/area.py:total_area",
+                      old_symbol_id: null,
+                      lines_added: 1,
+                      lines_removed: 0,
+                    }))
+                  : [
+                      {
+                        rev: "c3c3c3c3c3c3",
+                        time: "2026-12-01T09:00:00+00:00",
+                        author: "Ada",
+                        message: "Count borders too\n\nLonger body.",
+                        change: "modified",
+                        symbol_id: "py:app/area.py:total_area",
+                        old_symbol_id: null,
+                        lines_added: 3,
+                        lines_removed: 1,
+                      },
+                      {
+                        rev: "b2b2b2b2b2b2",
+                        time: "2026-11-20T09:00:00+00:00",
+                        author: null,
+                        message: null,
+                        change: "renamed",
+                        symbol_id: "py:app/area.py:total_area",
+                        old_symbol_id: "py:app/area.py:area_sum",
+                        lines_added: 1,
+                        lines_removed: 1,
+                      },
+                    ],
+          };
+        case "/api/v1/ws/w1/history/walk":
+          if (opts.git) opts.git.walked = 40;
+          return { job_id: "h1" };
+        case "/api/v1/ws/w1/jobs/h1":
+          return { id: "h1", type: "history.walk", state: "done", result: { commits: 40 } };
         default:
           return { status: 404 };
       }
@@ -408,7 +460,9 @@ function setup(path = "/explorer", opts: Options = {}) {
                 ? opts.editorSettings
                 : url.pathname.endsWith("/tests/status") && opts.testStatus
                   ? opts.testStatus
-                  : 200;
+                  : url.pathname.endsWith("/history") && opts.git?.status
+                    ? opts.git.status
+                    : 200;
     const problem = status === 422 ? { status, detail: "cannot start 'nano-x': not found" } : { status };
     return new Response(JSON.stringify(status === 200 ? body : problem), {
       status,
@@ -498,6 +552,91 @@ describe("explorer", () => {
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     expect(await within(inspector).findByText("total_area")).toBeTruthy();
     expect(within(inspector).getByText("Area of a rectangle.")).toBeTruthy();
+  });
+
+  it("shows a symbol's history once the git history is read, renames included", async () => {
+    const user = userEvent.setup();
+    const git = { walked: 0 };
+    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { git });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "History" }));
+    const panel = await within(inspector).findByRole("region", { name: "History" });
+    expect(await within(panel).findByText(/The git history has not been read yet/)).toBeTruthy();
+    // Reading it starts a history.walk job; the tab reads the history again when the job ends.
+    await user.click(within(panel).getByRole("button", { name: "Read the git history" }));
+    expect(await within(panel).findByText("2 changes in the 40 commits read, newest first")).toBeTruthy();
+    expect(requests.some((u) => u.pathname.endsWith("/history/walk"))).toBe(true);
+    const rows = within(within(panel).getByRole("list", { name: "Changes" })).getAllByRole("listitem");
+    expect(rows[0]?.textContent).toContain("Changed");
+    expect(rows[0]?.textContent).toContain("2026-12-01 · Ada · c3c3c3c · +3 −1");
+    expect(rows[0]?.textContent).toContain("Count borders too");
+    expect(rows[0]?.textContent).not.toContain("Longer body.");
+    expect(rows[1]?.textContent).toContain("Renamed from app/area.py:area_sum");
+    expect(rows[1]?.textContent).toContain("unknown author");
+    expect(within(panel).getByRole("button", { name: "Read more of the git history" })).toBeTruthy();
+    // While a history walk runs (started here or elsewhere), the button waits for it.
+    act(() =>
+      useLive.setState((st) => ({ jobs: { ...st.jobs, h9: { id: "h9", workspace: "w1", type: "history.walk" } } })),
+    );
+    const busy = within(panel).getByRole("button", { name: "Reading the git history" });
+    expect(busy.hasAttribute("disabled")).toBe(true);
+    act(() => useLive.setState({ jobs: {} }));
+  });
+
+  it("says when a symbol has no change in the commits read", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { git: { walked: 40, changes: "none" } });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "History" }));
+    const panel = await within(inspector).findByRole("region", { name: "History" });
+    expect(await within(panel).findByText("No change to this symbol in the 40 commits read.")).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: "Read more of the git history" })).toBeTruthy();
+    expect(within(panel).queryByRole("list", { name: "Changes" })).toBeNull();
+  });
+
+  it("says when only the latest changes are shown", async () => {
+    const user = userEvent.setup();
+    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", {
+      git: { walked: 900, changes: "many" },
+    });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "History" }));
+    expect(
+      await within(inspector).findByText(
+        `The ${HISTORY_LIMIT} latest changes in the 900 commits read, newest first; older ones are not shown`,
+      ),
+    ).toBeTruthy();
+    expect(
+      requests
+        .filter((u) => u.pathname.endsWith("/history"))
+        .at(-1)
+        ?.searchParams.get("limit"),
+    ).toBe(String(HISTORY_LIMIT));
+  });
+
+  it("says when the history fails to load", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { git: { walked: 0, status: 500 } });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "History" }));
+    expect(await within(inspector).findByText(/Could not load the history\./)).toBeTruthy();
+  });
+
+  it("words history changes", () => {
+    const base = {
+      rev: "r",
+      time: null,
+      author: null,
+      message: null,
+      symbol_id: "py:b.py:g",
+      old_symbol_id: null,
+      lines_added: 0,
+      lines_removed: 0,
+    };
+    expect(changeWords({ ...base, change: "added" })).toBe("Added");
+    expect(changeWords({ ...base, change: "moved", old_symbol_id: "py:a.py:g" })).toBe("Moved from a.py:g");
+    expect(changeWords({ ...base, change: "deleted" })).toBe("Deleted");
+    expect(changeWords({ ...base, change: "split" })).toBe("split");
   });
 
   it("deep links to a symbol and lists relations with confidence", async () => {

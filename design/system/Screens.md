@@ -96,6 +96,19 @@ Sits under the Explorer toolbar, one row, `control-height` 30, on `ground`.
   inspector's Tests tab lists the tests linked to the symbol (`GET /tests/for`) with each one's result
   and link confidence; one opens on the Tests screen (`/tests?test=<id>`).
 
+### Symbol history (HIST-01, HIST-04; built)
+
+The inspector's History tab lists the commits that changed the symbol, newest first, followed back past
+renames and moves (`GET /history?id=`, ADR-38). Each row says what happened ("Changed", "Added",
+"Renamed from app/area.py:area_sum", "Moved from …", "Deleted"), the date, the author, the short
+revision and the lines added and removed, then the first line of the commit message. Above the list,
+"N changes in the M commits read, newest first", or that the symbol has no change in the commits read;
+the tab asks for the 200 latest changes and, when it gets that many, says older ones are not shown.
+Before the git history has been read, the tab says so and offers "Read the git history" (`POST
+/history/walk`, a `history.walk` job that runs none of the project's code); after, "Read more of the git
+history". The button waits while any history walk runs, and the tab reads the history again when it
+ends. Live uncommitted changes (HIST-02) and structural diffs (HIST-03) come later.
+
 ### Symbol search with facets (NAV-01)
 
 The command palette in search mode, and the search field at the top of the tree.
