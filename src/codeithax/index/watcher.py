@@ -40,6 +40,7 @@ class Watcher:
     MAX_WAIT_MS = 800  # and at the latest this long after its first change
     BATCH_LIMIT = 500  # above this many files, one full pass is cheaper than file by file
     POLL_MS = 1000  # how often a polled workspace is scanned
+    CONFIG_WAIT_S = 30.0  # how long a .json event waits for the set of extended configs
 
     def __init__(
         self,
@@ -97,7 +98,7 @@ class Watcher:
             return True  # in a build folder, which is usually ignored
         if adapter_for(name, self.adapters) is not None or is_config_file(name):
             return not self.rules.ignored(rel)
-        if name.endswith(".json") and rel in self._extended_configs():
+        if name.endswith(".json") and self._is_extended(rel):
             return True  # a base config that a tsconfig extends, wherever it is
         # Anything else matters only if it is a folder that appeared, or a path that went away and may
         # have been a folder of source files. Editors' temporary files are dropped here or cost a
@@ -119,7 +120,7 @@ class Watcher:
                 full = configs = True  # the configs outside ignored folders may be others now
             elif is_compile_db(rel):
                 full = True  # C++ include folders: a full pass reads them again
-            elif is_config_file(name) or (name.endswith(".json") and rel in self._extended_configs()):
+            elif is_config_file(name) or (name.endswith(".json") and self._is_extended(rel)):
                 full = configs = True  # tsconfig paths or a workspace package: a full pass reads them again
             else:
                 paths.add(rel)
@@ -147,11 +148,15 @@ class Watcher:
 
         threading.Thread(target=work, name=f"configs:{self.root.name}", daemon=True).start()
 
-    def _extended_configs(self) -> set[str]:
+    def _is_extended(self, rel: str) -> bool:
+        """Whether a .json path is a config that a tsconfig extends or references. When the set is still
+        being read after a wait, it is taken for one: a needless full pass is better than a missed one."""
         if not self._extended_gen:  # not started (a test drives the filter directly)
             self._load_extended()
-        self._extended_ready.wait(30)  # only the first .json event after a change can wait, briefly
-        return self._extended
+        if not self._extended_ready.wait(self.CONFIG_WAIT_S):  # only a .json event right after a change waits
+            log.warning("%s: the config set is still being read; %s is treated as a config", self.root, rel)
+            return True
+        return rel in self._extended
 
     def _set_state(self, state: str, reason: str) -> None:
         # Report first, so whoever reads the new state can already find the event that explains it.

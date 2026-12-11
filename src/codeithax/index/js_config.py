@@ -212,7 +212,8 @@ def _references(root: Path, rel: str) -> list[str]:
     out: list[str] = []
     for ref in refs if isinstance(refs, list) else []:
         path = ref.get("path") if isinstance(ref, dict) else None
-        if isinstance(path, str) and path:
+        # Inside the workspace only, as for ``extends``: no absolute or Windows paths.
+        if isinstance(path, str) and path and not path.startswith("/") and "\\" not in path and ":" not in path:
             target = _rel(posixpath.dirname(rel), path)
             target = target if target.endswith(".json") else _rel(target, "tsconfig.json")
             if not target.startswith(".."):

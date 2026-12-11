@@ -26,7 +26,8 @@ from codeithax.lang.cpp.adapter import find_compile_commands
 log = get_logger("index")
 
 _COMPILE_DB = "compile_commands.json"
-_BOTH = ("-I", "-isystem", "-idirafter", "--include-directory=")
+_BOTH = ("-I", "-isystem", "-idirafter", "--include-directory=", "--include-directory")
+_SEPARATE_ONLY = ("--include-directory",)  # long flags whose value is the next argument, never glued on
 _QUOTE = ("-iquote",)
 
 
@@ -105,7 +106,7 @@ def read_cpp_config(root: Path) -> CppConfig:
             for flag in (*_QUOTE, *_BOTH):
                 if arg == flag and i + 1 < len(args):
                     value = args[i + 1]
-                elif arg.startswith(flag) and len(arg) > len(flag):
+                elif arg.startswith(flag) and len(arg) > len(flag) and flag not in _SEPARATE_ONLY:
                     value = arg[len(flag) :]
                 else:
                     continue

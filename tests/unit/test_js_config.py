@@ -262,7 +262,8 @@ def test_a_project_reference_to_a_config_with_another_name(tmp_path: Path) -> No
         {
             "tsconfig.json": (
                 '{"files": [], "references": [{"path": "./packages/core/tsconfig.lib.json"},'
-                ' {"path": "./packages/app"}, {"path": "./packages/ui/build.json"}, {"path": "../outside.json"}]}'
+                ' {"path": "./packages/app"}, {"path": "./packages/ui/build.json"}, {"path": "../outside.json"},'
+                ' {"path": "/tmp/elsewhere/tsconfig.lib.json"}, {"path": "C:/x/tsconfig.json"}]}'
             ),
             "packages/core/tsconfig.lib.json": '{"compilerOptions": {"baseUrl": "src"}}',
             "packages/app/tsconfig.json": '{"compilerOptions": {"baseUrl": "."}}',
@@ -306,3 +307,22 @@ def test_the_watcher_reads_extended_configs_on_a_thread_of_its_own(
     _write(root, {".gitignore": "x/\n"})
     w._batch({(watchfiles.Change.modified, str(root / ".gitignore"))})
     assert w._extended_ready.wait(5) and len(seen) == 3  # ignore rules changed: read again
+
+
+def test_a_slow_config_read_counts_a_json_change_as_a_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "p"
+    _write(root, {"tsconfig.json": '{"extends": "./base.json"}', "base.json": "{}"})
+    release = threading.Event()
+
+    def slow(root: Path, rules: IgnoreRules | None = None) -> set[str]:
+        release.wait(5)
+        return set()
+
+    monkeypatch.setattr(watcher_mod, "extended_configs", slow)
+    w = Watcher(root, lambda _paths: None)
+    w.CONFIG_WAIT_S = 0.05
+    try:
+        assert w._wanted(watchfiles.Change.modified, str(root / "base.json"))  # not read yet: taken for a config
+        assert w._batch({(watchfiles.Change.modified, str(root / "base.json"))}) is None
+    finally:
+        release.set()

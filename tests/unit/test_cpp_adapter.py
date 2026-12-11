@@ -597,6 +597,24 @@ def test_a_declared_overload_in_a_library_keeps_a_call_ambiguous(tmp_path: Path)
     assert got == set()  # two declarations without a definition: not one function spelled two ways
 
 
+def test_declared_library_overloads_make_a_local_pick_low(tmp_path: Path) -> None:
+    store = _index(
+        tmp_path,
+        {
+            "lib.h": "void log(const char* msg);\nvoid log(const char* msg, int level);\n",  # defined elsewhere
+            "util.cpp": "void log(int level) {}\nvoid run() { log(1); }\n",
+            "one.h": "void note(const char* msg);\n",  # one declaration, one definition: one function
+            "one.cpp": 'void note(const std::string& msg) {}\nvoid go() { note("x"); }\n',
+        },
+    )
+    try:
+        conf = {(s.split(":")[2], c) for s, d, k, c in store.edge_snapshot() if k == "calls"}
+    finally:
+        store.close()
+    assert ("run#e706", "low") in conf  # either declared log may be the one
+    assert ("go#e706", "medium") in conf
+
+
 def test_a_self_include_is_no_edge(tmp_path: Path) -> None:
     store = _index(tmp_path, {"src/once.h": '#pragma once\n#include "once.h"\nint a();\n'})
     try:
@@ -657,12 +675,12 @@ def test_compile_database_folders(tmp_path: Path) -> None:
     assert read_cpp_config(tmp_path) == CppConfig()
     (tmp_path / "compile_commands.json").write_text(
         '[{"directory": "' + str(tmp_path) + '", "file": "a.cpp",'
-        ' "command": "g++ -Iinclude -I /elsewhere -idirafter gen -iquote src -c a.cpp"},'
+        ' "command": "g++ -Iinclude -I /elsewhere -idirafter gen -iquote src --include-directory third -c a.cpp"},'
         ' {"directory": "' + str(tmp_path / "sub") + '", "arguments": ["clang++", "--include-directory=../include"]},'
         ' "junk"]'
     )
     cfg = read_cpp_config(tmp_path)
-    assert (cfg.quote, cfg.angle, cfg.database) == (["src"], ["include", "gen"], True)
+    assert (cfg.quote, cfg.angle, cfg.database) == (["src"], ["include", "gen", "third"], True)
     assert CppConfig.from_json(cfg.to_json()) == cfg
     assert is_compile_db("compile_commands.json") and is_compile_db("cmake-build-debug/compile_commands.json")
     assert not is_compile_db("vendor/x/compile_commands.json") and not is_compile_db("build/compile_commands.jsonx")

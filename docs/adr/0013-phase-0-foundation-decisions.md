@@ -499,6 +499,8 @@ unbound even when the build says which one is meant. A file that includes itself
 - Without one: an angle include is bound by path suffix only when it names a folder (`<geo/vec.hpp>`); a
   bare `<time.h>` is taken for a system header and is external.
 - A file that includes itself gets no edge.
+- With these, a name in parentheses (`int (max)(int, int)`, a guard against macros) is a function, not a
+  function pointer (INDEX_SCHEMA_VERSION 22).
 
 **Consequences.**
 - Without a compilation database, a project header included as `<name.h>` with no folder is not bound.
