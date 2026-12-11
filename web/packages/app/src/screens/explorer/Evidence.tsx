@@ -72,7 +72,7 @@ export function ConfidenceLegend({ items }: { items: { confidence: Confidence; d
   if (!items.some((e) => e.confidence !== "high")) return null;
   return (
     <p className="cx-faint cx-legend">
-      ~ medium: bound through scopes and imports. ? low: matched by name only.
+      ~ medium: bound in the same file, through self. or through imports. ? low: matched by name only.
       {items.some((e) => e.disputed) && " Dashed or marked disputed: Jedi checked the call and could not confirm it."}
       {hello.data?.capabilities?.includes("index.precise") && " The Jedi check on Index status confirms Python calls."}
     </p>
