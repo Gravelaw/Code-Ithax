@@ -225,9 +225,10 @@ CREATE TABLE history_commits (rev TEXT PRIMARY KEY, parent TEXT, seq INTEGER,  -
 CREATE TABLE jobs (id TEXT PRIMARY KEY, type TEXT, state TEXT, progress REAL,
   created_at TEXT, finished_at TEXT, params TEXT, result TEXT, log TEXT);
 CREATE TABLE errors (id TEXT PRIMARY KEY, source TEXT,     -- test|block|paste|mcp
-  message TEXT, raw_trace TEXT, path_fingerprint TEXT, first_seen TEXT, last_seen TEXT, count INTEGER);
+  message TEXT, raw_trace BLOB, path_fingerprint TEXT, first_seen TEXT, last_seen TEXT, count INTEGER,
+  lang TEXT, error_type TEXT, causes TEXT);           -- redacted (TRACE-11); causes: JSON (ADR-50)
 CREATE TABLE error_frames (error_id TEXT, idx INTEGER, symbol_id TEXT, file TEXT, line INTEGER,
-  is_library INTEGER);
+  is_library INTEGER, name TEXT, path TEXT);          -- path: the indexed file (ADR-50)
 CREATE TABLE suspects (error_id TEXT, symbol_id TEXT, score REAL, reasons TEXT);  -- reasons: JSON
 CREATE TABLE hypotheses (id TEXT PRIMARY KEY, error_id TEXT, text TEXT, check_spec TEXT,
   check_job_id TEXT, status TEXT);                    -- pending|confirmed|ruled_out
@@ -446,7 +447,7 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/stats?group\_by=&path=&rev= | Project statistics |
 | GET /ws/{ws}/stats/trend?limit= | Stats snapshots, one per commit, oldest first: `app` and `tests` totals, `symbols`, `test_counts`, `functions`, `tested`, `function_share`, `line_share` (STATS-08, ADR-42; MCP `get_stats_trend`) |
 | GET /ws/{ws}/stats/health?prefix=&limit= | Health counts under a folder or file: `cycles` (import cycles between files), `unused` (functions and methods nothing uses), `unreadable` (failed or parse errors), `notes_needing_review` (STATS-07, ADR-44; MCP `get_project_health`) |
-| POST /ws/{ws}/errors, GET /ws/{ws}/errors/{id} | Submit a trace; read its path, suspects and hypotheses |
+| POST /ws/{ws}/errors, GET /ws/{ws}/errors, GET, DELETE /ws/{ws}/errors/{id} | Submit a trace `{trace, source}` (201; 400 when it holds no traceback): its frames mapped to symbols (`state` mapped, unmapped or library; `edge_from_caller`), secrets redacted, a repeat of the same path counted on the stored error (`repeated`, `count`); list errors last seen first; read one with its frames; delete one (TRACE-02, -03, -10, -11; ADR-50; MCP `trace_error`; `error.traced` events). Suspects and hypotheses come later |
 | POST /ws/{ws}/errors/{id}/explain, POST /ws/{ws}/errors/{id}/checks | LLM explanation on request; run a hypothesis check |
 | POST /ws/{ws}/summaries, GET /ws/{ws}/summaries/{id} | Start an LLM summary on request; read the draft for review |
 | GET /ws/{ws}/clusters, PATCH /ws/{ws}/clusters/{id}, GET /ws/{ws}/flows?kind=&prefix=&limit=&offset=, GET /ws/{ws}/flows/trace?entry=\|id=&depth=&min_confidence=&kinds=&limit= | Module clusters (ADR-43; MCP `list_clusters`), a user's rename or pin of one (ADR-47); entry points (main, cli, route, test) and execution flows from an entry point or through a symbol, with steps `covered` and calls `observed` (ADPT-02, ADR-51; MCP `list_entry_points`, `trace_flow`) |
@@ -483,8 +484,8 @@ Error tracing joins four things the index already holds: the stack trace (what h
 ### Pipeline
 
 1. **Intake.** Failing tests and block runs send their errors automatically. Users paste traces in the Errors screen; agents send them with trace\_error.
-2. **Parse.** One parser per format: Python tracebacks (including chained exceptions), Node and V8 stacks (with source maps for compiled TypeScript), C++ sanitizer reports and gdb or lldb backtraces. C++ names are demangled with llvm-cxxfilt.
-3. **Map frames.** Each frame's file and line map to the innermost symbol whose span contains them. Paths from containers and CI are normalised to the workspace. Notebook frames map through the cell line map. Library frames stay in the path, greyed out.
+2. **Parse.** One parser per format, in `codeithax.errors` (facts only, like the adapters): Python tracebacks (including chained exceptions; and pytest failure reports, long and short; built, ADR-50), Node and V8 stacks (with source maps for compiled TypeScript), C++ sanitizer reports and gdb or lldb backtraces. C++ names are demangled with llvm-cxxfilt.
+3. **Map frames.** Each frame's file and line map to the innermost symbol whose span contains them; when that symbol is not the function the frame names, the file's one symbol of that name (a trace from an older version of the file). Paths from containers and CI are normalised to the workspace: a path under the root, else the longest indexed path the frame's path ends with. Library frames (installed packages, the standard library, `<frozen ...>`) stay in the path, greyed out; a project file the index does not hold is unmapped. Notebook frames map through the cell line map. Built for Python (ADR-50).
 4. **Build the path.** Consecutive project frames become path steps. A step that matches a call edge confirms it as runtime evidence; a step with no edge adds a new runtime edge.
 5. **Rank suspects.** Every symbol on the path, plus symbols that wrote data read at the failing line, gets a score with reasons (see below).
 6. **Explain, on request.** The LLM gets the redacted error message, the path, the code of the top suspects and their recent diffs. It returns hypotheses, each with a proposed check.
