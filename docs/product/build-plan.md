@@ -115,9 +115,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
 
 **Frontend lane** (restarted by the owner)
 
-1. Coverage gaps, rest (TEST-07): lines no test reaches, once the server serves them. The Tests
-   screen (list, Find tests, Run, live results, linked symbols with coverage bars, Measure coverage,
-   Coverage gaps of untested functions) and the Tests filter (VIEW-05) are built.
+1. The Tests screen (list, Find tests, Run, live results, linked symbols with coverage bars, Measure
+   coverage, Coverage gaps of untested functions, Unreached lines) and the Tests filter (VIEW-05) are
+   built; Unreached lines shows JavaScript and C++ files once the server measures them.
 2. Custom node labels, colours and tooltips (ADPT-07) and bookmarks (ADPT-08): need per-workspace
    storage in `state.db` and REST from the backend lane first; module clusters (ADPT-01) need the
    clustering on the server.

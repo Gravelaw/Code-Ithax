@@ -210,6 +210,7 @@ describe("job end", () => {
       ["test-links", "w1", "pytest:t.py::test_f"],
       ["test-coverage", "w1", "pytest:t.py::test_f"],
       ["test-gaps", "w1", ""],
+      ["test-unreached", "w1", ""],
     ];
     for (const k of keys) client.setQueryData(k, {});
     const stale = () => keys.map((k) => client.getQueryState(k)?.isInvalidated);
