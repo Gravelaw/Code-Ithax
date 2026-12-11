@@ -14,7 +14,7 @@ from pathlib import Path
 
 from codeithax.core.models import CODE_TABLES
 
-INDEX_SCHEMA_VERSION = 24
+INDEX_SCHEMA_VERSION = 25
 # 2: imports table (Python import resolution); 3: files.mtime_ns, files.error;
 # 4: files.content_hash is the hash of the facts held, even for failed and skipped files; imports.id
 # 5: no table change. Since #16 the Python adapter extracts definitions and calls inside
@@ -58,19 +58,21 @@ INDEX_SCHEMA_VERSION = 24
 #     `int C::s` and `typedef ... *P`; the store settles kinds of out-of-line definitions.
 # 22: no table change. Every pass links tests to code (`tests` edges, ADR-33); an older index has none,
 #     and a pass that changes no file never adds them.
-# 23: no table change. C++ includes bound through the compilation database's include folders, and
-#     self-includes left out (ADR-29 addendum 2).
+# 23: no table change. The C++ adapter reads `int (max)(int, int)` as a function, not a function pointer
+#     (ADR-29 addenda), and C++ includes bind through the compilation database's include folders, with
+#     self-includes left out (ADR-29 addendum 2); unchanged C++ files must be extracted again.
 # 24: symbols.least and symbols.most, refs.lookup and refs.nargs, the cpp_usings table and the refs_src
 #     index, for C++ `using` and the C++ scope tier (ADR-41).
-# 23: no table change. The C++ adapter reads `int (max)(int, int)` as a function, not a function pointer
-#     (ADR-29 addenda); unchanged C++ files must be extracted again.
-STATE_SCHEMA_VERSION = 7  # 2: index on test_runs(test_id), for each test's last result
+# 25: no table change. A C++ `using namespace std;` is no longer kept in cpp_usings, and a local call to
+#     an out-of-line definition that stops being a namespace function goes back to medium (ADR-41).
+STATE_SCHEMA_VERSION = 8  # 2: index on test_runs(test_id), for each test's last result
 # 3: index on coverage_links(symbol_id), for the tests that cover one symbol (/tests/for)
 # 4: observed_calls, the calls seen during test runs (ADR-35)
 # 5: coverage_runs, each test's last coverage run, also one that covered nothing
 # 6: executable_lines, the statement lines of each measured file (ADR-39)
 # 7: history_commits, the commits the history walker has read, with their order (ADR-38);
 #    symbol_history by rev
+# 8: stats_snapshots_by_time, for a stats trend in time order; snapshot metrics are zlib JSON (ADR-42)
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete
 
 # Ordered migrations for state.db: version -> function. Version 1 is the base schema.
@@ -119,8 +121,14 @@ def _state_v7(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS symbol_history_by_rev ON symbol_history(rev)")
 
 
+def _state_v8(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS stats_snapshots_by_time ON stats_snapshots(scope, scope_key, taken_at)"
+    )  # no snapshot was ever written before this version, so no stored metrics change format
+
+
 STATE_MIGRATIONS: dict[int, StateMigration] = {
-    2: _state_v2, 3: _state_v3, 4: _state_v4, 5: _state_v5, 6: _state_v6, 7: _state_v7,
+    2: _state_v2, 3: _state_v3, 4: _state_v4, 5: _state_v5, 6: _state_v6, 7: _state_v7, 8: _state_v8,
 }  # fmt: skip
 
 

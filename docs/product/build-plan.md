@@ -50,10 +50,12 @@ combined graph and code view in the browser app (ADPT-06, #97).
    Their review minors (#117), and #117's: CTest properties that change results, probes per place
    and only for the executables a run needs. The per-workspace build command run before C++ tests
    (WS-02, ADR-36) and environment detection (uv, Poetry, conda, pnpm and yarn).
-2. C++ follow-ups after that. Done (this PR): `using` declarations and directives; calls looked up in
-   the files a file includes, with argument counts from their declarations (ADR-41). Left: C++ in the
-   dogfood and benchmark scripts, and bounding the per-pass C++ store check (`Store._settle_cpp`) to the
-   names a changed file touches once the benchmark measures it.
+2. Done (#143 and this PR): C++ follow-ups. `using` declarations and directives; calls looked up in
+   the files a file includes, with argument counts from their declarations (ADR-41); C++ in the
+   benchmark (`scripts/bench_index.py --cpp`) and the dogfood check (`scripts/dogfood.py`, every
+   language of this repository, C++ from its fixtures); the per-pass C++ store check bounded to what
+   the changed files touch (ADR-41 addendum). A daily CI run of `scripts/dogfood.py` and of the C++
+   benchmark needs a workflow change, which is the owner's.
 3. Done (#87): CI jobs `test-sqlite-min` (the suite on SQLite 3.43.0) and `bench` (NFR-01 to NFR-03
    budgets on the 106,000-line project; on a hosted runner the focus graph took 120 ms of its 200 ms).
 4. Done (#88): `include_disputed` on every edge, reference and graph read (REST and MCP; `disputed` on
@@ -78,10 +80,11 @@ combined graph and code view in the browser app (ADPT-06, #97).
    `run_tests` under a per-folder agent policy set with `codeithax policy`, approvals over REST (ADR-37,
    #132, #135). Lines no test reaches for pytest (`GET /tests/unreached`, MCP `untested_lines`,
    ADR-39, state.db version 6, #137). Statement lines from JS and C++ coverage (#140). Test stats for a
-   folder or file (`GET /tests/summary`, STATS-05, #146). In review: run history per test and flaky
-   tests, test counts by state and per framework, language or folder (TEST-06, STATS-04, ADR-40; MCP
-   `get_test_stats`, `get_test_history`). Next, for G2: stats snapshots per commit with trends
-   (STATS-08); then calls seen in JS and C++ runs (optional: G2 asks only for pytest's). The JavaScript and C++ test adapters are other lanes' work, on the same interface.
+   folder or file (`GET /tests/summary`, STATS-05, #146). Run history per test and flaky tests, test
+   counts by state and per framework, language or folder (TEST-06, STATS-04, ADR-40; MCP
+   `get_test_stats`, `get_test_history`; #147). In review: stats snapshots per commit and their trend
+   (STATS-08, ADR-42, state.db version 8; `GET /stats/trend`, MCP `get_stats_trend`). Next: calls seen
+   in JS and C++ runs (optional: G2 asks only for pytest's), then labels and bookmarks (ADPT-07/08). The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 
 **JS test lane** (Phase 2, parallel to the backend lane)
 

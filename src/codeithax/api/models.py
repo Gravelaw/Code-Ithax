@@ -182,8 +182,8 @@ class TestCountsOut(BaseModel):
 
 
 class TestGroupOut(BaseModel):
-    key: str  # a framework, a language, or a folder one level below the prefix ("" for test files directly
-    # under the prefix, or tests with no file)
+    key: str  # a framework, a language, or a folder path one level below the prefix, as on /stats: test
+    # files directly in the prefix folder are under the prefix itself ("" at the top, also for no file)
     tests: TestCountsOut
 
 
@@ -213,6 +213,30 @@ class TestSummaryOut(BaseModel):
     reached: int  # of those, held by some test's fresh coverage
     line_share: float | None  # reached / executable; None with nothing measured
     groups: list[TestGroupOut] | None = None  # with group_by
+
+
+class SnapshotTotalsOut(BaseModel):
+    files: int
+    code: int
+    comment: int
+    blank: int
+
+
+class StatsSnapshotOut(BaseModel):
+    rev: str  # the commit
+    taken_at: str
+    app: SnapshotTotalsOut
+    tests: SnapshotTotalsOut
+    symbols: int
+    test_counts: TestCountsOut
+    functions: int
+    tested: int
+    function_share: float | None
+    line_share: float | None
+
+
+class StatsTrendOut(BaseModel):
+    items: list[StatsSnapshotOut]
 
 
 class UnreachedSymbolOut(BaseModel):

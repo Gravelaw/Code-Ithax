@@ -36,3 +36,4 @@ checks in AGENTS.md "Code Review Rules" (ADR-26).
 | 39 | Lines no test reaches come from the coverage tool's own statements | [0013](0013-phase-0-foundation-decisions.md#adr-39-lines-no-test-reaches-come-from-the-coverage-tools-own-statements) |
 | 40 | A flaky test passed and failed on the same indexed code | [0013](0013-phase-0-foundation-decisions.md#adr-40-a-flaky-test-passed-and-failed-on-the-same-indexed-code) |
 | 41 | C++ calls follow `using` and are looked up in the files a file includes | [0013](0013-phase-0-foundation-decisions.md#adr-41-c-calls-follow-using-and-are-looked-up-in-the-files-a-file-includes) |
+| 42 | Stats snapshots are kept per commit, taken by index passes and test runs | [0013](0013-phase-0-foundation-decisions.md#adr-42-stats-snapshots-are-kept-per-commit-taken-by-index-passes-and-test-runs) |

@@ -20,7 +20,7 @@ from codeithax.index.upgrade import UpgradeReport, upgrade_calls
 from codeithax.index.watcher import Watcher
 from codeithax.precise.jedi_upgrade import close_helper, safe_for
 from codeithax.runner.jobs import JobContext, JobFailed, JobManager
-from codeithax.services import approvals, editor, history, stats, testing
+from codeithax.services import approvals, editor, history, stats, testing, trend
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
 from codeithax.store.repo import FileRow
 
@@ -104,7 +104,7 @@ class Services:
             rep = index_workspace(ws.root, ws.store, paths=paths)
         if rep.changed or rep.removed or rep.failed or rep.skipped_large:
             self.bus.publish("index.updated", ws.id, counts=ws.store.counts(), paths=sorted(paths))
-        self._after_index(ws, rep)
+        self._after_index(ws, rep, full=False)
 
     def _submit_full_pass(self, ws: Workspace) -> None:
         def run(ctx: JobContext) -> dict[str, Any]:
@@ -162,8 +162,13 @@ class Services:
 
         return self.jobs.submit(ws.id, ws.store, "index", run, {}, started_by)
 
-    def _after_index(self, ws: Workspace, rep: IndexReport) -> dict[str, Any]:
-        """Queue the precise upgrade for the files a pass wrote; the pass's report as a job result."""
+    def _after_index(self, ws: Workspace, rep: IndexReport, full: bool = True) -> dict[str, Any]:
+        """Queue the precise upgrade for the files a pass wrote, and after a whole pass that was not
+        cancelled snapshot the stats of a commit seen for the first time (STATS-08, ADR-42): a pass over a
+        few changed files, or a cancelled one, may leave the index part way to the commit. The pass's
+        report as a job result."""
+        if full and not rep.cancelled:
+            trend.take(ws, refresh=False)
         if self.precise and rep.written and not self._closing and self._precise_allowed(ws):
             self._submit_precise(ws, rep.written, "system")
         return {k: v for k, v in asdict(rep).items() if k != "written"}
@@ -787,7 +792,10 @@ class Services:
             testing.check_ids(ws, test_ids)
 
         def run(ctx: JobContext) -> dict[str, Any]:
-            return testing.run(ws, ctx, self.bus, test_ids)
+            try:
+                return testing.run(ws, ctx, self.bus, test_ids)
+            finally:
+                trend.take(ws, refresh=True)  # the commit's snapshot now has these results (STATS-08)
 
         params = {"test_ids": test_ids} if test_ids is not None else {}
         return {"job_id": self.jobs.submit(ws.id, ws.store, "tests.run", run, params, started_by)}
@@ -802,7 +810,10 @@ class Services:
             testing.check_ids(ws, test_ids)
 
         def measure(ctx: JobContext) -> dict[str, Any]:
-            return testing.coverage(ws, ctx, test_ids)
+            try:
+                return testing.coverage(ws, ctx, test_ids)
+            finally:
+                trend.take(ws, refresh=True)
 
         params = {"test_ids": test_ids} if test_ids is not None else {}
         return {"job_id": self.jobs.submit(ws.id, ws.store, "tests.coverage", measure, params, started_by)}
@@ -929,6 +940,12 @@ class Services:
         ws = self.workspaces.get(wid)
         with ws.store.snapshot():
             return testing.summary(ws, path_prefix, group_by)
+
+    def stats_trend(self, wid: str, limit: int = 100) -> dict[str, Any]:
+        """Stats snapshots, one per commit, oldest first (STATS-08, ADR-42)."""
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return trend.trend(ws, limit)
 
     def test_history(self, wid: str, test_id: str, limit: int = 50) -> dict[str, Any]:
         """One test's runs, newest first, with the code each ran on, and whether it is flaky (TEST-06)."""

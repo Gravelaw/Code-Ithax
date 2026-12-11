@@ -138,6 +138,12 @@ function WorkspaceTestStats({ ws }: { ws: string }) {
               same code).
             </p>
           )}
+          {s.tests.flaky > 0 && (
+            <p className="cx-faint">
+              {fmt.format(s.tests.flaky)} of these {s.tests.flaky === 1 ? "is" : "are"} flaky (passed and failed on the
+              same code).
+            </p>
+          )}
           {s.tests.broken > 0 && (
             <p className="cx-faint">
               {fmt.format(s.tests.broken)} of these {s.tests.broken === 1 ? "is" : "are"} broken (the file fails to
