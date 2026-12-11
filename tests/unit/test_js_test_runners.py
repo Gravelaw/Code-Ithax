@@ -540,7 +540,7 @@ def test_the_jest_and_vitest_reporters_write_lines_and_never_throw(tmp_path: Pat
       v.onTestModuleEnd({{ moduleId: "/p/b.test.js" }});
     }});
     """
-    env = {"PATH": os.environ.get("PATH", ""), "CODEITHAX_JS_LIVE": str(out)}
+    env = {**os.environ, "CODEITHAX_JS_LIVE": str(out)}  # node on Windows needs SYSTEMROOT and the like
     subprocess.run([NODE, "-e", script], check=True, env=env, timeout=60)
     lines = [json.loads(x) for x in out.read_text().splitlines()]
     assert lines == [
