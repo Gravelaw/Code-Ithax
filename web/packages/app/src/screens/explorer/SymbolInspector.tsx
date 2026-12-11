@@ -5,6 +5,7 @@ import { type ReactNode, useRef, useState } from "react";
 import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { type Edge, KIND_TAG, RELATIONS, type SymbolDetail } from "../../model.ts";
+import { SymbolNotes } from "../notes/NoteParts.tsx";
 import { StatusDot, testName } from "../Tests.tsx";
 import { CallTree } from "./CallTree.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
@@ -307,6 +308,9 @@ export function SymbolInspector({
           <Tab id="history" className="cx-tab">
             History
           </Tab>
+          <Tab id="notes" className="cx-tab">
+            Notes
+          </Tab>
         </TabList>
         <TabPanel id="code">
           {s.docstring && <p className="cx-reading">{s.docstring}</p>}
@@ -323,6 +327,9 @@ export function SymbolInspector({
         </TabPanel>
         <TabPanel id="history">
           <History ws={ws} id={s.id} />
+        </TabPanel>
+        <TabPanel id="notes">
+          <SymbolNotes key={s.id} ws={ws} id={s.id} />
         </TabPanel>
         <TabPanel id="relations">
           <Relations detail={s} filters={filters} onSelect={onSelect} />

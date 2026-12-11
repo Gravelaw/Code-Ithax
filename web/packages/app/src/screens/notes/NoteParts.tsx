@@ -1,0 +1,268 @@
+import type { components } from "@codeithax/api-client";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+import { Button } from "react-aria-components";
+import { must, useApi } from "../../api.tsx";
+import { localDate } from "../explorer/History.tsx";
+
+export type Note = components["schemas"]["NoteOut"];
+export type NoteFilters = {
+  id?: string;
+  status?: string;
+  state?: string;
+  author?: string;
+  tag?: string;
+  prefix?: string;
+};
+
+/** Where a note's anchor stands, in words (NOTE-02, NOTE-03). */
+export const ANCHOR: Record<string, string> = {
+  attached: "On its symbol",
+  moved: "Followed its symbol after a move or rename",
+  needs_review: "Needs review: its code could not be found with confidence",
+};
+
+/** Tags as typed: split on commas, trimmed, empty ones and repeats dropped. */
+export function parseTags(text: string): string[] {
+  return [
+    ...new Set(
+      text
+        .split(",")
+        .map((t) => t.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+
+/** The name a symbol id ends with (`py:app/a.py:Shape.area` gives `Shape.area`). */
+export function symbolName(id: string): string {
+  return id.split(":").slice(2).join(":") || id;
+}
+
+/** Notes, newest first, narrowed by symbol, status, anchor state, author, tag and folder (`GET /notes`). */
+export function useNotes(ws: string, f: NoteFilters) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["notes", ws, f],
+    queryFn: async () =>
+      must((await api.GET("/api/v1/ws/{ws}/notes", { params: { path: { ws }, query: { ...f } } })).data),
+  });
+}
+
+/** Writes to notes; each refreshes every list and note that is shown. */
+export function useNoteWrites(ws: string) {
+  const api = useApi();
+  const client = useQueryClient();
+  const done = () => client.invalidateQueries({ queryKey: ["notes", ws] });
+  const add = useMutation({
+    mutationFn: async (v: { symbol_id: string; body: string; tags: string[]; author: string }) =>
+      must((await api.POST("/api/v1/ws/{ws}/notes", { params: { path: { ws } }, body: v })).data),
+    onSuccess: done,
+  });
+  const change = useMutation({
+    mutationFn: async (v: { id: string; body?: string; tags?: string[]; status?: string }) => {
+      const { id, ...body } = v;
+      return must(
+        (await api.PATCH("/api/v1/ws/{ws}/notes/{note_id}", { params: { path: { ws, note_id: id } }, body })).data,
+      );
+    },
+    onSuccess: done,
+  });
+  const remove = useMutation({
+    mutationFn: async (id: string) => {
+      // The client throws on a refusal; a 204 has no body.
+      await api.DELETE("/api/v1/ws/{ws}/notes/{note_id}", { params: { path: { ws, note_id: id } } });
+    },
+    onSuccess: done,
+  });
+  return { add, change, remove };
+}
+
+/** The name new notes are signed with, kept in this browser (the server keeps no accounts). */
+const AUTHOR_KEY = "codeithax.note-author";
+function savedAuthor(): string {
+  try {
+    return localStorage.getItem(AUTHOR_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** A note's text and tags, to write a new note or change one; a new note also asks for a name. */
+export function NoteForm(props: {
+  label: string;
+  initial?: { body: string; tags: string[] };
+  busy: boolean;
+  error?: string;
+  onSave: (v: { body: string; tags: string[]; author: string }) => void;
+  onCancel?: () => void;
+}) {
+  const [body, setBody] = useState(props.initial?.body ?? "");
+  const [tags, setTags] = useState(props.initial?.tags.join(", ") ?? "");
+  const [author, setAuthor] = useState(savedAuthor);
+  return (
+    <form
+      className="cx-note-form"
+      aria-label={props.label}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!body.trim()) return;
+        if (!props.initial)
+          try {
+            localStorage.setItem(AUTHOR_KEY, author.trim());
+          } catch {
+            // A browser that keeps nothing still saves the note.
+          }
+        props.onSave({ body: body.trim(), tags: parseTags(tags), author: author.trim() });
+      }}
+    >
+      <label className="cx-field-label">
+        Note (Markdown)
+        <textarea className="cx-input" rows={4} value={body} onChange={(e) => setBody(e.target.value)} />
+      </label>
+      <label className="cx-field-label">
+        Tags, separated by commas
+        <input className="cx-input" value={tags} onChange={(e) => setTags(e.target.value)} />
+      </label>
+      {!props.initial && (
+        <label className="cx-field-label">
+          Your name, shown on the note
+          <input className="cx-input" value={author} onChange={(e) => setAuthor(e.target.value)} />
+        </label>
+      )}
+      <div className="cx-actions">
+        <Button type="submit" className="cx-button" isDisabled={props.busy || !body.trim()}>
+          {props.busy ? "Saving" : props.label}
+        </Button>
+        {props.onCancel && (
+          <Button className="cx-button" onPress={props.onCancel}>
+            Cancel
+          </Button>
+        )}
+      </div>
+      {props.error && (
+        <p className="cx-empty" role="alert">
+          {props.error}
+        </p>
+      )}
+    </form>
+  );
+}
+
+/** One note in full with what can be done to it: edit, resolve or reopen, delete, and its symbol on the
+ * graph. Delete asks once more, since a deleted note is gone (NOTE-03: never deleted silently). */
+export function NoteView({ ws, note, showSymbol }: { ws: string; note: Note; showSymbol: boolean }) {
+  const navigate = useNavigate();
+  const { change, remove } = useNoteWrites(ws);
+  const [editing, setEditing] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const error = change.error?.message ?? remove.error?.message;
+  if (editing)
+    return (
+      <NoteForm
+        label="Save note"
+        initial={note}
+        busy={change.isPending}
+        error={change.error?.message}
+        onSave={(v) =>
+          change.mutate({ id: note.id, body: v.body, tags: v.tags }, { onSuccess: () => setEditing(false) })
+        }
+        onCancel={() => setEditing(false)}
+      />
+    );
+  return (
+    <article className="cx-note" aria-label={`Note by ${note.author || "someone"}`}>
+      {note.anchor_state === "needs_review" && (
+        <p className="cx-banner" role="status">
+          Needs review: its code could not be found with confidence. It is kept until someone edits, moves or deletes
+          it.
+        </p>
+      )}
+      <p className="cx-note-body">{note.body}</p>
+      <p className="cx-faint">
+        {note.status === "resolved" ? "Resolved" : "Open"} · {note.author || "someone"}
+        {note.author_kind === "agent" ? " (an agent)" : ""} · {localDate(note.updated_at)}
+        {note.visibility === "private" ? " · private" : ""}
+      </p>
+      {note.tags.length > 0 && (
+        <p>
+          {note.tags.map((t) => (
+            <span key={t} className="cx-tag">
+              {t}
+            </span>
+          ))}
+        </p>
+      )}
+      {showSymbol && note.anchor_symbol && (
+        <p className="cx-faint">
+          On <span className="cx-mono">{symbolName(note.anchor_symbol)}</span>
+          {note.anchor_state === "moved" ? ", which it followed after a move or rename" : ""}
+        </p>
+      )}
+      <div className="cx-actions">
+        <Button className="cx-button" onPress={() => setEditing(true)}>
+          Edit
+        </Button>
+        <Button
+          className="cx-button"
+          isDisabled={change.isPending}
+          onPress={() => change.mutate({ id: note.id, status: note.status === "resolved" ? "open" : "resolved" })}
+        >
+          {note.status === "resolved" ? "Reopen" : "Resolve"}
+        </Button>
+        {showSymbol && note.anchor_symbol && (
+          <Button
+            className="cx-button"
+            onPress={() => navigate({ to: "/explorer", search: { symbol: note.anchor_symbol ?? "" } })}
+          >
+            Show on graph
+          </Button>
+        )}
+        {confirm ? (
+          <>
+            <Button className="cx-button" isDisabled={remove.isPending} onPress={() => remove.mutate(note.id)}>
+              Delete this note for good
+            </Button>
+            <Button className="cx-button" onPress={() => setConfirm(false)}>
+              Keep it
+            </Button>
+          </>
+        ) : (
+          <Button className="cx-button" onPress={() => setConfirm(true)}>
+            Delete
+          </Button>
+        )}
+      </div>
+      {error && (
+        <p className="cx-empty" role="alert">
+          {error}
+        </p>
+      )}
+    </article>
+  );
+}
+
+/** The selected symbol's notes, newest first, and a form to add one (NOTE-01). */
+export function SymbolNotes({ ws, id }: { ws: string; id: string }) {
+  const notes = useNotes(ws, { id });
+  const { add } = useNoteWrites(ws);
+  // The form is keyed by how many notes were added, so a saved note leaves an empty form behind.
+  const [added, setAdded] = useState(0);
+  return (
+    <section aria-label="Notes">
+      {notes.isError && <p className="cx-empty">Could not load the notes. {notes.error.message}</p>}
+      {notes.data && notes.data.items.length === 0 && <p className="cx-empty">No notes on this symbol yet.</p>}
+      {notes.data?.items.map((n) => (
+        <NoteView key={n.id} ws={ws} note={n} showSymbol={false} />
+      ))}
+      <NoteForm
+        key={added}
+        label="Add note"
+        busy={add.isPending}
+        error={add.error?.message}
+        onSave={(v) => add.mutate({ symbol_id: id, ...v }, { onSuccess: () => setAdded((n) => n + 1) })}
+      />
+    </section>
+  );
+}

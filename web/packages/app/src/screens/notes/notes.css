@@ -1,0 +1,30 @@
+/* Notes (Screens.md "Notes"; NOTE-01..06). Every colour is a token. */
+.cx-note-sharing,
+.cx-note-filters,
+.cx-note-fields,
+.cx-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-3);
+  margin: var(--space-3) 0;
+}
+.cx-note-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-3) 0;
+}
+.cx-note {
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--line);
+}
+.cx-note-body {
+  white-space: pre-wrap;
+  margin: 0 0 var(--space-2);
+}
+.cx-note-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
