@@ -10,13 +10,14 @@ touches the store; the caller checks workspace trust first (ADR-18).
 from __future__ import annotations
 
 import os
+import re
 import tempfile
 from collections.abc import Collection, Iterator
 from pathlib import Path
 
 from codeithax.lang.base import CoverageData, RunOptions, SubProject, TestCase, TestResult
 from codeithax.runner.limits import Limits, RunResult, run_limited
-from codeithax.tests_sub.js.common import Command, load_json
+from codeithax.tests_sub.js.common import Command, failing_file
 from codeithax.tests_sub.js.runners import Jest, JsRunner, Mocha, Vitest
 
 
@@ -27,7 +28,7 @@ class JsAdapter:
         self.top = top  # the workspace root: node_modules/.bin is searched up to here, no further
         self.runner = self.runner_class(top)
         self.framework = self.runner.framework
-        self._known: dict[Path, set[str]] = {}  # the IDs the last discovery found, per project
+        self._known: dict[Path, list[TestCase]] = {}  # the last discovery, per project
 
     def detect(self, project: SubProject) -> bool:
         return self.runner.detect(project)
@@ -49,41 +50,75 @@ class JsAdapter:
 
     def _fail(self, what: str, res: RunResult) -> RuntimeError:
         why = "it timed out or was stopped" if res.timed_out else f"exit {res.returncode}"
-        tail = (res.stderr or res.stdout).decode("utf-8", "replace").strip()[-2000:]
-        return RuntimeError(f"{self.framework} could not {what} ({why}): {tail}")
+        return RuntimeError(f"{self.framework} could not {what} ({why}): {_output(res)[-2000:]}")
+
+    MAX_BROKEN = 50  # listings retried after leaving out a file that failed to load
 
     def discover(self, project: SubProject, opts: RunOptions | None = None) -> list[TestCase]:
+        """Every test of the project. A test file that fails to load is a broken test (`error`
+        set, ADR-32) and the rest are still found: Vitest and Mocha abort a whole listing on one
+        such file, so the file their output names is left out and the listing run again."""
         opts = opts or RunOptions(timeout_s=120)
-        with tempfile.TemporaryDirectory(prefix=f"codeithax-{self.framework}-") as tmp:
-            res, report = self._exec(project, self.runner.discover_command(project, Path(tmp)), opts)
-        try:
-            cases = self.runner.parse_discovery(report, project) if report is not None else None
-        except ValueError:
-            cases = None
-        if cases is None:
-            raise self._fail("list the tests", res)
-        self._known[project.root] = {c.id for c in cases}
+        broken: dict[str, str] = {}
+        while True:
+            with tempfile.TemporaryDirectory(prefix=f"codeithax-{self.framework}-") as tmp:
+                cmd = self.runner.discover_command(project, Path(tmp))
+                cmd = Command(
+                    [*cmd.argv, *self.runner.exclude_args(broken)], cmd.cwd, cmd.report, cmd.coverage_dir, cmd.env
+                )
+                res, report = self._exec(project, cmd, opts)
+            try:
+                cases = self.runner.parse_discovery(report, project) if report is not None else None
+            except ValueError:
+                cases = None
+            if cases is not None:
+                break
+            output = _output(res)
+            bad = None if res.timed_out else failing_file(output, project.root)
+            if bad is None or bad in broken or len(broken) >= self.MAX_BROKEN:
+                raise self._fail("list the tests", res)
+            broken[bad] = output[:2000]
+        cases += [TestCase(id=f, framework=self.framework, file=f, name=f, error=why) for f, why in broken.items()]
+        self._known[project.root] = cases
         return cases
 
+    def _discovered(self, project: SubProject, opts: RunOptions) -> list[TestCase]:
+        if project.root not in self._known:
+            self.discover(project, opts)
+        return self._known[project.root]
+
     def run(self, project: SubProject, tests: list[TestCase], opts: RunOptions) -> Iterator[TestResult]:
-        """Run `tests`, or every test when the list is empty. A test that never reported yields
-        `error`; a run that wrote no report at all raises RuntimeError with the runner's output."""
+        """Run `tests`, or every test when the list is empty (the tests of the last discovery,
+        discovering first if there was none). Each asked test yields one result: a test.each
+        template folds its rows, a test that never reported yields `error`, and so does a broken
+        test, which is left out of the run. A run that wrote no report raises RuntimeError."""
+        cases = tests or self._discovered(project, opts)
+        known = {c.id for c in self._known.get(project.root, [])} | {t.id for t in cases}
+        broken = [c for c in cases if c.error]
+        runnable = [c for c in cases if not c.error]
+        yield from (TestResult(c.id, "error", 0, c.error) for c in broken)
+        if not runnable:
+            return
         with tempfile.TemporaryDirectory(prefix=f"codeithax-{self.framework}-") as tmp:
-            res, report = self._exec(project, self.runner.run_command(project, tests, Path(tmp)), opts)
-        if report is None:
-            if res.timed_out and tests:
-                yield from (TestResult(t.id, "error", 0, "No result: the run was stopped or timed out.") for t in tests)
+            cmd = self.runner.run_command(project, runnable if tests else [], Path(tmp))
+            if not tests:
+                skip = {c.file for c in broken}
+                cmd = Command(
+                    [*cmd.argv, *self.runner.exclude_args(skip)], cmd.cwd, cmd.report, cmd.coverage_dir, cmd.env
+                )
+            res, report = self._exec(project, cmd, opts)
+        try:
+            results = self.runner.parse_results(report, project, runnable, known) if report is not None else None
+        except ValueError:
+            results = None
+        if results is None:
+            if res.timed_out:
+                yield from (
+                    TestResult(c.id, "error", 0, "No result: the run was stopped or timed out.") for c in runnable
+                )
                 return
             raise self._fail("run the tests", res)
-        try:
-            data = load_json(report)
-        except ValueError:
-            raise self._fail("run the tests", res) from None
-        if tests:
-            known = self._known.get(project.root, set()) | {t.id for t in tests}
-            yield from self.runner.parse_results(report, project, tests, known)
-        else:
-            yield from self.runner.all_results(data, project)
+        yield from results
 
     def coverage(
         self,
@@ -95,12 +130,20 @@ class JsAdapter:
     ) -> CoverageData | None:
         """Lines `test` covers, from one run of it alone (TEST-03); None when the run wrote no
         coverage or also ran another test, so the coverage would not be this test's. `known` and
-        `test_files` are the discovered test IDs and files (default: from the last discovery)."""
-        found = self._known.get(project.root, set())
-        known = known or found
-        test_files = test_files or {i.split("::", 1)[0] for i in found}
+        `test_files` are the discovered test IDs and files; without them the project is
+        discovered (once per adapter). The test's own file is never in its coverage, and files that
+        failed to load are left out of the run, as Mocha's rc `spec` would load them."""
+        found = self._known.get(project.root)
+        if found is None and (not known or not test_files):
+            found = self._discovered(project, opts)
+        known = known or {c.id for c in found or []}
+        test_files = test_files or {c.file for c in found or []}
+        broken = {c.file for c in found or [] if c.error}
         with tempfile.TemporaryDirectory(prefix=f"codeithax-{self.framework}-") as tmp:
             cmd = self.runner.coverage_command(project, test, Path(tmp))
+            cmd = Command(
+                [*cmd.argv, *self.runner.exclude_args(broken)], cmd.cwd, cmd.report, cmd.coverage_dir, cmd.env
+            )
             res, report = self._exec(project, cmd, opts)
             final = cmd.coverage_dir / "coverage-final.json" if cmd.coverage_dir is not None else None
             raw = final.read_bytes() if final is not None and final.is_file() else None
@@ -109,7 +152,7 @@ class JsAdapter:
         try:
             if not self.runner.ran_alone(report, project, test, known):
                 return None
-            return self.runner.parse_coverage(raw, project, test_files)
+            return self.runner.parse_coverage(raw, project, {*test_files, test.file})
         except ValueError:
             return None
 
@@ -130,3 +173,11 @@ class JestAdapter(JsAdapter):
 
 class MochaAdapter(JsAdapter):
     runner_class = Mocha
+
+
+_ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def _output(res: RunResult) -> str:
+    """The runner's output, colour codes removed (a runner may colour it whatever the env says)."""
+    return _ANSI.sub("", (res.stderr + b"\n" + res.stdout).decode("utf-8", "replace")).strip()

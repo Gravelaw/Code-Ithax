@@ -28,8 +28,15 @@ F = "test/geometry.test.js"
 class Fake:
     """Stands in for run_limited: writes `reports` (report name -> fixture) and records calls."""
 
-    def __init__(self, report: str | None = None, coverage: str | None = None, result: RunResult | None = None):
-        self.report, self.coverage = report, coverage
+    def __init__(
+        self,
+        report: str | list[tuple[str | None, RunResult]] | None = None,
+        coverage: str | None = None,
+        result: RunResult | None = None,
+    ):
+        """`report` may be a list of (report, result) pairs, one per call, in order."""
+        self.steps = report if isinstance(report, list) else None
+        self.report, self.coverage = (None if isinstance(report, list) else report), coverage
         self.result = result or RunResult(0, b"", b"")
         self.calls: list[dict[str, Any]] = []
 
@@ -37,6 +44,8 @@ class Fake:
         self, cmd: list[str], cwd: Path, limits: Any = None, env: Any = None, stop: Callable[[], bool] | None = None
     ) -> RunResult:
         self.calls.append({"cmd": cmd, "cwd": cwd, "env": env, "stop": stop, "timeout": limits.timeout_s})
+        if self.steps is not None:
+            self.report, self.result = self.steps.pop(0)
         for a in cmd:
             for flag in ("--outputFile=", "--json=", "output="):
                 if a.startswith(flag) and self.report:
@@ -73,7 +82,7 @@ def test_discover_runs_the_runner_with_limits_and_the_projects_path(fake: Callab
     (call,) = f.calls
     assert call["cmd"][:3] == ["node", "/nm/vitest.js", "list"] and call["cwd"] == PROJ.root
     assert call["stop"] is stop and call["timeout"] == 7
-    assert call["env"]["CI"] == "true"
+    assert (call["env"]["CI"], call["env"]["NO_COLOR"], call["env"]["FORCE_COLOR"]) == ("true", "1", "0")
 
 
 def test_path_puts_the_projects_bins_first_up_to_the_workspace(tmp_path: Path, fake: Callable[..., Fake]) -> None:
@@ -120,11 +129,77 @@ def test_run_yields_the_asked_tests_and_marks_the_unreported(fake: Callable[...,
     assert [(r.test_id, r.status) for r in got] == [(cases[3].id, "failed"), (ghost.id, "error")]
 
 
-def test_run_of_everything_yields_every_reported_test(fake: Callable[..., Fake]) -> None:
+def test_run_of_everything_discovers_first_and_yields_one_result_per_test(fake: Callable[..., Fake]) -> None:
     f = fake("mocha-run.json")
     got = list(MochaAdapter().run(PROJ, [], RunOptions()))
-    assert "--grep" not in f.calls[0]["cmd"]
+    assert len(f.calls) == 2 and "--dry-run" in f.calls[0]["cmd"] and "--grep" not in f.calls[1]["cmd"]
     assert sorted(r.status for r in got) == ["failed", "passed", "passed", "skipped"]
+
+
+def test_run_of_everything_folds_templates_and_gives_hook_failures_to_their_tests(fake: Callable[..., Fake]) -> None:
+    fake("vitest-each-list.json")
+    v = VitestAdapter()
+    template, sibling = v.discover(PROJ)
+    fake("vitest-each-run.json")
+    assert [(r.test_id, r.status) for r in v.run(PROJ, [], RunOptions())] == [
+        (template.id, "passed"),
+        (sibling.id, "failed"),
+    ]
+    # Mocha (project/mh/hook.spec.js): a throwing beforeEach in "h" keeps "h t" and "h u" from
+    # running; a full run still yields one result for each.
+    m = MochaAdapter()
+    m._known[PROJ.root] = [
+        Case(id=f"mh/hook.spec.js::{t}", framework="mocha", file="mh/hook.spec.js", name=t)
+        for t in ("h t", "h u", "ok v")
+    ]
+    fake("mocha-hook.json")
+    got = [(r.test_id.split("::")[1], r.status) for r in m.run(PROJ, [], RunOptions())]
+    assert got == [("h t", "error"), ("h u", "error"), ("ok v", "passed")]
+
+
+def test_a_file_that_fails_to_load_is_broken_and_the_rest_are_still_found(fake: Callable[..., Fake]) -> None:
+    # Real Vitest 5.1 and Mocha 12 output: one bad file aborts the whole listing, no report.
+    vite = (
+        b"\x1b[31m\x1b[1mError\x1b[22m: Failed to parse source for import analysis\x1b[39m\n"
+        b"  Plugin: vite:import-analysis\n"
+        b"  File: \x1b[36m/work/proj/test/broken.test.js\x1b[39m:1:0"  # coloured, as on a terminal
+    )
+    f = fake([(None, RunResult(1, b"", vite)), ("vitest-list.json", RunResult(0, b"", b""))])
+    cases = VitestAdapter().discover(PROJ)
+    assert f.calls[1]["cmd"][-2:] == ["--exclude", "test/broken.test.js"]
+    (broken,) = [c for c in cases if c.error]
+    assert (broken.id, broken.file) == ("test/broken.test.js", "test/broken.test.js")
+    assert broken.error is not None and "Failed to parse source" in broken.error
+    assert len(cases) == 5
+    mocha = (
+        b"\n Exception during run: Error: load boom\n"
+        b"    at Object.<anonymous> (/work/proj/mb/bad.spec.js:1:7)\n"
+        b"    at Module._compile (node:internal/modules/cjs/loader:1781:14)"
+    )
+    f = fake([(None, RunResult(1, b"", mocha)), ("mocha-dry.json", RunResult(0, b"", b""))])
+    m = MochaAdapter()
+    cases = m.discover(PROJ)
+    assert f.calls[1]["cmd"][-2:] == ["--ignore", "mb/bad.spec.js"]
+    assert [c.id for c in cases if c.error] == ["mb/bad.spec.js"]
+    # A full run leaves the broken file out and reports it as an error.
+    f = fake("mocha-run.json")
+    got = {r.test_id: r.status for r in m.run(PROJ, [], RunOptions())}
+    assert got["mb/bad.spec.js"] == "error" and f.calls[0]["cmd"][-2:] == ["--ignore", "mb/bad.spec.js"]
+    # So does a coverage run (Mocha's rc `spec` would load it again).
+    f = fake("mocha-run.json", coverage="coverage-c8.json")
+    m.coverage(PROJ, cases[0], RunOptions())
+    assert f.calls[0]["cmd"][-2:] == ["--ignore", "mb/bad.spec.js"]
+
+
+def test_a_listing_that_fails_without_naming_a_file_raises(fake: Callable[..., Fake]) -> None:
+    # The same file again (the exclusion did not help) also ends the retries.
+    out = b"  File: /work/proj/test/broken.test.js:1:0"
+    fake([(None, RunResult(1, b"", out)), (None, RunResult(1, b"", out))])
+    with pytest.raises(RuntimeError, match="could not list the tests"):
+        VitestAdapter().discover(PROJ)
+    fake(None, result=RunResult(1, b"", b"Error: config is broken"))
+    with pytest.raises(RuntimeError, match="config is broken"):
+        VitestAdapter().discover(PROJ)
 
 
 def test_a_run_that_wrote_no_report(fake: Callable[..., Fake]) -> None:
@@ -177,6 +252,29 @@ def test_mocha_coverage_drops_the_discovered_test_files(fake: Callable[..., Fake
     fake(str(tmp_path / "one.json"), coverage="coverage-c8.json")
     cov = a.coverage(PROJ, cases[0], RunOptions())
     assert cov is not None and list(cov) == ["src/geometry.js"]
+
+
+def test_coverage_on_a_fresh_adapter_discovers_and_never_covers_the_tests_own_file(
+    fake: Callable[..., Fake], tmp_path: Path
+) -> None:
+    data = json.loads((REPORTS / "mocha-run.json").read_bytes())
+    data["passes"] = [t for t in data["passes"] if t["fullTitle"] == "geometry computes area"]
+    data["failures"] = data["pending"] = []
+    (tmp_path / "one.json").write_text(json.dumps(data))
+    case = Case(
+        id=f"{'mtest/geometry.spec.js'}::geometry computes area", framework="mocha", file="mtest/geometry.spec.js"
+    )
+    f = fake(
+        [("mocha-dry.json", RunResult(0, b"", b"")), (str(tmp_path / "one.json"), RunResult(0, b"", b""))],
+        coverage="coverage-c8.json",
+    )
+    cov = MochaAdapter().coverage(PROJ, case, RunOptions())
+    assert "--dry-run" in f.calls[0]["cmd"]  # it discovered first
+    assert cov is not None and list(cov) == ["src/geometry.js"]
+    # Given the IDs and files, it does not discover; the test's own file is still dropped.
+    f = fake(str(tmp_path / "one.json"), coverage="coverage-c8.json")
+    cov = MochaAdapter().coverage(PROJ, case, RunOptions(), known={case.id}, test_files={"other.spec.js"})
+    assert len(f.calls) == 1 and cov is not None and list(cov) == ["src/geometry.js"]
 
 
 def test_a_missing_runner_is_a_runtime_error(tmp_path: Path) -> None:

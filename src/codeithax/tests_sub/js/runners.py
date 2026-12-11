@@ -77,6 +77,11 @@ class JsRunner:
     def coverage_command(self, project: SubProject, test: TestCase, scratch: Path) -> Command:
         raise NotImplementedError
 
+    def exclude_args(self, files: Collection[str]) -> list[str]:
+        """Arguments that leave `files` (broken test files) out of a listing or a full run. Jest
+        needs none: it reports a file that fails to load and carries on."""
+        return []
+
     def parse_results(
         self, raw: bytes | str, project: SubProject, tests: list[TestCase], known: Collection[str] = ()
     ) -> list[TestResult]:
@@ -151,6 +156,9 @@ class Vitest(JsRunner):
     def all_results(self, data: Any, project: SubProject) -> list[TestResult]:
         return assertion_results(data, project.root) if isinstance(data, dict) else []
 
+    def exclude_args(self, files: Collection[str]) -> list[str]:
+        return [a for f in sorted(files) for a in ("--exclude", f)]
+
 
 class Jest(JsRunner):
     framework = "jest"
@@ -223,6 +231,9 @@ class Mocha(JsRunner):
     def discover_command(self, project: SubProject, scratch: Path) -> Command:
         out = scratch / REPORT
         return Command([*self._base(project, out), "--dry-run"], project.root, report=out)
+
+    def exclude_args(self, files: Collection[str]) -> list[str]:
+        return [a for f in sorted(files) for a in ("--ignore", f)]
 
     def _tests(self, data: Any, project: SubProject, key: str) -> list[tuple[str, dict[str, Any]]]:
         out = []

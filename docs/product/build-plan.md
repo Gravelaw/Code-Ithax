@@ -67,9 +67,12 @@ combined graph and code view (ADPT-06).
 
 1. Done (#94): Vitest, Jest and Mocha commands and report parsers (TEST-01, TEST-03, TEST-05, TEST-08).
 2. In review: `VitestAdapter`, `JestAdapter`, `MochaAdapter` (ADR-32 contract) with per-test coverage
-   through `coverage(project, test, opts)`; the #94 review minors.
+   through `coverage(project, test, opts)`; test files that fail to load are broken tests (all three
+   runners); the #94 review minors.
 3. Next: live results during a run (a small reporter per runner that writes each result as it
-   finishes, as the pytest plugin does; today a run's results come when it ends); nyc for Mocha.
+   finishes, as the pytest plugin does; today a run's results come when it ends); nyc for Mocha; the
+   coverage method in the TestAdapter interface (backend lane's coverage PR) so `run_with_coverage`
+   stops raising.
 
 **Frontend lane** (restarted by the owner)
 

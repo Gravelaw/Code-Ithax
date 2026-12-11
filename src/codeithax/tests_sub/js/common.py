@@ -23,13 +23,14 @@ class Command:
     """One runner invocation. `report` is the file the runner writes its JSON to (relative to
     the scratch folder the caller passes in), `coverage_dir` the folder for coverage-final.json.
     `env` is added to the caller's filtered environment: CI=true stops watch mode, prompts and
-    snapshot writes in all three runners."""
+    snapshot writes in all three runners; NO_COLOR and FORCE_COLOR=0 keep colour codes out of
+    the output that errors quote and that names a file which failed to load."""
 
     argv: list[str]
     cwd: Path
     report: Path | None = None
     coverage_dir: Path | None = None
-    env: dict[str, str] = field(default_factory=lambda: {"CI": "true"})
+    env: dict[str, str] = field(default_factory=lambda: {"CI": "true", "NO_COLOR": "1", "FORCE_COLOR": "0"})
 
 
 def load_json(raw: bytes | str) -> Any:
@@ -271,3 +272,18 @@ def select(results: list[TestResult], wanted: list[TestCase], known: Collection[
             )
         )
     return out
+
+
+# A source path with a line number in runner output: Vite's `File: /p/a.test.ts:1:0`, a stack
+# frame `(/p/a.spec.js:1:7)`, Node's syntax error header `/p/a.spec.js:1`, or a file:// URL.
+_SOURCE_AT = re.compile(r"(?:file://)?((?:/|[A-Za-z]:[\\/])[^\s()'\"]+?\.[cm]?[jt]sx?):\d+")
+
+
+def failing_file(output: str, root: Path, among: Collection[str] = ()) -> str | None:
+    """The project file that the runner output names first, outside node_modules: the test file
+    that failed to load, when a whole listing failed. With `among`, only those files count."""
+    for m in _SOURCE_AT.finditer(output):
+        rel = rel_path(m.group(1), root)
+        if rel is not None and (not among or rel in among):
+            return rel
+    return None

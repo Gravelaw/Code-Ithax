@@ -227,7 +227,7 @@ def test_vitest_commands() -> None:
     cases = v.parse_discovery(report("vitest-list.json"), PROJ)
     disc = v.discover_command(PROJ, SCRATCH)
     assert disc.argv[-2:] == ["list", f"--json={SCRATCH / 'report.json'}"]
-    assert disc.report == SCRATCH / "report.json" and disc.cwd == PROJ.root and disc.env == {"CI": "true"}
+    assert disc.report == SCRATCH / "report.json" and disc.cwd == PROJ.root and disc.env["CI"] == "true"
     run = v.run_command(PROJ, cases[:2], SCRATCH)
     assert run.argv[-1] == F and "--reporter=json" in run.argv and f"--outputFile={SCRATCH / 'report.json'}" in run.argv
     pattern = run.argv[run.argv.index("-t") + 1]
