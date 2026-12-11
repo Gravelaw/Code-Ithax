@@ -2409,7 +2409,7 @@ class Store:
     # ------------------------------------------------------------------ notes (state.db, NOTE-01 to NOTE-03)
     _NOTE_COLS = (
         "id, body, tags, status, visibility, author, author_kind, created_at, updated_at, "
-        "anchor_symbol, anchor_fingerprint, anchor_text, anchor_state, anchor_peers"
+        "anchor_symbol, anchor_fingerprint, anchor_text, anchor_state, anchor_peers, synced_hash"
     )
     _NOTE_JSON = frozenset({"tags", "anchor_peers"})
 
@@ -2430,13 +2430,24 @@ class Store:
                 [json.dumps(note[k]) if k in self._NOTE_JSON and note[k] is not None else note[k] for k in cols],
             )
 
+    def put_note(self, note: dict[str, Any]) -> None:
+        """Store a note read from a shared file, adding it or replacing every column of the one there."""
+        cols = [c.strip() for c in self._NOTE_COLS.split(",")]
+        sets = ", ".join(f"{c}=excluded.{c}" for c in cols if c != "id")
+        with self.tx() as c:
+            c.execute(
+                f"INSERT INTO notes({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))}) "
+                f"ON CONFLICT(id) DO UPDATE SET {sets}",
+                [json.dumps(note[k]) if k in self._NOTE_JSON and note[k] is not None else note[k] for k in cols],
+            )
+
     def get_note(self, note_id: str) -> dict[str, Any] | None:
         row = _first(self._read(f"SELECT {self._NOTE_COLS} FROM notes WHERE id=?", (note_id,)))
         return self._note(row) if row else None
 
     _NOTE_UPDATABLE = frozenset(
         {"body", "tags", "status", "updated_at", "anchor_symbol", "anchor_fingerprint", "anchor_text"}
-        | {"anchor_state", "anchor_peers"}
+        | {"anchor_state", "anchor_peers", "synced_hash"}
     )
 
     def update_note(self, note_id: str, fields: dict[str, Any], if_symbol: str | None = None) -> bool:

@@ -26,10 +26,11 @@ STATUSES = ("open", "resolved")
 STATES = ("attached", "moved", "needs_review")
 MAX_BODY = 100_000
 _TOKEN = re.compile(r"\w+|[^\w\s]")
+_INNER = frozenset({"anchor_fingerprint", "anchor_text", "anchor_peers", "synced_hash"})  # not served
 
 
 def _out(note: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in note.items() if k not in {"anchor_fingerprint", "anchor_text", "anchor_peers"}}
+    return {k: v for k, v in note.items() if k not in _INNER}
 
 
 def _lines(ws: Workspace, path: str) -> list[str]:
@@ -93,6 +94,7 @@ def add(ws: Workspace, symbol_id: str, body: str, tags: list[str], author: str, 
         "updated_at": at,
         **_place(ws, sym),
         "anchor_state": "attached",
+        "synced_hash": None,
     }
     ws.store.add_note(note)
     return get(ws, note_id)

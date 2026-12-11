@@ -40,3 +40,4 @@ checks in AGENTS.md "Code Review Rules" (ADR-26).
 | 43 | Module clusters are Louvain communities of a sub-project's file graph, kept by overlap | [0013](0013-phase-0-foundation-decisions.md#adr-43-module-clusters-are-louvain-communities-of-a-sub-projects-file-graph-kept-by-overlap) |
 | 44 | Health counts: what counts as an import cycle and as unused code | [0013](0013-phase-0-foundation-decisions.md#adr-44-health-counts-what-counts-as-an-import-cycle-and-as-unused-code) |
 | 45 | Notes on symbols are kept on them by ID, fingerprint and text likeness after every pass | [0013](0013-phase-0-foundation-decisions.md#adr-45-notes-on-symbols-are-kept-on-them-by-id-fingerprint-and-text-likeness-after-every-pass) |
+| 46 | Notes are shared through git as one JSON file each, synced by content hash | [0013](0013-phase-0-foundation-decisions.md#adr-46-notes-are-shared-through-git-as-one-json-file-each-synced-by-content-hash) |

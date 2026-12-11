@@ -131,7 +131,7 @@ The Jedi tier runs as a `precise` job after each index pass, for the files the p
 
 ## Graph data model and storage
 
-Each workspace has two SQLite files in WAL mode under `~/.codeithax/workspaces/<key>/` (`core/paths.py`): `index.db`, the disposable code index rebuilt when `INDEX_SCHEMA_VERSION` changes, and `state.db`, user data with forward-only migrations. `state.db` is opened with `index.db` attached. Writes go through one writer connection, one transaction at a time; the indexer reads what it has just written there. The UI, MCP and CLI read through a second connection, so a read sees the last commit and never a file the indexer is half way through; `Store.snapshot()` keeps several reads of `index.db` (a symbol, its children, its edges) on one commit. Notes are also written as JSON files under `.codeithax/notes/` when the user enables git sharing. Moving notes between machines is plain git push and pull through GitHub, GitLab or any remote; there is no sync server. Each note is its own JSON file, so merges rarely conflict.
+Each workspace has two SQLite files in WAL mode under `~/.codeithax/workspaces/<key>/` (`core/paths.py`): `index.db`, the disposable code index rebuilt when `INDEX_SCHEMA_VERSION` changes, and `state.db`, user data with forward-only migrations. `state.db` is opened with `index.db` attached. Writes go through one writer connection, one transaction at a time; the indexer reads what it has just written there. The UI, MCP and CLI read through a second connection, so a read sees the last commit and never a file the indexer is half way through; `Store.snapshot()` keeps several reads of `index.db` (a symbol, its children, its edges) on one commit. Notes are also written as JSON files under `.codeithax/notes/` when the user enables git sharing (ADR-46: written on every change, read back by content hash before and after re-anchoring and on `POST /notes/sync`). Moving notes between machines is plain git push and pull through GitHub, GitLab or any remote; there is no sync server. Each note is its own JSON file, so merges rarely conflict.
 
 ### Symbol ID format
 
@@ -206,7 +206,8 @@ CREATE TABLE notes (
   anchor_symbol TEXT, anchor_fingerprint TEXT, anchor_block_path TEXT,
   anchor_prefix TEXT, anchor_text TEXT, anchor_suffix TEXT,
   anchor_state TEXT,               -- attached|moved|needs_review
-  anchor_peers TEXT                -- JSON: the file's other symbols when placed (ADR-45 addendum)
+  anchor_peers TEXT,               -- JSON: the file's other symbols when placed (ADR-45 addendum)
+  synced_hash TEXT                 -- SHA-256 of its .codeithax/notes file as last written or read (ADR-46)
 );
 
 CREATE TABLE symbol_history (
@@ -432,6 +433,7 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/tests/history?test=&limit= | One test's runs, newest first, each with status, duration, message, start time and `code_rev` (the indexed code it ran on), and `flaky` (TEST-06, ADR-40; MCP `get_test_history`). `GET /tests?last=flaky` lists flaky tests |
 | POST /ws/{ws}/blocks/{id}/run | Run a block with inputs |
 | GET /ws/{ws}/notes?id=&status=&state=&author=&tag=&prefix=, POST /ws/{ws}/notes, GET, PATCH, DELETE /ws/{ws}/notes/{id} | Notes on symbols: list (newest first, filtered), add (`symbol_id`, `body`, `tags`, `author`), read, edit (`body`, `tags`, `status`, or `symbol_id` to move it), delete (NOTE-01, NOTE-06, ADR-45; MCP `list_notes`) |
+| GET, PUT /ws/{ws}/notes/sharing, POST /ws/{ws}/notes/sync | Git sharing of notes as `.codeithax/notes/<id>.json`: read or set the setting (`enabled`; turning it on syncs at once), and read a pull now (counts `read`, `written`, `deleted`, `skipped`) (NOTE-04, ADR-46) |
 | POST /ws/{ws}/history/walk?limit=, GET /ws/{ws}/history?id=&limit= | Read commits not read before into per-symbol changes, as a `history.walk` job (no trust needed); one symbol's timeline, newest first, followed back past renames and moves, with `walked` (commits read so far) (ADR-38; MCP `walk_history`, `get_history`) |
 | GET /ws/{ws}/diff/{id}?from=&to= | Symbol diff |
 | POST /ws/{ws}/impact | Impact for a symbol or a diff |
