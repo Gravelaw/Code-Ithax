@@ -6,7 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
 
-function setup(opts: { clustersFail?: boolean } = {}) {
+function setup(opts: { clustersFail?: boolean; marks?: boolean } = {}) {
   const requests: URL[] = [];
   const patches: unknown[] = [];
   const c1 = {
@@ -43,6 +43,42 @@ function setup(opts: { clustersFail?: boolean } = {}) {
       if (url.pathname === "/api/v1/hello") return { version: "0.1.0" };
       if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
       if (url.pathname === "/api/v1/ws/w1/clusters/c1") return c1;
+      // Open notes and bookmarks on symbols in app/api, for the boxes' markers.
+      const note = (id: string, anchor_symbol: string, anchor_state: string) => ({
+        id,
+        body: "x",
+        tags: [],
+        status: "open",
+        author: null,
+        private: false,
+        created_at: "",
+        updated_at: "",
+        anchor_symbol,
+        anchor_state,
+      });
+      if (url.pathname === "/api/v1/ws/w1/notes" && opts.marks)
+        return {
+          items: [
+            note("n1", "py:app/api/routes.py:get", "attached"),
+            note("n2", "py:app/api/v2/views.py:show", "needs_review"),
+            note("n3", "py:setup.py:main", "attached"),
+          ],
+          total: 3,
+        };
+      if (url.pathname === "/api/v1/ws/w1/bookmarks" && opts.marks) {
+        const items = [
+          {
+            id: "b1",
+            category: null,
+            comment: null,
+            created_at: "",
+            updated_at: "",
+            anchor_symbol: "py:app/api/routes.py:get",
+            anchor_state: "attached",
+          },
+        ];
+        return { items, total: 1, categories: [] };
+      }
       if (url.pathname === "/api/v1/ws/w1/clusters")
         return opts.clustersFail ? "500" : { path_prefix: "", clusters: [c1] };
       if (url.pathname === "/api/v1/ws/w1/graph/modules" && url.searchParams.get("cluster") === "gone") return "404";
@@ -97,7 +133,7 @@ function setup(opts: { clustersFail?: boolean } = {}) {
           : {
               path_prefix: url.searchParams.get("prefix") ?? "",
               level: "folder",
-              nodes: [n("."), n("app/api"), n("app/core")],
+              nodes: [n("."), n("app/api"), n("app/core"), ...(opts.marks ? [n("app/api/v2")] : [])],
               edges: [
                 { src: "app/api", dst: "app/core", kind: "calls", count: 5 },
                 { src: "app/api", dst: "app/core", kind: "imports", count: 2 },
@@ -177,6 +213,36 @@ describe("overview", () => {
       expect([last?.searchParams.get("prefix"), last?.searchParams.get("level")]).toEqual(["", "folder"]);
     });
     expect(screen.getByRole("radio", { name: "Folders" }).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("marks the open notes and bookmarks in each folder and file box, but not on cluster boxes (NOTE-05, ADPT-08)", async () => {
+    const user = userEvent.setup();
+    setup({ marks: true });
+    // A folder box counts only its own files' notes and bookmarks: app/api/v2 has a box of its own.
+    const box = await screen.findByRole("button", { name: "app/api: 2 files, 9 symbols, 1 open note, 1 bookmark" });
+    expect(
+      within(box)
+        .getAllByRole("img")
+        .map((m) => [m.textContent, m.className.includes("cx-note-mark-review")]),
+    ).toEqual([
+      ["✎1", false],
+      ["★1", false],
+    ]);
+    const v2 = screen.getByRole("button", { name: "app/api/v2: 2 files, 9 symbols, 1 open note, 1 needing review" });
+    expect(within(v2).getByRole("img").className).toContain("cx-note-mark-review");
+    // Files right in the project root are the "." box.
+    expect(screen.getByRole("button", { name: ".: 2 files, 9 symbols, 1 open note" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "app/core: 2 files, 9 symbols" })).toBeTruthy();
+    // A file box counts its own.
+    await user.type(screen.getByRole("textbox", { name: /Folder/ }), "app/api{Enter}");
+    await user.click(screen.getByRole("radio", { name: "Files" }));
+    expect(
+      await screen.findByRole("button", { name: /^app\/api\/routes\.py: .*, 1 open note, 1 bookmark$/ }),
+    ).toBeTruthy();
+    // Cluster boxes have no markers.
+    await user.click(screen.getByRole("radio", { name: "Clusters" }));
+    const cluster = await screen.findByRole("button", { name: /^api routes/ });
+    expect(within(cluster).queryByRole("img")).toBeNull();
   });
 
   it("opens the root folder as the files directly in the project root", async () => {

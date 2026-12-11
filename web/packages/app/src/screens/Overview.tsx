@@ -3,6 +3,8 @@ import { useState } from "react";
 import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
+import { BookmarkCountMark, countBookmarks, countWords, useBookmarks } from "./bookmarks/BookmarkParts.tsx";
+import { type Mark, markWords, NoteMark, pathOf, useNoteMarks } from "./notes/marks.tsx";
 import { ClusterPanel } from "./overview/ClusterPanel.tsx";
 import { BOX, layout, type Placed } from "./overview/layout.ts";
 import "./overview/overview.css";
@@ -102,6 +104,28 @@ export function OverviewScreen() {
     },
   });
   const drawn = graph.data ? layout(graph.data.nodes, graph.data.edges) : undefined;
+  // Open notes and bookmarks in each folder and file box (NOTE-05, ADPT-08); a cluster box has none. A
+  // folder box holds only the files right in its folder, "." those in the project root, as the server
+  // groups them, so a box counts what is on its own files' symbols.
+  const boxOf = (path: string) =>
+    level === "file" ? path : path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
+  const noteMarks = useNoteMarks(ws);
+  const notesByBox = new Map<string, Mark>();
+  for (const [symbol, m] of noteMarks.symbols) {
+    const path = pathOf(symbol);
+    if (path === undefined) continue;
+    const was = notesByBox.get(boxOf(path)) ?? { open: 0, review: 0 };
+    notesByBox.set(boxOf(path), { open: was.open + m.open, review: was.review + m.review });
+  }
+  const bookmarks = useBookmarks(ws, {});
+  const bookmarkCounts = countBookmarks(Array.isArray(bookmarks.data?.items) ? bookmarks.data.items : [], boxOf);
+  const notesIn = (id: string) => (level === "cluster" ? undefined : notesByBox.get(id));
+  const bookmarksIn = (id: string) => (level === "cluster" ? undefined : bookmarkCounts.get(id));
+  const markText = (id: string) => {
+    const n = notesIn(id);
+    const b = bookmarksIn(id);
+    return `${n?.open ? `, ${markWords(n)}` : ""}${b ? `, ${countWords(b)}` : ""}`;
+  };
   // Cluster nodes are named by the server; their ids ("cluster:<id>") are not for people. Names come from
   // shared words, so two clusters can share one: those also carry their folder.
   const named = (graph.data?.nodes ?? []).filter((n) => n.name);
@@ -311,7 +335,7 @@ export function OverviewScreen() {
                   <button
                     type="button"
                     className={n.id === selected ? "cx-mod cx-mod-sel" : "cx-mod"}
-                    aria-label={`${names.get(n.id) ?? n.id}: ${plural(n.files, "file")}, ${plural(n.symbols, "symbol")}`}
+                    aria-label={`${names.get(n.id) ?? n.id}: ${plural(n.files, "file")}, ${plural(n.symbols, "symbol")}${markText(n.id)}`}
                     aria-pressed={level === "file" ? n.id === selected : undefined}
                     title={
                       names.has(n.id) ? `${names.get(n.id)}, in ${folderOf.get(n.id) || "the project root"}` : n.id
@@ -321,6 +345,8 @@ export function OverviewScreen() {
                     <span className="cx-mod-name">{label(n.id)}</span>
                     <span className="cx-mod-meta">
                       {plural(n.files, "file")} · {plural(n.symbols, "symbol")}
+                      <NoteMark mark={notesIn(n.id)} />
+                      <BookmarkCountMark count={bookmarksIn(n.id)} />
                     </span>
                   </button>
                 </foreignObject>

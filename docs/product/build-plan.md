@@ -165,7 +165,8 @@ combined graph and code view in the browser app (ADPT-06, #97).
    Bookmarks screen with categories and Bookmark in the inspector. Moving a note or bookmark to another
    symbol, and notes on inner blocks shown in the code and on Notes (ADR-49), are built. Adding a note on
    an inner block from the symbol's Notes tab is built. Bookmark markers on graph nodes and
-   tree rows are built. Next: colours and markers on the Overview's boxes.
+   tree rows are built. The Overview's folder and file boxes show
+   their open notes and bookmarks. Next: a Flows screen on the execution flows API (ADR-51).
 
 ## Repository layout
 

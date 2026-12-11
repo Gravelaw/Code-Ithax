@@ -6,6 +6,7 @@ import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { localDate } from "../explorer/History.tsx";
 import { MoveTo } from "../notes/MoveTo.tsx";
+import { pathOf } from "../notes/marks.tsx";
 import { symbolName } from "../notes/NoteParts.tsx";
 
 export type Bookmark = components["schemas"]["BookmarkOut"];
@@ -49,6 +50,42 @@ export function BookmarkMark({ mark }: { mark?: Bookmark }) {
       title={words}
     >
       ★
+    </span>
+  );
+}
+
+export type BookmarkCount = { count: number; review: number };
+
+/** How many bookmarks fall in each box, for the Overview: `boxOf` gives the box of a symbol's file. */
+export function countBookmarks(items: Bookmark[], boxOf: (path: string) => string): Map<string, BookmarkCount> {
+  const out = new Map<string, BookmarkCount>();
+  for (const b of items) {
+    const path = pathOf(b.anchor_symbol);
+    if (path === undefined) continue;
+    const key = boxOf(path);
+    const c = out.get(key) ?? { count: 0, review: 0 };
+    out.set(key, { count: c.count + 1, review: c.review + (b.anchor_state === "needs_review" ? 1 : 0) });
+  }
+  return out;
+}
+
+/** A bookmark count in words. */
+export function countWords(c: BookmarkCount): string {
+  return `${c.count} ${c.count === 1 ? "bookmark" : "bookmarks"}${c.review ? `, ${c.review} needing review` : ""}`;
+}
+
+/** A star with the number of bookmarks in a file or folder; in the warning colour when some need review. */
+export function BookmarkCountMark({ count }: { count?: BookmarkCount }) {
+  if (!count || count.count === 0) return null;
+  const words = countWords(count);
+  return (
+    <span
+      className={count.review ? "cx-note-mark cx-note-mark-review" : "cx-note-mark"}
+      role="img"
+      aria-label={words}
+      title={words}
+    >
+      ★{count.count}
     </span>
   );
 }
