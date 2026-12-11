@@ -1140,13 +1140,24 @@ class Store:
             )
 
     def keep_history(self, line: Sequence[str]) -> int:
-        """Forget walked commits that are no longer on HEAD's first-parent line (``line``: amended,
-        rebased, reset away) and what they did; the number forgotten."""
+        """Forget walked commits that are no longer on HEAD's first-parent line (``line``, newest first:
+        amended, rebased, reset away) and what they did, and give the rest their place on it now (it
+        grows at the root when a shallow clone is deepened); the number forgotten."""
         with self.tx() as c:
-            c.execute("CREATE TEMP TABLE IF NOT EXISTS history_line(rev TEXT PRIMARY KEY)")
+            c.execute("CREATE TEMP TABLE IF NOT EXISTS history_line(rev TEXT PRIMARY KEY, seq INTEGER NOT NULL)")
             c.execute("DELETE FROM history_line")
-            c.executemany("INSERT OR IGNORE INTO history_line(rev) VALUES (?)", [(r,) for r in line])
-            gone = [r[0] for r in c.execute("SELECT rev FROM history_commits WHERE rev NOT IN history_line")]
+            c.executemany(
+                "INSERT OR IGNORE INTO history_line(rev, seq) VALUES (?, ?)",
+                [(r, len(line) - 1 - i) for i, r in enumerate(line)],
+            )
+            c.execute(
+                """UPDATE history_commits SET seq = (SELECT l.seq FROM history_line l WHERE l.rev = history_commits.rev)
+                   WHERE rev IN (SELECT rev FROM history_line)"""
+            )
+            gone = [
+                r[0]
+                for r in c.execute("SELECT rev FROM history_commits WHERE rev NOT IN (SELECT rev FROM history_line)")
+            ]
             c.executemany("DELETE FROM symbol_history WHERE rev=?", [(r,) for r in gone])
             c.executemany("DELETE FROM history_commits WHERE rev=?", [(r,) for r in gone])
             c.execute("DELETE FROM history_line")
@@ -1853,6 +1864,24 @@ class Store:
         return [(r[0], unpack_lines(r[1]), float(r[2]), r[3], not r[4]) for r in rows]
 
     _LAST_RUN = "(SELECT {col} FROM test_runs r WHERE r.test_id=t.id ORDER BY r.rowid DESC LIMIT 1)"
+
+    def test_counts(self, prefix: str = "") -> dict[str, int]:
+        """How many discovered tests in files under ``prefix`` (a folder or file path; empty for all) have
+        each last result (passed, failed, skipped, error, or ``none`` for never ran), and how many are
+        broken, for test stats (STATS-05). A test with no file counts only when ``prefix`` is empty."""
+        status = self._LAST_RUN.format(col="status")
+        rows = self._read(
+            f"""SELECT COALESCE({status}, 'none') AS last, t.state = 'broken' AS broken, COUNT(*) AS n FROM tests t
+                WHERE ? = '' OR t.file = ? OR substr(t.file, 1, length(?) + 1) = ? || '/'
+                GROUP BY 1, 2""",
+            (prefix, prefix, prefix, prefix),
+        )
+        counts = dict.fromkeys(("passed", "failed", "skipped", "error", "none", "broken"), 0)
+        for r in rows:
+            counts[r["last"]] = counts.get(r["last"], 0) + int(r["n"])
+            if r["broken"]:
+                counts["broken"] += int(r["n"])
+        return counts
 
     def tests(
         self, framework: str | None = None, ids: Sequence[str] = (), last: str | None = None, limit: int = 1000,

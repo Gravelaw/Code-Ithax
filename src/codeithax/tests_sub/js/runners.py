@@ -27,6 +27,7 @@ from codeithax.tests_sub.js.common import (
     bin_argv,
     fold,
     istanbul_lines,
+    istanbul_statements,
     load_json,
     make_case,
     matches,
@@ -107,6 +108,14 @@ class JsRunner:
         for f in test_files:
             cov.pop(f, None)
         return cov
+
+    def parse_statements(self, raw: bytes | str, project: SubProject, test_files: Iterable[str] = ()) -> CoverageData:
+        """Statement lines per file, run or not, without `test_files` (ADR-39)."""
+        data = load_json(raw)
+        lines = istanbul_statements(data, project.root) if isinstance(data, dict) else {}
+        for f in test_files:
+            lines.pop(f, None)
+        return lines
 
     def all_results(self, data: Any, project: SubProject) -> list[TestResult]:
         """Every test the report names, before `select` keeps the ones asked for."""

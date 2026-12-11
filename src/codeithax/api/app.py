@@ -235,6 +235,12 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         folder or file that no test's fresh coverage holds, grouped by the function around them."""
         return await call(services.untested_lines, ws, prefix, limit, offset)
 
+    @app.get("/api/v1/ws/{ws}/tests/summary", response_model=m.TestSummaryOut)
+    async def test_summary(ws: str, prefix: str = "") -> dict[str, Any]:
+        """Test stats under a folder or file (STATS-05): tests by last result, the share of functions a test
+        is linked to, and the share of measured statement lines some test reaches."""
+        return await call(services.test_summary, ws, prefix)
+
     @app.get("/api/v1/ws/{ws}/tests/gaps", response_model=m.CoverageGapsOut)
     async def coverage_gaps(ws: str, prefix: str = "", limit: int = 100, offset: int = 0) -> dict[str, Any]:
         """Coverage gaps: functions and methods under a folder or file that no discovered test is linked to

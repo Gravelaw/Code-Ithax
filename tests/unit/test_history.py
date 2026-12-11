@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import subprocess
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -11,8 +14,9 @@ import pygit2
 import pytest
 
 from codeithax.core.errors import CodeIthaxError
-from codeithax.history import walker
-from codeithax.history.walker import HistoryError, walk
+from codeithax.history import source, walker
+from codeithax.history.source import HistoryError, open_source
+from codeithax.history.walker import walk
 from codeithax.index.indexer import default_adapters
 from codeithax.runner.jobs import JobContext
 from codeithax.services import history
@@ -311,6 +315,106 @@ def test_files_the_index_ignores_are_left_out(tmp_path: Path) -> None:
     assert _changes(tmp_path) == [("first", "added", "py:calc.py:add", None)]
 
 
+def _git(root: Path, *args: str, when: int = 1_700_000_000) -> str:
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "Dev",
+        "GIT_AUTHOR_EMAIL": "dev@example.invalid",
+        "GIT_COMMITTER_NAME": "Dev",
+        "GIT_COMMITTER_EMAIL": "dev@example.invalid",
+        "GIT_AUTHOR_DATE": f"{when} +0000",
+        "GIT_COMMITTER_DATE": f"{when} +0000",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+    out = subprocess.run(["git", *args], cwd=root, env=env, capture_output=True, text=True, check=True)
+    return out.stdout.strip()
+
+
+def _sha256_repo(root: Path) -> None:
+    """The same story as test_renames_and_moves_are_one_symbol, in a SHA-256 repository, with a merge."""
+    _git(root, "init", "-q", "--object-format=sha256", "-b", "main")
+    steps: list[tuple[str, dict[str, str | None]]] = [
+        ("first", {"calc.py": ADD + "\n\n" + SUB}),
+        ("rename", {"calc.py": ADD.replace("def add", "def plus") + "\n\n" + SUB}),
+        ("move", {"calc.py": ADD.replace("def add", "def plus"), "ops.py": SUB}),
+        ("rename file", {"ops.py": None, "minus.py": SUB}),
+    ]
+    for n, (message, files) in enumerate(steps):
+        for name, text in files.items():
+            if text is None:
+                _git(root, "rm", "-q", name)
+            else:
+                (root / name).write_text(text)
+                _git(root, "add", name)
+        _git(root, "commit", "-q", "-m", message, when=1_700_000_000 + n)
+    _git(root, "checkout", "-q", "-b", "side")
+    (root / "minus.py").write_text(SUB.replace("a - b", "b - a"))
+    _git(root, "commit", "-q", "-am", "side edit", when=1_700_000_010)
+    _git(root, "checkout", "-q", "main")
+    _git(root, "merge", "-q", "--no-ff", "-m", "merge side", "side", when=1_700_000_011)
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs the git program")
+def test_a_sha256_repository_is_read_with_the_git_program(tmp_path: Path, services: Services) -> None:
+    try:
+        _git(tmp_path, "init", "-q", "--object-format=sha256", str(tmp_path / "probe"))
+    except subprocess.CalledProcessError:
+        pytest.skip("git without SHA-256 support")
+        pytest.skip("git without SHA-256 support")
+    root = tmp_path / "repo"
+    root.mkdir()
+    _sha256_repo(root)
+    with pytest.raises(pygit2.GitError):  # what this pygit2 cannot do, so the fallback is what runs
+        pygit2.Repository(str(root))
+    assert type(open_source(root)).__name__ == "_GitProgram"
+    assert _changes(root) == [
+        ("merge side", "modified", "py:minus.py:sub", None),
+        ("rename file", "moved", "py:minus.py:sub", "py:ops.py:sub"),
+        ("move", "moved", "py:ops.py:sub", "py:calc.py:sub"),
+        ("rename", "renamed", "py:calc.py:plus", "py:calc.py:add"),
+        ("first", "added", "py:calc.py:add", None),
+        ("first", "added", "py:calc.py:sub", None),
+    ]
+    wid = str(services.open_workspace(root)["id"])
+    assert _walk(services, wid)["commits"] == 5
+    items = services.get_history(wid, "py:minus.py:sub")["items"]
+    assert [i["message"] for i in items] == ["merge side", "rename file", "move", "first"]
+    assert len(items[0]["rev"]) == 64 and items[0]["author"] == "Dev"
+    assert items[-1]["time"] == "2023-11-14T22:13:20+00:00"
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs the git program")
+def test_both_sources_tell_the_same_story(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    r = Repo(tmp_path)
+    r.commit("first line\nwraps here", {"calc.py": ADD + "\n\n" + SUB, "data.bin": "\0\1\2"})
+    r.commit("rename", {"calc.py": ADD.replace("def add", "def plus") + "\n\n" + SUB})
+    r.commit("move", {"calc.py": ADD.replace("def add", "def plus"), "ops.py": SUB})
+    r.commit("rename file", {"ops.py": None, "minus.py": SUB})
+    r.commit("drop", {"minus.py": None})
+
+    def story() -> list[tuple[object, ...]]:
+        return [
+            (c.rev, c.parent, c.time, c.author, c.message, c.seq, c.changes)
+            for c in walk(tmp_path, default_adapters(), set(), 9)
+        ]
+
+    by_pygit2 = story()
+    monkeypatch.setattr(walker, "open_source", lambda root: source._GitProgram(root, "forced"))
+    by_git = story()
+    assert by_git == by_pygit2 and len(by_git) == 5
+    assert by_git[-1][3:5] == ("Dev", "first line")
+    git = source._GitProgram(tmp_path, "forced")
+    blob = r.repo.revparse_single("HEAD~4:data.bin").id
+    assert git.blob(str(blob)) is None and git.blob("0" * 40) is None  # binary, missing
+    git.close()
+
+
+def test_an_empty_repository_has_no_history(tmp_path: Path) -> None:
+    Repo(tmp_path)
+    assert _changes(tmp_path) == []
+
+
 def _stop_after(calls: int) -> Callable[[], bool]:
     seen = [0]
 
@@ -346,7 +450,7 @@ def test_a_cancelled_walk_keeps_what_it_read_and_the_next_goes_on(
 def test_large_binary_and_unreadable_files_are_left_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from codeithax.lang.python.adapter import PythonAdapter
 
-    monkeypatch.setattr(walker, "MAX_BLOB", 500)
+    monkeypatch.setattr(source, "MAX_BLOB", 500)
     real = PythonAdapter.extract
 
     def extract(self: PythonAdapter, rel: str, src: bytes) -> object:
@@ -384,3 +488,167 @@ def test_past_the_pair_limit_only_hash_and_shape_pair(tmp_path: Path, monkeypatc
         ("rename and edit", "added", "py:calc.py:plus", None),
         ("rename and edit", "deleted", "py:calc.py:add", None),
     ]
+
+
+def test_a_file_unreadable_for_a_while_keeps_its_timeline(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codeithax.lang.python.adapter import PythonAdapter
+
+    monkeypatch.setattr(source, "MAX_BLOB", 500)
+    real = PythonAdapter.extract
+
+    def extract(self: PythonAdapter, rel: str, src: bytes) -> object:
+        if b"broken" in src:
+            raise RuntimeError("adapter bug")
+        return real(self, rel, src)
+
+    monkeypatch.setattr(PythonAdapter, "extract", extract)
+    r = Repo(tmp_path)
+    r.commit("first", {"calc.py": ADD})
+    r.commit("too large", {"calc.py": ADD + "\n# " + "x" * 600 + "\n"})
+    r.commit("small again", {"calc.py": ADD + "\n# small\n"})
+    r.commit("breaks the adapter", {"calc.py": ADD + "\n# broken\n"})
+    r.commit("mended", {"calc.py": ADD})
+    r.commit("edit", {"calc.py": ADD.replace("a + b", "b + a")})
+    assert _changes(tmp_path) == [
+        ("edit", "modified", "py:calc.py:add", None),
+        ("first", "added", "py:calc.py:add", None),
+    ]
+    wid = str(services.open_workspace(tmp_path)["id"])
+    _walk(services, wid)
+    items = services.get_history(wid, "py:calc.py:add")["items"]
+    assert [i["message"] for i in items] == ["edit", "first"]
+
+
+def _clone(src: Path, dst: Path, *args: str) -> None:
+    _git(src.parent, "clone", "-q", *args, src.resolve().as_uri(), str(dst))
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs the git program")
+@pytest.mark.parametrize("by", ["pygit2", "git"])
+def test_a_shallow_clone_waits_for_its_oldest_commit_and_deepening_reorders(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch, by: str
+) -> None:
+    if by == "git":
+        monkeypatch.setattr(walker, "open_source", lambda root: source._GitProgram(root, "forced"))
+    origin = tmp_path / "origin"
+    r = Repo(origin)
+    r.commit("first", {"calc.py": ADD})
+    r.commit("comment", {"calc.py": "# calc\n" + ADD})
+    r.commit("edit", {"calc.py": "# calc\n" + ADD.replace("a + b", "b + a")})
+    r.commit("edit again", {"calc.py": "# calc\n" + ADD.replace("a + b", "b + a + 0")})
+    clone = tmp_path / "clone"
+    _clone(origin, clone, "--depth", "2")
+    line = walker.first_parents(clone)
+    assert [(c.message, c.boundary) for c in line] == [("edit again", False), ("edit", True)]
+    wid = str(services.open_workspace(clone)["id"])
+    assert _walk(services, wid)["commits"] == 1  # "edit" waits: its parent is not here
+    assert [i["message"] for i in services.get_history(wid, "py:calc.py:add")["items"]] == ["edit again"]
+    _git(clone, "fetch", "-q", "--unshallow")
+    assert _walk(services, wid)["commits"] == 3
+    items = services.get_history(wid, "py:calc.py:add")["items"]
+    assert [(i["message"], i["change"]) for i in items] == [
+        ("edit again", "modified"),  # its place on the line moved from 1 to 3 when the clone deepened
+        ("edit", "modified"),
+        ("first", "added"),
+    ]
+    assert services.workspaces.get(wid).store.walked_count() == 4
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs the git program")
+@pytest.mark.parametrize("by", ["pygit2", "git"])
+def test_a_shallow_clone_that_reaches_the_root_reads_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, by: str
+) -> None:
+    if by == "git":
+        monkeypatch.setattr(walker, "open_source", lambda root: source._GitProgram(root, "forced"))
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    _git(origin, "init", "-q", "--object-format=sha1", "-b", "main")
+    (origin / "calc.py").write_text(ADD)
+    _git(origin, "add", "calc.py")
+    _git(origin, "commit", "-q", "-m", "A", when=1_700_000_001)
+    _git(origin, "commit", "-q", "--allow-empty", "-m", "B", when=1_700_000_002)
+    _git(origin, "checkout", "-q", "-b", "side", "HEAD~1")
+    for n in range(5):
+        _git(origin, "commit", "-q", "--allow-empty", "-m", f"s{n}", when=1_700_000_010 + n)
+    _git(origin, "checkout", "-q", "main")
+    _git(origin, "merge", "-q", "--no-ff", "-m", "M", "side", when=1_700_000_020)
+    clone = tmp_path / "clone"
+    _clone(origin, clone, "--depth", "4")
+    assert len((clone / ".git" / "shallow").read_text().split()) == 1  # the side branch is cut, not the root
+    assert [(c.message, c.boundary) for c in walker.first_parents(clone)] == [
+        ("M", False),
+        ("B", False),
+        ("A", False),
+    ]
+    assert _changes(clone) == [("A", "added", "py:calc.py:add", None)]
+
+
+def _signed_commit(root: Path) -> None:
+    """Points HEAD at a copy of its commit that carries a (bogus) signature header."""
+    raw = _git(root, "cat-file", "commit", "HEAD")
+    head, _, message = raw.partition("\n\n")
+    sig = "gpgsig -----BEGIN PGP SIGNATURE-----\n \n AAAA\n -----END PGP SIGNATURE-----"
+    path = root / "signed.txt"
+    path.write_text(f"{head}\n{sig}\n\n{message}\n")
+    rev = _git(root, "hash-object", "-w", "-t", "commit", str(path))
+    path.unlink()
+    _git(root, "update-ref", "HEAD", rev)
+
+
+@pytest.mark.skipif(shutil.which("git") is None or os.name == "nt", reason="needs git and a shell script")
+def test_the_git_program_runs_no_program_the_repository_names(tmp_path: Path) -> None:
+    r = Repo(tmp_path / "repo")
+    r.commit("first", {"calc.py": ADD})
+    root = tmp_path / "repo"
+    _signed_commit(root)
+    marker = tmp_path / "ran"
+    script = tmp_path / "gpg.sh"
+    script.write_text(f"#!/bin/sh\ntouch {marker}\nexit 1\n")
+    script.chmod(0o755)
+    for key, value in [("log.showSignature", "true"), ("gpg.program", str(script)), ("core.pager", str(script))]:
+        _git(root, "config", "--local", key, value)
+    _git(root, "log", "-1", "--format=%H")  # the setup does run it, through git's own log
+    assert marker.exists()
+    marker.unlink()
+    git = source._GitProgram(root, "forced")
+    try:
+        line = git.line()
+        assert [c.message for c in line] == ["first"]
+        git.changes(line[0])
+    finally:
+        git.close()
+    assert not marker.exists()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs the git program")
+def test_a_partial_clone_is_not_fetched_from_while_reading(tmp_path: Path) -> None:
+    r = Repo(tmp_path / "origin")
+    r.commit("first", {"calc.py": ADD})
+    r.commit("second", {"calc.py": ADD + "\n\n" + SUB})
+    origin = tmp_path / "origin"
+    _git(origin, "config", "uploadpack.allowFilter", "true")
+    clone = tmp_path / "clone"
+    _clone(origin, clone, "--filter=blob:none", "--no-checkout")
+
+    def missing() -> int:
+        out = _git(clone, "rev-list", "--objects", "--all", "--missing=print")
+        return sum(1 for line in out.splitlines() if line.startswith("?"))
+
+    before = missing()
+    assert before > 0
+    version = source._git_version(_git(clone, "version").encode())
+    if version < source.LAZY_FETCH_OFF:
+        with pytest.raises(HistoryError, match="partial clone"):
+            source._GitProgram(clone, "forced")
+    else:
+        git = source._GitProgram(clone, "forced")
+        try:
+            for c in git.line():
+                for f in git.changes(c):
+                    assert f.new_blob is None or git.blob(f.new_blob) is None
+        finally:
+            git.close()
+    assert missing() == before

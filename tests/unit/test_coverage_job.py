@@ -233,6 +233,25 @@ def test_coverage_of_one_js_test_is_not_given_to_its_siblings(
     assert status["js:twice.js:half"] == "failing" and status["js:twice.js:twice"] == "not_run"
 
 
+def test_two_frameworks_measuring_one_file_add_up_its_statement_lines(
+    project: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A file two frameworks measure in one job (a header built into two programs) keeps both lists of lines.
+    lines = {"calc.py": [99], "twice.js": [2, 3]}
+    monkeypatch.setattr(FakeJest, "executable_lines", lambda self, p: lines, raising=False)
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    _done(services, wid, services.start_test_coverage(wid)["job_id"])
+    store = services.workspaces.get(wid).store
+    rows = {r[0]: unpack_lines(r[1]) for r in store._read("SELECT path, lines FROM executable_lines")}
+    assert rows["twice.js"] == [2, 3]
+    assert 99 in rows["calc.py"] and 2 in rows["calc.py"] and 7 in rows["calc.py"]  # jest's line and pytest's
+    # Through the service: jest's run of twice reached line 2 of twice.js, so only line 3 is left.
+    untested = {i["path"]: i for i in services.untested_lines(wid)["items"]}
+    assert (untested["twice.js"]["executable"], untested["twice.js"]["missing"]) == (2, [3])
+
+
 def test_coverage_of_a_changed_file_is_stale_until_measured_again(project: Path, services: Services) -> None:
     (project / "t").mkdir()
     (project / "t" / "a.test.js").write_text("import { twice } from '../twice.js';\ntest('twice', () => twice(1));\n")
@@ -592,6 +611,8 @@ async def test_lines_no_test_reaches(project: Path, services: Services) -> None:
     services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
     _done(services, wid, services.start_test_discovery(wid)["job_id"])
     assert services.untested_lines(wid)["files"] == 0  # nothing measured yet
+    before = services.test_summary(wid)
+    assert before["measured_files"] == 0 and before["line_share"] is None and before["tests"]["none"] >= 2
     _done(services, wid, services.start_test_coverage(wid)["job_id"])
 
     got = services.untested_lines(wid)
@@ -605,6 +626,21 @@ async def test_lines_no_test_reaches(project: Path, services: Services) -> None:
     }  # fmt: skip
     with pytest.raises(CodeIthaxError):
         services.untested_lines(wid, limit=0)
+
+    # Test stats (STATS-05): the same counts as the gaps and unreached views, and tests by last result.
+    assert services.test_summary(wid)["tests"]["passed"] == 0  # a coverage run stores no results
+    _done(services, wid, services.start_test_run(wid, ["pytest:test_util.py::test_used"])["job_id"])
+    stats = services.test_summary(wid)
+    gaps = services.coverage_gaps(wid)
+    assert (stats["functions"], stats["tested"]) == (gaps["functions"], gaps["functions"] - gaps["total"])
+    assert (stats["measured_files"], stats["executable"], stats["reached"]) == (2, 5, 3)
+    assert stats["line_share"] == 0.6 and stats["function_share"] == round(stats["tested"] / stats["functions"], 4)
+    every = sum(v for k, v in stats["tests"].items() if k != "broken")
+    assert every == services.list_tests(wid)["total"] and stats["tests"]["passed"] == 1
+    assert stats["tests"]["none"] == every - 1 and stats["tests"]["broken"] == 0
+    util = services.test_summary(wid, "/test_util.py/")
+    assert util["path_prefix"] == "test_util.py" and util["tests"]["passed"] == 1 and sum(util["tests"].values()) == 1
+    assert util["functions"] == 0 and util["function_share"] is None and util["line_share"] is None
 
     mcp = build_mcp(LocalBackend(services))
     res = await mcp.call_tool("untested_lines", {"workspace": wid, "path_prefix": "util.py"})
@@ -622,6 +658,8 @@ async def test_lines_no_test_reaches(project: Path, services: Services) -> None:
     try:
         over = await remote.call("untested_lines", workspace=wid, path_prefix="", limit=1, offset=0)
         assert over["total"] == 1 and over["items"][0]["path"] == "util.py"
+        summary = (await remote.client.get(f"/api/v1/ws/{wid}/tests/summary", params={"prefix": "util.py"})).json()
+        assert summary["executable"] == 3 and summary["reached"] == 1 and sum(summary["tests"].values()) == 0
     finally:
         await remote.client.aclose()
 
@@ -630,6 +668,14 @@ async def test_lines_no_test_reaches(project: Path, services: Services) -> None:
     _done(services, wid, services.start_test_discovery(wid)["job_id"])
     assert services.untested_lines(wid, "util.py")["items"][0]["missing"] == [2, 6, 7]
     (project / "test_util.py").write_text("from util import used\n\n\ndef test_used():\n    assert used() == 1\n")
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+
+    # A test file that fails to collect counts as broken in the stats.
+    (project / "test_broken.py").write_text("def test_x(:\n")
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    broken = services.test_summary(wid, "test_broken.py")["tests"]
+    assert broken["broken"] == 1 and broken["none"] == 1
+    (project / "test_broken.py").unlink()
     _done(services, wid, services.start_test_discovery(wid)["job_id"])
 
     # The file changes: its lines are positions in old content, so it is out until measured again.
@@ -722,3 +768,34 @@ def test_agent_approvals_hold_across_link_changes_failed_starts_and_racing_asks(
     assert "not started: RuntimeError" in outcomes
     assert sum(o.startswith("still waiting") for o in outcomes) == 3
     assert outcomes[-1] == f"approval {got[0]} does not match"
+
+
+def test_old_requests_still_match_and_a_gone_test_spends_the_approval(project: Path, services: Services) -> None:
+    """A request stored before requests named their symbol still answers the same call; an allowed request
+    whose tests are gone cannot start on any retry, so it is not given back (ADR-37)."""
+    from codeithax.services import approvals as approvals_mod
+
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    store = services.workspaces.get(wid).store
+    add = "pytest:test_calc.py::test_add"
+    store.add_approval("old1", "mcp", "run_tests", json.dumps({"test_ids": [add], "with_coverage": False}))
+    store.decide_approval("old1", ("pending",), "allowed", "user")
+    assert approvals_mod._same(
+        {"test_ids": [add], "with_coverage": False}, {"symbol_id": None, "test_ids": [add], "with_coverage": False}
+    )
+    started = services.agent_run_tests(wid, [add], approval_id="old1")
+    assert started["state"] == "started"
+    _done(services, wid, str(started["job_id"]))
+
+    aid = str(services.agent_run_tests(wid, symbol_id="py:calc.py:add")["approval_id"])
+    services.decide_approval(wid, aid, "allow")
+    (project / "test_calc.py").write_text("def test_other():\n    pass\n")
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])  # test_add is gone
+    with pytest.raises(CodeIthaxError) as e:
+        services.agent_run_tests(wid, symbol_id="py:calc.py:add", approval_id=aid)
+    assert e.value.code == "not_found" and "ask again" in e.value.detail
+    with pytest.raises(CodeIthaxError) as e:
+        services.agent_run_tests(wid, symbol_id="py:calc.py:add", approval_id=aid)
+    assert e.value.code == "not_approved"  # spent: no retry could have started it

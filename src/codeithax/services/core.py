@@ -854,7 +854,11 @@ class Services:
         try:
             job_id = str(start(wid, args["test_ids"], "agent")["job_id"])
         except Exception as e:
-            approvals.restore(ws, go)
+            stale = isinstance(e, CodeIthaxError) and e.code in {"not_found", "bad_request"}
+            if not stale:  # a retry may start it: the user's yes is given back
+                approvals.restore(ws, go)
+            elif go.approval_id and isinstance(e, CodeIthaxError):  # the allowed tests are gone: no retry can
+                e.detail = f"{e.detail}; ask again without approval_id"  # start it
             why = e.code if isinstance(e, CodeIthaxError) else type(e).__name__
             ws.store.log_agent_activity(client, "run_tests", json.dumps(args, sort_keys=True), f"not started: {why}")
             raise
@@ -917,6 +921,13 @@ class Services:
         ws = self.workspaces.get(wid)
         with ws.store.snapshot():
             return testing.links_of(ws, test_id)
+
+    def test_summary(self, wid: str, path_prefix: str = "") -> dict[str, Any]:
+        """Test stats under a folder or file: tests by last result, tested function share and line share
+        where coverage was measured (STATS-05)."""
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return testing.summary(ws, path_prefix)
 
     def coverage_gaps(self, wid: str, path_prefix: str = "", limit: int = 100, offset: int = 0) -> dict[str, Any]:
         """Functions and methods no discovered test is linked to, under a folder or file (TEST-07)."""

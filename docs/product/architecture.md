@@ -38,7 +38,7 @@ The backend is Python 3.12+ and the frontend is TypeScript with React. Versions 
 | MCP | mcp (official SDK), MCPServer class | 2.3+, below 3 | Current protocol; stdio and Streamable HTTP |
 | File watching | watchfiles | latest | Rust-backed, debounced events |
 | Ignore rules | pathspec | latest | .gitignore matching |
-| Git | pygit2 | latest | Fast history walks without shelling out |
+| Git | pygit2 | latest | Fast history walks without shelling out; the `git` program for SHA-256 repositories, which libgit2 cannot open yet |
 | Structural diff | difftastic (CLI) | latest | tree-sitter-based diffs per symbol |
 | Python coverage | coverage.py (the project's own, started by our pytest plugin) | latest | Per-test contexts in one run (ADR-32 amendment 2) |
 | Frontend | React + TypeScript + Vite | latest | Standard, fast build |
@@ -348,7 +348,7 @@ If no step matches with confidence, the note's state becomes needs\_review. It i
 
 ### Change tracking
 
-- **Committed history.** A `history.walk` job walks commits with pygit2 along HEAD's first-parent line (newest first, each against its first parent, up to a limit; a commit read once is never read again, and one rewritten or reset away is forgotten; files the index ignores are left out). For each commit it re-parses only touched files on both sides, computes symbols and body hashes, and writes rows to symbol\_history: added, modified, moved, renamed or deleted. A symbol that leaves and one that appears in the same commit are paired by fingerprint (same body hash, the same tokens with their own names set aside, or tokens at least 0.8 alike), so a timeline survives a rename or a move; the timeline query follows `old_symbol_id` back. The walk runs no project code, so it needs no trust. libgit2 cannot open SHA-256 repositories yet; the job fails with that message there (ADR-38).
+- **Committed history.** A `history.walk` job walks commits with pygit2 along HEAD's first-parent line (newest first, each against its first parent, up to a limit; a commit read once is never read again, and one rewritten or reset away is forgotten; files the index ignores are left out). For each commit it re-parses only touched files on both sides, computes symbols and body hashes, and writes rows to symbol\_history: added, modified, moved, renamed or deleted. A symbol that leaves and one that appears in the same commit are paired by fingerprint (same body hash, the same tokens with their own names set aside, or tokens at least 0.8 alike), so a timeline survives a rename or a move; the timeline query follows `old_symbol_id` back. The walk runs no project code, so it needs no trust. libgit2 cannot open SHA-256 repositories yet; for those the walker reads the same facts through the `git` program's plumbing (`log`, `diff-tree`, `cat-file --batch`), with a filtered environment and no global configuration (ADR-38).
 - **Live edits.** Every index event compares new body hashes with the last committed ones. Changed symbols get an "uncommitted" entry.
 - **Diffs.** A symbol diff takes the symbol's text at two revisions and runs difftastic on just those spans.
 - **Hotspots.** Change count over a window multiplied by symbol size (lines) or branch count gives a hotspot score.
@@ -422,6 +422,7 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/approvals?state=&limit=, POST /ws/{ws}/approvals/{id}?decision=allow\|deny | Agent requests and the user's answer; `approval.requested` and `approval.decided` events; `conflict` when already answered (ADR-37). No MCP tool reaches these |
 | GET /ws/{ws}/tests/unreached?prefix=&limit=&offset= | Lines no test reaches (TEST-07, ADR-39): per measured application file unchanged since, its statement lines no test's fresh coverage holds, under the innermost function, with `files`, `executable`, `reached` and `total` (MCP `untested_lines`) |
 | GET /ws/{ws}/tests/gaps?prefix=&limit=&offset= | Coverage gaps (TEST-07): functions and methods of application code under a folder or file that no discovered test is linked to, by path and line, with `functions`, `tested` and `total` (untested) (MCP `coverage_gaps`) |
+| GET /ws/{ws}/tests/summary?prefix= | Test stats (STATS-05): `tests` (counts by last result: passed, failed, skipped, error, none; and broken), `functions`, `tested`, `function_share`, `measured_files`, `executable`, `reached`, `line_share` (a share is null when there is nothing to count) |
 | POST /ws/{ws}/blocks/{id}/run | Run a block with inputs |
 | GET, POST, PATCH, DELETE /ws/{ws}/notes | Notes |
 | POST /ws/{ws}/history/walk?limit=, GET /ws/{ws}/history?id=&limit= | Read commits not read before into per-symbol changes, as a `history.walk` job (no trust needed); one symbol's timeline, newest first, followed back past renames and moves, with `walked` (commits read so far) (ADR-38; MCP `walk_history`, `get_history`) |

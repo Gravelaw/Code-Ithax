@@ -75,9 +75,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
    `/tests/coverage` (state.db version 5, #127). MCP `list_tests`, `get_tests_for`,
    `get_code_for_test` and `coverage_gaps`, and `GET /tests/gaps` (TEST-07, #128). MCP
    `run_tests` under a per-folder agent policy set with `codeithax policy`, approvals over REST (ADR-37,
-   #132, #135). In review: lines no test reaches for pytest (`GET /tests/unreached`, MCP `untested_lines`,
-   ADR-39, state.db version 6). Next: statement lines from JS and C++ coverage; test stats (STATS-05);
-   calls seen in JS and C++ runs. The JavaScript and C++ test adapters are other lanes' work, on the same interface.
+   #132, #135). Lines no test reaches for pytest (`GET /tests/unreached`, MCP `untested_lines`,
+   ADR-39, state.db version 6, #137). Statement lines from JS and C++ coverage (#140). In review: test
+   stats for a folder or file (`GET /tests/summary`, STATS-05). Next: calls seen in JS and C++ runs. The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 
 **JS test lane** (Phase 2, parallel to the backend lane)
 
@@ -107,11 +107,15 @@ combined graph and code view in the browser app (ADPT-06, #97).
    chosen run or coverage run of a C++ test got no name back from the store and could not run; c8 and
    Jest's v8 coverage counted blank lines and the header of a function that never ran. Known limit
    kept: `vitest list` leaves out skipped tests, so they are not discovered.
-2. In review: Phase 3 history walker (HIST-01, HIST-04; ADR-38): per-symbol history from git with
+2. Done (#138): Phase 3 history walker (HIST-01, HIST-04; ADR-38): per-symbol history from git with
    pygit2, renames and moves paired by fingerprint, `history_commits` in state.db (version 7), `POST /history/walk`, `GET /history`, MCP
    `walk_history` and `get_history`; with the #130 minors (unittest in G2; V8 line-form coverage of
-   `static` and TypeScript-modifier headers and of a line where an uncalled callback ends). Next:
-   live uncommitted changes per symbol (HIST-02), structural diffs (HIST-03), hotspots (HIST-05).
+   `static` and TypeScript-modifier headers and of a line where an uncalled callback ends).
+3. In review: history of SHA-256 repositories (Code-Ithax's own is one; libgit2 cannot open them)
+   through the `git` program (`log`, `diff-tree`, `cat-file --batch`; ADR-38), with the #138 minors:
+   a file unreadable on one side is left out, and a shallow clone's oldest commit waits for its
+   parent. Next: live uncommitted changes per symbol (HIST-02), structural diffs (HIST-03), hotspots
+   (HIST-05).
 
 **Frontend lane** (restarted by the owner)
 
