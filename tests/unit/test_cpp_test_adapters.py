@@ -376,7 +376,10 @@ def test_gtest_commands_that_do_more_than_pick_tests_are_left_to_ctest(
 @pytest.mark.parametrize(
     ("args", "kept"),
     [
-        (["adds two numbers", "--reporter", "console", "--out=x.txt"], True),  # as catch_discover_tests writes
+        (["adds two numbers", "", ""], True),  # as catch_discover_tests writes it without REPORTER or OUTPUT_DIR
+        (["adds two numbers", "--reporter junit", "--out out/adds.xml"], True),  # and with them
+        (["adds two numbers", "--reporter", "console", "--out=x.txt"], True),
+        (["adds two numbers", "--data-dir fixtures"], False),
         (["--data-dir", "fixtures"], False),
     ],
 )

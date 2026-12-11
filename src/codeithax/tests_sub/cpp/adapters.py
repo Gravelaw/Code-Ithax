@@ -445,6 +445,8 @@ def _selects(kind: str, args: list[str]) -> bool:
         a = args[i]
         if a in _CATCH_VALUED:
             i += 1  # its value
+        elif " " in a and a.split(" ", 1)[0] in _CATCH_VALUED:
+            pass  # "--reporter junit", "--out dir/file": one argument each, as catch_discover_tests passes them
         elif a.startswith("-") and not a.startswith(tuple(f"{o}=" for o in _CATCH_VALUED if o.startswith("--"))):
             return False
         i += 1
