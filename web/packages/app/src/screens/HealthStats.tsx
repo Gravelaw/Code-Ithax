@@ -73,7 +73,7 @@ function WorkspaceHealth({ ws }: { ws: string }) {
             <div className="cx-kpi">
               <span className="cx-kpi-label">Unused functions</span>
               <span className="cx-kpi-value">{fmt.format(h.unused.count)}</span>
-              <span className="cx-faint">{where}, that nothing in the project uses</span>
+              <span className="cx-faint">{where}; nothing calls or uses them</span>
             </div>
             <div className="cx-kpi">
               <span className="cx-kpi-label">Unreadable files</span>
