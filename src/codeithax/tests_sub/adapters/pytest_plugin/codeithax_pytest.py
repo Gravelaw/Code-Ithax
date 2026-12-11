@@ -14,6 +14,24 @@ import os
 from typing import Any
 
 _OUT = os.environ.get("CODEITHAX_PYTEST_OUT")
+_IDS = os.environ.get("CODEITHAX_PYTEST_IDS")
+_worker = False  # under pytest-xdist, workers report to the controller, which writes the results
+
+
+def pytest_configure(config: Any) -> None:
+    global _worker
+    _worker = hasattr(config, "workerinput")
+
+
+def pytest_collection_modifyitems(session: Any, config: Any, items: list[Any]) -> None:
+    """A long selection comes as a file of node ids, not on the command line."""
+    if not _IDS:
+        return
+    with open(_IDS, encoding="utf-8") as fh:
+        keep = set(json.load(fh))
+    chosen = [i for i in items if i.nodeid in keep]
+    config.hook.pytest_deselected(items=[i for i in items if i.nodeid not in keep])
+    items[:] = chosen
 
 
 def _emit(obj: dict[str, Any]) -> None:
@@ -59,6 +77,8 @@ _pending: dict[str, dict[str, Any]] = {}
 
 
 def pytest_runtest_logreport(report: Any) -> None:
+    if _worker:
+        return
     # One result per test, written when the test finishes: the call phase's outcome, or setup's when it
     # failed or skipped; a failing teardown turns any of them into ``error``.
     if report.when == "call" or (report.when == "setup" and not report.passed):
@@ -69,12 +89,15 @@ def pytest_runtest_logreport(report: Any) -> None:
     elif report.when == "teardown" and report.failed:
         first = _pending.get(report.nodeid)
         res = _result(report, "error")
+        if first is not None and first["status"] == "failed":  # keep the test's own failure first
+            res["message"] = f"{first['message']}; teardown: {res['message']}"
+            res["stack"] = f"{first['stack']}\n\nteardown:\n{res['stack']}"
         res["duration_ms"] += first["duration_ms"] if first else 0
         _pending[report.nodeid] = res
 
 
 def pytest_runtest_logfinish(nodeid: str, location: Any) -> None:
-    if nodeid in _pending:
+    if not _worker and nodeid in _pending:
         _emit(_pending.pop(nodeid))
 
 

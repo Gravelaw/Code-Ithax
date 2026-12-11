@@ -163,6 +163,40 @@ class FileStatRow:
 
 
 @dataclass(frozen=True, slots=True)
+class TestRow:
+    """One discovered test, to store."""
+
+    id: str
+    symbol_id: str | None
+    runner_id: str  # what the framework runs it by (a pytest node id)
+    file: str
+    line: int | None
+    params: dict[str, str]
+    state: str  # runnable | broken
+    collect_error: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TestInfo:
+    """A stored test with its last result."""
+
+    id: str
+    symbol_id: str | None
+    framework: str
+    runner_id: str
+    file: str | None
+    line: int | None
+    params: dict[str, str]
+    subproject: str | None
+    state: str
+    collect_error: str | None
+    last_status: str | None
+    last_duration_ms: int | None
+    last_message: str | None
+    last_run_at: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class JobRow:
     id: str
     type: str
@@ -1414,6 +1448,108 @@ class Store:
         with self._lock:
             self._conn.execute("PRAGMA idx.wal_checkpoint(TRUNCATE)")
             self._conn.execute("PRAGMA main.wal_checkpoint(TRUNCATE)")
+
+    # ------------------------------------------------------------------ tests (state.db)
+    def replace_tests(self, framework: str, subproject: str, rows: Sequence[TestRow]) -> None:
+        """Replace what one framework discovered in one sub-project (TEST-01). Run history is kept.
+
+        A row's ``symbol_id`` is kept only when the index has that symbol; the index is read in the same
+        write transaction, so the link matches the index as it is now.
+        """
+        with self.tx() as c:
+            c.execute("DELETE FROM tests WHERE framework=? AND subproject=?", (framework, subproject))
+            known = {
+                str(r[0])
+                for r in c.execute(
+                    "SELECT si.s FROM idx.symbols sy JOIN idx.strs si ON si.id=sy.sid WHERE si.s IN "
+                    "(SELECT value FROM json_each(?))",
+                    (json.dumps(sorted({r.symbol_id for r in rows if r.symbol_id})),),
+                )
+            }
+            c.executemany(
+                "INSERT OR REPLACE INTO tests(id, symbol_id, framework, runner_id, file, line, params, subproject,"
+                " state, collect_error) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                [
+                    (
+                        r.id,
+                        r.symbol_id if r.symbol_id in known else None,
+                        framework,
+                        r.runner_id,
+                        r.file,
+                        r.line,
+                        json.dumps(r.params),
+                        subproject,
+                        r.state,
+                        r.collect_error,
+                    )
+                    for r in rows
+                ],
+            )
+
+    def record_test_result(
+        self, run_id: str, test_id: str, status: str, duration_ms: int, message: str | None, stack: str | None,
+        started_at: str,
+    ) -> None:  # fmt: skip
+        """One test's result in one run (TEST-05). A later report for the same test and run wins (a
+        teardown error after the call passed)."""
+        with self.tx() as c:
+            c.execute(
+                "INSERT OR REPLACE INTO test_runs(run_id, test_id, status, duration_ms, message, stack, started_at)"
+                " VALUES (?,?,?,?,?,?,?)",
+                (run_id, test_id, status, duration_ms, message, stack.encode("utf-8") if stack else None, started_at),
+            )
+
+    # The last result is the last one written: rowids only grow, and INSERT OR REPLACE gives a new one.
+    _LAST_RUN = "(SELECT {col} FROM test_runs r WHERE r.test_id=t.id ORDER BY r.rowid DESC LIMIT 1)"
+
+    def tests(
+        self, framework: str | None = None, ids: Sequence[str] = (), last: str | None = None, limit: int = 1000,
+        offset: int = 0,
+    ) -> tuple[list[TestInfo], int]:  # fmt: skip
+        """Discovered tests with their last result, and how many match. ``last`` filters on that result:
+        passed, failed, skipped, error, or ``none`` for tests that never ran."""
+        where, params = ["1=1"], []
+        if framework:
+            where.append("t.framework=?")
+            params.append(framework)
+        if ids:
+            where.append("t.id IN (SELECT value FROM json_each(?))")
+            params.append(json.dumps(list(ids)))
+        status = self._LAST_RUN.format(col="status")
+        if last == "none":
+            where.append(f"{status} IS NULL")
+        elif last:
+            where.append(f"{status}=?")
+            params.append(last)
+        cond = " AND ".join(where)
+        with self.snapshot():
+            total = int(self._read(f"SELECT COUNT(*) FROM tests t WHERE {cond}", params)[0][0])
+            rows = self._read(
+                f"""SELECT t.*, {status} AS last_status, {self._LAST_RUN.format(col="r.duration_ms")} AS last_ms,
+                      {self._LAST_RUN.format(col="r.message")} AS last_message,
+                      {self._LAST_RUN.format(col="r.started_at")} AS last_at
+                    FROM tests t WHERE {cond} ORDER BY t.file, t.line, t.id LIMIT ? OFFSET ?""",
+                (*params, limit, offset),
+            )
+        return [
+            TestInfo(
+                r["id"],
+                r["symbol_id"],
+                r["framework"],
+                r["runner_id"],
+                r["file"],
+                r["line"],
+                json.loads(r["params"] or "{}"),
+                r["subproject"],
+                r["state"],
+                r["collect_error"],
+                r["last_status"],
+                r["last_ms"],
+                r["last_message"],
+                r["last_at"],
+            )
+            for r in rows
+        ], total
 
     # ------------------------------------------------------------------ settings (state.db)
     def get_setting(self, key: str, default: str | None = None) -> str | None:

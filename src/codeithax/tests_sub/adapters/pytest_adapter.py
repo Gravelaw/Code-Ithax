@@ -23,6 +23,7 @@ from codeithax.lang.base import RunOptions, SubProject, TestCase, TestResult
 from codeithax.runner.limits import Limits, RunResult, run_limited
 
 PLUGIN_DIR = Path(__file__).parent / "pytest_plugin"
+_ARGS_LIMIT = 20_000
 _CONFIGS = ("pytest.ini", "conftest.py", "tox.ini", "setup.cfg")
 
 
@@ -43,6 +44,7 @@ class PytestAdapter:
         return _has_test_file(root)
 
     def _pytest(self, project: SubProject, args: list[str], out: Path, opts: RunOptions) -> RunResult:
+        """Run pytest; when ``ids.json`` sits beside ``out``, the plugin keeps only those tests."""
         cmd = [
             str(self.python),
             "-m",
@@ -70,6 +72,7 @@ class PytestAdapter:
             "VIRTUAL_ENV": str(prefix) if (prefix / "pyvenv.cfg").is_file() else "",
             "CONDA_PREFIX": str(prefix) if (prefix / "conda-meta").is_dir() else "",
             "CODEITHAX_PYTEST_OUT": str(out),
+            "CODEITHAX_PYTEST_IDS": str(out.parent / "ids.json") if (out.parent / "ids.json").exists() else "",
             "PYTHONDONTWRITEBYTECODE": "1",
         }
 
@@ -115,7 +118,15 @@ class PytestAdapter:
                 except Exception as e:  # the interpreter is gone, say: the caller hears of it below
                     failed.append(e)
 
-            args = ["-q", "--continue-on-collection-errors", *(t.id for t in tests)]
+            # Given tests are chosen by the plugin from a file of node ids, and only their files go on the
+            # command line: a stale id then just gets no result instead of failing the run, an id can't be
+            # read as an option, and a long selection fits a command line.
+            files = sorted({t.id.split("::")[0] for t in tests if (project.root / t.id.split("::")[0]).is_file()})
+            if tests:
+                (Path(tmp) / "ids.json").write_text(json.dumps([t.id for t in tests]), "utf-8")
+            if sum(len(f) + 1 for f in files) > _ARGS_LIMIT:  # Windows caps a command line at 32,767 characters
+                files = []
+            args = ["-q", "--continue-on-collection-errors", "--", *files]
             worker = threading.Thread(target=work, daemon=True)
             worker.start()
             expected = [t.id for t in tests]
@@ -143,10 +154,12 @@ class PytestAdapter:
             raise RuntimeError(f"pytest could not start: {failed[0]}")
         res = done[0]
         tail = (res.stderr or res.stdout).decode("utf-8", "replace").strip()[-2000:]
-        if not seen and not res.timed_out and res.returncode not in (0, 5):
+        if not seen and not tests and res.timed_out and not expected:
+            raise RuntimeError("the run was stopped or timed out before pytest collected the tests")
+        if not seen and not tests and not res.timed_out and res.returncode not in (0, 5):
             raise RuntimeError(f"pytest failed (exit {res.returncode}): {tail}")
         why = "the run was stopped or timed out" if res.timed_out else f"pytest exited first (exit {res.returncode})"
-        for test_id in expected:
+        for test_id in expected:  # requested tests that did not run, a stale node id among them, get the output
             if test_id not in seen:
                 seen.add(test_id)
                 yield TestResult(test_id, "error", 0, f"No result: {why}.", None if res.timed_out else tail or None)
