@@ -176,7 +176,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [x] C++ adapter (#55): includes, namespaces, classes, overload tags; compile_commands.json detection
 
-- [x] Jedi upgrade for Python edges (calls and reads, #38, #85; disputed edges: a low-confidence call Jedi checked and did not confirm); edge confidence filters in UI and MCP (#50, #62, #63)
+- [x] Jedi upgrade for Python edges (calls and reads, #38, #85; disputed edges: a low-confidence call Jedi checked and did not confirm); edge confidence filters in UI and MCP (#50, #62, #63); "Show disputed calls" in the Explorer's Confidence filter (#88 and the frontend PR after it)
 
 - [x] MCP tools: search_symbols, get_symbol, file_outline, module_graph, go_to_definition, find_references, get_callers, get_callees
 

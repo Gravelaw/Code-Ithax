@@ -24,6 +24,9 @@ const MEANS: Record<Confidence, string> = {
   low: "Low confidence: matched by name only.",
 };
 
+/** What "disputed" means, in the words every view uses. */
+export const DISPUTED = "Disputed: Jedi checked this call and could not confirm its target.";
+
 /** What a confidence level means for this edge: high edges from the parse tree are its structure
  * (a module or class containing what it defines), not a confirmed guess. */
 export function means(confidence: Confidence, resolver: string): string {
@@ -33,11 +36,24 @@ export function means(confidence: Confidence, resolver: string): string {
 }
 
 /** How sure the index is about one edge, and which resolver found it (ADR-04). */
-export function Evidence({ confidence, resolver, kind }: { confidence: Confidence; resolver: string; kind?: string }) {
+export function Evidence({
+  confidence,
+  resolver,
+  kind,
+  disputed = false,
+}: {
+  confidence: Confidence;
+  resolver: string;
+  kind?: string;
+  disputed?: boolean;
+}) {
   const mark = CONFIDENCE_MARK[confidence];
   const by = RESOLVER_WORDS[resolver] ?? resolver;
   return (
-    <span className="cx-faint cx-evidence" title={`${means(confidence, resolver)} Found by: ${by}.`}>
+    <span
+      className="cx-faint cx-evidence"
+      title={`${means(confidence, resolver)} Found by: ${by}.${disputed ? ` ${DISPUTED}` : ""}`}
+    >
       {mark && (
         <span className="cx-conf-mark" aria-hidden="true">
           {mark}
@@ -45,6 +61,7 @@ export function Evidence({ confidence, resolver, kind }: { confidence: Confidenc
       )}
       {kind && `${kind} · `}
       {confidence} · {by}
+      {disputed && " · disputed"}
     </span>
   );
 }

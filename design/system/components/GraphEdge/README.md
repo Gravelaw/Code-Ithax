@@ -23,6 +23,10 @@ the one edge-style table (spec: "Zoom levels and edges", VIEW-06).
 | `medium` (heuristic, resolved through imports) | `~` badge | as above |
 | `low` (heuristic guess, LLM suggestion) | `?` badge | 1px |
 
+- A **disputed** call (low confidence, and Jedi checked it and could not confirm it) is hidden unless
+  the person asks for it ("Show disputed calls"). Shown, it is dashed 3 3 with the `?` badge, its title
+  ends "· disputed", and list rows add "· disputed" after the resolver. A line that a folded box merges
+  is dashed only when every call it stands for is disputed; its title counts the disputed ones.
 - The colour is always `edge` (3:1 on every ground). Low confidence is never drawn fainter.
 - `selected` draws the edge in `accent`, 0.5 wider: use it for every edge of the selected node.
 - `count` sets the width (thicker for more calls) and shows a `CountPill`. This is for aggregated

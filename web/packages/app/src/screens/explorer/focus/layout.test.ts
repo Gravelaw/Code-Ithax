@@ -177,6 +177,20 @@ describe("class boxes", () => {
     expect([shut?.x, shut?.w, shut?.column]).toEqual([k1.x, k1.w, 1]);
   });
 
+  it("counts the disputed calls of a merged line and dashes it only when all are disputed", () => {
+    const shut = collapse("f", layout("f", nodes, edges), new Set(["1:x.py#py:x.py:K"]));
+    const call = (dst: string, disputed: boolean) => ({
+      ...e("f", dst),
+      confidence: "low" as const,
+      line: null,
+      disputed,
+    });
+    const some = foldLines([call("k1", true), call("k2", false)], shut.anchors);
+    expect([some[0]?.count, some[0]?.disputed]).toEqual([2, 1]);
+    const all = foldLines([call("k1", true), call("k2", true)], shut.anchors);
+    expect([all[0]?.count, all[0]?.disputed]).toEqual([2, 2]);
+  });
+
   it("names a parent by its id without the language and file", () => {
     expect(parentLabel("py:app/area.py:Shape.Inner")).toBe("Shape.Inner");
     expect(parentLabel("cpp:src/a.cpp:ns::Widget")).toBe("ns::Widget");
