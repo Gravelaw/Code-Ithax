@@ -1,0 +1,175 @@
+"""Change detection (ADPT-03, UC-09, ADR-51 addendum): from a symbol or a unified diff to the symbols it
+changes, their callers, the execution flows that reach them and the tests to run, coverage links first.
+
+A diff is read against the index as it is: its new-side line numbers are taken to be the indexed file's,
+as they are for uncommitted changes the watcher has indexed (``git diff`` of the working tree).
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from codeithax.core.errors import CodeIthaxError
+from codeithax.core.models import Confidence, EdgeKind
+from codeithax.services import testing
+from codeithax.services.flows import MAX_DEPTH
+from codeithax.services.workspaces import Workspace
+
+MAX_DIFF = 5 * 1024 * 1024
+_HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+_WHOLE = 0  # a deleted file: every symbol it had
+_TIERS = {"coverage": 0, "static": 1, "naming": 2, "reachable": 3}
+
+
+def _path(header: str) -> str | None:
+    name = header[4:].split("\t", 1)[0].strip()
+    if name == "/dev/null":
+        return None
+    return name[2:] if name[:2] in {"a/", "b/"} else name
+
+
+def parse_diff(text: str) -> dict[str, set[int]]:
+    """Path -> the new-side lines a unified diff adds, and for each removal the line it was removed
+    before; a deleted file maps to ``{0}`` (every symbol it had)."""
+    files: dict[str, set[int]] = {}
+    old: str | None = None
+    lines: set[int] | None = None
+    at = 0
+    for raw in text.splitlines():
+        if raw.startswith("--- "):
+            old, lines = _path(raw), None
+        elif raw.startswith("+++ "):
+            new = _path(raw)
+            target = new or old
+            if target is not None:
+                lines = files.setdefault(target, set())
+                if new is None:
+                    lines.add(_WHOLE)
+        elif (m := _HUNK.match(raw)) and lines is not None:
+            at = int(m.group(1))
+        elif lines is not None and _WHOLE not in lines and at:
+            if raw.startswith("+"):
+                lines.add(at)
+                at += 1
+            elif raw.startswith("-"):
+                lines.add(max(at, 1))  # the line now standing where it was
+            elif not raw.startswith("\\"):
+                at += 1
+    return files
+
+
+def _changed(ws: Workspace, files: dict[str, set[int]]) -> tuple[dict[str, list[int]], list[str]]:
+    """Changed symbol id -> its changed lines: for each line, the innermost symbol around it other than the
+    module, else the module; and the paths the index does not hold."""
+    spans = ws.store.symbol_spans(files)
+    out: dict[str, list[int]] = {}
+    for path, lines in files.items():
+        syms = spans.get(path, [])
+        for line in sorted(lines):
+            if line == _WHOLE:
+                for sid, _, _ in syms:
+                    out.setdefault(sid, [])
+                continue
+            around = sorted((b - a, not sid.endswith(":<module>"), sid) for sid, a, b in syms if a <= line <= b)
+            inner = [x for x in around if x[1]] or around
+            if inner:
+                out.setdefault(inner[0][2], []).append(line)
+    return out, sorted(p for p in files if p not in spans)
+
+
+def impact(
+    ws: Workspace,
+    symbol_id: str = "",
+    diff: str = "",
+    depth: int = 3,
+    min_confidence: Confidence = Confidence.MEDIUM,
+    limit: int = 500,
+) -> dict[str, Any]:
+    """What a change affects: ``changed`` symbols (``symbol_id``, or those a ``diff`` touches), their callers
+    within ``depth`` calls (``affected``, each with the changed symbol it reaches, ``via``), the entry points
+    among them (``flows``) and the ``tests`` to run. Tests come in tiers: ``coverage`` (their coverage ran a
+    changed symbol; ``stale`` when measured before the file last changed), ``static`` and ``naming`` (linked
+    to a changed symbol), ``reachable`` (linked to an affected caller, or one itself). At most ``limit``
+    callers; ``truncated`` says the cap cut the walk."""
+    if bool(symbol_id) == bool(diff):
+        raise CodeIthaxError("bad_request", "give symbol_id or diff, not both")
+    if not 1 <= depth <= MAX_DEPTH:
+        raise CodeIthaxError("bad_request", f"depth must be 1 to {MAX_DEPTH}")
+    if len(diff) > MAX_DIFF:
+        raise CodeIthaxError("bad_request", f"diff over {MAX_DIFF} bytes")
+    limit, store = max(1, min(limit, 2000)), ws.store
+    with store.snapshot():
+        if symbol_id:
+            if store.get_symbol(symbol_id) is None:
+                raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
+            changed: dict[str, list[int]] = {symbol_id: []}
+            unindexed: list[str] = []
+        else:
+            changed, unindexed = _changed(ws, parse_diff(diff))
+        rows = {s: store.get_symbol(s) for s in changed}
+        affected: dict[str, dict[str, Any]] = {}
+        via = {s: s for s in changed}
+        frontier, truncated = sorted(changed), False
+        for level in range(1, depth + 1):
+            reached: list[str] = []
+            for callee, e in store.edges_of(frontier, "in", (EdgeKind.CALLS,), min_confidence):
+                if e.other_id in via:
+                    continue
+                if len(affected) >= limit:
+                    truncated = True
+                    continue
+                via[e.other_id] = via[callee]
+                affected[e.other_id] = {
+                    "id": e.other_id, "name": e.other_name, "path": e.other_path, "kind": e.other_kind,
+                    "depth": level, "via": via[callee],
+                }  # fmt: skip
+                reached.append(e.other_id)
+            frontier = reached
+        entries = store.entries_of(via)
+        flows = [
+            {"entry": entry, "via": via[sid], "depth": affected[sid]["depth"] if sid in affected else 0}
+            for sid, found in sorted(entries.items())
+            for entry in found
+        ]
+        tests = _tests(ws, set(changed), set(affected))
+    return {
+        "changed": [
+            {"id": s, "name": r.name, "path": r.path, "kind": r.kind, "lines": changed[s]}
+            for s, r in sorted(rows.items())
+            if r is not None
+        ],
+        "unindexed": unindexed,
+        "affected": sorted(affected.values(), key=lambda a: (a["depth"], a["id"])),
+        "flows": flows,
+        "tests": tests,
+        "truncated": truncated,
+    }
+
+
+def _tests(ws: Workspace, changed: set[str], affected: set[str]) -> list[dict[str, Any]]:
+    """The discovered tests to run, each once, in its best tier."""
+    by_symbol, by_file, every = testing._tests_by_source(ws)
+    best: dict[str, tuple[int, str, str, bool]] = {}  # test id -> (tier, reason, via, stale)
+
+    def offer(test_id: str, reason: str, sid: str, stale: bool = False) -> None:
+        tier = (_TIERS[reason], stale)
+        if test_id in every and (test_id not in best or tier < (best[test_id][0], best[test_id][3])):
+            best[test_id] = (_TIERS[reason], reason, sid, stale)
+
+    for test_id, sid, stale in ws.store.coverage_tests(changed):
+        offer(test_id, "coverage", sid, stale)
+    for sid in sorted(changed | affected):
+        for src, path, _, _, how in ws.store.test_links(sid):
+            reason = "reachable" if sid in affected else "coverage" if how == "coverage" else how
+            if how == "coverage" and reason == "coverage":
+                continue  # read with stale rows above
+            for t in testing._linked(src, path, by_symbol, by_file):
+                offer(t.id, reason, sid)
+        if sid in affected:
+            for t in by_symbol.get(sid, []):
+                offer(t.id, "reachable", sid)
+    return [
+        {**testing._item(every[tid]), "reason": reason, "via": sid, "stale": stale}
+        for tid, (_, reason, sid, stale) in sorted(best.items(), key=lambda b: (b[1][0], b[1][3], b[0]))
+    ]

@@ -30,6 +30,7 @@ from codeithax.services import (
     flows,
     health,
     history,
+    impact,
     node_styles,
     notes,
     notes_share,
@@ -853,6 +854,21 @@ class Services:
         store = self.workspaces.get(wid).store
         floor = self._confidence(min_confidence)
         return flows.trace(store, entry_id, symbol_id, depth, floor, limit, kinds, include_disputed)
+
+    def impact(
+        self,
+        wid: str,
+        symbol_id: str = "",
+        diff: str = "",
+        depth: int = 3,
+        min_confidence: str = "medium",
+        limit: int = 500,
+    ) -> dict[str, Any]:
+        """Symbols, callers, flows and tests a symbol or a unified diff affects (ADPT-03, UC-09)."""
+        if symbol_id:
+            self._check_id(symbol_id)
+        floor = self._confidence(min_confidence)
+        return impact.impact(self.workspaces.get(wid), symbol_id, diff, depth, floor, limit)
 
     def file_outline(self, wid: str, path: str) -> dict[str, Any]:
         store = self.workspaces.get(wid).store

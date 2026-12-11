@@ -72,6 +72,7 @@ class RemoteBackend:
         "clusters": ("GET", "/api/v1/ws/{workspace}/clusters"),
         "entry_points": ("GET", "/api/v1/ws/{workspace}/flows"),
         "trace_flow": ("GET", "/api/v1/ws/{workspace}/flows/trace"),
+        "impact": ("POST", "/api/v1/ws/{workspace}/impact"),
         "focus_graph": ("GET", "/api/v1/ws/{workspace}/graph/focus"),
         "file_status": ("GET", "/api/v1/ws/{workspace}/files"),
         "start_index": ("POST", "/api/v1/ws/{workspace}/index"),
@@ -93,7 +94,7 @@ class RemoteBackend:
         "agent_add_note": ("POST", "/api/v1/ws/{workspace}/notes/agent-add"),
     }
     # Methods whose arguments go in a JSON body (test ids may hold commas).
-    BODY: ClassVar[frozenset[str]] = frozenset({"agent_run_tests", "agent_add_note"})
+    BODY: ClassVar[frozenset[str]] = frozenset({"agent_run_tests", "agent_add_note", "impact"})
     QUERY_NAMES: ClassVar[dict[str, str]] = {
         "query": "q",
         "symbol_id": "id",
@@ -497,6 +498,27 @@ def build_mcp(backend: Backend) -> MCPServer:
         return await backend.call(
             "trace_flow", workspace=workspace, entry_id=entry_id, symbol_id=symbol_id, depth=depth,
             min_confidence=min_confidence, limit=limit, kinds=kinds, include_disputed=include_disputed,
+        )  # fmt: skip
+
+    @mcp.tool(
+        description="What a change affects. Give symbol_id, or diff (a unified diff, e.g. `git diff` of the "
+        "working tree; its new-side lines are read against the index). Returns changed symbols, their callers "
+        "within depth calls (affected, each with the changed symbol it reaches as via), the entry points "
+        "among them (flows) and the tests to run, best first: coverage (ran a changed symbol; stale when "
+        "measured before the file last changed), static and naming (linked to a changed symbol), reachable "
+        "(linked to an affected caller). unindexed lists diff paths the index does not hold."
+    )
+    async def impact(
+        workspace: str,
+        symbol_id: str = "",
+        diff: str = "",
+        depth: int = 3,
+        min_confidence: str = "medium",
+        limit: int = 500,
+    ) -> Any:
+        return await backend.call(
+            "impact", workspace=workspace, symbol_id=symbol_id, diff=diff, depth=depth,
+            min_confidence=min_confidence, limit=limit,
         )  # fmt: skip
 
     @mcp.tool(

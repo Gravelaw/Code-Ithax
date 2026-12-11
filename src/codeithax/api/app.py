@@ -87,6 +87,14 @@ class SharingIn(BaseModel):
     enabled: bool
 
 
+class ImpactIn(BaseModel):
+    symbol_id: str = ""
+    diff: str = ""
+    depth: int = 3
+    min_confidence: str = "medium"
+    limit: int = 500
+
+
 class ClusterPatch(BaseModel):
     name: str | None = None  # '' gives back the computed name
     pinned: bool | None = None
@@ -602,6 +610,12 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         covered when a test ran it and each call observed when a test run saw it."""
         return await call(services.trace_flow, ws, entry, id, depth, min_confidence, limit, kinds, include_disputed)
 
+    @app.post("/api/v1/ws/{ws}/impact", response_model=m.ImpactOut)
+    async def impact(ws: str, body: ImpactIn) -> dict[str, Any]:
+        """What a symbol or a unified diff (new-side lines as indexed) affects: changed symbols, callers, entry
+        points and tests to run, coverage links first (ADPT-03)."""
+        return await call(services.impact, ws, body.symbol_id, body.diff, body.depth, body.min_confidence, body.limit)
+
     @app.patch("/api/v1/ws/{ws}/clusters/{cluster_id}", response_model=m.ClusterOut)
     async def update_cluster(ws: str, cluster_id: str, body: ClusterPatch) -> dict[str, Any]:
         """Rename a module cluster ('' gives back the computed name), or pin it so that it keeps its
@@ -626,6 +640,7 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         "update_cluster": services.update_cluster,
         "entry_points": services.entry_points,
         "trace_flow": services.trace_flow,
+        "impact": services.impact,
         "file_status": services.file_status,
         "start_index": services.start_index,
         "start_precise": services.start_precise,

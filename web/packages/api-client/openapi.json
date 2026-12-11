@@ -1,6 +1,37 @@
 {
   "components": {
     "schemas": {
+      "AffectedOut": {
+        "properties": {
+          "depth": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "via": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "path",
+          "kind",
+          "depth",
+          "via"
+        ],
+        "type": "object"
+      },
       "AgentAddNote": {
         "properties": {
           "approval_id": {
@@ -481,6 +512,36 @@
           "path",
           "kind",
           "depth"
+        ],
+        "type": "object"
+      },
+      "ChangedOut": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "path",
+          "kind",
+          "lines"
         ],
         "type": "object"
       },
@@ -1433,6 +1494,167 @@
           "symbol_id",
           "walked",
           "items"
+        ],
+        "type": "object"
+      },
+      "ImpactFlowOut": {
+        "properties": {
+          "depth": {
+            "type": "integer"
+          },
+          "entry": {
+            "$ref": "#/components/schemas/EntryOut"
+          },
+          "via": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry",
+          "via",
+          "depth"
+        ],
+        "type": "object"
+      },
+      "ImpactIn": {
+        "properties": {
+          "depth": {
+            "default": 3,
+            "type": "integer"
+          },
+          "diff": {
+            "default": "",
+            "type": "string"
+          },
+          "limit": {
+            "default": 500,
+            "type": "integer"
+          },
+          "min_confidence": {
+            "default": "medium",
+            "type": "string"
+          },
+          "symbol_id": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ImpactOut": {
+        "properties": {
+          "affected": {
+            "items": {
+              "$ref": "#/components/schemas/AffectedOut"
+            },
+            "type": "array"
+          },
+          "changed": {
+            "items": {
+              "$ref": "#/components/schemas/ChangedOut"
+            },
+            "type": "array"
+          },
+          "flows": {
+            "items": {
+              "$ref": "#/components/schemas/ImpactFlowOut"
+            },
+            "type": "array"
+          },
+          "tests": {
+            "items": {
+              "$ref": "#/components/schemas/ImpactTestOut"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "unindexed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "changed",
+          "unindexed",
+          "affected",
+          "flows",
+          "tests",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "ImpactTestOut": {
+        "properties": {
+          "file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "framework": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "symbol_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "via": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "symbol_id",
+          "framework",
+          "file",
+          "line",
+          "last_status",
+          "reason",
+          "via",
+          "stale"
         ],
         "type": "object"
       },
@@ -4991,6 +5213,55 @@
           }
         },
         "summary": "Walk History"
+      }
+    },
+    "/api/v1/ws/{ws}/impact": {
+      "post": {
+        "description": "What a symbol or a unified diff (new-side lines as indexed) affects: changed symbols, callers, entry\npoints and tests to run, coverage links first (ADPT-03).",
+        "operationId": "impact_api_v1_ws__ws__impact_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImpactIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImpactOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Impact"
       }
     },
     "/api/v1/ws/{ws}/index": {

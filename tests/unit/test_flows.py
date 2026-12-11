@@ -290,3 +290,49 @@ async def test_mcp_rest_and_the_stdio_proxy_serve_flows(flows: tuple[Services, s
     assert seen[0].path == "/api/v1/ws/w/flows" and seen[0].params["prefix"] == "app"
     assert seen[1].path == "/api/v1/ws/w/flows/trace" and seen[1].params["entry"] == "py:a.py:f"
     assert seen[1].params["kinds"] == "route"
+
+
+def test_the_step_cap_and_the_confidence_floor(flows: tuple[Services, str], monkeypatch: pytest.MonkeyPatch) -> None:
+    services, wid = flows
+    import codeithax.services.flows as flows_mod
+
+    monkeypatch.setattr(flows_mod, "MAX_NODES", 2)
+    fwd = services.trace_flow(wid, entry_id="py:app/api.py:items", depth=5)
+    assert len(fwd["flows"][0]["steps"]) == 2 and fwd["truncated"] is True
+    back = services.trace_flow(wid, symbol_id="py:app/store.py:write", depth=5)
+    assert back["truncated"] is True
+    monkeypatch.undo()
+    # A call bound by name only (low) is followed only when asked for.
+    ws = services.workspaces.get(wid)
+    (ws.root / "tools.py").write_text("def report():\n    write()\n\nif __name__ == '__main__':\n    report()\n")
+    index_workspace(ws.root, ws.store)
+    names = {f["entry"]["id"] for f in services.trace_flow(wid, symbol_id="py:app/store.py:write", depth=5)["flows"]}
+    assert "py:tools.py:<module>" not in names
+    low = services.trace_flow(wid, symbol_id="py:app/store.py:write", depth=5, min_confidence="low")
+    assert "py:tools.py:<module>" in {f["entry"]["id"] for f in low["flows"]}
+    with pytest.raises(CodeIthaxError, match="min_confidence"):
+        services.trace_flow(wid, symbol_id="py:app/store.py:write", min_confidence="some")
+
+
+def test_an_express_handler_in_another_file_is_the_route(tmp_path: Path) -> None:
+    root = tmp_path / "js"
+    root.mkdir()
+    (root / "package.json").write_text("{}")
+    (root / "users.js").write_text("function list(req, res) { return 1; }\nmodule.exports = { list };\n")
+    (root / "srv.js").write_text(
+        "const express = require('express');\nconst { list } = require('./users');\n"
+        "const app = express();\napp.get('/users', list);\n"
+    )
+    services = Services(workers=1)
+    try:
+        wid = str(services.open_workspace(root)["id"])
+        ws = services.workspaces.get(wid)
+        index_workspace(ws.root, ws.store)
+        (entry,) = services.entry_points(wid, kind="route")["entries"]
+        assert (entry["id"], entry["detail"], entry["declared_at"]) == (
+            "js:users.js:list",
+            "GET /users",
+            {"path": "srv.js", "line": 4},
+        )
+    finally:
+        services.close()
