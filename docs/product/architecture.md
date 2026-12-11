@@ -437,6 +437,7 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /jobs/{id} | Job status |
 | GET /ws/{ws}/stats?group\_by=&path=&rev= | Project statistics |
 | GET /ws/{ws}/stats/trend?limit= | Stats snapshots, one per commit, oldest first: `app` and `tests` totals, `symbols`, `test_counts`, `functions`, `tested`, `function_share`, `line_share` (STATS-08, ADR-42; MCP `get_stats_trend`) |
+| GET /ws/{ws}/stats/health?prefix=&limit= | Health counts under a folder or file: `cycles` (import cycles between files), `unused` (functions and methods nothing uses), `unreadable` (failed or parse errors), `notes_needing_review` (STATS-07, ADR-44; MCP `get_project_health`) |
 | POST /ws/{ws}/errors, GET /ws/{ws}/errors/{id} | Submit a trace; read its path, suspects and hypotheses |
 | POST /ws/{ws}/errors/{id}/explain, POST /ws/{ws}/errors/{id}/checks | LLM explanation on request; run a hypothesis check |
 | POST /ws/{ws}/summaries, GET /ws/{ws}/summaries/{id} | Start an LLM summary on request; read the draft for review |

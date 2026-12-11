@@ -61,8 +61,13 @@ async def test_health_counts(tmp_path: Path, services: Services) -> None:
     assert h["path_prefix"] == ""
     assert h["cycles"] == {"count": 1, "files": 2, "items": [{"files": ["pkg/a.py", "pkg/b.py"]}]}
     unused = [(i["path"], i["qualname"]) for i in h["unused"]["items"]]
-    assert unused == [("broken.py", "bad"), ("f.cpp", "g"), ("other.py", "stray"), ("pkg/b.py", "lonely"),
-                      ("pkg/b.py", "K.method")]  # fmt: skip  (by path and line)
+    assert unused == [
+        ("broken.py", "bad"),
+        ("f.cpp", "g"),
+        ("other.py", "stray"),
+        ("pkg/b.py", "lonely"),
+        ("pkg/b.py", "K.method"),
+    ]  # by path and line
     assert h["unused"]["count"] == 5
     assert h["unreadable"] == {
         "count": 1,

@@ -274,7 +274,6 @@ class ProjectHealthOut(BaseModel):
     notes_needing_review: int
 
 
-
 class UnreachedSymbolOut(BaseModel):
     id: str
     name: str
