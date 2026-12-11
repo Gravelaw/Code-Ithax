@@ -1670,6 +1670,39 @@ class Store:
             out.setdefault(r[0], []).append((r[1], r[2], r[3]))
         return out
 
+    def record_executable(self, run_id: str, lines: dict[str, list[int]], hashes: dict[str, bytes]) -> None:
+        """Store the statement lines of each file a coverage run measured (ADR-39), each with the content
+        hash of the file as the run saw it (none when unknown: stale from the start)."""
+        with self.tx() as c:
+            c.executemany(
+                "INSERT OR REPLACE INTO executable_lines(path, lines, file_hash, run_id) VALUES (?,?,?,?)",
+                [(path, pack_lines(ls), hashes.get(path), run_id) for path, ls in sorted(lines.items())],
+            )
+
+    def unreached(self, prefix: str) -> list[tuple[str, list[int], list[int]]]:
+        """(path, statement lines, lines a test reached) for each application file under ``prefix`` whose
+        statement lines are fresh, by path (TEST-07, ADR-39). Reached lines are the fresh coverage of
+        every discovered test in the file's symbols; test and generated files are left out."""
+        rows = self._read(
+            """SELECT el.path, el.lines, f.id FROM executable_lines el
+               JOIN idx.strs fp ON fp.s=el.path JOIN idx.files f ON f.path_sid=fp.id
+               WHERE el.file_hash = f.content_hash AND f.is_test_file = 0 AND f.is_generated = 0
+                 AND (? = '' OR fp.s = ? OR substr(fp.s, 1, length(?) + 1) = ? || '/')
+               ORDER BY el.path""",
+            (prefix, prefix, prefix, prefix),
+        )
+        reached: dict[int, set[int]] = {}
+        for file_id, blob in self._read(
+            f"""SELECT sy.file_id, cl.lines FROM coverage_links cl JOIN tests t ON t.id=cl.test_id
+                JOIN idx.strs si ON si.s=cl.symbol_id
+                JOIN idx.symbols sy ON sy.sid=si.id JOIN idx.files f ON f.id=sy.file_id
+                JOIN idx.strs fp ON fp.id=f.path_sid
+                WHERE {_FRESH} AND (? = '' OR fp.s = ? OR substr(fp.s, 1, length(?) + 1) = ? || '/')""",
+            (prefix, prefix, prefix, prefix),
+        ):
+            reached.setdefault(file_id, set()).update(unpack_lines(blob))
+        return [(path, unpack_lines(packed), sorted(reached.get(fid, ()))) for path, packed, fid in rows]
+
     def replace_coverage(
         self,
         test_id: str,
@@ -1797,16 +1830,14 @@ class Store:
         row = _first(self._read("SELECT * FROM approvals WHERE id=?", (approval_id,)))
         return dict(row) if row else None
 
-    def pending_approval(self, client: str, tool: str, arguments: str) -> dict[str, Any] | None:
-        """The pending request for the same call, so asking again does not queue a second prompt."""
-        row = _first(
-            self._read(
-                "SELECT * FROM approvals WHERE client=? AND tool=? AND arguments=? AND state='pending' "
-                "ORDER BY created_at DESC LIMIT 1",
-                (client, tool, arguments),
-            )
+    def pending_approvals(self, client: str, tool: str) -> list[dict[str, Any]]:
+        """Requests from ``client`` for ``tool`` still waiting for an answer, newest first. Read on the
+        writer, so a caller inside ``tx`` sees its own view."""
+        rows = self._own(
+            "SELECT * FROM approvals WHERE client=? AND tool=? AND state='pending' ORDER BY created_at DESC",
+            (client, tool),
         )
-        return dict(row) if row else None
+        return [dict(r) for r in rows]
 
     def approvals(self, state: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
         if state:
@@ -1838,6 +1869,14 @@ class Store:
         with self.tx() as c:
             cur = c.execute("UPDATE approvals SET state='expired' WHERE id=? AND state='allowed'", (approval_id,))
             return cur.rowcount == 1
+
+    def restore_approval(self, approval_id: str) -> None:
+        """Undo ``use_approval`` when the call it allowed did not start."""
+        with self.tx() as c:
+            c.execute(
+                "UPDATE approvals SET state='allowed' WHERE id=? AND state='expired' AND decided_by='user'",
+                (approval_id,),
+            )
 
     def expire_approvals(self, before: str) -> None:
         """Requests created before ``before`` (an ISO time) that are unanswered, or allowed and unused,

@@ -98,6 +98,9 @@ class TestAdapter(Protocol):
 
     # Optional (ADR-35): ``observed_calls(project) -> list[ObservedCall]``, the calls between project
     # functions seen by this adapter's last coverage run; an adapter that cannot see calls has none.
+    # Optional (ADR-39): ``executable_lines(project) -> CoverageData``, the lines of each project file
+    # that the last coverage run's tool counts as statements (what a test could reach, TEST-07); files
+    # it did not measure are left out. An adapter that cannot tell has none.
 
 
 @dataclass(slots=True)

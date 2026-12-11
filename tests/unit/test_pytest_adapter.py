@@ -344,6 +344,9 @@ def test_per_test_coverage_from_one_run(tmp_path: Path) -> None:
     assert got["test_shapes.py::test_three"] == {}  # a conftest fixture is test code
     assert got["test_helped.py::test_one"] == {}  # so is a helper under tests/
     assert "test_broken.py" not in got and not (root / ".coverage").exists()
+    # What a test could reach (ADR-39): coverage.py's statements less the lines that ran at import time
+    # (`def`, `from`), per measured project file; test code and helpers under tests/ are left out.
+    assert adapter.executable_lines(project) == {"calc.py": [2], "shapes.py": [5, 9]}
     # The same run saw the calls between project functions (ADR-35), test code included, each side named
     # by its code's file, first line (decorators included) and name; nothing from the environment,
     # pytest or the standard library (whose frozen modules have no file).
@@ -378,13 +381,36 @@ def test_coverage_needs_coverage_py_in_the_project(tmp_path: Path, monkeypatch: 
         adapter.batch_coverage(SubProject(root, ".", "python"), [], RunOptions())
 
 
+def test_multi_line_statements_count_on_their_first_line(tmp_path: Path) -> None:
+    """A statement over several lines ran when any of its lines ran, and counts on its first line, as
+    coverage.py's statements do: per-test lines and statement lines share one line space (ADR-39)."""
+    root = make_project(tmp_path / "p")
+    (root / "test_broken.py").unlink()
+    (root / "multi.py").write_text(
+        "def f(a, b):\n    if (\n        a\n        and b\n    ):\n        return g(\n            1,\n        )\n"
+        "    return 0\n\n\ndef g(x):\n    return x\n"
+    )
+    (root / "test_multi.py").write_text("from multi import f\n\n\ndef test_f():\n    assert f(1, 2) == 1\n")
+    project = SubProject(root, ".", "python")
+    adapter = PytestAdapter(venv_python(root))
+    got = adapter.batch_coverage(project, [Case("test_multi.py::test_f", "pytest", "test_multi.py")], RunOptions())
+    assert got is not None and got["test_multi.py::test_f"] == {"multi.py": [2, 6, 13]}
+    assert adapter.executable_lines(project)["multi.py"] == [2, 6, 9, 13]  # only `return 0` is left
+
+
 def test_coverage_of_xdist_workers_is_merged(tmp_path: Path) -> None:
     from codeithax.tests_sub.adapters.pytest_adapter import _coverage
 
     (tmp_path / "coverage").write_text("")  # the controller ran no test
-    (tmp_path / "coverage.gw0").write_text('{"tests": {"t.py::a": {"m.py": [2, 3]}}}')
-    (tmp_path / "coverage.gw1").write_text('{"tests": {"t.py::b": {"m.py": [3]}, "t.py::a": {"m.py": [1]}}}')
-    assert _coverage(tmp_path) == {"t.py::a": {"m.py": [1, 2, 3]}, "t.py::b": {"m.py": [3]}}
+    (tmp_path / "coverage.gw0").write_text(
+        '{"tests": {"t.py::a": {"m.py": [2, 3]}}, "executable": {"m.py": [2, 3, 5]}}'
+    )
+    (tmp_path / "coverage.gw1").write_text(
+        '{"tests": {"t.py::b": {"m.py": [3]}, "t.py::a": {"m.py": [1]}}, "executable": {"m.py": [1, 3], "n.py": [4]}}'
+    )
+    executable: dict[str, list[int]] = {}
+    assert _coverage(tmp_path, executable=executable) == {"t.py::a": {"m.py": [1, 2, 3]}, "t.py::b": {"m.py": [3]}}
+    assert executable == {"m.py": [1, 2, 3, 5], "n.py": [4]}  # each worker's statement lines, joined
     (tmp_path / "coverage.gw1").write_text('{"error": "coverage.py is not installed"}')
     with pytest.raises(RuntimeError, match="not installed"):
         _coverage(tmp_path)
