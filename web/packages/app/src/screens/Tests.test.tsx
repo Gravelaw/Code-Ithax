@@ -57,6 +57,8 @@ function setup(
     path?: string;
     closedWorkspace?: boolean;
     coverageError?: boolean;
+    flaky?: string[]; // ids the server calls flaky
+    historyError?: boolean;
   } = {},
 ) {
   const tests = opts.tests ?? TESTS;
@@ -68,7 +70,38 @@ function setup(
     const json = (() => {
       if (url.pathname === "/api/v1/hello") return { version: "0.1.0" };
       if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
+      if (url.pathname === "/api/v1/ws/w1/tests" && url.searchParams.get("last") === "flaky") {
+        const items = tests.filter((t) => (opts.flaky ?? []).includes(t.id));
+        return { total: items.length, offset: 0, items };
+      }
       if (url.pathname === "/api/v1/ws/w1/tests") return { total: tests.length, offset: 0, items: tests };
+      if (url.pathname === "/api/v1/ws/w1/tests/history") {
+        if (opts.historyError) return "404";
+        const test = url.searchParams.get("test") ?? "";
+        if (!test.includes("test_scale")) return { test_id: test, flaky: false, runs: [] };
+        return {
+          test_id: test,
+          flaky: (opts.flaky ?? []).includes(test),
+          runs: [
+            {
+              run_id: "r2",
+              status: "failed",
+              duration_ms: 1500,
+              message: "assert 4 == 5\nmore",
+              started_at: "2026-12-11T09:00:00+00:00",
+              code_rev: "abcdef0123456789",
+            },
+            {
+              run_id: "r1",
+              status: "passed",
+              duration_ms: 40,
+              message: null,
+              started_at: "2026-12-11T08:00:00+00:00",
+              code_rev: null,
+            },
+          ],
+        };
+      }
       if (
         url.pathname.endsWith("/tests/run") ||
         url.pathname.endsWith("/tests/discover") ||
@@ -237,6 +270,48 @@ describe("Tests screen", () => {
     expect(screen.queryByRole("button", { name: /test_scale/ })).toBeNull();
   });
 
+  it("shows flaky tests, tags them, and lists a test's runs with the code they ran on", async () => {
+    const user = userEvent.setup();
+    const scale = "pytest:tests/test_area.py::TestShape::test_scale[2]";
+    const { seen } = setup(undefined, { flaky: [scale] });
+    await screen.findByRole("region", { name: "tests/test_io.py" });
+    expect(await screen.findByRole("button", { name: /test_scale.*Flaky/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /test_total.*Flaky/ })).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Flaky" }));
+    expect(screen.queryByRole("region", { name: "tests/test_io.py" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: /test_scale/ }));
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    const runs = await within(inspector).findByRole("region", { name: "Run history" });
+    expect(await within(runs).findByText("Flaky: this test has passed and failed on the same code.")).toBeTruthy();
+    const items = within(within(runs).getByRole("list", { name: "Runs" })).getAllByRole("listitem");
+    expect(items[0]?.textContent).toContain("Failed");
+    expect(items[0]?.textContent).toContain("1.5 s · code version abcdef0");
+    expect(items[0]?.textContent).toContain("assert 4 == 5");
+    expect(items[0]?.textContent).not.toContain("more");
+    expect(items[1]?.textContent).toContain("Passed");
+    expect(items[1]?.textContent).toContain("40 ms · code version not recorded");
+    expect(
+      seen.some((x) => x.url.pathname.endsWith("/tests/history") && x.url.searchParams.get("test") === scale),
+    ).toBe(true);
+  });
+
+  it("says when no test is flaky, when a test has not run, and when its runs fail to load", async () => {
+    const user = userEvent.setup();
+    setup();
+    await screen.findByRole("region", { name: "tests/test_io.py" });
+    await user.click(screen.getByRole("radio", { name: "Flaky" }));
+    expect(screen.getByText("No flaky tests: none has passed and failed on the same code.")).toBeTruthy();
+    await user.click(screen.getByRole("radio", { name: "All" }));
+    await user.click(screen.getByRole("button", { name: /test_read/ }));
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    expect(await within(inspector).findByText("This test has not run yet.")).toBeTruthy();
+    cleanup();
+    setup(undefined, { historyError: true });
+    await user.click(await screen.findByRole("button", { name: /test_read/ }));
+    const again = screen.getByRole("complementary", { name: "Inspector" });
+    expect(await within(again).findByText(/Could not load the run history\./)).toBeTruthy();
+  });
+
   it("finds tests, runs all, runs only the failed ones, and runs one from its inspector", async () => {
     const user = userEvent.setup();
     const { posts, seen } = setup();
@@ -260,7 +335,7 @@ describe("Tests screen", () => {
     // The inspector: the failure message, parameters, and Run this test.
     await user.click(screen.getByRole("button", { name: /test_scale/ }));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
-    expect(within(inspector).getByText("assert 4 == 5")).toBeTruthy();
+    expect(within(inspector).getByText("assert 4 == 5", { selector: "pre" })).toBeTruthy();
     expect(within(inspector).getByText("k=2")).toBeTruthy();
     await user.click(within(inspector).getByRole("button", { name: "Run this test" }));
     await waitFor(() =>
@@ -478,7 +553,7 @@ describe("Tests screen", () => {
   it("opens with the test a link names selected", async () => {
     setup(undefined, { path: "/tests?test=pytest%3Atests%2Ftest_area.py%3A%3ATestShape%3A%3Atest_scale%5B2%5D" });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    expect(await within(inspector).findByText("assert 4 == 5")).toBeTruthy();
+    expect(await within(inspector).findByText("assert 4 == 5", { selector: "pre" })).toBeTruthy();
   });
 
   it("asks for a full run when more tests failed than one run can name", async () => {

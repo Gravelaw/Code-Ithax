@@ -62,7 +62,17 @@ function setup() {
         };
       if (url.pathname === "/api/v1/ws/w1/tests/summary") {
         const prefix = url.searchParams.get("prefix") ?? "";
-        const counts = { passed: 0, failed: 0, skipped: 0, error: 0, none: 0, broken: 0 };
+        const counts = {
+          passed: 0,
+          failed: 0,
+          skipped: 0,
+          error: 0,
+          none: 0,
+          broken: 0,
+          flaky: 0,
+          runnable: 0,
+          discovered: 0,
+        };
         if (prefix === "broken") return "500";
         if (prefix === "docs" || prefix === "slow")
           return {
@@ -78,7 +88,7 @@ function setup() {
           };
         return {
           path_prefix: prefix,
-          tests: { ...counts, passed: 7, failed: 2, none: 1, broken: 1 },
+          tests: { ...counts, passed: 7, failed: 2, none: 1, broken: 1, flaky: 2 },
           functions: 40,
           tested: 30,
           function_share: 0.75,
@@ -114,6 +124,7 @@ describe("project stats", () => {
     const results = block.querySelector('dl[aria-label="Tests by last result"]');
     expect(results?.textContent).toBe("Passed7Failed2Not run1");
     expect(within(block).getByText(/1 of these is broken/)).toBeTruthy();
+    expect(within(block).getByText(/2 of these are flaky \(passed and failed on the\s+same code\)/)).toBeTruthy();
     // A folder narrows the stats once applied with Enter.
     const field = within(block).getByRole("searchbox", { name: "Folder or file" });
     await user.type(field, "docs{Enter}");

@@ -11,13 +11,14 @@ import { OpenInEditor } from "./explorer/OpenInEditor.tsx";
 import { useJobRun } from "./jobs.ts";
 import { Panes } from "./Panes.tsx";
 import { TestGaps } from "./TestGaps.tsx";
+import { TestRuns, useFlakyTests } from "./TestRuns.tsx";
 import { TestUnreached } from "./TestUnreached.tsx";
 import "./explorer/explorer.css";
 import "./tests.css";
 
 const PAGE = 1000; // the server's largest page
 const route = getRouteApi("/tests");
-type Show = "all" | "failed" | "none";
+type Show = "all" | "failed" | "none" | "flaky";
 type Tone = "pass" | "fail" | "warn" | "neutral";
 
 /** A test's last result as a word and a dot tone; a test that cannot be collected is broken. */
@@ -52,9 +53,19 @@ export const MAX_IDS = 1000;
 const failing = (t: TestRow) => t.last_status === "failed" || t.last_status === "error";
 
 /** Tests grouped by file in reading order, broken ones first since nothing in them can run. */
-export function groupTests(tests: TestRow[], show: Show): { file: string; tests: TestRow[] }[] {
+export function groupTests(
+  tests: TestRow[],
+  show: Show,
+  flaky: Set<string> = new Set(),
+): { file: string; tests: TestRow[] }[] {
   const keep = tests.filter((t) =>
-    show === "failed" ? failing(t) || t.state === "broken" : show === "none" ? t.last_status == null : true,
+    show === "failed"
+      ? failing(t) || t.state === "broken"
+      : show === "none"
+        ? t.last_status == null
+        : show === "flaky"
+          ? flaky.has(t.id)
+          : true,
   );
   const byFile = new Map<string, TestRow[]>();
   for (const t of keep) {
@@ -89,13 +100,13 @@ function TestActions({ ws, tests }: { ws: string; tests: TestRow[] }) {
     ws,
     async () => must((await api.POST("/api/v1/ws/{ws}/tests/discover", { params: { path: { ws } } })).data),
     "test discovery",
-    ["tests", "test-gaps"],
+    ["tests", "test-gaps", "tests-flaky", "test-history"],
   );
   const runAll = useJobRun(
     ws,
     async () => must((await api.POST("/api/v1/ws/{ws}/tests/run", { params: { path: { ws } }, body: {} })).data),
     "test run",
-    ["tests", "test-gaps"],
+    ["tests", "test-gaps", "tests-flaky", "test-history"],
   );
   const failed = tests.filter(failing).map((t) => t.id);
   const runFailed = useJobRun(
@@ -105,7 +116,7 @@ function TestActions({ ws, tests }: { ws: string; tests: TestRow[] }) {
         (await api.POST("/api/v1/ws/{ws}/tests/run", { params: { path: { ws } }, body: { test_ids: failed } })).data,
       ),
     "test run",
-    ["tests", "test-gaps"],
+    ["tests", "test-gaps", "tests-flaky", "test-history"],
   );
   const live = [useLiveJob(ws, "tests.discover"), useLiveJob(ws, "tests.run"), useLiveJob(ws, "tests.coverage")].find(
     Boolean,
@@ -259,7 +270,7 @@ function TestDetails({ ws, test }: { ws: string; test: TestRow }) {
         (await api.POST("/api/v1/ws/{ws}/tests/run", { params: { path: { ws } }, body: { test_ids: [test.id] } })).data,
       ),
     "test run",
-    ["tests", "test-gaps"],
+    ["tests", "test-gaps", "tests-flaky", "test-history"],
   );
   const measure = useJobRun(
     ws,
@@ -334,6 +345,7 @@ function TestDetails({ ws, test }: { ws: string; test: TestRow }) {
         )}
       </div>
       <LinkedSymbols ws={ws} id={test.id} />
+      <TestRuns ws={ws} id={test.id} />
       {[again.error, measure.error].filter(Boolean).map((e) => (
         <p key={e} className="cx-empty" role="alert">
           {e}
@@ -368,8 +380,9 @@ export function TestsScreen() {
     },
   });
   const rows = tests.data ?? [];
+  const flaky = useFlakyTests(ws).data ?? new Set<string>();
   // Coverage gaps and unreached lines replace the list of tests (TEST-07).
-  const groups = show === "gaps" || show === "unreached" ? [] : groupTests(rows, show);
+  const groups = show === "gaps" || show === "unreached" ? [] : groupTests(rows, show, flaky);
   const chosen = rows.find((t) => t.id === selected);
   const count = (f: (t: TestRow) => boolean) => rows.filter(f).length;
   return (
@@ -409,6 +422,9 @@ export function TestsScreen() {
         <ToggleButton id="none" className="cx-seg-item">
           Not run
         </ToggleButton>
+        <ToggleButton id="flaky" className="cx-seg-item">
+          Flaky
+        </ToggleButton>
         <ToggleButton id="gaps" className="cx-seg-item">
           Coverage gaps
         </ToggleButton>
@@ -423,7 +439,11 @@ export function TestsScreen() {
         <p className="cx-empty">No tests found yet. Find tests to look for them with the project's own Python.</p>
       )}
       {tests.data && rows.length > 0 && groups.length === 0 && show !== "gaps" && show !== "unreached" && (
-        <p className="cx-empty">No tests match. Show all to see every test.</p>
+        <p className="cx-empty">
+          {show === "flaky"
+            ? "No flaky tests: none has passed and failed on the same code."
+            : "No tests match. Show all to see every test."}
+        </p>
       )}
       {groups.map((g) => {
         const broken = g.tests.find((t) => t.state === "broken");
@@ -448,6 +468,7 @@ export function TestsScreen() {
                   >
                     <span className="cx-mono">{testName(t).name}</span>
                     <StatusDot test={t} />
+                    {flaky.has(t.id) && <span className="cx-tag">Flaky</span>}
                     <span className="cx-faint">{duration(t.last_duration_ms)}</span>
                   </button>
                 </li>
