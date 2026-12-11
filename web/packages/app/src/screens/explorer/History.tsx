@@ -1,0 +1,87 @@
+import type { components } from "@codeithax/api-client";
+import { useQuery } from "@tanstack/react-query";
+import { Button } from "react-aria-components";
+import { must, useApi } from "../../api.tsx";
+import { useLiveJob } from "../../live.ts";
+import { useJobRun } from "../jobs.ts";
+
+type Change = components["schemas"]["HistoryChangeOut"];
+
+const CHANGE: Record<string, string> = {
+  added: "Added",
+  modified: "Changed",
+  renamed: "Renamed",
+  moved: "Moved",
+  deleted: "Deleted",
+};
+
+/** The name a symbol id ends with, for "was …" after a rename or move. */
+function shortId(id: string): string {
+  return id.split(":").slice(1).join(":") || id;
+}
+
+/** One change in words: what happened, when, by whom and why (the commit message's first line). */
+export function changeWords(c: Change): string {
+  const what = CHANGE[c.change] ?? c.change;
+  const was = c.old_symbol_id && c.old_symbol_id !== c.symbol_id ? ` from ${shortId(c.old_symbol_id)}` : "";
+  return `${what}${was}`;
+}
+
+/** The selected symbol's history (HIST-01, HIST-04; ADR-38): the commits that changed it, newest first,
+ * followed back past renames and moves (`GET /history`). The git history is read by a `history.walk`
+ * job (`POST /history/walk`), which runs no project code; until it has run, the tab offers to start it. */
+export function History({ ws, id }: { ws: string; id: string }) {
+  const api = useApi();
+  const history = useQuery({
+    queryKey: ["history", ws, id],
+    queryFn: async () =>
+      must((await api.GET("/api/v1/ws/{ws}/history", { params: { path: { ws }, query: { id } } })).data),
+  });
+  const walk = useJobRun(
+    ws,
+    async () => must((await api.POST("/api/v1/ws/{ws}/history/walk", { params: { path: { ws } } })).data),
+    "history read",
+    ["history"],
+  );
+  const live = useLiveJob(ws, "history.walk");
+  const walking = walk.running || Boolean(live);
+  const read = (label: string) => (
+    <Button className="cx-button" onPress={walk.run} isDisabled={walking}>
+      {walking ? "Reading the git history" : label}
+    </Button>
+  );
+  if (history.isError) return <p className="cx-empty">Could not load the history. {history.error.message}</p>;
+  if (!history.data) return <p className="cx-empty">Loading the history.</p>;
+  const { walked, items } = history.data;
+  return (
+    <section aria-label="History">
+      {walked === 0 ? (
+        <p className="cx-empty">The git history has not been read yet. Reading it runs none of the project's code.</p>
+      ) : (
+        <p className="cx-faint">
+          {items.length === 0
+            ? `No change to this symbol in the ${walked} commit${walked === 1 ? "" : "s"} read.`
+            : `${items.length} change${items.length === 1 ? "" : "s"} in the ${walked} commit${walked === 1 ? "" : "s"} read, newest first`}
+        </p>
+      )}
+      {read(walked === 0 ? "Read the git history" : "Read more of the git history")}
+      {walk.error && <p className="cx-empty">{walk.error}</p>}
+      {items.length > 0 && (
+        <ol className="cx-rel-list" aria-label="Changes">
+          {items.map((c) => (
+            <li key={`${c.rev}:${c.symbol_id}`} className="cx-history-row">
+              <span>
+                <strong>{changeWords(c)}</strong>{" "}
+                <span className="cx-faint">
+                  {c.time ? c.time.slice(0, 10) : "no date"} · {c.author ?? "unknown author"} ·{" "}
+                  <span className="cx-mono">{c.rev.slice(0, 7)}</span> · +{c.lines_added} −{c.lines_removed}
+                </span>
+              </span>
+              {c.message && <span className="cx-reading">{c.message.split("\n")[0]}</span>}
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}

@@ -53,6 +53,7 @@ const VERB: Record<string, string> = {
   "tests.discover": "Finding tests",
   "tests.run": "Running tests",
   "tests.coverage": "Measuring coverage",
+  "history.walk": "Reading the git history",
 };
 
 /** One phrase for a running job: what it does, how far it is, and why it started. */
@@ -196,6 +197,7 @@ export function applyEvent(
         "test-coverage",
         "test-gaps",
         "test-unreached",
+        "history",
       ])
         void client.invalidateQueries({ queryKey: [key] });
   }
