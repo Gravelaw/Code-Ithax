@@ -430,6 +430,17 @@ def test_locals_and_data_members_hide_outer_functions() -> None:
     assert "S::cb" not in defs(facts)  # a data member is not a symbol
 
 
+def test_a_name_in_parentheses_is_a_function_not_a_pointer() -> None:
+    facts = cpp(
+        "int (max)(int a, int b);\nint (*pick)(int);\n"
+        "struct L { static int (lowest)(); int use() { return lowest(); } };\nint L::lowest() { return 0; }\n"
+    )
+    d = defs(facts)
+    assert d[f"max#{tag('int', 'int', ')')}"].kind == SymbolKind.FUNCTION and "max" not in d
+    assert d["pick"].kind == SymbolKind.VARIABLE  # a function pointer
+    assert [r.local_target for r in facts.references] == [f"L::lowest#{tag(')')}"]
+
+
 def test_a_method_defined_with_a_stray_semicolon() -> None:
     facts = cpp("struct S {\n  void e() { go(); };\n  void f() { e(); }\n};\nvoid go() {}\n")
     e = defs(facts)[f"S::e#{tag(')')}"]
@@ -568,3 +579,104 @@ def test_a_header_declaration_spelled_another_way_is_no_other_overload(tmp_path:
     finally:
         store.close()
     assert ("run#e706", "medium") in conf and ("go#e706", "low") in conf
+
+
+def test_a_declared_overload_in_a_library_keeps_a_call_ambiguous(tmp_path: Path) -> None:
+    store = _index(
+        tmp_path,
+        {
+            "lib.h": "void log(const char* msg);\nvoid log(const char* msg, int level);\n",  # defined elsewhere
+            "util.cpp": "void log(int level) {}\n",
+            "main.cpp": '#include "lib.h"\nint main() { log("hi"); return 0; }\n',
+        },
+    )
+    try:
+        got = {d for s, d, k, _ in store.edge_snapshot() if s.startswith("cpp:main.cpp:main") and k == "calls"}
+    finally:
+        store.close()
+    assert got == set()  # two declarations without a definition: not one function spelled two ways
+
+
+def test_a_self_include_is_no_edge(tmp_path: Path) -> None:
+    store = _index(tmp_path, {"src/once.h": '#pragma once\n#include "once.h"\nint a();\n'})
+    try:
+        assert not [e for e in store.edge_snapshot() if e[2] == "imports"]
+    finally:
+        store.close()
+
+
+def test_angle_includes_go_through_the_compilation_database(tmp_path: Path) -> None:
+    files = {
+        "src/util/time.h": "int t();\n",
+        "include/geo/vec.hpp": "int w();\n",
+        "third/geo/vec.hpp": "int w2();\n",
+        "src/a/config.h": "int a();\n",
+        "src/b/config.h": "int b();\n",
+        "src/main.cpp": (
+            "#include <time.h>\n"  # a system header, not src/util/time.h
+            "#include <geo/vec.hpp>\n"
+            '#include "config.h"\n'  # two files end with it: the include folder decides
+        ),
+    }
+    store = _index(tmp_path, files)
+    try:
+        got = {d for s, d, k, _ in store.edge_snapshot() if k == "imports"}
+        assert got == set()  # without a database: <time.h> is a system header, the others ambiguous
+    finally:
+        store.close()
+    db = [
+        {
+            "directory": str(tmp_path / "p" / "build"),
+            "file": "../src/main.cpp",
+            "arguments": [
+                "c++",
+                "-I../include",
+                "-isystem",
+                "/usr/include",
+                "-iquote",
+                "../src/a",
+                "-c",
+                "../src/main.cpp",
+            ],
+        }
+    ]
+    (tmp_path / "p" / "build").mkdir()
+    (tmp_path / "p" / "build" / "compile_commands.json").write_text(__import__("json").dumps(db))
+    store = Store(tmp_path / "data")
+    try:
+        index_workspace(tmp_path / "p", store)
+        got = {d for s, d, k, _ in store.edge_snapshot() if k == "imports"}
+        assert got == {"cpp:include/geo/vec.hpp:<module>", "cpp:src/a/config.h:<module>"}
+    finally:
+        store.close()
+
+
+def test_compile_database_folders(tmp_path: Path) -> None:
+    from codeithax.index.cpp_config import CppConfig, is_compile_db, read_cpp_config
+
+    assert read_cpp_config(tmp_path) == CppConfig()
+    (tmp_path / "compile_commands.json").write_text(
+        '[{"directory": "' + str(tmp_path) + '", "file": "a.cpp",'
+        ' "command": "g++ -Iinclude -I /elsewhere -idirafter gen -iquote src -c a.cpp"},'
+        ' {"directory": "' + str(tmp_path / "sub") + '", "arguments": ["clang++", "--include-directory=../include"]},'
+        ' "junk"]'
+    )
+    cfg = read_cpp_config(tmp_path)
+    assert (cfg.quote, cfg.angle, cfg.database) == (["src"], ["include", "gen"], True)
+    assert CppConfig.from_json(cfg.to_json()) == cfg
+    assert is_compile_db("compile_commands.json") and is_compile_db("cmake-build-debug/compile_commands.json")
+    assert not is_compile_db("vendor/x/compile_commands.json") and not is_compile_db("build/compile_commands.jsonx")
+
+
+def test_a_changed_compilation_database_forces_a_full_pass(tmp_path: Path) -> None:
+    import watchfiles
+
+    from codeithax.index.watcher import Watcher
+
+    root = tmp_path / "p"
+    (root / "build").mkdir(parents=True)
+    (root / ".gitignore").write_text("build/\n")
+    w = Watcher(root, lambda _paths: None)
+    db = root / "build" / "compile_commands.json"
+    assert w._wanted(watchfiles.Change.modified, str(db))  # though build/ is ignored
+    assert w._batch({(watchfiles.Change.modified, str(db))}) is None

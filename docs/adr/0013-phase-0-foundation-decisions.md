@@ -385,7 +385,7 @@ level 3) puts callers on the left, callees on the right and each symbol inside i
 
 ## ADR-29 C++ symbols: overload tags, declarations and includes
 
-Status: accepted 2026-12-10; amended 2026-12-11 by the addendum below (review follow-ups of #55).
+Status: accepted 2026-12-10; amended 2026-12-11 by the two addenda below (review follow-ups of #55, #96; include folders).
 
 **Problem.** C++ splits one function into a declaration in a header and a definition in a source file,
 overloads one name with different parameters, and finds headers through `#include` and include folders
@@ -441,7 +441,7 @@ Status: accepted 2026-12-11.
 give the wrong kind: a local lambda or callable parameter named like a namespace function took its calls;
 a data member (a callback field) did not hide an outer function; a declaration was passed over for a
 definition of another overload; a pick among the overloads one file shows was medium even when another
-file holds an overload it does not show; `const int x`
+file holds an overload it does not show; `<time.h>` bound to a project `src/util/time.h`; `const int x`
 and `int x` gave two tags for one function; `double geo::length(...)` of a namespace the file never
 opens was a method.
 
@@ -457,9 +457,11 @@ opens was a method.
   whole index: a method when the index has a C++ class or struct `X`, a function when it has only a
   namespace `X`, else a method (the adapter's guess). `int C::s = 3;` is a variable symbol under `C`.
 - The name fallback passes over a declaration for a definition with the same qualified name and the same
-  overload tag, or for one whose tag no declaration has (the same function with its parameter types
-  spelled another way, `std::string` and `string`). A declaration of an overload whose definition is not
-  in the index still counts, so a call is not bound to another overload's definition. When another C++
+  overload tag. It also passes over the one declaration of a qualified name whose tag no definition has
+  when there is exactly one definition whose tag no declaration has: the same function with its parameter
+  types spelled another way (`std::string` and `string`). With more of either, the declarations count, so
+  a call is not bound to another overload's definition. (#96 review: a lone declared library overload
+  next to a lone undeclared definition is still taken for one function, as before #96.) When another C++
   file declares or defines an overload of a namespace function that the referring file does not show, a
   call the file bound to that function in its own lookup is low, not medium.
 - Both store rules are decided again on every pass from the index as it is (`Store._settle_cpp`), so an
@@ -475,6 +477,34 @@ opens was a method.
   code; call operators are left to a precise indexer (IDX-07).
 - Still not modelled: `using` declarations and directives, macros, argument-dependent lookup; argument
   counts of free functions declared only in an included header (the name fallback decides those calls).
+
+### ADR-29 addendum 2: include folders from the compilation database
+
+Status: accepted 2026-12-11.
+
+**Problem.** The include rule above binds an include to the one project file whose path ends with it, so
+`#include <time.h>` lands on a project `src/util/time.h`, and two headers with the same path suffix stay
+unbound even when the build says which one is meant. A file that includes itself got an edge to itself.
+
+**Decision.**
+- The include folders come from `compile_commands.json` (found as before): the `-I`, `-isystem`,
+  `-idirafter`, `--include-directory=` and `-iquote` folders of every entry that lie inside the workspace,
+  pooled over all entries (`index/cpp_config.py`). They are read on full passes and kept in index.db like
+  the JavaScript configs; a change decides every import again. The watcher runs a full pass when
+  `compile_commands.json` changes at the root or in a build folder one level down, even an ignored one.
+- With a database that names a folder in the workspace: a quoted include is looked for next to the
+  including file first, then in the folders (`-iquote` ones first); either kind found in exactly one folder
+  is bound, in more is ambiguous. An angle include found in none is external; a quoted one falls back to
+  the path-suffix rule.
+- Without one: an angle include is bound by path suffix only when it names a folder (`<geo/vec.hpp>`); a
+  bare `<time.h>` is taken for a system header and is external.
+- A file that includes itself gets no edge.
+
+**Consequences.**
+- Without a compilation database, a project header included as `<name.h>` with no folder is not bound.
+- Folders are pooled across translation units, so a header found in two folders that different units use
+  stays ambiguous where a compiler would pick one per unit.
+- It keeps the layering rules: reading the database is in `index/`, and nothing runs project code.
 
 ## ADR-30 Open in editor: links for VS Code and JetBrains, and the user's own command run without a shell
 

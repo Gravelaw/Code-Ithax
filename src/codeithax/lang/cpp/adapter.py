@@ -98,6 +98,8 @@ def _name_parts(node: Node | None) -> list[str] | None:
         return ["~" + _text(node.named_children[0])] if node.named_children else None
     if t == "operator_name":
         return [_squeeze(_text(node))]
+    if t == "parenthesized_declarator":  # int (max)(int, int): parentheses keep a macro away
+        return _name_parts(node.named_children[0]) if node.named_children else None
     if t in {"template_function", "template_type", "template_method"}:
         return _name_parts(node.child_by_field_name("name"))
     if t == "qualified_identifier":
@@ -213,9 +215,11 @@ def _is_pointer(fdecl: Node) -> bool:
     node = fdecl.child_by_field_name("declarator")
     if node is None or node.type != "parenthesized_declarator":
         return False
+    pointer = False  # `int (max)(int, int)` only guards a name from macros: a function, not a pointer
     while node is not None and node.type in {*_WRAPPERS, "parenthesized_declarator"}:
+        pointer = pointer or node.type in {"pointer_declarator", "reference_declarator"}
         node = next((c for c in node.named_children if c.type.endswith("identifier") or "declarator" in c.type), None)
-    return node is not None and node.type in {"identifier", "field_identifier"}
+    return pointer and node is not None and node.type in {"identifier", "field_identifier"}
 
 
 def _locals(item: Node) -> frozenset[str]:

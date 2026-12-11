@@ -23,6 +23,6 @@ checks in AGENTS.md "Code Review Rules" (ADR-26).
 | 26 | Codex reviews pull requests; the role-review agents are removed (addendum: a Claude review stands in when Codex is unavailable) | [0013](0013-phase-0-foundation-decisions.md#adr-26-codex-reviews-pull-requests-the-role-review-agents-are-removed) |
 | 27 | Overview and call tree draw SVG from server-aggregated graphs (replaces ADR-05 for those views) | [0013](0013-phase-0-foundation-decisions.md#adr-27-overview-and-call-tree-draw-svg-from-server-aggregated-graphs-graph-libraries-wait-for-the-focus-graph) |
 | 28 | The Focus graph draws its own column layout in SVG; no graph library | [0013](0013-phase-0-foundation-decisions.md#adr-28-the-focus-graph-draws-its-own-column-layout-in-svg-no-graph-library) |
-| 29 | C++ symbols: overload tags, declarations and includes | [0013](0013-phase-0-foundation-decisions.md#adr-29-c-symbols-overload-tags-declarations-and-includes) |
+| 29 | C++ symbols: overload tags, declarations and includes (two addenda, 2026-12-11) | [0013](0013-phase-0-foundation-decisions.md#adr-29-c-symbols-overload-tags-declarations-and-includes) |
 | 30 | Open in editor: links for VS Code and JetBrains, and the user's own command run without a shell | [0013](0013-phase-0-foundation-decisions.md#adr-30-open-in-editor-links-for-vs-code-and-jetbrains-and-the-users-own-command-run-without-a-shell) |
 | 31 | The Focus graph folds file and class boxes in place (narrows ADR-28) | [0013](0013-phase-0-foundation-decisions.md#adr-31-the-focus-graph-folds-file-and-class-boxes-in-place) |
