@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.20)
+project(g2_catch2 CXX)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_CXX_STANDARD 17)
+enable_testing()
+find_package(Catch2 3.7 REQUIRED)  # older Catch2 has no JSON reporter: plain CTest tests
+include(Catch)
+add_library(calc src/calc.cpp)
+target_include_directories(calc PUBLIC src)
+add_executable(calc_catch tests/calc_catch.cpp)
+target_link_libraries(calc_catch calc Catch2::Catch2WithMain)
+catch_discover_tests(calc_catch)

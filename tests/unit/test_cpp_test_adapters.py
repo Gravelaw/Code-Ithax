@@ -13,6 +13,7 @@ import os
 import shutil
 import subprocess
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -661,3 +662,44 @@ def test_a_probe_answer_is_kept_per_place(fake: Fake, project: SubProject) -> No
     GoogleTestAdapter(project.root).discover(project)
     probes = [c for c in fake.calls if c["cmd"][0].endswith("calc_gtest") and "--gtest_list_tests" in c["cmd"]]
     assert len(probes) == 2 and {c["cwd"] for c in probes} == {work}  # asked again there, then listed
+
+
+def test_a_stored_test_gets_back_the_name_it_runs_by() -> None:
+    # The store keeps a test's ID, not its name: a chosen run or a coverage run passes it without one.
+    gtest = Case("build/t::Calc.Adds", "googletest", "t.cpp", 2, params={"executable": "build/t"})
+    assert adapters._named(gtest).name == "Calc.Adds"
+    catch = Case("build/c::a::b", "catch2", "c.cpp", 2, params={"executable": "build/c"})
+    assert adapters._named(catch).name == "a::b"  # a Catch2 name may hold "::" itself
+    assert adapters._named(Case("ctest::adds", "ctest", "CMakeLists.txt", 9)).name == "adds"
+    named = Case("build/t::X.Y", "googletest", "t.cpp", 2, name="X.Y", params={"executable": "build/t"})
+    assert adapters._named(named) is named
+
+
+def test_stored_tests_without_names_run_and_measure_by_name(fake: Fake, project: SubProject) -> None:
+    """The services pass stored tests back with no name (``services.testing._case``): each adapter's run
+    and coverage run still select the test by its name, taken from the ID."""
+    opts = RunOptions()
+    stored = {cls: [replace(c, name="") for c in cls(project.root).discover(project, opts)] for cls in ADAPTERS}
+    g = GoogleTestAdapter(project.root)
+    fake.calls.clear()
+    assert [r.status for r in g.run(project, stored[GoogleTestAdapter][:1], opts)] == ["passed"]
+    assert fake.runs[-1]["cmd"][1] == "--gtest_filter=Calc.Adds"
+    fake.gtest_run = "gtest-one.json"
+    assert g.run_with_coverage(project, stored[GoogleTestAdapter][0], opts) == {"src/calc.cpp": [4, 5, 6]}
+    c = Catch2Adapter(project.root)
+    fake.calls.clear()
+    list(c.run(project, stored[Catch2Adapter][:1], opts))
+    assert "adds two numbers" in fake.runs[-1]["cmd"]
+    fake.calls.clear()
+    c.run_with_coverage(project, stored[Catch2Adapter][0], opts)
+    (measured,) = [r["cmd"] for r in fake.runs if any(a.startswith("json::out=") for a in r["cmd"])]
+    assert "adds two numbers" in measured
+    t = CTestAdapter(project.root)
+    fake.calls.clear()
+    assert [r.status for r in t.run(project, stored[CTestAdapter], opts)] == ["passed"]
+    assert fake.calls[-1]["cmd"][1:3] == ["-R", "^(plain_ok)$"]
+    program = project.root / "build" / "calc_plain"  # a program inside the project, so coverage is read
+    program.write_text("x")
+    fake.edit = lambda listing: _plain(listing, [str(program)])
+    assert t.run_with_coverage(project, stored[CTestAdapter][0], opts) is not None
+    assert fake.runs[-3]["cmd"][1:3] == ["-R", "^(plain_ok)$"]  # then llvm-profdata and llvm-cov
