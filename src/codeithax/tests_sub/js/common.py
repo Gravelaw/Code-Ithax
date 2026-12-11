@@ -394,7 +394,7 @@ def select(results: list[TestResult], wanted: list[TestCase], known: Collection[
             broken = by_id[case.file]
             hits = [TestResult(case.id, "error", 0, broken.message, broken.stack)]
         if not hits:
-            out.append(TestResult(case.id, "error", 0, f"{case.framework} did not report this test"))
+            out.append(TestResult(case.id, "error", 0, f"No result: {case.framework} did not report this test."))
             continue
         worst = max(hits, key=lambda r: _RANK.get(r.status, 3))
         out.append(

@@ -265,9 +265,29 @@ def test_state_v7_adds_history_commits_and_keeps_every_row(tmp_path: Path) -> No
     assert cols == ["rev", "parent", "seq", "rev_time", "author", "message", "walked_at"]
     assert "symbol_history_by_rev" in {r[1] for r in raw.execute("PRAGMA index_list(symbol_history)")}
     assert raw.execute("SELECT symbol_id, rev, change FROM symbol_history").fetchall() == [("s", "r", "added")]
-    assert raw.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == ("7",)
+    assert raw.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == (
+        str(db.STATE_SCHEMA_VERSION),
+    )
     raw.close()
     assert list(data.glob("state.v6.*.bak"))
+
+
+def test_state_v8_indexes_snapshots_by_time_and_keeps_every_row(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    open_workspace_db(data).close()
+    raw = sqlite3.connect(data / "state.db")
+    with raw:  # back to a version 7 store, with a test result in it
+        raw.execute("DROP INDEX stats_snapshots_by_time")
+        raw.execute("UPDATE meta SET value='7' WHERE key='schema_version'")
+        raw.execute("INSERT INTO test_runs(run_id, test_id, status, started_at) VALUES ('r', 't', 'passed', 'now')")
+    raw.close()
+    open_workspace_db(data).close()
+    raw = sqlite3.connect(data / "state.db")
+    assert "stats_snapshots_by_time" in {r[1] for r in raw.execute("PRAGMA index_list(stats_snapshots)")}
+    assert raw.execute("SELECT run_id, test_id, status FROM test_runs").fetchall() == [("r", "t", "passed")]
+    assert raw.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == ("8",)
+    raw.close()
+    assert list(data.glob("state.v7.*.bak"))
 
 
 def test_newer_state_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

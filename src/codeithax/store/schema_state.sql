@@ -134,6 +134,7 @@ CREATE TABLE IF NOT EXISTS summaries (
 
 CREATE TABLE IF NOT EXISTS stats_snapshots (
   rev TEXT NOT NULL, taken_at TEXT NOT NULL, scope TEXT NOT NULL, scope_key TEXT NOT NULL,
-  metrics BLOB NOT NULL,                         -- zstd JSON
+  metrics BLOB NOT NULL,                         -- zlib-compressed JSON (ADR-42)
   PRIMARY KEY (rev, scope, scope_key)
 );
+CREATE INDEX IF NOT EXISTS stats_snapshots_by_time ON stats_snapshots(scope, scope_key, taken_at);  -- trends
