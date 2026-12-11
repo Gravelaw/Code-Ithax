@@ -345,8 +345,35 @@ class ErrorOut(ErrorSummaryOut):
     frames: list[ErrorFrameOut]
 
 
+class SuspectReasonOut(BaseModel):
+    signal: str  # coverage | distance | changed | writes | untested
+    value: float  # 0 to 1
+    weight: float  # what the signal counts for in the score
+    detail: str
+    tests: list[str] = []  # coverage: failing tests that ran the symbol (at most 10)
+
+
+class SuspectOut(BaseModel):
+    symbol_id: str
+    name: str
+    kind: str
+    path: str
+    line: int
+    on_path: bool  # a frame of the error maps to it; False for a symbol that writes data read there
+    score: float  # the weighted sum of its reasons' values
+    reasons: list[SuspectReasonOut]
+
+
+class SuspectsOut(BaseModel):
+    error_id: str
+    failing_tests: int  # tests whose last result is failed or error
+    weights: dict[str, float]
+    items: list[SuspectOut]
+
+
 class TracedErrorOut(ErrorOut):
     repeated: bool  # counted as a repeat of an earlier error with the same path
+    suspects: list[SuspectOut]  # the first 5; GET /errors/{id}/suspects for more (TRACE-05)
 
 
 class ErrorsOut(BaseModel):

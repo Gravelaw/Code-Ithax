@@ -94,6 +94,7 @@ class RemoteBackend:
         "agent_run_tests": ("POST", "/api/v1/ws/{workspace}/tests/agent-run"),
         "agent_add_note": ("POST", "/api/v1/ws/{workspace}/notes/agent-add"),
         "trace_error": ("POST", "/api/v1/ws/{workspace}/errors"),
+        "error_suspects": ("GET", "/api/v1/ws/{workspace}/errors/{error_id}/suspects"),
     }
     # Methods whose arguments go in a JSON body (test ids may hold commas).
     BODY: ClassVar[frozenset[str]] = frozenset(
@@ -144,7 +145,7 @@ class RemoteBackend:
         query = {
             self.QUERY_NAMES.get(k, k): v
             for k, v in params.items()
-            if k not in {"workspace", "job_id"} and v is not None
+            if k not in {"workspace", "job_id", "error_id"} and v is not None
         }
         for k, v in query.items():
             if isinstance(v, list):
@@ -623,15 +624,24 @@ def build_mcp(backend: Backend) -> MCPServer:
     @mcp.tool(
         description="Trace an error: give a Python traceback, a pytest failure report, a Node/V8 stack, a C or "
         "C++ sanitizer report or a gdb or lldb backtrace as text. Each frame is mapped to the innermost "
-        "symbol holding its line (state 'mapped'), or marked "
-        "'library' (installed packages, the standard library) or 'unmapped' (a project file the index does "
-        "not hold); "
+        "symbol holding its line (state 'mapped'), or marked 'library' (installed packages, the standard "
+        "library, C and C++ system files) or 'unmapped' (a project file the index does not hold); "
         "edge_from_caller says whether the index has a call edge from the frame before. Secrets are redacted "
         "before the error is stored. The same exception through the same project frames is counted as a "
-        "repeat ('repeated', 'count')."
+        "repeat ('repeated', 'count'). 'suspects' gives the first 5 suspects (see error_suspects)."
     )
     async def trace_error(workspace: str, trace: str) -> Any:
         return await backend.call("trace_error", workspace=workspace, trace=trace, source="mcp")
+
+    @mcp.tool(
+        description="The suspects of a traced error (its id from trace_error): the symbols likeliest to have "
+        "caused it, highest score first. Each has reasons: 'coverage' (Ochiai score of the failing and "
+        "passing tests that ran it), 'distance' (how near the raising frame), 'changed' (changed since its "
+        "tests last ran or passed), 'writes' (writes a variable read at the raising line), 'untested'. "
+        "Suggestions to check, not certain answers."
+    )
+    async def error_suspects(workspace: str, error_id: str, limit: int = 20) -> Any:
+        return await backend.call("error_suspects", workspace=workspace, error_id=error_id, limit=limit)
 
     @mcp.tool(
         description="Lines no test reaches: for each application file under path_prefix (a folder or file; "

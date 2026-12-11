@@ -412,6 +412,13 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         from the frame before it."""
         return await call(services.get_error, ws, error_id)
 
+    @app.get("/api/v1/ws/{ws}/errors/{error_id}/suspects", response_model=m.SuspectsOut)
+    async def error_suspects(ws: str, error_id: str, limit: int = 20) -> dict[str, Any]:
+        """The symbols likeliest to have caused an error, highest score first, each with the signals behind
+        its score: pass and fail coverage, distance from the raising frame, recent change, data written
+        and read at the raising line, no tests (TRACE-05, ADR-52). Computed when asked."""
+        return await call(services.error_suspects, ws, error_id, limit)
+
     @app.delete("/api/v1/ws/{ws}/errors/{error_id}", status_code=204)
     async def delete_error(ws: str, error_id: str) -> Response:
         await call(services.delete_error, ws, error_id)

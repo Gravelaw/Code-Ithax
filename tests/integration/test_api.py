@@ -477,5 +477,20 @@ async def test_trace_error_over_rest_and_mcp(services: Services, py_small: Path)
         listed = c.get(f"/api/v1/ws/{wid}/errors").json()
         assert listed["total"] == 1 and listed["items"][0]["count"] == 3
         assert c.get(f"/api/v1/ws/{wid}/errors/{err['id']}").json()["frames"][1]["line"] == 5
+        # suspects (TRACE-05): with the trace, over REST, and over MCP through both backends
+        assert [x["symbol_id"] for x in err["suspects"]] == ["py:pkg/app.py:total_area", "py:pkg/app.py:main"]
+        ranked = c.get(f"/api/v1/ws/{wid}/errors/{err['id']}/suspects", params={"limit": 1}).json()
+        assert [x["symbol_id"] for x in ranked["items"]] == ["py:pkg/app.py:total_area"]
+        assert {r["signal"] for r in ranked["items"][0]["reasons"]} >= {"distance"}
+        args = {"workspace": wid, "error_id": err["id"], "limit": 1}
+        assert (await _tool(build_mcp(LocalBackend(services)), "error_suspects", args))["items"] == ranked["items"]
+        remote = RemoteBackend(BASE, TOKEN)
+        await remote.client.aclose()
+        remote.client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url=BASE, headers={"Authorization": f"Bearer {TOKEN}"}
+        )
+        assert (await remote.call("error_suspects", **args))["items"] == ranked["items"]
+        await remote.client.aclose()
+        assert c.get(f"/api/v1/ws/{wid}/errors/nope/suspects").status_code == 404
         assert c.delete(f"/api/v1/ws/{wid}/errors/{err['id']}").status_code == 204
         assert c.get(f"/api/v1/ws/{wid}/errors/{err['id']}").status_code == 404
