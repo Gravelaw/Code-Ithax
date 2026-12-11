@@ -1,0 +1,32 @@
+{
+  "tests": 1,
+  "failures": 0,
+  "disabled": 0,
+  "errors": 0,
+  "timestamp": "2026-12-11T05:02:02Z",
+  "time": "0s",
+  "name": "AllTests",
+  "testsuites": [
+    {
+      "name": "Calc",
+      "tests": 1,
+      "failures": 0,
+      "disabled": 0,
+      "errors": 0,
+      "timestamp": "2026-12-11T05:02:02Z",
+      "time": "0s",
+      "testsuite": [
+        {
+          "name": "Adds",
+          "file": "\/tmp\/cs\/tests\/calc_gtest.cpp",
+          "line": 4,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-12-11T05:02:02Z",
+          "time": "0s",
+          "classname": "Calc"
+        }
+      ]
+    }
+  ]
+}
