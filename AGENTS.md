@@ -35,6 +35,10 @@ that safe to review.
    the same text as one PR comment with numbered findings and answer each by number in a reply. Each
    finding is handled as above, and an unanswered P0 or P1 blocks the merge.
 
+   **Closing findings** (owner's decision, 2026-12-11). A lane or a phase counts as finished only when
+   every review finding from its pull requests, carried minors included, is closed: fixed in a merged PR,
+   or recorded as won't-fix with a reason in the project's review-minors list.
+
 7. Merging: the author squash-merges (pinned to the head SHA) once, for the latest commit:
    - CI passes;
    - the last review refers to that commit (a review, or its "no major issues" reply), or to an
