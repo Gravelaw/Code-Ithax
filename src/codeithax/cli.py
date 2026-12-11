@@ -255,6 +255,7 @@ def cmd_build(args: argparse.Namespace) -> int:
         print(e.detail)
         return 2
     print(json.dumps({"folder": str(folder), "command": load_command(folder)}))
+    return 0
 
 
 def cmd_policy(args: argparse.Namespace) -> int:
