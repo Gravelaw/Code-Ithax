@@ -56,7 +56,8 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
   const g = graph.data;
   const drawn = g ? layoutPath(g) : undefined;
   const at = new Map((drawn?.placed ?? []).map((n) => [n.id, n]));
-  const after = new Set((drawn?.breaks ?? []).map((b) => b.to));
+  // Steps drawn below a break; a recursion's gap has no break drawn, only its table row.
+  const after = new Set((drawn?.breaks ?? []).filter((b) => b.y !== null).map((b) => b.to));
   const names = new Map((g?.nodes ?? []).map((n) => [n.id, n.name]));
   const edges = (g?.edges ?? []).filter((e) => at.has(e.src) && at.has(e.dst));
   const steps = g ? pathSteps(g) : [];
@@ -167,17 +168,19 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
                   </path>
                 );
               })}
-              {drawn.breaks.map((b) => (
-                <text
-                  key={`break>${b.to}`}
-                  x={SIZE.colW + SIZE.colGap + SIZE.colW / 2}
-                  y={b.y}
-                  className="cx-path-break"
-                >
-                  <title>{`Frames left out between ${names.get(b.from)} and ${names.get(b.to)}`}</title>⋮ frames left
-                  out
-                </text>
-              ))}
+              {drawn.breaks.map((b) =>
+                b.y === null ? null : (
+                  <text
+                    key={`break>${b.from}>${b.to}`}
+                    x={SIZE.colW + SIZE.colGap + SIZE.colW / 2}
+                    y={b.y}
+                    className="cx-path-break"
+                  >
+                    <title>{`Frames left out between ${names.get(b.from)} and ${names.get(b.to)}`}</title>⋮ frames left
+                    out
+                  </text>
+                ),
+              )}
               {drawn.placed.map((n) => {
                 const r = rank.get(n.id);
                 const cls = ["cx-fnode", n.role === "path" ? "cx-fnode-path" : "", r ? "cx-fnode-suspect" : ""]
@@ -224,7 +227,7 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
               </tr>
             ))}
             {drawn?.breaks.map((b) => (
-              <tr key={`break>${b.to}`}>
+              <tr key={`break>${b.from}>${b.to}`}>
                 <td className="cx-mono">{names.get(b.from)}</td>
                 <td>frames left out</td>
                 <td className="cx-mono">{names.get(b.to)}</td>
