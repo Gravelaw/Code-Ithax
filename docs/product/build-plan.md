@@ -42,14 +42,14 @@ combined graph and code view in the browser app (ADPT-06, #97).
 
 **Backend lane**
 
-1. C++ and JS/TS follow-ups. Done (#96): the #55 review minors in extraction and the name fallback. In
-   review: include folders from `compile_commands.json` (angle includes only through them; ADR-29
+1. C++ and JS/TS follow-ups. Done (#96, #101): the #55 review minors in extraction and the name
+   fallback; include folders from `compile_commands.json` (angle includes only through them; ADR-29
    addendum 2), self-includes, tsconfig references to configs with other names, the extended-config set
-   read off the watcher thread (IDX-03, IDX-06), and the #96 review minors.
+   read off the watcher thread (IDX-03, IDX-06). In review: GoogleTest, Catch2 and CTest reports,
+   commands and coverage parsers (`tests_sub/cpp/formats.py`); next the C++ TestAdapters that run them.
 2. C++ follow-ups after that: `using` declarations and directives; argument counts from an included
    header's declarations; C++ in the dogfood and benchmark scripts, and bounding the per-pass C++ store
-   check (`Store._settle_cpp`) to the names a changed file touches once the benchmark measures it; then the C++ test adapters
-   (GoogleTest, Catch2, CTest; TEST-*) once the TestAdapter contract is in.
+   check (`Store._settle_cpp`) to the names a changed file touches once the benchmark measures it.
 3. Done (#87): CI jobs `test-sqlite-min` (the suite on SQLite 3.43.0) and `bench` (NFR-01 to NFR-03
    budgets on the 106,000-line project; on a hosted runner the focus graph took 120 ms of its 200 ms).
 4. Done (#88): `include_disputed` on every edge, reference and graph read (REST and MCP; `disputed` on

@@ -1,0 +1,240 @@
+{
+  "backtraceGraph" : 
+  {
+    "commands" : 
+    [
+      "add_test"
+    ],
+    "files" : 
+    [
+      "/tmp/cs/CMakeLists.txt"
+    ],
+    "nodes" : 
+    [
+      {
+        "file" : 0
+      },
+      {
+        "command" : 0,
+        "file" : 0,
+        "line" : 15,
+        "parent" : 0
+      },
+      {
+        "file" : 0
+      },
+      {
+        "command" : 0,
+        "file" : 0,
+        "line" : 16,
+        "parent" : 2
+      }
+    ]
+  },
+  "kind" : "ctestInfo",
+  "tests" : 
+  [
+    {
+      "command" : 
+      [
+        "/tmp/cs/build/calc_gtest",
+        "--gtest_filter=Calc.Adds",
+        "--gtest_also_run_disabled_tests"
+      ],
+      "name" : "Calc.Adds",
+      "properties" : 
+      [
+        {
+          "name" : "SKIP_REGULAR_EXPRESSION",
+          "value" : 
+          [
+            "\\[  SKIPPED \\]"
+          ]
+        },
+        {
+          "name" : "WORKING_DIRECTORY",
+          "value" : "/tmp/cs/build"
+        }
+      ]
+    },
+    {
+      "command" : 
+      [
+        "/tmp/cs/build/calc_gtest",
+        "--gtest_filter=Calc.DividesBadly",
+        "--gtest_also_run_disabled_tests"
+      ],
+      "name" : "Calc.DividesBadly",
+      "properties" : 
+      [
+        {
+          "name" : "SKIP_REGULAR_EXPRESSION",
+          "value" : 
+          [
+            "\\[  SKIPPED \\]"
+          ]
+        },
+        {
+          "name" : "WORKING_DIRECTORY",
+          "value" : "/tmp/cs/build"
+        }
+      ]
+    },
+    {
+      "command" : 
+      [
+        "/tmp/cs/build/calc_gtest",
+        "--gtest_filter=Calc.DISABLED_Later",
+        "--gtest_also_run_disabled_tests"
+      ],
+      "name" : "Calc.Later",
+      "properties" : 
+      [
+        {
+          "name" : "DISABLED",
+          "value" : true
+        },
+        {
+          "name" : "SKIP_REGULAR_EXPRESSION",
+          "value" : 
+          [
+            "\\[  SKIPPED \\]"
+          ]
+        },
+        {
+          "name" : "WORKING_DIRECTORY",
+          "value" : "/tmp/cs/build"
+        }
+      ]
+    },
+    {
+      "command" : 
+      [
+        "/tmp/cs/build/calc_gtest",
+        "--gtest_filter=Calc.Skips",
+        "--gtest_also_run_disabled_tests"
+      ],
+      "name" : "Calc.Skips",
+      "properties" : 
+      [
+        {
+          "name" : "SKIP_REGULAR_EXPRESSION",
+          "value" : 
+          [
+            "\\[  SKIPPED \\]"
+          ]
+        },
+        {
+          "name" : "WORKING_DIRECTORY",
+          "value" : "/tmp/cs/build"
+        }
+      ]
+    },
+    {
+      "command" : 
+      [
+        "/tmp/cs/build/calc_gtest",
+        "--gtest_filter=Calc.Throws",
+        "--gtest_also_run_disabled_tests"
+      ],
+      "name" : "Calc.Throws",
+      "properties" : 
+      [
+        {
+          "name" : "SKIP_REGULAR_EXPRESSION",
+          "value" : 
+          [
+            "\\[  SKIPPED \\]"
+          ]
+        },
+        {
+          "name" : "WORKING_DIRECTORY",
+          "value" : "/tmp/cs/build"
+        }
+      ]
+    },
+    {
+      "command" : 
+      [
+        "/tmp/cs/build/calc_gtest",
+        "--gtest_filter=Small/Fixture.Positive/0",
+        "--gtest_also_run_disabled_tests"
+      ],
+      "name" : "Small/Fixture.Positive/1",
+      "properties" : 
+      [
+        {
+          "name" : "SKIP_REGULAR_EXPRESSION",
+          "value" : 
+          [
+            "\\[  SKIPPED \\]"
+          ]
+        },
+        {
+          "name" : "WORKING_DIRECTORY",
+          "value" : "/tmp/cs/build"
+        }
+      ]
+    },
+    {
+      "command" : 
+      [
+        "/tmp/cs/build/calc_gtest",
+        "--gtest_filter=Small/Fixture.Positive/1",
+        "--gtest_also_run_disabled_tests"
+      ],
+      "name" : "Small/Fixture.Positive/2",
+      "properties" : 
+      [
+        {
+          "name" : "SKIP_REGULAR_EXPRESSION",
+          "value" : 
+          [
+            "\\[  SKIPPED \\]"
+          ]
+        },
+        {
+          "name" : "WORKING_DIRECTORY",
+          "value" : "/tmp/cs/build"
+        }
+      ]
+    },
+    {
+      "backtrace" : 1,
+      "command" : 
+      [
+        "/tmp/cs/build/calc_catch"
+      ],
+      "name" : "catch_all",
+      "properties" : 
+      [
+        {
+          "name" : "WORKING_DIRECTORY",
+          "value" : "/tmp/cs/build"
+        }
+      ]
+    },
+    {
+      "backtrace" : 3,
+      "command" : 
+      [
+        "/usr/bin/cmake",
+        "-E",
+        "true"
+      ],
+      "name" : "plain_ok",
+      "properties" : 
+      [
+        {
+          "name" : "WORKING_DIRECTORY",
+          "value" : "/tmp/cs/build"
+        }
+      ]
+    }
+  ],
+  "version" : 
+  {
+    "major" : 1,
+    "minor" : 0
+  }
+}
