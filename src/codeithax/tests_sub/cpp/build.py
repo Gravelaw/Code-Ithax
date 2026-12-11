@@ -10,6 +10,7 @@ time and memory limits), so the caller must have checked workspace trust (ADR-18
 from __future__ import annotations
 
 import os
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,7 +18,6 @@ from pathlib import Path
 from codeithax.core.build_config import load_command
 from codeithax.core.logging import get_logger
 from codeithax.lang.base import RunOptions
-from codeithax.lang.cpp.adapter import find_compile_commands
 from codeithax.runner.editor import check_batch, resolve
 from codeithax.runner.limits import Limits, run_limited, safe_env
 
@@ -28,6 +28,7 @@ BUILD_MAX_RSS_MB = 16384  # a parallel C++ build, linker included
 TAIL = 4000  # the end of a failed build's output kept in its error
 OUTPUT_MAX = 64_000_000  # run_limited keeps the head of the output; a build's error is at its end
 # The user's choice of compiler and generator: tool settings, not secrets, that a configure needs.
+SKIP = frozenset({"build", "out", "node_modules", "venv", "env", "third_party", "external", "vendor"})
 BUILD_ENV = ("CC", "CXX", "CMAKE_GENERATOR", "CMAKE_BUILD_PARALLEL_LEVEL", "CMAKE_PREFIX_PATH")
 
 
@@ -45,17 +46,50 @@ def plan(root: Path) -> list[BuildStep]:
     own = load_command(root)
     if own is not None:
         return [BuildStep(own, "user")] if own else []
-    if not (root / "CMakeLists.txt").is_file():
+    if not (root / "CMakeLists.txt").is_file() or not _has_tests(root):
         return []
     steps: list[BuildStep] = []
-    db = find_compile_commands(root)
-    folder = db.parent if db is not None else root / "build"
-    if not (folder / "CMakeCache.txt").is_file():  # no compilation database from CMake yet
+    folder = next((f for f in _build_folders(root) if (f / "CMakeCache.txt").is_file()), None)
+    if folder is None:  # no folder that CMake configured with a compilation database: configure `build`
         configure = ["cmake", "-S", ".", "-B", "build", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
         steps.append(BuildStep(configure, "configure"))
         folder = root / "build"
-    steps.append(BuildStep(["cmake", "--build", folder.relative_to(root).as_posix()], "build"))
+    steps.append(BuildStep(["cmake", "--build", folder.relative_to(root).as_posix() or "."], "build"))
     return steps
+
+
+def _build_folders(root: Path) -> list[Path]:
+    """The folders that hold a ``compile_commands.json``, where the C++ index and adapters look: the root,
+    then ``build``, ``out``, ``build-*`` and ``cmake-build-*``."""
+    found = [root] if (root / "compile_commands.json").is_file() else []
+    try:
+        subs = sorted(p for p in root.iterdir() if p.is_dir())
+    except OSError:
+        return found
+    named = (p for p in subs if p.name in {"build", "out"} or p.name.startswith(("build-", "cmake-build-")))
+    return found + [p for p in named if (p / "compile_commands.json").is_file()]
+
+
+_TESTING = re.compile(r"^\s*(enable_testing\s*\(|include\s*\(\s*CTest\b)", re.IGNORECASE | re.MULTILINE)
+
+
+def _has_tests(root: Path, depth: int = 3) -> bool:
+    """Whether a ``CMakeLists.txt`` within ``depth`` folders of the root turns CTest on (``enable_testing()``
+    or ``include(CTest)``): a project that uses CMake only for a Python extension is not built by default."""
+    stack = [(root, 0)]
+    while stack:
+        folder, level = stack.pop()
+        try:
+            if _TESTING.search((folder / "CMakeLists.txt").read_text("utf-8", "replace")):
+                return True
+            subs = [p for p in folder.iterdir() if p.is_dir() and not p.name.startswith(".")]
+        except OSError:
+            continue
+        if level < depth:
+            stack += [
+                (p, level + 1) for p in subs if p.name not in SKIP and not p.name.startswith(("build-", "cmake-build-"))
+            ]
+    return False
 
 
 def build(root: Path, opts: RunOptions) -> list[str]:
@@ -76,7 +110,12 @@ def build(root: Path, opts: RunOptions) -> list[str]:
         if opts.cancelled is not None and opts.cancelled():
             raise RuntimeError("build stopped")
         limits = Limits(timeout_s=BUILD_TIMEOUT_S, max_rss_mb=BUILD_MAX_RSS_MB, max_output_bytes=OUTPUT_MAX)
-        res = run_limited([program, *step.argv[1:]], root, limits, env=env, stop=opts.cancelled)
+        try:
+            res = run_limited([program, *step.argv[1:]], root, limits, env=env, stop=opts.cancelled)
+        except OSError as e:  # not there, not executable, not a program (an absolute path is not checked first)
+            if step.why != "user":
+                raise RuntimeError(f"build failed ({' '.join(step.argv)}: {e})") from e
+            raise RuntimeError(f"{CANNOT_START}: {e}") from e
         shown = " ".join(step.argv)
         ran.append(shown)
         if res.returncode != 0 or res.timed_out or res.killed_for_memory:

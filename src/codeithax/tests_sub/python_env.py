@@ -78,7 +78,8 @@ def _poetry_python(root: Path) -> Path | None:
     name = meta.get("tool", {}).get("poetry", {}).get("name") or meta.get("project", {}).get("name")
     if not isinstance(name, str) or not ((root / "poetry.lock").is_file() or "poetry" in meta.get("tool", {})):
         return None
-    clean = re.sub(r'[ $`!*@"\\\r\n\t]', "_", name.lower())[:42]
+    canonical = re.sub(r"[-_.]+", "-", name).lower()  # the package name as Poetry canonicalizes it
+    clean = re.sub(r'[ $`!*@"\\\r\n\t]', "_", canonical)[:42]
     digest = hashlib.sha256(os.path.normcase(os.path.realpath(root)).encode()).digest()
     stem = f"{clean}-{base64.urlsafe_b64encode(digest).decode()[:8]}-py"
     for folder in _poetry_dirs():

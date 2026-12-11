@@ -343,7 +343,7 @@ def test_coverage_of_a_test_with_no_file_counts_on_both_sides(project: Path, ser
 def test_the_project_is_built_before_its_cpp_tests_and_a_failed_build_keeps_them(
     project: Path, services: Services, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (project / "CMakeLists.txt").write_text("project(calc CXX)\n")
+    (project / "CMakeLists.txt").write_text("project(calc CXX)\nenable_testing()\n")
     (project / "calc_test.cpp").write_text("TEST(Calc, Adds) {}\n")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -390,3 +390,13 @@ def test_the_project_is_built_before_its_cpp_tests_and_a_failed_build_keeps_them
     missing = services.job_status(wid, job)
     assert missing["result"]["cause"] == "environment", missing
     assert missing["result"]["error"].startswith("build: build command cannot start: 'no-such-build-tool'")
+    gone = str(tmp_path / "gone" / "tool")  # an absolute path that is not there
+    save_command(project, [gone])
+    mark = services.bus.seq
+    run = services.start_test_run(wid)["job_id"]
+    services.jobs.wait(run, timeout=120)
+    missing = services.job_status(wid, run)
+    assert missing["result"]["cause"] == "environment", missing
+    assert missing["result"]["error"].startswith("build: build command cannot start")
+    seen = {e.data["test_id"].split(":")[0] for e in services.bus.since(mark) or [] if e.type == "tests.result"}
+    assert seen == {"pytest", "vitest"}  # the other frameworks still ran

@@ -48,7 +48,7 @@ def test_a_cmake_project_is_configured_once_then_built(tmp_path: Path) -> None:
     root = tmp_path / "p"
     root.mkdir()
     assert steps(root) == []  # not CMake, no command: nothing to build
-    (root / "CMakeLists.txt").write_text("project(p)\n")
+    (root / "CMakeLists.txt").write_text("project(p)\nenable_testing()\n")
     configure = ["cmake", "-S", ".", "-B", "build", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
     assert steps(root) == [configure, ["cmake", "--build", "build"]]
     (root / "cmake-build-debug").mkdir()  # configured by an IDE, with the compilation database
@@ -57,6 +57,28 @@ def test_a_cmake_project_is_configured_once_then_built(tmp_path: Path) -> None:
     assert steps(root) == [["cmake", "--build", "cmake-build-debug"]]
     (root / "cmake-build-debug" / "CMakeCache.txt").unlink()  # a database CMake did not write (Bear)
     assert steps(root) == [configure, ["cmake", "--build", "build"]]
+    (root / "build").mkdir()  # `cmake -B build` without the export: configure again to write the database
+    (root / "build" / "CMakeCache.txt").write_text("")
+    assert steps(root) == [configure, ["cmake", "--build", "build"]]
+    (root / "build" / "compile_commands.json").write_text("[]")
+    (root / "compile_commands.json").write_text("[]")  # Bear's at the root, CMake's in build
+    assert steps(root) == [["cmake", "--build", "build"]]
+    (root / "build" / "CMakeCache.txt").unlink()
+    (root / "CMakeCache.txt").write_text("")  # an in-source build
+    assert steps(root) == [["cmake", "--build", "."]]
+
+
+def test_cmake_without_tests_is_not_built_by_default(tmp_path: Path) -> None:
+    root = tmp_path / "p"
+    root.mkdir()
+    (root / "CMakeLists.txt").write_text("project(ext)\npybind11_add_module(ext ext.cpp)\n")  # a Python extension
+    assert steps(root) == []
+    (root / "third_party" / "gtest").mkdir(parents=True)  # a vendored library's own tests do not count
+    (root / "third_party" / "gtest" / "CMakeLists.txt").write_text("enable_testing()\n")
+    assert steps(root) == []
+    (root / "tests").mkdir()
+    (root / "tests" / "CMakeLists.txt").write_text("include(CTest)\nadd_test(NAME t COMMAND t)\n")
+    assert steps(root)[-1] == ["cmake", "--build", "build"]
 
 
 def test_the_users_own_command_or_none(tmp_path: Path) -> None:
@@ -64,7 +86,7 @@ def test_the_users_own_command_or_none(tmp_path: Path) -> None:
     root.mkdir()
     save_command(root, ["make", "-j8", "tests"])
     assert steps(root) == [["make", "-j8", "tests"]]
-    (root / "CMakeLists.txt").write_text("project(p)\n")
+    (root / "CMakeLists.txt").write_text("project(p)\nenable_testing()\n")
     assert steps(root) == [["make", "-j8", "tests"]]  # it replaces the default
     save_command(root, [])
     assert steps(root) == [] and load_command(root) == []
@@ -77,7 +99,7 @@ def test_build_runs_in_the_workspace_and_a_failure_keeps_the_end_of_its_output(
 ) -> None:
     root = tmp_path / "p"
     root.mkdir()
-    (root / "CMakeLists.txt").write_text("project(p)\n")
+    (root / "CMakeLists.txt").write_text("project(p)\nenable_testing()\n")
     log = fake_cmake(tmp_path, monkeypatch)
     ran = cpp_build.build(root, RunOptions())
     assert ran == ["cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON", "cmake --build build"]
@@ -96,11 +118,19 @@ def test_build_runs_in_the_workspace_and_a_failure_keeps_the_end_of_its_output(
 def test_a_missing_program(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = tmp_path / "p"
     root.mkdir()
-    (root / "CMakeLists.txt").write_text("project(p)\n")
+    (root / "CMakeLists.txt").write_text("project(p)\nenable_testing()\n")
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))
     assert cpp_build.build(root, RunOptions()) == []  # no cmake: the default build is skipped
     save_command(root, ["ninja", "-C", "out"])
     with pytest.raises(RuntimeError, match="build command cannot start: 'ninja' is not on PATH"):
+        cpp_build.build(root, RunOptions())
+    save_command(root, [str(tmp_path / "gone" / "tool")])  # an absolute path that is not there
+    with pytest.raises(RuntimeError, match=r"build command cannot start: .*No such file"):
+        cpp_build.build(root, RunOptions())
+    script = tmp_path / "build.sh"
+    script.write_text("#!/bin/sh\nexit 0\n")  # not executable
+    save_command(root, [str(script)])
+    with pytest.raises(RuntimeError, match=r"build command cannot start: .*Permission denied"):
         cpp_build.build(root, RunOptions())
     # A program named by a relative path would be the repository's own: only bare names or absolute paths.
     save_command(root, ["./build.sh"])
@@ -147,6 +177,11 @@ def test_uv_and_poetry_environments_outside_the_project(tmp_path: Path, monkeypa
     venv_at(store / "my_proj-XXXXXXXX-py3.13")  # the same name in another folder
     env = find_python(root)
     assert env is not None and env.how == "poetry" and env.python == newer != older
+    # Poetry canonicalizes the name first: Poetry 2.4.3 made my-proj-x-uCMgoQ2X-py3.13 for "My_Proj.X".
+    (root / "pyproject.toml").write_text('[tool.poetry]\nname = "My_Proj.X"\n')
+    canonical = venv_at(store / "my-proj-x-uCMgoQ2X-py3.13")
+    env = find_python(root)
+    assert env is not None and env.python == canonical
     venv_at(root / ".venv")  # an in-project environment comes first
     env = find_python(root)
     assert env is not None and env.how == "venv"
