@@ -1179,11 +1179,13 @@ class Store:
         user_kinds: Sequence[SymbolKind] = (),
         langs: Sequence[str] = (),
         include_disputed: bool = False,
+        users: tuple[Sequence[str], bool] | None = None,
     ) -> tuple[int, list[SiteRow]]:
         """Every place that uses a symbol (calls, imports, inherits; not containment), by file and
         line, at ``min_confidence`` or above, and how many there are in all. ``kinds`` (edge kinds),
         ``user_kinds`` (the kind of the using symbol) and ``langs`` (the language of the file the use
-        is in) narrow them when given, before paging. Uses on disputed edges are left out unless
+        is in) narrow them when given, before paging. ``users`` is (symbol ids, exclude): keep only uses
+        from those symbols, or with exclude leave them out. Uses on disputed edges are left out unless
         ``include_disputed``."""
         target = "e.dst=(SELECT id FROM idx.strs WHERE s=?) AND e.kind<>? AND e.state<=? AND ev.confidence>=?"
         params: tuple[Any, ...] = (symbol_id, int(EdgeKind.CONTAINS), int(include_disputed), int(min_confidence))
@@ -1196,6 +1198,11 @@ class Store:
         if langs:
             target += f" AND f.lang IN ({','.join('?' * len(langs))})"
             params += tuple(langs)
+        if users is not None:
+            ids, exclude = users
+            target += f" AND e.src {'NOT IN' if exclude else 'IN'} (SELECT id FROM idx.strs WHERE s IN "
+            target += "(SELECT value FROM json_each(?)))"
+            params += (json.dumps(list(ids)),)
         with self.snapshot():
             total = int(
                 self._read(

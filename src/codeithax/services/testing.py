@@ -9,7 +9,7 @@ for now, the workspace folder (ADR-32).
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any, Protocol
 
 from codeithax.core.errors import CodeIthaxError
@@ -99,6 +99,9 @@ def discover(ws: Workspace, ctx: JobContext) -> dict[str, Any]:
                 cases = fw.adapter.discover(fw.project, RunOptions(timeout_s=300, cancelled=ctx.cancelled))
             except (RuntimeError, OSError) as e:  # OSError: the runner's program (node) cannot start
                 errors[name] = str(e)
+            if ctx.cancelled():  # what a stopped listing found may be partial: every framework keeps its tests
+                break
+            if name in errors:
                 continue
         rows = [
             TestRow(
@@ -117,6 +120,8 @@ def discover(ws: Workspace, ctx: JobContext) -> dict[str, Any]:
         if name in used:
             broken = sum(r.state == "broken" for r in rows)
             found[name] = {"tests": len(rows) - broken, "broken": broken}
+        if ctx.cancelled():
+            break
     if errors and not ctx.cancelled():
         raise _failed(errors)
     return {
@@ -131,9 +136,11 @@ def run(ws: Workspace, ctx: JobContext, bus: EventBus, test_ids: list[str] | Non
     """Run the given tests, or every test of every framework the project uses when ``test_ids`` is None;
     each result is stored and published as it comes. The run id is the job id.
 
-    A framework that cannot run at all (no Python environment, no runner, a broken config) fails a full
-    run, naming it, after the others have run. In a run of chosen tests its chosen tests are stored as
-    ``error`` with that reason instead, as the adapters do for a test that never reports."""
+    A framework that cannot run at all (no runner, a broken config) fails a full run, naming it, after the
+    others have run; pytest without a Python environment is left out of a full run when another framework
+    is used, and fails it with cause ``environment`` when none is. In a run of chosen tests, the chosen
+    tests of a framework that cannot run are stored as ``error`` with the reason instead, as the adapters
+    do for a test that never reports."""
     _check_trust(ws)
     known, python = frameworks(ws)
     plan: dict[str, list[TestCase]] = {}
@@ -212,20 +219,26 @@ def listing(ws: Workspace, last: str | None, limit: int, offset: int) -> dict[st
 STATUS = ("failing", "passing", "not_run")  # worst first; a symbol with no link is untested
 
 
+def _stands_for(t: TestInfo) -> list[str]:
+    """The test symbols a discovered test is one of the tests of: its own symbol and each symbol around it
+    (a test class stands for its tests). A test discovered before the index had its symbol was stored
+    without one (replace_tests keeps only indexed ids): its node id still names it."""
+    sid = t.symbol_id or (symbol_for(t.runner_id) if t.framework == PYTEST else None)
+    if not sid:
+        return []
+    head, _, qual = sid.rpartition(":")
+    parts = qual.split(".")
+    return [f"{head}:{'.'.join(parts[:i])}" for i in range(1, len(parts) + 1)]
+
+
 def _tests_by_source(ws: Workspace) -> tuple[dict[str, list[TestInfo]], dict[str, list[TestInfo]]]:
-    """Discovered tests by their own symbol and each symbol around it (a test class stands for its tests),
-    and by file (a test module stands for every test in it)."""
+    """Discovered tests by each test symbol they stand for (``_stands_for``), and by file (a test module
+    stands for every test in it)."""
     by_symbol: dict[str, list[TestInfo]] = {}
     by_file: dict[str, list[TestInfo]] = {}
     for t in ws.store.tests(limit=-1)[0]:
-        # A test discovered before the index had its symbol was stored without one (replace_tests keeps
-        # only indexed ids): its node id still names it.
-        sid = t.symbol_id or (symbol_for(t.runner_id) if t.framework == PYTEST else None)
-        if sid:
-            head, _, qual = sid.rpartition(":")
-            parts = qual.split(".")
-            for i in range(1, len(parts) + 1):
-                by_symbol.setdefault(f"{head}:{'.'.join(parts[:i])}", []).append(t)
+        for sid in _stands_for(t):
+            by_symbol.setdefault(sid, []).append(t)
         if t.file:
             by_file.setdefault(t.file, []).append(t)
     return by_symbol, by_file
@@ -269,6 +282,49 @@ def tests_for(ws: Workspace, symbol_id: str) -> dict[str, Any]:
     items = sorted(best.values(), key=lambda b: (b[1].file or "", b[1].line or 0, b[1].id))
     names = {v: k for k, v in rank.items()}
     return {"items": [{**_item(t), "link_confidence": names[r]} for r, t in items]}
+
+
+TEST_STATES = (*STATUS, "untested")
+
+
+def symbols_in_states(ws: Workspace, states: str) -> tuple[list[str], bool] | None:
+    """The code symbols whose test status is one of ``states`` (comma-separated, ``untested`` for symbols
+    no discovered test is linked to), as (symbol ids, exclude): with ``untested`` the ids are the tested
+    symbols to leave out, else the ones to keep. None when ``states`` is empty (no filter)."""
+    wanted = {s.strip() for s in states.split(",") if s.strip()}
+    if not wanted:
+        return None
+    unknown = wanted - set(TEST_STATES)
+    if unknown:
+        first = sorted(unknown)[0]
+        raise CodeIthaxError("bad_request", f"unknown test state {first!r}; one of {', '.join(TEST_STATES)}")
+    tested: dict[str, str] = status_map(ws)["symbols"]
+    if "untested" in wanted:
+        return sorted(s for s, st in tested.items() if st not in wanted), True
+    return sorted(s for s, st in tested.items() if st in wanted), False
+
+
+def links_of(ws: Workspace, test_id: str) -> dict[str, Any]:
+    """The code symbols one discovered test is linked to (the inverse of ``tests_for``): links from its
+    own symbol, from a test class around it, and from its file's module, each with its best confidence."""
+    found, _ = ws.store.tests(ids=[test_id], limit=1)
+    if not found:
+        raise CodeIthaxError("not_found", f"no test {test_id}")
+    t = found[0]
+    sources = set(_stands_for(t))
+    rank = {"low": 1, "medium": 2, "high": 3}
+    best: dict[str, int] = {}
+    for src, path, dst, conf in ws.store.test_links():
+        if src in sources or (src.endswith(":<module>") and t.file is not None and path == t.file):
+            best[dst] = max(best.get(dst, 0), rank[conf])
+    names = {v: k for k, v in rank.items()}
+    items = []
+    for dst, r in best.items():
+        sym = ws.store.get_symbol(dst)
+        if sym is not None:
+            items.append({**asdict(sym), "link_confidence": names[r]})
+    items.sort(key=lambda i: (i["path"], i["start_line"], i["id"]))
+    return {"test_id": test_id, "items": items}
 
 
 def _item(t: TestInfo) -> dict[str, Any]:

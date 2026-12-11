@@ -674,6 +674,91 @@
         ],
         "type": "object"
       },
+      "LinkedSymbolOut": {
+        "properties": {
+          "docstring": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "end_line": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "is_test": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "lang": {
+            "type": "string"
+          },
+          "link_confidence": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "qualname": {
+            "type": "string"
+          },
+          "signature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start_line": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "qualname",
+          "path",
+          "lang",
+          "start_line",
+          "end_line",
+          "signature",
+          "docstring",
+          "parent_id",
+          "is_test",
+          "link_confidence"
+        ],
+        "type": "object"
+      },
       "LinkedTestOut": {
         "properties": {
           "collect_error": {
@@ -1494,6 +1579,24 @@
           "offset",
           "kind",
           "lang"
+        ],
+        "type": "object"
+      },
+      "TestLinksOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LinkedSymbolOut"
+            },
+            "type": "array"
+          },
+          "test_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "test_id",
+          "items"
         ],
         "type": "object"
       },
@@ -2582,7 +2685,7 @@
     },
     "/api/v1/ws/{ws}/references": {
       "get": {
-        "description": "Every place that uses a symbol, at min_confidence or above. kinds (edge kinds), symbol_kinds\n(the using symbol's kind) and langs (the file's language) are comma-separated filters; uses on\ndisputed edges only with include_disputed.",
+        "description": "Every place that uses a symbol, at min_confidence or above. kinds (edge kinds), symbol_kinds\n(the using symbol's kind), langs (the file's language) and test_states (the using symbol's test\nstatus: failing, passing, not_run, untested) are comma-separated filters; uses on disputed edges\nonly with include_disputed.",
         "operationId": "references_api_v1_ws__ws__references_get",
         "parameters": [
           {
@@ -2662,6 +2765,15 @@
             "schema": {
               "default": false,
               "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "test_states",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
             }
           }
         ],
@@ -3348,6 +3460,53 @@
           }
         },
         "summary": "Tests For"
+      }
+    },
+    "/api/v1/ws/{ws}/tests/links": {
+      "get": {
+        "description": "Code symbols one discovered test is linked to (from its symbol, its test class or its file's\nmodule), with each link's best confidence: the inverse of /tests/for.",
+        "operationId": "test_links_api_v1_ws__ws__tests_links_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "test",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestLinksOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Links"
       }
     },
     "/api/v1/ws/{ws}/tests/run": {
