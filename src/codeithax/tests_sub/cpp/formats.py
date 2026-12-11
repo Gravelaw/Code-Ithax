@@ -221,6 +221,19 @@ class CTestEntry:
     file: str | None  # the CMake file that added it, relative to the root
     line: int | None
     env: tuple[str, ...] = ()  # its ENVIRONMENT property, NAME=value each
+    special: tuple[str, ...] = ()  # properties that change how it runs or is judged (CTEST_SPECIAL)
+
+
+# Set on a test, these make CTest's verdict differ from the executable's own report, or run other tests
+# first; gtest_discover_tests' SKIP_REGULAR_EXPRESSION is not among them (GoogleTest reports skips).
+CTEST_SPECIAL = (
+    "WILL_FAIL",
+    "PASS_REGULAR_EXPRESSION",
+    "FAIL_REGULAR_EXPRESSION",
+    "SKIP_RETURN_CODE",
+    "FIXTURES_REQUIRED",
+    "ENVIRONMENT_MODIFICATION",
+)
 
 
 def ctest_list_args() -> list[str]:
@@ -251,7 +264,8 @@ def parse_ctest_list(raw: bytes | str, root: Path) -> list[CTestEntry]:
         cmd = [str(a) for a in t.get("command") or []]
         raw_env = props.get("ENVIRONMENT") or []
         env = tuple(str(v) for v in (raw_env if isinstance(raw_env, list) else [raw_env]) if "=" in str(v))
-        out.append(CTestEntry(str(t.get("name", "")), cmd, str(cwd) if cwd else None, file, line, env))
+        special = tuple(n for n in CTEST_SPECIAL if props.get(n) not in (None, False, "", [], "0", "OFF", "FALSE"))
+        out.append(CTestEntry(str(t.get("name", "")), cmd, str(cwd) if cwd else None, file, line, env, special))
     return out
 
 

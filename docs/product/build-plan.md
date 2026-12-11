@@ -47,10 +47,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
    addendum 2), self-includes, tsconfig references to configs with other names, the extended-config set
    read off the watcher thread (IDX-03, IDX-06); GoogleTest, Catch2 and CTest reports and parsers (#108).
    The C++ TestAdapters (`tests_sub/cpp/adapters.py`, #112), driven by the backend registry (#118).
-   In review: their #112 review minors (executables CTest runs in more than one way, outside the
-   project or with more than test selection are left to `ctest`; LLVM tools in the build folder; a
-   cut-short LCOV export is no coverage; Catch2 3.7+). Then: a per-workspace build command run before
-   C++ tests (WS-02).
+   Their review minors (#117), and #117's: CTest properties that change results, probes per place
+   and only for the executables a run needs. Then: a per-workspace build command run before C++ tests
+   (WS-02).
 2. C++ follow-ups after that: `using` declarations and directives; argument counts from an included
    header's declarations; C++ in the dogfood and benchmark scripts, and bounding the per-pass C++ store
    check (`Store._settle_cpp`) to the names a changed file touches once the benchmark measures it.

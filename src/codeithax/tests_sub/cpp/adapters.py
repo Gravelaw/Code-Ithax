@@ -2,14 +2,16 @@
 
 The tests come from the CMake build folder, the one that holds ``compile_commands.json``: CTest
 lists every test and the command that runs it. An executable inside the project that a CTest test
-runs is a GoogleTest one when its command passes ``--gtest_*`` options or it answers
-``--gtest_list_tests`` with a report, and a Catch2 one when it answers ``--list-tests --reporter
-json``; its tests are then run by name, and every other CTest test is run through ``ctest``. Nothing
-is built here: an executable that is not built yet is left out (CTest reports its test as not run).
+runs is a GoogleTest one when it answers ``--gtest_list_tests`` with a report (or cannot list, is no
+``#!`` script, and every CTest command for it passes ``--gtest_*`` options), and a Catch2 one when it
+answers ``--list-tests --reporter json``; its tests are then run by name, and every other CTest
+test is run through ``ctest``. Nothing is built here: an executable that is not built yet is left out (CTest reports its test as not run).
 An executable is left to CTest too when its CTest tests run it in more than one way (other working
 folders or environments), in a working folder outside the project (ADR-18: only ``ctest`` starts it
 there), or with arguments that do more than pick tests (a custom ``main``'s data path, a GoogleTest
-filter with wildcards): only CTest knows how to run it then.
+filter with wildcards), or with properties that change how a test runs or is judged (``WILL_FAIL``,
+pass or fail expressions, ``SKIP_RETURN_CODE``, fixtures, ``ENVIRONMENT_MODIFICATION``): only CTest
+knows how to run it then.
 
 Every command goes through ``run_limited`` (an allowlisted environment, time and memory limits,
 ``opts.cancelled`` to stop the whole process tree). The reports come when a run ends, so results
@@ -45,7 +47,8 @@ log = get_logger(__name__)
 
 PROBE_TIMEOUT_S = 30.0
 LCOV_MAX_BYTES = 200_000_000  # llvm-cov's LCOV for one program; a fuller answer was cut short
-_PROBES: dict[tuple[str, int, int], str | None] = {}  # (executable, mtime, size) -> framework
+_Place = tuple[Path, tuple[tuple[str, str], ...]]  # working folder, sorted environment
+_PROBES: dict[tuple[str, int, int, _Place], str | None] = {}  # (executable, mtime, size, place) -> framework
 
 
 def build_folder(project: SubProject) -> Path | None:
@@ -71,6 +74,7 @@ class CppAdapter:
         self.top = top
         self._known: dict[Path, list[TestCase]] = {}
         self._places: dict[str, tuple[Path, dict[str, str]]] = {}  # executable -> CTest's cwd and env
+        self._cut: set[str] = set()
 
     def detect(self, project: SubProject) -> bool:
         raise NotImplementedError
@@ -98,13 +102,19 @@ class CppAdapter:
         except ValueError as e:
             raise RuntimeError(f"ctest could not list the tests ({_why(res)})") from e
 
-    def _executables(self, project: SubProject, build: Path, opts: RunOptions) -> dict[str, str | None]:
+    def _executables(
+        self, project: SubProject, build: Path, opts: RunOptions, only: set[str] | None = None
+    ) -> dict[str, str | None]:
         """Each built executable inside the project that a CTest test runs, with its framework: None
-        for neither, and for one that only CTest knows how to run (module docstring)."""
+        for neither, and for one that only CTest knows how to run (module docstring). ``only``: the
+        executables (by ``_key``) a run needs, so the others are not probed."""
         entries: dict[str, list[fmt.CTestEntry]] = {}
         spelled: dict[str, str] = {}  # one spelling of each program, however CTest's tests name it
+        self._cut = set()  # executables whose probe hit a limit this time (keys)
         for e in self._read_places(project, build, opts):
             exe = _program(e, build)
+            if only is not None and (exe is None or _key(project, exe) not in only):
+                continue
             if exe is not None and fmt.rel(str(exe), project.root) is not None and exe.is_file():
                 path = spelled.setdefault(_key(project, exe), str(exe))
                 entries.setdefault(path, []).append(e)
@@ -114,6 +124,10 @@ class CppAdapter:
             cwd = next(iter(places))[0]
             if len(places) > 1 or not _inside(cwd, project.root):
                 log.info("%s runs in more than one way or outside the project: left to ctest", path)
+                out[path] = None
+                continue
+            if any(e.special for e in es):
+                log.info("%s has CTest properties that change its results: left to ctest", path)
                 out[path] = None
                 continue
             kind = self._probe(project, Path(path), build, opts)
@@ -138,10 +152,10 @@ class CppAdapter:
 
     def _probe(self, project: SubProject, exe: Path, build: Path, opts: RunOptions) -> str | None:
         st = exe.stat()
-        key = (str(exe), st.st_mtime_ns, st.st_size)
+        cwd, env = self._where(project, exe, build)
+        key = (str(exe), st.st_mtime_ns, st.st_size, (cwd, tuple(sorted(env.items()))))  # an answer per place
         if key not in _PROBES:
             probe = RunOptions(timeout_s=min(opts.timeout_s, PROBE_TIMEOUT_S), cancelled=opts.cancelled)
-            cwd, env = self._where(project, exe, build)
             with tempfile.TemporaryDirectory(prefix="codeithax-probe-") as tmp:
                 report = Path(tmp) / "list.json"
                 res = self._exec([str(exe), *fmt.gtest_list_args(report)], cwd, probe, env)
@@ -152,6 +166,7 @@ class CppAdapter:
                 kind = fmt.CATCH2 if res.returncode == 0 and _parses(res.stdout, "listings") else None
                 cut = res.timed_out or res.killed_for_memory
             if kind is None and cut:  # stopped, too slow or too big: no answer, asked again next time
+                self._cut.add(_key(project, exe))
                 return None
             _PROBES[key] = kind
         return _PROBES[key]
@@ -265,15 +280,20 @@ class _ExecutableAdapter(CppAdapter):
         (stored tests are checked again: the build may have changed since they were found)."""
         cases = tests or self.discover(project, opts)
         build = build_folder(project) or project.root
-        kinds = self._executables(project, build, opts) if build_folder(project) is not None else {}
         yield from (TestResult(c.id, "error", 0, c.error) for c in cases if c.error)
         by_exe: dict[Path, list[TestCase]] = {}
         for c in (c for c in cases if not c.error):
             by_exe.setdefault(self._exe(project, c), []).append(c)
+        needed = {_key(project, exe) for exe in by_exe}
+        kinds = self._executables(project, build, opts, needed) if build_folder(project) is not None else {}
         for exe, group in by_exe.items():
             if _kind(project, kinds, exe) != self.framework:
                 name = self._rel_exe(project, str(exe))
-                why = f"No result: ctest no longer runs {name} as {self.framework} tests here; discover again."
+                why = (
+                    f"No result: asking {name} for its tests was cut short by the time or memory limit."
+                    if _key(project, exe) in self._cut
+                    else f"No result: ctest no longer runs {name} as {self.framework} tests here; discover again."
+                )
                 yield from (TestResult(c.id, "error", 0, why) for c in group)
                 continue
             with tempfile.TemporaryDirectory(prefix=f"codeithax-{self.framework}-") as tmp:
@@ -294,7 +314,7 @@ class _ExecutableAdapter(CppAdapter):
             return None
         exe = self._exe(project, test)
         drop = {c.file for c in self._discovered(project, opts)} | {test.file}
-        if _kind(project, self._executables(project, build, opts), exe) != self.framework:
+        if _kind(project, self._executables(project, build, opts, {_key(project, exe)}), exe) != self.framework:
             return None  # CTest runs it otherwise now (run's docstring)
         with tempfile.TemporaryDirectory(prefix=f"codeithax-{self.framework}-cov-") as name:
             tmp = Path(name)

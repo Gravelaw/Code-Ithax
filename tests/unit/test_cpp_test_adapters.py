@@ -569,3 +569,55 @@ def test_two_spellings_of_one_program_are_one_executable(fake: Fake, project: Su
     fake.edit = lambda listing: spell(listing, work)  # another place: two ways, left to ctest
     n_gtest, _, plain = _ids(project)
     assert n_gtest == 0 and "Calc.Adds" in plain and "Calc.DividesBadly" in plain
+
+
+@pytest.mark.parametrize(
+    "prop",
+    [
+        {"name": "WILL_FAIL", "value": True},
+        {"name": "PASS_REGULAR_EXPRESSION", "value": ["all good"]},
+        {"name": "FAIL_REGULAR_EXPRESSION", "value": ["LEAK"]},
+        {"name": "SKIP_RETURN_CODE", "value": 77},
+        {"name": "FIXTURES_REQUIRED", "value": ["db"]},
+        {"name": "ENVIRONMENT_MODIFICATION", "value": ["PATH=path_list_prepend:/x"]},
+    ],
+)
+def test_ctest_properties_that_change_results_leave_the_executable_to_ctest(
+    fake: Fake, project: SubProject, prop: dict[str, Any]
+) -> None:
+    fake.edit = lambda listing: _gtest_tests(listing)[0]["properties"].append(prop)
+    n_gtest, _, plain = _ids(project)
+    assert n_gtest == 0 and "Calc.Adds" in plain
+
+
+def test_gtest_discover_tests_skip_expression_keeps_the_executable(fake: Fake, project: SubProject) -> None:
+    fake.edit = lambda listing: _gtest_tests(listing)[0]["properties"].append({"name": "WILL_FAIL", "value": False})
+    assert _ids(project)[0] > 0  # the fixture's SKIP_REGULAR_EXPRESSION, and a WILL_FAIL that is off
+
+
+def test_a_stored_run_probes_only_its_executables_and_names_a_cut_probe(fake: Fake, project: SubProject) -> None:
+    cases = Catch2Adapter(project.root).discover(project)
+    adapters._PROBES.clear()  # as after a restart
+    fake.calls.clear()
+    list(Catch2Adapter(project.root).run(project, cases[:1], RunOptions()))
+    assert not [c for c in fake.calls if c["cmd"][0].endswith("calc_gtest")]  # not needed: not probed
+    adapters._PROBES.clear()
+    fake.slow_probe = "time"
+    (result,) = Catch2Adapter(project.root).run(project, cases[:1], RunOptions())
+    assert result.status == "error" and "cut short" in (result.message or "")
+
+
+def test_a_probe_answer_is_kept_per_place(fake: Fake, project: SubProject) -> None:
+    assert _ids(project)[0] > 0
+    work = project.root / "data"
+    work.mkdir()
+
+    def move(listing: dict[str, Any]) -> None:
+        for t in _gtest_tests(listing):
+            t["properties"] = [{"name": "WORKING_DIRECTORY", "value": str(work)}]
+
+    fake.edit = move
+    fake.calls.clear()
+    GoogleTestAdapter(project.root).discover(project)
+    probes = [c for c in fake.calls if c["cmd"][0].endswith("calc_gtest") and "--gtest_list_tests" in c["cmd"]]
+    assert len(probes) == 2 and {c["cwd"] for c in probes} == {work}  # asked again there, then listed
