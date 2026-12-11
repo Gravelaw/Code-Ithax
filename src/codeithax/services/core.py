@@ -20,7 +20,7 @@ from codeithax.index.upgrade import UpgradeReport, upgrade_calls
 from codeithax.index.watcher import Watcher
 from codeithax.precise.jedi_upgrade import close_helper, safe_for
 from codeithax.runner.jobs import JobContext, JobFailed, JobManager
-from codeithax.services import approvals, editor, stats, testing
+from codeithax.services import approvals, editor, history, stats, testing
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
 from codeithax.store.repo import FileRow
 
@@ -45,6 +45,7 @@ CAPABILITIES = [
     "nav.editor",
     "tests.run",
     "tests.coverage",
+    "history",
 ]
 
 
@@ -874,6 +875,25 @@ class Services:
         ws = self.workspaces.get(wid)
         with ws.store.snapshot():
             return testing.coverage_of(ws, test_id)
+
+    def start_history_walk(self, wid: str, limit: int | None = None, started_by: str = "user") -> dict[str, Any]:
+        """Read the workspace's git history into per-symbol changes, as a history.walk job (HIST-01). It
+        reads git objects only and runs no project code, so it needs no trust (ADR-38)."""
+        if started_by not in {"user", "agent"}:
+            raise CodeIthaxError("bad_request", "started_by must be user or agent")
+        ws = self.workspaces.get(wid)
+        n = history.check_limit(limit)
+
+        def run(ctx: JobContext) -> dict[str, Any]:
+            return history.walk_history(ws, ctx, n)
+
+        return {"job_id": self.jobs.submit(ws.id, ws.store, "history.walk", run, {"limit": n}, started_by)}
+
+    def get_history(self, wid: str, symbol_id: str, limit: int = 200) -> dict[str, Any]:
+        """One symbol's changes, newest first, followed back past renames and moves (HIST-04)."""
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return history.timeline(ws, symbol_id, limit)
 
     def _for_tests(self, wid: str, started_by: str, action: str) -> Workspace:
         if started_by not in {"user", "agent"}:
