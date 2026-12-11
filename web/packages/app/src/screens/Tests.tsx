@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button, ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
@@ -13,6 +13,7 @@ import "./explorer/explorer.css";
 import "./tests.css";
 
 const PAGE = 1000; // the server's largest page
+const route = getRouteApi("/tests");
 type Show = "all" | "failed" | "none";
 type Tone = "pass" | "fail" | "warn" | "neutral";
 
@@ -63,7 +64,7 @@ export function groupTests(tests: TestRow[], show: Show): { file: string; tests:
     .sort((a, b) => Number(broken(b.tests)) - Number(broken(a.tests)) || a.file.localeCompare(b.file));
 }
 
-function StatusDot({ test }: { test: TestRow }) {
+export function StatusDot({ test }: { test: TestRow }) {
   const s = testStatus(test);
   return (
     <span className="cx-status-text">
@@ -138,6 +139,54 @@ function TestActions({ ws, tests }: { ws: string; tests: TestRow[] }) {
   );
 }
 
+/** What a test is linked to (TEST-02, TEST-03): the `tests` and `covers` edges out of its symbol, each
+ * opening on the graph. A test the index has no symbol for links to nothing yet. */
+function LinkedSymbols({ ws, id }: { ws: string; id: string }) {
+  const api = useApi();
+  const navigate = useNavigate();
+  const edges = useQuery({
+    queryKey: ["test-links", ws, id],
+    retry: false,
+    queryFn: async () =>
+      must(
+        (
+          await api.GET("/api/v1/ws/{ws}/symbol/edges", {
+            params: { path: { ws }, query: { id, dir: "out", kinds: "tests,covers" } },
+          })
+        ).data,
+      ).items,
+  });
+  if (edges.isError)
+    return <p className="cx-empty">Could not load what this test is linked to. {edges.error.message}</p>;
+  if (!edges.data) return null;
+  return (
+    <section className="cx-rel" aria-label="Tests these">
+      <h3 className="cx-rel-head">
+        Tests these <span className="cx-faint">{edges.data.length}</span>
+      </h3>
+      {edges.data.length === 0 ? (
+        <p className="cx-faint">No symbol is linked to this test yet.</p>
+      ) : (
+        <ul className="cx-rel-list">
+          {edges.data.map((e) => (
+            <li key={`${e.kind}:${e.other_id}`}>
+              <button
+                type="button"
+                className="cx-edge-row"
+                onClick={() => navigate({ to: "/explorer", search: { symbol: e.other_id } })}
+              >
+                <span className="cx-mono">{e.other_name}</span>
+                <span className="cx-faint">{e.other_path}</span>
+                <span className="cx-faint">{e.confidence} confidence</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 /** One test: its last result and message, where it is, and a button to run it again (TEST-04, TEST-05). */
 function TestDetails({ ws, test }: { ws: string; test: TestRow }) {
   const api = useApi();
@@ -205,6 +254,7 @@ function TestDetails({ ws, test }: { ws: string; test: TestRow }) {
           </Button>
         )}
       </div>
+      {test.symbol_id && <LinkedSymbols ws={ws} id={test.symbol_id} />}
       {again.error && (
         <p className="cx-empty" role="alert">
           {again.error}
@@ -220,7 +270,9 @@ export function TestsScreen() {
   const { workspace } = useWorkspace();
   const ws = workspace?.id;
   const [show, setShow] = useState<Show>("all");
-  const [selected, setSelected] = useState<string>();
+  const navigate = useNavigate();
+  const selected = route.useSearch().test;
+  const setSelected = (test: string) => navigate({ to: "/tests", search: { test } });
   const tests = useQuery({
     queryKey: ["tests", ws],
     enabled: Boolean(ws),

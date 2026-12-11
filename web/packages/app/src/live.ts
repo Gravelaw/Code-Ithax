@@ -182,7 +182,9 @@ export function applyEvent(
       return { jobs };
     });
     if (unknown) unknownJob?.(ws, id);
-    if (ENDED.has(ev.type)) for (const key of ["files", "tests"]) void client.invalidateQueries({ queryKey: [key] });
+    if (ENDED.has(ev.type))
+      for (const key of ["files", "tests", "test-status", "tests-for", "test-links"])
+        void client.invalidateQueries({ queryKey: [key] });
   }
 }
 

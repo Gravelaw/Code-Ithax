@@ -215,9 +215,10 @@ _CALLABLE = f"({int(SymbolKind.FUNCTION)}, {int(SymbolKind.METHOD)})"  # constan
 # Symbols a name fallback may bind to: the same name in the same language (JavaScript and TypeScript are
 # one, since each imports the other). A TypeScript call never lands on a Python function. A C++ function or
 # method declared with no body (body_hash NULL) is passed over when a C++ function or method with the same
-# qualified name and overload tag is defined, or by a definition whose tag no declaration has (the same
-# function, its parameter types spelled another way: `std::string` and `string`). A declaration of an
-# overload that has a definition of its own declared elsewhere still counts (ADR-29).
+# qualified name and overload tag is defined. A declaration is also taken for the same function with its
+# parameter types spelled another way (`std::string` and `string`) when it is the one declared overload of
+# that qualified name with no definition of its tag and exactly one defined overload has no declaration of
+# its tag (``_spelled``). Any other declaration counts, so a call is not bound to another overload (ADR-29).
 
 
 def _tag(strs: str) -> str:
@@ -226,42 +227,53 @@ def _tag(strs: str) -> str:
     return f"(CASE WHEN instr({strs}.s, '#') THEN substr({strs}.s, instr({strs}.s, '#')) ELSE '' END)"
 
 
+def _unmatched(qual: str, body: str) -> str:
+    """SQL for the distinct overload tags of C++ declarations (``body`` "IS NULL") or definitions ("IS NOT
+    NULL") with the qualified name ``qual`` that have no counterpart of the same tag."""
+    other = "IS NOT NULL" if body == "IS NULL" else "IS NULL"
+    return f"""SELECT DISTINCT {_tag("us")} FROM idx.symbols u JOIN idx.strs us ON us.id=u.sid
+                 JOIN idx.files uf ON uf.id=u.file_id
+               WHERE u.qualname_sid={qual} AND u.body_hash {body} AND u.kind IN {_CALLABLE} AND uf.lang='cpp'
+                 AND NOT EXISTS (SELECT 1 FROM idx.symbols v JOIN idx.strs vs ON vs.id=v.sid
+                                   JOIN idx.files vf ON vf.id=v.file_id
+                                 WHERE v.qualname_sid={qual} AND v.body_hash {other} AND v.kind IN {_CALLABLE}
+                                   AND vf.lang='cpp' AND {_tag("vs")}={_tag("us")})"""
+
+
+def _spelled(qual: str) -> str:
+    """SQL: the qualified name has one declaration and one definition left unpaired by tag, taken for one
+    function spelled two ways."""
+    return f"""((SELECT COUNT(*) FROM ({_unmatched(qual, "IS NULL")})) = 1
+                AND (SELECT COUNT(*) FROM ({_unmatched(qual, "IS NOT NULL")})) = 1)"""
+
+
 _SAME_LANGUAGE = f"""FROM idx.symbols s JOIN idx.files sf ON sf.id=s.file_id
                     WHERE s.name_sid=r.name_sid
                       AND (sf.lang=f.lang OR (sf.lang IN ('js', 'ts') AND f.lang IN ('js', 'ts')))
                       AND NOT (sf.lang='cpp' AND s.body_hash IS NULL
                                AND s.kind IN {_CALLABLE}
-                               AND EXISTS (SELECT 1 FROM idx.symbols d JOIN idx.files df ON df.id=d.file_id
-                                           JOIN idx.strs ds ON ds.id=d.sid, idx.strs ss
-                                           WHERE ss.id=s.sid
-                                             AND d.name_sid=s.name_sid AND d.qualname_sid=s.qualname_sid
-                                             AND d.kind IN {_CALLABLE} AND d.body_hash IS NOT NULL
-                                             AND df.lang='cpp'
-                                             AND ({_tag("ds")}={_tag("ss")}
-                                                  OR NOT EXISTS (
-                                                    SELECT 1 FROM idx.symbols e JOIN idx.strs es ON es.id=e.sid
-                                                    WHERE e.qualname_sid=d.qualname_sid AND e.body_hash IS NULL
-                                                      AND e.kind IN {_CALLABLE} AND {_tag("es")}={_tag("ds")}))))"""
+                               AND (EXISTS (SELECT 1 FROM idx.symbols d JOIN idx.files df ON df.id=d.file_id
+                                            JOIN idx.strs ds ON ds.id=d.sid, idx.strs ss
+                                            WHERE ss.id=s.sid
+                                              AND d.name_sid=s.name_sid AND d.qualname_sid=s.qualname_sid
+                                              AND d.kind IN {_CALLABLE} AND d.body_hash IS NOT NULL
+                                              AND df.lang='cpp' AND {_tag("ds")}={_tag("ss")})
+                                    OR {_spelled("s.qualname_sid")}))"""
 # A C++ call that its own file binds to a namespace function (`helper(1)`) was picked among the overloads
 # that file shows. When another file declares or defines an overload of that name the file does not show,
-# the pick is a guess: its evidence is low instead of medium (ADR-29). As in the name fallback, a declaration
-# whose tag no definition has is the same function spelled another way when the file defines an overload
-# whose tag no declaration has. ``r`` is the ref, ``t`` its target.
+# the pick is a guess: its evidence is low instead of medium (ADR-29). As in the name fallback, the one
+# unpaired declaration is no other overload when the one unpaired definition is in the referring file.
+# ``r`` is the ref, ``t`` its target.
 _UNSEEN_OVERLOAD = f"""EXISTS (
     SELECT 1 FROM idx.symbols o JOIN idx.files ofl ON ofl.id=o.file_id JOIN idx.strs os ON os.id=o.sid
     WHERE o.qualname_sid=t.qualname_sid AND o.name_sid=t.name_sid AND ofl.lang='cpp' AND o.kind IN {_CALLABLE}
       AND {_tag("os")} NOT IN (SELECT {_tag("ls")} FROM idx.symbols l JOIN idx.strs ls ON ls.id=l.sid
                                WHERE l.qualname_sid=t.qualname_sid AND l.file_id=r.file_id)
-      AND NOT (o.body_hash IS NULL
-               AND NOT EXISTS (SELECT 1 FROM idx.symbols d JOIN idx.strs ds ON ds.id=d.sid
-                               WHERE d.qualname_sid=t.qualname_sid AND d.body_hash IS NOT NULL
-                                 AND d.kind IN {_CALLABLE} AND {_tag("ds")}={_tag("os")})
+      AND NOT (o.body_hash IS NULL AND {_spelled("t.qualname_sid")}
+               AND {_tag("os")} IN ({_unmatched("t.qualname_sid", "IS NULL")})
                AND EXISTS (SELECT 1 FROM idx.symbols m JOIN idx.strs ms ON ms.id=m.sid
                            WHERE m.qualname_sid=t.qualname_sid AND m.file_id=r.file_id AND m.body_hash IS NOT NULL
-                             AND m.kind IN {_CALLABLE}
-                             AND NOT EXISTS (SELECT 1 FROM idx.symbols e JOIN idx.strs es ON es.id=e.sid
-                                             WHERE e.qualname_sid=t.qualname_sid AND e.body_hash IS NULL
-                                               AND e.kind IN {_CALLABLE} AND {_tag("es")}={_tag("ms")}))))"""
+                             AND {_tag("ms")} IN ({_unmatched("t.qualname_sid", "IS NOT NULL")}))))"""
 
 
 class Store:

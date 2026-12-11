@@ -46,7 +46,10 @@ const TESTS = [
 
 type Seen = { url: URL; method: string; body: unknown };
 
-function setup(fail?: string, opts: { tests?: TestRow[]; running?: boolean; noSymbol?: boolean } = {}) {
+function setup(
+  fail?: string,
+  opts: { tests?: TestRow[]; running?: boolean; noSymbol?: boolean; noFile?: boolean; path?: string } = {},
+) {
   const tests = opts.tests ?? TESTS;
   const seen: Seen[] = [];
   const fetch = (async (req: Request) => {
@@ -62,8 +65,27 @@ function setup(fail?: string, opts: { tests?: TestRow[]; running?: boolean; noSy
         return { job_id: "j1" };
       }
       if (url.pathname === "/api/v1/ws/w1/jobs/j1") return { state: opts.running ? "running" : "done", result: {} };
+      if (url.pathname === "/api/v1/ws/w1/symbol/edges")
+        return {
+          items: [
+            {
+              other_id: "py:app/area.py:total_area",
+              other_name: "total_area",
+              other_path: "app/area.py",
+              kind: "tests",
+              confidence: "high",
+              resolver: "treesitter",
+              line: 4,
+              args: null,
+              other_kind: "function",
+              other_parent: null,
+              disputed: false,
+            },
+          ],
+        };
       if (url.pathname === "/api/v1/ws/w1/editor") {
         if (opts.noSymbol && url.searchParams.has("id")) return "404";
+        if (opts.noFile && url.searchParams.has("path")) return "404";
         const line = url.searchParams.has("id") ? 3 : 1;
         return { path: "tests/test_area.py", line, column: 1, links: {}, command: null };
       }
@@ -86,7 +108,7 @@ function setup(fail?: string, opts: { tests?: TestRow[]; running?: boolean; noSy
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <App
         api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })}
-        history={createMemoryHistory({ initialEntries: ["/tests"] })}
+        history={createMemoryHistory({ initialEntries: [opts.path ?? "/tests"] })}
       />
     </QueryClientProvider>,
   );
@@ -130,7 +152,7 @@ describe("Tests screen", () => {
 
   it("finds tests, runs all, runs only the failed ones, and runs one from its inspector", async () => {
     const user = userEvent.setup();
-    const { posts } = setup();
+    const { posts, seen } = setup();
     await screen.findByRole("region", { name: "tests/test_area.py" });
     await user.click(screen.getByRole("button", { name: "Find tests" }));
     await waitFor(() => expect(posts("/tests/discover")).toHaveLength(1));
@@ -163,6 +185,15 @@ describe("Tests screen", () => {
     // A test with a symbol links to the graph; a broken test cannot be run.
     await user.click(screen.getByRole("button", { name: /test_total/ }));
     expect(within(inspector).getByRole("button", { name: "Show on graph" })).toBeTruthy();
+    // The symbols the test is linked to, each opening on the graph.
+    const linked = await within(inspector).findByRole("region", { name: "Tests these" });
+    const edge = seen.filter((x) => x.url.pathname.endsWith("/symbol/edges")).at(-1)?.url.searchParams;
+    expect([edge?.get("id"), edge?.get("dir"), edge?.get("kinds")]).toEqual([
+      "py:tests/test_area.py:test_total",
+      "out",
+      "tests,covers",
+    ]);
+    expect(within(linked).getByRole("button", { name: /total_area.*high confidence/ })).toBeTruthy();
     // A file that failed to collect has no test name of its own.
     await user.click(screen.getByRole("button", { name: /\(collecting the file\).*Broken/ }));
     expect(within(inspector).getByRole("button", { name: "Run this test" }).hasAttribute("disabled")).toBe(true);
@@ -204,6 +235,21 @@ describe("Tests screen", () => {
     expect(await within(popover).findByText("tests/test_area.py:1")).toBeTruthy();
     const asked = seen.filter((s) => s.url.pathname.endsWith("/editor")).map((s) => [...s.url.searchParams.keys()]);
     expect(asked).toEqual([["id"], ["path"]]);
+  });
+
+  it("says the file is gone when neither the test's symbol nor its file is in the index", async () => {
+    const user = userEvent.setup();
+    setup(undefined, { noSymbol: true, noFile: true });
+    await user.click(await screen.findByRole("button", { name: /test_total/ }));
+    await user.click(screen.getByRole("button", { name: "Open in editor" }));
+    const popover = await screen.findByRole("dialog", { name: "Open in editor" });
+    expect(await within(popover).findByText("This file is not in the index any more. Re-index to check.")).toBeTruthy();
+  });
+
+  it("opens with the test a link names selected", async () => {
+    setup(undefined, { path: "/tests?test=pytest%3Atests%2Ftest_area.py%3A%3ATestShape%3A%3Atest_scale%5B2%5D" });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    expect(await within(inspector).findByText("assert 4 == 5")).toBeTruthy();
   });
 
   it("asks for a full run when more tests failed than one run can name", async () => {
