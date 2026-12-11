@@ -493,8 +493,10 @@ unbound even when the build says which one is meant. A file that includes itself
   the JavaScript configs; a change decides every import again. The watcher runs a full pass when
   `compile_commands.json` changes at the root or in a build folder one level down, even an ignored one.
 - With a database that names a folder in the workspace: a quoted include is looked for next to the
-  including file first, then in the folders (`-iquote` ones first); either kind found in exactly one folder
-  is bound, in more is ambiguous. An angle include found in none is external; a quoted one falls back to
+  including file first, then in the `-iquote` folders, then in the others, as a compiler looks; the first
+  group of folders that has it decides: found in exactly one folder it is bound, in more it is ambiguous.
+  Folders outside the workspace, on another drive included, are left out; a Windows `command` keeps its
+  backslashes. An angle include found in none is external; a quoted one falls back to
   the path-suffix rule.
 - Without one: an angle include is bound by path suffix only when it names a folder (`<geo/vec.hpp>`); a
   bare `<time.h>` is taken for a system header and is external.

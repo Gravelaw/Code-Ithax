@@ -65,10 +65,13 @@ def _args(entry: dict[str, Any]) -> list[str]:
         return [a for a in args if isinstance(a, str)]
     command = entry.get("command")
     if isinstance(command, str):
+        # A Windows database writes `-IC:\\ws\\include`: POSIX splitting would drop the backslashes.
+        windows = "\\" in command
         try:
-            return shlex.split(command)
+            words = shlex.split(command, posix=not windows)
         except ValueError:
             return []
+        return [w.replace('"', "") for w in words] if windows else words
     return []
 
 
@@ -76,7 +79,10 @@ def _inside(root: Path, base: str, folder: str) -> str | None:
     """A folder named in the database as a workspace-relative path, or None when it is outside."""
     full = os.path.normpath(os.path.join(base, folder))
     for top in dict.fromkeys((str(root), os.path.realpath(root))):
-        rel = os.path.relpath(full, top)
+        try:
+            rel = os.path.relpath(full, top)
+        except ValueError:  # another drive on Windows: outside the workspace
+            continue
         if rel == ".":
             return ""
         if not rel.startswith("..") and not os.path.isabs(rel):

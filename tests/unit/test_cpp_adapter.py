@@ -653,6 +653,7 @@ def test_angle_includes_go_through_the_compilation_database(tmp_path: Path) -> N
                 "/usr/include",
                 "-iquote",
                 "../src/a",
+                "-I../src/b",  # config.h is here too: the -iquote folder comes first
                 "-c",
                 "../src/main.cpp",
             ],
@@ -669,7 +670,7 @@ def test_angle_includes_go_through_the_compilation_database(tmp_path: Path) -> N
         store.close()
 
 
-def test_compile_database_folders(tmp_path: Path) -> None:
+def test_compile_database_folders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from codeithax.index.cpp_config import CppConfig, is_compile_db, read_cpp_config
 
     assert read_cpp_config(tmp_path) == CppConfig()
@@ -682,6 +683,17 @@ def test_compile_database_folders(tmp_path: Path) -> None:
     cfg = read_cpp_config(tmp_path)
     assert (cfg.quote, cfg.angle, cfg.database) == (["src"], ["include", "gen", "third"], True)
     assert CppConfig.from_json(cfg.to_json()) == cfg
+    # A Windows database keeps its backslashes; a folder on another drive is outside, not an error.
+    from codeithax.index.cpp_config import _args
+
+    command = 'cl.exe /c -I"C:\\sdk\\inc" -I include\\win "a b.cpp"'
+    assert _args({"command": command}) == ["cl.exe", "/c", "-IC:\\sdk\\inc", "-I", "include\\win", "a b.cpp"]
+
+    def other_drive(path: str, start: str) -> str:
+        raise ValueError("path is on mount 'D:', start on mount 'C:'")
+
+    monkeypatch.setattr("codeithax.index.cpp_config.os.path.relpath", other_drive)
+    assert read_cpp_config(tmp_path) == CppConfig()  # every folder is elsewhere
     assert is_compile_db("compile_commands.json") and is_compile_db("cmake-build-debug/compile_commands.json")
     assert not is_compile_db("vendor/x/compile_commands.json") and not is_compile_db("build/compile_commands.jsonx")
 

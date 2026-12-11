@@ -132,12 +132,15 @@ class IncludeIndex:
             if near in self.by_path:
                 return self.by_path[near], True
         if self.config.database:
-            folders = self.config.angle if angle else [*self.config.quote, *self.config.angle]
-            found = {
-                self.by_path[p] for f in folders if (p := posixpath.normpath(posixpath.join(f, name))) in self.by_path
-            }
-            if found:
-                return (next(iter(found)), True) if len(found) == 1 else (None, True)
+            # `-iquote` folders come before the others for a quoted include, as a compiler looks.
+            for folders in ([] if angle else self.config.quote, self.config.angle):
+                found = {
+                    self.by_path[p]
+                    for f in folders
+                    if (p := posixpath.normpath(posixpath.join(f, name))) in self.by_path
+                }
+                if found:
+                    return (next(iter(found)), True) if len(found) == 1 else (None, True)
             if angle:
                 return None, False
         elif angle and "/" not in name:
