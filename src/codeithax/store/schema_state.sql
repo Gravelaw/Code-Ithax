@@ -58,6 +58,11 @@ CREATE TABLE IF NOT EXISTS coverage_links (
 CREATE INDEX IF NOT EXISTS coverage_links_by_symbol ON coverage_links(symbol_id);  -- tests covering one symbol
 -- Each test's last coverage run, also when it ran no indexed symbol (ADR-34 addendum 4).
 CREATE TABLE IF NOT EXISTS coverage_runs (test_id TEXT PRIMARY KEY, run_id TEXT NOT NULL);
+-- The statement lines of each project file as the last coverage run's tool counted them (ADR-39): what a
+-- test could reach. Fresh while file_hash is the index's content hash of the file.
+CREATE TABLE IF NOT EXISTS executable_lines (
+  path TEXT PRIMARY KEY, lines BLOB NOT NULL, file_hash BLOB, run_id TEXT NOT NULL
+);
 -- Calls seen between project functions during test runs (ADR-35): each side a code object (file, first
 -- line, name), with the content hash of each file when they ran; mapped to symbols on every pass.
 CREATE TABLE IF NOT EXISTS observed_calls (

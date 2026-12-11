@@ -33,3 +33,4 @@ checks in AGENTS.md "Code Review Rules" (ADR-26).
 | 36 | The project is built before its C++ tests, with the user's own command or CMake's | [0013](0013-phase-0-foundation-decisions.md#adr-36-the-project-is-built-before-its-c-tests-with-the-users-own-command-or-cmakes) |
 | 37 | Agents run tests under a per-folder policy the user sets; under ask, the user allows each call | [0013](0013-phase-0-foundation-decisions.md#adr-37-agents-run-tests-under-a-per-folder-policy-the-user-sets-under-ask-the-user-allows-each-call) |
 | 38 | Symbol history comes from a pygit2 walk that pairs renames and moves by fingerprint | [0013](0013-phase-0-foundation-decisions.md#adr-38-symbol-history-comes-from-a-pygit2-walk-that-pairs-renames-and-moves-by-fingerprint) |
+| 39 | Lines no test reaches come from the coverage tool's own statements | [0013](0013-phase-0-foundation-decisions.md#adr-39-lines-no-test-reaches-come-from-the-coverage-tools-own-statements) |

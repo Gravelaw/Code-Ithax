@@ -24,6 +24,7 @@ test's own calls are what static links follow.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sys
@@ -138,18 +139,34 @@ def pytest_unconfigure(config: Any) -> None:
     data = _cov.get_data()
     root = str(config.rootpath)
     tests: dict[str, dict[str, list[int]]] = {}
+    executable: dict[str, list[int]] = {}
     for path in data.measured_files():
         rel = _rel(path, root)
         if rel.startswith("../") or os.path.isabs(rel) or rel in _test_files or _is_test_path(rel):
             continue
+        # Lines as coverage.py reports them: a multi-line statement counts on its first line, as its
+        # statement list does (the tracer may see only continuation lines). Without a reporter (a file
+        # gone or unparsable since it ran) lines stay as traced and the file has no statements to give.
+        translate: Any = None
+        with contextlib.suppress(Exception):
+            translate = _cov._get_file_reporter(path).translate_lines
+        at_import: set[int] = set()
         for line, contexts in data.contexts_by_lineno(path).items():
+            firsts = translate([line]) if translate else {line}
             for ctx in contexts:
-                if ctx:  # "" is code that ran outside any test (at import time)
-                    tests.setdefault(ctx, {}).setdefault(rel, []).append(line)
+                if ctx:
+                    tests.setdefault(ctx, {}).setdefault(rel, []).extend(firsts)
+                else:  # "" is code that ran outside any test (at import time): def and class lines
+                    at_import.update(firsts)
+        # The lines coverage.py counts as statements, less those that ran at import: what a test could
+        # reach (TEST-07).
+        if translate:
+            with contextlib.suppress(Exception):
+                executable[rel] = sorted(set(_cov.analysis2(path)[1]) - at_import)
     for files in tests.values():
-        for lines in files.values():
-            lines.sort()
-    _write_cov({"tests": tests, "calls": sorted(_calls)})
+        for rel, lines in files.items():
+            files[rel] = sorted(set(lines))
+    _write_cov({"tests": tests, "calls": sorted(_calls), "executable": executable})
 
 
 def pytest_collection_modifyitems(session: Any, config: Any, items: list[Any]) -> None:

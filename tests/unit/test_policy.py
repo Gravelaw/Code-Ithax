@@ -41,7 +41,9 @@ def test_policy_file_with_bad_entries_falls_back_to_ask(tmp_path: Path) -> None:
 def test_policy_command_sets_and_shows(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["policy", str(tmp_path)]) == 0
     assert json.loads(capsys.readouterr().out)["run_tests"] == "ask"
-    assert main(["policy", str(tmp_path), "run_tests", "allow"]) == 0
+    assert main(["policy", str(tmp_path), "allow"]) == 0
     assert json.loads(capsys.readouterr().out) == {"folder": str(tmp_path.resolve()), "run_tests": "allow"}
-    assert main(["policy", str(tmp_path), "run_tests", "default"]) == 0
+    assert main(["policy", str(tmp_path), "deny", "--tool", "run_tests"]) == 0
+    assert json.loads(capsys.readouterr().out)["run_tests"] == "deny"
+    assert main(["policy", str(tmp_path), "default"]) == 0
     assert json.loads(capsys.readouterr().out)["run_tests"] == "ask"

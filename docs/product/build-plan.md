@@ -73,10 +73,11 @@ combined graph and code view in the browser app (ADPT-06, #97).
    stale and linking nothing (ADR-34 addendum 3, #119). Calls seen during pytest coverage runs as
    runtime evidence on call edges (ADR-35, state.db version 4, #122). Its minors and `measured` on
    `/tests/coverage` (state.db version 5, #127). MCP `list_tests`, `get_tests_for`,
-   `get_code_for_test` and `coverage_gaps`, and `GET /tests/gaps` (TEST-07, #128). In review: MCP
-   `run_tests` under a per-folder agent policy set with `codeithax policy`, approvals over REST (ADR-37;
-   the UI prompt is the frontend lane's). Next: lines no test reaches; test stats (STATS-05); calls seen in JS and C++
-   runs. The JavaScript and C++ test adapters are other lanes' work, on the same interface.
+   `get_code_for_test` and `coverage_gaps`, and `GET /tests/gaps` (TEST-07, #128). MCP
+   `run_tests` under a per-folder agent policy set with `codeithax policy`, approvals over REST (ADR-37,
+   #132, #135). In review: lines no test reaches for pytest (`GET /tests/unreached`, MCP `untested_lines`,
+   ADR-39, state.db version 6). Next: statement lines from JS and C++ coverage; test stats (STATS-05);
+   calls seen in JS and C++ runs. The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 
 **JS test lane** (Phase 2, parallel to the backend lane)
 
@@ -107,8 +108,7 @@ combined graph and code view in the browser app (ADPT-06, #97).
    Jest's v8 coverage counted blank lines and the header of a function that never ran. Known limit
    kept: `vitest list` leaves out skipped tests, so they are not discovered.
 2. In review: Phase 3 history walker (HIST-01, HIST-04; ADR-38): per-symbol history from git with
-   pygit2, renames and moves paired by fingerprint, `history_commits` in state.db (version 6, or 7
-   if the backend's `executable_lines` merges first), `POST /history/walk`, `GET /history`, MCP
+   pygit2, renames and moves paired by fingerprint, `history_commits` in state.db (version 7), `POST /history/walk`, `GET /history`, MCP
    `walk_history` and `get_history`; with the #130 minors (unittest in G2; V8 line-form coverage of
    `static` and TypeScript-modifier headers and of a line where an uncalled callback ends). Next:
    live uncommitted changes per symbol (HIST-02), structural diffs (HIST-03), hotspots (HIST-05).
@@ -268,7 +268,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] Live results on the graph; run history and flaky test detection
 
-- [x] MCP tools: get_tests_for, get_code_for_test, coverage_gaps, run_tests, job_status, with approval policy (ADR-37; the UI approvals prompt is a frontend item)
+- [x] MCP tools: get_tests_for, get_code_for_test, coverage_gaps, run_tests, job_status, with approval policy (ADR-37; the UI approvals prompt: Agent requests in the shell)
 
 - [ ] Test stats: counts by state (discovered, runnable, broken) and last result, coverage percentage, health counts, stats snapshots per commit with trend charts; MCP tool get_project_stats
 
@@ -281,7 +281,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 - [ ] needs_review queue; git sharing as JSON files in .codeithax/notes
 
 - [x] History walker with pygit2; rename and move detection by fingerprint (ADR-38: `history.walk` job,
-  `/history`, MCP `walk_history` and `get_history`; state.db version 6)
+  `/history`, MCP `walk_history` and `get_history`; state.db version 7)
 
 - [ ] Live uncommitted changes per symbol; structural diff with difftastic
 

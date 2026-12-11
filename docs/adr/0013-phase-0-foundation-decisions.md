@@ -875,7 +875,7 @@ a web page or anything holding the session token.
   something an agent can change, and an approval must not be something an agent can give.
 - Decision:
   - The policy lives in the user's own `~/.codeithax/policy.json`, keyed by folder like trust, and only
-    `codeithax policy FOLDER [TOOL] [allow|ask|deny|default]` sets it. A folder's setting covers the
+    `codeithax policy FOLDER [allow|ask|deny|default] [--tool TOOL]` sets it. A folder's setting covers the
     folders inside it; the nearest setting wins; with none, the answer is `ask`. No REST route or MCP tool
     reads or writes the file. `run_tests` is the only gated tool now; `add_note` and `save_summary` join
     the same list when they exist.
@@ -888,7 +888,11 @@ a web page or anything holding the session token.
     No MCP tool lists or answers requests. The agent calls `run_tests` again with the same arguments and
     the `approval_id`: an allowed request starts the job once and then expires (keeping who allowed it); a
     denied or expired one raises `not_approved` (403). Requests unanswered or unused after an hour expire.
-  - Every gated call's outcome goes into `agent_activity`.
+  - Every gated call's outcome goes into `agent_activity`: started, not started (and its approval given
+    back), denied by policy, asked, still waiting, not matching, denied or expired.
+  - A request by symbol is the same request while it names the same symbol: the tests stored with it (the
+    ones the user saw) are what runs, even if the links changed since. Asking is one transaction, so two
+    identical asks at once queue one request.
   - `codeithax mcp` (stdio) forwards `run_tests` to `POST /tests/agent-run` on the owner server, so the
     gate is in one place, in the services layer.
 - Consequences: an agent that only speaks MCP cannot run project code without the user's yes unless the
@@ -931,7 +935,7 @@ history is slow, so it cannot be redone on every request, and it must not run th
 - state.db keeps the rows in `symbol_history` (one per symbol and commit, with the commit's time,
   author, first message line and lines added and removed) and each walked commit in `history_commits`
   with its `seq`, its place on the first-parent line counted from the root commit, which orders every
-  timeline (commit times tie after a rebase and can go backwards) (state.db version 6, with an index on
+  timeline (commit times tie after a rebase and can go backwards) (state.db version 7, with an index on
   `symbol_history(rev)`). A commit and its rows are written in
   one transaction, 50 commits at a time, and a commit read once is never read again: the next walk
   goes on with commits not yet read, so a cancelled walk keeps what it read. Each walk first forgets
@@ -957,3 +961,36 @@ history is slow, so it cannot be redone on every request, and it must not run th
   and keeping history in index.db, which is rebuilt on any schema change.
 - Not yet: live edits (HIST-02), structural diffs (HIST-03), hotspots (HIST-05) and graph changes
   (HIST-06).
+
+
+## ADR-39 Lines no test reaches come from the coverage tool's own statements
+
+- Status: accepted (2026-12-11).
+- Problem: TEST-07 asks for lines no test reaches. Per-test coverage (ADR-34) stores only the lines a test
+  ran, so the lines it could have run are unknown. Counting every non-blank line of a function from the
+  parse tree would disagree with the tool on multi-line statements, docstrings and `else:` lines.
+- Decision:
+  - A test adapter may offer `executable_lines(project) -> CoverageData`: the lines of each project file
+    its last coverage run measured that the tool counts as statements, less the lines that ran at import
+    time (`def`, `class`, imports), which no test runs and no test can reach. pytest gives coverage.py's
+    statements (`analysis2`). Like `observed_calls` (ADR-35), it is optional; an adapter without it gives
+    no lines. JavaScript (istanbul's statement map) and C++ (LCOV `DA` lines) are follow-ups.
+  - Both sides use the tool's line space. coverage.py names a multi-line statement by its first line, while
+    its tracer may see only continuation lines, so the pytest plugin maps every traced line (per test and
+    at import) to its statement's first line, as coverage.py's own reports do. Per-test coverage
+    (ADR-34) is stored that way too.
+  - The coverage job stores them in state.db `executable_lines` (version 6), one row per file with the
+    content hash of the file as the run saw it. A row is fresh while that hash is the index's, as for
+    coverage rows (ADR-34 addendum 3).
+  - A file's unreached lines are its fresh statement lines less the union of every test's fresh
+    coverage in the file's symbols, grouped under the innermost function or method around each line.
+    `GET /tests/unreached` and MCP `untested_lines` serve them by path, with counts over every measured
+    application file under the prefix; test and generated files are left out.
+- Consequences: only files a coverage run measured are listed; a file no test imports has no rows and
+  does not count (coverage gaps, which list functions with no test link, cover it). Lines that run when
+  a test file imports the module are never counted as unreached. A module first imported inside a test
+  (a lazy import) keeps its `def`, `class` and import lines as statements; that test's coverage reaches
+  them, but if its coverage is later dropped while the file is unchanged, they show as unreached until
+  the next coverage run measures the file again.
+- Rules out: working executable lines out of the parse tree, and storing every statement line per test.
+

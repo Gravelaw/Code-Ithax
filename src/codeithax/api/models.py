@@ -169,6 +169,32 @@ class CoverageGapsOut(BaseModel):
     items: list[SymbolOut]
 
 
+class UnreachedSymbolOut(BaseModel):
+    id: str
+    name: str
+    start_line: int
+    end_line: int
+    missing: list[int]  # its statement lines no test reached
+
+
+class UnreachedFileOut(BaseModel):
+    path: str
+    executable: int  # statement lines, as the coverage tool counts them
+    reached: int
+    missing: list[int]
+    symbols: list[UnreachedSymbolOut]  # the missing lines under the innermost function or method
+
+
+class UntestedLinesOut(BaseModel):
+    path_prefix: str
+    files: int  # measured application files under the prefix, unchanged since
+    executable: int
+    reached: int
+    total: int  # files with lines no test reaches
+    offset: int
+    items: list[UnreachedFileOut]
+
+
 class ApprovalOut(BaseModel):
     id: str
     client: str  # who asked: "mcp" for an agent over MCP

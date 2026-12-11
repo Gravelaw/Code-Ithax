@@ -80,6 +80,7 @@ class RemoteBackend:
         "coverage_gaps": ("GET", "/api/v1/ws/{workspace}/tests/gaps"),
         "start_history_walk": ("POST", "/api/v1/ws/{workspace}/history/walk"),
         "get_history": ("GET", "/api/v1/ws/{workspace}/history"),
+        "untested_lines": ("GET", "/api/v1/ws/{workspace}/tests/unreached"),
         "agent_run_tests": ("POST", "/api/v1/ws/{workspace}/tests/agent-run"),
     }
     # Methods whose arguments go in a JSON body (test ids may hold commas).
@@ -457,6 +458,17 @@ def build_mcp(backend: Backend) -> MCPServer:
             symbol_id=symbol_id,
             with_coverage=with_coverage,
             approval_id=approval_id,
+        )
+
+    @mcp.tool(
+        description="Lines no test reaches: for each application file under path_prefix (a folder or file; "
+        "empty for all) that a coverage run measured and that has not changed since, the statement lines no "
+        "test ran, grouped under the function or method around them, with counts of statement and reached "
+        "lines. Files never measured are not listed: measure coverage first. Page with offset."
+    )
+    async def untested_lines(workspace: str, path_prefix: str = "", limit: int = 100, offset: int = 0) -> Any:
+        return await backend.call(
+            "untested_lines", workspace=workspace, path_prefix=path_prefix, limit=limit, offset=offset
         )
 
     @mcp.tool(description="State and progress of a background job.")

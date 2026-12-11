@@ -227,6 +227,14 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         module), with each link's best confidence: the inverse of /tests/for."""
         return await call(services.test_links, ws, test)
 
+    @app.get("/api/v1/ws/{ws}/tests/unreached", response_model=m.UntestedLinesOut)
+    async def untested_lines(
+        ws: str, prefix: str = "", limit: Annotated[int, Query()] = 100, offset: Annotated[int, Query()] = 0
+    ) -> dict[str, Any]:
+        """Lines no test reaches (TEST-07, ADR-39): statement lines of each measured application file under a
+        folder or file that no test's fresh coverage holds, grouped by the function around them."""
+        return await call(services.untested_lines, ws, prefix, limit, offset)
+
     @app.get("/api/v1/ws/{ws}/tests/gaps", response_model=m.CoverageGapsOut)
     async def coverage_gaps(ws: str, prefix: str = "", limit: int = 100, offset: int = 0) -> dict[str, Any]:
         """Coverage gaps: functions and methods under a folder or file that no discovered test is linked to

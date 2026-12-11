@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { EventsContext, useApi, useHello } from "../api.tsx";
 import { jobWords, useLiveEvents, useWorkspaceLive, watchWords } from "../live.ts";
 import { useWorkspace } from "../workspace.ts";
+import { Approvals } from "./Approvals.tsx";
 import { CommandPalette } from "./CommandPalette.tsx";
 import "./shell.css";
 
@@ -117,6 +118,7 @@ export function Shell() {
           <kbd className="cx-kbd">{paletteKey}</kbd> Commands
         </span>
       </footer>
+      {ws && hello.isSuccess && <Approvals ws={ws.id} />}
       <CommandPalette isOpen={paletteOpen} onOpenChange={setPaletteOpen} />
     </div>
   );
