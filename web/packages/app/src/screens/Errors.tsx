@@ -6,6 +6,7 @@ import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import "./notes/notes.css";
+import { ErrorPath } from "./errors/ErrorPath.tsx";
 import { Panes } from "./Panes.tsx";
 
 export type TracedError = components["schemas"]["ErrorOut"];
@@ -90,7 +91,7 @@ function SuspectList({ ws, id, onOpen }: { ws: string; id: string; onOpen: (symb
     <section aria-label="Suspects">
       <h3>Suspects</h3>
       {suspects.isError && <p className="cx-empty">Could not rank the suspects. {suspects.error.message}</p>}
-      {s && s.items.length === 0 && <p className="cx-empty">No frame of this error maps to a symbol to suspect.</p>}
+      {s && s.items.length === 0 && <p className="cx-empty">No symbol to suspect for this error.</p>}
       {s && s.items.length > 0 && (
         <p className="cx-faint">
           {s.failing_tests === 0
@@ -304,6 +305,14 @@ export function ErrorsScreen() {
       {trace.isError && tracedIn === ws && <p className="cx-empty">Could not trace it. {trace.error.message}</p>}
       {trace.data?.e.repeated && trace.data.ws === ws && trace.data.e.id === shown && (
         <p className="cx-faint">{`Seen before: now ${trace.data.e.count} times.`}</p>
+      )}
+      {shown && ws && (
+        <ErrorPath
+          key={shown}
+          ws={ws}
+          id={shown}
+          onOpen={(symbol) => navigate({ to: "/explorer", search: { symbol } })}
+        />
       )}
       {list.isError && <p className="cx-empty">Could not load the errors. {list.error.message}</p>}
       {list.data && items.length === 0 && (

@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
 import type { Suspects, TracedError } from "./Errors.tsx";
+import type { ErrorGraph } from "./errors/pathLayout.ts";
 
 const TRACE = `Traceback (most recent call last):
   File "/s/main.py", line 9, in main
@@ -104,6 +105,60 @@ const SUSPECTS: Suspects = {
   ],
 };
 
+const gnode = (id: string, name: string, role: string, step: number | null, line: number | null) => ({
+  id,
+  name,
+  kind: "function",
+  path: id.split(":")[1] ?? "",
+  parent: null,
+  role,
+  step,
+  line,
+});
+const gedge = (src: string, dst: string, over: Partial<ErrorGraph["edges"][number]> = {}) => ({
+  src,
+  dst,
+  kind: "calls",
+  confidence: "medium" as string | null,
+  resolver: "naming",
+  line: null as number | null,
+  disputed: false,
+  on_path: false,
+  indexed: true,
+  ...over,
+});
+
+/** main calls area in the trace, but the index has no such call; cli calls main; a test covers area, which
+ * reads w. */
+const GRAPH: ErrorGraph = {
+  error_id: "e1",
+  path: ["py:main.py:main", "py:app/area.py:area"],
+  truncated: true,
+  nodes: [
+    gnode("py:main.py:main", "main", "path", 0, 9),
+    gnode("py:app/area.py:area", "area", "path", 1, 3),
+    gnode("py:cli.py:cli", "cli", "caller", null, null),
+    gnode("py:app/area.py:w", "w", "data", null, null),
+    gnode("pytest:tests/test_area.py::test_zero", "test_zero", "test", null, null),
+  ],
+  edges: [
+    gedge("py:main.py:main", "py:app/area.py:area", {
+      on_path: true,
+      indexed: false,
+      resolver: "trace",
+      confidence: null,
+      line: 9,
+    }),
+    gedge("py:cli.py:cli", "py:main.py:main", { line: 4 }),
+    gedge("py:app/area.py:area", "py:app/area.py:w", { kind: "reads", confidence: "high", resolver: "treesitter" }),
+    gedge("pytest:tests/test_area.py::test_zero", "py:app/area.py:area", {
+      kind: "covers",
+      confidence: "high",
+      resolver: "coverage",
+    }),
+  ],
+};
+
 type Seen = { url: URL; method: string; body: unknown };
 
 function app(
@@ -115,6 +170,7 @@ function app(
     listFails?: boolean;
     deleteFails?: boolean;
     suspects?: Suspects | 500;
+    graph?: ErrorGraph | 500;
   } = {},
 ) {
   const seen: Seen[] = [];
@@ -145,6 +201,11 @@ function app(
       const known = held.find((e) => e.id === "e1");
       if (known) known.count += 1;
       return json(201, { ...(known ?? ZERO), repeated: Boolean(known) });
+    }
+    const drawn = p.match(/^\/api\/v1\/ws\/w1\/errors\/([^/]+)\/graph$/);
+    if (drawn) {
+      if (opts.graph === 500) return json(500, { status: 500, detail: "store busy" });
+      return json(200, opts.graph ?? { error_id: drawn[1], path: [], nodes: [], edges: [], truncated: false });
     }
     const why = p.match(/^\/api\/v1\/ws\/w1\/errors\/([^/]+)\/suspects$/);
     if (why) {
@@ -348,6 +409,17 @@ describe("errors", () => {
         .map((li) => li.textContent),
     ).toEqual(["Writes data read there: writes w, read where the error was raised", "No test: no test runs it"]);
     expect(within(inspector).getByText("Ranked with 2 failing tests.")).toBeTruthy();
+    // A coverage reason names the failing tests that ran the symbol in its tooltip.
+    expect(
+      within(list)
+        .getByText(/^Run by failing tests:/)
+        .getAttribute("title"),
+    ).toBe("pytest:tests/test_area.py::test_zero\npytest:tests/test_area.py::test_flat");
+    expect(
+      within(list)
+        .getByText(/^Near the raise:/)
+        .getAttribute("title"),
+    ).toBeNull();
     const asked = seen.find((x) => x.url.pathname.endsWith("/errors/e1/suspects"));
     expect(asked?.url.searchParams.get("limit")).toBe("20");
     // Fewer than asked for: nothing more to show.
@@ -380,9 +452,77 @@ describe("errors", () => {
     ).toEqual(["20", "50"]);
     cleanup();
     app("/errors?error=e1");
-    expect(await screen.findByText("No frame of this error maps to a symbol to suspect.")).toBeTruthy();
+    expect(await screen.findByText("No symbol to suspect for this error.")).toBeTruthy();
+    cleanup();
+    app("/errors?error=e1", { suspects: { ...SUSPECTS, failing_tests: 1 } });
+    expect(await screen.findByText("Ranked with 1 failing test.")).toBeTruthy();
     cleanup();
     app("/errors?error=e1", { suspects: 500 });
     expect(await screen.findByText("Could not rank the suspects. store busy")).toBeTruthy();
+  });
+
+  it("draws the error's path from the entry to the raise, with callers, data, tests and suspects (TRACE-04)", async () => {
+    const user = userEvent.setup();
+    const { seen, history } = app("/errors?error=e1", { graph: GRAPH, suspects: SUSPECTS });
+    const figure = await screen.findByRole("figure", { name: /^Error path/ });
+    const labels = () =>
+      within(figure)
+        .getAllByRole("button")
+        .map((b) => b.getAttribute("aria-label"));
+    await waitFor(() =>
+      expect(labels()).toContain("function area in app/area.py:3, step 2 of 2, raised the error, suspect 1"),
+    );
+    expect(labels()).toEqual([
+      "function main in main.py:9, step 1 of 2",
+      "function cli in cli.py, calls it",
+      "function area in app/area.py:3, step 2 of 2, raised the error, suspect 1",
+      "function w in app/area.py, data it uses",
+      "function test_zero in tests/test_area.py, tests it",
+    ]);
+    const lines = [...figure.querySelectorAll("path[data-kind]")];
+    expect(lines.map((l) => l.querySelector("title")?.textContent)).toEqual([
+      "main calls area at line 9 · seen only in the trace",
+      "cli calls main at line 4 · name match · medium",
+      "area reads w · parse tree · high",
+      "test_zero covers area · coverage · high",
+    ]);
+    // The path's call is drawn in the accent and, seen only in the trace, dash-dotted.
+    expect(lines[0]?.getAttribute("class")).toBe("cx-fedge cx-fedge-calls cx-fedge-sel cx-fedge-trace");
+    expect(lines[1]?.getAttribute("class")).toBe("cx-fedge cx-fedge-calls");
+    expect(screen.getByText(/2 steps from where the trace enters the project to the raise/).textContent).toContain(
+      "Dash-dotted calls are seen only in the trace, not in the index. Only the strongest few beside each step are shown.",
+    );
+    expect(seen.find((x) => x.url.pathname.endsWith("/errors/e1/graph"))).toBeTruthy();
+    // Suspects are asked for once, by the Suspects list, and marked on the path from its answer.
+    expect(seen.filter((x) => x.url.pathname.endsWith("/errors/e1/suspects"))).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Show as table" }));
+    const table = screen.getByRole("table");
+    expect(
+      within(table)
+        .getAllByRole("row")
+        .slice(1)
+        .map((r) => r.textContent),
+    ).toEqual([
+      "maincalls (on the path)areaseen only in the trace",
+      "clicallsmainname match · medium",
+      "areareadswparse tree · high",
+      "test_zerocoversareacoverage · high",
+    ]);
+    await user.click(screen.getByRole("button", { name: "Show as graph" }));
+    const again = await screen.findByRole("figure", { name: /^Error path/ });
+    await user.click(within(again).getByRole("button", { name: /^function cli/ }));
+    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
+    expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:cli.py:cli");
+  });
+
+  it("says when no frame maps to a symbol or the path cannot be drawn", async () => {
+    app("/errors?error=e1");
+    expect(
+      await screen.findByText("No frame of this error maps to a symbol, so there is no path to draw."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("figure", { name: /^Error path/ })).toBeNull();
+    cleanup();
+    app("/errors?error=e1", { graph: 500 });
+    expect(await screen.findByText("Could not draw the error path. store busy")).toBeTruthy();
   });
 });

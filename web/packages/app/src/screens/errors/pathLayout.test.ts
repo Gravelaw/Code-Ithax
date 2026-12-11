@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import { SIZE } from "../explorer/focus/layout.ts";
+import { type ErrorGraph, layoutPath, stepLine } from "./pathLayout.ts";
+
+const node = (id: string, role: string, step: number | null = null): ErrorGraph["nodes"][number] => ({
+  id,
+  name: id,
+  kind: "function",
+  path: "a.py",
+  parent: null,
+  role,
+  step,
+  line: null,
+});
+const edge = (src: string, dst: string, kind = "calls"): ErrorGraph["edges"][number] => ({
+  src,
+  dst,
+  kind,
+  confidence: "medium",
+  resolver: "naming",
+  line: null,
+  disputed: false,
+  on_path: false,
+  indexed: true,
+});
+
+describe("error path layout", () => {
+  it("puts one band per step, top down, with callers left and data and tests right of their first step", () => {
+    const g: ErrorGraph = {
+      error_id: "e1",
+      path: ["main", "run", "area"],
+      truncated: false,
+      nodes: [
+        node("main", "path", 0),
+        node("run", "path", 1),
+        node("area", "path", 2),
+        node("cli", "caller"),
+        node("t_zero", "test"),
+        node("t_flat", "test"),
+        node("w", "data"),
+        // Calls run and area: it sits beside run, the first of them.
+        node("helper", "caller"),
+      ],
+      edges: [
+        edge("main", "run"),
+        edge("run", "area"),
+        edge("cli", "run"),
+        edge("helper", "area"),
+        edge("helper", "run"),
+        edge("t_zero", "area", "tests"),
+        edge("t_flat", "area", "covers"),
+        edge("area", "w", "reads"),
+      ],
+    };
+    const { placed, width, height } = layoutPath(g);
+    const at = Object.fromEntries(placed.map((n) => [n.id, { column: n.column, y: n.y }]));
+    const row = SIZE.row;
+    const gap = SIZE.boxGap / 2;
+    expect(at).toEqual({
+      main: { column: 1, y: 0 },
+      // run's band holds two callers, so it is two rows tall.
+      run: { column: 1, y: row + gap },
+      cli: { column: 0, y: row + gap },
+      helper: { column: 0, y: 2 * row + gap },
+      area: { column: 1, y: 3 * row + 2 * gap },
+      // Data before tests, then by name.
+      w: { column: 2, y: 3 * row + 2 * gap },
+      t_flat: { column: 2, y: 4 * row + 2 * gap },
+      t_zero: { column: 2, y: 5 * row + 2 * gap },
+    });
+    expect(height).toBe(6 * row + 2 * gap);
+    expect(width).toBe(3 * SIZE.colW + 2 * SIZE.colGap);
+  });
+
+  it("draws nothing for an error with no mapped step, and a straight line between steps", () => {
+    expect(layoutPath({ error_id: "e1", path: [], nodes: [node("x", "caller")], edges: [], truncated: false })).toEqual(
+      {
+        placed: [],
+        width: 3 * SIZE.colW + 2 * SIZE.colGap,
+        height: 0,
+      },
+    );
+    const a = { x: 10, y: 0, w: 100, column: 1 };
+    const b = { x: 10, y: 50, w: 100, column: 1 };
+    expect(stepLine(a, b)).toBe(`M60 ${SIZE.row - 4} L60 50`);
+  });
+});
