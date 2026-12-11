@@ -359,6 +359,32 @@ def test_state_v11_adds_cluster_overrides_and_keeps_every_row(tmp_path: Path) ->
     assert list(data.glob("state.v10.*.bak"))
 
 
+def test_state_v12_gives_bookmarks_anchor_columns_and_keeps_every_row(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    open_workspace_db(data).close()
+    raw = sqlite3.connect(data / "state.db")
+    with raw:  # back to a version 11 store, with a bookmark in it
+        raw.execute("DROP TABLE bookmarks")
+        raw.execute(
+            "CREATE TABLE bookmarks (id TEXT PRIMARY KEY, symbol_id TEXT NOT NULL, category TEXT, comment TEXT,"
+            " anchor_fingerprint TEXT, created_at TEXT NOT NULL)"
+        )
+        raw.execute("UPDATE meta SET value='11' WHERE key='schema_version'")
+        raw.execute("INSERT INTO bookmarks VALUES ('b', 'py:pkg/a.py:f', 'todo', 'look', NULL, 't')")
+    raw.close()
+    open_workspace_db(data).close()
+    raw = sqlite3.connect(data / "state.db")
+    got = raw.execute(
+        "SELECT id, category, comment, anchor_symbol, anchor_text, anchor_state, created_at, updated_at FROM bookmarks"
+    ).fetchall()
+    assert got == [("b", "todo", "look", "py:pkg/a.py:f", "", "attached", "t", "t")]
+    assert raw.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == (
+        str(db.STATE_SCHEMA_VERSION),
+    )
+    raw.close()
+    assert list(data.glob("state.v11.*.bak"))
+
+
 def test_newer_state_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     data = tmp_path / "data"
     open_workspace_db(data).close()

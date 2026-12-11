@@ -245,9 +245,10 @@ def test_reanchoring_waits_for_the_index_and_keeps_a_hand_move(tmp_path: Path, s
     helper = make_id("py", "pkg/util.py", "helper")
     read = ws.store.note_anchors
 
-    def read_then_moved() -> list[object]:
-        anchors = read()
-        services.update_note(wid, note, symbol_id=helper)
+    def read_then_moved(table: str = "notes") -> list[object]:
+        anchors = read(table)
+        if table == "notes":
+            services.update_note(wid, note, symbol_id=helper)
         return anchors  # type: ignore[return-value]
 
     ws.store.note_anchors = read_then_moved  # type: ignore[method-assign]
