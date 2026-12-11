@@ -262,3 +262,45 @@ def test_coverage_of_a_changed_file_is_stale_until_measured_again(project: Path,
     _done(services, wid, services.start_test_coverage(wid, [add])["job_id"])  # measured again: fresh
     assert [(i["lines"], i["stale"]) for i in services.test_coverage(wid, add)["items"]] == [([4], False)]
     assert by_coverage(add) == {"py:calc.py:add"} and "py:calc.py:add" in covers()
+
+
+def test_calls_seen_in_a_coverage_run_confirm_and_add_call_edges(project: Path, services: Services) -> None:
+    (project / "test_dyn.py").write_text(
+        "from calc import Box\n\n\ndef test_dyn():\n    assert getattr(Box(), 'size')() == 2\n"
+    )
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    store = services.workspaces.get(wid).store
+
+    def calls() -> dict[tuple[str, str], tuple[str, str, int]]:
+        rows = store._read("SELECT src, dst, confidence, resolver, site_count FROM idx.v_edges WHERE kind='calls'")
+        return {(r[0], r[1]): (r[2], r[3], r[4]) for r in rows}
+
+    before = calls()
+    assert ("py:test_dyn.py:test_dyn", "py:calc.py:Box.size") not in before  # getattr: static reading misses it
+    got = _done(services, wid, services.start_test_coverage(wid, ["pytest:test_dyn.py::test_dyn"])["job_id"])
+    assert got["calls"] >= 2
+    after = calls()
+    # A call the run saw confirms the static edge (one site still), and one it alone saw is a new edge.
+    assert after[("py:calc.py:Box.size", "py:calc.py:add")] == ("high", "runtime", 1)
+    assert before[("py:calc.py:Box.size", "py:calc.py:add")][0] != "high"
+    assert after[("py:test_dyn.py:test_dyn", "py:calc.py:Box.size")] == ("high", "runtime", 1)
+    refs = services.find_references(wid, "py:calc.py:add", kinds="calls")["items"]
+    assert [(r["user_id"], r["line"]) for r in refs if r["user_id"] == "py:calc.py:Box.size"] == [
+        ("py:calc.py:Box.size", 7)
+    ]  # the run confirms that site; it is not a second one
+
+    (project / "calc.py").write_text(CALC + "\n")  # the file changes: what the run saw there no longer holds
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    assert calls()[("py:calc.py:Box.size", "py:calc.py:add")] == before[("py:calc.py:Box.size", "py:calc.py:add")]
+    assert ("py:test_dyn.py:test_dyn", "py:calc.py:Box.size") not in calls()
+
+
+def test_coverage_of_a_file_edited_before_indexing_is_stale(project: Path, services: Services) -> None:
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    (project / "calc.py").write_text("\n\n" + CALC)  # not indexed yet: its lines no longer fit the index
+    _done(services, wid, services.start_test_coverage(wid, ["pytest:test_calc.py::test_add"])["job_id"])
+    assert all(i["stale"] for i in services.test_coverage(wid, "pytest:test_calc.py::test_add")["items"])

@@ -60,8 +60,9 @@ INDEX_SCHEMA_VERSION = 23
 #     and a pass that changes no file never adds them.
 # 23: no table change. The C++ adapter reads `int (max)(int, int)` as a function, not a function pointer
 #     (ADR-29 addenda); unchanged C++ files must be extracted again.
-STATE_SCHEMA_VERSION = 3  # 2: index on test_runs(test_id), for each test's last result
+STATE_SCHEMA_VERSION = 4  # 2: index on test_runs(test_id), for each test's last result
 # 3: index on coverage_links(symbol_id), for the tests that cover one symbol (/tests/for)
+# 4: observed_calls, the calls seen during test runs (ADR-35)
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete
 
 # Ordered migrations for state.db: version -> function. Version 1 is the base schema.
@@ -76,7 +77,17 @@ def _state_v3(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS coverage_links_by_symbol ON coverage_links(symbol_id)")
 
 
-STATE_MIGRATIONS: dict[int, StateMigration] = {2: _state_v2, 3: _state_v3}
+def _state_v4(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS observed_calls (
+             caller_path TEXT NOT NULL, caller_line INTEGER NOT NULL, caller_name TEXT NOT NULL,
+             line INTEGER NOT NULL, callee_path TEXT NOT NULL, callee_line INTEGER NOT NULL,
+             callee_name TEXT NOT NULL, caller_hash BLOB, callee_hash BLOB, run_id TEXT NOT NULL,
+             PRIMARY KEY (caller_path, caller_line, caller_name, line, callee_path, callee_line, callee_name))"""
+    )
+
+
+STATE_MIGRATIONS: dict[int, StateMigration] = {2: _state_v2, 3: _state_v3, 4: _state_v4}
 
 
 class StoreError(RuntimeError):
