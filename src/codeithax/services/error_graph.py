@@ -28,18 +28,26 @@ AROUND: dict[str, tuple[str, tuple[EdgeKind, ...]]] = {
 }
 
 
-def _path(frames: list[dict[str, Any]]) -> list[tuple[str, int]]:
-    """(symbol, frame line) of the mapped frames, outermost first; a symbol's frames in a row merge into
-    the innermost of them."""
+def _path(frames: list[dict[str, Any]], known: set[str]) -> tuple[list[tuple[str, int]], list[int]]:
+    """(symbol, frame line) of the mapped frames still in the index, outermost first, and the positions
+    in that list whose step follows a gap: library or unmapped frames, or a symbol no longer indexed,
+    between it and the step before. Frames of one symbol next to each other merge into the innermost."""
     out: list[tuple[str, int]] = []
+    gaps: list[int] = []
+    pending = False
     for f in frames:
-        if not f["symbol_id"]:
+        sid = f["symbol_id"]
+        if sid is None or sid not in known:
+            pending = bool(out)
             continue
-        if out and out[-1][0] == f["symbol_id"]:
-            out[-1] = (f["symbol_id"], f["line"])
-        else:
-            out.append((f["symbol_id"], f["line"]))
-    return out
+        if out and not pending and out[-1][0] == sid:
+            out[-1] = (sid, f["line"])
+            continue
+        if pending:
+            gaps.append(len(out))
+        out.append((sid, f["line"]))
+        pending = False
+    return out, gaps
 
 
 def graph(
@@ -51,22 +59,23 @@ def graph(
     err = ws.store.get_error(error_id)
     if err is None:
         raise CodeIthaxError("not_found", f"no error {error_id}")
-    path = _path(err["frames"])
+    syms = {
+        sid: s for sid in {f["symbol_id"] for f in err["frames"] if f["symbol_id"]} if (s := ws.store.get_symbol(sid))
+    }
+    path, gaps = _path(err["frames"], set(syms))  # a symbol dropped by a later index pass leaves a gap
     nodes: dict[str, dict[str, Any]] = {}
     edges: dict[tuple[str, str, str], dict[str, Any]] = {}
     for step, (sid, line) in enumerate(path):
         if sid in nodes:
             continue  # recursion: a symbol keeps the step it first appears at
-        sym = ws.store.get_symbol(sid)
-        if sym is None:  # dropped by a later index pass
-            continue
+        sym = syms[sid]
         nodes[sid] = {
             "id": sid, "name": sym.name, "kind": sym.kind, "path": sym.path, "parent": sym.parent_id,
             "role": "path", "step": step, "line": line,
         }  # fmt: skip
-    for (a, line), (b, _) in pairwise(path):
-        if a not in nodes or b not in nodes:
-            continue
+    for i, ((a, line), (b, _)) in enumerate(pairwise(path), start=1):
+        if i in gaps or a == b:
+            continue  # the trace does not show a calling b directly
         found = [e for _, e in ws.store.edges_of([a], "out", [EdgeKind.CALLS], Confidence.LOW, True) if e.other_id == b]
         if found:
             e = found[0]
@@ -79,7 +88,7 @@ def graph(
                 "src": a, "dst": b, "kind": "calls", "confidence": None, "resolver": "trace",
                 "line": line, "disputed": False, "on_path": True, "indexed": False,
             }  # fmt: skip
-    on_path = [sid for sid, _ in path if sid in nodes]
+    on_path = [sid for sid, _ in path]
     truncated = False
     if around:
         for role, (direction, kinds) in AROUND.items():
@@ -110,6 +119,7 @@ def graph(
     return {
         "error_id": error_id,
         "path": on_path,
+        "gaps": gaps,
         "nodes": list(nodes.values()),
         "edges": list(edges.values()),
         "truncated": truncated,

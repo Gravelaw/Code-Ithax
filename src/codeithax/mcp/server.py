@@ -647,7 +647,9 @@ def build_mcp(backend: Backend) -> MCPServer:
     @mcp.tool(
         description="The path of a traced error (its id from trace_error) on the code graph: 'path' lists its "
         "symbols from where the trace enters the project to the one that raised it. Path edges have "
-        "on_path true; indexed false marks a call only the trace shows. Beside each path symbol come up to "
+        "on_path true; indexed false marks a call only the trace shows. 'gaps' lists the positions in path whose "
+        "step follows left-out frames (library, unmapped, or no longer indexed): no edge joins it to the step "
+        "before, and one symbol may appear twice in a row. Beside each path symbol come up to "
         "'around' (0 to 20) nodes of each role: caller (calls it, off the path), data (variables it reads or "
         "writes) and test (tests or covers it)."
     )

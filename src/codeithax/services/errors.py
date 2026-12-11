@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import re
 import uuid
+from itertools import pairwise
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any
 
@@ -235,7 +236,60 @@ def trace(ws: Workspace, text: str, source: str = "paste") -> dict[str, Any]:
         "last_seen": now(),
     }
     error_id, repeated = ws.store.record_error(err, redact(text.replace("\r\n", "\n")), frames)
+    with ws.index_lock:  # check and store the calls against one index, and sync edges as a pass does
+        if _record_calls(ws, error_id, frames):
+            ws.store.relink_tests()  # the calls become runtime edges now, as after a coverage run
     return {**get(ws, error_id), "repeated": repeated}
+
+
+def calls_run(error_id: str) -> str:
+    """The run ID under which a traced error's calls are kept in ``observed_calls``."""
+    return f"error:{error_id}"
+
+
+def _class_named(ws: Workspace, ctor: Any, name: str) -> bool:
+    """A ``new Widget`` frame names the class whose constructor ran."""
+    parent = ws.store.get_symbol(ctor.parent_id) if ctor.parent_id and name else None
+    return parent is not None and parent.name == name
+
+
+def _record_calls(ws: Workspace, error_id: str, frames: list[dict[str, Any]]) -> int:
+    """Keep each call the trace shows between two project symbols as runtime evidence (TRACE-08, ADR-53
+    addendum): two frames next to each other, each mapped to a symbol whose current span holds the
+    frame's line and that the frame names (a ``<genexpr>``-like frame counts for the function around it
+    as the caller only; ``<module>`` only in module-level code), which catches most traces of another
+    version of the files (not one where the function kept its name and lines); the callee a different
+    symbol than the caller. Called under ``ws.index_lock``. Stored like a test run's calls (ADR-35),
+    against the files' indexed content, so an edit to either file retires it, and kept when the error is
+    deleted: the call still happened. Returns how many calls were kept."""
+    syms = {sid: ws.store.get_symbol(sid) for sid in {f["symbol_id"] for f in frames if f["symbol_id"]}}
+
+    def placed(f: dict[str, Any], callee: bool) -> Any:
+        s = syms.get(f["symbol_id"]) if f["symbol_id"] else None
+        if s is None or not s.start_line <= f["line"] <= s.end_line:
+            return None
+        name = f["name"] or ""
+        last = name.rsplit("::", 1)[-1].rsplit(".", 1)[-1]
+        # The frame names the function whose lines hold it. A "<lambda>"-like frame stands for the function
+        # around it only as a caller: as a callee the call went to the lambda, not to that function.
+        same = s.name in (name, last) or (s.name == "constructor" and _class_named(ws, s, last))
+        if not callee and name.startswith("<"):  # a "<module>" frame must lie in the module's own code
+            same = s.kind == "module" if name == "<module>" else True
+        return s if same else None
+
+    calls: list[tuple[str, int, str, int, str, int, str]] = []
+    for a, b in pairwise(frames):
+        caller, callee = placed(a, False), placed(b, True)
+        if caller is None or callee is None or caller.id == callee.id:
+            continue
+        calls.append(
+            (caller.path, caller.start_line, caller.name, a["line"], callee.path, callee.start_line, callee.name)
+        )
+    if not calls:
+        return 0
+    hashes = {p: h for p in {c[0] for c in calls} | {c[4] for c in calls} if (h := ws.store.file_hash(p))}
+    ws.store.record_calls(calls_run(error_id), calls, hashes)
+    return len(calls)
 
 
 def get(ws: Workspace, error_id: str) -> dict[str, Any]:
@@ -254,5 +308,7 @@ def listing(ws: Workspace, limit: int = 100, offset: int = 0) -> dict[str, Any]:
 
 
 def delete(ws: Workspace, error_id: str) -> None:
+    """Delete a traced error. The calls it showed stay runtime evidence (ADR-53 addendum): a test run or
+    another error may hold the same row, and the call happened whatever becomes of the error."""
     if not ws.store.delete_error(error_id):
         raise CodeIthaxError("not_found", f"no error {error_id}")
