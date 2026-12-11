@@ -174,12 +174,12 @@ def test_broken_reports_raise_value_error() -> None:
         lambda raw: f.parse_catch_list(raw, ROOT, "x"),
         lambda raw: f.parse_ctest_list(raw, ROOT),
         lambda raw: f.parse_junit(raw, []),
+        lambda raw: f.parse_gcov(raw, ROOT),
     ):
         with pytest.raises(ValueError):
             parse(b"{not json")
-        if parse is not f.parse_junit:
-            with pytest.raises(ValueError):
-                parse(b"[1, 2]")
+        with pytest.raises(ValueError):
+            parse(b"[1, 2]")  # JSON, but not a report (and not XML)
 
 
 def test_llvm_and_gcov_coverage() -> None:
@@ -188,6 +188,13 @@ def test_llvm_and_gcov_coverage() -> None:
     assert f.parse_lcov(lcov, ROOT, drop={"tests/calc_gtest.cpp"}) == {"src/calc.cpp": [4, 5, 6]}
     assert f.parse_lcov(lcov, Path("/elsewhere")) == {}
     assert f.parse_gcov(_read("gcov-adds.json"), ROOT) == {"src/calc.cpp": [4, 5]}
+    with pytest.raises(ValueError):
+        f.parse_gcov('{"files": [1]}', ROOT)
+    with pytest.raises(ValueError):
+        f.parse_gcov('{"files": {"a": 1}}', ROOT)
+    odd = '{"files": [{"file": "/tmp/cs/a.cpp", "lines": [{"count": 1}, 7, {"line_number": "2", "count": 1}]}]}'
+    assert f.parse_gcov(odd, ROOT) == {}  # entries without a line number are passed over
+    assert f.parse_lcov("SF:/tmp/cs/a.cpp\nDA:x,1\nDA:3\nDA:4,2\nend_of_record\n", ROOT) == {"a.cpp": [4]}
     relative = (
         '{"current_working_directory": "/tmp/cs/build", "files": [{"file": "../src/a.cpp", "lines": '
         '[{"line_number": 3, "count": 2}, {"line_number": 4, "count": 0}]}]}'

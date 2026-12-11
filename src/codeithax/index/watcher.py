@@ -63,6 +63,7 @@ class Watcher:
         self._extended: set[str] | None = set()  # None: the last read failed
         self._failed_at = 0.0  # monotonic time of the last failed read
         self._gave_up_gen = -1  # the read whose wait timed out once already
+        self._presumed: set[str] = set()  # .json paths that changed while the set was being read
         self._extended_ready = threading.Event()
         self._extended_lock = threading.Lock()
         self._extended_gen = 0
@@ -151,10 +152,16 @@ class Watcher:
                 log.exception("reading the configs of %s failed", self.root)
                 found = None  # every .json counts as a config until a read succeeds
             with self._extended_lock:
-                if gen == self._extended_gen:  # a later change started a newer read
-                    self._extended = found
-                    self._failed_at = time.monotonic() if found is None else 0.0
-                    self._extended_ready.set()
+                if gen != self._extended_gen:  # a later change started a newer read
+                    return
+                self._extended = found
+                self._failed_at = time.monotonic() if found is None else 0.0
+                # A config that changed while it was being read may have been read before the change.
+                again = found is not None and not self._presumed.isdisjoint(found)
+                self._presumed.clear()
+                self._extended_ready.set()
+            if again:
+                self._load_extended()
 
         threading.Thread(target=work, name=f"configs:{self.root.name}", daemon=True).start()
 
@@ -171,11 +178,14 @@ class Watcher:
             if time.monotonic() - self._failed_at >= self.CONFIG_RETRY_S:
                 self._load_extended()
             return None
-        if gen == self._gave_up_gen or not self._extended_ready.wait(self.CONFIG_WAIT_S):
+        if not done and (gen == self._gave_up_gen or not self._extended_ready.wait(self.CONFIG_WAIT_S)):
             if gen != self._gave_up_gen:
                 log.info("%s: the config set is still being read; .json changes count as configs", self.root)
-            self._gave_up_gen = gen  # later events of this read do not wait again
-            return None
+            with self._extended_lock:
+                if not self._extended_ready.is_set():  # unknown: once read, a config among these is read again
+                    self._gave_up_gen = gen  # later events of this read do not wait again
+                    self._presumed.add(rel)
+                    return None
         with self._extended_lock:
             return None if self._extended is None else rel in self._extended
 

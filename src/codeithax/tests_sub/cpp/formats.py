@@ -305,13 +305,22 @@ def parse_gcov(raw: bytes | str, root: Path, drop: Collection[str] = ()) -> Cove
             continue
         data = _load(doc)
         cwd = str(data.get("current_working_directory") or "")
-        for f in data.get("files") or []:
+        files = data.get("files") or []
+        if not isinstance(files, list):
+            raise ValueError("not a gcov report")
+        for f in files:
+            if not isinstance(f, dict) or not isinstance(f.get("lines") or [], list):
+                raise ValueError("not a gcov report")
             name = str(f.get("file") or "")
             full = name if name.startswith("/") or (len(name) > 1 and name[1] == ":") else f"{cwd}/{name}"
             file = rel(full, root)
             if not _keep(file, drop):
                 continue
-            hit = {int(x["line_number"]) for x in f.get("lines") or [] if x.get("count")}
+            hit = {
+                x["line_number"]
+                for x in f.get("lines") or []
+                if isinstance(x, dict) and isinstance(x.get("line_number"), int) and x.get("count")
+            }
             if hit:
                 cov.setdefault(file or "", set()).update(hit)
     return {f: sorted(lines) for f, lines in sorted(cov.items())}

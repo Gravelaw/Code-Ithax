@@ -382,5 +382,37 @@ def test_a_slow_config_read_holds_the_watcher_well_under_a_second(
         assert w._batch(changes) is None
         assert time.monotonic() - start < 0.8  # NFR-02: one wait of CONFIG_WAIT_S for the whole read
         assert len(calls) == 1  # and the read in flight was never restarted
+        release.set()
+        assert w._extended_ready.wait(5)
+        assert not w._wanted(watchfiles.Change.modified, str(root / "x0.json"))  # known again: no config
+        assert w._batch({(watchfiles.Change.modified, str(root / "x0.json"))}) == {"x0.json"}
+        assert len(calls) == 1
+    finally:
+        release.set()
+
+
+def test_a_config_that_changed_while_it_was_read_is_read_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "p"
+    _write(root, {"tsconfig.json": '{"extends": "./base.json"}', "base.json": "{}"})
+    release = threading.Event()
+    calls: list[int] = []
+
+    def slow(root: Path, rules: IgnoreRules | None = None) -> set[str]:
+        calls.append(1)
+        release.wait(10)
+        return {"base.json"}
+
+    monkeypatch.setattr(watcher_mod, "extended_configs", slow)
+    w = Watcher(root, lambda _paths: None)
+    w.CONFIG_WAIT_S = 0.05
+    try:
+        assert w._batch({(watchfiles.Change.modified, str(root / "base.json"))}) is None  # maybe a config
+        assert len(calls) == 1
+        release.set()
+        for _ in range(100):  # the read ends, finds base.json among the configs, and starts again
+            if len(calls) == 2 and w._extended_ready.is_set():
+                break
+            time.sleep(0.05)
+        assert len(calls) == 2 and w._extended == {"base.json"}
     finally:
         release.set()
