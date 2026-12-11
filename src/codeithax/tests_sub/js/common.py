@@ -225,7 +225,32 @@ def bin_argv(root: Path, package: str, top: Path | None = None) -> list[str]:
             entry = entry.get(package)
         if isinstance(entry, str) and (pkg_dir / entry).is_file():
             return ["node", str(pkg_dir / entry)]
-    raise RunnerMissing(f"{package} is not installed in this project (node_modules/{package})")
+    manager = package_manager(dirs)
+    if manager == "yarn-pnp":
+        raise RunnerMissing(
+            f"{package}: this is a Yarn Plug'n'Play project with no node_modules; Code-Ithax runs the "
+            "project's own runner from node_modules, so set `nodeLinker: node-modules` in .yarnrc.yml "
+            "and run `yarn install`"
+        )
+    how = f"; install the project's packages with `{manager} install`" if manager else ""
+    raise RunnerMissing(f"{package} is not installed in this project (node_modules/{package}){how}")
+
+
+# Lockfiles by package manager, in the order they are checked in each folder.
+_LOCKS = (("pnpm-lock.yaml", "pnpm"), ("yarn.lock", "yarn"), ("package-lock.json", "npm"), ("bun.lock", "bun"))
+
+
+def package_manager(dirs: list[Path]) -> str | None:
+    """The package manager of the nearest folder with a lockfile (``pnpm``, ``yarn``, ``npm`` or
+    ``bun``), ``yarn-pnp`` for a Yarn Plug'n'Play install (``.pnp.cjs``), or None. Facts only: nothing
+    is run."""
+    for d in dirs:
+        if (d / ".pnp.cjs").is_file():
+            return "yarn-pnp"
+        for lock, manager in _LOCKS:
+            if (d / lock).is_file():
+                return manager
+    return None
 
 
 def matches(case: TestCase, result_id: str, known: Collection[str] = ()) -> bool:
