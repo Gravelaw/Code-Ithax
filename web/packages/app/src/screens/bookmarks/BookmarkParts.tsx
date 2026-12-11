@@ -174,25 +174,28 @@ export function BookmarkView({
         }}
         onChange={() => setEdited(true)}
       >
-        <label className="cx-field-label">
-          Category
-          <input
-            className="cx-input"
-            list={list}
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            placeholder="for example To refactor"
-          />
-          <datalist id={list}>
-            {categories.map((c) => (
-              <option key={c} value={c} />
-            ))}
-          </datalist>
-        </label>
-        <label className="cx-field-label">
-          Comment
-          <textarea className="cx-input" rows={4} value={comment} onChange={(e) => setComment(e.target.value)} />
-        </label>
+        {/* Held while a save is under way, so nothing typed then is replaced by the saved bookmark. */}
+        <fieldset className="cx-style-fields" disabled={change.isPending}>
+          <label className="cx-field-label">
+            Category
+            <input
+              className="cx-input"
+              list={list}
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              placeholder="for example To refactor"
+            />
+            <datalist id={list}>
+              {categories.map((c) => (
+                <option key={c} value={c} />
+              ))}
+            </datalist>
+          </label>
+          <label className="cx-field-label">
+            Comment
+            <textarea className="cx-input" rows={4} value={comment} onChange={(e) => setComment(e.target.value)} />
+          </label>
+        </fieldset>
         <div className="cx-actions">
           <button type="submit" className="cx-button" disabled={change.isPending}>
             Save
@@ -203,7 +206,14 @@ export function BookmarkView({
           >
             Show on graph
           </Button>
-          <Button className="cx-button" onPress={() => setMoving(true)}>
+          <Button
+            className="cx-button"
+            onPress={() => {
+              // A failed edit or save before this is not a failed move.
+              change.reset();
+              setMoving(true);
+            }}
+          >
             Move
           </Button>
           {confirm ? (

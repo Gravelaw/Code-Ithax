@@ -158,9 +158,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
 2. Custom node labels, colours and tooltips (ADPT-07 web) are built: the inspector's Style tab, and
    labels, colours and tooltips on graph nodes and tree rows. Bookmarks (ADPT-08 web) are built: a
    Bookmarks screen with categories and Bookmark in the inspector. Moving a note or bookmark to another
-   symbol, and notes on inner blocks shown in the code and on Notes (ADR-49), are built. Next: adding a
-   note on a block from the code (needs the server to list a symbol's blocks), bookmark markers on
-   graph nodes, colours on the Overview.
+   symbol, and notes on inner blocks shown in the code and on Notes (ADR-49), are built. Adding a note on
+   an inner block from the symbol's Notes tab is built. Next: bookmark markers on graph nodes,
+   colours on the Overview.
 
 ## Repository layout
 

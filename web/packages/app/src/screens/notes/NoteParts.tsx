@@ -8,6 +8,7 @@ import { localDate } from "../explorer/History.tsx";
 import { MoveTo } from "./MoveTo.tsx";
 
 export type Note = components["schemas"]["NoteOut"];
+export type SymbolBlock = components["schemas"]["SymbolBlockOut"];
 export type NoteFilters = {
   id?: string;
   status?: string;
@@ -96,10 +97,14 @@ export function NoteForm(props: {
   initial?: { body: string; tags: string[] };
   busy: boolean;
   error?: string;
-  onSave: (v: { body: string; tags: string[]; author: string }) => void;
+  /** A new note's symbol's inner blocks, offered as places to put it (ADR-49). */
+  blocks?: SymbolBlock[];
+  onSave: (v: { body: string; tags: string[]; author: string; block: string }) => void;
   onCancel?: () => void;
 }) {
   const [body, setBody] = useState(props.initial?.body ?? "");
+  // The block path the new note goes on; empty for the whole symbol.
+  const [block, setBlock] = useState("");
   const [tags, setTags] = useState(props.initial?.tags.join(", ") ?? "");
   const [author, setAuthor] = useState(savedAuthor);
   return (
@@ -115,7 +120,7 @@ export function NoteForm(props: {
           } catch {
             // A browser that keeps nothing still saves the note.
           }
-        props.onSave({ body: body.trim(), tags: parseTags(tags), author: author.trim() });
+        props.onSave({ body: body.trim(), tags: parseTags(tags), author: author.trim(), block });
       }}
     >
       <label className="cx-field-label">
@@ -126,6 +131,21 @@ export function NoteForm(props: {
         Tags, separated by commas
         <input className="cx-input" value={tags} onChange={(e) => setTags(e.target.value)} />
       </label>
+      {!props.initial && props.blocks && props.blocks.length > 0 && (
+        <label className="cx-field-label">
+          On
+          <select className="cx-input" value={block} onChange={(e) => setBlock(e.target.value)}>
+            <option value="">The whole symbol</option>
+            {props.blocks.map((b) => (
+              <option key={b.path} value={b.path}>
+                {b.start_line === b.end_line
+                  ? `${b.path}, line ${b.start_line}`
+                  : `${b.path}, lines ${b.start_line} to ${b.end_line}`}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {!props.initial && (
         <label className="cx-field-label">
           Your name, shown on the note
@@ -237,7 +257,14 @@ export function NoteView({
         <Button className="cx-button" onPress={() => setEditing(true)}>
           Edit
         </Button>
-        <Button className="cx-button" onPress={() => setMoving(true)}>
+        <Button
+          className="cx-button"
+          onPress={() => {
+            // A failed edit or save before this is not a failed move.
+            change.reset();
+            setMoving(true);
+          }}
+        >
           Move
         </Button>
         <Button
@@ -287,6 +314,13 @@ export function NoteView({
 export function SymbolNotes({ ws, id }: { ws: string; id: string }) {
   const notes = useNotes(ws, { id });
   const { add } = useNoteWrites(ws);
+  const api = useApi();
+  // Its inner blocks, to put a note on one; a failed read leaves only the whole symbol.
+  const blocks = useQuery({
+    queryKey: ["symbol-blocks", ws, id],
+    queryFn: async () =>
+      must((await api.GET("/api/v1/ws/{ws}/symbol/blocks", { params: { path: { ws }, query: { id } } })).data),
+  });
   // The form is keyed by how many notes were added, so a saved note leaves an empty form behind.
   const [added, setAdded] = useState(0);
   return (
@@ -301,7 +335,10 @@ export function SymbolNotes({ ws, id }: { ws: string; id: string }) {
         label="Add note"
         busy={add.isPending}
         error={add.error?.message}
-        onSave={(v) => add.mutate({ symbol_id: id, ...v }, { onSuccess: () => setAdded((n) => n + 1) })}
+        blocks={blocks.data?.items}
+        onSave={({ block, ...v }) =>
+          add.mutate({ symbol_id: block ? `${id}/${block}` : id, ...v }, { onSuccess: () => setAdded((n) => n + 1) })
+        }
       />
     </section>
   );

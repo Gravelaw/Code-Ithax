@@ -23,6 +23,8 @@ type Seen = { method: string; url: URL; body: unknown };
 /** A server holding bookmarks in memory, so writes show up in the next read. */
 function app(start: Bookmark[], path = "/bookmarks") {
   const marks = [...start];
+  // `fail` makes the next PATCH fail; `gate`, when set, holds PATCHes until it settles.
+  const writes: { fail: boolean; gate?: Promise<void> } = { fail: false };
   const seen: Seen[] = [];
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
@@ -75,6 +77,13 @@ function app(start: Bookmark[], path = "/bookmarks") {
       marks.splice(i, 1);
       return json(204, null);
     }
+    if (req.method === "PATCH") {
+      await writes.gate;
+      if (writes.fail) {
+        writes.fail = false;
+        return json(500, { status: 500, detail: "disk full" });
+      }
+    }
     const was = marks[i] as Bookmark;
     marks[i] = {
       ...was,
@@ -91,7 +100,7 @@ function app(start: Bookmark[], path = "/bookmarks") {
       <App api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })} history={history} />
     </QueryClientProvider>,
   );
-  return { seen, marks, history, client };
+  return { seen, marks, history, client, writes };
 }
 
 afterEach(cleanup);
@@ -204,6 +213,38 @@ describe("bookmarks", () => {
     );
     expect(await within(inspector).findByRole("article", { name: "Bookmark on Shape.size" })).toBeTruthy();
     expect(within(inspector).queryByText(/Needs review/)).toBeNull();
+  });
+
+  it("holds the fields while a save is under way, and opens Move without an earlier failed save's error", async () => {
+    const user = userEvent.setup();
+    const { writes } = app([mark("b1", { comment: "Old" })], "/bookmarks?mark=b1");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const card = await within(inspector).findByRole("article");
+    // A save that fails, then Move: the move panel shows no error until a move fails.
+    writes.fail = true;
+    await user.click(within(card).getByRole("button", { name: "Save" }));
+    expect(await within(card).findByRole("alert")).toBeTruthy();
+    await user.click(within(card).getByRole("button", { name: "Move" }));
+    within(inspector).getByRole("region", { name: "Move this bookmark" });
+    expect(within(inspector).queryByText(/Could not move/)).toBeNull();
+    await user.click(within(inspector).getByRole("button", { name: "Cancel" }));
+    // A held save keeps the fields closed, so nothing typed then is lost.
+    let open = () => {};
+    writes.gate = new Promise<void>((r) => {
+      open = r;
+    });
+    const card2 = await within(inspector).findByRole("article");
+    const comment2 = within(card2).getByRole("textbox", { name: "Comment" }) as HTMLTextAreaElement;
+    await user.clear(comment2);
+    await user.type(comment2, "New");
+    await user.click(within(card2).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(comment2.matches(":disabled")).toBe(true));
+    expect((within(card2).getByRole("combobox", { name: "Category" }) as HTMLInputElement).matches(":disabled")).toBe(
+      true,
+    );
+    open();
+    await waitFor(() => expect(comment2.matches(":disabled")).toBe(false));
+    expect(comment2.value).toBe("New");
   });
 
   it("shows a bookmark that needs review with its banner, opens its symbol on the graph, and says when none match", async () => {

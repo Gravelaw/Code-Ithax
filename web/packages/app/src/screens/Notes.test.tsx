@@ -31,6 +31,8 @@ function server(start: Note[]) {
   let sharing = false;
   // Ids whose single-note read fails with a server error.
   const broken = new Set<string>();
+  // Ids whose next write fails with a server error.
+  const failWrite = new Set<string>();
   const seen: Seen[] = [];
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
@@ -75,14 +77,30 @@ function server(start: Note[]) {
         }));
       return json(200, { items, total: items.length });
     }
+    if (p === "/api/v1/ws/w1/symbol/blocks") {
+      const id = url.searchParams.get("id");
+      if (id !== "py:app/a.py:Shape.area") return json(404, { status: 404, detail: "no symbol" });
+      return json(200, {
+        symbol_id: id,
+        items: [
+          { path: "for[1]", kind: "for", start_line: 4, end_line: 6 },
+          { path: "for[1]/if[1]", kind: "if", start_line: 5, end_line: 5 },
+        ],
+      });
+    }
     if (p === "/api/v1/ws/w1/notes/sync")
       return json(200, { enabled: true, read: 2, written: 1, deleted: 1, skipped: 0 });
     if (p === "/api/v1/ws/w1/notes" && req.method === "POST") {
+      // An id ending in a block path puts the note on that block of the symbol (ADR-49).
+      const cut = body.symbol_id.lastIndexOf(":");
+      const [qual, ...blockPath] = body.symbol_id.slice(cut + 1).split("/");
       const n = note(`n${notes.length + 1}`, {
         body: body.body,
         tags: body.tags,
         author: body.author || null,
-        anchor_symbol: body.symbol_id,
+        anchor_symbol: body.symbol_id.slice(0, cut + 1) + qual,
+        block_path: blockPath.length ? blockPath.join("/") : null,
+        block_lines: blockPath.length ? [4, 6] : null,
       });
       notes.unshift(n);
       return json(201, n);
@@ -106,6 +124,7 @@ function server(start: Note[]) {
       notes.splice(i, 1);
       return json(204, null);
     }
+    if (req.method === "PATCH" && failWrite.delete(id)) return json(500, { status: 500, detail: "disk full" });
     if (req.method === "PATCH") {
       const { symbol_id, ...rest } = body as { symbol_id?: string };
       notes[i] = { ...(notes[i] as Note), ...rest };
@@ -121,7 +140,7 @@ function server(start: Note[]) {
     }
     return json(200, notes[i]);
   }) as unknown as typeof globalThis.fetch;
-  return { fetch, seen, notes, broken };
+  return { fetch, seen, notes, broken, failWrite };
 }
 
 function app(start: Note[], path = "/notes") {
@@ -259,6 +278,19 @@ describe("notes", () => {
     expect(await within(inspector).findByText("Shape.perimeter")).toBeTruthy();
   });
 
+  it("opens Move without the error of an earlier failed write", async () => {
+    const user = userEvent.setup();
+    const { failWrite } = app([note("n1")], "/notes?note=n1");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const card = await within(inspector).findByRole("article");
+    failWrite.add("n1");
+    await user.click(within(card).getByRole("button", { name: "Resolve" }));
+    expect(await within(card).findByRole("alert")).toBeTruthy();
+    await user.click(within(card).getByRole("button", { name: "Move" }));
+    within(inspector).getByRole("region", { name: "Move this note" });
+    expect(within(inspector).queryByText(/Could not move/)).toBeNull();
+  });
+
   it("turns sharing through git on and reads the note files", async () => {
     const user = userEvent.setup();
     const { seen } = app([]);
@@ -314,6 +346,54 @@ describe("notes", () => {
     await user.click(within(edit).getByRole("button", { name: "Save note" }));
     expect(await screen.findByText("Checked")).toBeTruthy();
     expect(s.seen.find((x) => x.method === "PATCH")?.body).toEqual({ body: "Checked", tags: ["todo", "units"] });
+  });
+
+  it("adds a note on an inner block of the symbol from its Notes tab (ADR-49)", async () => {
+    const user = userEvent.setup();
+    const s = server([]);
+    const api = createApiClient({ baseUrl: "http://127.0.0.1:1", fetch: s.fetch });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <ApiContext.Provider value={api}>
+          <SymbolNotes ws="w1" id="py:app/a.py:Shape.area" />
+        </ApiContext.Provider>
+      </QueryClientProvider>,
+    );
+    const form = await screen.findByRole("form", { name: "Add note" });
+    const on = (await within(form).findByRole("combobox", { name: "On" })) as HTMLSelectElement;
+    expect(Array.from(on.options).map((o) => o.textContent)).toEqual([
+      "The whole symbol",
+      "for[1], lines 4 to 6",
+      "for[1]/if[1], line 5",
+    ]);
+    await user.selectOptions(on, "for[1]/if[1]");
+    await user.type(within(form).getByRole("textbox", { name: "Note (Markdown)" }), "Off by one?");
+    await user.click(within(form).getByRole("button", { name: "Add note" }));
+    await waitFor(() =>
+      expect((s.seen.find((x) => x.method === "POST")?.body as { symbol_id?: string } | undefined)?.symbol_id).toBe(
+        "py:app/a.py:Shape.area/for[1]/if[1]",
+      ),
+    );
+    const card = await screen.findByRole("article");
+    expect(card.textContent).toContain("On the block for[1]/if[1], lines 4 to 6");
+    // A fresh form puts the next note on the whole symbol again.
+    const again = screen.getByRole("form", { name: "Add note" });
+    expect((within(again).getByRole("combobox", { name: "On" }) as HTMLSelectElement).value).toBe("");
+  });
+
+  it("offers no block choice when the symbol's blocks cannot be read", async () => {
+    const s = server([]);
+    const api = createApiClient({ baseUrl: "http://127.0.0.1:1", fetch: s.fetch });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <ApiContext.Provider value={api}>
+          <SymbolNotes ws="w1" id="py:app/a.py:Shape.perimeter" />
+        </ApiContext.Provider>
+      </QueryClientProvider>,
+    );
+    const form = await screen.findByRole("form", { name: "Add note" });
+    await waitFor(() => expect(s.seen.some((x) => x.url.pathname.endsWith("/symbol/blocks"))).toBe(true));
+    expect(within(form).queryByRole("combobox", { name: "On" })).toBeNull();
   });
 
   it("splits tags on commas and drops empty ones and repeats", () => {
