@@ -144,6 +144,9 @@ export function applyEvent(
     const watch: Watch = { state: d.state as WatchState, ...(d.reason ? { reason: String(d.reason) } : {}) };
     useLive.setState((s) => ({ watch: { ...s.watch, [ws]: watch } }));
     void client.invalidateQueries({ queryKey: ["workspaces"] });
+  } else if (ev.type === "approval.requested" || ev.type === "approval.decided") {
+    // An agent asked to run tests, or a request was answered: the prompt reads the pending list again.
+    if (ws) void client.invalidateQueries({ queryKey: ["approvals", ws] });
   } else if (ev.type === "tests.result") {
     // A test finished: its row shows the result at once; the job's end reloads the list with the message.
     const id = String(d.test_id ?? "");

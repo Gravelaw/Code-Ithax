@@ -340,3 +340,30 @@
   margin: 0;
   accent-color: var(--accent);
 }
+/* Agent requests (ADR-37): pinned above the status line until each is answered. */
+.cx-approvals {
+  position: fixed;
+  right: var(--space-4);
+  bottom: calc(var(--space-6) + var(--space-4));
+  z-index: 10;
+  width: min(24rem, calc(100vw - 2 * var(--space-4)));
+  max-height: 50vh;
+  overflow: auto;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-popover);
+}
+.cx-approval {
+  padding: var(--space-2) 0;
+}
+.cx-approval-tests {
+  margin: 0 0 var(--space-2);
+  padding-left: var(--space-4);
+  font-size: var(--type-meta-size);
+}
+.cx-approval-actions {
+  display: flex;
+  gap: var(--space-2);
+}
