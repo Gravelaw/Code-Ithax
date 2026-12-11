@@ -370,7 +370,7 @@ describe("notes", () => {
     await user.type(within(form).getByRole("textbox", { name: "Note (Markdown)" }), "Off by one?");
     await user.click(within(form).getByRole("button", { name: "Add note" }));
     await waitFor(() =>
-      expect((s.seen.find((x) => x.method === "POST")?.body as { symbol_id: string }).symbol_id).toBe(
+      expect((s.seen.find((x) => x.method === "POST")?.body as { symbol_id?: string } | undefined)?.symbol_id).toBe(
         "py:app/a.py:Shape.area/for[1]/if[1]",
       ),
     );
