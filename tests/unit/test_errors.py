@@ -455,3 +455,29 @@ def test_node_frames_map_to_javascript_symbols(tmp_path: Path, services: Service
     # `new Widget` ran the constructor, the innermost symbol at line 3, not the class.
     symbols = {f["name"]: services.get_symbol(wid, f["symbol_id"])["name"] for f in err["frames"]}
     assert symbols == {"run": "run", "Widget": "constructor", "load": "load"}
+
+
+def test_eval_frames_are_left_out_and_paths_may_hold_parentheses() -> None:
+    got = node.parse(
+        "Error: x\n"
+        "    at eval (eval at g (/p/a.js:5:3), <anonymous>:1:1)\n"
+        "    at g (/p/a.js:5:3)\n"
+        "    at h (C:\\Program Files (x86)\\app\\b.js:2:1)\n"
+    )
+    assert got is not None
+    assert [(f.file, f.line, f.name) for f in got.frames] == [
+        ("C:\\Program Files (x86)\\app\\b.js", 2, "h"),
+        ("/p/a.js", 5, "g"),
+    ]
+
+
+def test_a_python_frame_named_for_an_outer_function_moves_to_it(tmp_path: Path, services: Services) -> None:
+    """The constructor rule is for `new Class` frames only: a Python frame `in outer` whose old line
+    now falls in a nested function still lands on outer."""
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "m.py").write_text("def outer():\n    x = 1\n\n    def inner():\n        return 2\n\n    return inner()\n")
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    text = 'Traceback (most recent call last):\n  File "m.py", line 5, in outer\nValueError: v\n'
+    assert services.trace_error(wid, text)["frames"][0]["symbol_id"] == make_id("py", "m.py", "outer")

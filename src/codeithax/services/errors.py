@@ -81,13 +81,19 @@ def _project_path(ws: Workspace, file: str, indexed: set[str]) -> str | None:
 
 
 def _symbol(ws: Workspace, path: str, line: int, name: str, named: dict[str, dict[str, list[str]]]) -> str | None:
-    """The innermost symbol whose lines hold ``line``. When neither it nor a symbol around it is the
-    function the frame names (a trace from an older or newer version of the file, whose lines have
-    moved), the one symbol of the file with that name, if there is exactly one."""
+    """The innermost symbol whose lines hold ``line`` (a JavaScript constructor for a ``new Class``
+    frame). When it is not the function the frame names (a trace from an older or newer version of
+    the file, whose lines have moved), the one symbol of the file with that name, if there is exactly
+    one."""
     around = ws.store.symbols_around(path, line)
     inner = around[-1] if around else None
-    # The frame's name may be an enclosing symbol's: `new Widget` runs Widget's constructor.
-    if not name or name.startswith("<") or any(sym.name == name for sym in around):
+    # `new Widget` names the class whose constructor ran: keep the constructor.
+    ctor = (
+        inner is not None
+        and inner.name == "constructor"
+        and any(sym.id == inner.parent_id and sym.name == name for sym in around)
+    )
+    if not name or name.startswith("<") or ctor or (inner is not None and inner.name == name):
         return inner.id if inner else None
     if path not in named:
         named[path] = {}

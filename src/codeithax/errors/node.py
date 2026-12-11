@@ -15,7 +15,7 @@ from urllib.parse import unquote
 from codeithax.errors.python import MAX_LINE, Frame, ParsedError
 
 # "    at name (file:line:col)", "    at file:line:col", with "async " or "new " before the name.
-_AT = re.compile(r"^\s+at (?:(?P<name>[^()]*?) \((?P<loc>[^()]*)\)|(?P<bare>\S+))\s*$")
+_AT = re.compile(r"^\s+at (?:(?P<name>[^()]*?) \((?P<loc>.*)\)|(?P<bare>\S+))\s*$")  # loc to the last ")"
 _LOC = re.compile(r"^(?P<file>.+?):(?P<line>\d+)(?::\d+)?$")
 _HEAD = re.compile(r"^(?P<type>[A-Za-z_$][\w$.]*)(?: \[[A-Z0-9_]+\])?(?::\s?(?P<msg>.*))?$")
 
