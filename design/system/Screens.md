@@ -19,7 +19,7 @@ How the components come together in each screen. Every web screen uses the same 
 | Explorer | Toolbar: `SegmentedControl` (Graph, Code, Split), `ZoomControl`, Legend toggle. `GraphCanvas` at one of three zoom levels: Project (`FileBox` folders, file chips, counted edges), File (the file's `SymbolChip`s inside its box, other files around it), Function (`SymbolCard`s with call lines, reads and tests). `EdgeLegend` in the bottom-left corner when open | Changes with the zoom level. Project: workspace summary, languages, entry points, most connected files, cycles. File: summary, symbols, used by, uses, tests. Function: summary, attention `Banner`, `Section`s: Notes, Called by, Calls, Reads, Tests, History, Summary by LLM |
 | Reading mode | Shell hidden. Centred column: symbol meta, summary, `CodeBlock` with coverage marks, legend | Notes in the right margin beside their lines |
 | Errors | Error list with paste box; message in `mono`; error path of `SymbolCard`s (entry, raise, suspect); frames list | Ranked suspects with reasons; LLM suggestion card marked "not confirmed yet" with "Run a check" |
-| Tests (list built) | `DataTable` grouped by file, `StatusDot` results, broken group with its error. Built: one section per file, broken files first with their collect error; each row the test's name in its file, a dot and a word (Passed, Failed, Error, Skipped, Not run, Broken) and its duration; Show: All, Failed, Not run; Find tests, Run all tests, Run failed tests (N), with the running job's words | Selected test: error `Banner`, Run buttons, covered functions with thin coverage bars. Built: failure message, parameters, file and line, last run, Run this test, Open in editor, Show on graph, and Tests these (the symbols linked by `tests` and `covers` edges, each opening on the graph); coverage bars wait for per-test coverage |
+| Tests (list built) | `DataTable` grouped by file, `StatusDot` results, broken group with its error. Built: one section per file, broken files first with their collect error; each row the test's name in its file, a dot and a word (Passed, Failed, Error, Skipped, Not run, Broken) and its duration; Show: All, Failed, Not run; Find tests, Run all tests, Run failed tests (N), with the running job's words | Selected test: error `Banner`, Run buttons, covered functions with thin coverage bars. Built: failure message, parameters, file and line, last run, Run this test, Open in editor, Show on graph, and Tests these (the symbols linked to the test, its test class or its file's module, `GET /tests/links`, each with its link confidence and opening on the graph); coverage bars wait for per-test coverage |
 | Changes | Uncommitted symbols with change type; `DiffBlock` for the selected one | Impact: callers, tests to run, notes that may be out of date |
 | Notes | `NoteCard` list with filters | Thread on the selected note, code anchor, Reply, Resolve |
 | Project stats | `KpiTile` row, language share and test health bars, trend line, health list, folder table | none |
@@ -90,8 +90,8 @@ Sits under the Explorer toolbar, one row, `control-height` 30, on `ground`.
   arrows move along it. A list
   left empty reads "No … match these filters. Clear filters to see them all." Tests (passing, failing,
   not run, untested, from `GET /tests/status`; a symbol it does not list is untested) hides symbols like
-  Symbols does, in the Focus graph, the file tree, Relations and the Call tree; References and Code say
-  "The Tests filter does not narrow uses yet." until the server can filter uses by test state. The
+  Symbols does, in the Focus graph, the file tree, Relations and the Call tree, and narrows References
+  and Code on the server (`test_states` on `/references`: the using symbol's state). The
   inspector's Tests tab lists the tests linked to the symbol (`GET /tests/for`) with each one's result
   and link confidence; one opens on the Tests screen (`/tests?test=<id>`).
 

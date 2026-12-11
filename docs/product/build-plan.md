@@ -82,7 +82,7 @@ combined graph and code view in the browser app (ADPT-06, #97).
 
 1. Tests screen, rest (TEST-03, TEST-07): coverage bars in the test inspector and the coverage gaps
    section once per-test coverage lands. The list, Find tests, Run, live results, linked symbols and
-   the Tests filter (VIEW-05) are built; References and Code wait for a server filter by test state.
+   the Tests filter (VIEW-05, over References and Code too) are built.
 2. Custom node labels, colours and tooltips (ADPT-07) and bookmarks (ADPT-08): need per-workspace
    storage in `state.db` and REST from the backend lane first; module clusters (ADPT-01) need the
    clustering on the server.
