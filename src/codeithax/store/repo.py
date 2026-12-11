@@ -180,16 +180,38 @@ _CALLABLE = f"({int(SymbolKind.FUNCTION)}, {int(SymbolKind.METHOD)})"  # constan
 # Symbols a name fallback may bind to: the same name in the same language (JavaScript and TypeScript are
 # one, since each imports the other). A TypeScript call never lands on a Python function. A C++ function or
 # method declared with no body (body_hash NULL) is passed over when a C++ function or method with the same
-# qualified name is defined, so a header's declaration and its definition count once (ADR-29).
+# qualified name and overload tag is defined, so a header's declaration and its definition count once
+# (ADR-29); a declaration of another overload still counts.
+
+
+def _tag(strs: str) -> str:
+    """SQL for the overload tag (``#a1f3``) of the symbol ID in ``strs.s``, or '' when it has none. A
+    symbol ID holds ``#`` only before its tag: the path and qualified name escape it (core.ids)."""
+    return f"(CASE WHEN instr({strs}.s, '#') THEN substr({strs}.s, instr({strs}.s, '#')) ELSE '' END)"
+
+
 _SAME_LANGUAGE = f"""FROM idx.symbols s JOIN idx.files sf ON sf.id=s.file_id
                     WHERE s.name_sid=r.name_sid
                       AND (sf.lang=f.lang OR (sf.lang IN ('js', 'ts') AND f.lang IN ('js', 'ts')))
                       AND NOT (sf.lang='cpp' AND s.body_hash IS NULL
                                AND s.kind IN {_CALLABLE}
                                AND EXISTS (SELECT 1 FROM idx.symbols d JOIN idx.files df ON df.id=d.file_id
-                                           WHERE d.name_sid=s.name_sid AND d.qualname_sid=s.qualname_sid
+                                           JOIN idx.strs ds ON ds.id=d.sid, idx.strs ss
+                                           WHERE ss.id=s.sid
+                                             AND d.name_sid=s.name_sid AND d.qualname_sid=s.qualname_sid
                                              AND d.kind IN {_CALLABLE} AND d.body_hash IS NOT NULL
-                                             AND df.lang='cpp'))"""
+                                             AND df.lang='cpp' AND {_tag("ds")}={_tag("ss")}))"""
+# A C++ call that its own file binds to a namespace function (`helper(1)`) was picked among the overloads
+# that file shows. When another file declares or defines an overload of that name the file does not show,
+# the pick is a guess: its evidence is low instead of medium (ADR-29). Decided again on every pass, from
+# the index as it is, so an incremental index stays equal to a full one.
+_UNSEEN_OVERLOAD = f"""EXISTS (
+    SELECT 1 FROM idx.refs r JOIN idx.symbols t ON t.sid=r.dst
+      JOIN idx.symbols o ON o.name_sid=t.name_sid AND o.qualname_sid=t.qualname_sid
+      JOIN idx.files ofl ON ofl.id=o.file_id JOIN idx.strs os ON os.id=o.sid
+    WHERE r.id=edge_evidence.ref_id AND ofl.lang='cpp' AND o.kind IN {_CALLABLE}
+      AND {_tag("os")} NOT IN (SELECT {_tag("ls")} FROM idx.symbols l JOIN idx.strs ls ON ls.id=l.sid
+                               WHERE l.file_id=r.file_id AND l.qualname_sid=t.qualname_sid))"""
 
 
 class Store:
@@ -895,6 +917,15 @@ class Store:
                         ref_id=ref_id,
                     )
                     resolved += 1
+            guess = f"(CASE WHEN {_UNSEEN_OVERLOAD} THEN {int(Confidence.LOW)} ELSE {int(Confidence.MEDIUM)} END)"
+            c.execute(
+                f"""UPDATE idx.edge_evidence SET confidence={guess}
+                    WHERE resolver=? AND confidence<>{guess}
+                      AND ref_id IN (SELECT r.id FROM idx.refs r JOIN idx.files f ON f.id=r.file_id
+                                     JOIN idx.symbols t ON t.sid=r.dst
+                                     WHERE f.lang='cpp' AND r.how='local' AND r.kind=? AND t.kind=?)""",
+                (int(Resolver.TREESITTER), int(EdgeKind.CALLS), int(SymbolKind.FUNCTION)),
+            )
             self._refresh_edges(c)
             c.execute("UPDATE idx.meta SET value=CAST(value AS INTEGER)+1 WHERE key='index_gen'")
         return resolved

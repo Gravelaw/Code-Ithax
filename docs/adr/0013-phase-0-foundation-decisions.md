@@ -385,7 +385,7 @@ level 3) puts callers on the left, callees on the right and each symbol inside i
 
 ## ADR-29 C++ symbols: overload tags, declarations and includes
 
-Status: accepted 2026-12-10.
+Status: accepted 2026-12-10; amended 2026-12-11 by the addendum below (review follow-ups of #55).
 
 **Problem.** C++ splits one function into a declaration in a header and a definition in a source file,
 overloads one name with different parameters, and finds headers through `#include` and include folders
@@ -432,6 +432,42 @@ candidates and the name fallback binds none of them, and overloads in one file c
   declarations and directives, and argument-dependent lookup are not modelled.
 - It keeps the layering rules: the adapter returns facts only, include resolution is in `index/`, and SQL
   stays in `store/`. Symbol ID format and escaping are unchanged (ADR-16).
+
+### ADR-29 addendum: review follow-ups
+
+Status: accepted 2026-12-11.
+
+**Problem.** Review of #55 and later PRs found places where the rules above bind the wrong target or
+give the wrong kind: a local lambda or callable parameter named like a namespace function took its calls;
+a data member (a callback field) did not hide an outer function; a declaration was passed over for a
+definition of another overload; a pick among the overloads one file shows was medium even when another
+file holds an overload it does not show; `const int x`
+and `int x` gave two tags for one function; `double geo::length(...)` of a namespace the file never
+opens was a method.
+
+**Decision.** These amend the bullets above.
+- Overload tags drop a parameter's top-level `const` and `volatile`, which are not part of the function's
+  type (`const int` and `int* const` count as `int` and `int*`; `const int*` and `const T&` keep theirs).
+- A name a function binds anywhere in it (a parameter, its lambdas' parameters, a local variable, a
+  range-for variable) hides outer functions in all of the function, as in the JavaScript adapter: a call
+  of it is not recorded. A data member hides functions outside its class the same way: a call through it
+  is not a call of a function. A later redeclaration's default arguments count for a declaration too.
+  `void e() {};` in a class body is a definition.
+- An out-of-line definition (`X::f`) of an `X` the file does not define is a member when it has cv or ref
+  qualifiers, is a constructor or destructor, uses `this`, or `X` is used as a type in the file; otherwise
+  it is a namespace function (kind FUNCTION). `int C::s = 3;` is a variable symbol under `C`.
+- The name fallback passes over a declaration only for a definition with the same qualified name and the
+  same overload tag. When another C++ file declares or defines an overload of a namespace function that
+  the referring file does not show, a call the file bound to that function in its own lookup is low, not
+  medium; this is decided again on every pass from the index as it is.
+
+**Consequences.**
+- IDs of functions with a top-level `const` parameter change once; notes re-anchor by body fingerprint and
+  name as for any other change. INDEX_SCHEMA_VERSION 21 rebuilds the index.
+- A local function object called by name (`Foo op; op();`) is not recorded, even when `Foo` is project
+  code; call operators are left to a precise indexer (IDX-07).
+- Still not modelled: `using` declarations and directives, macros, argument-dependent lookup; argument
+  counts of free functions declared only in an included header (the name fallback decides those calls).
 
 ## ADR-30 Open in editor: links for VS Code and JetBrains, and the user's own command run without a shell
 
