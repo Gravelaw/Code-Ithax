@@ -635,11 +635,12 @@ async def test_lines_no_test_reaches(project: Path, services: Services) -> None:
     assert (stats["functions"], stats["tested"]) == (gaps["functions"], gaps["functions"] - gaps["total"])
     assert (stats["measured_files"], stats["executable"], stats["reached"]) == (2, 5, 3)
     assert stats["line_share"] == 0.6 and stats["function_share"] == round(stats["tested"] / stats["functions"], 4)
-    every = sum(v for k, v in stats["tests"].items() if k != "broken")
+    every = stats["tests"]["discovered"]
+    assert every == sum(stats["tests"][k] for k in ("passed", "failed", "skipped", "error", "none"))
     assert every == services.list_tests(wid)["total"] and stats["tests"]["passed"] == 1
     assert stats["tests"]["none"] == every - 1 and stats["tests"]["broken"] == 0
     util = services.test_summary(wid, "/test_util.py/")
-    assert util["path_prefix"] == "test_util.py" and util["tests"]["passed"] == 1 and sum(util["tests"].values()) == 1
+    assert util["path_prefix"] == "test_util.py" and util["tests"]["passed"] == 1 and util["tests"]["discovered"] == 1
     assert util["functions"] == 0 and util["function_share"] is None and util["line_share"] is None
 
     mcp = build_mcp(LocalBackend(services))
@@ -659,7 +660,7 @@ async def test_lines_no_test_reaches(project: Path, services: Services) -> None:
         over = await remote.call("untested_lines", workspace=wid, path_prefix="", limit=1, offset=0)
         assert over["total"] == 1 and over["items"][0]["path"] == "util.py"
         summary = (await remote.client.get(f"/api/v1/ws/{wid}/tests/summary", params={"prefix": "util.py"})).json()
-        assert summary["executable"] == 3 and summary["reached"] == 1 and sum(summary["tests"].values()) == 0
+        assert summary["executable"] == 3 and summary["reached"] == 1 and summary["tests"]["discovered"] == 0
     finally:
         await remote.client.aclose()
 
@@ -799,3 +800,85 @@ def test_old_requests_still_match_and_a_gone_test_spends_the_approval(project: P
     with pytest.raises(CodeIthaxError) as e:
         services.agent_run_tests(wid, symbol_id="py:calc.py:add", approval_id=aid)
     assert e.value.code == "not_approved"  # spent: no retry could have started it
+
+
+async def test_flaky_tests_run_history_and_grouped_test_stats(
+    project: Path, services: Services, tmp_path: Path
+) -> None:
+    """A test that passed and failed on the same code is flaky; each run keeps the code it ran on; test
+    stats count by state, last result and flaky, per framework, language or folder (TEST-06, STATS-04)."""
+    import httpx
+
+    from codeithax.api.app import create_app
+    from codeithax.mcp.server import LocalBackend, RemoteBackend, build_mcp
+
+    flip = tmp_path / "flip"  # outside the project: the code stays the same while the result changes
+    (project / "test_flip.py").write_text(
+        f"import pathlib\n\nP = pathlib.Path({str(flip)!r})\n\n\ndef test_flip():\n"
+        "    n = int(P.read_text()) if P.exists() else 0\n    P.write_text(str(n + 1))\n    assert n % 2 == 0\n"
+    )
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    one, add = "pytest:test_flip.py::test_flip", "pytest:test_calc.py::test_add"
+    _done(services, wid, services.start_test_run(wid, [one, add])["job_id"])
+    first = services.test_history(wid, one)
+    assert first["flaky"] is False and [r["status"] for r in first["runs"]] == ["passed"]
+    assert services.list_tests(wid, "flaky")["total"] == 0
+    _done(services, wid, services.start_test_run(wid, [one, add])["job_id"])
+
+    got = services.test_history(wid, one)
+    assert got["flaky"] is True and [r["status"] for r in got["runs"]] == ["failed", "passed"]  # newest first
+    assert got["runs"][0]["code_rev"] == got["runs"][1]["code_rev"] and got["runs"][0]["code_rev"]
+    assert services.test_history(wid, add)["flaky"] is False  # passed twice
+    assert [t["id"] for t in services.list_tests(wid, "flaky")["items"]] == [one]
+    assert services.test_history(wid, one, limit=1)["runs"][0]["status"] == "failed"
+
+    # A result on other code is not flaky by itself: once calc.py changes, the next run has a new code_rev.
+    (project / "calc.py").write_text(CALC + "\n\ndef more():\n    return 1\n")
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_run(wid, [add])["job_id"])
+    runs = services.test_history(wid, add)["runs"]
+    assert runs[0]["code_rev"] != runs[1]["code_rev"] == runs[2]["code_rev"]
+
+    stats = services.test_summary(wid)["tests"]
+    assert (stats["flaky"], stats["failed"], stats["discovered"]) == (1, 1, 5)  # 3 pytest, 2 jest
+    assert stats["runnable"] == 5 and stats["broken"] == 0 and stats["passed"] == 1 and stats["none"] == 3
+    by_fw = {g["key"]: g["tests"] for g in services.test_summary(wid, group_by="framework")["groups"]}
+    assert (by_fw["pytest"]["discovered"], by_fw["pytest"]["flaky"], by_fw["jest"]["none"]) == (3, 1, 2)
+    by_lang = {g["key"]: g["tests"]["discovered"] for g in services.test_summary(wid, group_by="language")["groups"]}
+    assert by_lang == {"javascript": 2, "python": 3}
+    by_folder = {g["key"]: g["tests"]["discovered"] for g in services.test_summary(wid, group_by="folder")["groups"]}
+    assert by_folder == {"": 3, "t": 2}  # files at the top under "", t/a.test.js under t
+    assert "groups" not in services.test_summary(wid)
+    with pytest.raises(CodeIthaxError) as e:
+        services.test_summary(wid, group_by="color")
+    assert e.value.code == "bad_request"
+    with pytest.raises(CodeIthaxError) as e:
+        services.test_history(wid, "pytest:nope")
+    assert e.value.code == "unknown_test"
+
+    mcp = build_mcp(LocalBackend(services))
+    res = await mcp.call_tool("get_test_stats", {"workspace": wid, "group_by": "framework"})
+    sc = getattr(res, "structuredContent", None)
+    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    assert out["tests"]["flaky"] == 1 and len(out["groups"]) == 2
+    port, token = 47134, "t" * 40
+    remote = RemoteBackend(f"http://127.0.0.1:{port}", token)
+    await remote.client.aclose()
+    remote.client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(services, token, port)),
+        base_url=f"http://127.0.0.1:{port}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    try:
+        over = await remote.call("test_history", workspace=wid, test_id=one, limit=50)
+        assert over["flaky"] is True and len(over["runs"]) == 2
+        grouped = await remote.call("test_summary", workspace=wid, path_prefix="t", group_by="language")
+        assert grouped["groups"] == [{"key": "javascript", "tests": grouped["tests"]}]
+        flaky = (await remote.client.get(f"/api/v1/ws/{wid}/tests", params={"last": "flaky"})).json()
+        assert [t["id"] for t in flaky["items"]] == [one]
+        missing = await remote.client.get(f"/api/v1/ws/{wid}/tests/history", params={"test": "pytest:nope"})
+        assert missing.status_code == 404
+    finally:
+        await remote.client.aclose()

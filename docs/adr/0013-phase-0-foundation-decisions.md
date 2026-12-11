@@ -1035,3 +1035,29 @@ history is slow, so it cannot be redone on every request, and it must not run th
   the next coverage run measures the file again.
 - Rules out: working executable lines out of the parse tree, and storing every statement line per test.
 
+## ADR-40 A flaky test passed and failed on the same indexed code
+
+- Status: accepted (2026-12-11).
+- Problem: TEST-06 asks for flaky tests, "mixed results on the same code", and STATS-04 counts them. A
+  test whose result changed after an edit is not flaky, so each result must say what code it ran on.
+  `test_runs.code_rev` was in the schema but never written. A git commit does not name the code either:
+  most runs are on uncommitted edits.
+- Decision:
+  - At the start of each `tests.run` job the service takes `code_rev`: a digest of every indexed file's
+    path and content hash, as the index holds them then. Every result of that run stores it.
+  - A test is flaky when it has a `passed` run and a `failed` or `error` run with the same `code_rev`,
+    at any time in its stored history. `skipped` never counts.
+  - `GET /tests?last=flaky` and MCP `list_tests` list them. `GET /tests/history?test=` and MCP
+    `get_test_history` give one test's runs, newest first, each with its `code_rev`, and whether the test
+    is flaky. `GET /tests/summary` and MCP `get_test_stats` count tests by state (discovered, runnable,
+    broken), by last result and flaky, also per framework, language or folder with `group_by` (STATS-04).
+  - No schema change: the column already exists, so `STATE_SCHEMA_VERSION` stays 7.
+- Consequences: a file edited on disk but not yet indexed is not in the digest, so a run right after an
+  edit may share a `code_rev` with the run before it. The watcher usually re-indexes first. Files the
+  index skips (data files, packages outside the project) are not in it either, so a test that reads a
+  changed data file can show as flaky. Runs stored before this change have no `code_rev` and never make a
+  test flaky. A test stays flaky while those runs are stored; nothing prunes run history yet. The digest
+  reads every indexed file's row once per run.
+- Rules out: calling a test flaky because its last results differ (that includes real fixes and breaks),
+  and naming the code by git commit.
+

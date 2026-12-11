@@ -1925,16 +1925,25 @@
           "broken": {
             "type": "integer"
           },
+          "discovered": {
+            "type": "integer"
+          },
           "error": {
             "type": "integer"
           },
           "failed": {
             "type": "integer"
           },
+          "flaky": {
+            "type": "integer"
+          },
           "none": {
             "type": "integer"
           },
           "passed": {
+            "type": "integer"
+          },
+          "runnable": {
             "type": "integer"
           },
           "skipped": {
@@ -1947,7 +1956,10 @@
           "skipped",
           "error",
           "none",
-          "broken"
+          "broken",
+          "flaky",
+          "runnable",
+          "discovered"
         ],
         "type": "object"
       },
@@ -1981,6 +1993,43 @@
           "run_id",
           "measured",
           "items"
+        ],
+        "type": "object"
+      },
+      "TestGroupOut": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "tests": {
+            "$ref": "#/components/schemas/TestCountsOut"
+          }
+        },
+        "required": [
+          "key",
+          "tests"
+        ],
+        "type": "object"
+      },
+      "TestHistoryOut": {
+        "properties": {
+          "flaky": {
+            "type": "boolean"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/TestRunOut"
+            },
+            "type": "array"
+          },
+          "test_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "test_id",
+          "flaky",
+          "runs"
         ],
         "type": "object"
       },
@@ -2127,6 +2176,58 @@
         ],
         "type": "object"
       },
+      "TestRunOut": {
+        "properties": {
+          "code_rev": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "status",
+          "duration_ms",
+          "message",
+          "started_at",
+          "code_rev"
+        ],
+        "type": "object"
+      },
       "TestStatusOut": {
         "properties": {
           "symbols": {
@@ -2163,6 +2264,19 @@
           },
           "functions": {
             "type": "integer"
+          },
+          "groups": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TestGroupOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "line_share": {
             "anyOf": [
@@ -4094,7 +4208,7 @@
     },
     "/api/v1/ws/{ws}/tests": {
       "get": {
-        "description": "Discovered tests with their last result; last=passed|failed|skipped|error|none filters on it.",
+        "description": "Discovered tests with their last result; last=passed|failed|skipped|error|none filters on it, and\nlast=flaky keeps tests that passed and failed on the same code (TEST-06).",
         "operationId": "list_tests_api_v1_ws__ws__tests_get",
         "parameters": [
           {
@@ -4485,6 +4599,62 @@
         "summary": "Coverage Gaps"
       }
     },
+    "/api/v1/ws/{ws}/tests/history": {
+      "get": {
+        "description": "One test's runs, newest first, each with the code it ran on, and whether the test is flaky:\npassed and failed on the same code (TEST-06).",
+        "operationId": "test_history_api_v1_ws__ws__tests_history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "test",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestHistoryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test History"
+      }
+    },
     "/api/v1/ws/{ws}/tests/links": {
       "get": {
         "description": "Code symbols one discovered test is linked to (from its symbol, its test class or its file's\nmodule), with each link's best confidence: the inverse of /tests/for.",
@@ -4638,7 +4808,7 @@
     },
     "/api/v1/ws/{ws}/tests/summary": {
       "get": {
-        "description": "Test stats under a folder or file (STATS-05): tests by last result, the share of functions a test\nis linked to, and the share of measured statement lines some test reaches.",
+        "description": "Test stats under a folder or file (STATS-04, STATS-05): tests by state, last result and flaky\n(also per framework, language or folder with group_by), the share of functions a test is linked\nto, and the share of measured statement lines some test reaches.",
         "operationId": "test_summary_api_v1_ws__ws__tests_summary_get",
         "parameters": [
           {
@@ -4656,6 +4826,21 @@
             "schema": {
               "default": "",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group_by",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           }
         ],

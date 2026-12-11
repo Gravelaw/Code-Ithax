@@ -260,7 +260,7 @@ def test_a_run_cancelled_before_collection_is_cancelled_not_failed(project: Path
     pytest_fw = SimpleNamespace(adapter=SimpleNamespace(run=boom, detect=lambda _p: True), project=None)
     mp.setattr(testing, "frameworks", lambda _ws: ({"pytest": pytest_fw}, "python"))
     mp.setattr(testing, "now", lambda: "t")
-    ws.store = SimpleNamespace(tests=lambda *a, **k: ([], 1))
+    ws.store = SimpleNamespace(tests=lambda *a, **k: ([], 1), code_rev=lambda: "rev")
     try:
         assert testing.run(ws, ctx, services.bus, None)["counts"] == dict.fromkeys(testing.LAST[:4], 0)  # type: ignore[arg-type]
     finally:
