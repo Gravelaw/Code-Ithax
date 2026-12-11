@@ -11,6 +11,7 @@ import { OpenInEditor } from "./explorer/OpenInEditor.tsx";
 import { useJobRun } from "./jobs.ts";
 import { Panes } from "./Panes.tsx";
 import { TestGaps } from "./TestGaps.tsx";
+import { TestUnreached } from "./TestUnreached.tsx";
 import "./explorer/explorer.css";
 import "./tests.css";
 
@@ -268,7 +269,7 @@ function TestDetails({ ws, test }: { ws: string; test: TestRow }) {
           .data,
       ),
     "coverage run",
-    ["test-coverage", "test-links", "test-gaps"],
+    ["test-coverage", "test-links", "test-gaps", "test-unreached"],
   );
   const params = Object.entries(test.params);
   const busy = [useLiveJob(ws, "tests.discover"), useLiveJob(ws, "tests.run"), useLiveJob(ws, "tests.coverage")].some(
@@ -347,7 +348,7 @@ export function TestsScreen() {
   const api = useApi();
   const { workspace } = useWorkspace();
   const ws = workspace?.id;
-  const [show, setShow] = useState<Show | "gaps">("all");
+  const [show, setShow] = useState<Show | "gaps" | "unreached">("all");
   const navigate = useNavigate();
   const selected = route.useSearch().test;
   const setSelected = (test: string) => navigate({ to: "/tests", search: { test } });
@@ -367,8 +368,8 @@ export function TestsScreen() {
     },
   });
   const rows = tests.data ?? [];
-  // Coverage gaps replace the list of tests (TEST-07).
-  const groups = show === "gaps" ? [] : groupTests(rows, show);
+  // Coverage gaps and unreached lines replace the list of tests (TEST-07).
+  const groups = show === "gaps" || show === "unreached" ? [] : groupTests(rows, show);
   const chosen = rows.find((t) => t.id === selected);
   const count = (f: (t: TestRow) => boolean) => rows.filter(f).length;
   return (
@@ -397,7 +398,7 @@ export function TestsScreen() {
         selectionMode="single"
         disallowEmptySelection
         selectedKeys={[show]}
-        onSelectionChange={(keys) => setShow([...keys][0] as Show | "gaps")}
+        onSelectionChange={(keys) => setShow([...keys][0] as Show | "gaps" | "unreached")}
       >
         <ToggleButton id="all" className="cx-seg-item">
           All
@@ -411,13 +412,17 @@ export function TestsScreen() {
         <ToggleButton id="gaps" className="cx-seg-item">
           Coverage gaps
         </ToggleButton>
+        <ToggleButton id="unreached" className="cx-seg-item">
+          Unreached lines
+        </ToggleButton>
       </ToggleButtonGroup>
       {ws && show === "gaps" && <TestGaps ws={ws} />}
+      {ws && show === "unreached" && <TestUnreached ws={ws} />}
       {tests.isError && <p className="cx-empty">Could not load the tests. {tests.error.message}</p>}
-      {tests.data && rows.length === 0 && show !== "gaps" && (
+      {tests.data && rows.length === 0 && show !== "gaps" && show !== "unreached" && (
         <p className="cx-empty">No tests found yet. Find tests to look for them with the project's own Python.</p>
       )}
-      {tests.data && rows.length > 0 && groups.length === 0 && show !== "gaps" && (
+      {tests.data && rows.length > 0 && groups.length === 0 && show !== "gaps" && show !== "unreached" && (
         <p className="cx-empty">No tests match. Show all to see every test.</p>
       )}
       {groups.map((g) => {

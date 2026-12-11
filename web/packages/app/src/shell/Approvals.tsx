@@ -114,31 +114,40 @@ export function Approvals({ workspaces }: { workspaces: Workspace[] }) {
   // Said beside the list, since a request answered elsewhere leaves it on the next read.
   const [note, setNote] = useState<string>();
   const items = workspaces.flatMap((w, i) => (lists[i]?.data ?? []).map((a) => ({ ws: w, request: a })));
-  if (items.length === 0 && !note) return null;
+  // Mounted while the list is empty too: a live region that arrives with its text is seldom read out.
+  const status = (
+    <p className="cx-visually-hidden" role="status" data-testid="approvals-status">
+      {items.length === 0 ? "" : `${items.length} agent request${items.length === 1 ? "" : "s"} waiting`}
+    </p>
+  );
+  if (items.length === 0 && !note) return <>{status}</>;
   return (
-    <section className="cx-approvals" aria-label="Agent requests">
-      <h2 className="cx-rel-head" aria-live="polite">
-        Agent requests <span className="cx-faint">{items.length}</span>
-      </h2>
-      <ul className="cx-rel-list">
-        {items.map(({ ws, request }) => (
-          <Request
-            key={`${ws.id}:${request.id}`}
-            ws={ws.id}
-            where={workspaces.length > 1 ? ws.name : undefined}
-            request={request}
-            onNote={setNote}
-          />
-        ))}
-      </ul>
-      {note && (
-        <p className="cx-faint" role="alert">
-          {note}{" "}
-          <Button className="cx-button" onPress={() => setNote(undefined)}>
-            Dismiss
-          </Button>
-        </p>
-      )}
-    </section>
+    <>
+      {status}
+      <section className="cx-approvals" aria-label="Agent requests">
+        <h2 className="cx-rel-head">
+          Agent requests <span className="cx-faint">{items.length}</span>
+        </h2>
+        <ul className="cx-rel-list">
+          {items.map(({ ws, request }) => (
+            <Request
+              key={`${ws.id}:${request.id}`}
+              ws={ws.id}
+              where={workspaces.length > 1 ? ws.name : undefined}
+              request={request}
+              onNote={setNote}
+            />
+          ))}
+        </ul>
+        {note && (
+          <p className="cx-faint" role="alert">
+            {note}{" "}
+            <Button className="cx-button" onPress={() => setNote(undefined)}>
+              Dismiss
+            </Button>
+          </p>
+        )}
+      </section>
+    </>
   );
 }
