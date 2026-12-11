@@ -3,8 +3,8 @@ import { useState } from "react";
 import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
-import { BookmarkCountMark, countWords, useBookmarkCounts } from "./bookmarks/BookmarkParts.tsx";
-import { markWords, NoteMark, useNoteMarks } from "./notes/marks.tsx";
+import { BookmarkCountMark, countBookmarks, countWords, useBookmarks } from "./bookmarks/BookmarkParts.tsx";
+import { type Mark, markWords, NoteMark, pathOf, useNoteMarks } from "./notes/marks.tsx";
 import { ClusterPanel } from "./overview/ClusterPanel.tsx";
 import { BOX, layout, type Placed } from "./overview/layout.ts";
 import "./overview/overview.css";
@@ -104,10 +104,22 @@ export function OverviewScreen() {
     },
   });
   const drawn = graph.data ? layout(graph.data.nodes, graph.data.edges) : undefined;
-  // Open notes and bookmarks in each folder and file box (NOTE-05, ADPT-08); a cluster box has none.
+  // Open notes and bookmarks in each folder and file box (NOTE-05, ADPT-08); a cluster box has none. A
+  // folder box holds only the files right in its folder, "." those in the project root, as the server
+  // groups them, so a box counts what is on its own files' symbols.
+  const boxOf = (path: string) =>
+    level === "file" ? path : path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
   const noteMarks = useNoteMarks(ws);
-  const bookmarkCounts = useBookmarkCounts(ws);
-  const notesIn = (id: string) => (level === "cluster" ? undefined : noteMarks.paths.get(id));
+  const notesByBox = new Map<string, Mark>();
+  for (const [symbol, m] of noteMarks.symbols) {
+    const path = pathOf(symbol);
+    if (path === undefined) continue;
+    const was = notesByBox.get(boxOf(path)) ?? { open: 0, review: 0 };
+    notesByBox.set(boxOf(path), { open: was.open + m.open, review: was.review + m.review });
+  }
+  const bookmarks = useBookmarks(ws, {});
+  const bookmarkCounts = countBookmarks(Array.isArray(bookmarks.data?.items) ? bookmarks.data.items : [], boxOf);
+  const notesIn = (id: string) => (level === "cluster" ? undefined : notesByBox.get(id));
   const bookmarksIn = (id: string) => (level === "cluster" ? undefined : bookmarkCounts.get(id));
   const markText = (id: string) => {
     const n = notesIn(id);
