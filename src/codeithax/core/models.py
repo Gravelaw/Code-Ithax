@@ -137,6 +137,7 @@ class FileFacts:
     definitions: list[Definition] = field(default_factory=list)
     references: list[Reference] = field(default_factory=list)
     imports: list[ImportFact] = field(default_factory=list)
+    using_scopes: list[str] = field(default_factory=list)  # C++: namespaces ("" the file) with a `using`
     parse_errors: int = 0
     parse_error: str | None = None  # the first syntax error, e.g. "syntax error near line 3, column 5"
     loc_code: int = 0

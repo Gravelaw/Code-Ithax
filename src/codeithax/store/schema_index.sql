@@ -126,6 +126,15 @@ CREATE INDEX IF NOT EXISTS refs_name ON refs(name_sid);
 CREATE INDEX IF NOT EXISTS refs_dst ON refs(dst);
 CREATE INDEX IF NOT EXISTS refs_file ON refs(file_id);
 CREATE INDEX IF NOT EXISTS refs_how ON refs(how);   -- the import tier reads refs by how on every pass
+CREATE INDEX IF NOT EXISTS refs_src ON refs(src, kind);  -- the C++ scope tier asks whether a class has a base
+
+-- Namespace scopes ("" for the file) where a C++ file has a `using` declaration or directive. The C++
+-- scope tier binds nothing through a scope that a file other than the referring one does this in.
+CREATE TABLE IF NOT EXISTS cpp_usings (
+  file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+  scope TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS cpp_usings_file ON cpp_usings(file_id);
 
 -- The files an import-tier answer was read from: the module a reference goes through, and each module
 -- that re-exports the name on the way. When files change but none is added or removed, only refs in

@@ -407,6 +407,7 @@ class _Extractor:
         elif t == "using_declaration":
             if cls is None and not self._collect:  # in a class it names a base's members
                 self._using(item, scope or "")
+                self.facts.using_scopes.append(scope or "")
         elif t == "alias_declaration":
             name = _text(item.child_by_field_name("name"))
             if name:
@@ -669,7 +670,7 @@ class _Extractor:
             lookup: list[dict[str, object]] = []
             for here, cands in groups:
                 known = here is None or not here or here in self._classes or here in self._namespaces
-                group: dict[str, object] = {"c": cands}
+                group: dict[str, object] = {"c": cands} if here is None else {"at": here, "c": cands}
                 if not known:
                     group["cls"] = here  # a container the file does not define: the tier checks it
                 elif here in self._based:

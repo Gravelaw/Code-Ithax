@@ -963,7 +963,9 @@ a web page or anything holding the session token.
     those files declare or define one of the names decides, as in C++; a marked scope is passed only when
     those files show it as a namespace or as a class without a base. Among that scope's overloads the one
     whose parameter count fits (the fewest arguments any of its declarations needs) is taken; two that
-    fit, or two definitions of it, bind nothing. The call is bound, medium, to the definition of that
+    fit, or two definitions of it, bind nothing. So does a scope where the name is a class, type or
+    variable in those files, and a scope where another of those files has a `using` of its own (kept per
+    file in `cpp_usings`), whose names the tier does not follow. The call is bound, medium, to the definition of that
     overload wherever it is; with none, to the one definition no declaration pairs with when this is the
     one declared overload without a definition (ADR-29: one function spelled two ways); else to its
     declaration. What the tier cannot bind is left to the name fallback, and what it bound before and
@@ -975,5 +977,5 @@ a web page or anything holding the session token.
 - Consequences: calls into headers become medium edges where they were low or missing, and IDs do not
   change. A call that has a lookup and stays unbound (a library function) is looked at again on every
   pass, like the name fallback's unbound refs. Lookup ignores where in a scope a `using` stands.
-- Rules out: transitive `using` directives, namespace aliases, argument-dependent lookup, templates and
+- Rules out: following a `using` in another file, transitive `using` directives, namespace aliases, argument-dependent lookup, templates and
   overload choice by parameter type; those stay with a precise indexer (IDX-07).

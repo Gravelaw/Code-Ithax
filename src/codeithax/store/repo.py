@@ -503,6 +503,7 @@ class Store:
         )
         c.execute("DELETE FROM idx.refs WHERE file_id=?", (file_id,))
         c.execute("DELETE FROM idx.imports WHERE file_id=?", (file_id,))
+        c.execute("DELETE FROM idx.cpp_usings WHERE file_id=?", (file_id,))
         c.execute("DELETE FROM idx.symbols WHERE file_id=?", (file_id,))
 
     def _track_dirty_edges(self) -> None:
@@ -715,6 +716,10 @@ class Store:
                 "INSERT INTO idx.imports(file_id, alias, module, name, line) VALUES (?,?,?,?,?)",
                 [(file_id, i.alias, i.module, i.name, i.line) for i in facts.imports],
             )
+            c.executemany(
+                "INSERT INTO idx.cpp_usings(file_id, scope) VALUES (?,?)",
+                [(file_id, scope) for scope in sorted(set(facts.using_scopes))],
+            )
             self._refresh_edges(c)
 
     def _add_evidence(
@@ -800,21 +805,41 @@ class Store:
         )
         return [(int(a), int(b)) for a, b in rows]
 
-    def cpp_callables(self, quals: Collection[str]) -> list[tuple[str, int, str, int, bool, int | None, int | None]]:
-        """C++ functions and methods with these qualified names: (qualified name, sid, overload tag, file,
-        whether it has a body, arguments it needs, most it takes)."""
-        out: list[tuple[str, int, str, int, bool, int | None, int | None]] = []
+    def cpp_using_scopes(self) -> dict[int, set[str]]:
+        """file id -> the namespace scopes ("" for the file) where the file has a C++ ``using``."""
+        out: dict[int, set[str]] = {}
+        for fid, scope in self._own("SELECT file_id, scope FROM idx.cpp_usings"):
+            out.setdefault(int(fid), set()).add(scope)
+        return out
+
+    def cpp_callables(
+        self, quals: Collection[str]
+    ) -> list[tuple[str, int, str | None, int, bool, int | None, int | None]]:
+        """C++ symbols with these qualified names, other than namespaces and modules: (qualified name,
+        sid, overload tag, file, whether it has a body, arguments it needs, most it takes). The tag is
+        None for a symbol that is not a function or method (a class, a variable): one that stops the
+        lookup."""
+        out: list[tuple[str, int, str | None, int, bool, int | None, int | None]] = []
         values = sorted(quals)
         for i in range(0, len(values), 500):
             chunk = values[i : i + 500]
             out.extend(
-                (q, int(sid), f"#{t.rsplit('#', 1)[1]}" if "#" in t else "", int(fid), body, least, most)
-                for q, sid, t, fid, body, least, most in self._own(
-                    f"""SELECT q.s, s.sid, si.s, s.file_id, s.body_hash IS NOT NULL, s.least, s.most
+                (
+                    q,
+                    int(sid),
+                    (f"#{t.rsplit('#', 1)[1]}" if "#" in t else "") if call else None,
+                    int(fid),
+                    body,
+                    least,
+                    most,
+                )
+                for q, sid, t, fid, body, least, most, call in self._own(
+                    f"""SELECT q.s, s.sid, si.s, s.file_id, s.body_hash IS NOT NULL, s.least, s.most,
+                               s.kind IN {_CALLABLE}
                         FROM idx.strs q JOIN idx.symbols s ON s.qualname_sid=q.id JOIN idx.strs si ON si.id=s.sid
                         JOIN idx.files f ON f.id=s.file_id
-                        WHERE q.s IN ({",".join("?" * len(chunk))}) AND f.lang='cpp' AND s.kind IN {_CALLABLE}""",
-                    chunk,
+                        WHERE q.s IN ({",".join("?" * len(chunk))}) AND f.lang='cpp' AND s.kind NOT IN (?, ?)""",
+                    (*chunk, int(SymbolKind.NAMESPACE), int(SymbolKind.MODULE)),
                 )
             )
         return out

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -55,7 +56,7 @@ def test_using_declarations_and_directives_in_one_file() -> None:
     assert local[("other", "sort")] is None  # `using namespace std` brings in no project code
     sort = next(r for r in facts.references if r.name == "sort")
     # The file-level directive gives sort a name in geo too.
-    assert sort.nargs == 1 and json.loads(sort.lookup or "") == [{"c": ["sort", "geo::sort"]}]
+    assert sort.nargs == 1 and json.loads(sort.lookup or "") == [{"at": "", "c": ["sort", "geo::sort"]}]
 
 
 def test_a_call_is_looked_up_in_the_files_its_file_includes(tmp_path: Path) -> None:
@@ -155,5 +156,37 @@ def test_only_calls_keep_a_lookup() -> None:
     kept = {r.name: (r.lookup is not None, r.nargs) for r in facts.references}
     assert kept == {"Base": (False, None), "f": (False, None), "g": (True, 2)}
     assert next(r for r in facts.references if r.kind == EdgeKind.CALLS and r.name == "g").lookup == (
-        '[{"c":["D::g"],"stop":true},{"c":["g"]}]'
+        '[{"at":"D","c":["D::g"],"stop":true},{"at":"","c":["g"]}]'
     )
+
+
+def test_a_using_in_an_included_file_or_a_type_with_the_name_binds_nothing(tmp_path: Path) -> None:
+    calls = _calls(
+        tmp_path,
+        {
+            "u.hpp": (
+                "namespace util { int clamp(int v); }\nint clamp(int v);\n"
+                "namespace app { using util::clamp; }\n"  # app's clamp is util's: we do not follow it
+                "int area(int a);\nnamespace s { struct area { area(int a); }; }\n"
+            ),
+            "u.cpp": "int clamp(int v) { return v; }\nint area(int a) { return a; }\n",
+            "a.cpp": (
+                '#include "u.hpp"\nnamespace app { int run() { return clamp(1); } }\n'
+                "namespace s { int make() { area(1); return 0; } }\n"  # the struct s::area, not ::area
+                "int plain() { return clamp(2); }\n"  # no using on the way: ::clamp
+            ),
+        },
+    )
+    got = {(s.split("#")[0], d, c) for s, d, c in calls}
+    assert ("plain", f"u.cpp:clamp#{tag('int', ')')}", "medium") in got
+    assert not any(s in {"app::run", "s::make"} and c == "medium" for s, _, c in got)
+
+
+def test_the_base_class_check_reads_an_index(tmp_path: Path) -> None:
+    _calls(tmp_path, {"a.hpp": "struct A { int f(); };\n"})
+    raw = sqlite3.connect(tmp_path / "data" / "index.db")
+    try:
+        plan = raw.execute("EXPLAIN QUERY PLAN SELECT 1 FROM refs b WHERE b.src=1 AND b.kind=4").fetchall()
+    finally:
+        raw.close()
+    assert any("refs_src" in str(r) for r in plan), plan  # no scan of refs per class (Store.cpp_containers)

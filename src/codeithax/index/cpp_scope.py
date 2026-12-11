@@ -10,7 +10,8 @@ count fits the arguments is taken, with the defaults any of those declarations g
 its definition, wherever that is, or to its declaration when the index has no definition. Two that fit,
 or two definitions, bind nothing. A container the referring file does not define stops the lookup unless
 the included files show it as a namespace or as a class without a base class, whose members cannot hide
-the name. A call the tier cannot bind is left to the name fallback, as before.
+the name. A scope where an included file has a ``using`` of its own, or where the name is a class, type or
+variable, binds nothing. A call the tier cannot bind is left to the name fallback, as before.
 
 An answer depends on the files the referring file includes and on the definitions of the name anywhere.
 A pass that changes files decides again the calls in those files and in every file that includes one of
@@ -26,7 +27,7 @@ from typing import Any
 from codeithax.core.models import SymbolKind
 from codeithax.store.repo import Store
 
-_Row = tuple[str, int, str, int, bool, int | None, int | None]
+_Row = tuple[str, int, str | None, int, bool, int | None, int | None]
 
 
 def _reach(start: int, graph: dict[int, set[int]]) -> set[int]:
@@ -45,12 +46,20 @@ def _choose(
     visible: set[int],
     callables: dict[str, list[_Row]],
     containers: dict[str, list[tuple[str, int, int, bool]]],
+    usings: dict[int, set[str]],
+    fid: int,
 ) -> int | None:
     for group in groups:
+        at = group.get("at")
+        if at is not None and any(at in usings.get(f, ()) for f in visible if f != fid):
+            return None  # another file's `using` there may bring in names we do not follow
         found = [r for q in group["c"] for r in callables.get(q, []) if r[3] in visible]
+        if any(r[2] is None for r in found):
+            return None  # a class, type or variable with the name: not a call of a function
         if found:
             span: dict[tuple[str, str], tuple[int, int | None]] = {}
             for qual, _, tag, _, _, least, most in found:
+                assert tag is not None
                 low = least or 0
                 prev = span.get((qual, tag))
                 span[(qual, tag)] = (low if prev is None else min(prev[0], low), most)
@@ -58,7 +67,7 @@ def _choose(
             if len(fits) != 1:
                 return None
             qual, tag = fits[0]
-            every = callables[qual]
+            every = [r for r in callables[qual] if r[2] is not None]
             defs = [r[1] for r in every if r[2] == tag and r[4]]
             if defs:
                 return defs[0] if len(defs) == 1 else None
@@ -112,6 +121,7 @@ def resolve_cpp_scopes(store: Store, changed: Collection[str] | None = None) -> 
     containers: dict[str, list[tuple[str, int, int, bool]]] = {}
     for crow in store.cpp_containers(classes):
         containers.setdefault(crow[0], []).append(crow)
+    usings = store.cpp_using_scopes()
     reach: dict[int, set[int]] = {}
     bound: list[tuple[int, int]] = []
     release: list[int] = []
@@ -120,7 +130,7 @@ def resolve_cpp_scopes(store: Store, changed: Collection[str] | None = None) -> 
         visible = reach.get(fid)
         if visible is None:
             visible = reach[fid] = _reach(fid, graph)
-        target = _choose(ref["groups"], ref["nargs"] or 0, visible, callables, containers)
+        target = _choose(ref["groups"], ref["nargs"] or 0, visible, callables, containers, usings, fid)
         if target == ref["src"]:
             target = None
         if target is not None:
