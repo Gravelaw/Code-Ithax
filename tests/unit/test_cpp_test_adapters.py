@@ -37,7 +37,7 @@ class Fake:
         self.profile = True  # coverage runs write an LLVM profile (else gcov data)
         self.crash = False  # the test executables die before writing a report
         self.edit: Callable[[dict[str, Any]], None] | None = None  # changes the CTest listing
-        self.slow_probe = False  # the Catch2 probe times out
+        self.slow_probe: str | bool = False  # the Catch2 probe hits a limit: "time" or "memory"
 
     def text(self, name: str) -> bytes:
         root = self.root.as_posix().encode()  # GoogleTest writes "\/" in its JSON
@@ -74,7 +74,9 @@ class Fake:
                 Path(out).write_bytes(self.text("gtest-list.json" if "--gtest_list_tests" in args else self.gtest_run))
             return RunResult(0 if "--gtest_list_tests" in args else 1, b"", b"")
         if prog == "calc_catch" and self.slow_probe:
-            return RunResult(None, b"", b"", timed_out=True)
+            return RunResult(
+                None, b"", b"", timed_out=self.slow_probe == "time", killed_for_memory=self.slow_probe == "memory"
+            )
         if prog == "calc_catch" and "--list-tests" in args:
             return RunResult(0, self.text("catch-list.json"), b"")
         if prog == "calc_catch" and any(a.startswith("json::out=") for a in args):
@@ -251,6 +253,7 @@ def test_ctest_coverage_reads_the_tests_executable(fake: Fake, project: SubProje
     fake.edit = lambda listing: _plain(listing, [str(program)])
     adapters._PROBES[(str(program), program.stat().st_mtime_ns, program.stat().st_size)] = None  # plain
     fake.calls.clear()
+    # CTest does not say which sources of a plain program are tests, so they stay in.
     assert t.coverage(project, case, RunOptions()) == {"src/calc.cpp": [4, 5, 6], "tests/calc_gtest.cpp": [4, 5, 6]}
     run, merge, export = (c for c in fake.calls if c["cmd"][1:] != ["--show-only=json-v1"])
     assert run["cmd"][1:3] == ["-R", "^(plain_ok)$"] and run["env"]["LLVM_PROFILE_FILE"].endswith("prof-%p.profraw")
@@ -280,14 +283,22 @@ def test_executables_run_where_and_how_ctest_runs_them(fake: Fake, project: SubP
     fake.edit = place
     g = GoogleTestAdapter(project.root)
     cases = g.discover(project)
+    listing = next(c for c in fake.calls if "--gtest_list_tests" in c["cmd"] and c["cmd"][0].endswith("calc_gtest"))
+    assert listing["cwd"] == work and listing["env"] == {"DATA_DIR": "fixtures"}
     fake.calls.clear()
     list(g.run(project, cases[:1], RunOptions()))
     (call,) = fake.calls
     assert call["cwd"] == work and call["env"] == {"DATA_DIR": "fixtures"}
+    # A fresh adapter given tests found earlier reads where CTest runs them first.
+    fake.calls.clear()
+    list(GoogleTestAdapter(project.root).run(project, cases[:1], RunOptions()))
+    ctest, run = fake.calls
+    assert ctest["cmd"][1:] == ["--show-only=json-v1"] and (run["cwd"], run["env"]) == (work, {"DATA_DIR": "fixtures"})
 
 
-def test_a_probe_that_timed_out_is_asked_again(fake: Fake, project: SubProject) -> None:
-    fake.slow_probe = True
+@pytest.mark.parametrize("limit", ["time", "memory"])
+def test_a_probe_cut_by_a_limit_is_asked_again(fake: Fake, project: SubProject, limit: str) -> None:
+    fake.slow_probe = limit
     assert Catch2Adapter(project.root).discover(project) == []
     fake.slow_probe = False
     assert len(Catch2Adapter(project.root).discover(project)) == 4  # not kept as "no framework"
