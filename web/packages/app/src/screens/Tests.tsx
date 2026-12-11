@@ -155,8 +155,9 @@ function LinkedSymbols({ ws, id }: { ws: string; id: string }) {
           (await api.GET("/api/v1/ws/{ws}/tests/links", { params: { path: { ws }, query: { test: id } } })).data,
         ).items;
       } catch (e) {
-        // A test the server does not know (yet) links to nothing.
-        if (e instanceof ApiError && e.problem.status === 404) return [];
+        // A test the server no longer knows (a discovery ran in between) links to nothing; any other
+        // 404, such as a closed workspace, is an error.
+        if (e instanceof ApiError && e.problem.status === 404 && e.problem.detail === `no test ${id}`) return [];
         throw e;
       }
     },
