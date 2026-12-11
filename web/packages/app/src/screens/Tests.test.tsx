@@ -55,6 +55,7 @@ function setup(
     noFile?: boolean;
     path?: string;
     closedWorkspace?: boolean;
+    coverageError?: boolean;
   } = {},
 ) {
   const tests = opts.tests ?? TESTS;
@@ -91,6 +92,7 @@ function setup(
       }
       if (url.pathname === "/api/v1/ws/w1/tests/coverage" && req.method === "GET") {
         const test = url.searchParams.get("test") ?? "";
+        if (opts.coverageError) return "404";
         if (test.endsWith("test_read"))
           return { problem: { title: "No such test", status: 404, code: "unknown_test", detail: `no test ${test}` } };
         return test.endsWith("test_total")
@@ -229,7 +231,7 @@ describe("Tests screen", () => {
     await user.click(screen.getByRole("button", { name: /test_scale\[2\]/ }));
     const byClass = await within(inspector).findByRole("region", { name: "Tests these" });
     expect(await within(byClass).findByRole("button", { name: /Shape.*medium confidence/ })).toBeTruthy();
-    expect(await within(byClass).findByText("Coverage not measured yet.")).toBeTruthy();
+    expect(await within(byClass).findByText("No coverage recorded for this test.")).toBeTruthy();
     // A test the server links to nothing (404) says so instead of failing.
     await user.click(screen.getByRole("button", { name: /test_read/ }));
     expect(await within(inspector).findByText("No symbol is linked to this test yet.")).toBeTruthy();
@@ -251,6 +253,35 @@ describe("Tests screen", () => {
     act(() => useLive.setState((s) => ({ jobs: { ...s.jobs, j9: { id: "j9", workspace: "w1", type: "tests.run" } } })));
     expect(within(inspector).getByRole("button", { name: "Run this test" }).hasAttribute("disabled")).toBe(true);
     act(() => useLive.setState({ jobs: {} }));
+  });
+
+  it("blocks Measure coverage and the toolbar while a coverage job runs, and for a broken test", async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(await screen.findByRole("button", { name: /test_total/ }));
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    const measure = () => within(inspector).getByRole("button", { name: "Measure coverage" });
+    expect(measure().hasAttribute("disabled")).toBe(false);
+    act(() =>
+      useLive.setState((s) => ({ jobs: { ...s.jobs, j9: { id: "j9", workspace: "w1", type: "tests.coverage" } } })),
+    );
+    expect(measure().hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Run all tests" }).hasAttribute("disabled")).toBe(true);
+    act(() => useLive.setState({ jobs: {} }));
+    await user.click(screen.getByRole("button", { name: /\(collecting the file\).*Broken/ }));
+    expect(measure().hasAttribute("disabled")).toBe(true);
+  });
+
+  it("says why coverage could not load or start", async () => {
+    const user = userEvent.setup();
+    setup("Trust this workspace first.", { coverageError: true });
+    await user.click(await screen.findByRole("button", { name: /test_total/ }));
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    expect(await within(inspector).findByText(/Could not load this test's coverage\./)).toBeTruthy();
+    await user.click(within(inspector).getByRole("button", { name: "Measure coverage" }));
+    expect((await within(inspector).findByRole("alert")).textContent).toMatch(
+      /Could not start the coverage run\..*Trust this workspace/,
+    );
   });
 
   it("opens a test with a symbol at the test itself", async () => {
