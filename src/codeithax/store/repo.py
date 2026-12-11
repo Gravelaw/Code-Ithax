@@ -1682,7 +1682,7 @@ class Store:
     def unreached(self, prefix: str) -> list[tuple[str, list[int], list[int]]]:
         """(path, statement lines, lines a test reached) for each application file under ``prefix`` whose
         statement lines are fresh, by path (TEST-07, ADR-39). Reached lines are the fresh coverage of
-        every test in the file's symbols; test and generated files are left out."""
+        every discovered test in the file's symbols; test and generated files are left out."""
         rows = self._read(
             """SELECT el.path, el.lines, f.id FROM executable_lines el
                JOIN idx.strs fp ON fp.s=el.path JOIN idx.files f ON f.path_sid=fp.id
@@ -1693,7 +1693,8 @@ class Store:
         )
         reached: dict[int, set[int]] = {}
         for file_id, blob in self._read(
-            f"""SELECT sy.file_id, cl.lines FROM coverage_links cl JOIN idx.strs si ON si.s=cl.symbol_id
+            f"""SELECT sy.file_id, cl.lines FROM coverage_links cl JOIN tests t ON t.id=cl.test_id
+                JOIN idx.strs si ON si.s=cl.symbol_id
                 JOIN idx.symbols sy ON sy.sid=si.id JOIN idx.files f ON f.id=sy.file_id
                 JOIN idx.strs fp ON fp.id=f.path_sid
                 WHERE {_FRESH} AND (? = '' OR fp.s = ? OR substr(fp.s, 1, length(?) + 1) = ? || '/')""",

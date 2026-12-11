@@ -625,6 +625,13 @@ async def test_lines_no_test_reaches(project: Path, services: Services) -> None:
     finally:
         await remote.client.aclose()
 
+    # A test that is gone reaches nothing: its stored coverage no longer counts (ADR-34).
+    (project / "test_util.py").write_text("def test_nothing():\n    pass\n")
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    assert services.untested_lines(wid, "util.py")["items"][0]["missing"] == [2, 6, 7]
+    (project / "test_util.py").write_text("from util import used\n\n\ndef test_used():\n    assert used() == 1\n")
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+
     # The file changes: its lines are positions in old content, so it is out until measured again.
     (project / "util.py").write_text("def used():\n    return 1\n\n\ndef unused():\n    return 2\n")
     services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
