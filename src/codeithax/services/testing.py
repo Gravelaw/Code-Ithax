@@ -301,6 +301,7 @@ def coverage(ws: Workspace, ctx: JobContext, test_ids: list[str] | None) -> dict
     opts = RunOptions(timeout_s=3600, cancelled=ctx.cancelled)
     errors: dict[str, str] = {"build": built} if built else {}
     measured = links = calls = 0
+    executable: dict[str, set[int]] = {}  # statement lines per file, joined across this job's frameworks
     for name, chosen in plan.items():
         fw = known.get(name)
         if built and name in CPP:
@@ -337,13 +338,17 @@ def coverage(ws: Workspace, ctx: JobContext, test_ids: list[str] | None) -> dict
                 calls += len(seen)
             statements_of = getattr(fw.adapter, "executable_lines", None)
             statements = statements_of(fw.project) if callable(statements_of) else {}
-            if statements:  # what a test could reach (ADR-39), with the files as the run saw them
-                hashes = _on_disk(ws.root, statements)
-                ws.store.record_executable(ctx.job_id, statements, {p: h for p, h in hashes.items() if h})
+            for path, lines in statements.items():  # what a test could reach (ADR-39)
+                executable.setdefault(path, set()).update(lines)
         except (RuntimeError, OSError) as e:
             errors[name] = str(e)
         if ctx.cancelled():
             break
+    if executable:  # one row per file: two frameworks measuring one file add up (a header in two programs)
+        hashes = _on_disk(ws.root, executable)
+        ws.store.record_executable(
+            ctx.job_id, {p: sorted(ls) for p, ls in executable.items()}, {p: h for p, h in hashes.items() if h}
+        )
     if measured or calls:
         with ws.index_lock:  # covers edges follow the stored coverage (ADR-34), as an index pass would
             ws.store.relink_tests()
@@ -550,6 +555,31 @@ def gaps(ws: Workspace, path_prefix: str, limit: int, offset: int) -> dict[str, 
         "total": len(untested),
         "offset": offset,
         "items": [asdict(s) for s in untested[offset : offset + limit]],
+    }
+
+
+def summary(ws: Workspace, path_prefix: str) -> dict[str, Any]:
+    """Test stats for a folder or file (STATS-05): discovered tests by last result and broken; the share of
+    application functions and methods a discovered test is linked to (as in ``gaps``); and, where a
+    coverage run measured files that have not changed since, the share of their statement lines some
+    test's fresh coverage holds (as in ``unreached``). A share is None when there is nothing to count."""
+    prefix = path_prefix.strip("/")
+    every = ws.store.code_functions(prefix)
+    linked = status_map(ws)["symbols"]
+    tested = sum(1 for s in every if s.id in linked)
+    files = ws.store.unreached(prefix)
+    executable = sum(len(set(statements)) for _, statements, _ in files)
+    reached = sum(len(set(statements) & set(hit)) for _, statements, hit in files)
+    return {
+        "path_prefix": prefix,
+        "tests": ws.store.test_counts(prefix),
+        "functions": len(every),
+        "tested": tested,
+        "function_share": round(tested / len(every), 4) if every else None,
+        "measured_files": len(files),
+        "executable": executable,
+        "reached": reached,
+        "line_share": round(reached / executable, 4) if executable else None,
     }
 
 

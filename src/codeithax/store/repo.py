@@ -2008,6 +2008,24 @@ class Store:
 
     _LAST_RUN = "(SELECT {col} FROM test_runs r WHERE r.test_id=t.id ORDER BY r.rowid DESC LIMIT 1)"
 
+    def test_counts(self, prefix: str = "") -> dict[str, int]:
+        """How many discovered tests in files under ``prefix`` (a folder or file path; empty for all) have
+        each last result (passed, failed, skipped, error, or ``none`` for never ran), and how many are
+        broken, for test stats (STATS-05). A test with no file counts only when ``prefix`` is empty."""
+        status = self._LAST_RUN.format(col="status")
+        rows = self._read(
+            f"""SELECT COALESCE({status}, 'none') AS last, t.state = 'broken' AS broken, COUNT(*) AS n FROM tests t
+                WHERE ? = '' OR t.file = ? OR substr(t.file, 1, length(?) + 1) = ? || '/'
+                GROUP BY 1, 2""",
+            (prefix, prefix, prefix, prefix),
+        )
+        counts = dict.fromkeys(("passed", "failed", "skipped", "error", "none", "broken"), 0)
+        for r in rows:
+            counts[r["last"]] = counts.get(r["last"], 0) + int(r["n"])
+            if r["broken"]:
+                counts["broken"] += int(r["n"])
+        return counts
+
     def tests(
         self, framework: str | None = None, ids: Sequence[str] = (), last: str | None = None, limit: int = 1000,
         offset: int = 0,

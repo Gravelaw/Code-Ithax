@@ -343,3 +343,11 @@
   background: var(--soft);
   color: inherit;
 }
+
+/* One change in a symbol's history: what, when, who, then the commit's first line. */
+.cx-history-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-1) 0;
+}
