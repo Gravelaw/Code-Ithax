@@ -180,8 +180,9 @@ _CALLABLE = f"({int(SymbolKind.FUNCTION)}, {int(SymbolKind.METHOD)})"  # constan
 # Symbols a name fallback may bind to: the same name in the same language (JavaScript and TypeScript are
 # one, since each imports the other). A TypeScript call never lands on a Python function. A C++ function or
 # method declared with no body (body_hash NULL) is passed over when a C++ function or method with the same
-# qualified name and overload tag is defined, so a header's declaration and its definition count once
-# (ADR-29); a declaration of another overload still counts.
+# qualified name and overload tag is defined, or by a definition whose tag no declaration has (the same
+# function, its parameter types spelled another way: `std::string` and `string`). A declaration of an
+# overload that has a definition of its own declared elsewhere still counts (ADR-29).
 
 
 def _tag(strs: str) -> str:
@@ -200,18 +201,20 @@ _SAME_LANGUAGE = f"""FROM idx.symbols s JOIN idx.files sf ON sf.id=s.file_id
                                            WHERE ss.id=s.sid
                                              AND d.name_sid=s.name_sid AND d.qualname_sid=s.qualname_sid
                                              AND d.kind IN {_CALLABLE} AND d.body_hash IS NOT NULL
-                                             AND df.lang='cpp' AND {_tag("ds")}={_tag("ss")}))"""
+                                             AND df.lang='cpp'
+                                             AND ({_tag("ds")}={_tag("ss")}
+                                                  OR NOT EXISTS (
+                                                    SELECT 1 FROM idx.symbols e JOIN idx.strs es ON es.id=e.sid
+                                                    WHERE e.qualname_sid=d.qualname_sid AND e.body_hash IS NULL
+                                                      AND e.kind IN {_CALLABLE} AND {_tag("es")}={_tag("ds")}))))"""
 # A C++ call that its own file binds to a namespace function (`helper(1)`) was picked among the overloads
 # that file shows. When another file declares or defines an overload of that name the file does not show,
-# the pick is a guess: its evidence is low instead of medium (ADR-29). Decided again on every pass, from
-# the index as it is, so an incremental index stays equal to a full one.
+# the pick is a guess: its evidence is low instead of medium (ADR-29). ``r`` is the ref, ``t`` its target.
 _UNSEEN_OVERLOAD = f"""EXISTS (
-    SELECT 1 FROM idx.refs r JOIN idx.symbols t ON t.sid=r.dst
-      JOIN idx.symbols o ON o.name_sid=t.name_sid AND o.qualname_sid=t.qualname_sid
-      JOIN idx.files ofl ON ofl.id=o.file_id JOIN idx.strs os ON os.id=o.sid
-    WHERE r.id=edge_evidence.ref_id AND ofl.lang='cpp' AND o.kind IN {_CALLABLE}
+    SELECT 1 FROM idx.symbols o JOIN idx.files ofl ON ofl.id=o.file_id JOIN idx.strs os ON os.id=o.sid
+    WHERE o.qualname_sid=t.qualname_sid AND o.name_sid=t.name_sid AND ofl.lang='cpp' AND o.kind IN {_CALLABLE}
       AND {_tag("os")} NOT IN (SELECT {_tag("ls")} FROM idx.symbols l JOIN idx.strs ls ON ls.id=l.sid
-                               WHERE l.file_id=r.file_id AND l.qualname_sid=t.qualname_sid))"""
+                               WHERE l.qualname_sid=t.qualname_sid AND l.file_id=r.file_id))"""
 
 
 class Store:
@@ -917,18 +920,59 @@ class Store:
                         ref_id=ref_id,
                     )
                     resolved += 1
-            guess = f"(CASE WHEN {_UNSEEN_OVERLOAD} THEN {int(Confidence.LOW)} ELSE {int(Confidence.MEDIUM)} END)"
-            c.execute(
-                f"""UPDATE idx.edge_evidence SET confidence={guess}
-                    WHERE resolver=? AND confidence<>{guess}
-                      AND ref_id IN (SELECT r.id FROM idx.refs r JOIN idx.files f ON f.id=r.file_id
-                                     JOIN idx.symbols t ON t.sid=r.dst
-                                     WHERE f.lang='cpp' AND r.how='local' AND r.kind=? AND t.kind=?)""",
-                (int(Resolver.TREESITTER), int(EdgeKind.CALLS), int(SymbolKind.FUNCTION)),
-            )
+            self._settle_cpp(c)
             self._refresh_edges(c)
             c.execute("UPDATE idx.meta SET value=CAST(value AS INTEGER)+1 WHERE key='index_gen'")
         return resolved
+
+    def _settle_cpp(self, c: sqlite3.Connection) -> None:
+        """What a C++ file cannot know alone, decided again on every pass from the index as it is, so an
+        incremental index stays equal to a full one (ADR-29):
+
+        - an out-of-line definition ``X::f`` of an ``X`` its file does not define is a method when the
+          index has a C++ class ``X``, a function when it has only a namespace ``X``, else a method;
+        - a call its file bound to a namespace function is low when another file holds an overload of it
+          that the file does not show (``_UNSEEN_OVERLOAD``), else medium.
+        """
+        unseen = c.execute(
+            f"""SELECT s.sid, s.kind, q.s, n.s FROM idx.files f JOIN idx.symbols s ON s.file_id=f.id
+                JOIN idx.strs q ON q.id=s.qualname_sid JOIN idx.strs n ON n.id=s.name_sid
+                LEFT JOIN idx.symbols p ON p.sid=s.parent_sid LEFT JOIN idx.strs pq ON pq.id=p.qualname_sid
+                WHERE f.lang='cpp' AND s.kind IN {_CALLABLE} AND instr(q.s, '::')
+                  AND q.s <> COALESCE(pq.s, '') || '::' || n.s"""
+        ).fetchall()
+        wanted = {q[: -len(n) - 2] for _, _, q, n in unseen if q.endswith("::" + n)}
+        found: dict[str, set[int]] = {}
+        names = sorted(wanted)
+        for i in range(0, len(names), 500):
+            chunk = names[i : i + 500]
+            for qual, kind in c.execute(
+                f"""SELECT q.s, s.kind FROM idx.strs q JOIN idx.symbols s ON s.qualname_sid=q.id
+                    JOIN idx.files f ON f.id=s.file_id
+                    WHERE q.s IN ({",".join("?" * len(chunk))}) AND f.lang='cpp' AND s.kind IN (?, ?, ?)""",
+                (*chunk, int(SymbolKind.CLASS), int(SymbolKind.STRUCT), int(SymbolKind.NAMESPACE)),
+            ):
+                found.setdefault(qual, set()).add(int(kind))
+        for sid, kind, q, n in unseen:
+            if not q.endswith("::" + n):
+                continue
+            kinds = found.get(q[: -len(n) - 2], set())
+            want = SymbolKind.FUNCTION if kinds == {int(SymbolKind.NAMESPACE)} else SymbolKind.METHOD
+            if kind != want:
+                c.execute("UPDATE idx.symbols SET kind=? WHERE sid=?", (int(want), sid))
+        changed = [
+            (conf, rowid)
+            for rowid, current, conf in c.execute(
+                f"""SELECT ev.rowid, ev.confidence,
+                           CASE WHEN {_UNSEEN_OVERLOAD} THEN {int(Confidence.LOW)} ELSE {int(Confidence.MEDIUM)} END
+                    FROM idx.files f JOIN idx.refs r ON r.file_id=f.id JOIN idx.symbols t ON t.sid=r.dst
+                    JOIN idx.edge_evidence ev ON ev.ref_id=r.id
+                    WHERE f.lang='cpp' AND r.how='local' AND r.kind=? AND t.kind=? AND ev.resolver=?""",
+                (int(EdgeKind.CALLS), int(SymbolKind.FUNCTION), int(Resolver.TREESITTER)),
+            )
+            if current != conf
+        ]
+        c.executemany("UPDATE idx.edge_evidence SET confidence=? WHERE rowid=?", changed)
 
     def edge_snapshot(self) -> set[tuple[str, str, str, str]]:
         """All active edges as text tuples, for tests that compare incremental and full indexing."""

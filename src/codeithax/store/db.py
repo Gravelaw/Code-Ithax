@@ -51,9 +51,10 @@ INDEX_SCHEMA_VERSION = 21
 # 17: no table change. JSDoc lines that start with `** ` (the `/**  **  **/` style) lose both stars.
 # 18: no table change. JavaScript and TypeScript files have READS and WRITES references.
 # 19: no table change. JS/TS destructuring defaults in a declaration (`const { a = f() } = p`) are walked.
-# 21: no table change. The C++ adapter extracts different facts (ADR-29 addendum): overload tags without
-#     top-level cv, locals and data members hide outer functions, `void e() {};` is a definition, kinds of
-#     out-of-line definitions, `int C::s` and `typedef ... *P`; includes go through the compilation database.
+# 20: taken by the backend lane's dispute rewrite (#91).
+# 21: index symbols_qualname. The C++ adapter extracts different facts (ADR-29 addendum): overload tags
+#     without top-level cv, locals and data members hide outer functions, `void e() {};` is a definition,
+#     `int C::s` and `typedef ... *P`; the store settles kinds of out-of-line definitions.
 STATE_SCHEMA_VERSION = 1
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete
 

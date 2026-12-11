@@ -453,17 +453,24 @@ opens was a method.
   of it is not recorded. A data member hides functions outside its class the same way: a call through it
   is not a call of a function. A later redeclaration's default arguments count for a declaration too.
   `void e() {};` in a class body is a definition.
-- An out-of-line definition (`X::f`) of an `X` the file does not define is a member when it has cv or ref
-  qualifiers, is a constructor or destructor, uses `this`, or `X` is used as a type in the file; otherwise
-  it is a namespace function (kind FUNCTION). `int C::s = 3;` is a variable symbol under `C`.
-- The name fallback passes over a declaration only for a definition with the same qualified name and the
-  same overload tag. When another C++ file declares or defines an overload of a namespace function that
-  the referring file does not show, a call the file bound to that function in its own lookup is low, not
-  medium; this is decided again on every pass from the index as it is.
+- An out-of-line definition (`X::f`) of an `X` its file does not define is decided by the store from the
+  whole index: a method when the index has a C++ class or struct `X`, a function when it has only a
+  namespace `X`, else a method (the adapter's guess). `int C::s = 3;` is a variable symbol under `C`.
+- The name fallback passes over a declaration for a definition with the same qualified name and the same
+  overload tag, or for one whose tag no declaration has (the same function with its parameter types
+  spelled another way, `std::string` and `string`). A declaration of an overload whose definition is not
+  in the index still counts, so a call is not bound to another overload's definition. When another C++
+  file declares or defines an overload of a namespace function that the referring file does not show, a
+  call the file bound to that function in its own lookup is low, not medium.
+- Both store rules are decided again on every pass from the index as it is (`Store._settle_cpp`), so an
+  incremental index stays equal to a full one; `symbols(qualname_sid)` is indexed for them.
 
 **Consequences.**
 - IDs of functions with a top-level `const` parameter change once; notes re-anchor by body fingerprint and
   name as for any other change. INDEX_SCHEMA_VERSION 21 rebuilds the index.
+- The store rules cost a pass over the index's C++ out-of-line definitions and local calls on every
+  resolution: 0.06 s at 600 C++ files and 0.33 s at 3,000 files (37,500 local calls). The qualified-name
+  index more than pays for it: a one-file change on the 600-file project went from 3.8 s to 0.5 s.
 - A local function object called by name (`Foo op; op();`) is not recorded, even when `Foo` is project
   code; call operators are left to a precise indexer (IDX-07).
 - Still not modelled: `using` declarations and directives, macros, argument-dependent lookup; argument

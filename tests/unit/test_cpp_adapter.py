@@ -453,18 +453,37 @@ def test_top_level_cv_is_not_part_of_the_tag() -> None:
     assert f"n#{tag('unsigned int', ')')}" in d
 
 
-def test_out_of_line_definitions_of_a_container_the_file_does_not_define() -> None:
-    facts = cpp(
-        "double geo::length(double x) { return x; }\n"  # a namespace function
-        "double Vec3::norm() const { return 0; }\n"  # const: a member
-        "Box::Box() {}\nBox::~Box() {}\n"
-        "void Pool::reset() { this->n = 0; }\n"
-        "Shape* make(); void Shape::draw() {}\n"  # Shape is used as a type
-    )
-    kinds = {k.split("#")[0]: d.kind for k, d in defs(facts).items()}
-    assert kinds["geo::length"] == SymbolKind.FUNCTION
-    for name in ("Vec3::norm", "Box::Box", "Box::~Box", "Pool::reset", "Shape::draw"):
-        assert kinds[name] == SymbolKind.METHOD, name
+def test_out_of_line_definitions_of_a_container_the_file_does_not_define(tmp_path: Path) -> None:
+    files = {
+        "include/geo.hpp": "namespace geo { double length(double x); }\nstruct Vec3 { double norm() const; };\n",
+        "include/counter.hpp": "class Counter { int n; public: Counter(); void reset(); void add(int k); };\n",
+        "src/geo.cpp": "double geo::length(double x) { return x; }\ndouble Vec3::norm() const { return 0; }\n",
+        "src/counter.cpp": (
+            '#include "counter.hpp"\nCounter::Counter() : n(0) {}\nvoid Counter::reset() { n = 0; }\n'
+            "void Counter::add(int k) { n += k; }\nvoid Pool::drain() {}\n"  # Pool is defined nowhere
+        ),
+    }
+    store = _index(tmp_path, files)
+    try:
+        kinds = dict(
+            store._own(
+                """SELECT q.s, s.kind FROM idx.symbols s JOIN idx.strs q ON q.id=s.qualname_sid
+                   JOIN idx.files f ON f.id=s.file_id JOIN idx.strs p ON p.id=f.path_sid WHERE p.s LIKE 'src/%'"""
+            )
+        )
+        assert SymbolKind(kinds["geo::length"]) == SymbolKind.FUNCTION  # geo is a namespace in the index
+        for name in ("Vec3::norm", "Counter::Counter", "Counter::reset", "Counter::add", "Pool::drain"):
+            assert SymbolKind(kinds[name]) == SymbolKind.METHOD, name
+        # The adapter alone takes geo for a class; once the header goes, the index cannot tell either.
+        assert cpp(files["src/geo.cpp"]).definitions[1].kind == SymbolKind.METHOD
+        (tmp_path / "p" / "include" / "geo.hpp").unlink()
+        index_workspace(tmp_path / "p", store, paths=["include/geo.hpp"])
+        row = store._own(
+            "SELECT s.kind FROM idx.symbols s JOIN idx.strs q ON q.id=s.qualname_sid WHERE q.s=?", ("geo::length",)
+        )
+        assert SymbolKind(row[0][0]) == SymbolKind.METHOD
+    finally:
+        store.close()
 
 
 def test_a_later_redeclaration_adds_defaults() -> None:
@@ -496,16 +515,18 @@ def test_the_name_fallback_compares_overload_tags(tmp_path: Path) -> None:
     store = _index(
         tmp_path,
         {
-            "a.hpp": "int f(int);\nint f(double);\n",  # f(double) is declared only
-            "a.cpp": "int f(int x) { return x; }\n",
-            "main.cpp": "int main() { return f(2.0); }\n",
+            "a.hpp": "int f(int);\nint f(double);\nint parse(const std::string& s);\n",  # f(double): declared only
+            "a.cpp": "int f(int x) { return x; }\nusing namespace std;\nint parse(const string& s) { return 0; }\n",
+            "main.cpp": 'int main() { parse("x"); return f(2.0); }\n',
         },
     )
     try:
         got = {(d, c) for s, d, k, c in store.edge_snapshot() if s.startswith("cpp:main.cpp:main") and k == "calls"}
     finally:
         store.close()
-    assert got == set()  # f(int) and the declaration of f(double): ambiguous, not the one definition
+    # f(int) and the declaration of f(double): ambiguous, not the one definition. parse is spelled two ways:
+    # the definition's tag has no declaration, so it is taken for the header's parse.
+    assert got == {(f"cpp:a.cpp:parse#{tag('const string&', ')')}", "low")}
 
 
 def test_an_overload_in_another_file_makes_a_local_pick_low(tmp_path: Path) -> None:

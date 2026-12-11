@@ -36,7 +36,6 @@ from codeithax.lang.common import GENERATED_MARK, _body_hash, _count_errors, _co
 
 _CPP = Language(tree_sitter_cpp.language())
 _TEXT = Query(_CPP, "(comment) @comment (raw_string_literal) @string")
-_TYPES = Query(_CPP, "(type_identifier) @type")
 HEADER_EXTENSIONS = (".h", ".hh", ".hpp", ".hxx", ".h++", ".ipp", ".inl", ".tpp", ".tcc")
 SOURCE_EXTENSIONS = (".cpp", ".cc", ".cxx", ".c++")
 _CLASSES = {
@@ -270,13 +269,11 @@ class _Extractor:
         self._classes: set[str] = set()
         self._namespaces: set[str] = set()
         self._opened: set[str] = set()  # namespaces already defined (a namespace may be reopened)
-        self._types: set[str] = set()  # names the file uses as types
         self._names: dict[str, list[_Callable]] = {}
         # Each call or base, with the scope its name is looked up from and its argument count.
         self._pending: list[tuple[Reference, str, int]] = []
 
     def run(self, root: Node) -> FileFacts:
-        self._types = {_text(n) for n in QueryCursor(_TYPES).captures(root).get("type", [])}
         self._collect = True
         self._block(root, None, None)
         self._collect, self._seen, self._opened = False, Counter(), set()
@@ -486,7 +483,8 @@ class _Extractor:
             container = _join(scope, *parts[:-1])
             known = container in self._classes or container in self._namespaces
             parent = container if known else scope
-            kind = SymbolKind.METHOD if self._member_of(container, parts, types, item) else SymbolKind.FUNCTION
+            # A container the file does not define is taken for a class; the store settles it (ADR-29).
+            kind = SymbolKind.FUNCTION if container in self._namespaces else SymbolKind.METHOD
         else:
             parent, kind = scope, SymbolKind.METHOD if cls else SymbolKind.FUNCTION
         if not body and (f"{qual}#{tag}" in self._bodies or self._seen[f"{qual}#{tag}"]):
@@ -502,24 +500,6 @@ class _Extractor:
             needs = least if declared is None else min(least, declared)
             least = 0 if declared is None else needs
         return self._define(item, outer, qual, kind, parent, sig, tag, (least, most, needs), body, parts[-1])
-
-    def _member_of(self, container: str, parts: list[str], types: list[str], item: Node) -> bool:
-        """Whether an out-of-line definition (``X::f``) is a member of a class rather than a function of a
-        namespace. Known when the file defines ``X``; otherwise a member is told by its cv or ref
-        qualifiers, by being a constructor or destructor, by using ``this``, or by ``X`` being used as a
-        type in the file. Anything else is taken for a namespace function (``geo::length``)."""
-        if container in self._classes or container in self._namespaces:
-            return container in self._classes
-        last = parts[-2]
-        if types[-1] != ")" or parts[-1] in {last, "~" + last} or last in self._types:
-            return True
-        stack = [item]
-        while stack:
-            n = stack.pop()
-            if n.type == "this":
-                return True
-            stack.extend(n.named_children)
-        return False
 
     def _declaration(self, item: Node, outer: Node, scope: str | None, cls: str | None) -> None:
         kind = item.child_by_field_name("type")
