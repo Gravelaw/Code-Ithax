@@ -31,8 +31,8 @@ const entry = (name: string, path: string, kind: string, detail: string, line: n
 const RESULT: ImpactResult = {
   changed: [{ id: "py:app/area.py:area", name: "area", path: "app/area.py", kind: "function", lines: [3] }],
   unindexed: ["notes.txt"],
-  unread: [],
-  removed: [],
+  unread: ["vendor/lib.py"],
+  removed: ["py:app/area.py:perimeter"],
   affected: [
     {
       id: "py:app/area.py:total_area",
@@ -138,6 +138,13 @@ describe("impact", () => {
       min_confidence: "medium",
     });
     expect(rows("Changed")).toEqual(["function area app/area.py:3"]);
+    // A removed symbol is listed, not a link: it is gone from the index.
+    expect(
+      within(screen.getByRole("region", { name: "Changed" }))
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual(["function area app/area.py:3", "perimeter py:app/area.py:perimeter removed"]);
+    expect(screen.getByText("Merge diffs not read, so not followed: vendor/lib.py.")).toBeTruthy();
     expect(rows("Callers")).toEqual([
       "function total_area app/area.py · 1 call from area",
       "function main main.py · 2 calls from area",
@@ -154,7 +161,9 @@ describe("impact", () => {
       "test_main tests/test_main.py Tests a caller · main",
     ]);
     expect(screen.getByText("Not in the index, so not followed: notes.txt.")).toBeTruthy();
-    expect(screen.getByText("Not every caller is shown: lower the calls to see fewer.")).toBeTruthy();
+    expect(
+      screen.getByText("Not everything is shown: a limit cut the changed symbols, callers or tests."),
+    ).toBeTruthy();
     expect(screen.getByText("1 changed · 2 tests to run")).toBeTruthy();
     // Fewer calls up asks again.
     await user.selectOptions(screen.getByRole("combobox", { name: "Callers up to" }), "1");

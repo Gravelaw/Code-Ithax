@@ -131,11 +131,18 @@ export function ImpactScreen() {
         ))}
       {r && (
         <>
-          {r.changed.length === 0 && <p className="cx-empty">The change touches no indexed symbol.</p>}
+          {r.changed.length === 0 && r.removed.length === 0 && (
+            <p className="cx-empty">The change touches no indexed symbol.</p>
+          )}
           {r.unindexed.length > 0 && (
             <p className="cx-faint">{`Not in the index, so not followed: ${r.unindexed.join(", ")}.`}</p>
           )}
-          {r.truncated && <p className="cx-faint">Not every caller is shown: lower the calls to see fewer.</p>}
+          {r.unread.length > 0 && (
+            <p className="cx-faint">{`Merge diffs not read, so not followed: ${r.unread.join(", ")}.`}</p>
+          )}
+          {r.truncated && (
+            <p className="cx-faint">Not everything is shown: a limit cut the changed symbols, callers or tests.</p>
+          )}
           <section aria-label="Tests to run">
             <h3>Tests to run</h3>
             {r.tests.length === 0 ? (
@@ -181,6 +188,14 @@ export function ImpactScreen() {
                       {c.lines.length > 0 ? `:${c.lines.join(", ")}` : ""}
                     </span>
                   </button>
+                </li>
+              ))}
+              {r.removed.map((id) => (
+                <li key={id}>
+                  <span className="cx-edge-row" title={id}>
+                    <span className="cx-mono">{shortName(id)}</span> <span className="cx-faint">{id}</span>{" "}
+                    <span className="cx-tag">removed</span>
+                  </span>
                 </li>
               ))}
             </ul>
