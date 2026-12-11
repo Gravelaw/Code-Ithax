@@ -928,6 +928,32 @@ class Services:
         ws.store.log_agent_activity(client, "run_tests", json.dumps(args, sort_keys=True), f"job {job_id}{how}")
         return {"state": "started", "job_id": job_id}
 
+    def agent_add_note(
+        self, wid: str, symbol_id: str, body: str, tags: list[str] | None = None, approval_id: str | None = None,
+        client: str = "mcp",
+    ) -> dict[str, Any]:  # fmt: skip
+        """An agent's note (MCP add_note) under the folder's agent policy (ADR-37 addendum): added at once
+        (``allow``), refused (``deny``), or pending until the user allows the exact note in the UI (``ask``,
+        the default). The note is written as the agent's, with the client as its author."""
+        self._check_id(symbol_id)
+        ws = self.workspaces.get(wid)
+        request = notes.request(ws, symbol_id, body, tags or [])
+        go = approvals.gate(ws, self.bus, client, "add_note", request, lambda: request, approval_id)
+        if not isinstance(go, approvals.Go):
+            return {"state": "pending", "approval_id": go["id"], "detail": "waiting for the user to allow it"}
+        args = go.arguments
+        try:
+            note = self.add_note(wid, args["symbol_id"], args["body"], args["tags"], client, "agent")
+        except Exception as e:
+            if not (isinstance(e, CodeIthaxError) and e.code == "not_found"):  # a retry may add it
+                approvals.restore(ws, go)
+            why = e.code if isinstance(e, CodeIthaxError) else type(e).__name__
+            ws.store.log_agent_activity(client, "add_note", json.dumps(args, sort_keys=True), f"not added: {why}")
+            raise
+        how = f" with approval {go.approval_id}" if go.approval_id else ""
+        ws.store.log_agent_activity(client, "add_note", json.dumps(args, sort_keys=True), f"note {note['id']}{how}")
+        return {"state": "added", "note": note}
+
     def list_approvals(self, wid: str, state: str | None = None, limit: int = 100) -> dict[str, Any]:
         """Agent requests waiting for, or given, the user's answer (ADR-37), newest first."""
         return approvals.listing(self.workspaces.get(wid), state, limit)

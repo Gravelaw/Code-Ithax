@@ -926,6 +926,12 @@ a web page or anything holding the session token.
   `POST /tests/run` or the approval route itself, and an agent with a shell can run the tests directly;
   the threat model says so. Splitting the UI's token from the agents' token is a Phase 3 security review
   item.
+- Addendum (notes from agents, UC-10): MCP `add_note` is the second gated tool, set on its own with
+  `codeithax policy FOLDER CHOICE --tool add_note` and `ask` by default. The request the user sees and
+  allows is the whole note (symbol, body, tags in stored form), checked as `POST /notes` would before the
+  user is asked; an approval answers only a call with exactly those arguments, once. The note is the
+  agent's (`author_kind` agent, the MCP client as author). REST: `POST /notes/agent-add`, where
+  `codeithax mcp` over stdio sends it. Editing and deleting notes stay off MCP.
 
 
 ## ADR-38 Symbol history comes from a pygit2 walk that pairs renames and moves by fingerprint
@@ -1308,6 +1314,11 @@ history is slow, so it cannot be redone on every request, and it must not run th
   is its own file, so two people's notes never conflict, and edits of one note conflict only on the
   lines both changed, which git shows like any other conflict. When both sides edit one note between
   syncs, the newer edit wins whole. Files carry the author name each note was written with.
+- Addendum (review of #162): `synced_hash` is the hash of a file's note as this program writes it, so a
+  file that git or an editor changed only in form (CRLF line ends, key order, escapes) is not a change. A
+  file that cannot be written or removed (a read-only checkout, a full disk) is logged and leaves the note
+  saved; the next sync writes it. Turning sharing on and each pass publish `note.updated` for the notes
+  read from files.
 - Rules out, for now: a note deleted while sharing is off keeps its file and comes back when sharing
   is turned on again (no tombstones); merging two edits of one note field by field, a sync server, encrypting files,
   private notes in the repository, and writing notes over MCP (waits for the agent policy, ADR-37).

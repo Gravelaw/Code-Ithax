@@ -90,15 +90,17 @@ def decode(data: bytes, name: str) -> dict[str, Any] | None:
         )
         if not ok:
             return None
-        return {k: doc[k] for k in _KEYS} | {
+        note = {k: doc[k] for k in _KEYS} | {
             "visibility": "shared",
             "anchor_symbol": anchor["symbol"],
             "anchor_state": anchor["state"],
             "anchor_fingerprint": bytes.fromhex(anchor["fingerprint"]) if anchor["fingerprint"] else None,
             "anchor_text": str(anchor["text"] or ""),
             "anchor_peers": anchor["peers"],
-            "synced_hash": _digest(data),
         }
+        # the hash of the file as this program writes it, so a file that git or an editor changed only in
+        # form (line ends, key order, escapes) is the same note
+        return note | {"synced_hash": _digest(encode(note))}
     except (ValueError, KeyError, TypeError):
         return None
 
@@ -136,10 +138,17 @@ def export(ws: Workspace, note_id: str) -> None:
         return
     note = ws.store.get_note(note_id)
     if note is None or note["visibility"] != "shared":
-        (folder / f"{note_id}.json").unlink(missing_ok=True)
+        try:
+            (folder / f"{note_id}.json").unlink(missing_ok=True)
+        except OSError:
+            log.warning("could not remove the file of note %s", note_id, exc_info=True)
         return
     data = encode(note)
-    _write(folder, f"{note_id}.json", data)
+    try:
+        _write(folder, f"{note_id}.json", data)
+    except OSError:  # the note is saved; the next sync writes its file (synced_hash still says it differs)
+        log.warning("could not write the file of note %s", note_id, exc_info=True)
+        return
     ws.store.update_note(note_id, {"synced_hash": _digest(data)})
 
 
@@ -187,6 +196,11 @@ def sync(ws: Workspace, deletions: bool = False) -> tuple[dict[str, int], list[s
         if theirs is None:
             counts["skipped"] += 1
             log.warning("not a note file: %s", folder / f"{name}.json")
+            continue
+        if note is not None and theirs["synced_hash"] == note["synced_hash"]:  # the same note in another form
+            if mine_changed:
+                export(ws, name)
+                counts["written"] += 1
             continue
         if note is not None and mine_changed and note["updated_at"] > theirs["updated_at"]:
             export(ws, name)  # both changed: the newer edit wins, here ours

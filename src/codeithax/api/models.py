@@ -343,6 +343,13 @@ class ApprovalsOut(BaseModel):
     items: list[ApprovalOut]
 
 
+class AgentNoteOut(BaseModel):
+    state: Literal["added", "pending"]
+    note: NoteOut | None = None  # when added
+    approval_id: str | None = None  # when pending: call again with it once the user allows it
+    detail: str | None = None
+
+
 class AgentRunOut(BaseModel):
     state: Literal["started", "pending"]
     job_id: str | None = None  # when started

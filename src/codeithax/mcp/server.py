@@ -87,9 +87,10 @@ class RemoteBackend:
         "project_health": ("GET", "/api/v1/ws/{workspace}/stats/health"),
         "list_notes": ("GET", "/api/v1/ws/{workspace}/notes"),
         "agent_run_tests": ("POST", "/api/v1/ws/{workspace}/tests/agent-run"),
+        "agent_add_note": ("POST", "/api/v1/ws/{workspace}/notes/agent-add"),
     }
     # Methods whose arguments go in a JSON body (test ids may hold commas).
-    BODY: ClassVar[frozenset[str]] = frozenset({"agent_run_tests"})
+    BODY: ClassVar[frozenset[str]] = frozenset({"agent_run_tests", "agent_add_note"})
     QUERY_NAMES: ClassVar[dict[str, str]] = {
         "query": "q",
         "symbol_id": "id",
@@ -517,6 +518,19 @@ def build_mcp(backend: Backend) -> MCPServer:
             symbol_id=symbol_id,
             with_coverage=with_coverage,
             approval_id=approval_id,
+        )
+
+    @mcp.tool(
+        description="Add a note (Markdown body, optional tags) on a symbol. Notes are the user's data, so this "
+        "follows the workspace's agent policy: by default the user must allow each note in Code-Ithax. Then "
+        "the answer is state 'pending' with an approval_id: tell the user, and once they allow it call "
+        "add_note again with the same arguments and that approval_id. 'added' gives the note."
+    )
+    async def add_note(
+        workspace: str, symbol_id: str, body: str, tags: list[str] | None = None, approval_id: str | None = None
+    ) -> Any:
+        return await backend.call(
+            "agent_add_note", workspace=workspace, symbol_id=symbol_id, body=body, tags=tags, approval_id=approval_id
         )
 
     @mcp.tool(
