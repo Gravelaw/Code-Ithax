@@ -142,6 +142,15 @@ class TestCoverageOut(BaseModel):
     items: list[CoveredSymbolOut]
 
 
+class CoverageGapsOut(BaseModel):
+    path_prefix: str
+    functions: int  # functions and methods of application code under the prefix
+    tested: int  # of those, linked to a discovered test
+    total: int  # untested: functions - tested
+    offset: int
+    items: list[SymbolOut]
+
+
 class LinkedSymbolOut(SymbolOut):
     link_confidence: Literal["high", "medium", "low"]
     link_types: list[Literal["static", "naming", "coverage"]]

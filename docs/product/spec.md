@@ -367,7 +367,7 @@ The same views appear in three places: the browser app, VS Code panels and Jupyt
 
 ## MCP server
 
-The MCP server gives agents the same index the UI uses, through 25 tools, 6 resources and 3 prompts. It runs over stdio for local agent clients and over Streamable HTTP inside the main app. Tool names follow the style agents already know from [Sourcegraph's MCP server](https://sourcegraph.com/docs/api/mcp).
+The MCP server gives agents the same index the UI uses, through 26 tools, 6 resources and 3 prompts. It runs over stdio for local agent clients and over Streamable HTTP inside the main app. Tool names follow the style agents already know from [Sourcegraph's MCP server](https://sourcegraph.com/docs/api/mcp).
 
 ### Tools
 
@@ -383,9 +383,10 @@ The MCP server gives agents the same index the UI uses, through 25 tools, 6 reso
 | get\_callees | symbol\_id, depth (1 to 5), min\_confidence, limit | Callee nodes with their depth, and edges with resolver and confidence | None |
 | focus\_graph | symbol\_id, hops (1 to 3), min\_confidence, limit (at most 2,000), kinds? | Nodes within that many edges either way, each with its hop, and edges with kind, confidence and resolver | None |
 | get\_tests\_for | symbol\_id | Tests with link type and last result | None |
-| get\_code\_for\_test | test\_id | Covered symbols and lines | None |
+| list\_tests | last?, limit, offset | Discovered tests with their last result | None |
+| get\_code\_for\_test | test\_id | Linked symbols with link type, and covered symbols and lines (measured, stale) | None |
 | impact | symbol\_id or diff text | Affected symbols and tests to run | None |
-| coverage\_gaps | path\_prefix? | Symbols with no test link | None |
+| coverage\_gaps | path\_prefix?, limit, offset | Functions and methods with no test link, with how many there are and how many are tested | None |
 | get\_history | symbol\_id, limit | Commits and live edits for the symbol | None |
 | diff\_symbol | symbol\_id, from\_rev, to\_rev | Structural diff | None |
 | list\_notes | symbol\_id? or tag? | Notes with anchor state | None |

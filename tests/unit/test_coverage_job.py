@@ -338,3 +338,99 @@ def test_a_test_measured_without_covering_anything_says_so(
         "test_id": "jest:t/a.test.js::none", "run_id": job, "measured": True, "items": []
     }  # fmt: skip
     assert services.test_coverage(wid, "jest:t/a.test.js::twice")["measured"] is False
+
+
+async def test_mcp_test_tools_and_coverage_gaps(project: Path, services: Services) -> None:
+    import httpx
+
+    from codeithax.api.app import create_app
+    from codeithax.mcp.server import LocalBackend, RemoteBackend, build_mcp
+
+    (project / "util.py").write_text(
+        "def unused():\n    return 0\n\n\nclass Shelf:\n    def lonely(self):\n        return 1\n"
+    )
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+
+    # Gaps: application functions and methods no discovered test reaches; test code is never a gap.
+    gaps = services.coverage_gaps(wid)
+    ids = ["js:twice.js:twice", "py:util.py:unused", "py:util.py:Shelf.lonely"]  # by path, then line
+    assert [i["id"] for i in gaps["items"]] == ids  # no JS test file in the index: twice is untested
+    assert gaps["functions"] == 5 and gaps["tested"] == 2 and gaps["total"] == 3  # add and Box.size are tested
+    assert services.coverage_gaps(wid, "calc.py")["total"] == 0
+    assert [i["id"] for i in services.coverage_gaps(wid, "util.py", limit=1, offset=1)["items"]] == [ids[2]]
+    with pytest.raises(CodeIthaxError) as e:
+        services.coverage_gaps(wid, limit=0)
+    assert e.value.code == "bad_request"
+
+    mcp = build_mcp(LocalBackend(services))
+    names = {t.name for t in await mcp.list_tools()}
+    assert {"list_tests", "get_tests_for", "get_code_for_test", "coverage_gaps"} <= names
+    assert "run_tests" not in names  # running code needs the approval policy first
+
+    async def tool(name: str, args: dict[str, object]) -> dict[str, object]:
+        res = await mcp.call_tool(name, {"workspace": wid, **args})
+        assert not getattr(res, "isError", False), res
+        sc = getattr(res, "structuredContent", None)
+        out = sc.get("result", sc) if sc else __import__("json").loads(res.content[0].text)
+        assert isinstance(out, dict)
+        return out
+
+    listed = await tool("list_tests", {"last": "none"})
+    assert "pytest:test_calc.py::test_add" in {t["id"] for t in listed["items"]}  # type: ignore[union-attr]
+    linked = await tool("get_tests_for", {"symbol_id": "py:calc.py:add"})
+    assert "pytest:test_calc.py::test_add" in {t["id"] for t in linked["items"]}  # type: ignore[union-attr]
+    code = await tool("get_code_for_test", {"test_id": "pytest:test_calc.py::test_add"})
+    assert "py:calc.py:add" in {s["id"] for s in code["links"]}  # type: ignore[union-attr]
+    assert code["coverage"]["measured"] is False  # type: ignore[index]
+    assert (await tool("coverage_gaps", {"path_prefix": "util.py"}))["total"] == 2
+
+    # The same tools through the REST proxy that `codeithax mcp` uses.
+    port, token = 47129, "t" * 40
+    remote = RemoteBackend(f"http://127.0.0.1:{port}", token)
+    await remote.client.aclose()
+    remote.client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(services, token, port)),
+        base_url=f"http://127.0.0.1:{port}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    try:
+        over = await remote.call("coverage_gaps", workspace=wid, path_prefix="util.py", limit=1, offset=0)
+        assert over["total"] == 2 and len(over["items"]) == 1
+        links = await remote.call("test_links", workspace=wid, test_id="pytest:test_calc.py::test_add")
+        assert "py:calc.py:add" in {s["id"] for s in links["items"]}
+        cov = await remote.call("test_coverage", workspace=wid, test_id="pytest:test_calc.py::test_add")
+        assert cov["measured"] is False
+        found = await remote.call("tests_for", workspace=wid, symbol_id="py:calc.py:add")
+        assert found["items"] and (await remote.call("list_tests", workspace=wid, limit=1))["total"] >= 2
+    finally:
+        await remote.client.aclose()
+
+
+def test_a_seen_call_links_every_callee_with_its_first_line_and_name(tmp_path: Path) -> None:
+    """Two C++ overloads written on one line are both the code a frame named (file, first line, name)
+    could be: the call confirms an edge to each, from the one innermost caller."""
+    from codeithax.services.core import Services as Svc
+
+    root = tmp_path / "cx"
+    root.mkdir()
+    (root / "lib.cpp").write_text("int g(int a) { return a; } int g(double b) { return 1; }\n")
+    (root / "main.cpp").write_text("int g(int a);\nint main() {\n  return g(1);\n}\n")
+    s = Svc(workers=1)
+    try:
+        wid = str(s.open_workspace(root)["id"])
+        s.jobs.wait(s.start_index(wid)["job_id"], timeout=60)
+        store = s.workspaces.get(wid).store
+        lib, main = store.file_hash("lib.cpp"), store.file_hash("main.cpp")
+        assert lib and main
+        store.record_calls("r1", [("main.cpp", 2, "main", 3, "lib.cpp", 1, "g")], {"lib.cpp": lib, "main.cpp": main})
+        store.relink_tests()
+        rows = store._read("SELECT src, dst FROM idx.v_edges WHERE kind='calls' AND resolver='runtime'")
+        got = sorted((r[0], r[1]) for r in rows)
+        overloads = sorted(sid for sid, _, _ in store.symbol_spans(["lib.cpp"])["lib.cpp"] if ":g" in sid)
+        assert len(overloads) == 2
+        (caller,) = {src for src, _ in got}
+        assert caller.startswith("cpp:main.cpp:main") and [dst for _, dst in got] == overloads
+    finally:
+        s.close()

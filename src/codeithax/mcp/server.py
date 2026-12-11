@@ -73,12 +73,18 @@ class RemoteBackend:
         "file_status": ("GET", "/api/v1/ws/{workspace}/files"),
         "start_index": ("POST", "/api/v1/ws/{workspace}/index"),
         "job_status": ("GET", "/api/v1/ws/{workspace}/jobs/{job_id}"),
+        "list_tests": ("GET", "/api/v1/ws/{workspace}/tests"),
+        "tests_for": ("GET", "/api/v1/ws/{workspace}/tests/for"),
+        "test_links": ("GET", "/api/v1/ws/{workspace}/tests/links"),
+        "test_coverage": ("GET", "/api/v1/ws/{workspace}/tests/coverage"),
+        "coverage_gaps": ("GET", "/api/v1/ws/{workspace}/tests/gaps"),
     }
     QUERY_NAMES: ClassVar[dict[str, str]] = {
         "query": "q",
         "symbol_id": "id",
         "direction": "dir",
         "path_prefix": "prefix",
+        "test_id": "test",
     }
 
     def __init__(self, base_url: str, token: str) -> None:
@@ -366,6 +372,41 @@ def build_mcp(backend: Backend) -> MCPServer:
     @mcp.tool(description="Start (re)indexing a workspace. Returns a job id; poll job_status.")
     async def index_workspace(workspace: str) -> Any:
         return await backend.call("start_index", workspace=workspace, started_by="agent")
+
+    @mcp.tool(
+        description="Discovered tests with their last result (passed, failed, skipped, error, or none for never "
+        "run); last filters on it, e.g. 'failed'. Page with offset. Test ids look like 'pytest:tests/t.py::test_a'."
+    )
+    async def list_tests(workspace: str, last: str | None = None, limit: int = 100, offset: int = 0) -> Any:
+        return await backend.call("list_tests", workspace=workspace, last=last, limit=limit, offset=offset)
+
+    @mcp.tool(
+        description="The discovered tests linked to a symbol, each with its last result, the best confidence of "
+        "its links and their types: static (calls it reaches), naming (test_foo for foo) or coverage (it ran "
+        "the symbol in its last coverage run)."
+    )
+    async def get_tests_for(workspace: str, symbol_id: str) -> Any:
+        return await backend.call("tests_for", workspace=workspace, symbol_id=symbol_id)
+
+    @mcp.tool(
+        description="The code one test is linked to: links (symbols, with link confidence and types) and "
+        "coverage (the lines it ran in each symbol in its last coverage run; measured is false when it never "
+        "was, and stale marks a symbol whose file changed since)."
+    )
+    async def get_code_for_test(workspace: str, test_id: str) -> Any:
+        links = await backend.call("test_links", workspace=workspace, test_id=test_id)
+        coverage = await backend.call("test_coverage", workspace=workspace, test_id=test_id)
+        return {"test_id": test_id, "links": links["items"], "coverage": coverage}
+
+    @mcp.tool(
+        description="Coverage gaps: functions and methods of application code under path_prefix (a folder or "
+        "file; empty for all) that no discovered test is linked to, by path and line, with how many functions "
+        "there are and how many are tested. Page with offset."
+    )
+    async def coverage_gaps(workspace: str, path_prefix: str = "", limit: int = 100, offset: int = 0) -> Any:
+        return await backend.call(
+            "coverage_gaps", workspace=workspace, path_prefix=path_prefix, limit=limit, offset=offset
+        )
 
     @mcp.tool(description="State and progress of a background job.")
     async def job_status(workspace: str, job_id: str) -> Any:

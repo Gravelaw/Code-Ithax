@@ -1055,7 +1055,7 @@ class Store:
         rows = c.execute(
             f"""SELECT caller, callee, fid FROM (
                   SELECT cs.sid AS caller, ks.sid AS callee, cf.id AS fid, ROW_NUMBER() OVER (
-                    PARTITION BY oc.rowid ORDER BY cs.end_line - cs.start_line) AS n
+                    PARTITION BY oc.rowid, ks.sid ORDER BY cs.end_line - cs.start_line) AS n
                   FROM observed_calls oc
                   JOIN idx.strs cp ON cp.s=oc.caller_path JOIN idx.files cf ON cf.path_sid=cp.id
                        AND cf.content_hash=oc.caller_hash
@@ -1533,6 +1533,20 @@ class Store:
                    AND (? OR f.is_test_file = 0) AND (? OR f.is_generated = 0)
                    ORDER BY sy.end_line - sy.start_line DESC, si.s LIMIT ?""",
             (*codes, prefix, prefix, prefix, prefix, include_tests, include_generated, limit),
+        )
+        return [self._symbol(r) for r in rows]
+
+    def code_functions(self, prefix: str) -> list[SymbolRow]:
+        """The functions and methods of application code in files under ``prefix`` (a folder or file path;
+        empty for all), by path and line: no tests, no test files, no generated files, and no C++
+        declaration without a body (its definition is the function), for coverage gaps (TEST-07)."""
+        rows = self._read(
+            self._SYMBOL_SELECT
+            + f""" WHERE sy.kind IN {_CALLABLE} AND sy.is_test = 0 AND f.is_test_file = 0 AND f.is_generated = 0
+                   AND NOT (f.lang = 'cpp' AND sy.body_hash IS NULL)
+                   AND (? = '' OR fp.s = ? OR substr(fp.s, 1, length(?) + 1) = ? || '/')
+                   ORDER BY fp.s, sy.start_line, si.s""",
+            (prefix, prefix, prefix, prefix),
         )
         return [self._symbol(r) for r in rows]
 
