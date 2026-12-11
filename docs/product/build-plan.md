@@ -66,9 +66,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
    methods of the TestAdapter interface take the project (ADR-32 amendment 2) and pytest measures
    every test's coverage in one run (#111). The `tests.coverage` job storing each test's lines per
    symbol, and `/tests/coverage` (ADR-34, #115). `covers` edges and coverage as a link type
-   (ADR-34 addendum, #116). In review: the C++ adapters in the framework registry, C++ tests counted
-   as their `TEST` symbols (ADR-33 addendum), state.db version 3. Next: coverage checked against file
-   hashes; call tracing during test runs as evidence that confirms calls; MCP test tools and test
+   (ADR-34 addendum, #116). The C++ adapters in the framework registry, C++ tests counted as their
+   `TEST` symbols (ADR-33 addendum), state.db version 3 (#118). In review: coverage of a changed file
+   served as stale and linking nothing (ADR-34 addendum 3). Next: call tracing during test runs as evidence that confirms calls; MCP test tools and test
    stats. The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 
 **JS test lane** (Phase 2, parallel to the backend lane)
@@ -85,7 +85,7 @@ combined graph and code view in the browser app (ADPT-06, #97).
    sibling suites; `--ignore` never leaves out a healthy neighbour file).
 5. In review: per-test coverage under the TestAdapter name `run_with_coverage(project, test, opts)`
    (ADR-32 amendment 2); a Mocha test's line from where its file writes its title; the #114 minor
-   (a hook for a title with a newline).
+   (a hook for a title with a newline) and its own review minors (one pass over a file, member calls skipped).
 6. Next: none queued in this lane; JS/TS test work after this goes to the backend lane's queue.
 
 **Frontend lane** (restarted by the owner)

@@ -45,6 +45,10 @@ _EDGE_NAMES = {int(k): k.name.lower() for k in EdgeKind}
 _CONFIDENCE_NAMES = {int(c): c.name.lower() for c in Confidence}
 _RESOLVER_NAMES = {int(r): r.name.lower() for r in Resolver}
 _SYMBOL_NAMES = {int(k): k.name.lower() for k in SymbolKind}
+# A coverage row (alias ``cl``) is fresh while the file of its symbol (alias ``f``) has the content it was
+# measured against: its lines are positions in that content (ADR-34 addendum 3). A row measured before
+# hashes were kept (NULL) is stale.
+_FRESH = "cl.file_hash = f.content_hash"
 
 
 @dataclass(frozen=True, slots=True)
@@ -1006,12 +1010,13 @@ class Store:
     def _wanted_covers(c: sqlite3.Connection) -> set[tuple[int, int, int, int, int]]:
         """A ``covers`` link, high, from each discovered test to each symbol its coverage ran (ADR-34): from
         the test's own symbol, or its file's module when it has none (JavaScript tests, a test stored
-        before the index had it). Rows of tests no longer discovered, or of symbols the index no longer
-        has, give nothing."""
+        before the index had it). Rows of tests no longer discovered, of symbols the index no longer has,
+        or measured before the symbol's file last changed (``_FRESH``), give nothing."""
         rows = c.execute(
             f"""SELECT COALESCE(ts.sid, tm.sid), cs.sid, tf.id
                 FROM coverage_links cl JOIN tests t ON t.id=cl.test_id
                 JOIN idx.strs cstr ON cstr.s=cl.symbol_id JOIN idx.symbols cs ON cs.sid=cstr.id
+                JOIN idx.files f ON f.id=cs.file_id AND {_FRESH}
                 JOIN idx.strs fp ON fp.s=t.file JOIN idx.files tf ON tf.path_sid=fp.id
                 LEFT JOIN idx.strs tstr ON tstr.s=t.symbol_id LEFT JOIN idx.symbols ts ON ts.sid=tstr.id
                 LEFT JOIN idx.symbols tm ON tm.file_id=tf.id AND tm.kind={int(SymbolKind.MODULE)}"""
@@ -1588,19 +1593,24 @@ class Store:
 
     def replace_coverage(self, test_id: str, run_id: str, links: Sequence[tuple[str, list[int], float]]) -> None:
         """Replace one test's coverage (TEST-03, ADR-34): the lines it ran in each symbol, and the share of
-        the symbol's lines that is."""
+        the symbol's lines that is, each with the content hash the index has for the symbol's file. The
+        lines are positions in that content: once the file changes they are stale (``_FRESH``)."""
         with self.tx() as c:
             c.execute("DELETE FROM coverage_links WHERE test_id=?", (test_id,))
             c.executemany(
-                "INSERT INTO coverage_links(test_id, symbol_id, lines, line_ratio, run_id) VALUES (?,?,?,?,?)",
-                [(test_id, sid, pack_lines(lines), ratio, run_id) for sid, lines, ratio in links],
+                """INSERT INTO coverage_links(test_id, symbol_id, lines, line_ratio, run_id, file_hash)
+                   VALUES (?,?,?,?,?, (SELECT f.content_hash FROM idx.strs si JOIN idx.symbols sy ON sy.sid=si.id
+                                       JOIN idx.files f ON f.id=sy.file_id WHERE si.s=?))""",
+                [(test_id, sid, pack_lines(lines), ratio, run_id, sid) for sid, lines, ratio in links],
             )
 
     def coverage_pairs(self, symbol_id: str | None = None, test_id: str | None = None) -> list[tuple[str, str]]:
-        """(test id, symbol id) for each stored coverage row of a discovered test and an indexed symbol,
-        all or for one symbol or one test: coverage is per test, never widened to its file."""
-        sql = """SELECT cl.test_id, cl.symbol_id FROM coverage_links cl JOIN tests t ON t.id=cl.test_id
-                 JOIN idx.strs s ON s.s=cl.symbol_id JOIN idx.symbols sy ON sy.sid=s.id WHERE 1=1"""
+        """(test id, symbol id) for each stored coverage row of a discovered test and an indexed symbol whose
+        file has not changed since (``_FRESH``), all or for one symbol or one test: coverage is per test,
+        never widened to its file."""
+        sql = f"""SELECT cl.test_id, cl.symbol_id FROM coverage_links cl JOIN tests t ON t.id=cl.test_id
+                  JOIN idx.strs s ON s.s=cl.symbol_id JOIN idx.symbols sy ON sy.sid=s.id
+                  JOIN idx.files f ON f.id=sy.file_id WHERE {_FRESH}"""
         params: list[str] = []
         if symbol_id is not None:
             sql += " AND cl.symbol_id=?"
@@ -1610,13 +1620,17 @@ class Store:
             params.append(test_id)
         return [(r[0], r[1]) for r in self._read(sql, params)]
 
-    def coverage_of(self, test_id: str) -> list[tuple[str, list[int], float, str]]:
-        """One test's coverage as (symbol id, lines, line ratio, run id), by symbol id."""
+    def coverage_of(self, test_id: str) -> list[tuple[str, list[int], float, str, bool]]:
+        """One test's coverage as (symbol id, lines, line ratio, run id, stale), by symbol id. A row is stale
+        when the symbol's file changed since it was measured, or the index no longer has the symbol."""
         rows = self._read(
-            "SELECT symbol_id, lines, line_ratio, run_id FROM coverage_links WHERE test_id=? ORDER BY symbol_id",
+            f"""SELECT cl.symbol_id, cl.lines, cl.line_ratio, cl.run_id, f.id IS NOT NULL AND {_FRESH}
+                FROM coverage_links cl LEFT JOIN idx.strs s ON s.s=cl.symbol_id
+                LEFT JOIN idx.symbols sy ON sy.sid=s.id LEFT JOIN idx.files f ON f.id=sy.file_id
+                WHERE cl.test_id=? ORDER BY cl.symbol_id""",
             (test_id,),
         )
-        return [(r[0], unpack_lines(r[1]), float(r[2]), r[3]) for r in rows]
+        return [(r[0], unpack_lines(r[1]), float(r[2]), r[3], not r[4]) for r in rows]
 
     _LAST_RUN = "(SELECT {col} FROM test_runs r WHERE r.test_id=t.id ORDER BY r.rowid DESC LIMIT 1)"
 
