@@ -59,7 +59,7 @@ def plan(root: Path) -> list[BuildStep]:
 
 def test_folder(root: Path) -> Path | None:
     """The CMake build folder with tests, the one the C++ adapters read and the default build builds: the
-    first of the root, ``build``, ``out``, ``build-*`` and ``cmake-build-*`` that holds both a
+    first of the root, then ``build``, ``build-*``, ``cmake-build-*`` and ``out`` (sorted by name), that holds both a
     ``compile_commands.json`` and the ``CTestTestfile.cmake`` CTest writes at the top of a build."""
     try:
         subs = sorted(p for p in root.iterdir() if p.is_dir())
