@@ -70,6 +70,8 @@ class RemoteBackend:
         "call_hierarchy": ("GET", "/api/v1/ws/{workspace}/symbol/calls"),
         "module_graph": ("GET", "/api/v1/ws/{workspace}/graph/modules"),
         "clusters": ("GET", "/api/v1/ws/{workspace}/clusters"),
+        "entry_points": ("GET", "/api/v1/ws/{workspace}/flows"),
+        "trace_flow": ("GET", "/api/v1/ws/{workspace}/flows/trace"),
         "focus_graph": ("GET", "/api/v1/ws/{workspace}/graph/focus"),
         "file_status": ("GET", "/api/v1/ws/{workspace}/files"),
         "start_index": ("POST", "/api/v1/ws/{workspace}/index"),
@@ -96,6 +98,7 @@ class RemoteBackend:
     QUERY_NAMES: ClassVar[dict[str, str]] = {
         "query": "q",
         "symbol_id": "id",
+        "entry_id": "entry",
         "direction": "dir",
         "path_prefix": "prefix",
         "test_id": "test",
@@ -460,6 +463,42 @@ def build_mcp(backend: Backend) -> MCPServer:
     )
     async def list_clusters(workspace: str, path_prefix: str = "") -> Any:
         return await backend.call("clusters", workspace=workspace, path_prefix=path_prefix)
+
+    @mcp.tool(
+        description="Where execution starts (entry points of execution flows): mains (C++ main, Python "
+        "`if __name__ == '__main__'`, Node `require.main === module`), CLI commands (click, typer), HTTP routes "
+        "(FastAPI, Flask, Django, Express) and tests, each with its symbol, framework and detail (e.g. "
+        "'GET /users/{id}') and where it is declared. kind narrows to main, cli, route or test. Page with offset."
+    )
+    async def list_entry_points(
+        workspace: str, kind: str = "", path_prefix: str = "", limit: int = 100, offset: int = 0
+    ) -> Any:
+        return await backend.call(
+            "entry_points", workspace=workspace, kind=kind, path_prefix=path_prefix, limit=limit, offset=offset
+        )
+
+    @mcp.tool(
+        description="Execution flows over the call graph, with coverage confirmation. entry_id (an entry point "
+        "from list_entry_points): one flow, every function its calls reach within depth (1 to 5) calls. "
+        "symbol_id: the flows that reach the symbol, the shortest call path from each entry point among its "
+        "callers (kinds narrows them: main,cli,route,test). Each step is covered when a test's coverage ran "
+        "it, each call observed when a test run saw it; confirmed means every step is covered. Calls below "
+        "min_confidence (default medium) are not followed."
+    )
+    async def trace_flow(
+        workspace: str,
+        entry_id: str = "",
+        symbol_id: str = "",
+        depth: int = 3,
+        min_confidence: str = "medium",
+        limit: int = 50,
+        kinds: str = "",
+        include_disputed: bool = False,
+    ) -> Any:
+        return await backend.call(
+            "trace_flow", workspace=workspace, entry_id=entry_id, symbol_id=symbol_id, depth=depth,
+            min_confidence=min_confidence, limit=limit, kinds=kinds, include_disputed=include_disputed,
+        )  # fmt: skip
 
     @mcp.tool(
         description="The discovered tests linked to a symbol, each with its last result, the best confidence of "

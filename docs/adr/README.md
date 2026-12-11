@@ -45,3 +45,4 @@ checks in AGENTS.md "Code Review Rules" (ADR-26).
 | 48 | Bookmarks are anchored as notes are; node styles are keyed by symbol ID alone | [0013](0013-phase-0-foundation-decisions.md#adr-48-bookmarks-are-anchored-as-notes-are-node-styles-are-keyed-by-symbol-id-alone) |
 | 49 | Notes on inner blocks are found by block path, confirmed by the block's text | [0013](0013-phase-0-foundation-decisions.md#adr-49-notes-on-inner-blocks-are-found-by-block-path-confirmed-by-the-blocks-text) |
 | 50 | Pasted stack traces are mapped to symbols by path and line, and grouped by their project frames | [0013](0013-phase-0-foundation-decisions.md#adr-50-pasted-stack-traces-are-mapped-to-symbols-by-path-and-line-and-grouped-by-their-project-frames) |
+| 51 | Entry points are index facts; execution flows are walked over call edges on request | [0013](0013-phase-0-foundation-decisions.md#adr-51-entry-points-are-index-facts-execution-flows-are-walked-over-call-edges-on-request) |

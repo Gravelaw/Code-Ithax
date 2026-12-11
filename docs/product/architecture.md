@@ -178,6 +178,8 @@ CREATE TABLE unresolved_refs (file_id INTEGER, src TEXT, name TEXT, kind TEXT, l
 CREATE TABLE agg_edges (level TEXT, src TEXT, dst TEXT, kind TEXT, count INTEGER);
 CREATE TABLE clusters (id TEXT PRIMARY KEY, subproject TEXT, name TEXT, folder TEXT,
   members TEXT, input_key TEXT);                   -- index.db (ADR-43); members: JSON list of file paths
+CREATE TABLE entry_points (file_id INTEGER, sid INTEGER, ref_id INTEGER,  -- index.db (ADR-51): the
+  kind TEXT, framework TEXT, detail TEXT, line INTEGER);  -- symbol, or the handler reference's target
 
 CREATE TABLE tests (
   id TEXT PRIMARY KEY, symbol_id TEXT, framework TEXT, runner_id TEXT,
@@ -233,8 +235,6 @@ CREATE TABLE hypotheses (id TEXT PRIMARY KEY, error_id TEXT, text TEXT, check_sp
 
 CREATE TABLE cluster_overrides (id TEXT PRIMARY KEY, subproject TEXT, name TEXT,  -- ADR-47: a user's
   pinned INTEGER, members TEXT, updated_at TEXT);  -- rename (name) or pin of a module cluster; members: JSON paths
-CREATE TABLE flows (id TEXT PRIMARY KEY, entry_symbol TEXT, entry_kind TEXT,  -- main|cli|route|test
-  steps TEXT, confirmed_steps INTEGER, index_gen INTEGER);
 CREATE TABLE bookmarks (id TEXT PRIMARY KEY, category TEXT, comment TEXT,  -- ADR-48: anchored as notes
   anchor_symbol TEXT, anchor_fingerprint BLOB, anchor_text TEXT, anchor_state TEXT, anchor_peers TEXT,
   created_at TEXT, updated_at TEXT);
@@ -450,7 +450,7 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | POST /ws/{ws}/errors, GET /ws/{ws}/errors, GET, DELETE /ws/{ws}/errors/{id} | Submit a trace `{trace, source}` (201; 400 when it holds no traceback): its frames mapped to symbols (`state` mapped, unmapped or library; `edge_from_caller`), secrets redacted, a repeat of the same path counted on the stored error (`repeated`, `count`); list errors last seen first; read one with its frames; delete one (TRACE-02, -03, -10, -11; ADR-50; MCP `trace_error`; `error.traced` events). Suspects and hypotheses come later |
 | POST /ws/{ws}/errors/{id}/explain, POST /ws/{ws}/errors/{id}/checks | LLM explanation on request; run a hypothesis check |
 | POST /ws/{ws}/summaries, GET /ws/{ws}/summaries/{id} | Start an LLM summary on request; read the draft for review |
-| GET /ws/{ws}/clusters, PATCH /ws/{ws}/clusters/{id}, GET /ws/{ws}/flows?entry= | Module clusters (ADR-43; MCP `list_clusters`), a user's rename or pin of one (ADR-47), and execution flows |
+| GET /ws/{ws}/clusters, PATCH /ws/{ws}/clusters/{id}, GET /ws/{ws}/flows?kind=&prefix=&limit=&offset=, GET /ws/{ws}/flows/trace?entry=\|id=&depth=&min_confidence=&kinds=&limit= | Module clusters (ADR-43; MCP `list_clusters`), a user's rename or pin of one (ADR-47); entry points (main, cli, route, test) and execution flows from an entry point or through a symbol, with steps `covered` and calls `observed` (ADPT-02, ADR-51; MCP `list_entry_points`, `trace_flow`) |
 | GET /ws/{ws}/bookmarks?id=&category=&state=&prefix=, POST /ws/{ws}/bookmarks, PATCH, DELETE /ws/{ws}/bookmarks/{id} | Bookmarks (ADPT-08, ADR-48): list (newest first, filtered, with every `categories` in use), add (`symbol_id`, `category`, `comment`), edit (`category`, `comment`; '' clears) or move (`symbol_id`, which ends a review), delete. Kept on their symbols as notes are; `bookmark.anchor_changed` events |
 | GET /ws/{ws}/node-styles, PUT, DELETE /ws/{ws}/node-styles?id= | Custom node labels (80 characters), colours (`#rrggbb`) and tooltips (2,000 characters) by symbol ID (ADPT-07, ADR-48); a PUT with none of them removes the style; `node_style.changed` events |
 | POST /ws/{ws}/query | Read-only graph query over documented views |
@@ -527,7 +527,7 @@ Selected GitNexus and NumbatUI features are rebuilt from scratch in Python. They
 | Feature | Limit in the original | Code-Ithax design |
 | --- | --- | --- |
 | Module clusters | Lives inside GitNexus's embedded graph database (LadybugDB, a community fork of the archived Kùzu) | Louvain community detection from networkx (BSD) on file-level edges, per sub-project, computed again only for a sub-project whose files, links, symbol names or pins changed (ADR-43). Names come from common folder and symbol words; user renames and pins live in `state.db` and outlast an index rebuild (ADR-47). GPL options (igraph, leidenalg) are not used. |
-| Execution flows | Static call paths | Entry-point detectors per language and framework; paths walked over call edges with depth limits; each step marked confirmed when a test's coverage ran it. Stored in the flows table. |
+| Execution flows | Static call paths | Entry-point detectors per language and framework; paths walked over call edges with depth limits; each step marked confirmed when a test's coverage ran it. Entry points are stored in `index.db` (`entry_points`); flows are walked on request, so they always match the index (ADR-51). |
 | Change detection | Tests found by graph reachability | Diff to changed symbols, then callers and flows, then tests: coverage links first, static links second |
 | Graph queries | Cypher on the embedded graph database | SQL over read-only views (symbols\_v, edges\_v, tests\_v) on a read-only SQLite connection, with a time limit and row cap |
 | Combined graph and code view | Qt desktop app; Python indexing disabled | A ui-core component: graph on one side, reference snippets on the other, in the browser, VS Code and JupyterLab |

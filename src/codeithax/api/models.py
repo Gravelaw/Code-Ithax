@@ -574,6 +574,64 @@ class ClusterOut(BaseModel):
     members: list[str]  # file paths
 
 
+class EntryDeclOut(BaseModel):
+    path: str
+    line: int
+
+
+class EntryOut(BaseModel):
+    id: str
+    name: str
+    path: str
+    symbol_kind: str
+    line: int
+    kind: str  # main|cli|route|test
+    framework: str
+    detail: str
+    declared_at: EntryDeclOut  # where the entry point is declared (a Django urls.py, an Express router)
+
+
+class EntriesOut(BaseModel):
+    entries: list[EntryOut]
+    total: int
+    limit: int
+    offset: int
+
+
+class FlowStepOut(BaseModel):
+    id: str
+    name: str
+    path: str
+    kind: str
+    depth: int
+    covered: bool
+
+
+class FlowEdgeOut(BaseModel):
+    src: str
+    dst: str
+    confidence: str
+    resolver: str
+    line: int | None
+    disputed: bool
+    observed: bool
+
+
+class FlowOut(BaseModel):
+    entry: EntryOut
+    steps: list[FlowStepOut]
+    edges: list[FlowEdgeOut]
+    confirmed_steps: int
+    confirmed: bool
+
+
+class FlowsOut(BaseModel):
+    root: str
+    depth: int
+    flows: list[FlowOut]
+    truncated: bool
+
+
 class ClustersOut(BaseModel):
     path_prefix: str
     clusters: list[ClusterOut]
