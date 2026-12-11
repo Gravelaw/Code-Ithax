@@ -20,7 +20,7 @@ from typing import Any
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.logging import redact
 from codeithax.core.models import Confidence, EdgeKind
-from codeithax.errors import node, python
+from codeithax.errors import cpp, node, python
 from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import now
 
@@ -65,15 +65,23 @@ def _in_root(ws: Workspace, file: str) -> str | None:
     return None
 
 
-def _project_path(ws: Workspace, file: str, indexed: set[str]) -> str | None:
+def _project_path(ws: Workspace, file: str, indexed: set[str], names: dict[str, list[str]]) -> str | None:
     """The indexed path a frame's file names: relative to the workspace root, or else the longest
-    indexed path its path ends with (a trace from another checkout or a CI machine)."""
+    indexed path its path ends with (a trace from another checkout or a CI machine). A bare file name
+    (lldb prints only that) names the one indexed file of that name, if there is exactly one; ``names``
+    caches indexed paths by file name."""
     norm = _norm(file)
     if (rel := _in_root(ws, file)) is not None:
         return rel if rel in indexed else None
     if not _is_absolute(file) and (rel := norm.removeprefix("./")) in indexed:
         return rel
     parts = [p for p in norm.split("/") if p]
+    if len(parts) == 1 and not file.startswith("<") and not _is_absolute(file):
+        if not names:
+            for p in indexed:
+                names.setdefault(p.rsplit("/", 1)[-1], []).append(p)
+        same = names.get(parts[0], [])
+        return same[0] if len(same) == 1 else None
     for i in range(1, len(parts) - 1):  # the longest tail first, never a file name alone
         if (tail := "/".join(parts[i:])) in indexed:
             return tail
@@ -105,20 +113,37 @@ def _symbol(ws: Workspace, path: str, line: int, name: str, named: dict[str, dic
     return inner.id if inner else None
 
 
-def _frames(ws: Workspace, parsed: python.ParsedError) -> list[dict[str, Any]]:
+def _outside(lang: str, file: str, rel: str | None, names: dict[str, list[str]]) -> bool:
+    """A frame the index does not hold that is library code all the same: one of Node's own modules
+    as Node 14 and older print them (``internal/modules/cjs/loader.js``), or a C or C++ file of a
+    system header, the C library or a sanitizer's runtime: an absolute path outside the workspace, a
+    path relative to where that library was built (``./nptl/pthread_kill.c``, ``../csu/libc-start.c``),
+    or a bare file name (lldb) that no indexed file has. Any other C or C++ file (a relative path the
+    index does not hold, a bare name two indexed files share) stays unmapped."""
+    if lang == "javascript":
+        return file.startswith("internal/") and PurePosixPath(file).suffix in ("", ".js")
+    if lang != "cpp" or rel is not None:
+        return False
+    norm = _norm(file)
+    if _is_absolute(file) or norm.startswith(("./", "../")):
+        return True
+    return "/" not in norm and not names.get(norm)
+
+
+def _frames(ws: Workspace, parsed: python.ParsedError, lang: str) -> list[dict[str, Any]]:
     frames = parsed.frames
     if len(frames) > MAX_FRAMES:  # a gap frame between the halves, so no step crosses the cut
         gap = python.Frame(f"<{len(frames) - MAX_FRAMES} frames left out>", 0, "")
         frames = [*frames[: MAX_FRAMES // 2], gap, *frames[-MAX_FRAMES // 2 :]]
     indexed = ws.store.indexed_paths()
     named: dict[str, dict[str, list[str]]] = {}  # path -> function name -> symbol ids
+    names: dict[str, list[str]] = {}  # file name -> indexed paths, filled on first need
     out: list[dict[str, Any]] = []
     for i, f in enumerate(frames):
         rel = _in_root(ws, f.file)  # only the part inside the root says library (.venv), not the root's own path
         library = _library(rel if rel is not None else f.file)
-        path = None if library else _project_path(ws, f.file, indexed)
-        if path is None and f.file.startswith("internal/"):  # Node 14 and older print its own modules so
-            library = True
+        path = None if library else _project_path(ws, f.file, indexed, names)
+        library = library or (path is None and _outside(lang, f.file, rel, names))
         symbol_id = None if path is None else _symbol(ws, path, f.line, f.name, named)
         out.append(
             {
@@ -181,14 +206,18 @@ def trace(ws: Workspace, text: str, source: str = "paste") -> dict[str, Any]:
         raise CodeIthaxError("bad_request", f"source must be one of {sorted(SOURCES)}")
     if len(text) > MAX_TRACE:
         raise CodeIthaxError("bad_request", f"a trace has at most {MAX_TRACE} characters")
-    lang = "python"
-    if (parsed := python.parse(text)) is None:
+    lang, parsed = "python", python.parse(text)
+    if parsed is None:
         lang, parsed = "javascript", node.parse(text)
     if parsed is None:
+        lang, parsed = "cpp", cpp.parse(text)
+    if parsed is None:
         raise CodeIthaxError(
-            "bad_request", "no Python traceback, pytest failure report or Node stack trace found in the text"
+            "bad_request",
+            "no Python traceback, pytest failure report, Node stack, sanitizer report or gdb or lldb backtrace "
+            "found in the text",
         )
-    frames = _frames(ws, parsed)
+    frames = _frames(ws, parsed, lang)
     err = {
         "id": uuid.uuid4().hex,
         "source": source,

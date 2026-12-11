@@ -78,7 +78,7 @@ class BookmarkPatch(BaseModel):
 
 
 class ErrorIn(BaseModel):
-    trace: str  # a Python traceback, pytest failure report or Node stack, up to 1,000,000 characters
+    trace: str  # a Python traceback, pytest report, Node stack, sanitizer report or gdb/lldb backtrace; 1,000,000 chars
     source: str = "paste"  # paste | mcp | test | block
 
 
