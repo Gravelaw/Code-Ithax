@@ -1499,6 +1499,14 @@ history is slow, so it cannot be redone on every request, and it must not run th
   are one entry. The redaction is pattern-based and can miss a secret in a form it does not know, or
   redact a value that only looks like one. Rules out: guessing a frame's file by its name alone, frames
   matched to symbols across files, and storing unredacted traces.
+- Addendum (Node stacks, TRACE-02): `errors/node.py` reads a Node or V8 stack as `err.stack` gives it
+  and as Node prints an uncaught error (source line and caret first): the `Type: message` block just
+  before the first `at` line (a `[ERR_CODE]` after the type is dropped), frames reversed to outermost
+  first; `file://` URLs become paths; `Object.foo` names `foo`, `new Foo` names `Foo`, `async run`
+  names `run`. Node's own modules (`node:...`) are library frames. A frame's name may be a symbol
+  around the innermost one (`new Widget` runs the constructor), which keeps the innermost. Errors from
+  these stacks have `lang` `javascript`. Not yet: source maps for compiled TypeScript, `[cause]`
+  chains, C++ backtraces.
 
 ## ADR-51 Entry points are index facts; execution flows are walked over call edges on request
 

@@ -20,7 +20,7 @@ from typing import Any
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.logging import redact
 from codeithax.core.models import Confidence, EdgeKind
-from codeithax.errors import python
+from codeithax.errors import node, python
 from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import now
 
@@ -42,7 +42,7 @@ def _is_absolute(file: str) -> bool:
 def _library(file: str) -> bool:
     """A frame in an installed package, the standard library or code with no file (``<frozen ...>``,
     ``<string>``)."""
-    if file.startswith("<"):
+    if file.startswith(("<", "node:")):  # also Node's own modules (node:internal/...)
         return True
     parts = _norm(file).split("/")
     if _LIBRARY_PARTS & set(parts):
@@ -81,12 +81,13 @@ def _project_path(ws: Workspace, file: str, indexed: set[str]) -> str | None:
 
 
 def _symbol(ws: Workspace, path: str, line: int, name: str, named: dict[str, dict[str, list[str]]]) -> str | None:
-    """The innermost symbol whose lines hold ``line``. When that symbol is not the function the frame
-    names (a trace from an older or newer version of the file, whose lines have moved), the one symbol of
-    the file with that name, if there is exactly one."""
+    """The innermost symbol whose lines hold ``line``. When neither it nor a symbol around it is the
+    function the frame names (a trace from an older or newer version of the file, whose lines have
+    moved), the one symbol of the file with that name, if there is exactly one."""
     around = ws.store.symbols_around(path, line)
     inner = around[-1] if around else None
-    if not name or name.startswith("<") or (inner is not None and inner.name == name):
+    # The frame's name may be an enclosing symbol's: `new Widget` runs Widget's constructor.
+    if not name or name.startswith("<") or any(sym.name == name for sym in around):
         return inner.id if inner else None
     if path not in named:
         named[path] = {}
@@ -172,14 +173,18 @@ def trace(ws: Workspace, text: str, source: str = "paste") -> dict[str, Any]:
         raise CodeIthaxError("bad_request", f"source must be one of {sorted(SOURCES)}")
     if len(text) > MAX_TRACE:
         raise CodeIthaxError("bad_request", f"a trace has at most {MAX_TRACE} characters")
-    parsed = python.parse(text)
+    lang = "python"
+    if (parsed := python.parse(text)) is None:
+        lang, parsed = "javascript", node.parse(text)
     if parsed is None:
-        raise CodeIthaxError("bad_request", "no Python traceback or pytest failure report found in the text")
+        raise CodeIthaxError(
+            "bad_request", "no Python traceback, pytest failure report or Node stack trace found in the text"
+        )
     frames = _frames(ws, parsed)
     err = {
         "id": uuid.uuid4().hex,
         "source": source,
-        "lang": "python",
+        "lang": lang,
         "error_type": parsed.type,
         "message": redact(parsed.message),
         "causes": [redact(c) for c in parsed.causes],
