@@ -10,3 +10,8 @@ describe("S", function () {
 describe("S b", function () {
   it("q", function () {});
 });
+describe("R", function () {
+  afterEach(function () { if (this.currentTest.title === "b") throw new Error("r broke"); });
+  it("a", function () {});
+  it("b", function () { this.skip(); });
+});

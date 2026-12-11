@@ -189,13 +189,13 @@ class JsAdapter:
                         try:
                             done = self.runner.file_end(line, project)
                             rows = [] if done is not None else self.runner.live_results(line, project, ran)
+                            started = [] if done is not None else self.runner.ran(line, project)
                         except (ValueError, KeyError, TypeError):
                             continue
                         if done is not None:
                             yield from flush([done])
+                        ran.extend(started)
                         for r in rows:
-                            if r.status != "skipped":  # a pending test never ran
-                                ran.append(r.test_id)
                             if r.test_id not in wanted or r.test_id in given:
                                 continue  # a hook, a test.each row, another test; or too late
                             file = r.test_id.partition("::")[0]

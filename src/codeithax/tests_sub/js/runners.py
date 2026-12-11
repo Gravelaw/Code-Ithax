@@ -8,7 +8,7 @@ their V8 provider, Mocha under c8. All three write Istanbul's coverage-final.jso
 
 from __future__ import annotations
 
-import fnmatch
+import glob
 import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from pathlib import Path
@@ -49,17 +49,15 @@ def glob_literal(path: str) -> str:
 
 
 def _matches_another(root: Path, file: str, pattern: str) -> bool:
-    """True when `pattern` (from `glob_literal(file)`) also matches another entry of the file's
-    folder. Only `?` can do that, and it never crosses a `/`."""
+    """True when `pattern` (from `glob_literal(file)`) also matches another path under `root`.
+    Only `?` can do that, in the file's name or in any folder name on its way."""
     if "?" not in pattern.replace("[?]", ""):
         return False
-    folder, _, name = file.rpartition("/")
-    glob = pattern.rpartition("/")[2]
     try:
-        names = [p.name for p in (root / folder).iterdir()]
+        found = glob.glob(pattern, root_dir=root)
     except OSError:
         return False
-    return any(n != name and fnmatch.fnmatchcase(n, glob) for n in names)
+    return any(Path(f).as_posix() != file for f in found)
 
 
 COVERAGE = "coverage"
@@ -112,6 +110,10 @@ class JsRunner:
     def merge_live(self, given: TestResult, later: TestResult) -> TestResult:
         """A test's held result and a later line with its ID."""
         return fold(given, later)
+
+    def ran(self, line: bytes | str, project: SubProject) -> list[str]:
+        """The IDs in a live line of tests that ran, for `live_results`' `ran` (Mocha's only)."""
+        return []
 
     def discover_command(self, project: SubProject, scratch: Path) -> Command:
         raise NotImplementedError
@@ -352,11 +354,25 @@ class Mocha(JsRunner):
         """A live line is `{"passes"|"failures"|"pending": [test]}`. A failed `after` hook also
         gives the test it ran after (`_ran_after`), as a `Teardown` that `merge_live` folds in."""
         results = self.all_results(load_json(line), project)
-        seen = [*ran, *(r.test_id for r in results if r.status != "skipped")]
+        seen = [*ran, *self.ran(line, project)]
         return [t for r in results for t in [r, _teardown(r, seen)] if t is not None]
 
     def merge_live(self, given: TestResult, later: TestResult) -> TestResult:
         return with_teardown(given, later) if isinstance(later, Teardown) else fold(given, later)
+
+    def ran(self, line: bytes | str, project: SubProject) -> list[str]:
+        """The tests in a live line that ran: passed, failed, or skipped while running
+        (`this.skip()`, after which the `afterEach` hooks still run). A test skipped before it
+        started (`it.skip`) has no duration and never ran; nor did a hook."""
+        return self._ran(load_json(line), project, ("passes", "failures", "pending"))
+
+    def _ran(self, data: Any, project: SubProject, keys: tuple[str, ...]) -> list[str]:
+        out = []
+        for key in keys:
+            for file, t in self._tests(data, project, key):
+                if (key != "pending" or "duration" in t) and not _HOOK.match(str(t["fullTitle"])):
+                    out.append(f"{file}::{t['fullTitle']}")
+        return out
 
     def parse_results(
         self, raw: bytes | str, project: SubProject, tests: list[TestCase], known: Collection[str] = ()
@@ -370,8 +386,9 @@ class Mocha(JsRunner):
         above."""
         data = load_json(raw)
         results = self.all_results(data, project)
-        # Run order, without pending tests, which never ran; each with its suite's full title.
+        # Run order, without tests skipped before they started; each with its suite's full title.
         pending = {f"{file}::{t['fullTitle']}" for file, t in self._tests(data, project, "pending")}
+        pending -= set(self._ran(data, project, ("pending",)))
         suites = {
             f"{file}::{t['fullTitle']}": str(t["fullTitle"])[: -len(str(t.get("title") or "")) - 1]
             for file, t in self._tests(data, project, "tests")

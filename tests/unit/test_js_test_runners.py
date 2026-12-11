@@ -584,3 +584,11 @@ def test_mocha_does_not_ignore_a_broken_file_by_a_glob_that_matches_a_neighbour(
     files = ["t/a!.spec.js", "t/[id].spec.js", "t/c{d}.spec.js"]
     assert m.exclude_args(files, tmp_path) == ["--ignore", "t/[[]id[]].spec.js", "--ignore", "t/c?d?.spec.js"]
     assert m.exclude_args(files) == [a for f in sorted(files) for a in ("--ignore", glob_literal(f))]
+
+
+def test_mocha_does_not_ignore_by_a_glob_whose_folder_part_matches_a_neighbour(tmp_path: Path) -> None:
+    # "t!/a.spec.js" -> "t?/a.spec.js", which would also leave out the healthy "tb/a.spec.js".
+    for folder in ("t!", "tb", "u{v}"):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "a.spec.js").write_text("")
+    assert Mocha().exclude_args(["t!/a.spec.js", "u{v}/a.spec.js"], tmp_path) == ["--ignore", "u?v?/a.spec.js"]
