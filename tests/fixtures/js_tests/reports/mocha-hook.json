@@ -1,0 +1,48 @@
+{
+  "stats": {
+    "suites": 2,
+    "tests": 1,
+    "passes": 1,
+    "pending": 0,
+    "failures": 1,
+    "start": "2026-12-11T03:40:15.276Z",
+    "end": "2026-12-11T03:40:15.278Z",
+    "duration": 2
+  },
+  "tests": [
+    {
+      "title": "v",
+      "fullTitle": "ok v",
+      "file": "/work/proj/mh/hook.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    }
+  ],
+  "pending": [],
+  "failures": [
+    {
+      "title": "\"before each\" hook for \"t\"",
+      "fullTitle": "h \"before each\" hook for \"t\"",
+      "file": "/work/proj/mh/hook.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "err": {
+        "stack": "Error: setup broke\n    at Context.<anonymous> (mh/hook.spec.js:2:34)\n    at process.processImmediate (node:internal/timers:484:21)",
+        "message": "setup broke"
+      }
+    }
+  ],
+  "passes": [
+    {
+      "title": "v",
+      "fullTitle": "ok v",
+      "file": "/work/proj/mh/hook.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    }
+  ]
+}

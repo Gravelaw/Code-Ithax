@@ -8,7 +8,8 @@ their V8 provider, Mocha under c8. All three write Istanbul's coverage-final.jso
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import re
+from collections.abc import Collection, Iterable
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -30,6 +31,9 @@ from codeithax.tests_sub.js.common import (
 )
 
 REPORT = "report.json"
+# A Mocha hook's full title: `<suite titles> "before each" hook for "<test>"` (or after/all, or
+# `hook in "<suite>"`). A root hook has no suite part.
+_HOOK = re.compile(r'^(?:(.*?) )?"(?:before|after) (?:each|all)" hook\b')
 COVERAGE = "coverage"
 
 
@@ -60,17 +64,39 @@ class JsRunner:
         """Every test the report names, before `select` keeps the ones asked for."""
         raise NotImplementedError
 
-    def parse_results(self, raw: bytes | str, project: SubProject, tests: list[TestCase]) -> list[TestResult]:
-        return select(self.all_results(load_json(raw), project), tests)
+    def discover_command(self, project: SubProject, scratch: Path) -> Command:
+        raise NotImplementedError
 
-    def ran_alone(self, raw: bytes | str, project: SubProject, test: TestCase) -> bool:
+    def parse_discovery(self, raw: bytes | str, project: SubProject) -> list[TestCase]:
+        raise NotImplementedError
+
+    def run_command(self, project: SubProject, tests: list[TestCase], scratch: Path) -> Command:
+        """The command for `tests`, or for every test of the project when the list is empty."""
+        raise NotImplementedError
+
+    def coverage_command(self, project: SubProject, test: TestCase, scratch: Path) -> Command:
+        raise NotImplementedError
+
+    def exclude_args(self, files: Collection[str]) -> list[str]:
+        """Arguments that leave `files` (broken test files) out of a listing or a full run. Jest
+        needs none: it reports a file that fails to load and carries on."""
+        return []
+
+    def parse_results(
+        self, raw: bytes | str, project: SubProject, tests: list[TestCase], known: Collection[str] = ()
+    ) -> list[TestResult]:
+        """Results for `tests`. `known` holds every discovered test ID, so that a test.each
+        template never takes a sibling test's result as one of its rows."""
+        return select(self.all_results(load_json(raw), project), tests, known)
+
+    def ran_alone(self, raw: bytes | str, project: SubProject, test: TestCase, known: Collection[str] = ()) -> bool:
         """Whether a coverage run ran only `test`, so its coverage is this test's alone. A run
         can select more than asked in every runner: Vitest matches a file filter as a substring
         of the path (`test/a.test.ts` also selects `xtest/a.test.ts`), Mocha adds the files to
         the `spec` of its rc file, and Jest matches `-t` ignoring case, with a space that may be
         a title's own. A coverage run whose report ran another test is not this test's."""
         results = self.all_results(load_json(raw), project)
-        return not any(r.status in ("passed", "failed") and not matches(test, r.test_id) for r in results)
+        return not any(r.status in ("passed", "failed") and not matches(test, r.test_id, known) for r in results)
 
     @staticmethod
     def files(tests: list[TestCase]) -> list[str]:
@@ -109,9 +135,7 @@ class Vitest(JsRunner):
             "--reporter=json",
             f"--outputFile={out}",
             "--includeTaskLocation",
-            "-t",
-            name_pattern(tests),
-            *self.files(tests),
+            *(["-t", name_pattern(tests), *self.files(tests)] if tests else []),
         ]
         return Command(argv, project.root, report=out)
 
@@ -131,6 +155,9 @@ class Vitest(JsRunner):
 
     def all_results(self, data: Any, project: SubProject) -> list[TestResult]:
         return assertion_results(data, project.root) if isinstance(data, dict) else []
+
+    def exclude_args(self, files: Collection[str]) -> list[str]:
+        return [a for f in sorted(files) for a in ("--exclude", f)]
 
 
 class Jest(JsRunner):
@@ -155,13 +182,19 @@ class Jest(JsRunner):
             file = rel_path(str(suite.get("name", "")), project.root)
             if file is None:
                 continue
-            for a in suite.get("assertionResults") or []:
+            asserts = suite.get("assertionResults") or []
+            if not asserts and suite.get("status") == "failed":  # the file failed to load: broken
+                msg = str(suite.get("message") or "test file failed to load").strip()
+                cases.append(TestCase(id=file, framework=self.framework, file=file, name=file, error=msg))
+            for a in asserts:
                 titles = [*a.get("ancestorTitles", []), a.get("title", "")]
                 cases.append(make_case(self.framework, file, titles, (a.get("location") or {}).get("line")))
         return cases
 
     def run_command(self, project: SubProject, tests: list[TestCase], scratch: Path) -> Command:
         out = scratch / REPORT
+        if not tests:  # every test of the project
+            return Command(self._base(project, out), project.root, report=out)
         argv = [*self._base(project, out), "-t", name_pattern(tests), "--runTestsByPath"]
         return Command([*argv, *self.files(tests)], project.root, report=out)
 
@@ -199,6 +232,9 @@ class Mocha(JsRunner):
         out = scratch / REPORT
         return Command([*self._base(project, out), "--dry-run"], project.root, report=out)
 
+    def exclude_args(self, files: Collection[str]) -> list[str]:
+        return [a for f in sorted(files) for a in ("--ignore", f)]
+
     def _tests(self, data: Any, project: SubProject, key: str) -> list[tuple[str, dict[str, Any]]]:
         out = []
         for t in data.get(key, []) if isinstance(data, dict) else []:
@@ -215,8 +251,8 @@ class Mocha(JsRunner):
 
     def run_command(self, project: SubProject, tests: list[TestCase], scratch: Path) -> Command:
         out = scratch / REPORT
-        argv = [*self._base(project, out), "--grep", name_pattern(tests), *self.files(tests)]
-        return Command(argv, project.root, report=out)
+        select = ["--grep", name_pattern(tests), *self.files(tests)] if tests else []
+        return Command([*self._base(project, out), *select], project.root, report=out)
 
     def coverage_command(self, project: SubProject, test: TestCase, scratch: Path) -> Command:
         cmd = self.run_command(project, [test], scratch)
@@ -237,3 +273,28 @@ class Mocha(JsRunner):
                     res.message, res.stack = str(err.get("message") or msg), stack
                 results.append(res)
         return results
+
+    def parse_results(
+        self, raw: bytes | str, project: SubProject, tests: list[TestCase], known: Collection[str] = ()
+    ) -> list[TestResult]:
+        """As for every runner, plus hook failures: when a `before`/`after` hook throws, Mocha
+        reports only the hook (`suite "before each" hook for "t"`) and skips the rest of its
+        suite. Each asked-for test that went unreported in that suite (any suite, for a root
+        hook) gets the hook's error, so the cause shows instead of "did not report"."""
+        results = self.all_results(load_json(raw), project)
+        hooks = []
+        for r in results:
+            file, _, title = r.test_id.partition("::")
+            m = _HOOK.match(title)
+            if m and r.status == "failed":
+                hooks.append((file, m.group(1) or "", title, r))
+        blocked: list[TestResult] = []
+        for case in tests:
+            if any(matches(case, r.test_id, known) for r in results):
+                continue
+            title = case.id.partition("::")[2]
+            for file, suite, hook_title, r in hooks:
+                if not suite or (file == case.file and title.startswith(suite + " ")):
+                    blocked.append(TestResult(case.id, "error", 0, f"{hook_title}: {r.message}", r.stack))
+                    break
+        return select(results + blocked, tests, known)

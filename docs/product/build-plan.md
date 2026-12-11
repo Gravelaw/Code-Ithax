@@ -65,9 +65,14 @@ combined graph and code view in the browser app (ADPT-06, #97).
 
 **JS test lane** (Phase 2, parallel to the backend lane)
 
-1. In review: Vitest, Jest and Mocha commands and report parsers (TEST-01, TEST-03, TEST-05, TEST-08).
-2. Next, after the backend's TestAdapter contract merges: wrap them as synchronous TestAdapters that run
-   through `runner.limits.run_limited`, stream results, and mark files that fail to collect as broken.
+1. Done (#94): Vitest, Jest and Mocha commands and report parsers (TEST-01, TEST-03, TEST-05, TEST-08).
+2. In review: `VitestAdapter`, `JestAdapter`, `MochaAdapter` (ADR-32 contract) with per-test coverage
+   through `coverage(project, test, opts)`; test files that fail to load are broken tests (all three
+   runners); the #94 review minors.
+3. Next: live results during a run (a small reporter per runner that writes each result as it
+   finishes, as the pytest plugin does; today a run's results come when it ends); nyc for Mocha; the
+   coverage method in the TestAdapter interface (backend lane's coverage PR) so `run_with_coverage`
+   stops raising.
 
 **Frontend lane** (restarted by the owner)
 
@@ -219,7 +224,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] Call tracing during pytest runs: a call that ran is runtime evidence for its edge, which confirms a low-confidence or disputed edge Jedi could not (owner's decision, 2026-12-11)
 
-- [ ] Vitest, Jest and Mocha adapters with per-test coverage jobs (in progress: commands and report parsers in `tests_sub/js/`; the TestAdapter wrapper follows the Phase 2 contract)
+- [ ] Vitest, Jest and Mocha adapters with per-test coverage jobs (in progress: adapters in `tests_sub/js/`; results arrive when a run ends, live streaming next)
 
 - [ ] GoogleTest, Catch2 and CTest adapters with LLVM per-test coverage; gcov fallback
 
