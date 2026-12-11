@@ -49,7 +49,13 @@ type Options = {
   foldCase?: boolean; // main.py holds run and cli; every link is high but cli -> run, inside main.py
   // open notes on total_area (two, one needing review) and run; a resolved one on area. "members" also
   // puts the method area at line 4 of Shape as Shape.area, with an open note on it and one on Shape.
-  notes?: boolean | "members";
+  // "ts" adds an open note on a TypeScript symbol under app/ (in a file the tree does not list).
+  notes?: boolean | "members" | "ts";
+  // Custom node styles the server holds, by symbol id; PUT and DELETE change it and are recorded.
+  styles?: {
+    held: Record<string, { label: string | null; color: string | null; tooltip: string | null }>;
+    writes: { method: string; id: string | null; body?: unknown }[];
+  };
 };
 
 function setup(path = "/explorer", opts: Options = {}) {
@@ -57,6 +63,23 @@ function setup(path = "/explorer", opts: Options = {}) {
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
     requests.push(url);
+    if (url.pathname === "/api/v1/ws/w1/node-styles" && opts.styles && req.method !== "GET") {
+      const id = url.searchParams.get("id");
+      const held = opts.styles.held;
+      if (req.method === "DELETE") {
+        opts.styles.writes.push({ method: "DELETE", id });
+        if (id) delete held[id];
+        return new Response(null, { status: 204 });
+      }
+      const body = (await req.json()) as { label?: string; color?: string; tooltip?: string };
+      opts.styles.writes.push({ method: req.method, id, body });
+      const style = { label: body.label || null, color: body.color || null, tooltip: body.tooltip || null };
+      if (id) held[id] = style;
+      return new Response(JSON.stringify({ symbol_id: id, ...style }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
     // With include_disputed, the server also returns guess -> the symbol, a call Jedi disputed.
     const withDisputed = url.searchParams.get("include_disputed") === "true";
     const body = (() => {
@@ -292,6 +315,10 @@ function setup(path = "/explorer", opts: Options = {}) {
             truncated: (url.searchParams.get("hops") ?? "1") === "1",
           };
         }
+        case "/api/v1/ws/w1/node-styles": {
+          const items = Object.entries(opts.styles?.held ?? {}).map(([symbol_id, st]) => ({ symbol_id, ...st }));
+          return { items, total: items.length };
+        }
         case "/api/v1/ws/w1/notes": {
           const n = (id: string, anchor_symbol: string, over: Record<string, unknown> = {}) => ({
             id,
@@ -316,6 +343,7 @@ function setup(path = "/explorer", opts: Options = {}) {
                 ...(opts.notes === "members"
                   ? [n("n5", "py:app/area.py:Shape.area"), n("n6", "py:app/area.py:Shape")]
                   : []),
+                ...(opts.notes === "ts" ? [n("n7", "ts:app/gone.ts:f")] : []),
               ]
             : [];
           const items = all.filter(
@@ -807,12 +835,36 @@ describe("explorer", () => {
     const code = await within(inspector).findByRole("figure", { name: /app\/area\.py, lines 3 to 4/ });
     await waitFor(() => expect(within(code).getAllByRole("img")).toHaveLength(2));
     const marks = within(code).getAllByRole("img");
-    // Line 3 is Shape's own line, line 4 its method's.
+    // Line 4 is its method's. Line 3 is Shape's own, where total_area also starts in this outline: one
+    // marker adds their counts (Shape 1, total_area 2 with 1 needing review).
     expect(marks.map((m) => m.closest(".cx-source-line")?.querySelector(".cx-source-n")?.textContent)).toEqual([
       "3",
       "4",
     ]);
-    expect(marks.map((m) => m.getAttribute("aria-label"))).toEqual(["1 open note", "1 open note"]);
+    await waitFor(() =>
+      expect(
+        within(code)
+          .getAllByRole("img")
+          .map((m) => m.getAttribute("aria-label")),
+      ).toEqual(["3 open notes, 1 needing review", "1 open note"]),
+    );
+  });
+
+  it("leaves a note in a language the Language filter hides off the folder rows", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { notes: "ts" });
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    const row = (name: string) => within(tree).getByText(name).closest('[role="row"]') as HTMLElement;
+    // A folder counts every open note under it, also one on a file the tree does not list.
+    await waitFor(() =>
+      expect(within(row("app/")).getByRole("img").getAttribute("aria-label")).toBe("3 open notes, 1 needing review"),
+    );
+    await user.click(await screen.findByRole("button", { name: /^Language/ }));
+    await user.click(screen.getByRole("checkbox", { name: "ts · 2 files" }));
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(within(row("app/")).getByRole("img").getAttribute("aria-label")).toBe("2 open notes, 1 needing review"),
+    );
   });
 
   it("leaves notes in a language the tree hides off its folder counts", () => {
@@ -825,6 +877,62 @@ describe("explorer", () => {
     );
     expect(m.paths.get("app")).toEqual({ open: 1, review: 0 });
     expect(m.paths.has("app/b.ts")).toBe(false);
+  });
+
+  it("shows custom labels, colours and tooltips on graph nodes and tree rows, and edits them (ADPT-07)", async () => {
+    const user = userEvent.setup();
+    const styles: NonNullable<Options["styles"]> = {
+      held: {
+        "py:main.py:run": { label: "Entry", color: "#aa3300", tooltip: "Starts the app" },
+        "py:app/area.py:total_area": { label: "Hot path", color: null, tooltip: null },
+      },
+      writes: [],
+    };
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { styles });
+    // A graph node: its label read out and shown, its colour as an accent, its tooltip on hover.
+    const run = await screen.findByRole("button", { name: "function run in main.py, labelled Entry" });
+    expect(run.getAttribute("title")).toBe("Starts the app");
+    expect(run.getAttribute("style")).toContain("rgb(170, 51, 0)");
+    expect(run.textContent).toContain("Entry");
+    // A tree row.
+    const tree = screen.getByRole("treegrid", { name: "Files" });
+    const row = (name: string) => within(tree).getByText(name).closest('[role="row"]') as HTMLElement;
+    await user.click(row("app/"));
+    await user.keyboard("{ArrowRight}");
+    await user.click(await within(tree).findByText("area.py"));
+    await user.keyboard("{ArrowRight}");
+    expect(
+      within(
+        await within(tree)
+          .findByText("total_area")
+          .then((n) => n.closest('[role="row"]') as HTMLElement),
+      ).getByText("Hot path"),
+    ).toBeTruthy();
+    // The Style tab edits the selected symbol's style.
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    await user.click(within(inspector).getByRole("tab", { name: "Style" }));
+    const form = await within(inspector).findByRole("form", { name: "Label and colour" });
+    const label = within(form).getByRole("textbox", { name: "Label" });
+    expect((label as HTMLInputElement).value).toBe("Hot path");
+    expect((within(form).getByRole("checkbox", { name: "Colour" }) as HTMLInputElement).checked).toBe(false);
+    await user.clear(label);
+    await user.type(label, "Area sum");
+    await user.click(within(form).getByRole("checkbox", { name: "Colour" }));
+    await user.type(within(form).getByRole("textbox", { name: "Tooltip" }), "Sums the areas");
+    await user.click(within(form).getByRole("button", { name: "Save" }));
+    expect((await within(form).findByRole("status")).textContent).toBe("Saved.");
+    expect(styles.writes.at(-1)).toEqual({
+      method: "PUT",
+      id: "py:app/area.py:total_area",
+      body: { label: "Area sum", color: "#2e5aac", tooltip: "Sums the areas" },
+    });
+    // The new label shows by the symbol's name once the styles are read again.
+    expect(await within(inspector).findByText("Area sum")).toBeTruthy();
+    await user.click(within(form).getByRole("button", { name: "Remove style" }));
+    expect((await within(form).findByRole("status")).textContent).toBe("Style removed.");
+    expect(styles.writes.at(-1)).toEqual({ method: "DELETE", id: "py:app/area.py:total_area" });
+    expect((label as HTMLInputElement).value).toBe("");
+    await waitFor(() => expect(within(inspector).queryByText("Area sum")).toBeNull());
   });
 
   it("shows the file tree in the rail", async () => {

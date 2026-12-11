@@ -156,9 +156,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
    requests prompt shows the note an agent's `add_note` would write. Note markers on the Explorer's
    tree rows, Focus graph nodes and code lines (NOTE-05 web) are built. Next: moving a note to
    another symbol (NOTE-01).
-2. Custom node labels, colours and tooltips (ADPT-07) and bookmarks (ADPT-08): the backend's REST
-   (`/node-styles`, `/bookmarks`; ADR-48) is on main; next, node colours and labels on graph nodes,
-   tooltips, and a Bookmarks list with categories.
+2. Custom node labels, colours and tooltips (ADPT-07 web) are built: the inspector's Style tab, and
+   labels, colours and tooltips on graph nodes and tree rows. Next: bookmarks (ADPT-08 web), a
+   Bookmarks list with categories and a Bookmark action in the inspector (`/bookmarks`, ADR-48).
 
 ## Repository layout
 
