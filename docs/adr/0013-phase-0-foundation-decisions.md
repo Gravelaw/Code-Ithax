@@ -1149,6 +1149,43 @@ history is slow, so it cannot be redone on every request, and it must not run th
   (finding the top folder, the config check, HEAD).
 - Rules out: zstd for snapshots, and a snapshot on every index pass.
 
+## ADR-43 Module clusters are Louvain communities of a sub-project's file graph, kept by overlap
+
+- Status: accepted (2026-12-11)
+- Problem: the overview of a large project needs groups of files that belong together (ADPT-01), with
+  names a person recognises, that stay the same while the code changes little, without a graph
+  database or a GPL library.
+- Decision:
+  - Clusters are computed per sub-project from the file graph the module graph already counts:
+    calls, imports and inherits of low confidence and up between files of that sub-project,
+    disputed edges left out, each link weighted by the symbol-level edges it stands for. Louvain
+    community detection from networkx (BSD, `graph/clusters.py`) runs with a fixed seed on a graph
+    built in sorted order, so the same input gives the same clusters.
+  - A file linked to more than 50 files and to more than 1 in 50 of its sub-project (whichever is
+    more) is a hub (a shared header or helper): it is left out of community detection, which it slows
+    (10 s to 0.3 s on the 5,300-file C++ benchmark) and blurs, and joins the cluster it has the most
+    link weight to.
+    Files with no links are grouped by folder.
+  - A new cluster takes the id of an old one of the same sub-project when they share at least half of
+    their files (Jaccard), largest overlap first; other clusters get an id from a digest of their
+    files. A cluster is named by its deepest common folder and the word most of its files use in
+    their symbol and file names (letters only, common words left out), made unique per sub-project.
+  - Clusters are stored in `index.db` (`clusters`, INDEX_SCHEMA_VERSION 26) with a digest of the
+    sub-project's files and weighted links, and computed again on request (`/clusters`,
+    `/graph/modules`) only for a sub-project whose digest changed. On the 106,000-line benchmarks the
+    first computation takes 0.6 to 0.7 s and a request that finds them current 0.15 s.
+  - `/graph/modules` gains `level=cluster` (nodes `cluster:<id>` with `name` and `folder`), a `cluster`
+    filter, and `cluster` on file and folder nodes (a folder: the cluster most of its files are in);
+    `GET /clusters?prefix=` lists clusters with their member files.
+- Consequences: clusters follow the index without a job or an event: a request by cluster after a
+  change sees current clusters; file and folder nodes are tagged from the clusters as last computed.
+  "Updated incrementally" is per sub-project: a change in it runs Louvain over that whole
+  sub-project, while other sub-projects keep theirs. Ids live in the disposable `index.db`, so a
+  rebuild (a schema bump) gives clusters new ids. Renames and pins (ADPT-01) are user data and belong in
+  `state.db`; they come in a later change that keeps each one with the member files it was made for and
+  applies it to the cluster that overlaps them most, so they survive a rebuild. Rules out: Leiden and igraph (GPL),
+  clusters that span sub-projects, and computing clusters during an index pass.
+
 ## ADR-44 Health counts: what counts as an import cycle and as unused code
 
 - Status: accepted (2026-12-11). ADR-43 is kept for module clusters (ADPT-01, C++ lane).

@@ -227,8 +227,8 @@ CREATE TABLE suspects (error_id TEXT, symbol_id TEXT, score REAL, reasons TEXT);
 CREATE TABLE hypotheses (id TEXT PRIMARY KEY, error_id TEXT, text TEXT, check_spec TEXT,
   check_job_id TEXT, status TEXT);                    -- pending|confirmed|ruled_out
 
-CREATE TABLE clusters (id TEXT PRIMARY KEY, subproject TEXT, name TEXT, pinned INTEGER,
-  members TEXT, index_gen INTEGER);                -- members: JSON list of file IDs
+CREATE TABLE clusters (id TEXT PRIMARY KEY, subproject TEXT, name TEXT, folder TEXT,
+  members TEXT, input_key TEXT);                   -- index.db (ADR-43); members: JSON list of file paths
 CREATE TABLE flows (id TEXT PRIMARY KEY, entry_symbol TEXT, entry_kind TEXT,  -- main|cli|route|test
   steps TEXT, confirmed_steps INTEGER, index_gen INTEGER);
 CREATE TABLE bookmarks (id TEXT PRIMARY KEY, symbol_id TEXT, category TEXT, comment TEXT,

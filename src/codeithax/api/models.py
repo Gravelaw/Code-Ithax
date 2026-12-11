@@ -443,6 +443,9 @@ class ModuleNodeOut(BaseModel):
     symbols: int
     external_out: int
     external_in: int
+    cluster: str | None = None  # file and folder nodes: the module cluster they are in (ADPT-01)
+    name: str | None = None  # cluster nodes: the cluster's name
+    folder: str | None = None  # cluster nodes: the deepest folder holding all its files
 
 
 class ModuleEdgeOut(BaseModel):
@@ -455,10 +458,25 @@ class ModuleEdgeOut(BaseModel):
 
 class ModuleGraphOut(BaseModel):
     path_prefix: str
-    level: Literal["file", "folder"]
+    level: Literal["file", "folder", "cluster"]
     nodes: list[ModuleNodeOut]
     edges: list[ModuleEdgeOut]
     truncated: bool
+
+
+class ClusterOut(BaseModel):
+    id: str
+    name: str
+    subproject: str  # "" for files in no sub-project
+    folder: str
+    files: int
+    symbols: int
+    members: list[str]  # file paths
+
+
+class ClustersOut(BaseModel):
+    path_prefix: str
+    clusters: list[ClusterOut]
 
 
 class SourceOut(BaseModel):

@@ -165,9 +165,17 @@ CREATE TABLE IF NOT EXISTS agg_edges (
   PRIMARY KEY (level, src_sid, dst_sid, kind)
 ) WITHOUT ROWID;
 
+-- Module clusters (ADPT-01, ADR-43): files grouped by Louvain communities, per sub-project ('' for
+-- none). members is a JSON list of file paths; input_key digests the files and links they came from.
 CREATE TABLE IF NOT EXISTS clusters (
-  id TEXT PRIMARY KEY, subproject_sid INTEGER, name TEXT, members BLOB, index_gen INTEGER
+  id TEXT PRIMARY KEY,
+  subproject TEXT NOT NULL,
+  name TEXT NOT NULL,
+  folder TEXT NOT NULL,
+  members TEXT NOT NULL,
+  input_key TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS clusters_subproject ON clusters(subproject);
 CREATE TABLE IF NOT EXISTS flows (
   id TEXT PRIMARY KEY, entry_sid INTEGER, entry_kind TEXT, steps BLOB,
   confirmed_steps INTEGER, index_gen INTEGER

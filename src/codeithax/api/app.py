@@ -469,9 +469,16 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         min_confidence: str = "low",
         limit: int = 200,
         include_disputed: bool = False,
+        cluster: str | None = None,
     ) -> dict[str, Any]:
-        """Folders or files under a path prefix and the dependencies between them."""
-        return await call(services.module_graph, ws, prefix, level, min_confidence, limit, include_disputed)
+        """Folders, files or module clusters under a path prefix and the dependencies between them;
+        ``cluster`` keeps the files of one cluster."""
+        return await call(services.module_graph, ws, prefix, level, min_confidence, limit, include_disputed, cluster)
+
+    @app.get("/api/v1/ws/{ws}/clusters", response_model=m.ClustersOut)
+    async def clusters(ws: str, prefix: str = "") -> dict[str, Any]:
+        """Module clusters (ADPT-01) with a file under a path prefix, largest first, with their files."""
+        return await call(services.clusters, ws, prefix)
 
     # -- WebSocket (ADR-19): hello/capabilities, request/response, events with seq/since ----------
     RPC: dict[str, Callable[..., Any]] = {
@@ -487,6 +494,7 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         "call_hierarchy": services.call_hierarchy,
         "focus_graph": services.focus_graph,
         "module_graph": services.module_graph,
+        "clusters": services.clusters,
         "file_status": services.file_status,
         "start_index": services.start_index,
         "start_precise": services.start_precise,

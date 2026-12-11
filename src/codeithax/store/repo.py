@@ -192,6 +192,18 @@ class FileStatRow:
 
 
 @dataclass(frozen=True, slots=True)
+class ClusterRow:
+    """One stored module cluster (ADPT-01, ADR-43)."""
+
+    id: str
+    subproject: str
+    name: str
+    folder: str
+    members: tuple[str, ...]
+    input_key: str
+
+
+@dataclass(frozen=True, slots=True)
 class TestRow:
     """One discovered test, to store."""
 
@@ -1837,6 +1849,49 @@ class Store:
             (int(include_disputed), *[int(k) for k in kinds], int(min_confidence), int(from_modules)),
         )
         return [(str(r[0]), str(r[1]), EdgeKind(r[2]).name.lower(), int(r[3]), int(r[4])) for r in rows]
+
+    def file_subprojects(self) -> dict[str, str]:
+        """Path -> the sub-project of every file with facts ('' when it is in none)."""
+        rows = self._read(
+            """SELECT p.s, COALESCE(sp.s, '') FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid
+               LEFT JOIN idx.strs sp ON sp.id=f.subproject_sid WHERE length(f.content_hash) > 0"""
+        )
+        return {str(r[0]): str(r[1]) for r in rows}
+
+    def symbol_names_by_file(self) -> dict[str, list[str]]:
+        """Path -> the names of the symbols a file defines (not its module symbol), to name clusters."""
+        out: dict[str, list[str]] = {}
+        for path, name in self._read(
+            f"""SELECT p.s, n.s FROM idx.symbols sy JOIN idx.files f ON f.id=sy.file_id
+                JOIN idx.strs p ON p.id=f.path_sid JOIN idx.strs n ON n.id=sy.name_sid
+                WHERE sy.kind<>{int(SymbolKind.MODULE)}"""
+        ):
+            out.setdefault(str(path), []).append(str(name))
+        return out
+
+    def clusters(self) -> list[ClusterRow]:
+        """Every stored module cluster (ADR-43), by sub-project and id."""
+        return [
+            ClusterRow(str(r[0]), str(r[1]), str(r[2]), str(r[3]), tuple(json.loads(r[4])), str(r[5]))
+            for r in self._read(
+                "SELECT id, subproject, name, folder, members, input_key FROM idx.clusters ORDER BY subproject, id"
+            )
+        ]
+
+    def replace_clusters(self, subproject: str, rows: Sequence[ClusterRow]) -> None:
+        """Set the clusters of one sub-project ('' for files in none), dropping the ones it had."""
+        with self.tx() as c:
+            c.execute("DELETE FROM idx.clusters WHERE subproject=?", (subproject,))
+            c.executemany(
+                "INSERT INTO idx.clusters(id, subproject, name, folder, members, input_key) VALUES (?,?,?,?,?,?)",
+                [(r.id, subproject, r.name, r.folder, json.dumps(list(r.members)), r.input_key) for r in rows],
+            )
+
+    def drop_clusters_except(self, subprojects: Collection[str]) -> None:
+        """Remove the clusters of sub-projects that no longer have files."""
+        with self.tx() as c:
+            keep = sorted(subprojects)
+            c.execute(f"DELETE FROM idx.clusters WHERE subproject NOT IN ({','.join('?' * len(keep))})", keep)
 
     def symbol_counts(self) -> dict[str, int]:
         """Path -> number of symbols in the file (its module symbol included)."""
