@@ -1,8 +1,9 @@
 """Every framework a project uses is discovered and run (TEST-01, TEST-04, TEST-05; ADR-32), and tests
 found before the index still count for test status (TEST-02, ADR-33).
 
-The JS adapter here is a stand-in with the TestAdapter shape; the real Vitest, Jest and Mocha adapters
-have their own tests (test_js_test_adapters.py)."""
+The JS and C++ adapters here are stand-ins with the TestAdapter shape; the real Vitest, Jest, Mocha,
+GoogleTest, Catch2 and CTest adapters have their own tests (test_js_test_adapters.py,
+test_cpp_test_adapters.py)."""
 
 from __future__ import annotations
 
@@ -66,6 +67,33 @@ class FakeMocha(FakeVitest):
         return False
 
 
+class FakeGoogleTest:
+    """Two GoogleTest tests of a CMake project, named by executable as the real adapter names them, and
+    one with no file (a test its listing gives no place for); `Calc.Subs` fails."""
+
+    framework = "googletest"
+    runs: ClassVar[list[list[tuple[str, str]]]] = []
+
+    def __init__(self, top: Path | None = None) -> None:
+        self.top = top
+
+    def detect(self, project: SubProject) -> bool:
+        return project.kind == "cmake" and (project.root / "calc_test.cpp").is_file()
+
+    def discover(self, project: SubProject, opts: RunOptions | None = None) -> list[Case]:
+        exe = {"executable": "build/calc_test"}
+        return [
+            Case("build/calc_test::Calc.Adds", "googletest", "calc_test.cpp", 2, "Calc.Adds", params=exe),
+            Case("build/calc_test::Calc.Subs", "googletest", "calc_test.cpp", 6, "Calc.Subs", params=exe),
+            Case("build/calc_test::Calc.Odd", "googletest", "", None, "Calc.Odd", params=exe),
+        ]
+
+    def run(self, project: SubProject, tests: list[Case], opts: RunOptions) -> Iterator[Result]:
+        FakeGoogleTest.runs.append([(t.id, t.params.get("executable", "")) for t in tests])
+        for c in tests or self.discover(project, opts):
+            yield Result(c.id, "failed" if c.id.endswith("Subs") else "passed", 1)
+
+
 @pytest.fixture
 def services() -> Iterator[Services]:
     s = Services(workers=1)
@@ -76,6 +104,8 @@ def services() -> Iterator[Services]:
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(testing, "JS_ADAPTERS", (FakeVitest, FakeMocha))
+    monkeypatch.setattr(testing, "CPP_ADAPTERS", (FakeGoogleTest,))
+    monkeypatch.setattr(FakeGoogleTest, "runs", [])
     monkeypatch.setattr(FakeVitest, "broken", False)
     monkeypatch.setattr(FakeVitest, "runs", [])
     monkeypatch.setattr(FakeVitest, "remembered", [])
@@ -263,3 +293,44 @@ def test_a_cancelled_discovery_keeps_every_frameworks_tests(
     after = {t["id"] for t in services.list_tests(wid, limit=100)["items"]}
     assert before <= after  # vitest keeps its tests; pytest listed before the cancel
     assert later == []  # the runners after the cancel never start
+
+
+def test_cpp_tests_are_discovered_run_and_linked_through_their_test_macros(project: Path, services: Services) -> None:
+    (project / "calc.h").write_text("int add(int, int);\n")
+    (project / "calc.cpp").write_text('#include "calc.h"\nint add(int a, int b) { return a + b; }\n')
+    (project / "calc_test.cpp").write_text(
+        '#include "calc.h"\nTEST(Calc, Adds) {\n  EXPECT_EQ(add(1, 2), 3);\n}\n\n'
+        "TEST(Calc, Subs) {\n  EXPECT_EQ(add(1, -1), 1);\n}\n"
+    )
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    found = _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    assert found["frameworks"]["googletest"] == {"tests": 3, "broken": 0}
+    subs = "googletest:build/calc_test::Calc.Subs"
+    _done(services, wid, services.start_test_run(wid, [subs])["job_id"])
+    # A chosen C++ test reaches its adapter with the executable it was discovered in.
+    assert FakeGoogleTest.runs == [[("build/calc_test::Calc.Subs", "build/calc_test")]]
+
+    ws = services.workspaces.get(wid)
+    (add,) = [s for s, _, _ in ws.store.symbol_spans(["calc.cpp"])["calc.cpp"] if ":add" in s]
+    # Each test is the TEST symbol at its line, which calls add: both are linked to it, and the
+    # failing one makes add failing. The test with no file stands for no symbol.
+    linked = {t["id"]: t["link_types"] for t in services.tests_for(wid, add)["items"]}
+    assert linked == {"googletest:build/calc_test::Calc.Adds": ["static"], subs: ["static"]}
+    assert services.test_status(wid)["symbols"][add] == "failing"
+    links = {i["id"]: i["link_types"] for i in services.test_links(wid, subs)["items"]}
+    assert links[add] == ["static"]  # and the naming links of its file's module
+
+
+def test_coverage_of_a_test_with_no_file_counts_on_both_sides(project: Path, services: Services) -> None:
+    (project / "calc_test.cpp").write_text("TEST(Calc, Odd) {}\n")
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    ws = services.workspaces.get(wid)
+    odd = "googletest:build/calc_test::Calc.Odd"
+    ws.store.replace_coverage(odd, "r1", [("py:calc.py:add", [2], 1.0)])
+    # links_of reads the test's own coverage rows; tests_for and the status must find the same test.
+    assert [i["id"] for i in services.test_links(wid, odd)["items"]] == ["py:calc.py:add"]
+    assert odd in {t["id"] for t in services.tests_for(wid, "py:calc.py:add")["items"]}
+    assert "py:calc.py:add" in services.test_status(wid)["symbols"]
