@@ -553,13 +553,45 @@ async def test_agent_notes_follow_the_folder_policy(tmp_path: Path, services: Se
         services.agent_add_note(wid, weigh, "Check the units", ["a", "b"], approval_id=aid)  # used once
     assert e.value.code == "not_approved"
 
+    # through the REST route that `codeithax mcp` over stdio uses; the user answers over REST
+    import httpx
+
+    from codeithax.api.app import create_app
+    from codeithax.mcp.server import RemoteBackend
+
+    port, token = 47139, "t" * 40
+    remote = RemoteBackend(f"http://127.0.0.1:{port}", token)
+    await remote.client.aclose()
+    remote.client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(services, token, port)),
+        base_url=f"http://127.0.0.1:{port}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    try:
+        got = await remote.call("agent_add_note", workspace=wid, symbol_id=weigh, body="Over REST", tags=["x,y"])
+        assert got["state"] == "pending" and set(got) == {"state", "approval_id", "detail"}
+        r = await remote.client.post(f"/api/v1/ws/{wid}/approvals/{got['approval_id']}", params={"decision": "allow"})
+        assert r.status_code == 200
+        again = await remote.call(
+            "agent_add_note",
+            workspace=wid,
+            symbol_id=weigh,
+            body="Over REST",
+            tags=["x,y"],
+            approval_id=got["approval_id"],
+        )
+        assert set(again) == {"state", "note"} and again["state"] == "added"
+        assert again["note"]["tags"] == ["x,y"] and again["note"]["author_kind"] == "agent"  # a JSON body
+    finally:
+        await remote.client.aclose()
+
     set_policy(root, "add_note", "allow")
     assert (await add(body="Straight in"))["state"] == "added"
     set_policy(root, "add_note", "deny")
     with pytest.raises(CodeIthaxError) as e:
         services.agent_add_note(wid, weigh, "No")
     assert e.value.code == "policy_denied"
-    assert services.list_notes(wid)["total"] == 2
+    assert services.list_notes(wid)["total"] == 3
 
 
 def test_note_files_in_another_form_failed_writes_and_events(

@@ -945,7 +945,7 @@ class Services:
         try:
             note = self.add_note(wid, args["symbol_id"], args["body"], args["tags"], client, "agent")
         except Exception as e:
-            if not (isinstance(e, CodeIthaxError) and e.code == "not_found"):  # a retry may add it
+            if not (isinstance(e, CodeIthaxError) and e.code in {"not_found", "bad_request"}):  # a retry may add it
                 approvals.restore(ws, go)
             why = e.code if isinstance(e, CodeIthaxError) else type(e).__name__
             ws.store.log_agent_activity(client, "add_note", json.dumps(args, sort_keys=True), f"not added: {why}")

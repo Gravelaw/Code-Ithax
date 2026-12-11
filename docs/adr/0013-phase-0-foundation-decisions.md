@@ -1316,8 +1316,9 @@ history is slow, so it cannot be redone on every request, and it must not run th
   syncs, the newer edit wins whole. Files carry the author name each note was written with.
 - Addendum (review of #162): `synced_hash` is the hash of a file's note as this program writes it, so a
   file that git or an editor changed only in form (CRLF line ends, key order, escapes) is not a change. A
-  file that cannot be written or removed (a read-only checkout, a full disk) is logged and leaves the note
-  saved; the next sync writes it. Turning sharing on and each pass publish `note.updated` for the notes
+  file that cannot be written (a read-only checkout, a full disk) is logged and leaves the note saved; the
+  next sync writes it. A deleted note whose file cannot be removed is logged, and the next sync reads it
+  back from that file (no tombstones, as below). Turning sharing on and each pass publish `note.updated` for the notes
   read from files.
 - Rules out, for now: a note deleted while sharing is off keeps its file and comes back when sharing
   is turned on again (no tombstones); merging two edits of one note field by field, a sync server, encrypting files,
