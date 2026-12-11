@@ -144,10 +144,30 @@ def test_python_helpers_in_test_folders_are_not_tests(project: Path, store: Stor
     (project / "tests" / "__init__.py").write_text("")
     (project / "tests" / "conftest.py").write_text("from pkg.geometry import square\n\nSIDE = square(2)\n")
     (project / "tests" / "test_unused.py").write_text("def check():\n    return 1\n")
+    (project / "tests" / "helpers.py").write_text("def check():\n    return 1\n")
+    (project / "pkg" / "helpers.py").write_text("def check():\n    return 1\n")
+    (project / "pkg" / "unused.py").write_text("")
     index_workspace(project, store)
     got = {(a, b) for a, b, *_ in links(store)}
-    assert not [a for a, _ in got if "conftest" in a or "__init__" in a or "test_unused" in a]
+    assert not [a for a, _ in got if "conftest" in a or "__init__" in a or "unused" in a or "helpers" in a]
     assert (f"{T}<module>", f"{G}<module>") in got  # a test file still names its code file
+
+
+def test_cpp_test_macros_link_to_what_they_call(tmp_path: Path, store: Store) -> None:
+    root = tmp_path / "p"
+    (root / "src").mkdir(parents=True)
+    (root / "tests").mkdir()
+    (root / "src" / "geo.cpp").write_text("int area(int w, int h) { return w * h; }\nint side() { return 1; }\n")
+    (root / "tests" / "geo_test.cpp").write_text(
+        "int area(int, int);\nint side();\nTEST(Geo, Area) { EXPECT_EQ(area(2, 3), 6); }\n"
+        "static int helper() { return side(); }\n"
+    )
+    index_workspace(root, store)
+    got = {(a.split("#")[0], b.split("#")[0]) for a, b, *_ in links(store)}
+    assert got == {
+        ("cpp:tests/geo_test.cpp:TEST", "cpp:src/geo.cpp:area"),  # the macro's body calls area
+        ("cpp:tests/geo_test.cpp:<module>", "cpp:src/geo.cpp:<module>"),  # by file name
+    }  # a helper no test calls links nothing
 
 
 def test_javascript_tests_link_from_their_module(store: Store) -> None:

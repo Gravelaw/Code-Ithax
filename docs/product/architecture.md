@@ -297,7 +297,7 @@ Known issues to handle: GoogleTest JSON listing with a filter leaves empty suite
 
 ### Linking tests to code
 
-1. **Static pass** (after every index pass and precise job, ADR-33). A test is a symbol marked as a test, or the module of a test file with none (JavaScript and C++ tests are anonymous). Follow its active call and reference edges one or two steps into non-test code. Add `tests` edges at the lowest confidence on the way.
+1. **Static pass** (after every index pass and precise job, ADR-33). A test is a symbol marked as a test, a C++ test macro (`TEST(...)`), or the module of a JavaScript, TypeScript or C++ test file with none (JavaScript tests are anonymous); import edges are not followed. Follow its active call and reference edges one or two steps into non-test code. Add `tests` edges at the lowest confidence on the way.
 2. **Naming pass.** Match `test_foo` to `foo`, `FooTest` and `TestFoo` to `Foo`, and `test_foo.py`, `foo_test.cpp` or `foo.test.ts` to the `foo` module, when one symbol or file in the language matches (a C++ header and its source count as one). Add low-confidence `tests` edges. Both passes are worked out again from the whole index, writing only what changed.
 3. **Coverage pass** (on demand, as a job). Run each test with coverage, map hit lines to symbols by line span, and write `coverage_links` plus `covers` edges with high confidence.
 4. **Cache.** Coverage for a test is reused until the test or any file it covered changes content hash.

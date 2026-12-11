@@ -1,10 +1,11 @@
 """Static and naming links from tests to code (TEST-02): ``tests`` edges, worked out again from the index as
 it is at the end of every index pass, so an incremental index links as a full one does.
 
-A test is a symbol the adapter marked as a test (``test_*`` functions, ``Test*`` classes), or the module
-of a JavaScript, TypeScript or C++ test file that has none (their tests are anonymous callbacks and
-macros, so their calls come from the module). A Python test module without tests is a conftest or a
-helper, not a test. Links are kept as evidence on ``tests`` edges, from the test's own file:
+A test is a symbol the adapter marked as a test (``test_*`` functions, ``Test*`` classes), a C++ test
+macro (``TEST(Suite, Name) {...}`` reads as a function ``TEST``), or the module of a JavaScript,
+TypeScript or C++ test file that has none (JavaScript tests are anonymous callbacks, so their calls come
+from the module). A Python test module without tests is a conftest or a helper, not a test, and names no
+code file. Links are kept as evidence on ``tests`` edges, from the test's own file:
 
 - **static**: every non-test symbol the test reaches through active call and reference edges in one or
   two steps, at the lowest confidence on the way;
@@ -27,12 +28,19 @@ _FAMILY = {"js": "js", "ts": "js"}  # JavaScript and TypeScript import each othe
 _NOT_NAMES = {"__init__", "__main__", "conftest", "index"}  # file names that name no unit
 _HEADERS = (".h", ".hh", ".hpp", ".hxx")
 _CODE = f"({int(SymbolKind.FUNCTION)}, {int(SymbolKind.METHOD)}, {int(SymbolKind.CLASS)}, {int(SymbolKind.STRUCT)})"
+# GoogleTest and Catch2 macros, which the C++ adapter reads as functions named after the macro.
+_CPP_TESTS = "('TEST', 'TEST_F', 'TEST_P', 'TYPED_TEST', 'TYPED_TEST_P', 'TEST_CASE', 'TEST_CASE_METHOD', 'SCENARIO')"
+_IS_TEST = f"""(t.is_test=1 OR (tf.lang='cpp' AND t.kind={int(SymbolKind.FUNCTION)}
+                 AND t.name_sid IN (SELECT id FROM idx.strs WHERE s IN {_CPP_TESTS})))"""
+_HAS_TEST = f"""EXISTS (SELECT 1 FROM idx.symbols t JOIN idx.files tf ON tf.id=t.file_id
+                       WHERE t.file_id=s.file_id AND {_IS_TEST})"""
 _TESTS_SQL = f"""
     SELECT s.sid, s.file_id, s.kind, n.s, f.lang, p.s
     FROM idx.symbols s JOIN idx.files f ON f.id=s.file_id JOIN idx.strs n ON n.id=s.name_sid
     JOIN idx.strs p ON p.id=f.path_sid
-    WHERE f.is_test_file=1 AND (s.is_test=1 OR (s.kind={int(SymbolKind.MODULE)} AND f.lang IN ('js', 'ts', 'cpp')
-          AND NOT EXISTS (SELECT 1 FROM idx.symbols t WHERE t.file_id=s.file_id AND t.is_test=1)))"""
+    WHERE f.is_test_file=1 AND (
+      EXISTS (SELECT 1 FROM idx.symbols t JOIN idx.files tf ON tf.id=t.file_id WHERE t.sid=s.sid AND {_IS_TEST})
+      OR (s.kind={int(SymbolKind.MODULE)} AND f.lang IN ('js', 'ts', 'cpp') AND NOT {_HAS_TEST}))"""
 _WALK = f"({int(EdgeKind.CALLS)}, {int(EdgeKind.REFERENCES)})"
 _STATIC_SQL = f"""
     WITH RECURSIVE src(sid) AS (SELECT value FROM json_each(?)),
@@ -98,7 +106,8 @@ def wanted_links(c: sqlite3.Connection) -> set[tuple[int, int, int, int, int]]:
             names[(family, want)].append(int(sid))
     for sid, file_id, lang, path in c.execute(
         f"""SELECT s.sid, s.file_id, f.lang, p.s FROM idx.symbols s JOIN idx.files f ON f.id=s.file_id
-            JOIN idx.strs p ON p.id=f.path_sid WHERE f.is_test_file=1 AND s.kind={int(SymbolKind.MODULE)}"""
+            JOIN idx.strs p ON p.id=f.path_sid WHERE f.is_test_file=1 AND s.kind={int(SymbolKind.MODULE)}
+              AND (f.lang IN ('js', 'ts', 'cpp') OR {_HAS_TEST})"""  # a Python helper module names nothing
     ):
         stem = file_stem(path)
         if stem not in _NOT_NAMES:

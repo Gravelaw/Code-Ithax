@@ -618,10 +618,14 @@ language whose tests are anonymous callbacks or macros, how names that match sev
 treated, how links stay right as files change, and how a status is worked out from several tests.
 
 **Decision.**
-- A test is a symbol the adapter marks as a test (`test_*` functions and methods, `Test*` classes), or
-  the module of a JavaScript, TypeScript or C++ test file with none (their tests are anonymous, so their
-  calls come from the module). A Python test-folder module without tests (a conftest, a helper) is not
-  a test. Import edges are not followed: an import that is never called says little.
+- A test is a symbol the adapter marks as a test (`test_*` functions and methods, `Test*` classes), a
+  C++ test macro (`TEST`, `TEST_F`, `TEST_P`, `TYPED_TEST`, Catch2's `TEST_CASE` and `SCENARIO`, which
+  the C++ adapter reads as functions named after the macro), or the module of a JavaScript, TypeScript
+  or C++ test file with none (JavaScript tests are anonymous, so their calls come from the module). A
+  Python test-folder module without tests (a conftest, a helper) is not a test and names no code file.
+- This narrows TEST-02 ("calls, imports and naming rules") for now: import edges are not followed,
+  because an import that is never called says little; TEST-02 stays partial until coverage links show
+  whether imports-only links are wanted.
 - Static links: every non-test symbol a test reaches through active `calls` and `references` edges in
   one or two steps (through a helper in the test file, or through the code it calls), at the lowest
   confidence on the way. Disputed edges are not followed.
