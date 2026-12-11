@@ -72,6 +72,8 @@ def test_symbol_for_maps_node_ids_to_python_symbols() -> None:
     assert symbol_for("t/test_a.py::TestA::test_b[1-x]") == "py:t/test_a.py:TestA.test_b"
     assert symbol_for("t/test_a.py") is None
     assert symbol_for("t/a.txt::x") is None
+    assert symbol_for("t/test_a.py::test_b[a::b]") == "py:t/test_a.py:test_b"  # "::" inside parameters
+    assert symbol_for("../shared/test_a.py::test_b") is None  # outside the project folder
 
 
 def test_discover_and_run_store_each_result(project: Path, services: Services) -> None:
@@ -161,3 +163,15 @@ def test_a_run_that_fails_as_a_whole_fails_the_job(project: Path, services: Serv
     services.jobs.wait(run, timeout=60)
     job = services.job_status(wid, run)
     assert job["state"] == "failed" and "not_a_module_anywhere" in job["result"]["error"]
+
+
+def test_the_last_result_is_the_last_one_written(project: Path, services: Services) -> None:
+    wid = str(services.open_workspace(project)["id"])
+    store = services.workspaces.get(wid).store
+    from codeithax.store.repo import TestRow
+
+    store.replace_tests("pytest", ".", [TestRow("pytest:t.py::a", None, "t.py::a", "t.py", 1, {}, "runnable")])
+    store.record_test_result("run-b", "pytest:t.py::a", "passed", 1, None, None, "2026-12-11T00:00:02")
+    store.record_test_result("run-a", "pytest:t.py::a", "failed", 1, "late", None, "2026-12-11T00:00:01")
+    (only,) = services.list_tests(wid)["items"]
+    assert only["last_status"] == "failed"  # run A started first but finished last

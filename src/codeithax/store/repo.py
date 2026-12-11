@@ -1400,7 +1400,8 @@ class Store:
                 (run_id, test_id, status, duration_ms, message, stack.encode("utf-8") if stack else None, started_at),
             )
 
-    _LAST_RUN = "(SELECT {col} FROM test_runs r WHERE r.test_id=t.id ORDER BY r.started_at DESC, r.run_id DESC LIMIT 1)"
+    # The last result is the last one written: rowids only grow, and INSERT OR REPLACE gives a new one.
+    _LAST_RUN = "(SELECT {col} FROM test_runs r WHERE r.test_id=t.id ORDER BY r.rowid DESC LIMIT 1)"
 
     def tests(
         self, framework: str | None = None, ids: Sequence[str] = (), last: str | None = None, limit: int = 1000,

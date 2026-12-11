@@ -53,7 +53,7 @@ INDEX_SCHEMA_VERSION = 20
 # 19: no table change. JS/TS destructuring defaults in a declaration (`const { a = f() } = p`) are walked.
 # 20: no table change. A call edge is disputed only when Jedi checked every site of it in a file; edges
 #     disputed under the older per-site rule are rebuilt.
-STATE_SCHEMA_VERSION = 2  # 2: index on test_runs(test_id, started_at), for each test's last result
+STATE_SCHEMA_VERSION = 2  # 2: index on test_runs(test_id), for each test's last result
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete
 
 # Ordered migrations for state.db: version -> function. Version 1 is the base schema.
@@ -61,7 +61,7 @@ StateMigration = Callable[[sqlite3.Connection], None]
 
 
 def _state_v2(conn: sqlite3.Connection) -> None:
-    conn.execute("CREATE INDEX IF NOT EXISTS test_runs_by_test ON test_runs(test_id, started_at)")
+    conn.execute("CREATE INDEX IF NOT EXISTS test_runs_by_test ON test_runs(test_id)")
 
 
 STATE_MIGRATIONS: dict[int, StateMigration] = {2: _state_v2}

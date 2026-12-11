@@ -7,12 +7,11 @@ for now, the workspace folder; sub-projects and the other frameworks come with t
 
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.events import EventBus
-from codeithax.core.ids import make_id
+from codeithax.core.ids import SymbolIdError, make_id
 from codeithax.lang.base import RunOptions, SubProject, TestCase
 from codeithax.runner.jobs import JobContext, JobFailed
 from codeithax.services.workspaces import Workspace
@@ -23,16 +22,20 @@ from codeithax.tests_sub.python_env import find_python
 FRAMEWORK = "pytest"
 SUBPROJECT = "."
 LAST = ("passed", "failed", "skipped", "error", "none")
-_PARAMS = re.compile(r"\[.*\]$")
 
 
 def symbol_for(nodeid: str) -> str | None:
     """The Python symbol a pytest node id names: ``tests/t.py::TestA::test_b[1]`` is
     ``py:tests/t.py:TestA.test_b``. A file on its own names no symbol."""
-    file, *names = nodeid.split("::")
-    if not names or not file.endswith(".py"):
+    file, _, rest = nodeid.partition("::")
+    if rest.endswith("]") and "[" in rest:  # parameters may hold anything, "::" included
+        rest = rest[: rest.index("[")]
+    if not rest or not file.endswith(".py"):
         return None
-    return make_id("py", file, ".".join([*names[:-1], _PARAMS.sub("", names[-1])]))
+    try:
+        return make_id("py", file, rest.replace("::", "."))
+    except SymbolIdError:  # a test outside the project folder (testpaths=../shared, say)
+        return None
 
 
 def _adapter(ws: Workspace) -> tuple[PytestAdapter, SubProject, str]:
@@ -85,7 +88,7 @@ def run(ws: Workspace, ctx: JobContext, bus: EventBus, test_ids: list[str] | Non
         chosen = [TestCase(t.runner_id, FRAMEWORK, t.file or "") for t in found if t.state == "runnable"]
         if not chosen:
             return {"framework": FRAMEWORK, "python": python, "counts": {}}
-    expected = max(len(chosen), ws.store.tests(FRAMEWORK, limit=1)[1], 1)
+    expected = len(chosen) if chosen else max(ws.store.tests(FRAMEWORK, limit=1)[1], 1)
     started, counts = now(), dict.fromkeys(LAST[:4], 0)
     opts = RunOptions(timeout_s=3600, cancelled=ctx.cancelled)
     try:

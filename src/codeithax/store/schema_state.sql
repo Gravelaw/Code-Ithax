@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS test_runs (
   message TEXT, stack BLOB, started_at TEXT NOT NULL, code_rev TEXT,
   PRIMARY KEY (run_id, test_id)
 );
-CREATE INDEX IF NOT EXISTS test_runs_by_test ON test_runs(test_id, started_at);  -- last result per test
+CREATE INDEX IF NOT EXISTS test_runs_by_test ON test_runs(test_id);  -- last result per test (by rowid)
 -- Covered lines per (test, symbol) as a Roaring bitmap blob.
 CREATE TABLE IF NOT EXISTS coverage_links (
   test_id TEXT NOT NULL, symbol_id TEXT NOT NULL, lines BLOB NOT NULL, line_ratio REAL,

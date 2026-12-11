@@ -261,3 +261,23 @@ def test_a_full_run_stopped_before_collection_is_an_error(tmp_path: Path) -> Non
     adapter = PytestAdapter(venv_python(root))
     with pytest.raises(RuntimeError, match="before pytest collected"):
         list(adapter.run(SubProject(root, ".", "python"), [], RunOptions(cancelled=lambda: True)))
+
+
+def test_an_xdist_worker_writes_no_results(tmp_path: Path) -> None:
+    """Under pytest-xdist the controller writes each result; a worker (a config with ``workerinput``)
+    writes none, or every test would be reported twice."""
+    root = make_project(tmp_path / "p")
+    (root / "conftest.py").write_text(
+        "import pytest\n\n\n@pytest.hookimpl(tryfirst=True)\ndef pytest_configure(config):\n"
+        "    config.workerinput = {'workerid': 'gw0'}\n"
+    )
+    adapter = PytestAdapter(venv_python(root))
+    got = list(
+        adapter.run(SubProject(root, ".", "python"), [Case("test_calc.py::test_add", "pytest", "")], RunOptions())
+    )
+    assert [(r.status, (r.message or "").startswith("No result")) for r in got] == [("error", True)]
+    (root / "conftest.py").write_text("")
+    got = list(
+        adapter.run(SubProject(root, ".", "python"), [Case("test_calc.py::test_add", "pytest", "")], RunOptions())
+    )
+    assert [r.status for r in got] == ["passed"]
