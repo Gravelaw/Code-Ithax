@@ -1,0 +1,133 @@
+"""query_graph (ADR-51 addendum 2): one read-only SELECT over the documented views, with row and time caps."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from pathlib import Path
+
+import httpx
+import pytest
+
+from codeithax.core.errors import CodeIthaxError
+from codeithax.index.indexer import index_workspace
+from codeithax.mcp.server import RemoteBackend
+from codeithax.services.core import Services
+
+FILES = {
+    "app/__init__.py": "",
+    "app/api.py": (
+        "from fastapi import FastAPI\nfrom app.store import save\napp = FastAPI()\n\n"
+        '@app.get("/items")\ndef items():\n    return save()\n'
+    ),
+    "app/store.py": "def save():\n    return write()\n\ndef write():\n    return 1\n",
+}
+
+
+@pytest.fixture
+def proj(tmp_path: Path) -> Iterator[tuple[Services, str]]:
+    root = tmp_path / "p"
+    for rel, text in FILES.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    services = Services(workers=1)
+    wid = str(services.open_workspace(root)["id"])
+    ws = services.workspaces.get(wid)
+    index_workspace(ws.root, ws.store)
+    yield services, wid
+    services.close()
+
+
+def test_selects_over_the_views(proj: tuple[Services, str]) -> None:
+    services, wid = proj
+    out = services.query_graph(
+        wid, "SELECT dst, count(*) AS n FROM v_edges WHERE kind = 'calls' GROUP BY dst ORDER BY dst"
+    )
+    assert out["columns"] == ["dst", "n"]
+    assert out["rows"] == [["py:app/store.py:save", 1], ["py:app/store.py:write", 1]]
+    assert out["truncated"] is False
+    entry = services.query_graph(wid, "SELECT id, kind, framework, detail, declared_path FROM v_entry_points")
+    assert entry["rows"] == [["py:app/api.py:items", "route", "fastapi", "GET /items", "app/api.py"]]
+    files = services.query_graph(wid, "SELECT path, lang FROM v_files WHERE path LIKE 'app/%' ORDER BY path")
+    assert [r[0] for r in files["rows"]] == ["app/__init__.py", "app/api.py", "app/store.py"]
+    # a recursive walk of callees, joined to symbols
+    walk = services.query_graph(
+        wid,
+        """WITH RECURSIVE r(id, d) AS (SELECT 'py:app/api.py:items', 0 UNION
+             SELECT e.dst, r.d + 1 FROM v_edges e JOIN r ON e.src = r.id WHERE e.kind = 'calls' AND r.d < 5)
+           SELECT s.name, r.d FROM r JOIN v_symbols s ON s.id = r.id ORDER BY r.d""",
+    )
+    assert walk["rows"] == [["items", 0], ["save", 1], ["write", 2]]
+    capped = services.query_graph(wid, "SELECT id FROM v_symbols ORDER BY id", limit=2)
+    assert len(capped["rows"]) == 2 and capped["truncated"] is True
+
+
+@pytest.mark.parametrize(
+    ("sql", "match"),
+    [
+        ("SELECT * FROM strs", "not the table strs"),
+        ('SELECT * FROM "Symbols"', "not the table symbols"),
+        ("WITH v_symbols AS (SELECT * FROM refs) SELECT * FROM v_symbols", "not the table refs"),
+        ("SELECT name FROM sqlite_master", "not the table sqlite_master"),
+        ("SELECT * FROM pragma_table_info('v_edges')", "query refused"),
+        ("SELECT load_extension('x')", "query refused"),
+        ("SELECT randomblob(10)", "query refused"),
+        ("DELETE FROM v_edges", "query refused"),
+        ("PRAGMA user_version", "query refused"),
+        ("ATTACH DATABASE 'x.db' AS x", "query refused"),
+        ("SELECT 1; SELECT 2", "query refused"),
+        ("SELECT * FROM missing_view", "query refused"),
+        ("", "empty"),
+    ],
+)
+def test_anything_but_a_select_over_the_views_is_refused(proj: tuple[Services, str], sql: str, match: str) -> None:
+    services, wid = proj
+    with pytest.raises(CodeIthaxError, match=match) as e:
+        services.query_graph(wid, sql)
+    assert e.value.code == "bad_request"
+
+
+def test_a_long_query_is_stopped(proj: tuple[Services, str]) -> None:
+    services, wid = proj
+    ws = services.workspaces.get(wid)
+    sql = "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r) SELECT count(*) FROM r"
+    with pytest.raises(CodeIthaxError, match="ran over"):
+        ws.store.query(sql, seconds=0.2)
+    # a string that names a table is a value, not a table
+    assert services.query_graph(wid, "SELECT 'strs' AS t")["rows"] == [["strs"]]
+
+
+async def test_mcp_rest_and_the_stdio_proxy_serve_queries(proj: tuple[Services, str]) -> None:
+    from fastapi.testclient import TestClient
+
+    from codeithax.api.app import create_app
+    from codeithax.mcp.server import LocalBackend, build_mcp
+
+    services, wid = proj
+    res = await build_mcp(LocalBackend(services)).call_tool(
+        "query_graph", {"workspace": wid, "sql": "SELECT count(*) FROM v_symbols WHERE kind = 'function'"}
+    )
+    sc = getattr(res, "structuredContent", None)
+    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    assert out["rows"] == [[3]]
+    token, port = "t" * 40, 47153
+    h = {"Authorization": f"Bearer {token}"}
+    with TestClient(create_app(services, token, port), base_url=f"http://127.0.0.1:{port}") as c:
+        got = c.post(
+            f"/api/v1/ws/{wid}/query", json={"sql": "SELECT name FROM v_symbols WHERE name = 'save'"}, headers=h
+        )
+        assert got.status_code == 200 and got.json()["rows"] == [["save"]]
+        assert c.post(f"/api/v1/ws/{wid}/query", json={"sql": "SELECT * FROM edges"}, headers=h).status_code == 400
+
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={})
+
+    backend = RemoteBackend("http://127.0.0.1:1", "tok")
+    backend.client = httpx.AsyncClient(base_url="http://127.0.0.1:1", transport=httpx.MockTransport(handler))
+    await backend.call("query_graph", workspace="w", sql="SELECT 1, 2", limit=5)
+    await backend.client.aclose()
+    assert seen[0].method == "POST" and seen[0].url.path == "/api/v1/ws/w/query"
+    assert json.loads(seen[0].content) == {"sql": "SELECT 1, 2", "limit": 5}

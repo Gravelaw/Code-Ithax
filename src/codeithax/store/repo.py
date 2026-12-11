@@ -20,6 +20,7 @@ from typing import Any, ClassVar
 from codeithax.core.ids import make_id
 from codeithax.core.models import Confidence, EdgeKind, FileFacts, Resolver, SymbolKind
 from codeithax.store.db import open_reader, open_workspace_db
+from codeithax.store.query import run_query
 from codeithax.store.test_links import wanted_links
 
 _WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
@@ -2322,6 +2323,18 @@ class Store:
             ]
         return out
 
+    def removed_coverage(self) -> list[tuple[str, str, bool]]:
+        """(test id, symbol id, True) for each stored coverage row of a discovered test into a symbol the
+        index no longer has: code since removed (ADR-51 addendum)."""
+        return [
+            (str(r[0]), str(r[1]), True)
+            for r in self._read(
+                """SELECT cl.test_id, cl.symbol_id FROM coverage_links cl JOIN tests t ON t.id = cl.test_id
+                   WHERE NOT EXISTS (SELECT 1 FROM idx.strs s JOIN idx.symbols sy ON sy.sid = s.id
+                                     WHERE s.s = cl.symbol_id) ORDER BY cl.test_id, cl.symbol_id"""
+            )
+        ]
+
     def coverage_run(self, test_id: str) -> str | None:
         """The run that last measured a test's coverage, also when it covered nothing; None if none did."""
         rows = self._read("SELECT run_id FROM coverage_runs WHERE test_id=?", (test_id,))
@@ -2771,6 +2784,10 @@ class Store:
             ):
                 found.setdefault(bytes(r[0]), []).append(str(r[1]))
         return found
+
+    def query(self, sql: str, limit: int = 100, seconds: float = 2.0) -> dict[str, Any]:
+        """One read-only SELECT over the documented views of index.db (query_graph, ``store.query``)."""
+        return run_query(self.data_dir / "index.db", sql, limit, seconds)
 
     # -- entry points and flows (ADPT-02, ADR-51) ----------------------------------------------------------
 

@@ -73,6 +73,7 @@ class RemoteBackend:
         "entry_points": ("GET", "/api/v1/ws/{workspace}/flows"),
         "trace_flow": ("GET", "/api/v1/ws/{workspace}/flows/trace"),
         "impact": ("POST", "/api/v1/ws/{workspace}/impact"),
+        "query_graph": ("POST", "/api/v1/ws/{workspace}/query"),
         "focus_graph": ("GET", "/api/v1/ws/{workspace}/graph/focus"),
         "file_status": ("GET", "/api/v1/ws/{workspace}/files"),
         "start_index": ("POST", "/api/v1/ws/{workspace}/index"),
@@ -95,7 +96,9 @@ class RemoteBackend:
         "trace_error": ("POST", "/api/v1/ws/{workspace}/errors"),
     }
     # Methods whose arguments go in a JSON body (test ids may hold commas).
-    BODY: ClassVar[frozenset[str]] = frozenset({"agent_run_tests", "agent_add_note", "trace_error", "impact"})
+    BODY: ClassVar[frozenset[str]] = frozenset(
+        {"agent_run_tests", "agent_add_note", "trace_error", "impact", "query_graph"}
+    )
     QUERY_NAMES: ClassVar[dict[str, str]] = {
         "query": "q",
         "symbol_id": "id",
@@ -523,6 +526,16 @@ def build_mcp(backend: Backend) -> MCPServer:
             "impact", workspace=workspace, symbol_id=symbol_id, diff=diff, depth=depth,
             min_confidence=min_confidence, limit=limit,
         )  # fmt: skip
+
+    @mcp.tool(
+        description="One read-only SQL SELECT over the index's views, for questions the other tools do not "
+        "answer (e.g. functions with the most callers). Views: "
+        + "; ".join(f"{v}({cols})" for v, cols in Services.QUERY_VIEWS.items())
+        + ". Recursive CTEs and common functions work; tables, PRAGMA and writes are refused. At most limit "
+        "rows (1,000) and 2 seconds; truncated says more rows were left."
+    )
+    async def query_graph(workspace: str, sql: str, limit: int = 100) -> Any:
+        return await backend.call("query_graph", workspace=workspace, sql=sql, limit=limit)
 
     @mcp.tool(
         description="The discovered tests linked to a symbol, each with its last result, the best confidence of "

@@ -40,6 +40,7 @@ from codeithax.services import (
     trend,
 )
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
+from codeithax.store import query as query_views
 from codeithax.store.repo import FileRow
 
 _DRIVE = re.compile(r"[A-Za-z]:")
@@ -870,6 +871,18 @@ class Services:
             self._check_id(symbol_id)
         floor = self._confidence(min_confidence)
         return impact.impact(self.workspaces.get(wid), symbol_id, diff, depth, floor, limit)
+
+    QUERY_VIEWS = query_views.VIEWS  # documented views and their columns, for the MCP tool text
+
+    def query_graph(self, wid: str, sql: str, limit: int = 100) -> dict[str, Any]:
+        """One read-only SELECT over the documented views of the index (ADR-51 addendum 2), capped by rows
+        and time; with the index freshness, as every agent tool."""
+        if not sql.strip():
+            raise CodeIthaxError("bad_request", "sql is empty")
+        if len(sql) > 20_000:
+            raise CodeIthaxError("bad_request", "sql over 20,000 characters")
+        ws = self.workspaces.get(wid)
+        return ws.store.query(sql, limit)
 
     def file_outline(self, wid: str, path: str) -> dict[str, Any]:
         store = self.workspaces.get(wid).store

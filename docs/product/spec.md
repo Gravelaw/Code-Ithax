@@ -385,7 +385,7 @@ The MCP server gives agents the same index the UI uses, through 28 tools, 4 reso
 | get\_tests\_for | symbol\_id | Tests with link type and last result | None |
 | list\_tests | last?, limit, offset | Discovered tests with their last result | None |
 | get\_code\_for\_test | test\_id | Linked symbols with link type, and covered symbols and lines (measured, stale) | None |
-| impact | symbol\_id or diff text (unified, new side as indexed), depth, min\_confidence, limit | Changed symbols, callers that reach them, entry points affected, and tests to run: changed tests, then coverage (stale marked), then static and naming links, then tests of callers (ADR-51 addendum) | None |
+| impact | symbol\_id or diff text (unified, new side as indexed), depth, min\_confidence, limit | Changed symbols, callers that reach them, entry points affected, and tests to run: changed tests, then coverage (stale marked), then static and naming links, then tests of callers; also `removed` (deleted code a test covered), `unread` (merge diffs) and `truncated` (ADR-51 addendum) | None |
 | coverage\_gaps | path\_prefix?, limit, offset | Functions and methods with no test link, with how many there are and how many are tested | None |
 | untested\_lines | path\_prefix?, limit, offset | Per measured file, the statement lines no test reaches, under the function around them, with statement and reached counts (ADR-39) | None |
 | get\_history | symbol\_id, limit | Commits and live edits for the symbol | None |
@@ -399,7 +399,7 @@ The MCP server gives agents the same index the UI uses, through 28 tools, 4 reso
 | save\_summary | path, markdown text | Draft ID, shown to the user for review | Writes a draft. Needs approval |
 | list\_entry\_points | kind?, path\_prefix?, limit, offset | Entry points (main, CLI command, HTTP route, test) with framework, detail and where each is declared (ADR-51) | None |
 | trace\_flow | entry\_id or symbol\_id, depth (1 to 5), min\_confidence, kinds?, limit | The flow from an entry point, or the flows through a symbol from each entry point that reaches it; steps marked covered, calls observed (ADR-51) | None |
-| query\_graph | read-only query over documented views, limit | Rows, capped by row and time limits | None |
+| query\_graph | one SQL `SELECT` over the documented views (`v_symbols`, `v_edges`, `v_files`, `v_entry_points`), limit | Columns and rows, at most 1,000 rows and 2 s, `truncated` (ADR-51 addendum 2) | None |
 | trace\_error | stack trace text, or test run or block run ID | Mapped error path, ranked suspects with reasons, linked tests and recent changes | Stores the error |
 
 A run\_block tool (run a function with given arguments) is off by default. Users turn it on per workspace.

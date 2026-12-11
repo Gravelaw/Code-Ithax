@@ -296,3 +296,60 @@ def test_a_helper_in_a_cpp_test_file_runs_that_files_tests(tmp_path: Path) -> No
         assert [(t["id"], t["reason"]) for t in out["tests"]] == [(test, "changed")]
     finally:
         services.close()
+
+
+def test_other_prefixes_renames_and_combined_diffs() -> None:
+    # diff.mnemonicPrefix (i/ w/ c/ o/) and --no-prefix: the paths come from the "diff --git" line.
+    mnemonic = "diff --git i/a.py w/a.py\n--- i/a.py\n+++ w/a.py\n@@ -2 +2 @@\n-x\n+y\n"
+    assert parse_diff(mnemonic) == {"a.py": {2}}
+    bare = "diff --git b/a.py b/a.py\n--- b/a.py\n+++ b/a.py\n@@ -2 +2 @@\n-x\n+y\n"
+    assert parse_diff(bare) == {"a.py": {2}}  # a/ b/ pair as usual
+    noprefix = "diff --git src/a.py src/a.py\n--- src/a.py\n+++ src/a.py\n@@ -2 +2 @@\n-x\n+y\n"
+    assert parse_diff(noprefix) == {"src/a.py": {2}}  # --no-prefix: the path is kept whole
+    top = "diff --git a.py a.py\n--- a.py\n+++ a.py\n@@ -2 +2 @@\n-x\n+y\n"
+    assert parse_diff(top) == {"a.py": {2}}
+    # A pure rename has no hunks: both names are named whole.
+    rename = "diff --git a/old.py b/new.py\nsimilarity index 100%\nrename from old.py\nrename to new.py\n"
+    assert parse_diff(rename) == {"old.py": {0}, "new.py": {0}}
+    # A combined (merge) diff is not read: the file is listed as such, not dropped.
+    combined = "diff --cc m.py\nindex 1,2..3\n--- a/m.py\n+++ b/m.py\n@@@ -1,1 -1,1 +1,1 @@@\n- a\n +b\n++c\n"
+    assert parse_diff(combined) == {"m.py": {-1}}
+
+
+def test_a_hunk_with_overstated_counts_ends_at_the_next_file() -> None:
+    text = (
+        "--- a/a.py\n+++ b/a.py\n@@ -1,9 +1,9 @@\n keep\n-old\n+new\n"  # claims 9 lines, has 3
+        "--- a/b.py\n+++ b/b.py\n@@ -4 +4 @@\n-p\n+q\n"
+    )
+    assert parse_diff(text) == {"a.py": {2}, "b.py": {4}}
+    again = "--- a/a.py\n+++ b/a.py\n@@ -1,9 +1,9 @@\n-old\n+new\n@@ -7 +7 @@\n-p\n+q\n"
+    assert parse_diff(again) == {"a.py": {1, 7}}
+    split = "--- a/a.py\n+++ b/a.py\n@@ -1,9 +1,9 @@\n-old\n+new\ndiff --git a/b.py b/b.py\n--- a/b.py\n+++ b/b.py\n"
+    assert parse_diff(split + "@@ -2 +2 @@\n-x\n+y\n") == {"a.py": {1}, "b.py": {2}}
+
+
+def test_coverage_of_removed_code_names_its_test_and_combined_files_are_listed(proj: tuple[Services, str]) -> None:
+    services, wid = proj
+    ws = services.workspaces.get(wid)
+    (ws.root / "app/store.py").write_text("def save():\n    return 1\n\nLIMIT = 3\n")  # write() removed
+    index_workspace(ws.root, ws.store)
+    diff = "--- a/app/store.py\n+++ b/app/store.py\n@@ -1,7 +1,4 @@\n def save():\n-    return write()\n+    return 1\n"
+    out = services.impact(wid, diff=diff + "diff --cc m.py\n@@@ -1 -1 +1 @@@\n")
+    assert out["removed"] == ["py:app/store.py:write"]
+    assert out["unread"] == ["m.py"] and "m.py" not in out["unindexed"]
+    first = out["tests"][0]
+    assert (first["id"].split("::")[1], first["reason"], first["stale"], first["via"]) == (
+        "test_other", "coverage", True, "py:app/store.py:write",
+    )  # fmt: skip
+    # Coverage into code removed from a file the diff does not name is not this change's.
+    other = services.impact(wid, diff="--- a/app/service.py\n+++ b/app/service.py\n@@ -4 +4 @@\n-x\n+y\n")
+    assert other["removed"] == [] and "test_other" not in [t["id"].split("::")[1] for t in other["tests"]]
+
+
+def test_the_limit_caps_changed_symbols_and_tests(proj: tuple[Services, str]) -> None:
+    services, wid = proj
+    gone = "--- a/app/store.py\n+++ /dev/null\n@@ -1,7 +0,0 @@\n-def save():\n"
+    out = services.impact(wid, diff=gone, depth=1, limit=2)
+    assert len(out["changed"]) == 2 and len(out["tests"]) <= 2 and out["truncated"] is True
+    full = services.impact(wid, diff=gone, depth=1)
+    assert len(full["changed"]) == 4 and full["truncated"] is False

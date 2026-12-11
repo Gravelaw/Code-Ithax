@@ -1548,3 +1548,22 @@ history is slow, so it cannot be redone on every request, and it must not run th
   links to a changed symbol, then `reachable` (linked to an affected caller, its own coverage ran one, or it is one itself; coverage is read test by test, never widened to a test file). `POST
   /impact` (body: the diff can be large) and MCP `impact`. Rules out: reading the diff's old side
   against an older index, and running git from the server to get the diff.
+  Paths come from the `diff --git` line: git's `a/` `b/` prefixes and `diff.mnemonicPrefix`'s `i/` `w/`
+  `c/` `o/` are stripped only when both names carry one (`--no-prefix` keeps paths whole). A hunk also
+  ends at the next `@@`, `diff ` line, or `---`/`+++`/`@@` run, so overstated counts cannot swallow the
+  next file. A pure rename names both paths whole; a combined (merge) diff is not read and its files are
+  listed as `unread`. Coverage rows whose symbol the index no longer has, in a file the diff names, are
+  code the change removed: their tests come under `coverage`, marked stale, and the symbols are listed
+  as `removed`. `limit` caps changed symbols, callers and tests alike; `truncated` says one was cut.
+- Addendum 2 (graph queries, MCP `query_graph`, `POST /query`): agents query the index in SQL over four
+  documented views: `v_symbols`, `v_edges`, `v_files` and `v_entry_points` (schema 28 adds the last
+  two). The query runs only in `codeithax.store`, on its own connection that opens `index.db` read-only
+  through a `mode=ro` URI with `query_only` set; `state.db` (user data) is never attached. A SQLite
+  authorizer allows only `SELECT` and recursive CTEs, reads only of those views (and the tables they
+  read on their behalf), and functions from an allowlist (no `load_extension`, no file or random-blob
+  functions); every other action is denied. Identifiers naming `sqlite_master` or `sqlite_schema` are
+  refused before the query is prepared. A progress handler stops a query after 2 s; at most 1,000 rows
+  (default 100), `truncated` when more were there; blobs come back as hex; SQL over 20,000 characters
+  is refused. Consequences: the views are the contract, so a table can change under them without
+  breaking agents' queries, and a view change needs an index schema bump. Rules out: writes of any
+  kind, `ATTACH`, `PRAGMA`, reading base tables directly, Cypher or another graph language.
