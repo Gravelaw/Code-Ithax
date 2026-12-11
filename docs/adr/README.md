@@ -26,3 +26,6 @@ checks in AGENTS.md "Code Review Rules" (ADR-26).
 | 29 | C++ symbols: overload tags, declarations and includes (two addenda, 2026-12-11) | [0013](0013-phase-0-foundation-decisions.md#adr-29-c-symbols-overload-tags-declarations-and-includes) |
 | 30 | Open in editor: links for VS Code and JetBrains, and the user's own command run without a shell | [0013](0013-phase-0-foundation-decisions.md#adr-30-open-in-editor-links-for-vs-code-and-jetbrains-and-the-users-own-command-run-without-a-shell) |
 | 31 | The Focus graph folds file and class boxes in place (narrows ADR-28) | [0013](0013-phase-0-foundation-decisions.md#adr-31-the-focus-graph-folds-file-and-class-boxes-in-place) |
+| 32 | pytest runs in the project's interpreter with our own plugin; test adapters are synchronous (addendum: registry; amendment 2: coverage) | [0013](0013-phase-0-foundation-decisions.md#adr-32-pytest-runs-in-the-projects-interpreter-with-our-own-plugin-test-adapters-are-synchronous) |
+| 33 | Tests link to code from the index on every pass; test status per symbol | [0013](0013-phase-0-foundation-decisions.md#adr-33-tests-link-to-code-from-the-index-on-every-pass-test-status-per-symbol) |
+| 34 | Per-test coverage is a job; lines are stored per test and symbol | [0013](0013-phase-0-foundation-decisions.md#adr-34-per-test-coverage-is-a-job-lines-are-stored-per-test-and-symbol) |

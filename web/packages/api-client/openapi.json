@@ -112,6 +112,28 @@
         ],
         "type": "object"
       },
+      "CoveredSymbolOut": {
+        "properties": {
+          "line_ratio": {
+            "type": "number"
+          },
+          "lines": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "symbol_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol_id",
+          "lines",
+          "line_ratio"
+        ],
+        "type": "object"
+      },
       "DefinitionOut": {
         "properties": {
           "column": {
@@ -1579,6 +1601,35 @@
           "offset",
           "kind",
           "lang"
+        ],
+        "type": "object"
+      },
+      "TestCoverageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CoveredSymbolOut"
+            },
+            "type": "array"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "test_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "test_id",
+          "run_id",
+          "items"
         ],
         "type": "object"
       },
@@ -3364,6 +3415,116 @@
           }
         },
         "summary": "List Tests"
+      }
+    },
+    "/api/v1/ws/{ws}/tests/coverage": {
+      "get": {
+        "description": "The lines one test ran in each symbol, from its last coverage run; unknown_test (404) when no\nsuch test was discovered, empty items when it was never measured.",
+        "operationId": "test_coverage_api_v1_ws__ws__tests_coverage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "test",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestCoverageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Coverage"
+      },
+      "post": {
+        "description": "Measure per-test coverage of tests by id, or of every test, as a tests.coverage job.",
+        "operationId": "measure_coverage_api_v1_ws__ws__tests_coverage_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "started_by",
+            "required": false,
+            "schema": {
+              "default": "user",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RunTests"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Measure Coverage"
       }
     },
     "/api/v1/ws/{ws}/tests/discover": {

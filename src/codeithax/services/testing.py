@@ -15,7 +15,7 @@ from typing import Any, Protocol
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.events import EventBus
 from codeithax.core.ids import SymbolIdError, make_id
-from codeithax.lang.base import RunOptions, SubProject, TestCase, TestResult
+from codeithax.lang.base import CoverageData, RunOptions, SubProject, TestCase, TestResult
 from codeithax.runner.jobs import JobContext, JobFailed
 from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import TestInfo, TestRow, now
@@ -35,6 +35,10 @@ class _Adapter(Protocol):
     def detect(self, project: SubProject) -> bool: ...
     def discover(self, project: SubProject, opts: RunOptions | None = None) -> list[TestCase]: ...
     def run(self, project: SubProject, tests: list[TestCase], opts: RunOptions) -> Iterator[TestResult]: ...
+    def run_with_coverage(self, project: SubProject, test: TestCase, opts: RunOptions) -> CoverageData | None: ...
+    def batch_coverage(
+        self, project: SubProject, tests: list[TestCase], opts: RunOptions
+    ) -> dict[str, CoverageData] | None: ...
 
 
 @dataclass(slots=True)
@@ -198,6 +202,89 @@ def _case(t: TestInfo) -> TestCase:
     return TestCase(t.runner_id, t.framework, t.file or "", t.line, params=t.params, error=error)
 
 
+def _symbol_lines(ws: Workspace, data: CoverageData) -> list[tuple[str, list[int], float]]:
+    """Covered lines by the innermost indexed symbol around each (a module holds lines outside its
+    functions and classes), with the share of the symbol's lines they are. Lines in files the index does
+    not have are dropped."""
+    spans = ws.store.symbol_spans(data)
+    hit: dict[str, set[int]] = {}
+    size: dict[str, int] = {}
+    for path, lines in data.items():
+        syms = sorted(spans.get(path, []), key=lambda s: s[2] - s[1])  # smallest span first
+        for line in lines:
+            sid = next((s for s, a, b in syms if a <= line <= b), None)
+            if sid is None:
+                continue
+            hit.setdefault(sid, set()).add(line)
+        for s, a, b in syms:
+            size[s] = b - a + 1
+    return [(s, sorted(ls), round(len(ls) / max(size[s], 1), 4)) for s, ls in sorted(hit.items())]
+
+
+def coverage(ws: Workspace, ctx: JobContext, test_ids: list[str] | None) -> dict[str, Any]:
+    """Measure the coverage of the given tests, or of every test of every framework the project uses, and
+    store each test's lines per symbol (TEST-03, ADR-34). A framework that measures a batch in one run
+    does; the others run each test alone. A framework that cannot run fails the job after the others."""
+    _check_trust(ws)
+    known, python = frameworks(ws)
+    stored = {t.id: t for t in ws.store.tests(limit=-1)[0] if t.state == "runnable"}
+    plan: dict[str, list[TestCase]] = {}
+    if test_ids is not None:
+        for tid in test_ids:
+            if tid in stored:
+                plan.setdefault(stored[tid].framework, []).append(_case(stored[tid]))
+    else:
+        plan = {n: [] for n, fw in known.items() if fw is not None and fw.adapter.detect(fw.project)}
+        if not plan and known[PYTEST] is None:
+            raise JobFailed(NO_PYTHON, "environment")
+    opts = RunOptions(timeout_s=3600, cancelled=ctx.cancelled)
+    errors: dict[str, str] = {}
+    measured = links = 0
+    for name, chosen in plan.items():
+        fw = known.get(name)
+        try:
+            if fw is None:
+                raise RuntimeError(NO_PYTHON if name == PYTEST else "no adapter for this framework")
+            mine = [_case(t) for t in stored.values() if t.framework == name]
+            remember = getattr(fw.adapter, "remember", None)
+            if callable(remember):
+                remember(fw.project, [_case(t) for t in ws.store.tests(name, limit=-1)[0]])
+            batch = fw.adapter.batch_coverage(fw.project, chosen, opts)
+            if batch is None:  # one run per test
+                batch = {}
+                for i, case in enumerate(chosen or mine):
+                    if ctx.cancelled():
+                        break
+                    one = fw.adapter.run_with_coverage(fw.project, case, opts)
+                    if one is not None:
+                        batch[case.id] = one
+                    ctx.progress(min((i + 1) / max(len(chosen or mine), 1), 0.99), f"{i + 1} tests measured")
+            for tid, data in batch.items():
+                found = _symbol_lines(ws, data)
+                ws.store.replace_coverage(f"{name}:{tid}", ctx.job_id, found)
+                measured, links = measured + 1, links + len(found)
+        except (RuntimeError, OSError) as e:
+            errors[name] = str(e)
+        if ctx.cancelled():
+            break
+    if errors and not ctx.cancelled():
+        raise _failed(errors)
+    return {"frameworks": sorted(plan), "python": python, "tests": measured, "links": links}
+
+
+def coverage_of(ws: Workspace, test_id: str) -> dict[str, Any]:
+    """The lines one test ran in each symbol, from its last coverage run."""
+    found, _ = ws.store.tests(ids=[test_id], limit=1)
+    if not found:
+        raise CodeIthaxError("unknown_test", f"no test {test_id}")
+    rows = ws.store.coverage_of(test_id)
+    return {
+        "test_id": test_id,
+        "run_id": rows[0][3] if rows else None,
+        "items": [{"symbol_id": s, "lines": lines, "line_ratio": ratio} for s, lines, ratio, _ in rows],
+    }
+
+
 def check_ids(ws: Workspace, test_ids: list[str]) -> None:
     if not 1 <= len(test_ids) <= 1000:
         raise CodeIthaxError("bad_request", "give 1 to 1000 test ids, or none to run every test")
@@ -309,7 +396,7 @@ def links_of(ws: Workspace, test_id: str) -> dict[str, Any]:
     own symbol, from a test class around it, and from its file's module, each with its best confidence."""
     found, _ = ws.store.tests(ids=[test_id], limit=1)
     if not found:
-        raise CodeIthaxError("not_found", f"no test {test_id}")
+        raise CodeIthaxError("unknown_test", f"no test {test_id}")
     t = found[0]
     sources = set(_stands_for(t))
     rank = {"low": 1, "medium": 2, "high": 3}

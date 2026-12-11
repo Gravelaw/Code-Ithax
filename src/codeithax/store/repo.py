@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import sys
 import threading
+from array import array
 from collections.abc import Collection, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -1543,6 +1545,37 @@ class Store:
             )
 
     # The last result is the last one written: rowids only grow, and INSERT OR REPLACE gives a new one.
+    def symbol_spans(self, paths: Collection[str]) -> dict[str, list[tuple[str, int, int]]]:
+        """Every symbol of the given files, modules included, as (id, start line, end line), by path."""
+        rows = self._read(
+            """SELECT fp.s, si.s, sy.start_line, sy.end_line FROM idx.symbols sy
+               JOIN idx.strs si ON si.id=sy.sid JOIN idx.files f ON f.id=sy.file_id
+               JOIN idx.strs fp ON fp.id=f.path_sid WHERE fp.s IN (SELECT value FROM json_each(?))""",
+            (json.dumps(sorted(paths)),),
+        )
+        out: dict[str, list[tuple[str, int, int]]] = {}
+        for r in rows:
+            out.setdefault(r[0], []).append((r[1], r[2], r[3]))
+        return out
+
+    def replace_coverage(self, test_id: str, run_id: str, links: Sequence[tuple[str, list[int], float]]) -> None:
+        """Replace one test's coverage (TEST-03, ADR-34): the lines it ran in each symbol, and the share of
+        the symbol's lines that is."""
+        with self.tx() as c:
+            c.execute("DELETE FROM coverage_links WHERE test_id=?", (test_id,))
+            c.executemany(
+                "INSERT INTO coverage_links(test_id, symbol_id, lines, line_ratio, run_id) VALUES (?,?,?,?,?)",
+                [(test_id, sid, pack_lines(lines), ratio, run_id) for sid, lines, ratio in links],
+            )
+
+    def coverage_of(self, test_id: str) -> list[tuple[str, list[int], float, str]]:
+        """One test's coverage as (symbol id, lines, line ratio, run id), by symbol id."""
+        rows = self._read(
+            "SELECT symbol_id, lines, line_ratio, run_id FROM coverage_links WHERE test_id=? ORDER BY symbol_id",
+            (test_id,),
+        )
+        return [(r[0], unpack_lines(r[1]), float(r[2]), r[3]) for r in rows]
+
     _LAST_RUN = "(SELECT {col} FROM test_runs r WHERE r.test_id=t.id ORDER BY r.rowid DESC LIMIT 1)"
 
     def tests(
@@ -1605,3 +1638,19 @@ class Store:
                 "INSERT INTO settings(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                 (key, value),
             )
+
+
+def pack_lines(lines: Iterable[int]) -> bytes:
+    """Sorted line numbers as little-endian unsigned 32-bit integers (ADR-34)."""
+    a = array("I", sorted(set(lines)))
+    if sys.byteorder == "big":
+        a.byteswap()
+    return a.tobytes()
+
+
+def unpack_lines(blob: bytes) -> list[int]:
+    a = array("I")
+    a.frombytes(blob)
+    if sys.byteorder == "big":
+        a.byteswap()
+    return a.tolist()
