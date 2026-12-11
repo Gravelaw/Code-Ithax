@@ -67,7 +67,7 @@ def test_selects_over_the_views(proj: tuple[Services, str]) -> None:
     [
         ("SELECT * FROM strs", "not the table strs"),
         ('SELECT * FROM "Symbols"', "not the table symbols"),
-        ("WITH v_symbols AS (SELECT * FROM refs) SELECT * FROM v_symbols", "not the table refs"),
+        ("WITH v_symbols AS (SELECT * FROM refs) SELECT * FROM v_symbols", "names a view"),
         ("SELECT name FROM sqlite_master", "not the table sqlite_master"),
         ("SELECT * FROM pragma_table_info('v_edges')", "query refused"),
         ("SELECT load_extension('x')", "query refused"),
@@ -131,3 +131,32 @@ async def test_mcp_rest_and_the_stdio_proxy_serve_queries(proj: tuple[Services, 
     await backend.client.aclose()
     assert seen[0].method == "POST" and seen[0].url.path == "/api/v1/ws/w/query"
     assert json.loads(seen[0].content) == {"sql": "SELECT 1, 2", "limit": 5}
+
+
+@pytest.mark.parametrize(
+    ("sql", "match"),
+    [
+        # A quote inside a comment must not hide the names after it.
+        ("WITH v_symbols AS (SELECT * -- '\nFROM strs --'\n) SELECT * FROM v_symbols", "names a view"),
+        ("WITH v_symbols(a, b) AS MATERIALIZED (SELECT 1, 2) SELECT * FROM v_symbols", "names a view"),
+        ("SELECT 1 -- '\n, (SELECT count(*) FROM codes) --'", "not the table codes"),
+        ("SELECT 1 /* ' */, (SELECT count(*) FROM \"strs\") /* ' */", "not the table strs"),
+        ("SELECT length(replace(printf('%.*c', 5000000, 'x'), 'x', 'xxxx'))", "too big"),
+    ],
+)
+def test_comments_view_named_ctes_and_huge_strings_are_refused(
+    proj: tuple[Services, str], sql: str, match: str
+) -> None:
+    services, wid = proj
+    with pytest.raises(CodeIthaxError, match=match):
+        services.query_graph(wid, sql)
+
+
+def test_an_alias_may_share_a_tables_name(proj: tuple[Services, str]) -> None:
+    services, wid = proj
+    out = services.query_graph(wid, "SELECT dst, count(*) AS edges FROM v_edges GROUP BY dst ORDER BY dst LIMIT 1")
+    assert out["columns"] == ["dst", "edges"]
+    # A string past the length cap is not built: printf gives NULL rather than allocating it.
+    assert services.query_graph(wid, "SELECT length(printf('%.*c', 300000000, 'x'))")["rows"] == [[None]]
+    named = services.query_graph(wid, "WITH s AS (SELECT * FROM v_symbols) SELECT count(*) AS n FROM s AS symbols")
+    assert named["rows"][0][0] > 0

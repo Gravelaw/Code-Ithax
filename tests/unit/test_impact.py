@@ -353,3 +353,17 @@ def test_the_limit_caps_changed_symbols_and_tests(proj: tuple[Services, str]) ->
     assert len(out["changed"]) == 2 and len(out["tests"]) <= 2 and out["truncated"] is True
     full = services.impact(wid, diff=gone, depth=1)
     assert len(full["changed"]) == 4 and full["truncated"] is False
+
+
+def test_git_headers_with_spaces_quotes_and_sql_comments() -> None:
+    spaced = "diff --git a/my file.py b/my file.py\n--- a/my file.py\n+++ b/my file.py\n@@ -2 +2 @@\n-x\n+y\n"
+    assert parse_diff(spaced) == {"my file.py": {2}}
+    quoted = (
+        'diff --git "a/caf\\303\\251.py" "b/caf\\303\\251.py"\n'
+        '--- "a/caf\\303\\251.py"\n+++ "b/caf\\303\\251.py"\n@@ -1 +1 @@\n-x\n+y\n'
+    )
+    assert parse_diff(quoted) == {"caf\u00e9.py": {1}}
+    # In a git diff every file starts with "diff --git": an SQL comment removed and added is not a header.
+    sql = "diff --git a/q.sql b/q.sql\n--- a/q.sql\n+++ b/q.sql\n@@ -1,2 +1,2 @@\n x\n--- c\n+++ d\n"
+    sql += "@@ -9 +9 @@\n-p\n+q\n"
+    assert parse_diff(sql) == {"q.sql": {2, 9}}

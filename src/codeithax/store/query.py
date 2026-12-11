@@ -33,8 +33,12 @@ FUNCTIONS = frozenset({
 # fmt: on
 MAX_ROWS = 1000
 _OK, _DENY = sqlite3.SQLITE_OK, sqlite3.SQLITE_DENY
-_STRINGS = re.compile(r"'(?:[^']|'')*'")
-_WORDS = re.compile(r'"((?:[^"]|"")*)"|`([^`]*)`|\[([^\]]*)\]|([A-Za-z_][A-Za-z0-9_]*)')
+_TOKENS = re.compile(
+    r"--[^\n]*|/\*.*?(?:\*/|\Z)|'(?:[^']|'')*'?"  # comments and strings: skipped
+    r'|"((?:[^"]|"")*)"?|`([^`]*)`?|\[([^\]]*)\]?|([A-Za-z_][A-Za-z0-9_$]*)|(\S)',
+    re.DOTALL,
+)
+MAX_LENGTH = 10_000_000  # bytes in one string or blob the query makes
 
 
 def _authorizer(action: int, a: str | None, b: str | None, db: str | None, inner: str | None) -> int:
@@ -42,20 +46,52 @@ def _authorizer(action: int, a: str | None, b: str | None, db: str | None, inner
         return _OK
     if action == sqlite3.SQLITE_READ:
         # A view, or a table one of the views reads; or no column at all (count(*), a CTE's rows), which reads
-        # no values. Tables are never named directly: run_query refuses their names first.
+        # no values. Tables are never named directly, nor CTEs named like views: run_query refuses those first.
         return _OK if a in VIEWS or inner in VIEWS or b == "" else _DENY
     if action == sqlite3.SQLITE_FUNCTION:
         return _OK if (b or "").lower() in FUNCTIONS else _DENY
     return _DENY
 
 
-def _names(sql: str) -> set[str]:
-    """Identifiers in ``sql``, quoted ones unquoted, outside string literals, lower-cased."""
-    out: set[str] = set()
-    for m in _WORDS.finditer(_STRINGS.sub("''", sql)):
-        word = next(g for g in m.groups() if g is not None)
-        out.add(word.replace('""', '"').lower())
+def _tokens(sql: str) -> list[tuple[str, bool]]:
+    """(text, is_identifier) for each token outside comments and string literals; identifiers unquoted
+    and lower-cased."""
+    out: list[tuple[str, bool]] = []
+    for m in _TOKENS.finditer(sql):
+        word = next((g for g in m.groups()[:4] if g is not None), None)
+        if word is not None:
+            out.append((word.replace('""', '"').lower(), True))
+        elif m.group(5) is not None:
+            out.append((m.group(5), False))
     return out
+
+
+def _refused(sql: str, tables: set[str]) -> str | None:
+    """A reason to refuse ``sql`` before it runs: it reads a table by name rather than a view (a name not
+    preceded by ``AS``, which would make it an alias), or defines a CTE or window named like a view,
+    whose reads the authorizer would take for the view's own."""
+    toks = _tokens(sql)
+    for k, (word, ident) in enumerate(toks):
+        if not ident:
+            continue
+        if word in tables and not (k and toks[k - 1] == ("as", True)):
+            return f"query the views ({', '.join(VIEWS)}), not the table {word}"
+        if word in VIEWS:
+            n = k + 1
+            if n < len(toks) and toks[n] == ("(", False):  # a CTE's column list
+                depth = 0
+                while n < len(toks):
+                    depth += {"(": 1, ")": -1}.get(toks[n][0], 0) if not toks[n][1] else 0
+                    n += 1
+                    if depth == 0:
+                        break
+            if n < len(toks) and toks[n] == ("as", True):
+                n += 1
+                while n < len(toks) and toks[n] in (("not", True), ("materialized", True)):
+                    n += 1
+                if n < len(toks) and toks[n] == ("(", False):
+                    return f"{word} names a view: give the CTE another name"
+    return None
 
 
 def run_query(index_path: Path, sql: str, limit: int = 100, seconds: float = 2.0) -> dict[str, Any]:
@@ -67,10 +103,11 @@ def run_query(index_path: Path, sql: str, limit: int = 100, seconds: float = 2.0
     conn = sqlite3.connect(f"{index_path.as_uri()}?mode=ro", uri=True, check_same_thread=False)
     try:
         conn.execute("PRAGMA query_only=ON")
+        conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_LENGTH)
         tables = {str(r[0]).lower() for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        named = sorted(_names(sql) & (tables | {"sqlite_master", "sqlite_schema", "sqlite_temp_master"}))
-        if named:
-            raise CodeIthaxError("bad_request", f"query the views ({', '.join(VIEWS)}), not the table {named[0]}")
+        reason = _refused(sql, tables | {"sqlite_master", "sqlite_schema", "sqlite_temp_master"})
+        if reason:
+            raise CodeIthaxError("bad_request", reason)
         deadline = time.monotonic() + seconds
         conn.set_progress_handler(lambda: int(time.monotonic() > deadline), 10_000)
         conn.set_authorizer(_authorizer)

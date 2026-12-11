@@ -1552,7 +1552,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
   `c/` `o/` are stripped only when both names carry one (`--no-prefix` keeps paths whole). A hunk also
   ends at the next `@@`, `diff ` line, or `---`/`+++`/`@@` run, so overstated counts cannot swallow the
   next file. A pure rename names both paths whole; a combined (merge) diff is not read and its files are
-  listed as `unread`. Coverage rows whose symbol the index no longer has, in a file the diff names, are
+  listed as `unread`. In a git diff every file starts with `diff --git`, so only plain `diff -u` output
+  is checked for headers inside a hunk. Coverage rows whose symbol the index no longer has, in a file the diff names, are
   code the change removed: their tests come under `coverage`, marked stale, and the symbols are listed
   as `removed`. `limit` caps changed symbols, callers and tests alike; `truncated` says one was cut.
 - Addendum 2 (graph queries, MCP `query_graph`, `POST /query`): agents query the index in SQL over four
@@ -1561,8 +1562,10 @@ history is slow, so it cannot be redone on every request, and it must not run th
   through a `mode=ro` URI with `query_only` set; `state.db` (user data) is never attached. A SQLite
   authorizer allows only `SELECT` and recursive CTEs, reads only of those views (and the tables they
   read on their behalf), and functions from an allowlist (no `load_extension`, no file or random-blob
-  functions); every other action is denied. Identifiers naming `sqlite_master` or `sqlite_schema` are
-  refused before the query is prepared. A progress handler stops a query after 2 s; at most 1,000 rows
+  functions); every other action is denied. Before the query is prepared, its tokens (comments and
+  strings skipped) are checked: a table of `index.db` or `sqlite_master` named other than as an `AS`
+  alias is refused, and so is a CTE or window named like a view, since SQLite reports a CTE's reads
+  under its name as it does a view's. Strings and blobs are capped at 10 MB (`SQLITE_LIMIT_LENGTH`). A progress handler stops a query after 2 s; at most 1,000 rows
   (default 100), `truncated` when more were there; blobs come back as hex; SQL over 20,000 characters
   is refused. Consequences: the views are the contract, so a table can change under them without
   breaking agents' queries, and a view change needs an index schema bump. Rules out: writes of any

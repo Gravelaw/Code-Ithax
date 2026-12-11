@@ -54,7 +54,23 @@ def _path(header: str, prefixed: bool = True) -> str | None:
     name = _unquote(name) if name.startswith('"') else name.split("\t", 1)[0].strip()
     if name == "/dev/null":
         return None
-    return name[2:] if prefixed and name[1:2] == "/" and name[0] in _PREFIXES else name
+    return name[2:] if prefixed and _has_prefix(name) else name
+
+
+def _has_prefix(name: str) -> bool:
+    return len(name) > 2 and name[1] == "/" and name[0] in _PREFIXES
+
+
+_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|[^ ]+')
+
+
+def _git_prefixed(names: str) -> bool:
+    """Whether both names of a ``diff --git`` line carry a prefix (``--no-prefix`` gives none). Names
+    with spaces are not quoted by git, so any split at a space where both halves carry one will do."""
+    if '"' in names:
+        pair = [_unquote(t) if t.startswith('"') else t for t in _TOKEN.findall(names)]
+        return len(pair) == 2 and all(_has_prefix(n) for n in pair)
+    return any(_has_prefix(names[:i]) and _has_prefix(names[i + 1 :]) for i, c in enumerate(names) if c == " ")
 
 
 def _starts_file(rows: list[str], i: int) -> bool:
@@ -78,11 +94,11 @@ def parse_diff(text: str) -> dict[str, set[int]]:
     old: str | None = None
     lines: set[int] | None = None
     at = old_left = new_left = 0
-    prefixed = True
+    prefixed, git = True, False  # git: "diff --git" lines start every file, so headers need no guessing
     gap: set[int] = set()  # lines either side of removals not (yet) replaced by added lines
     rows = [line.removesuffix("\r") for line in text.split("\n")]  # not splitlines(): \f is text
     for i, raw in enumerate(rows):
-        if (old_left > 0 or new_left > 0) and (raw.startswith(("@@", "diff ")) or _starts_file(rows, i)):
+        if (old_left > 0 or new_left > 0) and (raw.startswith(("@@", "diff ")) or (not git and _starts_file(rows, i))):
             old_left = new_left = 0  # the counts overstated the hunk
             if lines is not None:
                 lines |= gap
@@ -108,8 +124,7 @@ def parse_diff(text: str) -> dict[str, set[int]]:
             files.setdefault(raw.split(" ", 2)[2].strip(), set()).add(_UNREAD)
             lines = None
         elif raw.startswith("diff --git "):
-            pair = raw[11:].split(" ")
-            prefixed = len(pair) == 2 and all(p[1:2] == "/" and p[0] in _PREFIXES for p in pair)
+            prefixed, git = _git_prefixed(raw[11:]), True
             lines = None
         elif raw.startswith(("rename from ", "rename to ")):
             files.setdefault(_path(raw.split(" ", 2)[2], prefixed=False) or "", set()).add(_WHOLE)
