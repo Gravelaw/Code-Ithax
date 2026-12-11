@@ -43,7 +43,8 @@ MAX_BYTES = 8_000_000  # text and blob bytes in all the rows returned: past it t
 
 
 def _shown_tables(conn: sqlite3.Connection) -> set[str]:
-    """Tables the views read: a count of their rows, which a count over a view gives anyway, is no secret."""
+    """Tables the views read. SQLite flattens a count over a view into a column-less read of them, so the
+    authorizer allows those reads; a table no view reads (``meta``, ``sqlite_master``) stays refused."""
     seen: set[str] = set()
 
     def note(action: int, a: str | None, b: str | None, db: str | None, inner: str | None) -> int:
@@ -115,16 +116,38 @@ def _defines(toks: list[tuple[str, str]], n: int) -> bool:
 
 
 def _refused(sql: str, tables: set[str]) -> str | None:
-    """A reason to refuse ``sql`` before it runs: it names a table rather than a view (an identifier not
-    preceded by ``AS``, which would make it an alias; a string naming one is left to the authorizer, as a
-    string can as well be a value such as ``kind IN ('imports')``), or defines a CTE or window named like
-    a view, whose reads the authorizer would take for the view's own."""
+    """A reason to refuse ``sql`` before it runs: it names a table rather than a view, or defines a CTE or
+    window named like a view, whose reads the authorizer would take for the view's own.
+
+    An identifier names a table anywhere but as an ``AS`` alias. A string names one where a table can
+    stand: after ``FROM``, ``JOIN`` or a dot, after a comma or ``(`` outside a value list, and SQLite takes
+    a string there as a name. A join through one would compare its columns unseen by the authorizer
+    (``USING``, ``NATURAL``). Inside the parentheses of an ``IN`` list or a function call a string is a
+    value (``kind IN ('imports')``), unless a ``SELECT`` starts there."""
     toks = _tokens(sql)
+    table_ctx = [True]  # per parenthesis depth: whether a table can stand after a comma or "(" there
     for k, (word, kind) in enumerate(toks):
+        before = toks[k - 1] if k else None
         if kind == _PUNCT:
+            if word == "(":
+                opens_table = before in (("from", _ID), ("join", _ID)) or (
+                    before in ((",", _PUNCT), ("(", _PUNCT)) and table_ctx[-1]
+                )
+                table_ctx.append(opens_table)
+            elif word == ")" and len(table_ctx) > 1:
+                table_ctx.pop()
             continue
-        if kind == _ID and word in tables and not (k and toks[k - 1] == ("as", _ID)):
-            return f"query the views ({', '.join(VIEWS)}), not the table {word}"
+        if kind == _ID and word == "select":
+            table_ctx[-1] = True
+        if word in tables:
+            if kind == _ID:
+                named = before != ("as", _ID)
+            else:
+                named = before in (("from", _ID), ("join", _ID), (".", _PUNCT)) or (
+                    before in ((",", _PUNCT), ("(", _PUNCT)) and table_ctx[-1]
+                )
+            if named:
+                return f"query the views ({', '.join(VIEWS)}), not the table {word}"
         if word in VIEWS and _defines(toks, k + 1):
             return f"{word} names a view: give the CTE another name"
     return None
