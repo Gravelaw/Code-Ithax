@@ -188,7 +188,7 @@ export function OverviewScreen() {
             ? `This folder has more than ${DIRECT_LIMIT} files below it, so some of its own files with the fewest symbols may not be listed.`
             : level === "folder"
               ? `Only the ${graph.data.nodes.length} folders with the most symbols are shown. Open a folder in the path, or type a path above, to see the rest.`
-              : `Only the ${graph.data.nodes.length} files with the most symbols are shown. Open a folder box, or type a deeper path above, to see the rest.`}
+              : `Only the ${graph.data.nodes.length} files with the most symbols are shown. Switch to Folders, or type a folder path above, and open a folder box to see the files in it.`}
         </p>
       )}
       {drawn && drawn.placed.length > 0 && !asTable && (
