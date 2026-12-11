@@ -5,6 +5,7 @@ import { must, useApi } from "../api.tsx";
 import type { FileItem } from "../model.ts";
 import { paletteKey } from "../shell/Shell.tsx";
 import { useWorkspace } from "../workspace.ts";
+import { CodeSnippets } from "./explorer/CodeSnippets.tsx";
 import { FileTree } from "./explorer/FileTree.tsx";
 import { type Filters, FocusFilters, isNarrowed, NO_FILTERS } from "./explorer/FocusFilters.tsx";
 import { FocusGraph } from "./explorer/FocusGraph.tsx";
@@ -44,6 +45,8 @@ export function ExplorerScreen() {
   const [expanded, setExpanded] = useState(new Set<string>());
   // One set of filters for the focus graph, the file tree and the inspector lists (Screens.md "Filter bar").
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  // The code of each use sits beside the graph (ADPT-06) until the person hides it.
+  const [codeShown, setCodeShown] = useState(true);
   const select = (id: string) => navigate({ to: "/explorer", search: { symbol: id } });
   const ws = workspace?.id;
   const langs = [...new Set((files.data ?? []).map((f) => f.lang))].sort();
@@ -86,7 +89,18 @@ export function ExplorerScreen() {
           <SymbolSearch ws={ws} langs={langs} selected={symbol} onSelect={select} />
           {/* The bar stays while a filter is on, so the tree it narrows can always be cleared. */}
           {(symbol || isNarrowed(filters)) && <FocusFilters value={filters} langs={langCounts} onChange={setFilters} />}
-          {symbol && <FocusGraph ws={ws} id={symbol} filters={filters} onSelect={select} />}
+          {symbol && (
+            <div className={codeShown ? "cx-graph-code" : undefined}>
+              <FocusGraph
+                ws={ws}
+                id={symbol}
+                filters={filters}
+                onSelect={select}
+                code={{ shown: codeShown, onChange: setCodeShown }}
+              />
+              {codeShown && <CodeSnippets ws={ws} id={symbol} filters={filters} langs={langs} onSelect={select} />}
+            </div>
+          )}
         </>
       ) : failed ? (
         <p className="cx-empty">Could not load the workspace list. Reload to try again.</p>

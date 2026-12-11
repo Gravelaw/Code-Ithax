@@ -33,7 +33,9 @@ export function distinctLabels(parents: string[]): { parent: string; label: stri
     if ((seen.get(label) ?? 0) < 2) return { parent, label };
     const qual = parent.slice(parent.indexOf(":", parent.indexOf(":") + 1) + 1).split("/")[0] ?? "";
     const tag = qual.includes("#") ? qual.slice(qual.indexOf("#") + 1) : "";
-    return { parent, label: tag ? `${label}(${tag})` : label };
+    // The tag is a hash of the parameter types (core/ids.py), not a parameter list, so it is not
+    // written like one.
+    return { parent, label: tag ? `${label} · ${tag}` : label };
   });
 }
 

@@ -125,11 +125,14 @@ export function FocusGraph({
   id,
   filters,
   onSelect,
+  code,
 }: {
   ws: string;
   id: string;
   filters: Filters;
   onSelect: (id: string) => void;
+  /** Whether the code of each use shows beside the graph (ADPT-06), and how to change that. */
+  code?: { shown: boolean; onChange: (shown: boolean) => void };
 }) {
   const api = useApi();
   const [hops, setHops] = useState<Hops>("1"); // Screens.md: the focus graph opens at 1 step
@@ -197,6 +200,11 @@ export function FocusGraph({
         <ToggleButton isSelected={asTable} onChange={setAsTable} className="cx-button">
           {asTable ? "Show as graph" : "Show as table"}
         </ToggleButton>
+        {code && (
+          <ToggleButton isSelected={code.shown} onChange={code.onChange} className="cx-button">
+            {code.shown ? "Hide code" : "Show code"}
+          </ToggleButton>
+        )}
       </div>
       {focus.isError && <p className="cx-empty">Could not load the focus graph. {focus.error.message}</p>}
       {f?.truncated && (
