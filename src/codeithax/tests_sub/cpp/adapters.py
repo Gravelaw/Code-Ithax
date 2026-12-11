@@ -36,6 +36,7 @@ import re
 import shutil
 import tempfile
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 from codeithax.core.logging import get_logger
@@ -286,7 +287,7 @@ class _ExecutableAdapter(CppAdapter):
         test yields one result; a test its executable did not report is an ``error``, and so is one
         whose executable CTest no longer runs as this framework's, in one place inside the project
         (stored tests are checked again: the build may have changed since they were found)."""
-        cases = tests or self.discover(project, opts)
+        cases = [_named(c) for c in tests] or self.discover(project, opts)
         build = build_folder(project) or project.root
         yield from (TestResult(c.id, "error", 0, c.error) for c in cases if c.error)
         by_exe: dict[Path, list[TestCase]] = {}
@@ -320,6 +321,7 @@ class _ExecutableAdapter(CppAdapter):
         build = build_folder(project)
         if build is None:
             return None
+        test = _named(test)
         exe = self._exe(project, test)
         drop = {c.file for c in self._discovered(project, opts)} | {test.file}
         if _kind(project, self._executables(project, build, opts, {_key(project, exe)}), exe) != self.framework:
@@ -413,7 +415,7 @@ class CTestAdapter(CppAdapter):
         return cases
 
     def run(self, project: SubProject, tests: list[TestCase], opts: RunOptions) -> Iterator[TestResult]:
-        cases = tests or self.discover(project, opts)
+        cases = [_named(c) for c in tests] or self.discover(project, opts)
         if not cases:  # no -R would run every test, those of the other two adapters too
             return
         build = build_folder(project) or project.root
@@ -431,6 +433,7 @@ class CTestAdapter(CppAdapter):
         build = build_folder(project)
         if build is None:
             return None
+        test = _named(test)
         entry = next((e for e in self._ctest(project, build, opts) if e.name == test.name), None)
         exe = _program(entry, build) if entry is not None else None
         if exe is None or fmt.rel(str(exe), project.root) is None:  # a tool outside the project: no coverage to read
@@ -445,6 +448,15 @@ class CTestAdapter(CppAdapter):
             if res.timed_out or not report.is_file():
                 return None
             return self._collect(tmp, exe, project, build, drop, opts)
+
+
+def _named(case: TestCase) -> TestCase:
+    """``case`` with the name it runs by. A stored test comes back without one (the store keeps its ID,
+    not its name), and the name is the ID after its executable's ``::`` (``ctest::`` for CTest)."""
+    if case.name:
+        return case
+    prefix = f"{case.params.get('executable') or fmt.CTEST}::"
+    return replace(case, name=case.id[len(prefix) :]) if case.id.startswith(prefix) else case
 
 
 def _program(entry: fmt.CTestEntry, build: Path) -> Path | None:

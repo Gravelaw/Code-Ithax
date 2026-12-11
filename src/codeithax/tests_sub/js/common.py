@@ -163,7 +163,11 @@ def istanbul_lines(data: dict[str, Any], root: Path) -> CoverageData:
     """Covered lines per file from an Istanbul `coverage-final.json` (all three runners write it).
 
     A line counts as covered when a statement that starts on it ran, as Istanbul's own line
-    summary counts. Files outside `root` and in node_modules are dropped."""
+    summary counts. V8 coverage turned into Istanbul's form line by line (c8, Jest's v8 provider)
+    makes every line a statement and counts a whole range as run, so two cuts keep its answer to
+    code that ran: a line inside a function that was never called is not covered (its header line
+    falls in the module's range, which ran), and nor is a blank or `//` comment line. Files outside
+    `root` and in node_modules are dropped."""
     out: CoverageData = {}
     for key, entry in data.items():
         if not isinstance(entry, dict):
@@ -178,9 +182,35 @@ def istanbul_lines(data: dict[str, Any], root: Path) -> CoverageData:
             for sid, loc in smap.items()
             if counts.get(sid, 0) > 0 and loc.get("start", {}).get("line") is not None
         }
+        lines -= _never_called(entry) | _no_code(root / file)
         if lines:
             out[file] = sorted(lines)
     return out
+
+
+def _never_called(entry: dict[str, Any]) -> set[int]:
+    """The lines of every function the run never called: nothing in one ran (a function nested in
+    it cannot run either)."""
+    calls = entry.get("f") or {}
+    out: set[int] = set()
+    for fid, fn in (entry.get("fnMap") or {}).items():
+        loc = fn.get("loc") if isinstance(fn, dict) else None
+        if calls.get(fid, 1) != 0 or not isinstance(loc, dict):
+            continue
+        try:
+            out.update(range(int(loc["start"]["line"]), int(loc["end"]["line"]) + 1))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+def _no_code(path: Path) -> set[int]:
+    """Blank and `//` comment lines of a source file (none when it cannot be read)."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return set()
+    return {n for n, line in enumerate(text.splitlines(), 1) if not line.strip() or line.lstrip().startswith("//")}
 
 
 def package_json(root: Path) -> dict[str, Any]:

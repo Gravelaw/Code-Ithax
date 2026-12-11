@@ -661,3 +661,14 @@ def test_a_probe_answer_is_kept_per_place(fake: Fake, project: SubProject) -> No
     GoogleTestAdapter(project.root).discover(project)
     probes = [c for c in fake.calls if c["cmd"][0].endswith("calc_gtest") and "--gtest_list_tests" in c["cmd"]]
     assert len(probes) == 2 and {c["cwd"] for c in probes} == {work}  # asked again there, then listed
+
+
+def test_a_stored_test_gets_back_the_name_it_runs_by() -> None:
+    # The store keeps a test's ID, not its name: a chosen run or a coverage run passes it without one.
+    gtest = Case("build/t::Calc.Adds", "googletest", "t.cpp", 2, params={"executable": "build/t"})
+    assert adapters._named(gtest).name == "Calc.Adds"
+    catch = Case("build/c::a::b", "catch2", "c.cpp", 2, params={"executable": "build/c"})
+    assert adapters._named(catch).name == "a::b"  # a Catch2 name may hold "::" itself
+    assert adapters._named(Case("ctest::adds", "ctest", "CMakeLists.txt", 9)).name == "adds"
+    named = Case("build/t::X.Y", "googletest", "t.cpp", 2, name="X.Y", params={"executable": "build/t"})
+    assert adapters._named(named) is named

@@ -1,0 +1,5 @@
+{
+  "name": "g2-jest",
+  "private": true,
+  "devDependencies": { "jest": "^30.5.2" }
+}
