@@ -57,7 +57,7 @@ class Watcher:
         self.rules = IgnoreRules(root)
         # Base configs with other names (and configs a reference names): read on a thread of their own
         # when the watch starts and after a config or ignore file changes, never on the watcher's thread.
-        self._extended: set[str] = set()
+        self._extended: set[str] | None = set()  # None: the last read failed
         self._extended_ready = threading.Event()
         self._extended_lock = threading.Lock()
         self._extended_gen = 0
@@ -136,11 +136,12 @@ class Watcher:
             self._extended_ready.clear()
 
         def work() -> None:
+            found: set[str] | None
             try:
                 found = extended_configs(self.root, rules)
             except Exception:
                 log.exception("reading the configs of %s failed", self.root)
-                found = set()
+                found = None  # every .json counts as a config until a read succeeds
             with self._extended_lock:
                 if gen == self._extended_gen:  # a later change started a newer read
                     self._extended = found
@@ -150,11 +151,15 @@ class Watcher:
 
     def _is_extended(self, rel: str) -> bool:
         """Whether a .json path is a config that a tsconfig extends or references. When the set is still
-        being read after a wait, it is taken for one: a needless full pass is better than a missed one."""
+        being read after a wait, or its read failed, it is taken for one: a needless full pass is better
+        than a missed one."""
         if not self._extended_gen:  # not started (a test drives the filter directly)
             self._load_extended()
         if not self._extended_ready.wait(self.CONFIG_WAIT_S):  # only a .json event right after a change waits
             log.warning("%s: the config set is still being read; %s is treated as a config", self.root, rel)
+            return True
+        if self._extended is None:  # the last read failed: try again, and count this one meanwhile
+            self._load_extended()
             return True
         return rel in self._extended
 

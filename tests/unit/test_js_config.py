@@ -326,3 +326,22 @@ def test_a_slow_config_read_counts_a_json_change_as_a_config(tmp_path: Path, mon
         assert w._batch({(watchfiles.Change.modified, str(root / "base.json"))}) is None
     finally:
         release.set()
+
+
+def test_a_failed_config_read_counts_a_json_change_as_a_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "p"
+    _write(root, {"tsconfig.json": '{"extends": "./base.json"}', "base.json": "{}"})
+    calls: list[int] = []
+
+    def failing(root: Path, rules: IgnoreRules | None = None) -> set[str]:
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError("disk went away")
+        return {"base.json"}
+
+    monkeypatch.setattr(watcher_mod, "extended_configs", failing)
+    w = Watcher(root, lambda _paths: None)
+    assert w._batch({(watchfiles.Change.modified, str(root / "base.json"))}) is None  # failed: a config
+    assert w._extended_ready.wait(5)  # the failure started a new read, which succeeds
+    assert w._batch({(watchfiles.Change.modified, str(root / "other.json"))}) == {"other.json"}
+    assert w._batch({(watchfiles.Change.modified, str(root / "base.json"))}) is None

@@ -674,12 +674,13 @@ def test_compile_database_folders(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     from codeithax.index.cpp_config import CppConfig, is_compile_db, read_cpp_config
 
     assert read_cpp_config(tmp_path) == CppConfig()
-    (tmp_path / "compile_commands.json").write_text(
-        '[{"directory": "' + str(tmp_path) + '", "file": "a.cpp",'
-        ' "command": "g++ -Iinclude -I /elsewhere -idirafter gen -iquote src --include-directory third -c a.cpp"},'
-        ' {"directory": "' + str(tmp_path / "sub") + '", "arguments": ["clang++", "--include-directory=../include"]},'
-        ' "junk"]'
-    )
+    command = "g++ -Iinclude -I /elsewhere -idirafter gen -iquote src --include-directory third -c a.cpp"
+    db = [
+        {"directory": str(tmp_path), "file": "a.cpp", "command": command},
+        {"directory": str(tmp_path / "sub"), "arguments": ["clang++", "--include-directory=../include"]},
+        "junk",
+    ]
+    (tmp_path / "compile_commands.json").write_text(__import__("json").dumps(db))
     cfg = read_cpp_config(tmp_path)
     assert (cfg.quote, cfg.angle, cfg.database) == (["src"], ["include", "gen", "third"], True)
     assert CppConfig.from_json(cfg.to_json()) == cfg
@@ -688,6 +689,8 @@ def test_compile_database_folders(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
 
     command = 'cl.exe /c -I"C:\\sdk\\inc" -I include\\win "a b.cpp"'
     assert _args({"command": command}) == ["cl.exe", "/c", "-IC:\\sdk\\inc", "-I", "include\\win", "a b.cpp"]
+    posix = 'g++ -DV=\\"1\\" -I/my\\ dir/inc -I"/a b/inc" -c a.cpp'
+    assert _args({"command": posix}) == ["g++", '-DV="1"', "-I/my dir/inc", "-I/a b/inc", "-c", "a.cpp"]
 
     def other_drive(path: str, start: str) -> str:
         raise ValueError("path is on mount 'D:', start on mount 'C:'")

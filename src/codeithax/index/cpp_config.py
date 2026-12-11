@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import posixpath
+import re
 import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -59,14 +60,18 @@ class CppConfig:
         return cls(list(data["quote"]), list(data["angle"]), bool(data["database"]))
 
 
+_DRIVE = re.compile(r"(?<![A-Za-z])[A-Za-z]:\\")
+
+
 def _args(entry: dict[str, Any]) -> list[str]:
     args = entry.get("arguments")
     if isinstance(args, list):
         return [a for a in args if isinstance(a, str)]
     command = entry.get("command")
     if isinstance(command, str):
-        # A Windows database writes `-IC:\\ws\\include`: POSIX splitting would drop the backslashes.
-        windows = "\\" in command
+        # A Windows database names a drive (`-IC:\ws\include`), and POSIX splitting would drop its
+        # backslashes; elsewhere a backslash is a POSIX escape (`-I/my\ dir`, `-DV=\"1\"`).
+        windows = _DRIVE.search(command) is not None
         try:
             words = shlex.split(command, posix=not windows)
         except ValueError:
