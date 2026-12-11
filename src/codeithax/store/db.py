@@ -56,12 +56,18 @@ INDEX_SCHEMA_VERSION = 21
 # 21: index symbols_qualname. The C++ adapter extracts different facts (ADR-29 addendum): overload tags
 #     without top-level cv, locals and data members hide outer functions, `void e() {};` is a definition,
 #     `int C::s` and `typedef ... *P`; the store settles kinds of out-of-line definitions.
-STATE_SCHEMA_VERSION = 1
+STATE_SCHEMA_VERSION = 2  # 2: index on test_runs(test_id), for each test's last result
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete
 
 # Ordered migrations for state.db: version -> function. Version 1 is the base schema.
 StateMigration = Callable[[sqlite3.Connection], None]
-STATE_MIGRATIONS: dict[int, StateMigration] = {}
+
+
+def _state_v2(conn: sqlite3.Connection) -> None:
+    conn.execute("CREATE INDEX IF NOT EXISTS test_runs_by_test ON test_runs(test_id)")
+
+
+STATE_MIGRATIONS: dict[int, StateMigration] = {2: _state_v2}
 
 
 class StoreError(RuntimeError):

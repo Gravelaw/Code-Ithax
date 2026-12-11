@@ -31,11 +31,12 @@ def _venv_python(folder: Path) -> Path | None:
 
 
 def _ours(python: Path) -> bool:
-    """Whether ``python`` is in Code-Ithax's own environment. A venv's python is a link to the base
-    interpreter, so the check uses the path as given, never the resolved one."""
-    own = Path(os.path.abspath(sys.prefix))
+    """Whether ``python`` is Code-Ithax's own interpreter: ours, or one in our environment's own scripts
+    folder. A venv's python is a link to the base interpreter, so paths are compared as given, never
+    resolved; an environment nested below ours (a conda env under the base) is not ours."""
     here = Path(os.path.abspath(python))
-    return here == Path(os.path.abspath(sys.executable)) or here.is_relative_to(own)
+    own = Path(os.path.abspath(sys.prefix))
+    return here == Path(os.path.abspath(sys.executable)) or here.parent in (own / "bin", own / "Scripts", own)
 
 
 def find_python(root: Path) -> PythonEnv | None:

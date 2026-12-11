@@ -47,6 +47,10 @@ class OpenWorkspace(BaseModel):
     root: str
 
 
+class RunTests(BaseModel):
+    test_ids: list[str] | None = None
+
+
 def _host_ok(host: str | None, port: int) -> bool:
     if not host:
         return False
@@ -147,6 +151,21 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
     async def precise(ws: str, started_by: str = "user") -> dict[str, Any]:
         """Upgrade Python call edges with Jedi (high confidence) as a background job."""
         return await call(services.start_precise, ws, started_by)
+
+    @app.post("/api/v1/ws/{ws}/tests/discover")
+    async def discover_tests(ws: str, started_by: str = "user") -> dict[str, Any]:
+        """Find the project's tests with its own interpreter, as a job (trusted workspaces only)."""
+        return await call(services.start_test_discovery, ws, started_by)
+
+    @app.post("/api/v1/ws/{ws}/tests/run")
+    async def run_tests(ws: str, body: RunTests | None = None, started_by: str = "user") -> dict[str, Any]:
+        """Run tests by id, or every test without ids, as a job; results stream as tests.result events."""
+        return await call(services.start_test_run, ws, body.test_ids if body else None, started_by)
+
+    @app.get("/api/v1/ws/{ws}/tests", response_model=m.TestsOut)
+    async def list_tests(ws: str, last: str | None = None, limit: int = 100, offset: int = 0) -> dict[str, Any]:
+        """Discovered tests with their last result; last=passed|failed|skipped|error|none filters on it."""
+        return await call(services.list_tests, ws, last, limit, offset)
 
     @app.get("/api/v1/ws/{ws}/files", response_model=m.FileStatusOut)
     async def file_status(ws: str, status: str | None = None, limit: int = 100, offset: int = 0) -> dict[str, Any]:
