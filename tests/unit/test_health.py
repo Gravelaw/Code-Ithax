@@ -79,14 +79,16 @@ async def test_health_counts(tmp_path: Path, services: Services) -> None:
     ws = services.workspaces.get(wid)
     with ws.store.tx() as c:
         c.execute(
-            "INSERT INTO notes(id, body, created_at, updated_at, anchor_state) VALUES ('n1', 'x', 't', 't', ?)",
-            ("needs_review",),
+            "INSERT INTO notes(id, body, created_at, updated_at, anchor_symbol, anchor_state) "
+            "VALUES ('n1', 'x', 't', 't', 'py:pkg/b.py:gone', 'needs_review')"
         )
     inside = services.project_health(wid, path_prefix="pkg/", limit=1)
     assert inside["path_prefix"] == "pkg" and inside["cycles"]["count"] == 1
     assert inside["unused"]["count"] == 2 and len(inside["unused"]["items"]) == 1  # limit cuts the list only
     assert inside["unreadable"]["count"] == 0 and inside["notes_needing_review"] == 1
     assert services.project_health(wid, path_prefix="other.py")["unused"]["count"] == 1
+    assert services.project_health(wid, path_prefix="other.py")["notes_needing_review"] == 0  # a note in pkg/
+    assert services.project_health(wid, path_prefix="other.py")["notes_needing_review"] == 0  # a note in pkg/
     with pytest.raises(CodeIthaxError) as e:
         services.project_health(wid, limit=0)
     assert e.value.code == "bad_request"

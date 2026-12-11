@@ -85,6 +85,7 @@ class RemoteBackend:
         "test_history": ("GET", "/api/v1/ws/{workspace}/tests/history"),
         "stats_trend": ("GET", "/api/v1/ws/{workspace}/stats/trend"),
         "project_health": ("GET", "/api/v1/ws/{workspace}/stats/health"),
+        "list_notes": ("GET", "/api/v1/ws/{workspace}/notes"),
         "agent_run_tests": ("POST", "/api/v1/ws/{workspace}/tests/agent-run"),
     }
     # Methods whose arguments go in a JSON body (test ids may hold commas).
@@ -429,6 +430,25 @@ def build_mcp(backend: Backend) -> MCPServer:
     )
     async def get_project_health(workspace: str, path_prefix: str = "", limit: int = 20) -> Any:
         return await backend.call("project_health", workspace=workspace, path_prefix=path_prefix, limit=limit)
+
+    @mcp.tool(
+        description="Notes people and agents left on symbols, newest first. Filter by symbol_id, status (open, "
+        "resolved), state (attached; moved: found again after a move or rename; needs_review: its symbol is gone), "
+        "author, tag and path_prefix (a folder or file). Each note has its Markdown body, tags and symbol."
+    )
+    async def list_notes(
+        workspace: str,
+        symbol_id: str = "",
+        status: str = "",
+        state: str = "",
+        author: str = "",
+        tag: str = "",
+        path_prefix: str = "",
+    ) -> Any:
+        return await backend.call(
+            "list_notes", workspace=workspace, symbol_id=symbol_id, status=status, state=state, author=author,
+            tag=tag, path_prefix=path_prefix,
+        )  # fmt: skip
 
     @mcp.tool(
         description="The discovered tests linked to a symbol, each with its last result, the best confidence of "
