@@ -33,6 +33,8 @@ function server(start: Note[]) {
   const broken = new Set<string>();
   // Ids whose next write fails with a server error.
   const failWrite = new Set<string>();
+  // When set, PATCHes wait until it settles.
+  const hold: { gate?: Promise<void> } = {};
   // The inner blocks of Shape.area, as the server reads them now.
   const blocks = [
     { path: "for[1]", kind: "for", start_line: 4, end_line: 6 },
@@ -123,6 +125,7 @@ function server(start: Note[]) {
       notes.splice(i, 1);
       return json(204, null);
     }
+    if (req.method === "PATCH") await hold.gate;
     if (req.method === "PATCH" && failWrite.delete(id)) return json(500, { status: 500, detail: "disk full" });
     if (req.method === "PATCH") {
       const { symbol_id, ...rest } = body as { symbol_id?: string };
@@ -139,7 +142,7 @@ function server(start: Note[]) {
     }
     return json(200, notes[i]);
   }) as unknown as typeof globalThis.fetch;
-  return { fetch, seen, notes, broken, failWrite, blocks };
+  return { fetch, seen, notes, broken, failWrite, blocks, hold };
 }
 
 function app(start: Note[], path = "/notes") {
@@ -290,6 +293,25 @@ describe("notes", () => {
     expect(within(inspector).queryByText(/Could not move/)).toBeNull();
   });
 
+  it("holds Move while a write is under way, so its result is not dropped", async () => {
+    const user = userEvent.setup();
+    const { hold } = app([note("n1")], "/notes?note=n1");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const card = await within(inspector).findByRole("article");
+    let open = () => {};
+    hold.gate = new Promise<void>((r) => {
+      open = r;
+    });
+    await user.click(within(card).getByRole("button", { name: "Resolve" }));
+    const move = within(card).getByRole("button", { name: "Move" });
+    await waitFor(() => expect(move.hasAttribute("disabled")).toBe(true));
+    open();
+    await waitFor(() =>
+      expect(within(inspector).getByRole("button", { name: "Move" }).hasAttribute("disabled")).toBe(false),
+    );
+    expect(within(inspector).getByRole("button", { name: "Reopen" })).toBeTruthy();
+  });
+
   it("turns sharing through git on and reads the note files", async () => {
     const user = userEvent.setup();
     const { seen } = app([]);
@@ -399,6 +421,11 @@ describe("notes", () => {
     s.blocks.pop();
     await client.invalidateQueries({ queryKey: ["symbol-blocks"] });
     await waitFor(() => expect(on.options.length).toBe(2));
+    expect(on.value).toBe("");
+    // Listed again later (an undo), it stays dropped: the user did not choose it again.
+    s.blocks.push({ path: "for[1]/if[1]", kind: "if", start_line: 5, end_line: 5 });
+    await client.invalidateQueries({ queryKey: ["symbol-blocks"] });
+    await waitFor(() => expect(on.options.length).toBe(3));
     expect(on.value).toBe("");
     await user.type(within(form).getByRole("textbox", { name: "Note (Markdown)" }), "Still here?");
     await user.click(within(form).getByRole("button", { name: "Add note" }));
