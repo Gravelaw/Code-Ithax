@@ -566,3 +566,75 @@ def test_reads_can_include_disputed_edges(tmp_path: Path, services: Services) ->
     assert calls == [(2, 1)]  # go -> make and go -> Engine.start, the second disputed
     plain = services.module_graph(wid, level="file")["edges"]
     assert [(e["count"], e["disputed"]) for e in plain if e["kind"] == "calls"] == [(1, 0)]
+
+
+async def test_include_disputed_travels_over_rest_and_both_mcp_backends(tmp_path: Path, services: Services) -> None:
+    """The flag reaches the services through every REST route and both MCP backends, and rows come back marked."""
+    import json
+
+    import httpx
+    from fastapi.testclient import TestClient
+
+    from codeithax.api.app import create_app
+    from codeithax.mcp.server import LocalBackend, RemoteBackend, build_mcp
+
+    root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": DYNAMIC})
+    wid = str(services.open_workspace(root)["id"])
+    ws = services.workspaces.get(wid)
+    index_workspace(root, ws.store)
+    upgrade_calls(root, ws.store, threading.Lock(), paths=["b.py"])
+    port, token = 47124, "t" * 40
+    base = f"http://127.0.0.1:{port}"
+    app = create_app(services, token, port)
+
+    with TestClient(app, base_url=base) as c:
+        c.headers["Authorization"] = f"Bearer {token}"
+        api = f"/api/v1/ws/{wid}"
+
+        def get(route: str, on: bool, **q: str) -> dict[str, object]:
+            r = c.get(api + route, params={**q, "include_disputed": "true" if on else "false"})
+            assert r.status_code == 200, r.text
+            return dict(r.json())
+
+        for on in (False, True):
+            sym = get("/symbol", on, id=ENGINE_START)
+            assert [e["disputed"] for e in sym["callers"]] == ([True] if on else [])  # type: ignore[union-attr]
+            refs = get("/references", on, id=ENGINE_START)
+            assert [i["disputed"] for i in refs["items"]] == ([True] if on else [])  # type: ignore[union-attr]
+            edges = get("/symbol/edges", on, id=GO, dir="out")
+            assert sorted(e["disputed"] for e in edges["items"]) == ([False, True] if on else [False])  # type: ignore[union-attr]
+            calls = get("/symbol/calls", on, id=ENGINE_START, dir="in")
+            assert [e["disputed"] for e in calls["edges"]] == ([True] if on else [])  # type: ignore[union-attr]
+            focus = get("/graph/focus", on, id=ENGINE_START, hops="1")
+            assert [e["disputed"] for e in focus["edges"] if e["kind"] == "calls"] == ([True] if on else [])  # type: ignore[union-attr]
+            mods = get("/graph/modules", on, level="file")
+            assert [e["disputed"] for e in mods["edges"] if e["kind"] == "calls"] == [1 if on else 0]  # type: ignore[union-attr]
+
+    async def tool(mcp: object, name: str, args: dict[str, object]) -> dict[str, object]:
+        res = await mcp.call_tool(name, args)  # type: ignore[attr-defined]
+        sc = getattr(res, "structuredContent", None)
+        return dict(sc.get("result", sc)) if sc else dict(json.loads(res.content[0].text))
+
+    remote = RemoteBackend(base, token)
+    await remote.client.aclose()
+    remote.client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url=base, headers={"Authorization": f"Bearer {token}"}
+    )
+    for mcp in (build_mcp(LocalBackend(services)), build_mcp(remote)):
+        for on in (False, True):
+            q = {"workspace": wid, "symbol_id": ENGINE_START, "include_disputed": on}
+            sym = await tool(mcp, "get_symbol", q)
+            assert [e["disputed"] for e in sym["callers"]] == ([True] if on else [])  # type: ignore[union-attr]
+            refs = await tool(mcp, "find_references", q)
+            assert refs["total"] == (1 if on else 0)
+            callers = await tool(mcp, "get_callers", q)
+            assert [e["disputed"] for e in callers["edges"]] == ([True] if on else [])  # type: ignore[union-attr]
+            out = await tool(mcp, "get_callees", {**q, "symbol_id": GO})
+            assert sorted(e["disputed"] for e in out["edges"]) == ([False, True] if on else [False])  # type: ignore[union-attr]
+            edges = await tool(mcp, "symbol_edges", {**q, "symbol_id": GO, "direction": "out"})
+            assert len(edges["items"]) == (2 if on else 1)  # type: ignore[arg-type]
+            focus = await tool(mcp, "focus_graph", {**q, "hops": 1})
+            assert [e["disputed"] for e in focus["edges"] if e["kind"] == "calls"] == ([True] if on else [])  # type: ignore[union-attr]
+            mods = await tool(mcp, "module_graph", {"workspace": wid, "level": "file", "include_disputed": on})
+            assert [e["disputed"] for e in mods["edges"] if e["kind"] == "calls"] == [1 if on else 0]  # type: ignore[union-attr]
+    await remote.client.aclose()

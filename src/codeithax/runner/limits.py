@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -109,8 +110,14 @@ def _tree_rss(pid: int) -> int:
 
 
 def run_limited(
-    cmd: list[str], cwd: Path, limits: Limits | None = None, env: dict[str, str] | None = None
+    cmd: list[str],
+    cwd: Path,
+    limits: Limits | None = None,
+    env: dict[str, str] | None = None,
+    stop: Callable[[], bool] | None = None,
 ) -> RunResult:
+    """Run ``cmd`` to the end, or until the time or memory limit, or until ``stop()`` returns true (the
+    whole tree is killed then and the result says ``timed_out``)."""
     limits = limits or Limits()
     scratch = tempfile.mkdtemp(prefix="codeithax-run-")
     full_env = safe_env({"TMPDIR": scratch, "TEMP": scratch, "TMP": scratch, **(env or {})})
@@ -124,7 +131,7 @@ def run_limited(
         proc = subprocess.Popen(cmd, cwd=cwd, env=full_env, stdout=out, stderr=err, stdin=subprocess.DEVNULL, **kwargs)  # type: ignore[call-overload]
         timed_out = mem = False
         while proc.poll() is None:
-            if time.monotonic() - start > limits.timeout_s:
+            if time.monotonic() - start > limits.timeout_s or (stop is not None and stop()):
                 timed_out = True
             elif _tree_rss(proc.pid) > limits.max_rss_mb * 1024 * 1024:
                 mem = True

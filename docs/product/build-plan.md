@@ -53,10 +53,21 @@ combined graph and code view in the browser app (ADPT-06, #97).
    declarations and directives; C++ in the dogfood and benchmark scripts.
 3. Done (#87): CI jobs `test-sqlite-min` (the suite on SQLite 3.43.0) and `bench` (NFR-01 to NFR-03
    budgets on the 106,000-line project; on a hosted runner the focus graph took 120 ms of its 200 ms).
-4. In review: `include_disputed` on every edge, reference and graph read (REST and MCP; `disputed` on
+4. Done (#88): `include_disputed` on every edge, reference and graph read (REST and MCP; `disputed` on
    each edge row, a count on module-graph links), for the frontend's toggle to show disputed edges.
-5. Phase 2, tests (TEST-*): the pytest adapter and test status per symbol, which also unblocks the
-   frontend's Tests filter; then call tracing during test runs as evidence that confirms calls.
+   Its review minors (dispute rule without a bound-variable list, schema 20, REST and MCP tests) are in
+   #91.
+5. Phase 2, tests (TEST-*), in review: the pytest adapter (ADR-32; synchronous `TestAdapter`). Next:
+   storing tests and results with `/tests`, `/tests/discover`, `/tests/run` and `tests.result` events;
+   static and naming linkers and test status per symbol (unblocks the frontend's Tests filter); per-test
+   coverage; call tracing during test runs as evidence that confirms calls; MCP test tools and test
+   stats. The JavaScript and C++ test adapters are other lanes' work, on the same interface.
+
+**JS test lane** (Phase 2, parallel to the backend lane)
+
+1. In review: Vitest, Jest and Mocha commands and report parsers (TEST-01, TEST-03, TEST-05, TEST-08).
+2. Next, after the backend's TestAdapter contract merges: wrap them as synchronous TestAdapters that run
+   through `runner.limits.run_limited`, stream results, and mark files that fail to collect as broken.
 
 **Frontend lane** (restarted by the owner)
 
@@ -123,6 +134,11 @@ Build roadmap · 7 phases, 7 gates
 Phases 1 to 3 each finish Python first, then JavaScript and TypeScript, then C++.
 
 ### Gate exit criteria
+
+Every gate also needs every review finding from the phase's pull requests closed: fixed, or recorded
+as won't-fix with its reason (AGENTS.md step 6, "Closing findings", the owner's rule of 2026-12-11).
+Carried findings are kept in `code-ithax/review-minors.md` in the project's shared files, outside the
+repository; each fixing PR lists the ones it closes under "Review minors carried over".
 
 | Gate                       | Exit criteria                                                                                                                                                                                                                       |
 |----------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -192,7 +208,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 ### Phase 2: Tests and test map
 
-- [ ] pytest adapter: discovery plugin, run with JSON results, one-run per-test coverage
+- [ ] pytest adapter: discovery plugin, run with JSON results (in review, ADR-32), one-run per-test coverage
 
 - [ ] Environment detection: venv, uv, poetry, conda, npm, pnpm, yarn, C++ build folder
 
@@ -200,7 +216,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] Call tracing during pytest runs: a call that ran is runtime evidence for its edge, which confirms a low-confidence or disputed edge Jedi could not (owner's decision, 2026-12-11)
 
-- [ ] Vitest, Jest and Mocha adapters with per-test coverage jobs
+- [ ] Vitest, Jest and Mocha adapters with per-test coverage jobs (in progress: commands and report parsers in `tests_sub/js/`; the TestAdapter wrapper follows the Phase 2 contract)
 
 - [ ] GoogleTest, Catch2 and CTest adapters with LLVM per-test coverage; gcov fallback
 
