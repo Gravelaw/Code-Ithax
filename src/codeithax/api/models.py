@@ -132,6 +132,7 @@ class CoveredSymbolOut(BaseModel):
     symbol_id: str
     lines: list[int]
     line_ratio: float
+    stale: bool  # the symbol's file changed since this was measured: lines may have moved (ADR-34)
 
 
 class TestCoverageOut(BaseModel):

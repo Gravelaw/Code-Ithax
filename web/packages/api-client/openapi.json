@@ -123,6 +123,9 @@
             },
             "type": "array"
           },
+          "stale": {
+            "type": "boolean"
+          },
           "symbol_id": {
             "type": "string"
           }
@@ -130,7 +133,8 @@
         "required": [
           "symbol_id",
           "lines",
-          "line_ratio"
+          "line_ratio",
+          "stale"
         ],
         "type": "object"
       },

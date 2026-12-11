@@ -285,7 +285,8 @@ def coverage(ws: Workspace, ctx: JobContext, test_ids: list[str] | None) -> dict
 
 
 def coverage_of(ws: Workspace, test_id: str) -> dict[str, Any]:
-    """The lines one test ran in each symbol, from its last coverage run."""
+    """The lines one test ran in each symbol, from its last coverage run; ``stale`` when the symbol's file
+    has changed since (the lines may have moved) or the index no longer has the symbol."""
     found, _ = ws.store.tests(ids=[test_id], limit=1)
     if not found:
         raise CodeIthaxError("unknown_test", f"no test {test_id}")
@@ -293,7 +294,9 @@ def coverage_of(ws: Workspace, test_id: str) -> dict[str, Any]:
     return {
         "test_id": test_id,
         "run_id": rows[0][3] if rows else None,
-        "items": [{"symbol_id": s, "lines": lines, "line_ratio": ratio} for s, lines, ratio, _ in rows],
+        "items": [
+            {"symbol_id": s, "lines": lines, "line_ratio": ratio, "stale": stale} for s, lines, ratio, _, stale in rows
+        ],
     }
 
 

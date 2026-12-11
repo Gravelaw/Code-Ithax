@@ -66,9 +66,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
    methods of the TestAdapter interface take the project (ADR-32 amendment 2) and pytest measures
    every test's coverage in one run (#111). The `tests.coverage` job storing each test's lines per
    symbol, and `/tests/coverage` (ADR-34, #115). `covers` edges and coverage as a link type
-   (ADR-34 addendum, #116). In review: the C++ adapters in the framework registry, C++ tests counted
-   as their `TEST` symbols (ADR-33 addendum), state.db version 3. Next: coverage checked against file
-   hashes; call tracing during test runs as evidence that confirms calls; MCP test tools and test
+   (ADR-34 addendum, #116). The C++ adapters in the framework registry, C++ tests counted as their
+   `TEST` symbols (ADR-33 addendum), state.db version 3 (#118). In review: coverage of a changed file
+   served as stale and linking nothing (ADR-34 addendum 3). Next: call tracing during test runs as evidence that confirms calls; MCP test tools and test
    stats. The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 
 **JS test lane** (Phase 2, parallel to the backend lane)
@@ -77,11 +77,13 @@ combined graph and code view in the browser app (ADPT-06, #97).
 2. Done (#99): `VitestAdapter`, `JestAdapter`, `MochaAdapter` (ADR-32 contract) with per-test coverage
    through `coverage(project, test, opts)`; test files that fail to load are broken tests (all three
    runners); the #94 review minors.
-3. In review: live results during a run (a small reporter per runner, `tests_sub/js/live/`, appends a
+3. Done (#105): live results during a run (a small reporter per runner, `tests_sub/js/live/`, appends a
    line per finished test that the adapter reads as the run goes); nyc for Mocha coverage when the
    project has no c8; the #99 review minors (a failing Mocha `after` hook makes the test it followed
    `error`; broken file names with glob characters are left out).
-4. Next: move the body of `coverage(...)` into `run_with_coverage(project, test, opts)`, which now
+4. In review: the #105 review minors (Mocha `after all` teardowns skip pending tests and later
+   sibling suites; `--ignore` never leaves out a healthy neighbour file).
+5. Next: move the body of `coverage(...)` into `run_with_coverage(project, test, opts)`, which now
    calls it (ADR-32 amendment 2, #111); the backend's framework registry already drives these
    adapters (#106).
 
