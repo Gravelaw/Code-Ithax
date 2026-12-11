@@ -239,6 +239,42 @@ class StatsTrendOut(BaseModel):
     items: list[StatsSnapshotOut]
 
 
+class CycleOut(BaseModel):
+    files: list[str]  # files that import each other in a loop, by path
+
+
+class CyclesOut(BaseModel):
+    count: int  # import cycles (groups of files that reach each other through imports)
+    files: int  # files in any cycle
+    items: list[CycleOut]  # largest first
+
+
+class UnusedOut(BaseModel):
+    count: int  # functions and methods of application code that nothing in the project uses
+    items: list[SymbolOut]
+
+
+class UnreadableFileOut(BaseModel):
+    path: str
+    state: str  # failed (could not be indexed) or indexed (parsed with errors)
+    parse_errors: int
+
+
+class UnreadableOut(BaseModel):
+    count: int
+    failed: int
+    items: list[UnreadableFileOut]
+
+
+class ProjectHealthOut(BaseModel):
+    path_prefix: str
+    cycles: CyclesOut
+    unused: UnusedOut
+    unreadable: UnreadableOut
+    notes_needing_review: int
+
+
+
 class UnreachedSymbolOut(BaseModel):
     id: str
     name: str
