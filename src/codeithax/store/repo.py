@@ -2503,19 +2503,16 @@ class Store:
         | {"anchor_state", "anchor_peers", "synced_hash"}
     )
 
-    def update_note(self, note_id: str, fields: dict[str, Any], if_symbol: str | None = None) -> bool:
-        """Change the given columns (body, tags, status, anchor_*) of one note; False when there is none, or
-        when ``if_symbol`` is given and the note is no longer on that symbol (someone moved it meanwhile)."""
+    def update_note(self, note_id: str, fields: dict[str, Any]) -> bool:
+        """Change the given columns (body, tags, status, anchor_*) of one note; False when there is none."""
         if bad := set(fields) - self._NOTE_UPDATABLE:
             raise ValueError(f"cannot update {sorted(bad)}")
         sets = ", ".join(f"{k}=?" for k in fields)
         values = [
             json.dumps(v) if k in self._NOTE_JSON and v is not None else v for k, v in fields.items()
         ]  # None is NULL
-        check = " AND anchor_symbol=?" if if_symbol is not None else ""
-        args = (*values, note_id, *([if_symbol] if if_symbol is not None else []))
         with self.tx() as c:
-            return c.execute(f"UPDATE notes SET {sets} WHERE id=?{check}", args).rowcount > 0
+            return c.execute(f"UPDATE notes SET {sets} WHERE id=?", (*values, note_id)).rowcount > 0
 
     def delete_note(self, note_id: str) -> bool:
         with self.tx() as c:
@@ -2534,13 +2531,103 @@ class Store:
         )
         return [self._note(r) for r in rows]
 
-    def note_anchors(self) -> list[NoteAnchor]:
-        """Every note's anchor with its symbol's body hash now (None when the index has no such symbol or
-        the symbol has no body hash; ``found`` tells them apart), for re-anchoring (NOTE-02)."""
+    # ------------------------------------------------------------------ bookmarks (state.db, ADPT-08)
+    _BOOKMARK_COLS = (
+        "id, category, comment, created_at, updated_at, "
+        "anchor_symbol, anchor_fingerprint, anchor_text, anchor_state, anchor_peers"
+    )
+
+    @staticmethod
+    def _bookmark(row: sqlite3.Row) -> dict[str, Any]:
+        mark = dict(row)
+        mark["anchor_peers"] = json.loads(mark["anchor_peers"]) if mark["anchor_peers"] is not None else None
+        mark["anchor_fingerprint"] = mark["anchor_fingerprint"] or None
+        return mark
+
+    def add_bookmark(self, mark: dict[str, Any]) -> None:
+        """Store a new bookmark; ``mark`` holds every column of ``_BOOKMARK_COLS``."""
+        cols = [c.strip() for c in self._BOOKMARK_COLS.split(",")]
+        with self.tx() as c:
+            c.execute(
+                f"INSERT INTO bookmarks({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                [json.dumps(mark[k]) if k == "anchor_peers" and mark[k] is not None else mark[k] for k in cols],
+            )
+
+    def get_bookmark(self, mark_id: str) -> dict[str, Any] | None:
+        row = _first(self._read(f"SELECT {self._BOOKMARK_COLS} FROM bookmarks WHERE id=?", (mark_id,)))
+        return self._bookmark(row) if row else None
+
+    def update_bookmark(self, mark_id: str, fields: dict[str, Any]) -> bool:
+        """Change a bookmark's category, comment, updated_at or anchor columns; False when there is none."""
+        if bad := set(fields) - self._ANCHOR_COLS - {"category", "comment", "updated_at"}:
+            raise ValueError(f"cannot update {sorted(bad)}")
+        sets = ", ".join(f"{k}=?" for k in fields)
+        values = [json.dumps(v) if k == "anchor_peers" and v is not None else v for k, v in fields.items()]
+        with self.tx() as c:
+            return c.execute(f"UPDATE bookmarks SET {sets} WHERE id=?", (*values, mark_id)).rowcount > 0
+
+    def delete_bookmark(self, mark_id: str) -> bool:
+        with self.tx() as c:
+            return c.execute("DELETE FROM bookmarks WHERE id=?", (mark_id,)).rowcount > 0
+
+    def bookmarks(self, symbol: str = "", category: str = "", state: str = "") -> list[dict[str, Any]]:
+        """Bookmarks, newest first, narrowed by each filter that is not empty."""
+        rows = self._read(
+            f"""SELECT {self._BOOKMARK_COLS} FROM bookmarks
+                WHERE (?='' OR anchor_symbol=?) AND (?='' OR category=?) AND (?='' OR anchor_state=?)
+                ORDER BY created_at DESC, rowid DESC""",
+            (symbol, symbol, category, category, state, state),
+        )
+        return [self._bookmark(r) for r in rows]
+
+    # ------------------------------------------------------------------ node styles (state.db, ADPT-07)
+    def node_styles(self) -> list[dict[str, Any]]:
+        """Every custom label, colour and tooltip, by symbol ID."""
+        rows = self._read("SELECT symbol_id, label, color, tooltip FROM node_styles ORDER BY symbol_id")
+        return [dict(r) for r in rows]
+
+    def get_node_style(self, symbol_id: str) -> dict[str, Any] | None:
+        row = _first(
+            self._read("SELECT symbol_id, label, color, tooltip FROM node_styles WHERE symbol_id=?", (symbol_id,))
+        )
+        return dict(row) if row else None
+
+    def put_node_style(self, symbol_id: str, label: str | None, color: str | None, tooltip: str | None) -> None:
+        with self.tx() as c:
+            c.execute(
+                """INSERT INTO node_styles(symbol_id, label, color, tooltip) VALUES (?,?,?,?)
+                   ON CONFLICT(symbol_id) DO UPDATE SET label=excluded.label, color=excluded.color,
+                   tooltip=excluded.tooltip""",
+                (symbol_id, label, color, tooltip),
+            )
+
+    def delete_node_style(self, symbol_id: str) -> bool:
+        with self.tx() as c:
+            return c.execute("DELETE FROM node_styles WHERE symbol_id=?", (symbol_id,)).rowcount > 0
+
+    _ANCHORED = frozenset({"notes", "bookmarks"})  # tables with the anchor columns (ADR-45, ADR-48)
+    _ANCHOR_COLS = frozenset({"anchor_symbol", "anchor_fingerprint", "anchor_text", "anchor_state", "anchor_peers"})
+
+    def set_anchor(self, table: str, row_id: str, fields: dict[str, Any], if_symbol: str) -> bool:
+        """Change the anchor columns of one note or bookmark, only while it is still on ``if_symbol``
+        (a person may have moved it meanwhile); False when it is not."""
+        if table not in self._ANCHORED or set(fields) - self._ANCHOR_COLS:
+            raise ValueError(f"cannot set {table} anchor fields")
+        sets = ", ".join(f"{k}=?" for k in fields)
+        values = [json.dumps(v) if k == "anchor_peers" and v is not None else v for k, v in fields.items()]
+        with self.tx() as c:
+            sql = f"UPDATE {table} SET {sets} WHERE id=? AND anchor_symbol=?"
+            return c.execute(sql, (*values, row_id, if_symbol)).rowcount > 0
+
+    def note_anchors(self, table: str = "notes") -> list[NoteAnchor]:
+        """Every note's (or bookmark's) anchor with its symbol's body hash now (None when the index has no
+        such symbol or the symbol has no body hash; ``found`` tells them apart), for re-anchoring (NOTE-02)."""
+        if table not in self._ANCHORED:
+            raise ValueError(f"{table} has no anchors")
         rows = self._own(
-            """SELECT n.id, n.anchor_symbol, n.anchor_fingerprint, n.anchor_text, n.anchor_state,
+            f"""SELECT n.id, n.anchor_symbol, n.anchor_fingerprint, n.anchor_text, n.anchor_state,
                       y.sid IS NOT NULL, y.body_hash, n.anchor_peers
-               FROM notes n LEFT JOIN idx.strs s ON s.s = n.anchor_symbol
+               FROM {table} n LEFT JOIN idx.strs s ON s.s = n.anchor_symbol
                LEFT JOIN idx.symbols y ON y.sid = s.id
                WHERE n.anchor_symbol IS NOT NULL"""
         )

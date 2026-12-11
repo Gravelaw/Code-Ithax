@@ -26,9 +26,11 @@ CREATE TABLE IF NOT EXISTS note_replies (
   body TEXT NOT NULL, author TEXT, author_kind TEXT NOT NULL DEFAULT 'human', created_at TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS bookmarks (
-  id TEXT PRIMARY KEY, symbol_id TEXT NOT NULL, category TEXT, comment TEXT,
-  anchor_fingerprint TEXT, created_at TEXT NOT NULL
+CREATE TABLE IF NOT EXISTS bookmarks (                         -- ADR-48: anchored as notes are (ADR-45)
+  id TEXT PRIMARY KEY, category TEXT, comment TEXT,              -- category, comment NULL: none
+  anchor_symbol TEXT NOT NULL, anchor_fingerprint BLOB, anchor_text TEXT NOT NULL DEFAULT '',
+  anchor_state TEXT NOT NULL DEFAULT 'attached', anchor_peers TEXT,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS node_styles (symbol_id TEXT PRIMARY KEY, label TEXT, color TEXT, tooltip TEXT);
 CREATE TABLE IF NOT EXISTS saved_views (id TEXT PRIMARY KEY, name TEXT NOT NULL, spec TEXT NOT NULL, created_at TEXT NOT NULL);

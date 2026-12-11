@@ -297,6 +297,34 @@ class NotesSyncOut(BaseModel):
     missing: int | None = None  # synced notes whose file is gone, kept: only an explicit sync deletes them
 
 
+class BookmarkOut(BaseModel):
+    id: str
+    category: str | None
+    comment: str | None
+    created_at: str
+    updated_at: str
+    anchor_symbol: str
+    anchor_state: str  # attached | moved (found again after a move or rename) | needs_review
+
+
+class BookmarksOut(BaseModel):
+    items: list[BookmarkOut]
+    total: int
+    categories: list[str]  # every category in use, sorted
+
+
+class NodeStyleOut(BaseModel):
+    symbol_id: str
+    label: str | None
+    color: str | None  # #rrggbb
+    tooltip: str | None
+
+
+class NodeStylesOut(BaseModel):
+    items: list[NodeStyleOut]
+    total: int
+
+
 class NotesOut(BaseModel):
     items: list[NoteOut]
     total: int

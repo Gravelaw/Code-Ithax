@@ -1368,3 +1368,37 @@ history is slow, so it cannot be redone on every request, and it must not run th
   back. Reading symbol names on every request keeps a current request at 0.14 s on the 5,300-file
   benchmarks. Rules out: renames that move to a cluster sharing less than half their files, pins that
   pull in new files, and renames or pins by agents.
+
+## ADR-48 Bookmarks are anchored as notes are; node styles are keyed by symbol ID alone
+
+- Status: accepted (2026-12-11). Extends ADR-45.
+- Problem: ADPT-08 asks that bookmarks survive edits and renames "through the same anchoring as notes",
+  and ADPT-07 that custom labels, colours and tooltips be tied to stable symbol IDs and kept per
+  workspace. The base schema had both tables, but `bookmarks` held only a symbol ID and a fingerprint,
+  not the text and file peers that ADR-45's likeness step needs, and nothing wrote either table.
+- Decision:
+  - `state.db` version 12 gives `bookmarks` the anchor columns of `notes`: `anchor_symbol` (was
+    `symbol_id`), `anchor_fingerprint`, `anchor_text`, `anchor_state` (attached, moved, needs_review),
+    `anchor_peers` and `updated_at`. The migration copies every row; the old fingerprint column was
+    never written, so no fingerprint is carried and an old bookmark whose symbol is gone waits for review.
+  - After every index pass that was not cancelled, under the same index and notes locks, the notes
+    re-anchoring of ADR-45 runs again over `bookmarks` (`notes.reanchor(ws, "bookmarks")`): ID, then
+    fingerprint, then text likeness in the same file, with the same rules for peers, and each write only
+    while the bookmark is still on the symbol it was read on (`Store.set_anchor`). Changes publish
+    `bookmark.anchor_changed`. A bookmark is never deleted for losing its symbol.
+  - REST: `GET /bookmarks` (filters `id`, `category`, `state`, `prefix`; the answer lists every category
+    in use), `POST /bookmarks`, `PATCH` and `DELETE /bookmarks/{id}`. A category has at most 100
+    characters and a comment at most 10,000; blank means none. Bookmarks stay in `state.db`: they are
+    one person's and are not shared through git.
+  - Node styles stay keyed by symbol ID alone, with no re-anchoring: a label (80 characters), a colour
+    (`#rrggbb`, stored in lower case) and a tooltip (2,000 characters), each optional; a style with none
+    is removed. `GET /node-styles`, `PUT` and `DELETE /node-styles?id=` (symbol IDs hold `/`, so the ID is
+    a query parameter, as elsewhere). A style can be set only on a symbol the index holds, but one whose
+    symbol is gone is kept, and can still be changed, until the ID comes back. Changes publish
+    `node_style.changed`. Sharing styles through git comes with saved views (not yet).
+  - No MCP tools: bookmarks and styles are the user's view of the code, not facts an agent needs.
+- Consequences: one re-anchoring code path serves notes and bookmarks, so a fix to one fixes both. A
+  style follows its symbol through edits in place and moves that keep the qualified name and file, but
+  not a rename or a move to another file (the user styles the new ID). Rules out: bookmarks in shared
+  files, styles that follow renames, colours outside `#rrggbb` (theme names), and agent writes to
+  either.
