@@ -505,3 +505,233 @@ def test_a_shared_file_cannot_replace_a_private_note_or_break_note_rules(tmp_pat
     got = services.sync_notes(wid)
     assert got["skipped"] == 3 and got["read"] == 0
     assert services.get_note(wid, private)["body"] == "private"
+
+
+async def test_agent_notes_follow_the_folder_policy(tmp_path: Path, services: Services) -> None:
+    """add_note over MCP asks the user by default; an allowed note is added once, as the agent's, and
+    only the exact note the user saw; the folder's policy can allow or deny agents outright (ADR-37)."""
+    from codeithax.core.policy import set_policy
+    from codeithax.mcp.server import LocalBackend, build_mcp
+
+    root = _project(tmp_path)
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    weigh = make_id("py", "pkg/calc.py", "weigh")
+    mcp = build_mcp(LocalBackend(services))
+
+    async def add(**args: object) -> dict[str, object]:
+        res = await mcp.call_tool("add_note", {"workspace": wid, "symbol_id": weigh, **args})
+        sc = getattr(res, "structuredContent", None)
+        out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+        assert isinstance(out, dict), res
+        return out
+
+    seq = services.bus.seq
+    asked = await add(body="Check the units", tags=["b", "a "])
+    assert asked["state"] == "pending" and "note" not in asked
+    aid = str(asked["approval_id"])
+    events = [e for e in services.bus.since(seq) or [] if e.type == "approval.requested"]
+    assert [e.data["arguments"] for e in events] == [
+        {"symbol_id": weigh, "body": "Check the units", "tags": ["a", "b"]}
+    ]
+    assert (await add(body="Check the units", tags=["a", "b"]))["approval_id"] == aid  # one prompt
+    assert services.list_notes(wid)["total"] == 0  # nothing added yet
+    with pytest.raises(CodeIthaxError) as e:
+        services.agent_add_note(wid, weigh, "Something else", ["a", "b"], approval_id=aid)
+    assert e.value.code == "bad_request"  # an approval is for the note the user saw
+    with pytest.raises(CodeIthaxError) as e:
+        services.agent_add_note(wid, weigh, " ")
+    assert e.value.code == "bad_request"  # checked before the user is asked
+
+    services.decide_approval(wid, aid, "allow")
+    added = await add(body="Check the units", tags=["a", "b"], approval_id=aid)
+    assert added["state"] == "added"
+    note = added["note"]
+    assert isinstance(note, dict) and note["author_kind"] == "agent" and note["author"] == "mcp"
+    assert note["tags"] == ["a", "b"] and services.list_notes(wid)["total"] == 1
+    with pytest.raises(CodeIthaxError) as e:
+        services.agent_add_note(wid, weigh, "Check the units", ["a", "b"], approval_id=aid)  # used once
+    assert e.value.code == "not_approved"
+
+    # through the REST route that `codeithax mcp` over stdio uses; the user answers over REST
+    import httpx
+
+    from codeithax.api.app import create_app
+    from codeithax.mcp.server import RemoteBackend
+
+    port, token = 47139, "t" * 40
+    remote = RemoteBackend(f"http://127.0.0.1:{port}", token)
+    await remote.client.aclose()
+    remote.client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(services, token, port)),
+        base_url=f"http://127.0.0.1:{port}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    try:
+        got = await remote.call("agent_add_note", workspace=wid, symbol_id=weigh, body="Over REST", tags=["x,y"])
+        assert got["state"] == "pending" and set(got) == {"state", "approval_id", "detail"}
+        r = await remote.client.post(f"/api/v1/ws/{wid}/approvals/{got['approval_id']}", params={"decision": "allow"})
+        assert r.status_code == 200
+        again = await remote.call(
+            "agent_add_note",
+            workspace=wid,
+            symbol_id=weigh,
+            body="Over REST",
+            tags=["x,y"],
+            approval_id=got["approval_id"],
+        )
+        assert set(again) == {"state", "note"} and again["state"] == "added"
+        assert again["note"]["tags"] == ["x,y"] and again["note"]["author_kind"] == "agent"  # a JSON body
+    finally:
+        await remote.client.aclose()
+
+    set_policy(root, "add_note", "allow")
+    assert (await add(body="Straight in"))["state"] == "added"
+    set_policy(root, "add_note", "deny")
+    with pytest.raises(CodeIthaxError) as e:
+        services.agent_add_note(wid, weigh, "No")
+    assert e.value.code == "policy_denied"
+    assert services.list_notes(wid)["total"] == 3
+
+
+def test_note_files_in_another_form_failed_writes_and_events(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codeithax.services import notes_share
+
+    root = _project(tmp_path)
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    weigh = make_id("py", "pkg/calc.py", "weigh")
+    folder = root / ".codeithax" / "notes"
+    folder.mkdir(parents=True)
+    theirs = {
+        "id": "ab" * 16, "body": "From a teammate", "tags": [], "status": "open", "author": "sam",
+        "author_kind": "human", "created_at": "2026-01-01T00:00:00.000+00:00",
+        "updated_at": "2026-01-01T00:00:00.000+00:00", "format_version": 1,
+        "anchor": {"symbol": weigh, "state": "attached", "fingerprint": None, "text": "", "peers": None},
+    }  # fmt: skip
+    path = folder / f"{theirs['id']}.json"
+    path.write_text(json.dumps(theirs))
+    seq = services.bus.seq
+    assert services.set_notes_sharing(wid, True)["read"] == 1
+    updated = [e.data["notes"] for e in services.bus.since(seq) or [] if e.type == "note.updated"]
+    assert updated == [[theirs["id"]]]  # turning sharing on tells the UI what came in
+
+    # the same note with CRLF line ends and keys in another order is not a change
+    text = json.dumps(dict(reversed(json.loads(path.read_text()).items())), indent=4)
+    path.write_bytes(text.replace("\n", "\r\n").encode())
+    assert services.sync_notes(wid) == {
+        "enabled": True,
+        "read": 0,
+        "written": 0,
+        "deleted": 0,
+        "skipped": 0,
+        "missing": 0,
+    }
+
+    # a pass reads a pull and says so
+    doc = json.loads(path.read_text())
+    path.write_text(json.dumps(doc | {"body": "Edited by sam", "updated_at": "2027-01-01T00:00:00.000+00:00"}))
+    seq = services.bus.seq
+    _index(services, wid)
+    assert services.get_note(wid, theirs["id"])["body"] == "Edited by sam"
+    assert [theirs["id"]] in [e.data["notes"] for e in services.bus.since(seq) or [] if e.type == "note.updated"]
+
+    # a file that cannot be written leaves the note saved; the next sync writes it
+    def fail(*_: object) -> None:
+        raise OSError("read-only")
+
+    monkeypatch.setattr(notes_share, "_write", fail)
+    note = services.add_note(wid, weigh, "Saved anyway")["id"]
+    assert not (folder / f"{note}.json").exists()
+    monkeypatch.undo()
+    assert services.sync_notes(wid)["written"] == 1
+    assert json.loads((folder / f"{note}.json").read_text())["body"] == "Saved anyway"
+
+
+def test_a_note_file_that_cannot_be_removed_brings_the_note_back(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _project(tmp_path)
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    services.set_notes_sharing(wid, True)
+    note = services.add_note(wid, make_id("py", "pkg/calc.py", "weigh"), "Stays on disk")["id"]
+    path = root / ".codeithax" / "notes" / f"{note}.json"
+    real = Path.unlink
+
+    def stuck(self: Path, missing_ok: bool = False) -> None:
+        if self == path:
+            raise PermissionError("read-only")
+        real(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", stuck)
+    services.delete_note(wid, note)  # the delete itself holds
+    monkeypatch.undo()
+    with pytest.raises(CodeIthaxError):
+        services.get_note(wid, note)
+    assert path.exists()
+    assert services.sync_notes(wid)["read"] == 1  # no tombstones (ADR-46): the file brings it back
+    assert services.get_note(wid, note)["body"] == "Stays on disk"
+
+
+def test_agent_note_errors_after_and_before_the_gate(tmp_path: Path, services: Services) -> None:
+    from codeithax.core.policy import set_policy
+
+    root = _project(tmp_path)
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    weigh = make_id("py", "pkg/calc.py", "weigh")
+    aid = str(services.agent_add_note(wid, weigh, "On weigh")["approval_id"])
+    services.decide_approval(wid, aid, "allow")
+    calc = root / "pkg" / "calc.py"
+    calc.write_text(calc.read_text().replace("def weigh(", "def weighed("))
+    _index(services, wid)  # the symbol is gone between allow and retry
+    with pytest.raises(CodeIthaxError) as e:
+        services.agent_add_note(wid, weigh, "On weigh", approval_id=aid)
+    assert e.value.code == "not_found"
+    with pytest.raises(CodeIthaxError) as e:  # checked before the approval is looked at: never spends it
+        services.agent_add_note(wid, weigh, "On weigh", approval_id=aid)
+    assert e.value.code == "not_found"
+    assert services.list_notes(wid)["total"] == 0
+
+    set_policy(root, "add_note", "deny")
+    with pytest.raises(CodeIthaxError) as e:
+        services.agent_add_note(wid, "py:nowhere.py:x", " ")  # a denied agent hears the policy first
+    assert e.value.code == "policy_denied"
+
+
+def test_an_add_that_fails_after_the_gate_spends_or_gives_back_the_approval(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codeithax.services import notes as notes_mod
+
+    root = _project(tmp_path)
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    weigh = make_id("py", "pkg/calc.py", "weigh")
+    aid = str(services.agent_add_note(wid, weigh, "On weigh")["approval_id"])
+    services.decide_approval(wid, aid, "allow")
+
+    def state() -> str:
+        return next(a["state"] for a in services.list_approvals(wid)["items"] if a["id"] == aid)
+
+    def broken(*_: object, **__: object) -> None:
+        raise OSError("disk")
+
+    monkeypatch.setattr(notes_mod, "add", broken)
+    with pytest.raises(OSError):
+        services.agent_add_note(wid, weigh, "On weigh", approval_id=aid)
+    assert state() == "allowed"  # a failure a retry may get past: the user's yes is given back
+
+    def gone(*_: object, **__: object) -> None:
+        raise CodeIthaxError("not_found", "no symbol")
+
+    monkeypatch.setattr(notes_mod, "add", gone)
+    with pytest.raises(CodeIthaxError) as e:
+        services.agent_add_note(wid, weigh, "On weigh", approval_id=aid)
+    assert e.value.code == "not_found" and e.value.detail.endswith("ask again without approval_id")
+    assert state() != "allowed"  # spent: the allowed note can never be added
+    monkeypatch.undo()
+    assert services.list_notes(wid)["total"] == 0

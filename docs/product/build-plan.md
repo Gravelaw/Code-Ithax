@@ -88,9 +88,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
    `get_project_health`; #154). Phase 3 notes: notes on symbols kept on them by ID,
    fingerprint and text likeness after every pass, needs-review, filters (NOTE-01, -02, -03, -06;
    ADR-45; REST `/notes`, MCP `list_notes`; #157). The #157 minors (re-anchoring under the
-   index lock, peers left out of the likeness step, state.db version 9; #159). In review: git sharing
-   as `.codeithax/notes` JSON files (NOTE-04, ADR-46, state.db version 10) with the #159 minors. Next:
-   MCP `add_note` under the agent policy; notes on inner blocks; then labels and bookmarks (ADPT-07/08). Calls seen in JS and C++ runs stay optional (G2 asks
+   index lock, peers left out of the likeness step, state.db version 9; #159). Git sharing as
+   `.codeithax/notes` JSON files (NOTE-04, ADR-46, state.db version 10; #162). In review: MCP `add_note`
+   under the agent policy (ADR-37 addendum) with the #162 minors. Next: notes on inner blocks; then labels and bookmarks (ADPT-07/08). Calls seen in JS and C++ runs stay optional (G2 asks
    only for pytest's). The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 6. Module clusters on the server (ADPT-01; C++ lane). Done (#155, ADR-43): Louvain clusters per
    sub-project stored in `index.db` (INDEX_SCHEMA_VERSION 26) and computed again only when a
@@ -153,6 +153,8 @@ combined graph and code view in the browser app (ADPT-06, #97).
    nodes, tree rows and code lines (NOTE-05), and moving a note to another symbol (NOTE-01).
 2. Custom node labels, colours and tooltips (ADPT-07) and bookmarks (ADPT-08): need per-workspace
    storage in `state.db` and REST from the backend lane first.
+3. The approval prompt shows an `add_note` request's symbol, body and tags (the approvals list carries
+   them; ADR-37 addendum), so the user reads the note before allowing it.
 
 ## Repository layout
 
@@ -321,7 +323,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] MCP tools: list_notes, add_note, get_history, diff_symbol, impact
 
-- [ ] Adopted features, part 2 (clean-room): execution flows with framework entry points and coverage confirmation, flow-aware change detection, read-only query_graph and trace_flow MCP tools, clusters and flows as MCP resources
+- [ ] Adopted features, part 2 (clean-room): execution flows with framework entry points and coverage confirmation, flow-aware change detection, read-only query_graph and trace_flow MCP tools, flows as an MCP resource; clusters through the `list_clusters` tool (ADR-47)
 
 - [ ] Error tracing: trace parsers (Python, Node with source maps, C++ sanitizers and debuggers), frame-to-symbol mapping, error path on the graph, runtime edges from traces, suspect ranking (coverage, changes, data writes, missing tests), Errors screen, trace_error MCP tool, secret redaction
 
