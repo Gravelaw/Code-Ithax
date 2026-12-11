@@ -373,3 +373,16 @@ def test_plain_diffs_strip_only_a_and_b_and_merge_paths_are_unquoted() -> None:
     assert parse_diff("--- c/x.py\n+++ c/x.py\n@@ -1 +1 @@\n-a\n+b\n") == {"c/x.py": {1}}
     assert parse_diff("--- a/x.py\n+++ b/x.py\n@@ -1 +1 @@\n-a\n+b\n") == {"x.py": {1}}
     assert parse_diff('diff --cc "caf\\303\\251.py"\n@@@ -1 -1 +1 @@@\n') == {"café.py": {-1}}
+
+
+def test_plain_diff_hunks_that_end_on_comment_lines_and_long_git_lines() -> None:
+    import time
+
+    # Without "diff --git", a "-- "/"++ " pair that uses up the counts exactly is the hunk's own.
+    plain = "--- a/q.sql\n+++ b/q.sql\n@@ -1,2 +1,2 @@\n x\n--- c\n+++ d\n@@ -9 +9 @@\n-p\n+q\n"
+    assert parse_diff(plain) == {"q.sql": {2, 9}}
+    # A "diff --git" line full of spaces is read in linear time.
+    name = "a/" + " " * 400_000 + "x.py"
+    start = time.monotonic()
+    parse_diff(f"diff --git {name} b/{name[2:]}\n")
+    assert time.monotonic() - start < 0.5

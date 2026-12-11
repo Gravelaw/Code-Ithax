@@ -73,7 +73,10 @@ def _git_prefixed(names: str) -> bool:
     if '"' in names:
         pair = [_unquote(t) if t.startswith('"') else t for t in _TOKEN.findall(names)]
         return len(pair) == 2 and all(_has_prefix(n) for n in pair)
-    return any(_has_prefix(names[:i]) and _has_prefix(names[i + 1 :]) for i, c in enumerate(names) if c == " ")
+    if not _has_prefix(names[:3]):
+        return False
+    # Look only at the two characters after each space: slicing the rest at each one is quadratic.
+    return any(c == " " and _has_prefix(names[i + 1 : i + 4]) for i, c in enumerate(names))
 
 
 def _starts_file(rows: list[str], i: int) -> bool:
@@ -102,7 +105,9 @@ def parse_diff(text: str) -> dict[str, set[int]]:
     gap: set[int] = set()  # lines either side of removals not (yet) replaced by added lines
     rows = [line.removesuffix("\r") for line in text.split("\n")]  # not splitlines(): \f is text
     for i, raw in enumerate(rows):
-        if (old_left > 0 or new_left > 0) and (raw.startswith(("@@", "diff ")) or (not git and _starts_file(rows, i))):
+        if (old_left > 0 or new_left > 0) and (
+            raw.startswith(("@@", "diff ")) or (not git and not (old_left == new_left == 1) and _starts_file(rows, i))
+        ):
             old_left = new_left = 0  # the counts overstated the hunk
             if lines is not None:
                 lines |= gap

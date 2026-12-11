@@ -55,7 +55,7 @@ def _authorizer(action: int, a: str | None, b: str | None, db: str | None, inner
 
 
 _ID, _STR, _PUNCT = "id", "str", "punct"
-_TABLE_BEFORE = {("from", _ID), ("join", _ID), (",", _PUNCT), (".", _PUNCT)}
+_TABLE_BEFORE = {("from", _ID), ("join", _ID), (",", _PUNCT), (".", _PUNCT), ("(", _PUNCT)}
 
 
 def _tokens(sql: str) -> list[tuple[str, str]]:
