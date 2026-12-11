@@ -1140,13 +1140,24 @@ class Store:
             )
 
     def keep_history(self, line: Sequence[str]) -> int:
-        """Forget walked commits that are no longer on HEAD's first-parent line (``line``: amended,
-        rebased, reset away) and what they did; the number forgotten."""
+        """Forget walked commits that are no longer on HEAD's first-parent line (``line``, newest first:
+        amended, rebased, reset away) and what they did, and give the rest their place on it now (it
+        grows at the root when a shallow clone is deepened); the number forgotten."""
         with self.tx() as c:
-            c.execute("CREATE TEMP TABLE IF NOT EXISTS history_line(rev TEXT PRIMARY KEY)")
+            c.execute("CREATE TEMP TABLE IF NOT EXISTS history_line(rev TEXT PRIMARY KEY, seq INTEGER NOT NULL)")
             c.execute("DELETE FROM history_line")
-            c.executemany("INSERT OR IGNORE INTO history_line(rev) VALUES (?)", [(r,) for r in line])
-            gone = [r[0] for r in c.execute("SELECT rev FROM history_commits WHERE rev NOT IN history_line")]
+            c.executemany(
+                "INSERT OR IGNORE INTO history_line(rev, seq) VALUES (?, ?)",
+                [(r, len(line) - 1 - i) for i, r in enumerate(line)],
+            )
+            c.execute(
+                """UPDATE history_commits SET seq = (SELECT l.seq FROM history_line l WHERE l.rev = history_commits.rev)
+                   WHERE rev IN (SELECT rev FROM history_line)"""
+            )
+            gone = [
+                r[0]
+                for r in c.execute("SELECT rev FROM history_commits WHERE rev NOT IN (SELECT rev FROM history_line)")
+            ]
             c.executemany("DELETE FROM symbol_history WHERE rev=?", [(r,) for r in gone])
             c.executemany("DELETE FROM history_commits WHERE rev=?", [(r,) for r in gone])
             c.execute("DELETE FROM history_line")

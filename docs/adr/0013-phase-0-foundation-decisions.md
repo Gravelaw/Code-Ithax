@@ -924,7 +924,9 @@ history is slow, so it cannot be redone on every request, and it must not run th
   first-parent line, newest first, each against its first parent, up to a limit (1000 by default): a
   merge carries what its side branch brought, and the side branch's own commits are not read. Only
   files a language adapter reads are parsed, both sides of each changed file, with the same adapters
-  the index uses; a file over 2 MB or a binary blob is skipped, and so is an adapter failure.
+  the index uses; a file over 2 MB or a binary blob is skipped, and so is an adapter failure (logged).
+  When one side of a changed file cannot be read that way, both sides are left out, so its symbols are
+  not taken for deleted and then added again, which would cut their timelines.
   Paths are made relative to the workspace folder; files outside it, and files the index's ignore
   rules leave out (as they are in the working folder now), are left out.
 - Classes, structs, functions, methods, tests, interfaces, enums and type aliases are tracked (not
@@ -943,7 +945,10 @@ history is slow, so it cannot be redone on every request, and it must not run th
   one transaction, 50 commits at a time, and a commit read once is never read again: the next walk
   goes on with commits not yet read, so a cancelled walk keeps what it read. Each walk first forgets
   the walked commits no longer on HEAD's first-parent line (amended, rebased or reset away) and their
-  rows.
+  rows, and gives the rest their place on the line as it is now.
+- In a shallow clone the oldest commit on the line has no parent here, so it is not read (it would
+  show every symbol as added); when the clone is deepened it is read against its parent, the older
+  commits are read, and every walked commit's `seq` moves with the line's new root.
 - The walk reads git objects only and runs no project code, so it needs no workspace trust (ADR-18).
   `POST /history/walk?limit=` starts it; `GET /history?id=&limit=` and MCP `get_history` read one
   symbol's timeline, newest first: its own rows and, past each rename or move, the rows of the ID it
@@ -957,8 +962,17 @@ history is slow, so it cannot be redone on every request, and it must not run th
   side branch's commits, whose authors and messages the timeline does not show.
 - The timeline follows the branch checked out: switching branches and walking again forgets the
   commits that are not on the new branch's first-parent line, and reads its own.
-- libgit2 1.9 cannot open a SHA-256 repository: the walk fails with a clear error there (this
-  repository itself is one) until pygit2 supports them.
+- libgit2 1.9 cannot open a SHA-256 repository (this repository itself is one). There the walker
+  reads the same facts through the `git` program (`history/source.py`): `log --first-parent`,
+  `diff-tree -r -M --raw` and one `cat-file --batch` process per walk, run without a shell in the
+  server's filtered environment with no system or global git configuration and no pager. The
+  repository's own configuration can name programs, so the settings that would run one while reading
+  are turned off (`core.fsmonitor`, signature display and every `gpg.*.program`); replace refs are
+  ignored, as libgit2 ignores them; and a partial clone's missing objects are not fetched
+  (`GIT_NO_LAZY_FETCH`, git 2.45 or later; an older git refuses a partial clone), so a missing blob is
+  not read. No hook, filter, text conversion or external diff runs. Both paths give the same rows,
+  messages and authors included (a test checks this). With no `git` on PATH such a repository fails the job with a clear
+  error.
 - The symbol IDs stored are those of the adapters at walk time; an adapter that later names symbols
   differently leaves older rows under the old IDs (history is not rebuilt with the index).
 - Rules out shelling out to `git log -M` per symbol (a process per request, file-level renames only)

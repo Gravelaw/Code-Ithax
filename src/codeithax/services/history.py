@@ -10,7 +10,8 @@ from __future__ import annotations
 from typing import Any
 
 from codeithax.core.errors import CodeIthaxError
-from codeithax.history.walker import Commit, HistoryError, first_parents, walk
+from codeithax.history.source import HistoryError
+from codeithax.history.walker import Commit, first_parents, walk
 from codeithax.index.indexer import default_adapters
 from codeithax.runner.jobs import JobContext, JobFailed
 from codeithax.services.workspaces import Workspace
@@ -36,7 +37,7 @@ def walk_history(ws: Workspace, ctx: JobContext, limit: int) -> dict[str, Any]:
         line = first_parents(ws.root)
     except HistoryError as e:
         raise JobFailed(str(e), "environment") from e
-    forgotten = ws.store.keep_history(line)  # commits rewritten or reset away since the last walk
+    forgotten = ws.store.keep_history([c.rev for c in line])  # commits rewritten or reset away since the last walk
     walked = ws.store.walked_commits()
     batch: list[Commit] = []
     commits = changes = 0
