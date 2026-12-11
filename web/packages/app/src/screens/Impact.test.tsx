@@ -246,4 +246,16 @@ describe("impact", () => {
     // w1's diff was never sent to w2.
     expect(seen.some((x) => x.url.pathname === "/api/v1/ws/w2/impact")).toBe(false);
   });
+
+  it("lists a change that only removes symbols, without saying it touches none", async () => {
+    const removedOnly: ImpactResult = { ...RESULT, changed: [], removed: ["py:app/area.py:perimeter"] };
+    app("/impact?symbol=py%3Aapp%2Farea.py%3Aarea", { result: removedOnly });
+    const changed = await screen.findByRole("region", { name: "Changed" });
+    expect(
+      within(changed)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual(["perimeter py:app/area.py:perimeter removed"]);
+    expect(screen.queryByText("The change touches no indexed symbol.")).toBeNull();
+  });
 });
