@@ -117,6 +117,8 @@ def _frames(ws: Workspace, parsed: python.ParsedError) -> list[dict[str, Any]]:
         rel = _in_root(ws, f.file)  # only the part inside the root says library (.venv), not the root's own path
         library = _library(rel if rel is not None else f.file)
         path = None if library else _project_path(ws, f.file, indexed)
+        if path is None and f.file.startswith("internal/"):  # Node 14 and older print its own modules so
+            library = True
         symbol_id = None if path is None else _symbol(ws, path, f.line, f.name, named)
         out.append(
             {

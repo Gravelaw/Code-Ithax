@@ -481,3 +481,67 @@ def test_a_python_frame_named_for_an_outer_function_moves_to_it(tmp_path: Path, 
     _index(services, wid)
     text = 'Traceback (most recent call last):\n  File "m.py", line 5, in outer\nValueError: v\n'
     assert services.trace_error(wid, text)["frames"][0]["symbol_id"] == make_id("py", "m.py", "outer")
+
+
+# Node 22: an assert failure (a message with blank lines, properties after the last frame) and an
+# error with a [cause].
+NODE_ASSERT = """\
+node:assert:150
+  throw new AssertionError(obj);
+  ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+1 !== 2
+
+    at main (/tmp/nd/src/as.js:3:10)
+    at Object.<anonymous> (/tmp/nd/src/as.js:5:1)
+    at node:internal/main/run_main_module:36:49 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  operator: 'strictEqual'
+}
+
+Node.js v22.23.5
+"""
+NODE_CAUSE = """\
+/tmp/nd/src/cause.js:2
+  try { JSON.parse("x"); } catch (e) { throw new Error("bad config", { cause: e }); }
+                                       ^
+
+Error: bad config
+    at main (/tmp/nd/src/cause.js:2:46)
+    at Object.<anonymous> (/tmp/nd/src/cause.js:4:1)
+    ... 6 lines matching cause stack trace ...
+    at async run (/tmp/nd/src/cause.js:9:3) {
+  [cause]: SyntaxError: Unexpected token 'x', "x" is not valid JSON
+      at JSON.parse (<anonymous>)
+      at main (/tmp/nd/src/cause.js:2:14)
+}
+"""
+
+
+def test_node_uncaught_forms_keep_message_and_every_frame() -> None:
+    got = node.parse(NODE_ASSERT)
+    assert got is not None
+    assert (got.type, got.message) == ("AssertionError", "Expected values to be strictly equal:\n\n1 !== 2")
+    assert [f.name for f in got.frames] == ["", "<anonymous>", "main"]
+    caused = node.parse(NODE_CAUSE)
+    assert caused is not None
+    assert (caused.type, caused.message) == ("Error", "bad config")
+    assert [f.name for f in caused.frames] == ["run", "<anonymous>", "main"]  # the frame ending " {" kept
+    assert caused.causes == ["SyntaxError: Unexpected token 'x', \"x\" is not valid JSON"]
+    spaced = node.parse("Error: e\n    at C:\\Program Files\\app\\x.js:3:1\n    at f (C:\\app\\y.js:1:1)\n")
+    assert spaced is not None and [f.file for f in spaced.frames] == ["C:\\app\\y.js", "C:\\Program Files\\app\\x.js"]
+
+
+def test_old_node_internal_frames_are_library_frames(tmp_path: Path, services: Services) -> None:
+    root = tmp_path / "proj"
+    (root / "src").mkdir(parents=True)
+    (root / "src" / "app.js").write_text(NODE_APP)
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    text = (
+        "TypeError: t\n    at load (src/app.js:8:14)\n    at Module._compile (internal/modules/cjs/loader.js:999:30)\n"
+    )
+    assert [f["state"] for f in services.trace_error(wid, text)["frames"]] == ["library", "mapped"]

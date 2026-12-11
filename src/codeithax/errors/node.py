@@ -15,9 +15,12 @@ from urllib.parse import unquote
 from codeithax.errors.python import MAX_LINE, Frame, ParsedError
 
 # "    at name (file:line:col)", "    at file:line:col", with "async " or "new " before the name.
-_AT = re.compile(r"^\s+at (?:(?P<name>[^()]*?) \((?P<loc>.*)\)|(?P<bare>\S+))\s*$")  # loc to the last ")"
+# The last frame ends " {" when Node prints the error's properties or its [cause] after it.
+_AT = re.compile(r"^\s+at (?:(?P<name>[^()]*?) \((?P<loc>.*)\)|(?P<bare>.+?:\d+(?::\d+)?))(?:\s*\{)?\s*$")
 _LOC = re.compile(r"^(?P<file>.+?):(?P<line>\d+)(?::\d+)?$")
 _HEAD = re.compile(r"^(?P<type>[A-Za-z_$][\w$.]*)(?: \[[A-Z0-9_]+\])?(?::\s?(?P<msg>.*))?$")
+_CARET = re.compile(r"^\s*\^+\s*$")  # under the source line Node prints before an uncaught error
+_CAUSE = re.compile(r"^\s*\[cause\]: (?P<cause>\S.*)$")
 
 
 def _file(loc: str) -> str:
@@ -46,16 +49,28 @@ def _frame(m: re.Match[str]) -> Frame | None:
     return Frame(_file(lm["file"]), int(lm["line"]), _name(m["name"] or ""))
 
 
+def _head(lines: list[str], first: int) -> int | None:
+    """The line that starts the error's message, before the first frame. A message may hold blank
+    lines (Node's assert does), so the head is the last unindented ``SomethingError`` line since the
+    source line's caret (or the text's start); without one, the first line of the block just above
+    the frames, as before."""
+    stop = next((i + 1 for i in range(first - 1, -1, -1) if _CARET.match(lines[i])), 0)
+    for i in range(first - 1, stop - 1, -1):
+        if (m := _HEAD.match(lines[i])) and m["type"].endswith(("Error", "Exception")):
+            return i
+    start = first
+    while start > stop and lines[start - 1].strip():
+        start -= 1
+    return next((i for i in range(start, first) if _HEAD.match(lines[i])), None)
+
+
 def parse(text: str) -> ParsedError | None:
     """The error a pasted Node or V8 stack shows, or None when it holds none."""
     lines = text.replace("\r\n", "\n").split("\n")
     first = next((i for i, s in enumerate(lines) if len(s) <= MAX_LINE and _AT.match(s)), None)
     if first is None:
         return None
-    start = first  # the message block: the non-empty lines just before the first frame
-    while start > 0 and lines[start - 1].strip():
-        start -= 1
-    head = next((i for i in range(start, first) if _HEAD.match(lines[i])), None)
+    head = _head(lines, first)
     if head is None:
         return None
     m = _HEAD.match(lines[head])
@@ -71,4 +86,5 @@ def parse(text: str) -> ParsedError | None:
             frames.append(f)
     if not frames:
         return None
-    return ParsedError(m["type"], message, frames[::-1])
+    causes = [c["cause"].strip() for s in lines[first:] if len(s) <= MAX_LINE and (c := _CAUSE.match(s))]
+    return ParsedError(m["type"], message, frames[::-1], causes)
