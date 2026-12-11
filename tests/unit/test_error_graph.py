@@ -225,7 +225,9 @@ def test_left_out_frames_break_the_path_instead_of_joining_it(proj: tuple[Servic
     assert g["path"] == [CHECKOUT, PRICE] and g["gaps"] == [1]
     assert not any(e["on_path"] for e in g["edges"])  # the trace shows checkout calling into a library
     # nor is the library call stored as runtime evidence
-    assert not any(e["src"] == CHECKOUT and e["dst"] == PRICE for e in g["edges"])
+    ws = services.workspaces.get(wid)
+    out = ws.store.edges_of([CHECKOUT], "out", [EdgeKind.CALLS], Confidence.LOW, True)
+    assert not [e for _, e in out if e.other_id == PRICE]
     # one symbol on both sides of a library frame is two steps, not one
     twice = _frames(calc, (str(calc), 14, "total"), (lib, 5, "wrapper"), (str(calc), 14, "<genexpr>"))
     g2 = services.error_graph(wid, services.trace_error(wid, twice)["id"])
@@ -233,7 +235,6 @@ def test_left_out_frames_break_the_path_instead_of_joining_it(proj: tuple[Servic
     # a path symbol that has left the index since the trace leaves a gap where it was
     whole = services.trace_error(wid, _trace(calc))["id"]
     calc.write_text(CALC.replace("def total(items):\n    return sum(price(i) for i in items)\n", "pass\n"))
-    ws = services.workspaces.get(wid)
     index_workspace(ws.root, ws.store)
     g3 = services.error_graph(wid, whole)
     assert g3["path"] == [CHECKOUT, PRICE] and g3["gaps"] == [1]
