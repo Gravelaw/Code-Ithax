@@ -1044,7 +1044,10 @@ history is slow, so it cannot be redone on every request, and it must not run th
   most runs are on uncommitted edits.
 - Decision:
   - At the start of each `tests.run` job the service takes `code_rev`: a digest of every indexed file's
-    path and content hash, as the index holds them then. Every result of that run stores it.
+    path and content hash, as the index holds them then. Every result of that run stores it, except an
+    `error` that the adapter or the service made up for a test that never reported (its message starts
+    "No result": the run was stopped or timed out, or the runner could not start). Such a result says
+    nothing about the code and keeps no `code_rev`.
   - A test is flaky when it has a `passed` run and a `failed` or `error` run with the same `code_rev`,
     at any time in its stored history. `skipped` never counts.
   - `GET /tests?last=flaky` and MCP `list_tests` list them. `GET /tests/history?test=` and MCP

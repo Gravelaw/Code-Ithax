@@ -206,7 +206,12 @@ def run(ws: Workspace, ctx: JobContext, bus: EventBus, test_ids: list[str] | Non
     def record(test_id: str, status: str, ms: int, message: str | None, stack: str | None) -> None:
         nonlocal done
         done += 1
-        ws.store.record_test_result(ctx.job_id, test_id, status, ms, message, stack, started, code_rev)
+        # A result the adapter or the service made up for a test that never reported ("No result: ...":
+        # stopped, timed out, could not start) says nothing about the code, so it never makes a test flaky.
+        made_up = status == "error" and (message or "").startswith("No result")
+        ws.store.record_test_result(
+            ctx.job_id, test_id, status, ms, message, stack, started, None if made_up else code_rev
+        )
         counts[status] = counts.get(status, 0) + 1
         bus.publish("tests.result", ws.id, run_id=ctx.job_id, test_id=test_id, status=status, duration_ms=ms)
         ctx.progress(min(done / max(expected, 1), 0.99), f"{done} tests finished")

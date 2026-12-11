@@ -1889,8 +1889,9 @@ class Store:
     _LAST_RUN = "(SELECT {col} FROM test_runs r WHERE r.test_id=t.id ORDER BY r.rowid DESC LIMIT 1)"
 
     # A test is flaky when it both passed and failed (or errored) on the same code (TEST-06, ADR-40).
-    _FLAKY = """EXISTS (SELECT 1 FROM test_runs a JOIN test_runs b ON b.test_id=a.test_id AND b.code_rev=a.code_rev
-                WHERE a.test_id=t.id AND a.status='passed' AND b.status IN ('failed','error'))"""
+    # One pass over the run history (an uncorrelated IN list), not a self-join per test.
+    _FLAKY = """t.id IN (SELECT test_id FROM test_runs WHERE code_rev IS NOT NULL GROUP BY test_id, code_rev
+                HAVING SUM(status='passed') > 0 AND SUM(status IN ('failed','error')) > 0)"""
 
     def test_counts(self, prefix: str = "") -> list[tuple[str, str, str | None, bool, str, int]]:
         """The discovered tests in files under ``prefix`` (a folder or file path; empty for all), counted as

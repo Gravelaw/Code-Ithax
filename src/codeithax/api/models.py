@@ -182,7 +182,8 @@ class TestCountsOut(BaseModel):
 
 
 class TestGroupOut(BaseModel):
-    key: str  # a framework, a language, or a folder one level below the prefix ("" for tests with no file)
+    key: str  # a framework, a language, or a folder one level below the prefix ("" for test files directly
+    # under the prefix, or tests with no file)
     tests: TestCountsOut
 
 

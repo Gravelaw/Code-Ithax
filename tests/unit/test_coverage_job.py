@@ -882,3 +882,12 @@ async def test_flaky_tests_run_history_and_grouped_test_stats(
         assert missing.status_code == 404
     finally:
         await remote.client.aclose()
+
+    # A result made up for a test that never reported ("No result": here its file is gone, the index not
+    # yet told) keeps no code_rev, so it does not make a test that passed on the same code flaky.
+    (project / "test_calc.py").unlink()
+    _done(services, wid, services.start_test_run(wid, [add])["job_id"])
+    after = services.test_history(wid, add)
+    assert after["runs"][0]["status"] == "error" and after["runs"][0]["code_rev"] is None
+    assert after["runs"][1]["status"] == "passed" and after["flaky"] is False
+    assert services.test_summary(wid)["tests"]["flaky"] == 1  # test_flip only
