@@ -141,6 +141,9 @@ async def test_mcp_rest_and_the_stdio_proxy_serve_queries(proj: tuple[Services, 
         ("WITH v_symbols(a, b) AS MATERIALIZED (SELECT 1, 2) SELECT * FROM v_symbols", "names a view"),
         ("SELECT 1 -- '\n, (SELECT count(*) FROM codes) --'", "not the table codes"),
         ("SELECT 1 /* ' */, (SELECT count(*) FROM \"strs\") /* ' */", "not the table strs"),
+        ("WITH 'v_symbols' AS (SELECT * FROM 'strs') SELECT * FROM v_symbols", "names a view"),
+        ("SELECT count(*) FROM 'strs'", "not the table strs"),
+        ("SELECT * FROM v_files, 'sqlite_master'", "not the table sqlite_master"),
         ("SELECT length(replace(printf('%.*c', 500000, 'x'), 'x', 'xxxx'))", "too big"),
     ],
 )
@@ -152,12 +155,21 @@ def test_comments_view_named_ctes_and_huge_strings_are_refused(
         services.query_graph(wid, sql)
 
 
+def _never_built(services: Services, wid: str, sql: str) -> None:
+    """A string past the length cap: printf gives NULL, or (older SQLite) the query is refused."""
+    try:
+        assert services.query_graph(wid, sql)["rows"] == [[None]]
+    except CodeIthaxError as e:
+        assert "too big" in str(e)
+
+
 def test_an_alias_may_share_a_tables_name(proj: tuple[Services, str]) -> None:
     services, wid = proj
     out = services.query_graph(wid, "SELECT dst, count(*) AS edges FROM v_edges GROUP BY dst ORDER BY dst LIMIT 1")
     assert out["columns"] == ["dst", "edges"]
-    # A string past the length cap is not built: printf gives NULL rather than allocating it.
-    assert services.query_graph(wid, "SELECT length(printf('%.*c', 300000000, 'x'))")["rows"] == [[None]]
+    # A string that only reads like a table name is a value.
+    assert services.query_graph(wid, "SELECT 'files' AS kind, 'v_symbols' AS v")["rows"] == [["files", "v_symbols"]]
+    _never_built(services, wid, "SELECT length(printf('%.*c', 300000000, 'x'))")
     named = services.query_graph(wid, "WITH s AS (SELECT * FROM v_symbols) SELECT count(*) AS n FROM s AS symbols")
     assert named["rows"][0][0] > 0
 
@@ -172,4 +184,4 @@ def test_a_few_rows_of_large_values_are_cut_by_size(proj: tuple[Services, str]) 
     out = ws.store.query(big, limit=1000)
     assert out["truncated"] is True and 0 < len(out["rows"]) <= 9  # 8 MB of 0.9 MB values
     # A value past the 1 MB cap is not built at all.
-    assert services.query_graph(wid, "SELECT printf('%.*c', 2000000, 'x')")["rows"] == [[None]]
+    _never_built(services, wid, "SELECT printf('%.*c', 2000000, 'x')")

@@ -1577,8 +1577,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
   through a `mode=ro` URI with `query_only` set; `state.db` (user data) is never attached. A SQLite
   authorizer allows only `SELECT` and recursive CTEs, reads only of those views (and the tables they
   read on their behalf), and functions from an allowlist (no `load_extension`, no file or random-blob
-  functions); every other action is denied. Before the query is prepared, its tokens (comments and
-  strings skipped) are checked: a table of `index.db` or `sqlite_master` named other than as an `AS`
+  functions); every other action is denied. Before the query is prepared, its tokens (comments skipped;
+  a string where SQLite takes a name counts as one) are checked: a table of `index.db` or `sqlite_master` named other than as an `AS`
   alias is refused, and so is a CTE or window named like a view, since SQLite reports a CTE's reads
   under its name as it does a view's. Strings and blobs are capped at 1 MB each (`SQLITE_LIMIT_LENGTH`) and the rows
   returned at 8 MB of text in all (`truncated` past it). A progress handler (every 500 instructions) and the row fetch stop a query after 2 s; at most 1,000 rows

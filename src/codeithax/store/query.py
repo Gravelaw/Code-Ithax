@@ -34,8 +34,8 @@ FUNCTIONS = frozenset({
 MAX_ROWS = 1000
 _OK, _DENY = sqlite3.SQLITE_OK, sqlite3.SQLITE_DENY
 _TOKENS = re.compile(
-    r"--[^\n]*|/\*.*?(?:\*/|\Z)|'(?:[^']|'')*'?"  # comments and strings: skipped
-    r'|"((?:[^"]|"")*)"?|`([^`]*)`?|\[([^\]]*)\]?|([A-Za-z_][A-Za-z0-9_$]*)|(\S)',
+    r"--[^\n]*|/\*.*?(?:\*/|\Z)"  # comments: skipped
+    r'|"((?:[^"]|"")*)"?|`([^`]*)`?|\[([^\]]*)\]?|([A-Za-z_][A-Za-z0-9_$]*)|\'((?:[^\']|\'\')*)\'?|(\S)',
     re.DOTALL,
 )
 MAX_LENGTH = 1_000_000  # bytes in one string or blob the query makes
@@ -54,44 +54,57 @@ def _authorizer(action: int, a: str | None, b: str | None, db: str | None, inner
     return _DENY
 
 
-def _tokens(sql: str) -> list[tuple[str, bool]]:
-    """(text, is_identifier) for each token outside comments and string literals; identifiers unquoted
-    and lower-cased."""
-    out: list[tuple[str, bool]] = []
+_ID, _STR, _PUNCT = "id", "str", "punct"
+_TABLE_BEFORE = {("from", _ID), ("join", _ID), (",", _PUNCT), (".", _PUNCT)}
+
+
+def _tokens(sql: str) -> list[tuple[str, str]]:
+    """(text, kind) for each token outside comments: identifiers unquoted and lower-cased, string literals
+    unquoted and lower-cased (SQLite takes ``'name'`` where a name goes), and punctuation."""
+    out: list[tuple[str, str]] = []
     for m in _TOKENS.finditer(sql):
         word = next((g for g in m.groups()[:4] if g is not None), None)
         if word is not None:
-            out.append((word.replace('""', '"').lower(), True))
+            out.append((word.replace('""', '"').lower(), _ID))
         elif m.group(5) is not None:
-            out.append((m.group(5), False))
+            out.append((m.group(5).replace("''", "'").lower(), _STR))
+        elif m.group(6) is not None:
+            out.append((m.group(6), _PUNCT))
     return out
 
 
+def _defines(toks: list[tuple[str, str]], n: int) -> bool:
+    """Whether the tokens from ``n`` on (after a name) define it: ``[(columns)] AS [NOT] [MATERIALIZED] (``,
+    as a CTE or a window is defined."""
+    if n < len(toks) and toks[n] == ("(", _PUNCT):  # a CTE's column list
+        depth = 0
+        while n < len(toks):
+            depth += {"(": 1, ")": -1}.get(toks[n][0], 0) if toks[n][1] == _PUNCT else 0
+            n += 1
+            if depth == 0:
+                break
+    if n < len(toks) and toks[n] == ("as", _ID):
+        n += 1
+        while n < len(toks) and toks[n] in (("not", _ID), ("materialized", _ID)):
+            n += 1
+        return n < len(toks) and toks[n] == ("(", _PUNCT)
+    return False
+
+
 def _refused(sql: str, tables: set[str]) -> str | None:
-    """A reason to refuse ``sql`` before it runs: it reads a table by name rather than a view (a name not
-    preceded by ``AS``, which would make it an alias), or defines a CTE or window named like a view,
-    whose reads the authorizer would take for the view's own."""
+    """A reason to refuse ``sql`` before it runs: it reads a table by name rather than a view (an
+    identifier not preceded by ``AS``, which would make it an alias, or a string where a table name goes),
+    or defines a CTE or window named like a view, whose reads the authorizer would take for the view's
+    own."""
     toks = _tokens(sql)
-    for k, (word, ident) in enumerate(toks):
-        if not ident:
+    for k, (word, kind) in enumerate(toks):
+        if kind == _PUNCT:
             continue
-        if word in tables and not (k and toks[k - 1] == ("as", True)):
+        before = toks[k - 1] if k else None
+        if word in tables and (before in _TABLE_BEFORE if kind == _STR else before != ("as", _ID)):
             return f"query the views ({', '.join(VIEWS)}), not the table {word}"
-        if word in VIEWS:
-            n = k + 1
-            if n < len(toks) and toks[n] == ("(", False):  # a CTE's column list
-                depth = 0
-                while n < len(toks):
-                    depth += {"(": 1, ")": -1}.get(toks[n][0], 0) if not toks[n][1] else 0
-                    n += 1
-                    if depth == 0:
-                        break
-            if n < len(toks) and toks[n] == ("as", True):
-                n += 1
-                while n < len(toks) and toks[n] in (("not", True), ("materialized", True)):
-                    n += 1
-                if n < len(toks) and toks[n] == ("(", False):
-                    return f"{word} names a view: give the CTE another name"
+        if word in VIEWS and _defines(toks, k + 1):
+            return f"{word} names a view: give the CTE another name"
     return None
 
 
