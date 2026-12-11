@@ -329,9 +329,34 @@ def test_state_v10_adds_note_synced_hash_and_keeps_every_note(tmp_path: Path) ->
     raw = sqlite3.connect(data / "state.db")
     got = raw.execute("SELECT id, body, anchor_symbol, anchor_peers, synced_hash FROM notes").fetchall()
     assert got == [("n", "b", "s", "[]", None)]  # never written to a file: sharing writes it afresh
-    assert raw.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == ("10",)
+    assert raw.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == (
+        str(db.STATE_SCHEMA_VERSION),
+    )
     raw.close()
     assert list(data.glob("state.v9.*.bak"))
+
+
+def test_state_v11_adds_cluster_overrides_and_keeps_every_row(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    open_workspace_db(data).close()
+    raw = sqlite3.connect(data / "state.db")
+    with raw:  # back to a version 10 store, with a note in it
+        raw.execute("DROP TABLE cluster_overrides")
+        raw.execute("UPDATE meta SET value='10' WHERE key='schema_version'")
+        raw.execute(
+            "INSERT INTO notes(id, body, created_at, updated_at, anchor_symbol) VALUES ('n', 'b', 't', 't', 's')"
+        )
+    raw.close()
+    open_workspace_db(data).close()
+    raw = sqlite3.connect(data / "state.db")
+    assert raw.execute("SELECT id, body, anchor_symbol FROM notes").fetchall() == [("n", "b", "s")]
+    cols = [r[1] for r in raw.execute("PRAGMA table_info(cluster_overrides)")]
+    assert cols == ["id", "subproject", "name", "pinned", "members", "updated_at"]
+    assert raw.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == (
+        str(db.STATE_SCHEMA_VERSION),
+    )
+    raw.close()
+    assert list(data.glob("state.v10.*.bak"))
 
 
 def test_newer_state_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

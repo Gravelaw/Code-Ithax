@@ -420,3 +420,15 @@ def test_clusters_and_the_module_graph_by_cluster(client: TestClient, services: 
     assert all(n["cluster"] == first["id"] for n in files["nodes"])
     r = client.get(f"/api/v1/ws/{wid}/graph/modules", params={"level": "file", "cluster": "nope"})
     assert r.status_code == 404 and r.json()["code"] == "not_found"
+    # Rename and pin (ADR-47); '' gives the computed name back.
+    r = client.patch(f"/api/v1/ws/{wid}/clusters/{first['id']}", json={"name": "Core", "pinned": True})
+    assert r.status_code == 200
+    assert {k: r.json()[k] for k in ("name", "auto_name", "renamed", "pinned")} == {
+        "name": "Core", "auto_name": first["name"], "renamed": True, "pinned": True,
+    }  # fmt: skip
+    again = client.get(f"/api/v1/ws/{wid}/clusters").json()["clusters"]
+    assert next(c for c in again if c["id"] == first["id"])["name"] == "Core"
+    r = client.patch(f"/api/v1/ws/{wid}/clusters/{first['id']}", json={"name": "", "pinned": False})
+    assert (r.json()["name"], r.json()["renamed"], r.json()["pinned"]) == (first["name"], False, False)
+    r = client.patch(f"/api/v1/ws/{wid}/clusters/nope", json={"name": "x"})
+    assert r.status_code == 404 and r.json()["code"] == "not_found"
