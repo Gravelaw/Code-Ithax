@@ -37,7 +37,8 @@ measured (#83); JS/TS reads and writes (#84); Jedi reads (#85); disputed edges. 
 Explorer search (#22), inspector Code and Relations tabs (#27), file tree (#29), Index status screen
 (#36), re-index error handling (#37), live index and WebSocket (#44), go to definition and references
 (#45), call tree (#46), Overview graph (#47), Project stats screen (#48), edge confidence and the Jedi
-check (#50), review minors (#56).
+check (#50), review minors (#56), Focus graph and filter bar (#60 to #82), show disputed calls (#89),
+combined graph and code view (ADPT-06).
 
 **Backend lane**
 
@@ -52,8 +53,10 @@ check (#50), review minors (#56).
    declarations and directives; C++ in the dogfood and benchmark scripts.
 3. Done (#87): CI jobs `test-sqlite-min` (the suite on SQLite 3.43.0) and `bench` (NFR-01 to NFR-03
    budgets on the 106,000-line project; on a hosted runner the focus graph took 120 ms of its 200 ms).
-4. In review: `include_disputed` on every edge, reference and graph read (REST and MCP; `disputed` on
+4. Done (#88): `include_disputed` on every edge, reference and graph read (REST and MCP; `disputed` on
    each edge row, a count on module-graph links), for the frontend's toggle to show disputed edges.
+   Its review minors (dispute rule without a bound-variable list, schema 20, REST and MCP tests) are in
+   #91.
 5. Phase 2, tests (TEST-*), in review: the pytest adapter (ADR-32; synchronous `TestAdapter`). Next:
    storing tests and results with `/tests`, `/tests/discover`, `/tests/run` and `tests.result` events;
    static and naming linkers and test status per symbol (unblocks the frontend's Tests filter); per-test
@@ -65,6 +68,9 @@ check (#50), review minors (#56).
 1. Filter bar, rest of VIEW-05: the Tests filter (passing, failing, not run, untested), which needs
    test status per symbol from the Tests work (TEST-*), not started. Everything else in the bar is
    built, over the graph, the file tree and the inspector lists.
+2. Custom node labels, colours and tooltips (ADPT-07) and bookmarks (ADPT-08): need per-workspace
+   storage in `state.db` and REST from the backend lane first; module clusters (ADPT-01) need the
+   clustering on the server.
 
 ## Repository layout
 
@@ -192,7 +198,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [x] Line counts per file (code, comment, blank); Project Stats screen with language share, size by folder and symbol counts (#30, #48)
 
-- [ ] Adopted features, part 1 (clean-room): combined graph and code view, module clusters for the overview, bookmarks, custom node labels, colours and tooltips
+- [ ] Adopted features, part 1 (clean-room): combined graph and code view (done), module clusters for the overview, bookmarks, custom node labels, colours and tooltips
 
 ### Phase 2: Tests and test map
 

@@ -38,20 +38,9 @@ function withKeys<T extends { kind: string; user_id: string; path: string; line:
   });
 }
 
-/** Every place that uses the symbol (find references, NAV-02), grouped by how it uses it. */
-export function References({
-  ws,
-  id,
-  filters,
-  langs: present,
-  onSelect,
-}: {
-  ws: string;
-  id: string;
-  filters: Filters;
-  langs: string[];
-  onSelect: (id: string) => void;
-}) {
+/** One symbol's uses, page by page, with the filter bar applied on the server. References and the
+ * code beside the graph share it, so they read the same pages from one cache. */
+export function useReferences(ws: string, id: string, filters: Filters, present: string[]) {
   const api = useApi();
   const minConfidence = filters.minConfidence;
   const kinds = referenceKindsParam(filters.kinds);
@@ -89,6 +78,24 @@ export function References({
         ).data,
       ),
   });
+  return { pages, noLanguage };
+}
+
+/** Every place that uses the symbol (find references, NAV-02), grouped by how it uses it. */
+export function References({
+  ws,
+  id,
+  filters,
+  langs: present,
+  onSelect,
+}: {
+  ws: string;
+  id: string;
+  filters: Filters;
+  langs: string[];
+  onSelect: (id: string) => void;
+}) {
+  const { pages, noLanguage } = useReferences(ws, id, filters, present);
   if (noLanguage) return <p className="cx-empty">No uses match these filters. Clear filters to see them all.</p>;
   if (pages.isError) return <p className="cx-empty">Could not load the references. {pages.error.message}</p>;
   if (!pages.data) return <p className="cx-empty">Loading the references.</p>;

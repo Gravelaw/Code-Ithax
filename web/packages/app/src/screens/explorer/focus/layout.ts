@@ -23,6 +23,22 @@ export type PlacedNode = FocusNode & { column: number; x: number; y: number; w: 
 
 export const SIZE = { colW: 220, colGap: 72, head: 28, sub: 24, row: 32, boxGap: 16, pad: 8 };
 
+/** Labels for the parents in one file box: the qualified name, and where two share it (C++ overloads),
+ * the overload tag too, so their boxes can be told apart. */
+export function distinctLabels(parents: string[]): { parent: string; label: string }[] {
+  const named = parents.map((parent) => ({ parent, label: parentLabel(parent) }));
+  const seen = new Map<string, number>();
+  for (const { label } of named) seen.set(label, (seen.get(label) ?? 0) + 1);
+  return named.map(({ parent, label }) => {
+    if ((seen.get(label) ?? 0) < 2) return { parent, label };
+    const qual = parent.slice(parent.indexOf(":", parent.indexOf(":") + 1) + 1).split("/")[0] ?? "";
+    const tag = qual.includes("#") ? qual.slice(qual.indexOf("#") + 1) : "";
+    // The tag is a hash of the parameter types (core/ids.py), not a parameter list, so it is not
+    // written like one.
+    return { parent, label: tag ? `${label} · ${tag}` : label };
+  });
+}
+
 /** A parent's name as a person reads it: the qualified name from its id (`lang:path:qualname#tag/blocks`,
  * core/ids.py), unescaped, without the language, file, C++ overload tag or block path. */
 export function parentLabel(parent: string): string {
@@ -141,9 +157,9 @@ export function layout(focus: string, nodes: FocusNode[], edges: FocusEdge[]): D
         ids.push(m.id);
         row += SIZE.row;
       }
-      const parents = [...groups.keys()]
-        .map((parent) => ({ parent, label: parentLabel(parent) }))
-        .sort((a, b) => a.label.localeCompare(b.label) || a.parent.localeCompare(b.parent));
+      const parents = distinctLabels([...groups.keys()]).sort(
+        (a, b) => a.label.localeCompare(b.label) || a.parent.localeCompare(b.parent),
+      );
       for (const { parent, label } of parents) {
         const inner = (groups.get(parent) ?? []).sort(byName);
         const start = row;
