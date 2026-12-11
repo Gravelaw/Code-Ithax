@@ -1328,11 +1328,6 @@ class Store:
             )
             return int(c.execute("SELECT COUNT(*) FROM observed_calls").fetchone()[0])
 
-    def forget_calls(self, run_id: str) -> int:
-        """Drop the calls one run (or one traced error, ADR-53 addendum) recorded; how many were dropped."""
-        with self.tx() as c:
-            return c.execute("DELETE FROM observed_calls WHERE run_id=?", (run_id,)).rowcount
-
     def walked_commits(self) -> set[str]:
         """The commits the history walker has read (ADR-38)."""
         with self.tx() as c:

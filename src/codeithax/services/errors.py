@@ -248,15 +248,22 @@ def calls_run(error_id: str) -> str:
 
 def _record_calls(ws: Workspace, error_id: str, frames: list[dict[str, Any]]) -> int:
     """Keep each call the trace shows between two project symbols as runtime evidence (TRACE-08, ADR-53
-    addendum): two frames next to each other, both mapped to a function whose current span holds the
-    frame's line (a trace of this version of the files, not one mapped by name), the callee a different
-    symbol than the caller. Stored like a test run's calls (ADR-35), against the files' indexed content,
-    so an edit to either file retires it. Returns how many calls were kept."""
+    addendum): two frames next to each other, each mapped to a symbol whose current span holds the
+    frame's line and that the frame names (or a ``<genexpr>``-like frame inside it), so the trace is of
+    the indexed version of the files; the callee a different symbol than the caller. Stored like a test
+    run's calls (ADR-35), against the files' indexed content, so an edit to either file retires it, and
+    kept when the error is deleted: the call still happened. Returns how many calls were kept."""
     syms = {sid: ws.store.get_symbol(sid) for sid in {f["symbol_id"] for f in frames if f["symbol_id"]}}
 
     def placed(f: dict[str, Any]) -> Any:
         s = syms.get(f["symbol_id"]) if f["symbol_id"] else None
-        return s if s is not None and s.start_line <= f["line"] <= s.end_line else None
+        if s is None or not s.start_line <= f["line"] <= s.end_line:
+            return None
+        name = f["name"] or ""
+        last = name.rsplit("::", 1)[-1].rsplit(".", 1)[-1]
+        # the frame names the function whose lines hold it: a trace of the indexed version of the file
+        same = name.startswith("<") or s.name in (name, last) or (s.name == "constructor" and bool(name))
+        return s if same else None
 
     calls: list[tuple[str, int, str, int, str, int, str]] = []
     for a, b in pairwise(frames):
@@ -289,8 +296,7 @@ def listing(ws: Workspace, limit: int = 100, offset: int = 0) -> dict[str, Any]:
 
 
 def delete(ws: Workspace, error_id: str) -> None:
-    """Delete a traced error and the runtime evidence its calls gave (ADR-53 addendum)."""
+    """Delete a traced error. The calls it showed stay runtime evidence (ADR-53 addendum): a test run or
+    another error may hold the same row, and the call happened whatever becomes of the error."""
     if not ws.store.delete_error(error_id):
         raise CodeIthaxError("not_found", f"no error {error_id}")
-    if ws.store.forget_calls(calls_run(error_id)):
-        ws.store.relink_tests()

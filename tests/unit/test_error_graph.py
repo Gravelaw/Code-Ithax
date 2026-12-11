@@ -121,35 +121,38 @@ def test_the_path_runs_from_the_entry_to_the_raise_with_callers_data_and_tests(
     assert not g["truncated"]
 
 
-def _frames(calc: Path, *frames: tuple[str, int, str]) -> str:
-    """A Python traceback through ``frames`` (file, line, function), ending in a ZeroDivisionError."""
+def _frames(calc: Path, *frames: tuple[str, int, str], error: str = "ZeroDivisionError") -> str:
+    """A Python traceback through ``frames`` (file, line, function), ending in ``error`` (a different type
+    is a different error, not a repeat)."""
     body = "".join(f'  File "{f}", line {n}, in {name}\n    pass\n' for f, n, name in frames)
-    return f"Traceback (most recent call last):\n{body}ZeroDivisionError: division by zero\n"
+    return f"Traceback (most recent call last):\n{body}{error}: division by zero\n"
 
 
-def test_a_call_the_trace_shows_becomes_runtime_evidence_until_the_error_is_deleted(
+def _step(services: Services, wid: str, eid: str) -> tuple[object, ...]:
+    [step] = [e for e in services.error_graph(wid, eid)["edges"] if e["on_path"]]
+    return step["src"], step["dst"], step["indexed"], step["resolver"], step["confidence"]
+
+
+def test_a_call_the_trace_shows_becomes_runtime_evidence_that_outlives_the_error(
     proj: tuple[Services, str, Path],
 ) -> None:
     services, wid, calc = proj
-    # checkout never calls price in the source: only the trace shows the call (TRACE-08)
-    eid = services.trace_error(wid, _frames(calc, (str(calc), 18, "checkout"), (str(calc), 10, "price")))["id"]
-    g = services.error_graph(wid, eid)
-    assert g["path"] == [CHECKOUT, PRICE] and g["gaps"] == []
-    [step] = [e for e in g["edges"] if e["on_path"]]
-    assert (step["src"], step["dst"], step["indexed"], step["resolver"], step["confidence"]) == (
-        CHECKOUT, PRICE, True, "runtime", "high",
-    )  # fmt: skip
+    here = str(calc)
+    # A trace of another version of the file proves nothing: line 99 is past the file (price is found by
+    # name only), and a frame naming a function that is gone lies in another function's lines now.
+    stale = services.trace_error(wid, _frames(calc, (here, 18, "checkout"), (here, 99, "price"), error="E1"))["id"]
+    assert _step(services, wid, stale) == (CHECKOUT, PRICE, False, "trace", None)
+    moved = services.trace_error(wid, _frames(calc, (here, 18, "gone"), (here, 10, "price"), error="E2"))["id"]
+    assert _step(services, wid, moved) == (CHECKOUT, PRICE, False, "trace", None)
+    assert services.get_error(wid, moved)["frames"][1]["edge_from_caller"] is False
+    # checkout never calls price in the source: only this trace shows the call (TRACE-08)
+    eid = services.trace_error(wid, _frames(calc, (here, 18, "checkout"), (here, 10, "price")))["id"]
+    assert _step(services, wid, eid) == (CHECKOUT, PRICE, True, "runtime", "high")
     assert services.get_error(wid, eid)["frames"][1]["edge_from_caller"] is True
-    services.delete_error(wid, eid)  # its evidence goes with it
-    again = services.error_graph(
-        wid, services.trace_error(wid, _frames(calc, (str(calc), 18, "checkout"), (str(calc), 99, "price")))["id"]
-    )
-    [step] = [e for e in again["edges"] if e["on_path"]]
-    # line 99 is past the file: price is found by name only, so the trace is of another version of the file
-    # and proves nothing; the step is drawn from the trace alone
-    assert (step["src"], step["dst"], step["indexed"], step["resolver"], step["confidence"], step["line"]) == (
-        CHECKOUT, PRICE, False, "trace", None, 18,
-    )  # fmt: skip
+    # Deleting the error keeps the evidence: the call happened, and a test run or another error may
+    # hold the same row.
+    services.delete_error(wid, eid)
+    assert _step(services, wid, stale) == (CHECKOUT, PRICE, True, "runtime", "high")
 
 
 def test_left_out_frames_break_the_path_instead_of_joining_it(proj: tuple[Services, str, Path]) -> None:

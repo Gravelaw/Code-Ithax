@@ -1682,11 +1682,13 @@ history is slow, so it cannot be redone on every request, and it must not run th
   two steps with library or unmapped frames (or a symbol no longer indexed) between them drew a call the
   trace does not show.
 - Decision:
-  - When an error is traced, each pair of frames next to each other whose symbols are different and
-    whose current spans hold the frames' lines (so the trace is of the indexed version, not mapped by
-    name) is stored in `observed_calls` under run `error:<id>`, against the files' indexed content
-    hashes, and the runtime edges are synced at once. ADR-35's rules then apply: a `calls` edge, resolver
-    `runtime`, confidence high, until either file changes. Deleting the error drops its calls.
+  - When an error is traced, each pair of frames next to each other whose symbols are different, whose
+    current spans hold the frames' lines and which the frames name (a `<genexpr>`-like frame counts for
+    the function around it), so the trace is of the indexed version, is stored in `observed_calls`
+    under run `error:<id>`, against the files' indexed content hashes, and the runtime edges are synced
+    at once. ADR-35's rules then apply: a `calls` edge, resolver `runtime`, confidence high, until either
+    file changes. Deleting the error keeps its calls: the call happened, and a test run or another error
+    may hold the same row (its key has no run).
   - `GET /errors/{id}/graph` returns `gaps`, the positions in `path` whose step follows left-out frames;
     no edge joins such a step to the one before, and frames of one symbol merge only when next to each
     other.
