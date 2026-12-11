@@ -54,7 +54,7 @@ type Options = {
   notes?: boolean | "members" | "ts" | "block";
   // Custom node styles the server holds, by symbol id; PUT and DELETE change it and are recorded.
   // Bookmarks the server holds; POST adds one.
-  bookmarks?: { anchor_symbol: string; id: string }[];
+  bookmarks?: { anchor_symbol: string; id: string; category?: string; anchor_state?: string }[];
   styleDeleteFails?: boolean;
   styles?: {
     // A PUT waits for this before it answers, to see the form while the write is under way.
@@ -85,12 +85,12 @@ function setup(path = "/explorer", opts: Options = {}) {
       const items = opts.bookmarks
         .filter((b) => !id || b.anchor_symbol === id)
         .map((b) => ({
-          ...b,
           category: null,
           comment: null,
           created_at: "",
           updated_at: "",
           anchor_state: "attached",
+          ...b,
         }));
       return json({ items, total: items.length, categories: [] });
     }
@@ -867,6 +867,30 @@ describe("explorer", () => {
         .getAllByRole("img")
         .map((m) => m.getAttribute("aria-label")),
     ).toEqual(["2 open notes, 1 needing review"]);
+  });
+
+  it("marks bookmarked symbols on tree rows and graph nodes (ADPT-08)", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", {
+      bookmarks: [
+        { id: "b1", anchor_symbol: "py:main.py:run", category: "Docs" },
+        { id: "b2", anchor_symbol: "py:app/area.py:total_area", anchor_state: "needs_review" },
+      ],
+    });
+    // A graph node says it is bookmarked, and in which category.
+    expect(await screen.findByRole("button", { name: "function run in main.py, bookmarked as Docs" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "function area in app/area.py" })).toBeTruthy();
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    const row = (name: string) => within(tree).getByText(name).closest('[role="row"]') as HTMLElement;
+    await user.click(await within(tree).findByText("app/"));
+    await user.keyboard("{ArrowRight}");
+    await user.click(await within(tree).findByText("area.py"));
+    await user.keyboard("{ArrowRight}");
+    await within(tree).findByText("total_area");
+    const star = within(row("total_area")).getByRole("img");
+    expect(star.textContent).toBe("★");
+    expect(star.getAttribute("aria-label")).toBe("bookmarked, needing review");
+    expect(within(row("Shape")).queryByRole("img")).toBeNull();
   });
 
   it("marks the code line of a member with notes inside the symbol shown, and its own line", async () => {
