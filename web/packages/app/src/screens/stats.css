@@ -103,3 +103,26 @@
 .cx-largest a:hover {
   text-decoration: underline;
 }
+
+/* Trend (STATS-08): one small line per measure. */
+.cx-trend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: var(--space-3) 0;
+  padding: 0;
+  list-style: none;
+}
+.cx-trend-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 160px;
+}
+.cx-spark path {
+  fill: none;
+  stroke: var(--chart-1);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
