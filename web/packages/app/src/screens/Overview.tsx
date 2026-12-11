@@ -3,6 +3,8 @@ import { useState } from "react";
 import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
+import { BookmarkCountMark, countWords, useBookmarkCounts } from "./bookmarks/BookmarkParts.tsx";
+import { markWords, NoteMark, useNoteMarks } from "./notes/marks.tsx";
 import { ClusterPanel } from "./overview/ClusterPanel.tsx";
 import { BOX, layout, type Placed } from "./overview/layout.ts";
 import "./overview/overview.css";
@@ -102,6 +104,16 @@ export function OverviewScreen() {
     },
   });
   const drawn = graph.data ? layout(graph.data.nodes, graph.data.edges) : undefined;
+  // Open notes and bookmarks in each folder and file box (NOTE-05, ADPT-08); a cluster box has none.
+  const noteMarks = useNoteMarks(ws);
+  const bookmarkCounts = useBookmarkCounts(ws);
+  const notesIn = (id: string) => (level === "cluster" ? undefined : noteMarks.paths.get(id));
+  const bookmarksIn = (id: string) => (level === "cluster" ? undefined : bookmarkCounts.get(id));
+  const markText = (id: string) => {
+    const n = notesIn(id);
+    const b = bookmarksIn(id);
+    return `${n?.open ? `, ${markWords(n)}` : ""}${b ? `, ${countWords(b)}` : ""}`;
+  };
   // Cluster nodes are named by the server; their ids ("cluster:<id>") are not for people. Names come from
   // shared words, so two clusters can share one: those also carry their folder.
   const named = (graph.data?.nodes ?? []).filter((n) => n.name);
@@ -311,7 +323,7 @@ export function OverviewScreen() {
                   <button
                     type="button"
                     className={n.id === selected ? "cx-mod cx-mod-sel" : "cx-mod"}
-                    aria-label={`${names.get(n.id) ?? n.id}: ${plural(n.files, "file")}, ${plural(n.symbols, "symbol")}`}
+                    aria-label={`${names.get(n.id) ?? n.id}: ${plural(n.files, "file")}, ${plural(n.symbols, "symbol")}${markText(n.id)}`}
                     aria-pressed={level === "file" ? n.id === selected : undefined}
                     title={
                       names.has(n.id) ? `${names.get(n.id)}, in ${folderOf.get(n.id) || "the project root"}` : n.id
@@ -321,6 +333,8 @@ export function OverviewScreen() {
                     <span className="cx-mod-name">{label(n.id)}</span>
                     <span className="cx-mod-meta">
                       {plural(n.files, "file")} · {plural(n.symbols, "symbol")}
+                      <NoteMark mark={notesIn(n.id)} />
+                      <BookmarkCountMark count={bookmarksIn(n.id)} />
                     </span>
                   </button>
                 </foreignObject>
