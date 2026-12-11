@@ -156,6 +156,7 @@ export function applyEvent(
       "flows",
       "flow-trace",
       "impact",
+      "error-suspects",
     ])
       void client.invalidateQueries({ queryKey: [key] });
   } else if (ev.type === "bookmark.anchor_changed") {
@@ -176,7 +177,10 @@ export function applyEvent(
     // An error was traced here, by an agent or from a test: the list and that error read again (TRACE-10).
     if (!ws) return;
     void client.invalidateQueries({ queryKey: ["errors", ws] });
-    if (d.error) void client.invalidateQueries({ queryKey: ["error", ws, String(d.error)] });
+    if (d.error) {
+      void client.invalidateQueries({ queryKey: ["error", ws, String(d.error)] });
+      void client.invalidateQueries({ queryKey: ["error-suspects", ws, String(d.error)] });
+    }
   } else if (ev.type === "approval.requested" || ev.type === "approval.decided") {
     // An agent asked to run tests, or a request was answered: the prompt reads the pending list again.
     if (ws) void client.invalidateQueries({ queryKey: ["approvals", ws] });
@@ -239,6 +243,8 @@ export function applyEvent(
         "flow-trace",
         // Tests to run follow coverage and test links (ADPT-03).
         "impact",
+        // Suspects are ranked by the tests' last results and coverage (TRACE-05).
+        "error-suspects",
       ])
         void client.invalidateQueries({ queryKey: [key] });
   }
