@@ -552,3 +552,20 @@ def test_ctest_and_stored_tests_may_spell_the_executable_differently(fake: Fake,
     assert cases and cases[0].params["executable"] == "build/calc_gtest"
     results = list(GoogleTestAdapter(project.root).run(project, cases[:2], RunOptions()))
     assert [r.status for r in results] == ["passed", "failed"]  # not "ctest no longer runs it"
+
+
+def test_two_spellings_of_one_program_are_one_executable(fake: Fake, project: SubProject) -> None:
+    work = project.root / "data"
+    work.mkdir()
+
+    def spell(listing: dict[str, Any], where: Path) -> None:
+        first = _gtest_tests(listing)[0]
+        first["command"][0] = str(project.root / "build" / ".." / "build" / "calc_gtest")
+        first["properties"] = [{"name": "WORKING_DIRECTORY", "value": str(where)}]
+
+    fake.edit = lambda listing: spell(listing, project.root / "build")  # same place: still one GoogleTest program
+    ids = [c.id for c in GoogleTestAdapter(project.root).discover(project)]
+    assert ids and len(ids) == len(set(ids))
+    fake.edit = lambda listing: spell(listing, work)  # another place: two ways, left to ctest
+    n_gtest, _, plain = _ids(project)
+    assert n_gtest == 0 and "Calc.Adds" in plain and "Calc.DividesBadly" in plain

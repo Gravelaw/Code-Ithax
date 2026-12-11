@@ -102,10 +102,12 @@ class CppAdapter:
         """Each built executable inside the project that a CTest test runs, with its framework: None
         for neither, and for one that only CTest knows how to run (module docstring)."""
         entries: dict[str, list[fmt.CTestEntry]] = {}
+        spelled: dict[str, str] = {}  # one spelling of each program, however CTest's tests name it
         for e in self._read_places(project, build, opts):
             exe = _program(e, build)
             if exe is not None and fmt.rel(str(exe), project.root) is not None and exe.is_file():
-                entries.setdefault(str(exe), []).append(e)
+                path = spelled.setdefault(_key(project, exe), str(exe))
+                entries.setdefault(path, []).append(e)
         out: dict[str, str | None] = {}
         for path, es in entries.items():
             places = {_place(e, build) for e in es}
@@ -371,10 +373,11 @@ class CTestAdapter(CppAdapter):
         build = build_folder(project)
         if build is None:
             raise RuntimeError("no CMake build folder with tests (compile_commands.json and CTestTestfile.cmake)")
-        owned = {exe for exe, kind in self._executables(project, build, opts).items() if kind is not None}
+        owned = {_key(project, Path(x)) for x, kind in self._executables(project, build, opts).items() if kind}
         cases = []
         for e in self._ctest(project, build, opts):
-            if str(_program(e, build)) not in owned:
+            program = _program(e, build)
+            if program is None or _key(project, program) not in owned:
                 cases.append(fmt.ctest_case(e))
         self._known[project.root] = cases
         return cases
