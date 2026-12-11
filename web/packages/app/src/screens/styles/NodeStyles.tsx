@@ -118,36 +118,39 @@ function StyleEditor({ ws, id }: { ws: string; id: string }) {
       onChange={() => setEdited(true)}
     >
       <p className="cx-faint">Shown on this symbol in the graph and the file tree, for this workspace.</p>
-      <label className="cx-field-label">
-        Label
-        <input
-          className="cx-input"
-          value={label}
-          maxLength={MAX_LABEL}
-          onChange={(e) => setLabel(e.target.value)}
-          placeholder="for example Entry point"
-        />
-      </label>
-      <label className="cx-check">
-        <input type="checkbox" checked={useColor} onChange={(e) => setUseColor(e.target.checked)} />
-        Colour
-      </label>
-      {useColor && (
+      {/* While a write is under way the fields wait, so nothing typed then is replaced by the stored style. */}
+      <fieldset className="cx-style-fields" disabled={busy}>
         <label className="cx-field-label">
-          Pick a colour
-          <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
+          Label
+          <input
+            className="cx-input"
+            value={label}
+            maxLength={MAX_LABEL}
+            onChange={(e) => setLabel(e.target.value)}
+            placeholder="for example Entry point"
+          />
         </label>
-      )}
-      <label className="cx-field-label">
-        Tooltip
-        <textarea
-          className="cx-input"
-          value={tooltip}
-          maxLength={MAX_TOOLTIP}
-          rows={3}
-          onChange={(e) => setTooltip(e.target.value)}
-        />
-      </label>
+        <label className="cx-check">
+          <input type="checkbox" checked={useColor} onChange={(e) => setUseColor(e.target.checked)} />
+          Colour
+        </label>
+        {useColor && (
+          <label className="cx-field-label">
+            Pick a colour
+            <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
+          </label>
+        )}
+        <label className="cx-field-label">
+          Tooltip
+          <textarea
+            className="cx-input"
+            value={tooltip}
+            maxLength={MAX_TOOLTIP}
+            rows={3}
+            onChange={(e) => setTooltip(e.target.value)}
+          />
+        </label>
+      </fieldset>
       <div className="cx-actions">
         <button type="submit" className="cx-button" disabled={busy}>
           Save

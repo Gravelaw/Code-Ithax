@@ -48,6 +48,25 @@ function app(start: Bookmark[], path = "/bookmarks") {
       const categories = [...new Set(marks.map((b) => b.category).filter((c): c is string => Boolean(c)))].sort();
       return json(200, { items, total: items.length, categories });
     }
+    if (p === "/api/v1/ws/w1/symbols") {
+      const items = [
+        { id: "py:app/a.py:Shape.area", qualname: "Shape.area" },
+        { id: "py:app/a.py:Shape.size", qualname: "Shape.size" },
+      ].map((x) => ({
+        ...x,
+        kind: "method",
+        name: x.qualname.split(".").pop(),
+        path: "app/a.py",
+        lang: "py",
+        start_line: 1,
+        end_line: 2,
+        signature: null,
+        docstring: null,
+        parent_id: null,
+        is_test: false,
+      }));
+      return json(200, { items, total: items.length });
+    }
     const id = p.split("/").at(-1) ?? "";
     const i = marks.findIndex((b) => b.id === id);
     if (!p.startsWith("/api/v1/ws/w1/bookmarks/")) return json(404, { status: 404 });
@@ -56,16 +75,23 @@ function app(start: Bookmark[], path = "/bookmarks") {
       marks.splice(i, 1);
       return json(204, null);
     }
-    marks[i] = { ...(marks[i] as Bookmark), category: body.category || null, comment: body.comment || null };
+    const was = marks[i] as Bookmark;
+    marks[i] = {
+      ...was,
+      ...(body.category !== undefined ? { category: body.category || null } : {}),
+      ...(body.comment !== undefined ? { comment: body.comment || null } : {}),
+      ...(body.symbol_id ? { anchor_symbol: body.symbol_id, anchor_state: "attached" } : {}),
+    };
     return json(200, marks[i]);
   }) as unknown as typeof globalThis.fetch;
   const history = createMemoryHistory({ initialEntries: [path] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <App api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })} history={history} />
     </QueryClientProvider>,
   );
-  return { seen, marks, history };
+  return { seen, marks, history, client };
 }
 
 afterEach(cleanup);
@@ -134,6 +160,50 @@ describe("bookmarks", () => {
     await waitFor(() => expect(within(inspector).queryByRole("article")).toBeNull());
     expect(history.location.search).not.toContain("mark=");
     await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(2));
+  });
+
+  it("moves a bookmark, keeps the form in step with the stored bookmark until edited, and drops a category gone", async () => {
+    const user = userEvent.setup();
+    const { seen, marks, client } = app([mark("b1", { category: "Docs", anchor_state: "needs_review" })]);
+    const list = await screen.findByRole("list", { name: "Bookmarks" });
+    await screen.findByRole("option", { name: "Docs" });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Category" }), "Docs");
+    await waitFor(() => expect(seen.at(-1)?.url.searchParams.get("category")).toBe("Docs"));
+    await user.click(within(list).getByRole("button", { name: /Shape\.area/ }));
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    const card = await within(inspector).findByRole("article");
+    const comment = within(card).getByRole("textbox", { name: "Comment" }) as HTMLTextAreaElement;
+    // A change from elsewhere reaches the untouched form.
+    (marks[0] as Bookmark).comment = "From another tab";
+    await client.invalidateQueries({ queryKey: ["bookmarks"] });
+    await waitFor(() => expect(comment.value).toBe("From another tab"));
+    // The saved category shows as the server kept it, trimmed.
+    const cat = within(card).getByRole("combobox", { name: "Category" }) as HTMLInputElement;
+    await user.clear(cat);
+    await user.type(cat, "  Later  ");
+    await user.click(within(card).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(cat.value).toBe("Later"));
+    // Docs is no longer in use, so the Category filter lets go of it.
+    await waitFor(() =>
+      expect(
+        seen
+          .filter((x) => x.url.pathname.endsWith("/bookmarks"))
+          .at(-1)
+          ?.url.searchParams.has("category"),
+      ).toBe(false),
+    );
+    expect((screen.getAllByRole("combobox", { name: "Category" })[0] as HTMLSelectElement).value).toBe("");
+    // Move it to another symbol.
+    await user.click(within(card).getByRole("button", { name: "Move" }));
+    const move = within(inspector).getByRole("region", { name: "Move this bookmark" });
+    await user.type(within(move).getByRole("textbox", { name: "Move to the symbol named" }), "Shape{Enter}");
+    const choices = await within(move).findByRole("list", { name: "Symbols to move to" });
+    await user.click(within(choices).getByRole("button", { name: /Shape\.size/ }));
+    await waitFor(() =>
+      expect(seen.filter((x) => x.method === "PATCH").at(-1)?.body).toEqual({ symbol_id: "py:app/a.py:Shape.size" }),
+    );
+    expect(await within(inspector).findByRole("article", { name: "Bookmark on Shape.size" })).toBeTruthy();
+    expect(within(inspector).queryByText(/Needs review/)).toBeNull();
   });
 
   it("shows a bookmark that needs review with its banner, opens its symbol on the graph, and says when none match", async () => {

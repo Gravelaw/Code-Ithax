@@ -49,6 +49,32 @@ function server(start: Note[]) {
       if (req.method === "PUT") sharing = Boolean(body?.enabled);
       return json(200, { enabled: sharing });
     }
+    if (p === "/api/v1/ws/w1/symbols") {
+      const all = [
+        { id: "py:app/a.py:Shape.area", kind: "method", name: "area", qualname: "Shape.area", path: "app/a.py" },
+        {
+          id: "py:app/a.py:Shape.perimeter",
+          kind: "method",
+          name: "perimeter",
+          qualname: "Shape.perimeter",
+          path: "app/a.py",
+        },
+      ];
+      const q = url.searchParams.get("q") ?? "";
+      const items = all
+        .filter((x) => x.qualname.includes(q))
+        .map((x) => ({
+          ...x,
+          lang: "py",
+          start_line: 1,
+          end_line: 2,
+          signature: null,
+          docstring: null,
+          parent_id: null,
+          is_test: false,
+        }));
+      return json(200, { items, total: items.length });
+    }
     if (p === "/api/v1/ws/w1/notes/sync")
       return json(200, { enabled: true, read: 2, written: 1, deleted: 1, skipped: 0 });
     if (p === "/api/v1/ws/w1/notes" && req.method === "POST") {
@@ -80,7 +106,19 @@ function server(start: Note[]) {
       notes.splice(i, 1);
       return json(204, null);
     }
-    if (req.method === "PATCH") notes[i] = { ...(notes[i] as Note), ...body };
+    if (req.method === "PATCH") {
+      const { symbol_id, ...rest } = body as { symbol_id?: string };
+      notes[i] = { ...(notes[i] as Note), ...rest };
+      // A move puts the note on the whole new symbol and ends its review, as the server does.
+      if (symbol_id)
+        notes[i] = {
+          ...(notes[i] as Note),
+          anchor_symbol: symbol_id,
+          anchor_state: "attached",
+          block_path: null,
+          block_lines: null,
+        };
+    }
     return json(200, notes[i]);
   }) as unknown as typeof globalThis.fetch;
   return { fetch, seen, notes, broken };
@@ -192,6 +230,33 @@ describe("notes", () => {
     await user.click(within(inspector).getByRole("button", { name: "Show on graph" }));
     await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
     expect(history.location.search).toContain("py%3Aapp%2Fa.py%3AShape.area");
+  });
+
+  it("moves a note to another symbol, and shows the block a note is on (NOTE-01, ADR-49)", async () => {
+    const user = userEvent.setup();
+    const { seen } = app(
+      [note("n1", { anchor_state: "needs_review", block_path: "if[2]/for[1]", block_lines: [12, 15] })],
+      "/notes?note=n1",
+    );
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const card = await within(inspector).findByRole("article");
+    expect(card.textContent).toContain("On the block if[2]/for[1], lines 12 to 15");
+    await user.click(within(card).getByRole("button", { name: "Move" }));
+    const move = within(inspector).getByRole("region", { name: "Move this note" });
+    await user.type(within(move).getByRole("textbox", { name: "Move to the symbol named" }), "Shape{Enter}");
+    // The symbol it is on now is not offered.
+    const choices = await within(move).findByRole("list", { name: "Symbols to move to" });
+    expect(
+      within(choices)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["fn Shape.perimeter app/a.py"]);
+    await user.click(within(choices).getByRole("button"));
+    await waitFor(() =>
+      expect(seen.find((x) => x.method === "PATCH")?.body).toEqual({ symbol_id: "py:app/a.py:Shape.perimeter" }),
+    );
+    // Back on the note, now on its new symbol.
+    expect(await within(inspector).findByText("Shape.perimeter")).toBeTruthy();
   });
 
   it("turns sharing through git on and reads the note files", async () => {
