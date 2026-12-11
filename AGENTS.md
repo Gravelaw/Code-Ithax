@@ -107,16 +107,17 @@ AGENTS.md as it is on main (git -C /home/user/Code-Ithax show origin/main:AGENTS
 
 What the reviewer does:
 
-1. In `/home/user/Code-Ithax` (SHA-256 objects) run `git fetch -q origin main <head>` (fetch the PR's
-   branch instead if the server refuses a SHA), then read the diff with
+1. In `/home/user/Code-Ithax` (SHA-256 objects) run `git fetch -q origin main <head>` (or
+   `git fetch -q origin main pull/<N>/head` if the server refuses a SHA), then read the diff with
    `git diff origin/main...<head>` and any file at the head with `git show <head>:<path>`.
 2. Read, as they are on `main` (`git show origin/main:<path>`), this file and the docs under "Scope"
    that bear on the change; for changes under `web/`, also `design/system/` (e.g. `Screens.md` and the
    component READMEs).
-3. It may run tests at the head (`uv run pytest -q <path>`; for `web/`:
-   `cd web && pnpm api && pnpm --filter @codeithax/app exec vitest run <path>`), in a scratch worktree
-   or after checking out `<head>` detached. It changes no tracked file, commits, pushes or posts
-   nothing, and does not touch GitHub.
+3. It may run tests at the head, only in a scratch worktree
+   (`git worktree add --detach <tmpdir> <head>`, removed afterwards), never in the shared checkout:
+   `uv run pytest -q <path>`; for `web/`, `cd web && pnpm install --frozen-lockfile && pnpm tokens &&
+   pnpm api && pnpm --filter @codeithax/app exec vitest run <path>`. It changes no tracked file,
+   commits, pushes or posts nothing, and does not touch GitHub.
 4. It reports correctness bugs, broken rules from this file, and missing or weak tests, rated:
    **P0** breaks data, security or the build for everyone; **P1** as listed under "Treat as P1" and
    "Protected files", or any other defect that must be fixed before merge; **P2** a real but minor
