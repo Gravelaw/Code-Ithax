@@ -138,8 +138,11 @@ class CppAdapter:
                 log.info("%s gets arguments beyond picking tests: left to ctest", path)
                 kind = None
             own_skip = 4 if kind == fmt.CATCH2 else None  # Catch2 exits 4 when all it ran skipped, and says so
-            if kind is not None and any(e.skip_code is not None and e.skip_code != own_skip for e in es):
-                log.info("%s has a SKIP_RETURN_CODE its framework does not report: left to ctest", path)
+            own_regex = fmt.GTEST_SKIP_REGEX if kind == fmt.GTEST else ()  # GoogleTest prints it, and reports it
+            if kind is not None and any(
+                (e.skip_code is not None and e.skip_code != own_skip) or e.skip_regex not in ((), own_regex) for e in es
+            ):
+                log.info("%s has skip rules its framework does not report: left to ctest", path)
                 kind = None
             out[path] = kind
         return out

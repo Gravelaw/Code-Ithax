@@ -223,18 +223,23 @@ class CTestEntry:
     env: tuple[str, ...] = ()  # its ENVIRONMENT property, NAME=value each
     special: tuple[str, ...] = ()  # properties that change how it runs or is judged (CTEST_SPECIAL)
     skip_code: int | None = None  # its SKIP_RETURN_CODE (catch_discover_tests sets 4: Catch2's own)
+    skip_regex: tuple[str, ...] = ()  # its SKIP_REGULAR_EXPRESSION (gtest_discover_tests: GTEST_SKIP_REGEX)
 
 
-# Set on a test, these make CTest's verdict differ from the executable's own report, or run other tests
-# first; gtest_discover_tests' SKIP_REGULAR_EXPRESSION is not among them (GoogleTest reports skips),
-# and SKIP_RETURN_CODE is kept apart (``skip_code``) since what it means depends on the framework.
+# Set on a test, these make CTest's verdict differ from the executable's own report, run other tests
+# first, or stop or leave out the test on CTest's own terms. SKIP_RETURN_CODE and SKIP_REGULAR_EXPRESSION
+# are kept apart (``skip_code``, ``skip_regex``): the discovery helpers set them to what the framework
+# reports itself, so what they mean depends on the framework.
 CTEST_SPECIAL = (
     "WILL_FAIL",
     "PASS_REGULAR_EXPRESSION",
     "FAIL_REGULAR_EXPRESSION",
     "FIXTURES_REQUIRED",
     "ENVIRONMENT_MODIFICATION",
+    "TIMEOUT",
+    "REQUIRED_FILES",
 )
+GTEST_SKIP_REGEX = (r"\[  SKIPPED \]",)  # what gtest_discover_tests sets on every test
 _CMAKE_FALSE = {"", "0", "OFF", "NO", "FALSE", "N", "IGNORE", "NOTFOUND"}
 
 
@@ -283,7 +288,11 @@ def parse_ctest_list(raw: bytes | str, root: Path) -> list[CTestEntry]:
             special += ("DISABLED",)  # CTest skips it; gtest_discover_tests' own DISABLED_ tests run when asked
         code = props.get("SKIP_RETURN_CODE")
         skip = int(code) if isinstance(code, (int, str)) and str(code).lstrip("-").isdigit() else None
-        out.append(CTestEntry(str(t.get("name", "")), cmd, str(cwd) if cwd else None, file, line, env, special, skip))
+        regex = props.get("SKIP_REGULAR_EXPRESSION")
+        regexes = tuple(str(r) for r in (regex if isinstance(regex, list) else [regex] if regex else []))
+        out.append(
+            CTestEntry(str(t.get("name", "")), cmd, str(cwd) if cwd else None, file, line, env, special, skip, regexes)
+        )
     return out
 
 

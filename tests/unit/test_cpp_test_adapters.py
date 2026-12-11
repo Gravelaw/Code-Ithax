@@ -583,6 +583,8 @@ def test_two_spellings_of_one_program_are_one_executable(fake: Fake, project: Su
         {"name": "SKIP_RETURN_CODE", "value": 4},  # GoogleTest never says so itself
         {"name": "WILL_FAIL", "value": "yes"},
         {"name": "DISABLED", "value": True},  # on a test whose name has no DISABLED_: CTest leaves it out
+        {"name": "TIMEOUT", "value": 5.0},
+        {"name": "REQUIRED_FILES", "value": ["data/input.txt"]},
         {"name": "FIXTURES_REQUIRED", "value": ["db"]},
         {"name": "ENVIRONMENT_MODIFICATION", "value": ["PATH=path_list_prepend:/x"]},
     ],
@@ -601,6 +603,24 @@ def test_gtest_discover_tests_skip_expression_keeps_the_executable(fake: Fake, p
             {"name": "WILL_FAIL", "value": v}
         )
         assert _ids(project)[0] > 0  # the fixture's SKIP_REGULAR_EXPRESSION, and a WILL_FAIL that is off
+
+
+def test_a_skip_expression_of_the_users_own_leaves_the_executable_to_ctest(fake: Fake, project: SubProject) -> None:
+    def gtest(listing: dict[str, Any]) -> None:
+        for p in _gtest_tests(listing)[0]["properties"]:
+            if p["name"] == "SKIP_REGULAR_EXPRESSION":
+                p["value"] = ["NOT READY"]
+
+    fake.edit = gtest
+    assert _ids(project)[0] == 0
+
+    def catch(listing: dict[str, Any]) -> None:
+        for t in listing["tests"]:
+            if t["command"][0].endswith("calc_catch"):
+                t["properties"].append({"name": "SKIP_REGULAR_EXPRESSION", "value": ["\\[  SKIPPED \\]"]})
+
+    fake.edit = catch  # GoogleTest's expression means nothing to Catch2: the user set it
+    assert _ids(project)[1] == 0
 
 
 def test_catch_discover_tests_skip_code_keeps_a_catch2_executable(fake: Fake, project: SubProject) -> None:
