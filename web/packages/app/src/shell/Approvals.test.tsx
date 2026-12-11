@@ -179,7 +179,7 @@ describe("agent requests", () => {
     expect(requestWords({ ...REQUEST, tool: "add_note", arguments: {} })).toBe("claude-code asks to add this note.");
     expect(requestWords({ ...REQUEST, tool: "other_tool", arguments: {} })).toBe("claude-code asks to use other_tool.");
     // Arguments are the agent's: anything malformed is left out, not shown as something else.
-    expect(noteOf({ symbol_id: 3, body: null, tags: ["a", 2, "b"] })).toEqual({
+    expect(noteOf({ symbol_id: 3, body: null, tags: ["a", 2, "b", "a"] })).toEqual({
       symbol: "",
       body: "",
       tags: ["a", "b"],

@@ -147,14 +147,12 @@ combined graph and code view in the browser app (ADPT-06, #97).
    and per framework, language or folder on Project stats (STATS-04 web), and trend lines over the
    stats snapshots (STATS-08 web) are built. A Health block on Project stats
    (STATS-07 web) is built too, and the Overview by module cluster (ADPT-01 web: a Clusters level,
-   each cluster opening on all its files, renamed or pinned there), and the Notes screen with a symbol's Notes tab (NOTE-01,
-   -03, -04, -06 web: add, edit, resolve, delete, filters, needs review, sharing through git). The Agent
+   each cluster opening on all its files, renamed or pinned there), and the Notes screen with a
+   symbol's Notes tab (NOTE-01, -03, -04, -06 web: add, edit, resolve, delete, filters, needs review, sharing through git). The Agent
    requests prompt shows the note an agent's `add_note` would write. Next: note markers on graph
    nodes, tree rows and code lines (NOTE-05), and moving a note to another symbol (NOTE-01).
 2. Custom node labels, colours and tooltips (ADPT-07) and bookmarks (ADPT-08): need per-workspace
    storage in `state.db` and REST from the backend lane first.
-3. The approval prompt shows an `add_note` request's symbol, body and tags (the approvals list carries
-   them; ADR-37 addendum), so the user reads the note before allowing it.
 
 ## Repository layout
 

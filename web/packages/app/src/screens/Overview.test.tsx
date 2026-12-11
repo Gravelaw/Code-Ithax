@@ -27,6 +27,12 @@ function setup() {
     if (url.pathname === "/api/v1/ws/w1/clusters/c1" && req.method === "PATCH") {
       const p = (await req.json()) as { name?: string; pinned?: boolean };
       patches.push(p);
+      // Clusters computed again in the meantime: this one is gone.
+      if (p.name === "late")
+        return new Response(JSON.stringify({ title: "not found", status: 404, detail: "no cluster 'c1'" }), {
+          status: 404,
+          headers: { "content-type": "application/problem+json" },
+        });
       // The server folds runs of spaces, as it keeps names.
       const name = p.name?.split(/\s+/).filter(Boolean).join(" ");
       if (name !== undefined) Object.assign(c1, { name: name || c1.auto_name, renamed: Boolean(name) });
@@ -263,6 +269,12 @@ describe("overview", () => {
     await user.click(pin);
     await waitFor(() => expect((pin as HTMLInputElement).checked).toBe(true));
     expect(patches.at(-1)).toEqual({ pinned: true });
+    await user.clear(field);
+    await user.type(field, "late{Enter}");
+    expect((await within(panel).findByRole("alert")).textContent).toMatch(
+      /Could not change this cluster\. .*no cluster 'c1'/,
+    );
+    expect(crumbs.textContent).toBe("Project / Clusters / api routes");
     await user.click(within(crumbs).getByRole("button", { name: "Clusters" }));
     expect(await screen.findByRole("button", { name: "api routes: 2 files, 9 symbols" })).toBeTruthy();
   });
@@ -276,6 +288,10 @@ describe("overview", () => {
     expect(
       await screen.findByText(/Could not load this cluster's files: the clusters may have changed\./),
     ).toBeTruthy();
+    // The inspector says so too, with nothing to rename or pin.
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    expect(await within(inspector).findByText("This cluster is gone: the clusters were computed again.")).toBeTruthy();
+    expect(within(inspector).queryByRole("textbox", { name: "Cluster name" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Show the clusters again" }));
     expect(await screen.findByRole("button", { name: "api routes: 2 files, 9 symbols" })).toBeTruthy();
   });

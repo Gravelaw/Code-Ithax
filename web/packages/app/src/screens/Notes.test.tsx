@@ -29,6 +29,8 @@ type Seen = { method: string; url: URL; body: unknown };
 function server(start: Note[]) {
   const notes = [...start];
   let sharing = false;
+  // Ids whose single-note read fails with a server error.
+  const broken = new Set<string>();
   const seen: Seen[] = [];
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
@@ -71,6 +73,7 @@ function server(start: Note[]) {
       return json(200, { items, total: items.length });
     }
     const id = p.split("/").at(-1) ?? "";
+    if (req.method === "GET" && broken.has(id)) return json(500, { status: 500, detail: "disk full" });
     const i = notes.findIndex((n) => n.id === id);
     if (i < 0) return json(404, { status: 404, detail: `no note ${id}` });
     if (req.method === "DELETE") {
@@ -80,7 +83,7 @@ function server(start: Note[]) {
     if (req.method === "PATCH") notes[i] = { ...(notes[i] as Note), ...body };
     return json(200, notes[i]);
   }) as unknown as typeof globalThis.fetch;
-  return { fetch, seen, notes };
+  return { fetch, seen, notes, broken };
 }
 
 function app(start: Note[], path = "/notes") {
@@ -164,6 +167,20 @@ describe("notes", () => {
     focusManager.setFocused(false);
     focusManager.setFocused(true);
     await waitFor(() => expect(within(inspector).queryByRole("article")).toBeNull());
+    focusManager.setFocused(undefined);
+  });
+
+  it("keeps a note on screen when reading it again fails for another reason, and says so", async () => {
+    const { broken } = app([note("n1"), note("n3", { status: "resolved" })], "/notes?note=n3");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    expect(await within(inspector).findByRole("button", { name: "Reopen" })).toBeTruthy();
+    broken.add("n3");
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    expect((await within(inspector).findByRole("alert")).textContent).toMatch(
+      /Could not read this note again\. disk full/,
+    );
+    expect(within(inspector).getByRole("button", { name: "Reopen" })).toBeTruthy();
     focusManager.setFocused(undefined);
   });
 

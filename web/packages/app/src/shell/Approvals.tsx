@@ -32,7 +32,8 @@ export function noteOf(args: unknown): { symbol: string; body: string; tags: str
   return {
     symbol: typeof a.symbol_id === "string" ? a.symbol_id : "",
     body: typeof a.body === "string" ? a.body : "",
-    tags: Array.isArray(a.tags) ? a.tags.filter((t): t is string => typeof t === "string") : [],
+    // Each tag once, as the server keeps them.
+    tags: Array.isArray(a.tags) ? [...new Set(a.tags.filter((t): t is string => typeof t === "string"))] : [],
   };
 }
 

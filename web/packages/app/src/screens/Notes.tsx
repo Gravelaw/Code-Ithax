@@ -1,3 +1,4 @@
+import { ApiError } from "@codeithax/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -96,8 +97,10 @@ export function NotesScreen() {
         (await api.GET("/api/v1/ws/{ws}/notes/{note_id}", { params: { path: { ws, note_id: selected ?? "" } } })).data,
       ),
   });
-  // A query that failed (the note was deleted, here or elsewhere) keeps its last data: that is not shown.
-  const fetched = one.isError ? undefined : one.data;
+  // A note deleted, here or elsewhere, reads as 404, but the query keeps its last data: that is not shown.
+  // Any other failure keeps the note on screen and says the read failed.
+  const gone = one.error instanceof ApiError && one.error.problem.status === 404;
+  const fetched = gone ? undefined : one.data;
   const chosen = items.find((n) => n.id === selected) ?? (fetched?.id === selected ? fetched : undefined);
   const field = (key: keyof typeof draft, label: string, hint: string) => (
     <label className="cx-field-label">
@@ -117,13 +120,24 @@ export function NotesScreen() {
       inspector={
         ws ? (
           chosen ? (
-            <NoteView
-              key={chosen.id}
-              ws={ws}
-              note={chosen}
-              showSymbol
-              onDeleted={() => navigate({ to: "/notes", search: {} })}
-            />
+            <>
+              {one.isError && !gone && (
+                <p className="cx-empty" role="alert">
+                  Could not read this note again. {one.error.message}
+                </p>
+              )}
+              <NoteView
+                key={chosen.id}
+                ws={ws}
+                note={chosen}
+                showSymbol
+                onDeleted={() => navigate({ to: "/notes", search: {} })}
+              />
+            </>
+          ) : selected && one.isError && !gone ? (
+            <p className="cx-empty" role="alert">
+              Could not read this note. {one.error.message}
+            </p>
           ) : (
             <p className="cx-empty">
               Select a note to read it, edit it or resolve it. Add notes from a symbol's Notes tab.
