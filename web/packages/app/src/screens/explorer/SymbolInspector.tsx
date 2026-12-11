@@ -289,6 +289,7 @@ export function SymbolInspector({
   onSelect: (id: string) => void;
 }) {
   const api = useApi();
+  const navigate = useNavigate();
   const disputed = disputedParam(filters);
   const styles = useNodeStyles(ws);
   const detail = useQuery({
@@ -327,6 +328,13 @@ export function SymbolInspector({
         </h2>
         <BookmarkButton key={s.id} ws={ws} id={s.id} />
         <OpenInEditor ws={ws} target={{ id: s.id }} />
+        <button
+          type="button"
+          className="cx-button"
+          onClick={() => navigate({ to: "/impact", search: { symbol: s.id } })}
+        >
+          Impact
+        </button>
       </div>
       <Tabs className="cx-tabs">
         <TabList aria-label="Symbol views" className="cx-tablist">

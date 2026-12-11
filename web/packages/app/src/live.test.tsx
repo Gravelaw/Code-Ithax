@@ -218,6 +218,7 @@ describe("job end", () => {
       ["stats-trend", "w1"],
       ["stats-health", "w1", ""],
       ["flow-trace", "w1", "py:a.py:main", 3],
+      ["impact", "w1", { symbol_id: "py:a.py:f" }, 3],
     ];
     for (const k of keys) client.setQueryData(k, {});
     const stale = () => keys.map((k) => client.getQueryState(k)?.isInvalidated);
@@ -255,6 +256,8 @@ describe("index pass", () => {
       ["bookmarks", "w1", {}],
       // A symbol's inner blocks are read from its file now (ADR-49).
       ["symbol-blocks", "w1", "py:a.py:f"],
+      // What a change affects is worked out from the index (ADPT-03).
+      ["impact", "w1", { diff: "x" }, 3],
     ];
     for (const k of keys) client.setQueryData(k, {});
     applyEvent(client, {

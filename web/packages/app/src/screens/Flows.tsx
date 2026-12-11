@@ -25,6 +25,10 @@ const KINDS = [
 const KIND_WORD: Record<string, string> = { main: "main", cli: "command", route: "route", test: "test" };
 const PAGE = 100;
 
+/** One symbol can be several entry points (two routes on one view), each declared at its own line. */
+export const entryKey = (e: Entry) =>
+  `${e.id}|${e.declared_at ? `${e.declared_at.path}:${e.declared_at.line}` : ""}|${e.detail ?? ""}`;
+
 /** The flow from one entry point, a few calls deep, each step marked when a test's coverage ran it. */
 export function FlowView({ ws, entry }: { ws: string; entry: string }) {
   const api = useApi();
@@ -132,8 +136,9 @@ export function SymbolFlows({ ws, id }: { ws: string; id: string }) {
       <ul className="cx-rel-list" aria-label="Flows">
         {flows.map((f) => {
           const calls = f.steps.length - 1;
+          // One symbol can be several entry points (two routes on one view): the detail tells them apart.
           return (
-            <li key={f.entry.id}>
+            <li key={entryKey(f.entry)}>
               <button
                 type="button"
                 className="cx-edge-row"
@@ -143,6 +148,7 @@ export function SymbolFlows({ ws, id }: { ws: string; id: string }) {
                 <span className="cx-tag">{KIND_WORD[f.entry.kind] ?? f.entry.kind}</span>{" "}
                 <span className="cx-mono">{f.entry.name}</span>{" "}
                 <span className="cx-faint">
+                  {f.entry.detail ? `${f.entry.detail} · ` : ""}
                   {calls === 0 ? "is the entry point" : `${calls} ${calls === 1 ? "call" : "calls"} away`}
                   {f.confirmed ? " · run by a test" : ""}
                 </span>
@@ -254,7 +260,7 @@ export function FlowsScreen() {
       )}
       <ul className="cx-rel-list" aria-label="Entry points">
         {items.map((e) => (
-          <li key={e.id}>
+          <li key={entryKey(e)}>
             <button
               type="button"
               className="cx-edge-row"

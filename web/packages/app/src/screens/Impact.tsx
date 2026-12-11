@@ -1,0 +1,224 @@
+import { ApiError, type components } from "@codeithax/api-client";
+import { useQuery } from "@tanstack/react-query";
+import { getRouteApi, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+import { Button } from "react-aria-components";
+import { must, useApi } from "../api.tsx";
+import { useLiveJob } from "../live.ts";
+import { useWorkspace } from "../workspace.ts";
+import { useJobRun } from "./jobs.ts";
+import "./notes/notes.css";
+import { entryKey } from "./Flows.tsx";
+import { Panes } from "./Panes.tsx";
+import { MAX_IDS, testName } from "./Tests.tsx";
+
+export type ImpactResult = components["schemas"]["ImpactOut"];
+type TestToRun = components["schemas"]["ImpactTestOut"];
+
+const route = getRouteApi("/impact");
+
+/** Why a test is to be run (ADR-51 addendum), in the order the server ranks them. */
+const REASON: Record<string, string> = {
+  changed: "Changed itself",
+  coverage: "Ran the changed code",
+  static: "Linked to the changed code",
+  naming: "Named after the changed code",
+  reachable: "Tests a caller",
+};
+
+/** The name after the last `:` or `::` of an id, for the symbol a row reaches through. */
+const shortName = (id: string) => id.split(/::?/).at(-1) ?? id;
+
+/** What a change affects (ADPT-03, UC-09; Screens.md "Impact"): a pasted diff, or the symbol in `?symbol=`, to
+ * the symbols it changes, their callers a few calls up, the entry points among them and the tests to run. */
+export function ImpactScreen() {
+  const api = useApi();
+  const { workspace } = useWorkspace();
+  const ws = workspace?.id ?? "";
+  const navigate = useNavigate();
+  const symbol = route.useSearch().symbol ?? "";
+  const [draft, setDraft] = useState("");
+  const [diff, setDiff] = useState("");
+  const [depth, setDepth] = useState(3);
+  // A symbol in the address wins over a pasted diff, so a link always shows what it names.
+  const asked = symbol ? { symbol_id: symbol } : diff ? { diff } : undefined;
+  const impact = useQuery({
+    queryKey: ["impact", ws, asked, depth],
+    enabled: Boolean(ws && asked),
+    queryFn: async () =>
+      must(
+        (
+          await api.POST("/api/v1/ws/{ws}/impact", {
+            params: { path: { ws } },
+            body: { symbol_id: symbol, diff: symbol ? "" : diff, depth, limit: 500, min_confidence: "medium" },
+          })
+        ).data,
+      ),
+  });
+  const r = impact.data;
+  const tests = (r?.tests ?? []).slice(0, MAX_IDS);
+  const run = useJobRun(
+    ws,
+    async () =>
+      must(
+        (
+          await api.POST("/api/v1/ws/{ws}/tests/run", {
+            params: { path: { ws } },
+            body: { test_ids: tests.map((t) => t.id) },
+          })
+        ).data,
+      ),
+    "test run",
+    ["tests", "test-gaps", "tests-flaky", "test-history", "impact"],
+  );
+  const busy = Boolean(useLiveJob(ws, "tests.run")) || run.running;
+  const open = (id: string) => navigate({ to: "/explorer", search: { symbol: id } });
+  return (
+    <Panes title="Impact" meta={r ? `${r.changed.length} changed · ${r.tests.length} tests to run` : undefined}>
+      {symbol ? (
+        <p>
+          Impact of <span className="cx-mono">{symbol}</span>{" "}
+          <Button className="cx-button" onPress={() => navigate({ to: "/impact", search: {} })}>
+            Paste a diff instead
+          </Button>
+        </p>
+      ) : (
+        <form
+          className="cx-note-fields"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setDiff(draft.trim() ? `${draft.trimEnd()}\n` : "");
+          }}
+        >
+          <label className="cx-field-label">
+            Diff
+            <textarea
+              className="cx-input cx-mono"
+              rows={8}
+              value={draft}
+              placeholder="Paste the output of git diff --relative"
+              onChange={(e) => setDraft(e.target.value)}
+            />
+          </label>
+          <Button type="submit" className="cx-button">
+            Show impact
+          </Button>
+        </form>
+      )}
+      <label className="cx-field-label">
+        Callers up to
+        <select className="cx-input" value={depth} onChange={(e) => setDepth(Number(e.target.value))}>
+          {[1, 2, 3, 4, 5].map((d) => (
+            <option key={d} value={d}>
+              {`${d} ${d === 1 ? "call" : "calls"}`}
+            </option>
+          ))}
+        </select>
+      </label>
+      {!asked && <p className="cx-empty">Paste a diff, or choose Impact on a symbol, to see what it affects.</p>}
+      {impact.isError &&
+        (impact.error instanceof ApiError && impact.error.problem.status === 404 ? (
+          <p className="cx-empty">This symbol is no longer in the index.</p>
+        ) : (
+          <p className="cx-empty">Could not work out the impact. {impact.error.message}</p>
+        ))}
+      {r && (
+        <>
+          {r.changed.length === 0 && <p className="cx-empty">The change touches no indexed symbol.</p>}
+          {r.unindexed.length > 0 && (
+            <p className="cx-faint">{`Not in the index, so not followed: ${r.unindexed.join(", ")}.`}</p>
+          )}
+          {r.truncated && <p className="cx-faint">Not every caller is shown: lower the calls to see fewer.</p>}
+          <section aria-label="Tests to run">
+            <h3>Tests to run</h3>
+            {r.tests.length === 0 ? (
+              <p className="cx-empty">No test is linked to this change or its callers.</p>
+            ) : (
+              <>
+                <Button className="cx-button" isDisabled={busy} onPress={run.run}>
+                  {r.tests.length > MAX_IDS ? `Run the first ${MAX_IDS}` : `Run these ${r.tests.length}`}
+                </Button>
+                {run.error && <p className="cx-empty">{run.error}</p>}
+                <ul className="cx-rel-list">
+                  {r.tests.map((t: TestToRun) => (
+                    <li key={t.id}>
+                      <button
+                        type="button"
+                        className="cx-edge-row"
+                        title={t.id}
+                        onClick={() => navigate({ to: "/tests", search: { test: t.id } })}
+                      >
+                        <span className="cx-mono">{testName(t).name}</span>{" "}
+                        <span className="cx-faint">{testName(t).file}</span>{" "}
+                        <span className="cx-faint">
+                          {REASON[t.reason] ?? t.reason}
+                          {t.via && t.reason !== "changed" ? ` · ${shortName(t.via)}` : ""}
+                        </span>
+                        {t.stale && <span className="cx-tag">coverage out of date</span>}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </section>
+          <section aria-label="Changed">
+            <h3>Changed</h3>
+            <ul className="cx-rel-list">
+              {r.changed.map((c) => (
+                <li key={c.id}>
+                  <button type="button" className="cx-edge-row" title={c.id} onClick={() => open(c.id)}>
+                    <span className="cx-kind-tag">{c.kind}</span> <span className="cx-mono">{c.name}</span>{" "}
+                    <span className="cx-faint">
+                      {c.path}
+                      {c.lines.length > 0 ? `:${c.lines.join(", ")}` : ""}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+          <section aria-label="Callers">
+            <h3>Callers</h3>
+            {r.affected.length === 0 && <p className="cx-empty">Nothing calls the changed code.</p>}
+            <ul className="cx-rel-list">
+              {r.affected.map((a) => (
+                <li key={a.id}>
+                  <button type="button" className="cx-edge-row" title={a.id} onClick={() => open(a.id)}>
+                    <span className="cx-kind-tag">{a.kind}</span> <span className="cx-mono">{a.name}</span>{" "}
+                    <span className="cx-faint">
+                      {`${a.path} · ${a.depth} ${a.depth === 1 ? "call" : "calls"} from ${shortName(a.via)}`}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+          <section aria-label="Entry points">
+            <h3>Entry points</h3>
+            {r.flows.length === 0 && <p className="cx-empty">No entry point reaches the changed code.</p>}
+            <ul className="cx-rel-list">
+              {r.flows.map((f) => (
+                <li key={entryKey(f.entry)}>
+                  <button
+                    type="button"
+                    className="cx-edge-row"
+                    onClick={() => navigate({ to: "/flows", search: { entry: f.entry.id } })}
+                  >
+                    <span className="cx-mono">{f.entry.name}</span>{" "}
+                    <span className="cx-faint">
+                      {f.entry.detail ? `${f.entry.detail} · ` : ""}
+                      {f.depth === 0
+                        ? "is changed itself"
+                        : `${f.depth} ${f.depth === 1 ? "call" : "calls"} from ${shortName(f.via)}`}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </>
+      )}
+    </Panes>
+  );
+}

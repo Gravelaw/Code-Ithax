@@ -56,6 +56,8 @@ type Options = {
   // Bookmarks the server holds; POST adds one.
   bookmarks?: { anchor_symbol: string; id: string; category?: string; anchor_state?: string }[];
   styleDeleteFails?: boolean;
+  flowsCut?: boolean; // the flows through a symbol were cut at a cap
+  flowsFail?: boolean; // the flows through a symbol cannot be read
   styles?: {
     // A PUT waits for this before it answers, to see the form while the write is under way.
     gate?: Promise<void>;
@@ -529,8 +531,8 @@ function setup(path = "/explorer", opts: Options = {}) {
             line: 1,
             kind,
             framework: kind === "cli" ? "click" : "pytest",
-            detail: null,
-            declared_at: null,
+            detail: "",
+            declared_at: { path, line: 1 },
           });
           const at = step("total_area", "app/area.py", 0, true);
           const flows = [
@@ -549,7 +551,7 @@ function setup(path = "/explorer", opts: Options = {}) {
               confirmed: true,
             },
           ].filter((f) => id === at.id && f.steps.length - 1 <= depth);
-          return { root: id, depth, flows, truncated: false };
+          return { root: id, depth, flows, truncated: opts.flowsCut ?? false };
         }
         case "/api/v1/ws/w1/history":
           return {
@@ -624,9 +626,11 @@ function setup(path = "/explorer", opts: Options = {}) {
                 ? opts.editorSettings
                 : url.pathname.endsWith("/tests/status") && opts.testStatus
                   ? opts.testStatus
-                  : url.pathname.endsWith("/history") && opts.git?.status
-                    ? opts.git.status
-                    : 200;
+                  : url.pathname.endsWith("/flows/trace") && opts.flowsFail
+                    ? 500
+                    : url.pathname.endsWith("/history") && opts.git?.status
+                      ? opts.git.status
+                      : 200;
     const problem = status === 422 ? { status, detail: "cannot start 'nano-x': not found" } : { status };
     return new Response(JSON.stringify(status === 200 ? body : problem), {
       status,
@@ -742,6 +746,30 @@ describe("explorer", () => {
     await user.click(within(list).getByRole("button", { name: /test_total/ }));
     await waitFor(() => expect(history.location.pathname).toBe("/flows"));
     expect(new URLSearchParams(history.location.search).get("entry")).toBe("py:tests/test_area.py:test_total");
+  });
+
+  it("says when the flows through a symbol were cut, or cannot be read", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { flowsCut: true });
+    let inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "Flows" }));
+    expect(await within(inspector).findByText("Not every flow is shown: lower the depth to see fewer.")).toBeTruthy();
+    cleanup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { flowsFail: true });
+    inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "Flows" }));
+    expect(await within(inspector).findByText(/Could not find the flows/)).toBeTruthy();
+    expect(within(inspector).queryByText(/Not every flow is shown/)).toBeNull();
+  });
+
+  it("opens the impact of a symbol from its inspector (ADPT-03)", async () => {
+    const user = userEvent.setup();
+    const history = createMemoryHistory({ initialEntries: ["/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area"] });
+    setup("", { history });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("button", { name: "Impact" }));
+    await waitFor(() => expect(history.location.pathname).toBe("/impact"));
+    expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:app/area.py:total_area");
   });
 
   it("says when no entry point reaches a symbol", async () => {
