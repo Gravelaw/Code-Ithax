@@ -217,3 +217,23 @@ CREATE VIEW IF NOT EXISTS v_edges AS
   JOIN codes k ON k.domain = 'edge_kind' AND k.code = e.kind
   JOIN codes c ON c.domain = 'confidence' AND c.code = e.confidence
   JOIN codes r ON r.domain = 'resolver' AND r.code = e.resolver;
+
+CREATE VIEW IF NOT EXISTS v_files AS
+  SELECT fp.s AS path, f.lang, sp.s AS subproject, f.size, f.loc_code, f.loc_comment, f.loc_blank,
+         f.is_test_file, f.is_generated, f.state
+  FROM files f
+  JOIN strs fp ON fp.id = f.path_sid
+  LEFT JOIN strs sp ON sp.id = f.subproject_sid;
+
+-- Entry points (ADR-51): those files declare, bound through their handler reference, and every test.
+CREATE VIEW IF NOT EXISTS v_entry_points AS
+  SELECT si.s AS id, e.kind, e.framework, e.detail, dp.s AS declared_path, e.line AS declared_line
+  FROM (SELECT COALESCE(ep.sid, r.dst) AS sid, ep.kind, ep.framework, ep.detail, ep.file_id, ep.line
+        FROM entry_points ep LEFT JOIN refs r ON r.id = ep.ref_id
+        UNION ALL
+        SELECT sy.sid, 'test', '', '', sy.file_id, sy.start_line FROM symbols sy
+        WHERE sy.is_test = 1 AND sy.kind IN (4, 5, 9)) e  -- function, method, test (core.models.SymbolKind)
+  JOIN symbols sy ON sy.sid = e.sid
+  JOIN strs si ON si.id = sy.sid
+  JOIN files df ON df.id = e.file_id
+  JOIN strs dp ON dp.id = df.path_sid;
