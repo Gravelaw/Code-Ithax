@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -1959,16 +1960,38 @@ class Store:
 
     def record_test_result(
         self, run_id: str, test_id: str, status: str, duration_ms: int, message: str | None, stack: str | None,
-        started_at: str,
+        started_at: str, code_rev: str | None = None,
     ) -> None:  # fmt: skip
-        """One test's result in one run (TEST-05). A later report for the same test and run wins (a
-        teardown error after the call passed)."""
+        """One test's result in one run (TEST-05), with the code it ran on (``code_rev``, ADR-40). A later
+        report for the same test and run wins (a teardown error after the call passed)."""
         with self.tx() as c:
             c.execute(
-                "INSERT OR REPLACE INTO test_runs(run_id, test_id, status, duration_ms, message, stack, started_at)"
-                " VALUES (?,?,?,?,?,?,?)",
-                (run_id, test_id, status, duration_ms, message, stack.encode("utf-8") if stack else None, started_at),
-            )
+                "INSERT OR REPLACE INTO test_runs(run_id, test_id, status, duration_ms, message, stack, started_at,"
+                " code_rev) VALUES (?,?,?,?,?,?,?,?)",
+                (
+                    run_id, test_id, status, duration_ms, message, stack.encode("utf-8") if stack else None,
+                    started_at, code_rev,
+                ),
+            )  # fmt: skip
+
+    def code_rev(self) -> str:
+        """What code the index holds now, for telling runs on the same code apart (ADR-40): a digest of every
+        indexed file's path and content hash. Files changed on disk but not indexed yet are not in it."""
+        digest = hashlib.sha256()
+        for path, content_hash in self._read(
+            "SELECT p.s, f.content_hash FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid ORDER BY p.s"
+        ):
+            digest.update(path.encode("utf-8") + b"\0" + bytes(content_hash or b"") + b"\n")
+        return digest.hexdigest()[:32]
+
+    def test_history(self, test_id: str, limit: int) -> list[tuple[str, str, int | None, str | None, str, str | None]]:
+        """One test's runs, newest first (TEST-06): (run id, status, duration, message, started at, code rev)."""
+        rows = self._read(
+            """SELECT run_id, status, duration_ms, message, started_at, code_rev FROM test_runs
+               WHERE test_id=? ORDER BY rowid DESC LIMIT ?""",
+            (test_id, limit),
+        )
+        return [(r[0], r[1], r[2], r[3], r[4], r[5]) for r in rows]
 
     # The last result is the last one written: rowids only grow, and INSERT OR REPLACE gives a new one.
     def symbol_spans(self, paths: Collection[str]) -> dict[str, list[tuple[str, int, int]]]:
@@ -2078,23 +2101,24 @@ class Store:
 
     _LAST_RUN = "(SELECT {col} FROM test_runs r WHERE r.test_id=t.id ORDER BY r.rowid DESC LIMIT 1)"
 
-    def test_counts(self, prefix: str = "") -> dict[str, int]:
-        """How many discovered tests in files under ``prefix`` (a folder or file path; empty for all) have
-        each last result (passed, failed, skipped, error, or ``none`` for never ran), and how many are
-        broken, for test stats (STATS-05). A test with no file counts only when ``prefix`` is empty."""
+    # A test is flaky when it both passed and failed (or errored) on the same code (TEST-06, ADR-40).
+    # One pass over the run history (an uncorrelated IN list), not a self-join per test.
+    _FLAKY = """t.id IN (SELECT test_id FROM test_runs WHERE code_rev IS NOT NULL GROUP BY test_id, code_rev
+                HAVING SUM(status='passed') > 0 AND SUM(status IN ('failed','error')) > 0)"""
+
+    def test_counts(self, prefix: str = "") -> list[tuple[str, str, str | None, bool, str, int]]:
+        """The discovered tests in files under ``prefix`` (a folder or file path; empty for all), counted as
+        (framework, state, last result or None for never ran, flaky, file, count), for test stats
+        (STATS-04, STATS-05). A test with no file counts only when ``prefix`` is empty, with file ''."""
         status = self._LAST_RUN.format(col="status")
         rows = self._read(
-            f"""SELECT COALESCE({status}, 'none') AS last, t.state = 'broken' AS broken, COUNT(*) AS n FROM tests t
+            f"""SELECT t.framework, t.state, {status} AS last, {self._FLAKY} AS flaky, COALESCE(t.file, '') AS file,
+                       COUNT(*) AS n FROM tests t
                 WHERE ? = '' OR t.file = ? OR substr(t.file, 1, length(?) + 1) = ? || '/'
-                GROUP BY 1, 2""",
+                GROUP BY 1, 2, 3, 4, 5""",
             (prefix, prefix, prefix, prefix),
         )
-        counts = dict.fromkeys(("passed", "failed", "skipped", "error", "none", "broken"), 0)
-        for r in rows:
-            counts[r["last"]] = counts.get(r["last"], 0) + int(r["n"])
-            if r["broken"]:
-                counts["broken"] += int(r["n"])
-        return counts
+        return [(r[0], r[1], r[2], bool(r[3]), r[4], int(r[5])) for r in rows]
 
     def tests(
         self, framework: str | None = None, ids: Sequence[str] = (), last: str | None = None, limit: int = 1000,
@@ -2112,6 +2136,8 @@ class Store:
         status = self._LAST_RUN.format(col="status")
         if last == "none":
             where.append(f"{status} IS NULL")
+        elif last == "flaky":
+            where.append(self._FLAKY)
         elif last:
             where.append(f"{status}=?")
             params.append(last)

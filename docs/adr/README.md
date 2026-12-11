@@ -34,3 +34,5 @@ checks in AGENTS.md "Code Review Rules" (ADR-26).
 | 37 | Agents run tests under a per-folder policy the user sets; under ask, the user allows each call | [0013](0013-phase-0-foundation-decisions.md#adr-37-agents-run-tests-under-a-per-folder-policy-the-user-sets-under-ask-the-user-allows-each-call) |
 | 38 | Symbol history comes from a pygit2 walk that pairs renames and moves by fingerprint | [0013](0013-phase-0-foundation-decisions.md#adr-38-symbol-history-comes-from-a-pygit2-walk-that-pairs-renames-and-moves-by-fingerprint) |
 | 39 | Lines no test reaches come from the coverage tool's own statements | [0013](0013-phase-0-foundation-decisions.md#adr-39-lines-no-test-reaches-come-from-the-coverage-tools-own-statements) |
+| 40 | A flaky test passed and failed on the same indexed code | [0013](0013-phase-0-foundation-decisions.md#adr-40-a-flaky-test-passed-and-failed-on-the-same-indexed-code) |
+| 41 | C++ calls follow `using` and are looked up in the files a file includes | [0013](0013-phase-0-foundation-decisions.md#adr-41-c-calls-follow-using-and-are-looked-up-in-the-files-a-file-includes) |

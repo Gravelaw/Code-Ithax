@@ -81,6 +81,8 @@ class RemoteBackend:
         "start_history_walk": ("POST", "/api/v1/ws/{workspace}/history/walk"),
         "get_history": ("GET", "/api/v1/ws/{workspace}/history"),
         "untested_lines": ("GET", "/api/v1/ws/{workspace}/tests/unreached"),
+        "test_summary": ("GET", "/api/v1/ws/{workspace}/tests/summary"),
+        "test_history": ("GET", "/api/v1/ws/{workspace}/tests/history"),
         "agent_run_tests": ("POST", "/api/v1/ws/{workspace}/tests/agent-run"),
     }
     # Methods whose arguments go in a JSON body (test ids may hold commas).
@@ -386,10 +388,28 @@ def build_mcp(backend: Backend) -> MCPServer:
 
     @mcp.tool(
         description="Discovered tests with their last result (passed, failed, skipped, error, or none for never "
-        "run); last filters on it, e.g. 'failed'. Page with offset. Test ids look like 'pytest:tests/t.py::test_a'."
+        "run); last filters on it, e.g. 'failed', and last='flaky' keeps tests that passed and failed on the "
+        "same code. Page with offset. Test ids look like 'pytest:tests/t.py::test_a'."
     )
     async def list_tests(workspace: str, last: str | None = None, limit: int = 100, offset: int = 0) -> Any:
         return await backend.call("list_tests", workspace=workspace, last=last, limit=limit, offset=offset)
+
+    @mcp.tool(
+        description="Test stats for the workspace or a folder or file (path_prefix): tests by state (discovered, "
+        "runnable, broken), by last result (passed, failed, skipped, error, none for never run) and flaky "
+        "(passed and failed on the same code); group_by 'framework', 'language' or 'folder' adds the same "
+        "counts per group. Also the share of functions a test is linked to and, where coverage was measured, "
+        "the share of statement lines some test reaches."
+    )
+    async def get_test_stats(workspace: str, path_prefix: str = "", group_by: str | None = None) -> Any:
+        return await backend.call("test_summary", workspace=workspace, path_prefix=path_prefix, group_by=group_by)
+
+    @mcp.tool(
+        description="One test's runs, newest first: status, duration, message, when it started and the code it "
+        "ran on (code_rev), and whether the test is flaky (passed and failed on the same code_rev)."
+    )
+    async def get_test_history(workspace: str, test_id: str, limit: int = 50) -> Any:
+        return await backend.call("test_history", workspace=workspace, test_id=test_id, limit=limit)
 
     @mcp.tool(
         description="The discovered tests linked to a symbol, each with its last result, the best confidence of "

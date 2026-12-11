@@ -79,8 +79,11 @@ combined graph and code view in the browser app (ADPT-06, #97).
    `get_code_for_test` and `coverage_gaps`, and `GET /tests/gaps` (TEST-07, #128). MCP
    `run_tests` under a per-folder agent policy set with `codeithax policy`, approvals over REST (ADR-37,
    #132, #135). Lines no test reaches for pytest (`GET /tests/unreached`, MCP `untested_lines`,
-   ADR-39, state.db version 6, #137). Statement lines from JS and C++ coverage (#140). In review: test
-   stats for a folder or file (`GET /tests/summary`, STATS-05). Next: calls seen in JS and C++ runs. The JavaScript and C++ test adapters are other lanes' work, on the same interface.
+   ADR-39, state.db version 6, #137). Statement lines from JS and C++ coverage (#140). Test stats for a
+   folder or file (`GET /tests/summary`, STATS-05, #146). In review: run history per test and flaky
+   tests, test counts by state and per framework, language or folder (TEST-06, STATS-04, ADR-40; MCP
+   `get_test_stats`, `get_test_history`). Next, for G2: stats snapshots per commit with trends
+   (STATS-08); then calls seen in JS and C++ runs (optional: G2 asks only for pytest's). The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 
 **JS test lane** (Phase 2, parallel to the backend lane)
 

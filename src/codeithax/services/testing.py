@@ -199,13 +199,19 @@ def run(ws: Workspace, ctx: JobContext, bus: EventBus, test_ids: list[str] | Non
             raise JobFailed(NO_PYTHON, "environment")
         expected = sum(ws.store.tests(n, limit=1)[1] for n in plan)
     started, counts, done = now(), dict.fromkeys(LAST[:4], 0), 0
+    code_rev = ws.store.code_rev()  # the code these results are on (ADR-40)
     errors: dict[str, str] = {"build": built} if built and test_ids is None else {}
     opts = RunOptions(timeout_s=3600, cancelled=ctx.cancelled)
 
     def record(test_id: str, status: str, ms: int, message: str | None, stack: str | None) -> None:
         nonlocal done
         done += 1
-        ws.store.record_test_result(ctx.job_id, test_id, status, ms, message, stack, started)
+        # A result the adapter or the service made up for a test that never reported ("No result: ...":
+        # stopped, timed out, could not start) says nothing about the code, so it never makes a test flaky.
+        made_up = status == "error" and (message or "").startswith("No result")
+        ws.store.record_test_result(
+            ctx.job_id, test_id, status, ms, message, stack, started, None if made_up else code_rev
+        )
         counts[status] = counts.get(status, 0) + 1
         bus.publish("tests.result", ws.id, run_id=ctx.job_id, test_id=test_id, status=status, duration_ms=ms)
         ctx.progress(min(done / max(expected, 1), 0.99), f"{done} tests finished")
@@ -385,8 +391,8 @@ def check_ids(ws: Workspace, test_ids: list[str]) -> None:
 
 
 def listing(ws: Workspace, last: str | None, limit: int, offset: int) -> dict[str, Any]:
-    if last is not None and last not in LAST:
-        raise CodeIthaxError("bad_request", f"last must be one of {', '.join(LAST)}")
+    if last is not None and last not in (*LAST, "flaky"):
+        raise CodeIthaxError("bad_request", f"last must be one of {', '.join((*LAST, 'flaky'))}")
     if not 1 <= limit <= 1000 or offset < 0:
         raise CodeIthaxError("bad_request", "limit must be 1 to 1000 and offset 0 or more")
     items, total = ws.store.tests(last=last, limit=limit, offset=offset)
@@ -558,21 +564,53 @@ def gaps(ws: Workspace, path_prefix: str, limit: int, offset: int) -> dict[str, 
     }
 
 
-def summary(ws: Workspace, path_prefix: str) -> dict[str, Any]:
-    """Test stats for a folder or file (STATS-05): discovered tests by last result and broken; the share of
-    application functions and methods a discovered test is linked to (as in ``gaps``); and, where a
-    coverage run measured files that have not changed since, the share of their statement lines some
-    test's fresh coverage holds (as in ``unreached``). A share is None when there is nothing to count."""
+TEST_GROUPS = ("framework", "language", "folder")
+_TS = (".ts", ".tsx", ".mts", ".cts")
+
+
+def _language(framework: str, file: str) -> str:
+    """A test's language: Python for pytest, C++ for the C++ frameworks, else TypeScript or JavaScript by
+    the test file's suffix."""
+    if framework == PYTEST:
+        return "python"
+    if framework in CPP:
+        return "cpp"
+    return "typescript" if file.endswith(_TS) else "javascript"
+
+
+def _tally(rows: list[tuple[str, str, str | None, bool, str, int]]) -> dict[str, int]:
+    """Tests by state (all discovered, runnable, broken), by last result (``none``: never ran) and flaky."""
+    counts = dict.fromkeys((*LAST, "broken", "flaky", "runnable", "discovered"), 0)
+    for _, state, last, flaky, _, n in rows:
+        counts[last or "none"] = counts.get(last or "none", 0) + n
+        counts["discovered"] += n
+        if state in ("broken", "runnable"):
+            counts[state] += n
+        if flaky:
+            counts["flaky"] += n
+    return counts
+
+
+def summary(ws: Workspace, path_prefix: str, group_by: str | None = None) -> dict[str, Any]:
+    """Test stats for a folder or file (STATS-04, STATS-05): discovered tests by state, by last result and
+    flaky (passed and failed on the same code, ADR-40), also per framework, language or folder when
+    ``group_by`` says so; the share of application functions and methods a discovered test is linked to
+    (as in ``gaps``); and, where a coverage run measured files that have not changed since, the share of
+    their statement lines some test's fresh coverage holds (as in ``unreached``). A share is None when
+    there is nothing to count. Folder groups are the folders one level below ``path_prefix``."""
+    if group_by is not None and group_by not in TEST_GROUPS:
+        raise CodeIthaxError("bad_request", f"group_by must be one of {', '.join(TEST_GROUPS)}")
     prefix = path_prefix.strip("/")
+    rows = ws.store.test_counts(prefix)
     every = ws.store.code_functions(prefix)
     linked = status_map(ws)["symbols"]
     tested = sum(1 for s in every if s.id in linked)
     files = ws.store.unreached(prefix)
     executable = sum(len(set(statements)) for _, statements, _ in files)
     reached = sum(len(set(statements) & set(hit)) for _, statements, hit in files)
-    return {
+    out: dict[str, Any] = {
         "path_prefix": prefix,
-        "tests": ws.store.test_counts(prefix),
+        "tests": _tally(rows),
         "functions": len(every),
         "tested": tested,
         "function_share": round(tested / len(every), 4) if every else None,
@@ -581,6 +619,36 @@ def summary(ws: Workspace, path_prefix: str) -> dict[str, Any]:
         "reached": reached,
         "line_share": round(reached / executable, 4) if executable else None,
     }
+    if group_by is not None:
+        depth = len(prefix.split("/")) + 1 if prefix else 1
+
+        def key(framework: str, file: str) -> str:
+            if group_by == "framework":
+                return framework
+            if group_by == "language":
+                return _language(framework, file)
+            return "/".join(file.split("/")[:-1][:depth])
+
+        grouped: dict[str, list[tuple[str, str, str | None, bool, str, int]]] = {}
+        for r in rows:
+            grouped.setdefault(key(r[0], r[4]), []).append(r)
+        out["groups"] = [{"key": k, "tests": _tally(v)} for k, v in sorted(grouped.items())]
+    return out
+
+
+def history(ws: Workspace, test_id: str, limit: int) -> dict[str, Any]:
+    """One test's runs, newest first, and whether it is flaky (TEST-06, ADR-40)."""
+    if not 1 <= limit <= 1000:
+        raise CodeIthaxError("bad_request", "limit must be between 1 and 1000")
+    found, _ = ws.store.tests(ids=[test_id], limit=1)
+    if not found:
+        raise CodeIthaxError("unknown_test", f"no discovered test {test_id}")
+    flaky, _ = ws.store.tests(ids=[test_id], last="flaky", limit=1)
+    runs = [
+        {"run_id": r, "status": st, "duration_ms": ms, "message": msg, "started_at": at, "code_rev": rev}
+        for r, st, ms, msg, at, rev in ws.store.test_history(test_id, limit)
+    ]
+    return {"test_id": test_id, "flaky": bool(flaky), "runs": runs}
 
 
 def unreached(ws: Workspace, path_prefix: str, limit: int, offset: int) -> dict[str, Any]:
