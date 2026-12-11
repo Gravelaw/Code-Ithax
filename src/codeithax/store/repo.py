@@ -1669,6 +1669,7 @@ class Store:
         ``measured`` (symbol id -> hash of the file content the run saw), a row whose file the run saw
         with other content than the index has gets no hash: it is stale from the start."""
         with self.tx() as c:
+            c.execute("INSERT OR REPLACE INTO coverage_runs(test_id, run_id) VALUES (?, ?)", (test_id, run_id))
             c.execute("DELETE FROM coverage_links WHERE test_id=?", (test_id,))
             c.executemany(
                 """INSERT INTO coverage_links(test_id, symbol_id, lines, line_ratio, run_id, file_hash)
@@ -1696,6 +1697,11 @@ class Store:
             sql += " AND cl.test_id=?"
             params.append(test_id)
         return [(r[0], r[1]) for r in self._read(sql, params)]
+
+    def coverage_run(self, test_id: str) -> str | None:
+        """The run that last measured a test's coverage, also when it covered nothing; None if none did."""
+        rows = self._read("SELECT run_id FROM coverage_runs WHERE test_id=?", (test_id,))
+        return str(rows[0][0]) if rows else None
 
     def coverage_of(self, test_id: str) -> list[tuple[str, list[int], float, str, bool]]:
         """One test's coverage as (symbol id, lines, line ratio, run id, stale), by symbol id. A row is stale

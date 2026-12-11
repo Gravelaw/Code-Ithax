@@ -1640,6 +1640,9 @@
             },
             "type": "array"
           },
+          "measured": {
+            "type": "boolean"
+          },
           "run_id": {
             "anyOf": [
               {
@@ -1657,6 +1660,7 @@
         "required": [
           "test_id",
           "run_id",
+          "measured",
           "items"
         ],
         "type": "object"

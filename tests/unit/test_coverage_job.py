@@ -106,8 +106,8 @@ def test_coverage_is_stored_per_test_and_symbol(project: Path, services: Service
     js = services.test_coverage(wid, "jest:t/a.test.js::twice")["items"]
     assert [(i["symbol_id"], i["lines"]) for i in js] == [("js:twice.js:twice", [2])]  # unindexed file dropped
     assert services.test_coverage(wid, "jest:t/a.test.js::none") == {
-        "test_id": "jest:t/a.test.js::none", "run_id": None, "items": []
-    }  # fmt: skip
+        "test_id": "jest:t/a.test.js::none", "run_id": None, "measured": False, "items": []
+    }  # fmt: skip  # no coverage that was this test's alone: never measured
 
     (project / "calc.py").write_text(CALC.replace("return a + b", "return b + a"))  # a chosen test, again
     one = _done(services, wid, services.start_test_coverage(wid, ["pytest:test_calc.py::test_add"])["job_id"])
@@ -322,3 +322,19 @@ def test_coverage_of_a_file_edited_before_indexing_is_stale(project: Path, servi
     (project / "calc.py").write_text("\n\n" + CALC)  # not indexed yet: its lines no longer fit the index
     _done(services, wid, services.start_test_coverage(wid, ["pytest:test_calc.py::test_add"])["job_id"])
     assert all(i["stale"] for i in services.test_coverage(wid, "pytest:test_calc.py::test_add")["items"])
+
+
+def test_a_test_measured_without_covering_anything_says_so(
+    project: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(FakeJest, "run_with_coverage", lambda self, p, test, o: {"README.md": [1]})
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    job = services.start_test_coverage(wid, ["jest:t/a.test.js::none"])["job_id"]
+    _done(services, wid, job)
+    # It ran and was measured, but reached no indexed symbol: a run, no rows.
+    assert services.test_coverage(wid, "jest:t/a.test.js::none") == {
+        "test_id": "jest:t/a.test.js::none", "run_id": job, "measured": True, "items": []
+    }  # fmt: skip
+    assert services.test_coverage(wid, "jest:t/a.test.js::twice")["measured"] is False

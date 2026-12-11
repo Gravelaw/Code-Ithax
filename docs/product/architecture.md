@@ -192,6 +192,7 @@ CREATE TABLE coverage_links (
   PRIMARY KEY (test_id, symbol_id)
 );
 CREATE INDEX coverage_links_by_symbol ON coverage_links(symbol_id);  -- the tests covering a symbol
+CREATE TABLE coverage_runs (test_id TEXT PRIMARY KEY, run_id TEXT);  -- last coverage run, rows or none
 CREATE TABLE observed_calls (  -- calls seen in a pytest coverage run (ADR-35)
   caller_path TEXT, caller_line INTEGER, caller_name TEXT, line INTEGER,
   callee_path TEXT, callee_line INTEGER, callee_name TEXT, caller_hash BLOB, callee_hash BLOB, run_id TEXT,

@@ -71,8 +71,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
    symbol, and `/tests/coverage` (ADR-34, #115). `covers` edges and coverage as a link type
    (ADR-34 addendum, #116). The C++ adapters in the framework registry, C++ tests counted as their
    `TEST` symbols (ADR-33 addendum), state.db version 3 (#118). Coverage of a changed file served as
-   stale and linking nothing (ADR-34 addendum 3, #119). In review: calls seen during pytest coverage
-   runs as runtime evidence on call edges (ADR-35, state.db version 4). Next: MCP test tools (with approval), test stats (STATS-05) and coverage gaps (TEST-07); calls seen in JS and C++
+   stale and linking nothing (ADR-34 addendum 3, #119). Calls seen during pytest coverage runs as
+   runtime evidence on call edges (ADR-35, state.db version 4, #122). In review: its minors and
+   `measured` on `/tests/coverage` (state.db version 5). Next: MCP test tools (with approval), test stats (STATS-05) and coverage gaps (TEST-07); calls seen in JS and C++
    runs. The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 
 **JS test lane** (Phase 2, parallel to the backend lane)
