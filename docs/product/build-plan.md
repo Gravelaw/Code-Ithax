@@ -170,7 +170,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
    their open notes and bookmarks (not colours: custom styles are kept per symbol, and these boxes are files
    and folders). The Flows screen (ADPT-02 web: entry points and their flows, ADR-51), the inspector's Flows tab
    (flows that reach a symbol) and the Impact screen (ADPT-03 web: a diff or symbol to callers, entry points
-   and tests to run) are built. Next: an Errors screen on the error tracing endpoints (TRACE-*).
+   and tests to run) are built, and the Errors screen (TRACE-02, -03, -10 web: paste a trace, its frames,
+   repeats counted). Next: the error path on the graph (TRACE-04) and suspects (TRACE-05) once the backend
+   serves them; the impact reply's `unread` and `removed`.
 
 ## Repository layout
 

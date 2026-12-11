@@ -241,6 +241,26 @@ describe("job end", () => {
   });
 });
 
+describe("error traced", () => {
+  it("reads the errors list and that error again (TRACE-10)", () => {
+    const client = new QueryClient();
+    const keys = [
+      ["errors", "w1"],
+      ["error", "w1", "e1"],
+      ["error", "w1", "e2"],
+    ];
+    for (const k of keys) client.setQueryData(k, {});
+    applyEvent(client, {
+      seq: 1,
+      at: "2026-12-11T00:00:00Z",
+      type: "error.traced",
+      workspace: "w1",
+      data: { error: "e1", repeated: true },
+    });
+    expect(keys.map((k) => client.getQueryState(k)?.isInvalidated)).toEqual([true, true, false]);
+  });
+});
+
 describe("index pass", () => {
   it("marks the project stats, trend, health and test stats stale, since a pass may take a snapshot", () => {
     const client = new QueryClient();
