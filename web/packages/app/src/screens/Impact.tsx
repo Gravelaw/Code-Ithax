@@ -40,6 +40,13 @@ export function ImpactScreen() {
   const [draft, setDraft] = useState("");
   const [diff, setDiff] = useState("");
   const [depth, setDepth] = useState(3);
+  // A diff belongs to the workspace it was pasted in.
+  const [diffOf, setDiffOf] = useState(ws);
+  if (diffOf !== ws) {
+    setDiffOf(ws);
+    setDraft("");
+    setDiff("");
+  }
   // A symbol in the address wins over a pasted diff, so a link always shows what it names.
   const asked = symbol ? { symbol_id: symbol } : diff ? { diff } : undefined;
   const impact = useQuery({

@@ -78,6 +78,7 @@ type Seen = { url: URL; method: string; body: unknown };
 
 function app(path: string, opts: { result?: ImpactResult; status?: number } = {}) {
   const seen: Seen[] = [];
+  const workspaces = [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
     const body = req.method === "POST" ? await req.json() : undefined;
@@ -89,8 +90,8 @@ function app(path: string, opts: { result?: ImpactResult; status?: number } = {}
       });
     const p = url.pathname;
     if (p === "/api/v1/hello") return json(200, { version: "0.1.0" });
-    if (p === "/api/v1/ws") return json(200, [{ id: "w1", name: "shapes", root: "/s", watch: "off" }]);
-    if (p === "/api/v1/ws/w1/impact") {
+    if (p === "/api/v1/ws") return json(200, workspaces);
+    if (p === "/api/v1/ws/w1/impact" || p === "/api/v1/ws/w2/impact") {
       if (opts.status) return json(opts.status, { status: opts.status, detail: "no symbol" });
       return json(200, opts.result ?? RESULT);
     }
@@ -100,13 +101,14 @@ function app(path: string, opts: { result?: ImpactResult; status?: number } = {}
     return json(404, { status: 404 });
   }) as unknown as typeof globalThis.fetch;
   const history = createMemoryHistory({ initialEntries: [path] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <App api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })} history={history} />
     </QueryClientProvider>,
   );
   const impacts = () => seen.filter((s) => s.url.pathname === "/api/v1/ws/w1/impact");
-  return { seen, history, impacts };
+  return { seen, history, impacts, client, workspaces };
 }
 
 const rows = (name: string) =>
@@ -188,5 +190,40 @@ describe("impact", () => {
     cleanup();
     app("/impact?symbol=py%3Aapp%2Farea.py%3Aarea", { status: 500 });
     expect(await screen.findByText(/Could not work out the impact/)).toBeTruthy();
+  });
+
+  it("runs at most the first 1000 tests to run", async () => {
+    const user = userEvent.setup();
+    const many = Array.from({ length: 1005 }, (_, i) => ({
+      ...(RESULT.tests[0] as ImpactResult["tests"][number]),
+      id: `pytest:tests/test_area.py::test_${i}`,
+      stale: false,
+    }));
+    const { seen } = app("/impact?symbol=py%3Aapp%2Farea.py%3Aarea", { result: { ...RESULT, tests: many } });
+    await user.click(await screen.findByRole("button", { name: "Run the first 1000" }));
+    await waitFor(() => expect(seen.some((x) => x.url.pathname.endsWith("/tests/run"))).toBe(true));
+    const ids =
+      (seen.find((x) => x.url.pathname.endsWith("/tests/run"))?.body as { test_ids?: string[] } | undefined)
+        ?.test_ids ?? [];
+    expect([ids.length, ids[0], ids.at(-1)]).toEqual([
+      1000,
+      "pytest:tests/test_area.py::test_0",
+      "pytest:tests/test_area.py::test_999",
+    ]);
+  });
+
+  it("leaves a pasted diff behind in another workspace", async () => {
+    const user = userEvent.setup();
+    const { seen, client, workspaces } = app("/impact");
+    await user.click(await screen.findByRole("textbox", { name: "Diff" }));
+    await user.paste(DIFF);
+    await user.click(screen.getByRole("button", { name: "Show impact" }));
+    await screen.findByRole("region", { name: "Tests to run" });
+    workspaces.splice(0, 1, { id: "w2", name: "other", root: "/o", watch: "off" });
+    await client.invalidateQueries({ queryKey: ["workspaces"] });
+    expect(await screen.findByText(/Paste a diff, or choose Impact on a symbol/)).toBeTruthy();
+    expect((screen.getByRole("textbox", { name: "Diff" }) as HTMLTextAreaElement).value).toBe("");
+    // w1's diff was never sent to w2.
+    expect(seen.some((x) => x.url.pathname === "/api/v1/ws/w2/impact")).toBe(false);
   });
 });

@@ -1,5 +1,6 @@
 import { createRootRoute, createRoute, createRouter, type RouterHistory, redirect } from "@tanstack/react-router";
 import { BookmarksScreen } from "./screens/Bookmarks.tsx";
+import { ErrorsScreen } from "./screens/Errors.tsx";
 import { ExplorerScreen } from "./screens/Explorer.tsx";
 import { FlowsScreen } from "./screens/Flows.tsx";
 import { ImpactScreen } from "./screens/Impact.tsx";
@@ -68,11 +69,20 @@ const impact = createRoute({
   validateSearch: (s: Record<string, unknown>): { symbol?: string } =>
     typeof s.symbol === "string" ? { symbol: s.symbol } : {},
 });
+const errors = createRoute({
+  getParentRoute: () => root,
+  path: "/errors",
+  component: ErrorsScreen,
+  // ?error=<id> is the selected traced error.
+  validateSearch: (s: Record<string, unknown>): { error?: string } =>
+    typeof s.error === "string" ? { error: s.error } : {},
+});
 const indexStatus = createRoute({ getParentRoute: () => root, path: "/index-status", component: IndexStatusScreen });
 
 export const routeTree = root.addChildren([
   home,
   explorer,
+  errors,
   overview,
   stats,
   tests,
