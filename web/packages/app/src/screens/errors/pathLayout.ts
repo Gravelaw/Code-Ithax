@@ -11,6 +11,12 @@ const COLUMN: Record<string, number> = { caller: 0, path: 1, data: 2, test: 2 };
 // Data before tests on the right, each group by name.
 const ORDER: Record<string, number> = { data: 0, test: 1 };
 const GAP = SIZE.boxGap / 2;
+/** Extra room above a step that follows frames left out of the path, for the break drawn there. */
+export const BREAK = 20;
+
+/** Frames left out between two steps (library or unmapped frames, or a symbol no longer indexed): drawn
+ * as a break centred at `y`, above the step `to`, which the trace reached from `from` through them. */
+export type PathBreak = { y: number; from: string; to: string };
 
 /** The path's symbols, each once, in the order the error first reached them: a recursive symbol keeps the
  * step it first appears at (ADR-53), and the server merges only repeats in a row, so a mutual recursion
@@ -23,7 +29,12 @@ export function pathSteps(g: ErrorGraph): string[] {
  * enters the project to the symbol that raised it. Each neighbour sits in the band of the first step it
  * links to, callers to the left and data and tests to the right, so its lines stay short. A band is as
  * tall as its longest side. */
-export function layoutPath(g: ErrorGraph): { placed: PlacedPathNode[]; width: number; height: number } {
+export function layoutPath(g: ErrorGraph): {
+  placed: PlacedPathNode[];
+  breaks: PathBreak[];
+  width: number;
+  height: number;
+} {
   const steps = pathSteps(g);
   const step = new Map(steps.map((id, i) => [id, i]));
   const byId = new Map(g.nodes.map((n) => [n.id, n]));
@@ -50,10 +61,26 @@ export function layoutPath(g: ErrorGraph): { placed: PlacedPathNode[]; width: nu
   }
   const byName = (a: PathNode, b: PathNode) =>
     (ORDER[a.role] ?? 0) - (ORDER[b.role] ?? 0) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+  // A gap is a position in the path whose step follows left-out frames. It breaks the band where that
+  // step first appears; a gap before a step seen already (a recursion) has no band of its own to break.
+  const broken = new Map<number, PathBreak>();
+  for (const i of g.gaps) {
+    const to = g.path[i];
+    const from = g.path[i - 1];
+    if (to === undefined || from === undefined || g.path.indexOf(to) !== i) continue;
+    const band = step.get(to);
+    if (band !== undefined && band > 0) broken.set(band, { y: 0, from, to });
+  }
+  const breaks: PathBreak[] = [];
   const placed: PlacedPathNode[] = [];
   const x = (column: number) => column * (SIZE.colW + SIZE.colGap);
   let y = 0;
   steps.forEach((id, i) => {
+    const gap = broken.get(i);
+    if (gap) {
+      breaks.push({ ...gap, y: y + (BREAK - GAP) / 2 });
+      y += BREAK;
+    }
     const sides = [left[i] ?? [], right[i] ?? []];
     const rows = Math.max(1, ...sides.map((s) => s.length));
     const n = byId.get(id);
@@ -67,7 +94,7 @@ export function layoutPath(g: ErrorGraph): { placed: PlacedPathNode[]; width: nu
       });
     y += rows * SIZE.row + GAP;
   });
-  return { placed, width: x(2) + SIZE.colW, height: Math.max(0, y - GAP) };
+  return { placed, breaks, width: x(2) + SIZE.colW, height: Math.max(0, y - GAP) };
 }
 
 /** The line between two steps of the path, one under the other: straight down the middle column. */

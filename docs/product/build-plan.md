@@ -177,7 +177,8 @@ combined graph and code view in the browser app (ADPT-06, #97).
    and tests to run) are built, and the Errors screen (TRACE-02, -03, -10 web: paste a trace, its frames,
    repeats counted, C++ included) with ranked suspects (TRACE-05 web) and the error's path on the graph
    (TRACE-04 web: entry to raise, callers, data and tests beside each step, calls only the trace shows
-   dash-dotted, suspects marked). Next: how a step across library frames is marked, once TRACE-08 says.
+   dash-dotted, suspects marked). A break marks frames left out between two steps (`gaps`, TRACE-08). Next: what
+   the backend serves next.
 
 ## Repository layout
 
