@@ -1606,9 +1606,11 @@ history is slow, so it cannot be redone on every request, and it must not run th
   read on their behalf), and functions from an allowlist (no `load_extension`, no file or random-blob
   functions); every other action is denied. Before the query is prepared, its tokens (comments skipped;
   a string
-  where SQLite takes it as a table name counts as one: after `FROM`, `JOIN`, a dot, or a comma or `(`
-  outside an `IN` list or a call, since a `USING` or `NATURAL` join through it compares columns the
-  authorizer never sees) are checked: a table of `index.db` or `sqlite_master` named other than as an `AS`
+  that may stand for a table name counts as one: after `FROM`, `JOIN` or a dot, and after any comma or
+  `(` outside the parentheses of an `IN` list or a call, select lists and `GROUP BY` included, since a
+  `USING` or `NATURAL` join through it compares columns the authorizer never sees; telling clauses apart
+  by keywords is not done, as a quoted or keyword alias such as `"where"` or `window` would fool it)
+  are checked: a table of `index.db` or `sqlite_master` named other than as an `AS`
   alias is refused, and so is a CTE or window named like a view, since SQLite reports a CTE's reads
   under its name as it does a view's. The authorizer allows a read with no column (SQLite flattens a
   count over a view into one) only of a table a view reads, or of a CTE; never of `meta`,

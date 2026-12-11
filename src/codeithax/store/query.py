@@ -119,11 +119,12 @@ def _refused(sql: str, tables: set[str]) -> str | None:
     """A reason to refuse ``sql`` before it runs: it names a table rather than a view, or defines a CTE or
     window named like a view, whose reads the authorizer would take for the view's own.
 
-    An identifier names a table anywhere but as an ``AS`` alias. A string names one where a table can
-    stand: after ``FROM``, ``JOIN`` or a dot, after a comma or ``(`` outside a value list, and SQLite takes
-    a string there as a name. A join through one would compare its columns unseen by the authorizer
-    (``USING``, ``NATURAL``). Inside the parentheses of an ``IN`` list or a function call a string is a
-    value (``kind IN ('imports')``), unless a ``SELECT`` starts there."""
+    An identifier names a table anywhere but as an ``AS`` alias. A string names one wherever a table may
+    stand, as SQLite takes a string there as a name: after ``FROM``, ``JOIN`` or a dot, and after any comma
+    or ``(`` outside a value list (select lists and ``GROUP BY`` included: clauses are not told apart by
+    keywords, which a quoted alias such as ``"where"`` would fool). A join through one would compare its
+    columns unseen by the authorizer (``USING``, ``NATURAL``). Inside the parentheses of an ``IN`` list or
+    a function call a string is a value (``kind IN ('imports')``), unless a ``SELECT`` starts there."""
     toks = _tokens(sql)
     table_ctx = [True]  # per parenthesis depth: whether a table can stand after a comma or "(" there
     for k, (word, kind) in enumerate(toks):
