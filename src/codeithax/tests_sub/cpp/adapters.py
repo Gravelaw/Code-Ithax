@@ -195,8 +195,8 @@ class CppAdapter:
         raise NotImplementedError
 
     def coverage(self, project: SubProject, test: TestCase, opts: RunOptions) -> CoverageData | None:
-        """The JS adapters' name for ``run_with_coverage`` until the protocol takes the project
-        (ADR-32 amendment): both answer the same."""
+        """``run_with_coverage`` under the name the JS adapters had before ADR-32 amendment 2: both
+        answer the same."""
         return self.run_with_coverage(project, test, opts)
 
     def batch_coverage(
