@@ -280,9 +280,13 @@ function setup(path = "/explorer", opts: Options = {}) {
             resolver: "jedi",
           });
           const kinds = url.searchParams.get("kinds")?.split(",");
-          const all = [site("run", "calls", 4), site("report", "reads", 9), site("setup", "writes", 2)].filter(
-            (s) => !kinds || kinds.includes(s.kind),
-          );
+          const guess = { ...site("guess", "calls", 9), confidence: "low", resolver: "naming", disputed: true };
+          const all = [
+            ...(withDisputed ? [guess] : []),
+            site("run", "calls", 4),
+            site("report", "reads", 9),
+            site("setup", "writes", 2),
+          ].filter((s) => !kinds || kinds.includes(s.kind));
           const items = offset === 0 ? all.slice(0, 2) : all.slice(2);
           return { symbol_id: "x", total: all.length, limit: 2, offset, items };
         }
@@ -307,8 +311,17 @@ function setup(path = "/explorer", opts: Options = {}) {
                 root: "py:m.py:total_area",
                 direction: "in",
                 depth: 2,
-                nodes: [node("total_area", 0), node("report", 1, "method"), node("main", 2), node("cli", 1)],
+                nodes: [
+                  node("total_area", 0),
+                  node("report", 1, "method"),
+                  node("main", 2),
+                  node("cli", 1),
+                  ...(withDisputed ? [node("guess", 1)] : []),
+                ],
                 edges: [
+                  ...(withDisputed
+                    ? [{ ...edge("guess", "total_area", "low"), resolver: "naming", disputed: true }]
+                    : []),
                   edge("report", "total_area", "high"),
                   edge("main", "report", "low"),
                   edge("cli", "total_area", "high"),
@@ -831,6 +844,15 @@ describe("focus graph", () => {
     await user.click(within(inspector).getByRole("tab", { name: "Relations" }));
     const row = (await within(inspector).findByText("guess")).closest("button") as HTMLElement;
     expect(within(row).getByText(/low · name match · disputed/)).toBeTruthy();
+    // References and the Call tree ask for disputed calls too, and name them.
+    await user.click(within(inspector).getByRole("tab", { name: "References" }));
+    const use = (await within(inspector).findByText("guess")).closest("button") as HTMLElement;
+    expect(within(use).getByText(/low · name match · disputed/)).toBeTruthy();
+    expect(asked("/references").at(-1)?.searchParams.get("include_disputed")).toBe("true");
+    await user.click(within(inspector).getByRole("tab", { name: "Call tree" }));
+    const call = (await within(inspector).findByText("guess")).closest("li") as HTMLElement;
+    expect(within(call).getByText(/low · name match · disputed/)).toBeTruthy();
+    expect(asked("/symbol/calls").at(-1)?.searchParams.get("include_disputed")).toBe("true");
     // Every disputed call is low confidence, so a higher floor turns the toggle off in effect.
     await user.click(screen.getByRole("button", { name: /^Confidence/ }));
     await user.click(screen.getByRole("radio", { name: "Medium or high" }));
@@ -838,6 +860,11 @@ describe("focus graph", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(asked("/graph/focus").at(-1)?.searchParams.get("min_confidence")).toBe("medium"));
     expect(asked("/graph/focus").at(-1)?.searchParams.has("include_disputed")).toBe(false);
+    await waitFor(() => expect(asked("/symbol/calls").at(-1)?.searchParams.get("min_confidence")).toBe("medium"));
+    expect(asked("/symbol/calls").at(-1)?.searchParams.has("include_disputed")).toBe(false);
+    await user.click(within(inspector).getByRole("tab", { name: "References" }));
+    await waitFor(() => expect(asked("/references").at(-1)?.searchParams.get("min_confidence")).toBe("medium"));
+    expect(asked("/references").at(-1)?.searchParams.has("include_disputed")).toBe(false);
   });
 
   it("opens every box again when another symbol is focused and then the first one again", async () => {

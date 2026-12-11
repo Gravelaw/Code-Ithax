@@ -51,7 +51,7 @@ export function Evidence({
   const by = RESOLVER_WORDS[resolver] ?? resolver;
   return (
     <span
-      className={disputed ? "cx-faint cx-evidence cx-disputed" : "cx-faint cx-evidence"}
+      className="cx-faint cx-evidence"
       title={`${means(confidence, resolver)} Found by: ${by}.${disputed ? ` ${DISPUTED}` : ""}`}
     >
       {mark && (
