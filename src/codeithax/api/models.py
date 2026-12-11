@@ -176,6 +176,30 @@ class TestCountsOut(BaseModel):
     error: int
     none: int  # never ran
     broken: int  # files that failed to collect or load (also counted by their last result)
+    flaky: int  # passed and failed (or errored) on the same code (ADR-40)
+    runnable: int  # state runnable
+    discovered: int  # every discovered test, whatever its state
+
+
+class TestGroupOut(BaseModel):
+    key: str  # a framework, a language, or a folder one level below the prefix ("" for test files directly
+    # under the prefix, or tests with no file)
+    tests: TestCountsOut
+
+
+class TestRunOut(BaseModel):
+    run_id: str
+    status: str
+    duration_ms: int | None
+    message: str | None
+    started_at: str
+    code_rev: str | None  # the indexed code the run was on; None for runs stored before it was kept
+
+
+class TestHistoryOut(BaseModel):
+    test_id: str
+    flaky: bool
+    runs: list[TestRunOut]
 
 
 class TestSummaryOut(BaseModel):
@@ -188,6 +212,7 @@ class TestSummaryOut(BaseModel):
     executable: int  # their statement lines
     reached: int  # of those, held by some test's fresh coverage
     line_share: float | None  # reached / executable; None with nothing measured
+    groups: list[TestGroupOut] | None = None  # with group_by
 
 
 class UnreachedSymbolOut(BaseModel):
