@@ -67,6 +67,14 @@ def _same(stored: dict[str, Any], request: dict[str, Any], tool: str = "run_test
     return {"symbol_id": None, **stored} == request
 
 
+def refuse_if_denied(ws: Workspace, client: str, tool: str, request: dict[str, Any]) -> None:
+    """Raise ``policy_denied``, logged, when the folder denies ``tool``: before a call checks its own
+    arguments, so a denied agent always hears the policy."""
+    if policy_for(ws.root, tool) == "deny":
+        ws.store.log_agent_activity(client, tool, _json(request), "denied by policy")
+        raise CodeIthaxError("policy_denied", f"this workspace's policy denies {tool} to agents")
+
+
 def gate(
     ws: Workspace,
     bus: EventBus,

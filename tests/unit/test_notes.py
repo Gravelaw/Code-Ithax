@@ -648,3 +648,55 @@ def test_note_files_in_another_form_failed_writes_and_events(
     monkeypatch.undo()
     assert services.sync_notes(wid)["written"] == 1
     assert json.loads((folder / f"{note}.json").read_text())["body"] == "Saved anyway"
+
+
+def test_a_note_file_that_cannot_be_removed_brings_the_note_back(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _project(tmp_path)
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    services.set_notes_sharing(wid, True)
+    note = services.add_note(wid, make_id("py", "pkg/calc.py", "weigh"), "Stays on disk")["id"]
+    path = root / ".codeithax" / "notes" / f"{note}.json"
+    real = Path.unlink
+
+    def stuck(self: Path, missing_ok: bool = False) -> None:
+        if self == path:
+            raise PermissionError("read-only")
+        real(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", stuck)
+    services.delete_note(wid, note)  # the delete itself holds
+    monkeypatch.undo()
+    with pytest.raises(CodeIthaxError):
+        services.get_note(wid, note)
+    assert path.exists()
+    assert services.sync_notes(wid)["read"] == 1  # no tombstones (ADR-46): the file brings it back
+    assert services.get_note(wid, note)["body"] == "Stays on disk"
+
+
+def test_agent_note_errors_after_and_before_the_gate(tmp_path: Path, services: Services) -> None:
+    from codeithax.core.policy import set_policy
+
+    root = _project(tmp_path)
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    weigh = make_id("py", "pkg/calc.py", "weigh")
+    aid = str(services.agent_add_note(wid, weigh, "On weigh")["approval_id"])
+    services.decide_approval(wid, aid, "allow")
+    calc = root / "pkg" / "calc.py"
+    calc.write_text(calc.read_text().replace("def weigh(", "def weighed("))
+    _index(services, wid)  # the symbol is gone between allow and retry
+    with pytest.raises(CodeIthaxError) as e:
+        services.agent_add_note(wid, weigh, "On weigh", approval_id=aid)
+    assert e.value.code == "not_found"
+    with pytest.raises(CodeIthaxError) as e:  # checked before the approval is looked at: never spends it
+        services.agent_add_note(wid, weigh, "On weigh", approval_id=aid)
+    assert e.value.code == "not_found"
+    assert services.list_notes(wid)["total"] == 0
+
+    set_policy(root, "add_note", "deny")
+    with pytest.raises(CodeIthaxError) as e:
+        services.agent_add_note(wid, "py:nowhere.py:x", " ")  # a denied agent hears the policy first
+    assert e.value.code == "policy_denied"
