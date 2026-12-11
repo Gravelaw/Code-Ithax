@@ -202,8 +202,9 @@ def uses(root: Path, package: str, configs: tuple[str, ...]) -> bool:
     return any((root / c).is_file() for c in configs)
 
 
-class RunnerMissing(LookupError):
-    """The project has no copy of the runner. Code-Ithax never installs or downloads one."""
+class RunnerMissing(RuntimeError):
+    """The project has no copy of the runner. Code-Ithax never installs or downloads one. A
+    RuntimeError, as a run that cannot start is for the TestAdapter contract (ADR-32)."""
 
 
 def bin_argv(root: Path, package: str, top: Path | None = None) -> list[str]:

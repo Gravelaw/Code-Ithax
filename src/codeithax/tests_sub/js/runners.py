@@ -64,6 +64,19 @@ class JsRunner:
         """Every test the report names, before `select` keeps the ones asked for."""
         raise NotImplementedError
 
+    def discover_command(self, project: SubProject, scratch: Path) -> Command:
+        raise NotImplementedError
+
+    def parse_discovery(self, raw: bytes | str, project: SubProject) -> list[TestCase]:
+        raise NotImplementedError
+
+    def run_command(self, project: SubProject, tests: list[TestCase], scratch: Path) -> Command:
+        """The command for `tests`, or for every test of the project when the list is empty."""
+        raise NotImplementedError
+
+    def coverage_command(self, project: SubProject, test: TestCase, scratch: Path) -> Command:
+        raise NotImplementedError
+
     def parse_results(
         self, raw: bytes | str, project: SubProject, tests: list[TestCase], known: Collection[str] = ()
     ) -> list[TestResult]:
@@ -117,9 +130,7 @@ class Vitest(JsRunner):
             "--reporter=json",
             f"--outputFile={out}",
             "--includeTaskLocation",
-            "-t",
-            name_pattern(tests),
-            *self.files(tests),
+            *(["-t", name_pattern(tests), *self.files(tests)] if tests else []),
         ]
         return Command(argv, project.root, report=out)
 
@@ -163,13 +174,19 @@ class Jest(JsRunner):
             file = rel_path(str(suite.get("name", "")), project.root)
             if file is None:
                 continue
-            for a in suite.get("assertionResults") or []:
+            asserts = suite.get("assertionResults") or []
+            if not asserts and suite.get("status") == "failed":  # the file failed to load: broken
+                msg = str(suite.get("message") or "test file failed to load").strip()
+                cases.append(TestCase(id=file, framework=self.framework, file=file, name=file, error=msg))
+            for a in asserts:
                 titles = [*a.get("ancestorTitles", []), a.get("title", "")]
                 cases.append(make_case(self.framework, file, titles, (a.get("location") or {}).get("line")))
         return cases
 
     def run_command(self, project: SubProject, tests: list[TestCase], scratch: Path) -> Command:
         out = scratch / REPORT
+        if not tests:  # every test of the project
+            return Command(self._base(project, out), project.root, report=out)
         argv = [*self._base(project, out), "-t", name_pattern(tests), "--runTestsByPath"]
         return Command([*argv, *self.files(tests)], project.root, report=out)
 
@@ -223,8 +240,8 @@ class Mocha(JsRunner):
 
     def run_command(self, project: SubProject, tests: list[TestCase], scratch: Path) -> Command:
         out = scratch / REPORT
-        argv = [*self._base(project, out), "--grep", name_pattern(tests), *self.files(tests)]
-        return Command(argv, project.root, report=out)
+        select = ["--grep", name_pattern(tests), *self.files(tests)] if tests else []
+        return Command([*self._base(project, out), *select], project.root, report=out)
 
     def coverage_command(self, project: SubProject, test: TestCase, scratch: Path) -> Command:
         cmd = self.run_command(project, [test], scratch)
