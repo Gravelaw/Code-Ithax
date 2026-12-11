@@ -1,8 +1,9 @@
 import { ApiError, type components } from "@codeithax/api-client";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
+import { useId, useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
+import type { Workspace } from "../model.ts";
 
 type Approval = components["schemas"]["ApprovalOut"];
 
@@ -20,7 +21,18 @@ export function requestWords(a: Approval): string {
 }
 
 /** One pending request, with the tests it names and Allow and Deny. */
-function Request({ ws, request, onNote }: { ws: string; request: Approval; onNote: (note: string) => void }) {
+function Request({
+  ws,
+  where,
+  request,
+  onNote,
+}: {
+  ws: string;
+  where?: string;
+  request: Approval;
+  onNote: (note: string) => void;
+}) {
+  const label = useId();
   const api = useApi();
   const client = useQueryClient();
   const decide = useMutation({
@@ -43,7 +55,10 @@ function Request({ ws, request, onNote }: { ws: string; request: Approval; onNot
   const ids = (request.arguments as { test_ids?: string[] | null }).test_ids;
   return (
     <li className="cx-approval">
-      <p>{requestWords(request)}</p>
+      <p id={label}>
+        {where && <span className="cx-faint">{where}: </span>}
+        {requestWords(request)}
+      </p>
       {Array.isArray(ids) && ids.length > 0 && (
         <ul className="cx-approval-tests">
           {ids.slice(0, 5).map((id) => (
@@ -55,10 +70,21 @@ function Request({ ws, request, onNote }: { ws: string; request: Approval; onNot
         </ul>
       )}
       <div className="cx-approval-actions">
-        <Button className="cx-button" onPress={() => decide.mutate("allow")} isDisabled={decide.isPending}>
+        {/* Each button is described by its request, so Allow once and Deny say which request they answer. */}
+        <Button
+          className="cx-button"
+          aria-describedby={label}
+          onPress={() => decide.mutate("allow")}
+          isDisabled={decide.isPending}
+        >
           Allow once
         </Button>
-        <Button className="cx-button" onPress={() => decide.mutate("deny")} isDisabled={decide.isPending}>
+        <Button
+          className="cx-button"
+          aria-describedby={label}
+          onPress={() => decide.mutate("deny")}
+          isDisabled={decide.isPending}
+        >
           Deny
         </Button>
       </div>
@@ -67,28 +93,42 @@ function Request({ ws, request, onNote }: { ws: string; request: Approval; onNot
 }
 
 /** Agent requests waiting for the person (ADR-37): an agent's `run_tests` under the `ask` policy waits
- * here until allowed or denied. The list is read from `GET /approvals?state=pending` and read again on
- * `approval.requested` and `approval.decided` events. */
-export function Approvals({ ws }: { ws: string }) {
+ * here until allowed or denied. Every open workspace's pending list is read from
+ * `GET /approvals?state=pending`, and read again on `approval.requested` and `approval.decided` events,
+ * so a request for a workspace that is not on screen is shown too, under its name. */
+export function Approvals({ workspaces }: { workspaces: Workspace[] }) {
   const api = useApi();
-  const pending = useQuery({
-    queryKey: ["approvals", ws],
-    queryFn: async () =>
-      must((await api.GET("/api/v1/ws/{ws}/approvals", { params: { path: { ws }, query: { state: "pending" } } })).data)
-        .items,
+  const lists = useQueries({
+    queries: workspaces.map((w) => ({
+      queryKey: ["approvals", w.id],
+      queryFn: async () =>
+        must(
+          (
+            await api.GET("/api/v1/ws/{ws}/approvals", {
+              params: { path: { ws: w.id }, query: { state: "pending" } },
+            })
+          ).data,
+        ).items,
+    })),
   });
   // Said beside the list, since a request answered elsewhere leaves it on the next read.
   const [note, setNote] = useState<string>();
-  const items = pending.data ?? [];
+  const items = workspaces.flatMap((w, i) => (lists[i]?.data ?? []).map((a) => ({ ws: w, request: a })));
   if (items.length === 0 && !note) return null;
   return (
     <section className="cx-approvals" aria-label="Agent requests">
-      <h2 className="cx-rel-head">
+      <h2 className="cx-rel-head" aria-live="polite">
         Agent requests <span className="cx-faint">{items.length}</span>
       </h2>
       <ul className="cx-rel-list">
-        {items.map((a) => (
-          <Request key={a.id} ws={ws} request={a} onNote={setNote} />
+        {items.map(({ ws, request }) => (
+          <Request
+            key={`${ws.id}:${request.id}`}
+            ws={ws.id}
+            where={workspaces.length > 1 ? ws.name : undefined}
+            request={request}
+            onNote={setNote}
+          />
         ))}
       </ul>
       {note && (

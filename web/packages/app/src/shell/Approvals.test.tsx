@@ -31,7 +31,7 @@ const REQUEST = {
 };
 
 /** The app with one workspace; `pending` is what GET /approvals answers, `answer` the POST's status. */
-function setup(state: { pending: unknown[]; answer: number }) {
+function setup(state: { pending: unknown[]; answer: number; other?: unknown[] }) {
   const posts: URL[] = [];
   const sockets: FakeSocket[] = [];
   const fetch = (async (req: Request) => {
@@ -39,13 +39,23 @@ function setup(state: { pending: unknown[]; answer: number }) {
     if (req.method === "POST") posts.push(url);
     const [status, body] = (() => {
       if (url.pathname === "/api/v1/hello") return [200, { version: "0.1.0" }];
-      if (url.pathname === "/api/v1/ws") return [200, [{ id: "w1", name: "shapes", root: "/s", watch: "off" }]];
+      if (url.pathname === "/api/v1/ws")
+        return [
+          200,
+          [
+            { id: "w1", name: "shapes", root: "/s", watch: "off" },
+            ...(state.other ? [{ id: "w2", name: "tools", root: "/t", watch: "off" }] : []),
+          ],
+        ];
+      if (url.pathname === "/api/v1/ws/w2/approvals") return [200, { items: state.other ?? [] }];
       if (url.pathname === "/api/v1/ws/w1/jobs") return [200, []];
       if (url.pathname === "/api/v1/ws/w1/approvals") return [200, { items: state.pending }];
       if (url.pathname === "/api/v1/ws/w1/approvals/a1")
         return state.answer === 200
           ? [200, { ...REQUEST, state: "allowed" }]
-          : [409, { status: 409, code: "conflict", detail: "request a1 is expired" }];
+          : state.answer === 409
+            ? [409, { status: 409, code: "conflict", detail: "request a1 is expired" }]
+            : [500, { status: 500, code: "internal", detail: "disk full" }];
       return [200, { items: [], counts: { fresh: 0, stale: 0, failed: 0, skipped: 0 } }];
     })();
     return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -106,6 +116,30 @@ describe("agent requests", () => {
     );
     await user.click(within(panel).getByRole("button", { name: "Dismiss" }));
     await waitFor(() => expect(screen.queryByRole("region", { name: "Agent requests" })).toBeNull());
+  });
+
+  it("shows a request for a workspace that is not open, under its name, each button described by its request", async () => {
+    const state = { pending: [REQUEST] as unknown[], answer: 200, other: [] as unknown[] };
+    const { sockets } = setup(state);
+    const panel = await screen.findByRole("region", { name: "Agent requests" });
+    state.other = [{ ...REQUEST, id: "b2", arguments: { test_ids: null } }];
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    sockets[0]?.emit({ seq: 2, type: "approval.requested", workspace: "w2", data: state.other[0] });
+    expect(await within(panel).findByText(/tools:/)).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: "Allow once", description: /run every test/ })).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: "Deny", description: /shapes:.*run 2 tests/ })).toBeTruthy();
+  });
+
+  it("lists five test ids and how many more, and says when an answer could not be sent", async () => {
+    const user = userEvent.setup();
+    const ids = ["a", "b", "c", "d", "e", "f"].map((n) => `pytest:t.py::test_${n}`);
+    setup({ pending: [{ ...REQUEST, arguments: { test_ids: ids } }], answer: 500 });
+    const panel = await screen.findByRole("region", { name: "Agent requests" });
+    expect(within(panel).getByText("pytest:t.py::test_e")).toBeTruthy();
+    expect(within(panel).queryByText("pytest:t.py::test_f")).toBeNull();
+    expect(within(panel).getByText("and 1 more")).toBeTruthy();
+    await user.click(within(panel).getByRole("button", { name: "Allow once" }));
+    expect((await within(panel).findByRole("alert")).textContent).toMatch(/Could not send the answer\. disk full/);
   });
 
   it("words what an agent asks", () => {
