@@ -60,7 +60,8 @@ INDEX_SCHEMA_VERSION = 23
 #     and a pass that changes no file never adds them.
 # 23: no table change. The C++ adapter reads `int (max)(int, int)` as a function, not a function pointer
 #     (ADR-29 addenda); unchanged C++ files must be extracted again.
-STATE_SCHEMA_VERSION = 2  # 2: index on test_runs(test_id), for each test's last result
+STATE_SCHEMA_VERSION = 3  # 2: index on test_runs(test_id), for each test's last result
+# 3: index on coverage_links(symbol_id), for the tests that cover one symbol (/tests/for)
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete
 
 # Ordered migrations for state.db: version -> function. Version 1 is the base schema.
@@ -71,7 +72,11 @@ def _state_v2(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS test_runs_by_test ON test_runs(test_id)")
 
 
-STATE_MIGRATIONS: dict[int, StateMigration] = {2: _state_v2}
+def _state_v3(conn: sqlite3.Connection) -> None:
+    conn.execute("CREATE INDEX IF NOT EXISTS coverage_links_by_symbol ON coverage_links(symbol_id)")
+
+
+STATE_MIGRATIONS: dict[int, StateMigration] = {2: _state_v2, 3: _state_v3}
 
 
 class StoreError(RuntimeError):

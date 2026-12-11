@@ -46,8 +46,7 @@ combined graph and code view in the browser app (ADPT-06, #97).
    fallback; include folders from `compile_commands.json` (angle includes only through them; ADR-29
    addendum 2), self-includes, tsconfig references to configs with other names, the extended-config set
    read off the watcher thread (IDX-03, IDX-06); GoogleTest, Catch2 and CTest reports and parsers (#108).
-   In review: the C++ TestAdapters (`tests_sub/cpp/adapters.py`; the backend registry adds
-   `tests_sub.cpp.ADAPTERS` next). Then: a per-workspace build command run before C++ tests (WS-02),
+   The C++ TestAdapters (`tests_sub/cpp/adapters.py`, #112), driven by the backend registry. Then: a per-workspace build command run before C++ tests (WS-02),
    Catch2 3.8 reports.
 2. C++ follow-ups after that: `using` declarations and directives; argument counts from an included
    header's declarations; C++ in the dogfood and benchmark scripts, and bounding the per-pass C++ store
@@ -66,8 +65,10 @@ combined graph and code view in the browser app (ADPT-06, #97).
    is linked to) and `test_states` on `/references` and MCP `find_references` (#109). The coverage
    methods of the TestAdapter interface take the project (ADR-32 amendment 2) and pytest measures
    every test's coverage in one run (#111). The `tests.coverage` job storing each test's lines per
-   symbol, and `/tests/coverage` (ADR-34, #115). In review: `covers` edges and coverage as a link type
-   (ADR-34 addendum). Next: the C++ adapters in the framework registry; call tracing during test runs as evidence that confirms calls; MCP test tools and test
+   symbol, and `/tests/coverage` (ADR-34, #115). `covers` edges and coverage as a link type
+   (ADR-34 addendum, #116). In review: the C++ adapters in the framework registry, C++ tests counted
+   as their `TEST` symbols (ADR-33 addendum), state.db version 3. Next: coverage checked against file
+   hashes; call tracing during test runs as evidence that confirms calls; MCP test tools and test
    stats. The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 
 **JS test lane** (Phase 2, parallel to the backend lane)

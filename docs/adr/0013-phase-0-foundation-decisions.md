@@ -703,6 +703,11 @@ treated, how links stay right as files change, and how a status is worked out fr
   when any linked test's last result failed or errored, `passing` when one passed and none failed, else
   `not_run`; a symbol with no link, or whose links stand for no discovered test, is untested. `GET /tests/status` lists the linked symbols;
   `GET /tests/for?id=` lists a symbol's discovered tests with each link's best confidence.
+- Addendum (C++ tests, 2026-12-11): a discovered GoogleTest, Catch2 or CTest test stands for the
+  innermost symbol, not a module, around the file and line its framework reports (the `TEST(Suite,
+  Name)` line, which the C++ adapter reads as a function `TEST`); this is worked out when status is
+  read, so a test discovered before the index still counts. A test whose line is in no symbol (a CTest
+  test from `add_test`) stands for none; its file's module still does when that module is a test.
 
 **Consequences.**
 - Static links over-link (a test of `hyp` also tests what `hyp` calls) and under-link (three steps
@@ -750,3 +755,7 @@ architecture names Roaring bitmaps, which would add a dependency before any set 
   module (JavaScript tests) is for the graph and is never widened to the other tests of the file.
 - Rules out Roaring bitmaps for now. They replace this encoding when suspect scoring needs set
   operations, by a state.db migration.
+- Addendum (C++ tests and lookups, 2026-12-11): a symbol's covering tests are read through an index on
+  `coverage_links(symbol_id)` (state.db version 3, a migration that keeps every row), and a test counts
+  on both sides (`/tests/for` and the status as well as `/tests/links`) even when its framework gives
+  it no file.
