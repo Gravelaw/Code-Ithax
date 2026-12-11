@@ -616,12 +616,27 @@ def test_agent_approvals_hold_across_link_changes_failed_starts_and_racing_asks(
         services.agent_run_tests(wid, symbol_id="py:calc.py:add", approval_id=aid)
     assert e.value.code == "busy"
     assert services.list_approvals(wid)["items"][0]["state"] == "allowed"  # the user's yes is kept
+
+    def crash(*a: object, **k: object) -> dict[str, object]:
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(services, "start_test_run", crash)
+    with pytest.raises(RuntimeError):
+        services.agent_run_tests(wid, symbol_id="py:calc.py:add", approval_id=aid)
+    assert services.list_approvals(wid)["items"][0]["state"] == "allowed"  # not only our own errors
     monkeypatch.setattr(services, "start_test_run", real)
     started = services.agent_run_tests(wid, symbol_id="py:calc.py:add", approval_id=aid)
     assert started["state"] == "started"
     (params,) = store._read("SELECT params FROM jobs WHERE id=?", (started["job_id"],))[0]
     assert add in json.loads(params)["test_ids"]  # the stored tests, though the symbol now links none
     _done(services, wid, str(started["job_id"]))
+    monkeypatch.setattr(testing_mod, "tests_for", real_tests_for)
+
+    many = [f"pytest:t{i}" for i in range(1001)]
+    monkeypatch.setattr(testing_mod, "tests_for", lambda ws, sid: {"items": [{"id": i} for i in many]})
+    with pytest.raises(CodeIthaxError) as e:
+        services.agent_run_tests(wid, symbol_id="py:calc.py:add", with_coverage=True)
+    assert e.value.code == "bad_request"  # never asked: it could not start
     monkeypatch.setattr(testing_mod, "tests_for", real_tests_for)
 
     barrier = threading.Barrier(4)
@@ -642,5 +657,6 @@ def test_agent_approvals_hold_across_link_changes_failed_starts_and_racing_asks(
 
     outcomes = [r[0] for r in store._read("SELECT outcome FROM agent_activity ORDER BY id")]
     assert outcomes[0].startswith("asked user") and "not started: busy" in outcomes
+    assert "not started: RuntimeError" in outcomes
     assert sum(o.startswith("still waiting") for o in outcomes) == 3
     assert outcomes[-1] == f"approval {got[0]} does not match"

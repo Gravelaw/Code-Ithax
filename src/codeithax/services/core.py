@@ -836,6 +836,7 @@ class Services:
                 linked = sorted(t["id"] for t in testing.tests_for(ws, symbol_id)["items"])
             if not linked:
                 raise CodeIthaxError("bad_request", f"no discovered test is linked to {symbol_id}")
+            testing.check_ids(ws, linked)  # a request the user can allow must be one that can start
             return {**request, "test_ids": linked}
 
         go = approvals.gate(ws, self.bus, client, "run_tests", request, resolve, approval_id)
@@ -845,9 +846,10 @@ class Services:
         start = self.start_test_coverage if args["with_coverage"] else self.start_test_run
         try:
             job_id = str(start(wid, args["test_ids"], "agent")["job_id"])
-        except CodeIthaxError as e:
+        except Exception as e:
             approvals.restore(ws, go)
-            ws.store.log_agent_activity(client, "run_tests", json.dumps(args, sort_keys=True), f"not started: {e.code}")
+            why = e.code if isinstance(e, CodeIthaxError) else type(e).__name__
+            ws.store.log_agent_activity(client, "run_tests", json.dumps(args, sort_keys=True), f"not started: {why}")
             raise
         how = f" with approval {go.approval_id}" if go.approval_id else ""
         ws.store.log_agent_activity(client, "run_tests", json.dumps(args, sort_keys=True), f"job {job_id}{how}")
