@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol, runtime_checkable
@@ -37,6 +37,7 @@ class TestCase:
     line: int | None = None
     name: str = ""
     params: dict[str, str] = field(default_factory=dict)
+    error: str | None = None  # set when the test, or its file, failed to collect (state "broken")
 
 
 @dataclass(slots=True)
@@ -52,6 +53,7 @@ class TestResult:
 class RunOptions:
     timeout_s: float = 300.0
     with_coverage: bool = False
+    cancelled: Callable[[], bool] | None = None
 
 
 CoverageData = dict[str, list[int]]
@@ -63,7 +65,10 @@ class TestAdapter(Protocol):
 
     def detect(self, project: SubProject) -> bool: ...
     def discover(self, project: SubProject) -> list[TestCase]: ...
-    def run(self, tests: list[TestCase], opts: RunOptions) -> AsyncIterator[TestResult]: ...
+    def run(self, project: SubProject, tests: list[TestCase], opts: RunOptions) -> Iterator[TestResult]:
+        """Yield each result as the test finishes (TEST-05); a test that never reported yields ``error``."""
+        ...
+
     def run_with_coverage(self, test: TestCase) -> CoverageData: ...
     def batch_coverage(self, tests: list[TestCase]) -> dict[str, CoverageData] | None: ...
 
