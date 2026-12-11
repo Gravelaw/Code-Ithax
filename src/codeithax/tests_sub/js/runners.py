@@ -37,7 +37,9 @@ REPORT = "report.json"
 # A Mocha hook's full title: `<suite titles> "before each" hook for "<test>"` (or after/all, or
 # `hook in "<suite>"`; a named hook function adds `: <name>` after `hook`). A root hook has no
 # suite part.
-_HOOK = re.compile(r'^(?:(.*?) )?"(before|after) (?:each|all)" hook(?:: .*?)?(?: for "(.*)"| in ".*")?$')
+_HOOK = re.compile(
+    r'^(?:(.*?) )?"(before|after) (?:each|all)" hook(?:: .*?)?(?: for "(.*)"| in ".*")?$', re.DOTALL
+)  # DOTALL: Mocha keeps a newline in a title
 # Mocha reads --ignore as a glob (minimatch). A character class makes `[ ] ( ) * ?` literal on
 # every platform. `!` is literal except at the start, and braces are literal unless a group
 # holds `,` or `..` (checked against Mocha 12); those cannot go in a class, so they become `?`
@@ -277,9 +279,64 @@ class Jest(JsRunner):
         return assertion_results(data, project.root) if isinstance(data, dict) else []
 
 
+# `it("title"`, `xit('title'`, `specify.only(`title``: a Mocha test's own title as a string literal.
+_MOCHA_CALL = re.compile(
+    r"""(?<![\w$.])(?:x?it|x?test|x?specify)(?:\.(?:only|skip))?\s*\(\s*"""
+    r"""(?:'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\$]|\\.)*)`)""",
+    re.DOTALL,
+)
+_ESCAPE = re.compile(r"\\(?:u\{([0-9a-fA-F]{1,6})\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(\r\n|.))", re.DOTALL)
+_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", "v": "\v", "0": "\0", "\n": "", "\r\n": "", "\r": ""}
+_MAX_SOURCE = 2_000_000
+_LINE_COMMENT = re.compile(r"//[^\n]*")
+
+
+def _unescape(raw: str) -> str | None:
+    """A JS string literal's text, or None when it holds an escape read here as something else
+    (`\\u` without four hex digits, a lone surrogate)."""
+
+    def one(m: re.Match[str]) -> str:
+        code = m.group(1) or m.group(2) or m.group(3)
+        if code is not None:
+            return chr(int(code, 16))
+        c = m.group(4)
+        if c in "ux":
+            raise ValueError(c)
+        return _ESCAPES.get(c, c)
+
+    try:
+        text = _ESCAPE.sub(one, raw)
+        text.encode("utf-8")
+    except (ValueError, UnicodeEncodeError):
+        return None
+    return text
+
+
+def mocha_lines(source: str) -> dict[str, int | None]:
+    """The line of each test title written once as a literal in `source`; None for a title
+    written more than once (two suites with one test name), which a title alone cannot place.
+    Comments and strings are not parsed: a test call written inside one counts too, so it makes
+    a real title ambiguous (no line), and it could place a test whose own title is not a literal
+    (`it(name, ...)`): rare, and a line is only a pointer. A member call (`/re/.test("x")`,
+    `obj.\n  it(`) is never a test."""
+    out: dict[str, int | None] = {}
+    line, at = 1, 0
+    for m in _MOCHA_CALL.finditer(source):
+        line += source.count("\n", at, m.start())  # counted on from the last match: linear
+        at = m.start()
+        before = _LINE_COMMENT.sub("", source[max(0, m.start() - 200) : m.start()]).rstrip()
+        if before.endswith("."):  # a member call, `obj.\n  it(`; a `// comment.` is not one
+            continue
+        title = _unescape(next(g for g in m.groups() if g is not None))
+        if title is not None:
+            out[title] = None if title in out else line
+    return out
+
+
 class Mocha(JsRunner):
     """Mocha's JSON names a test only by its full title (titles joined by spaces) and gives no
-    line, so a Mocha test ID is `file::full title` and its line is left to the static linker."""
+    line, so a Mocha test ID is `file::full title`, and its line is where the file writes its own
+    title as a literal, when it does so once (`mocha_lines`)."""
 
     files_in_order = True
 
@@ -324,10 +381,24 @@ class Mocha(JsRunner):
         return out
 
     def parse_discovery(self, raw: bytes | str, project: SubProject) -> list[TestCase]:
-        return [
-            make_case(self.framework, f, [t["fullTitle"]], None)
-            for f, t in self._tests(load_json(raw), project, "tests")
-        ]
+        lines: dict[str, dict[str, int | None]] = {}
+        cases = []
+        for f, t in self._tests(load_json(raw), project, "tests"):
+            if f not in lines:
+                lines[f] = self._lines(project.root / f)
+            title = t.get("title")
+            line = lines[f].get(title) if isinstance(title, str) else None
+            cases.append(make_case(self.framework, f, [t["fullTitle"]], line))
+        return cases
+
+    @staticmethod
+    def _lines(path: Path) -> dict[str, int | None]:
+        try:
+            if path.stat().st_size > _MAX_SOURCE:
+                return {}
+            return mocha_lines(path.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            return {}
 
     def run_command(self, project: SubProject, tests: list[TestCase], scratch: Path) -> Command:
         out = scratch / REPORT

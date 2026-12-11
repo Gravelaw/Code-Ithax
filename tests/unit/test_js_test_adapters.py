@@ -212,7 +212,7 @@ def test_a_file_that_fails_to_load_is_broken_and_the_rest_are_still_found(fake: 
     assert got["mb/bad.spec.js"] == "error" and f.calls[2]["cmd"][-2:] == ["--ignore", "mb/bad.spec.js"]
     # So does a coverage run (Mocha's rc `spec` would load it again).
     f = fake("mocha-run.json", coverage="coverage-c8.json")
-    m.coverage(PROJ, cases[0], RunOptions())
+    m.run_with_coverage(PROJ, cases[0], RunOptions())
     assert f.calls[0]["cmd"][-2:] == ["--ignore", "mb/bad.spec.js"]
 
 
@@ -277,17 +277,16 @@ def test_coverage_of_one_test(fake: Callable[..., Fake], tmp_path: Path) -> None
             row["status"] = "skipped"
     (tmp_path / "alone.json").write_text(json.dumps(data))
     fake(str(tmp_path / "alone.json"), coverage="coverage-vitest.json")
-    assert a.coverage(PROJ, cases[0], RunOptions()) == {"src/geometry.js": [2, 13]}
+    assert a.run_with_coverage(PROJ, cases[0], RunOptions()) == {"src/geometry.js": [2, 13]}
     # The TestAdapter name (ADR-32 amendment 2) gives the same; JS runs cannot batch tests.
     fake(str(tmp_path / "alone.json"), coverage="coverage-vitest.json")
-    assert a.run_with_coverage(PROJ, cases[0], RunOptions()) == {"src/geometry.js": [2, 13]}
     assert a.batch_coverage(PROJ, cases, RunOptions()) is None
     # Another test ran too: the coverage is not this test's alone.
     fake("vitest-run.json", coverage="coverage-vitest.json")
-    assert a.coverage(PROJ, cases[0], RunOptions()) is None
+    assert a.run_with_coverage(PROJ, cases[0], RunOptions()) is None
     # No coverage written.
     fake(str(tmp_path / "alone.json"))
-    assert a.coverage(PROJ, cases[0], RunOptions()) is None
+    assert a.run_with_coverage(PROJ, cases[0], RunOptions()) is None
 
 
 def test_mocha_coverage_drops_the_discovered_test_files(fake: Callable[..., Fake], tmp_path: Path) -> None:
@@ -299,7 +298,7 @@ def test_mocha_coverage_drops_the_discovered_test_files(fake: Callable[..., Fake
     data["failures"] = data["pending"] = []
     (tmp_path / "one.json").write_text(json.dumps(data))
     fake(str(tmp_path / "one.json"), coverage="coverage-c8.json")
-    cov = a.coverage(PROJ, cases[0], RunOptions())
+    cov = a.run_with_coverage(PROJ, cases[0], RunOptions())
     assert cov is not None and list(cov) == ["src/geometry.js"]
 
 
@@ -317,12 +316,12 @@ def test_coverage_on_a_fresh_adapter_discovers_and_never_covers_the_tests_own_fi
         [("mocha-dry.json", RunResult(0, b"", b"")), (str(tmp_path / "one.json"), RunResult(0, b"", b""))],
         coverage="coverage-c8.json",
     )
-    cov = MochaAdapter().coverage(PROJ, case, RunOptions())
+    cov = MochaAdapter().run_with_coverage(PROJ, case, RunOptions())
     assert "--dry-run" in f.calls[0]["cmd"]  # it discovered first
     assert cov is not None and list(cov) == ["src/geometry.js"]
     # Given the IDs and files, it does not discover; the test's own file is still dropped.
     f = fake(str(tmp_path / "one.json"), coverage="coverage-c8.json")
-    cov = MochaAdapter().coverage(PROJ, case, RunOptions(), known={case.id}, test_files={"other.spec.js"})
+    cov = MochaAdapter().run_with_coverage(PROJ, case, RunOptions(), known={case.id}, test_files={"other.spec.js"})
     assert len(f.calls) == 1 and cov is not None and list(cov) == ["src/geometry.js"]
 
 
@@ -566,3 +565,15 @@ def test_a_broken_file_that_cannot_be_ignored_alone_fails_the_listing_with_its_e
     with pytest.raises(RuntimeError, match=r"!b\.spec\.js"):
         MochaAdapter().discover(project)
     assert len(f.calls) == 2 and "--ignore" not in f.calls[1]["cmd"]
+
+
+@pytest.mark.parametrize("live", [True, False])
+def test_a_mocha_teardown_for_a_test_whose_title_has_a_newline(fake: Callable[..., Fake], live: bool) -> None:
+    # Real Mocha 12 (project/mh/lines.spec.js): Mocha keeps the newline in "a\nb", and in the
+    # title of the `afterEach` that fails after it; the failure then skips "S c".
+    f = "mh/lines.spec.js"
+    cases = [Case(id=f"{f}::{t}", framework="mocha", file=f, name=t) for t in ("S a\nb", "S c")]
+    fake("mocha-lines.json", live="live-mocha-lines.jsonl" if live else None)
+    got = {r.test_id.split("::")[1]: (r.status, r.message) for r in MochaAdapter().run(PROJ, cases, RunOptions())}
+    hook = 'S "after each" hook for "a\nb": s broke'
+    assert got == {"S a\nb": ("error", hook), "S c": ("error", hook)}

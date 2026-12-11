@@ -84,11 +84,13 @@ combined graph and code view in the browser app (ADPT-06, #97).
    line per finished test that the adapter reads as the run goes); nyc for Mocha coverage when the
    project has no c8; the #99 review minors (a failing Mocha `after` hook makes the test it followed
    `error`; broken file names with glob characters are left out).
-4. In review: the #105 review minors (Mocha `after all` teardowns skip pending tests and later
+4. Done (#114): the #105 review minors (Mocha `after all` teardowns skip pending tests and later
    sibling suites; `--ignore` never leaves out a healthy neighbour file).
-5. Next: move the body of `coverage(...)` into `run_with_coverage(project, test, opts)`, which now
-   calls it (ADR-32 amendment 2, #111); the backend's framework registry already drives these
-   adapters (#106).
+5. Done (#121): per-test coverage under the TestAdapter name `run_with_coverage(project, test, opts)`
+   (ADR-32 amendment 2); a Mocha test's line from where its file writes its title; the #114 minor
+   (a hook for a title with a newline).
+6. In review: the last #121 minor (a `// comment.` before a Mocha test no longer hides its line).
+   After it, JS/TS test work goes to the backend lane's queue.
 
 **Frontend lane** (restarted by the owner)
 
