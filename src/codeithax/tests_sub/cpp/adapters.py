@@ -6,6 +6,10 @@ runs is a GoogleTest one when its command passes ``--gtest_*`` options or it ans
 ``--gtest_list_tests`` with a report, and a Catch2 one when it answers ``--list-tests --reporter
 json``; its tests are then run by name, and every other CTest test is run through ``ctest``. Nothing
 is built here: an executable that is not built yet is left out (CTest reports its test as not run).
+An executable is left to CTest too when its CTest tests run it in more than one way (other working
+folders or environments), in a working folder outside the project (ADR-18: only ``ctest`` starts it
+there), or with arguments that do more than pick tests (a custom ``main``'s data path, a GoogleTest
+filter with wildcards): only CTest knows how to run it then.
 
 Every command goes through ``run_limited`` (an allowlisted environment, time and memory limits,
 ``opts.cancelled`` to stop the whole process tree). The reports come when a run ends, so results
@@ -39,6 +43,7 @@ from codeithax.tests_sub.cpp import formats as fmt
 log = get_logger(__name__)
 
 PROBE_TIMEOUT_S = 30.0
+LCOV_MAX_BYTES = 200_000_000  # llvm-cov's LCOV for one program; a fuller answer was cut short
 _PROBES: dict[tuple[str, int, int], str | None] = {}  # (executable, mtime, size) -> framework
 
 
@@ -71,8 +76,13 @@ class CppAdapter:
 
     # Shared plumbing ------------------------------------------------------------------------------
 
-    def _exec(self, cmd: list[str], cwd: Path, opts: RunOptions, env: dict[str, str] | None = None) -> RunResult:
-        return run_limited(cmd, cwd, Limits(timeout_s=opts.timeout_s), env, stop=opts.cancelled)
+    def _exec(
+        self, cmd: list[str], cwd: Path, opts: RunOptions, env: dict[str, str] | None = None, out: int = 0
+    ) -> RunResult:
+        limits = Limits(timeout_s=opts.timeout_s)
+        if out:
+            limits.max_output_bytes = out
+        return run_limited(cmd, cwd, limits, env, stop=opts.cancelled)
 
     def _ctest(self, project: SubProject, build: Path, opts: RunOptions) -> list[fmt.CTestEntry]:
         res = self._exec(["ctest", *fmt.ctest_list_args()], build, opts)
@@ -82,34 +92,45 @@ class CppAdapter:
             raise RuntimeError(f"ctest could not list the tests ({_why(res)})") from e
 
     def _executables(self, project: SubProject, build: Path, opts: RunOptions) -> dict[str, str | None]:
-        """Each built executable inside the project that a CTest test runs, with its framework."""
-        out: dict[str, str | None] = {}
-        hinted: set[str] = set()
-        for e in self._ctest(project, build, opts):
+        """Each built executable inside the project that a CTest test runs, with its framework: None
+        for neither, and for one that only CTest knows how to run (module docstring)."""
+        entries: dict[str, list[fmt.CTestEntry]] = {}
+        for e in self._read_places(project, build, opts):
             exe = _program(e, build)
-            if exe is None:
+            if exe is not None and fmt.rel(str(exe), project.root) is not None and exe.is_file():
+                entries.setdefault(str(exe), []).append(e)
+        out: dict[str, str | None] = {}
+        for path, es in entries.items():
+            places = {_place(e, build) for e in es}
+            cwd = next(iter(places))[0]
+            if len(places) > 1 or fmt.rel(str(cwd), project.root) is None:
+                log.info("%s runs in more than one way or outside the project: left to ctest", path)
+                out[path] = None
                 continue
-            if fmt.rel(str(exe), project.root) is None or not exe.is_file():
-                continue
-            out.setdefault(str(exe), None)
-            self._record(e, exe, build)
-            if any(a.startswith("--gtest_") for a in e.command[1:]):
-                hinted.add(str(exe))
-        for path in out:
-            out[path] = fmt.GTEST if path in hinted else self._probe(Path(path), build, opts)
+            kind = self._probe(Path(path), build, opts)
+            if kind is None and all(any(a.startswith("--gtest_") for a in e.command[1:]) for e in es):
+                kind = None if _script(Path(path)) else fmt.GTEST  # it would not list: a broken GoogleTest one
+            if kind is not None and not all(_selects(kind, e.command[1:]) for e in es):
+                log.info("%s gets arguments beyond picking tests: left to ctest", path)
+                kind = None
+            out[path] = kind
         return out
 
-    def _record(self, entry: fmt.CTestEntry, exe: Path, build: Path) -> None:
-        env = dict(v.split("=", 1) for v in entry.env)
-        self._places.setdefault(str(exe), (Path(entry.cwd) if entry.cwd else build, env))
+    def _read_places(self, project: SubProject, build: Path, opts: RunOptions) -> list[fmt.CTestEntry]:
+        """CTest's tests, with where each program runs remembered afresh (the first test that runs it)."""
+        entries = self._ctest(project, build, opts)
+        self._places = {}
+        for e in entries:
+            exe = _program(e, build)
+            if exe is not None:
+                cwd, env = _place(e, build)
+                self._places.setdefault(str(exe), (cwd, dict(env)))
+        return entries
 
     def _load_places(self, project: SubProject, build: Path, opts: RunOptions) -> None:
         """Where CTest runs each program, when no discovery in this adapter has read it yet."""
         if not self._places:
-            for e in self._ctest(project, build, opts):
-                exe = _program(e, build)
-                if exe is not None:
-                    self._record(e, exe, build)
+            self._read_places(project, build, opts)
 
     def _probe(self, exe: Path, build: Path, opts: RunOptions) -> str | None:
         st = exe.stat()
@@ -171,15 +192,14 @@ class CppAdapter:
         profdata, cov = _tool("llvm-profdata"), _tool("llvm-cov")
         if raws and profdata and cov:
             merged = tmp / "all.profdata"
-            res = self._exec([profdata, "merge", "-sparse", *map(str, raws), "-o", str(merged)], tmp, opts)
+            res = self._exec([profdata, "merge", "-sparse", *map(str, raws), "-o", str(merged)], build, opts)
             if res.returncode != 0:
                 return None
-            res = self._exec([cov, "export", "-format=lcov", f"-instr-profile={merged}", str(exe)], tmp, opts)
-            return (
-                fmt.parse_lcov(res.stdout.decode("utf-8", "replace"), project.root, drop)
-                if res.returncode == 0
-                else None
-            )
+            export = [cov, "export", "-format=lcov", f"-instr-profile={merged}", str(exe)]
+            res = self._exec(export, build, opts, out=LCOV_MAX_BYTES)
+            if res.returncode != 0 or len(res.stdout) >= LCOV_MAX_BYTES:  # failed, or cut short: no partial lines
+                return None
+            return fmt.parse_lcov(res.stdout.decode("utf-8", "replace"), project.root, drop)
         gcov = shutil.which("gcov") if os.name != "nt" else None  # GCOV_PREFIX mirrors POSIX paths
         datas = sorted((tmp / "gcov").rglob("*.gcda"))
         if not datas or gcov is None:
@@ -393,6 +413,42 @@ def _program(entry: fmt.CTestEntry, build: Path) -> Path | None:
         return None
     first = Path(entry.command[0])
     return first if first.is_absolute() else build / first
+
+
+def _script(path: Path) -> bool:
+    """A program that starts with ``#!``: a wrapper, whose options say nothing of what it runs."""
+    with path.open("rb") as f:
+        return f.read(2) == b"#!"
+
+
+def _place(entry: fmt.CTestEntry, build: Path) -> tuple[Path, tuple[tuple[str, str], ...]]:
+    """The working folder and environment CTest gives a test (pairs, sorted, so places compare)."""
+    env = sorted(tuple(v.split("=", 1)) for v in entry.env if "=" in v)
+    return (Path(entry.cwd) if entry.cwd else build, tuple((k, v) for k, v in env))
+
+
+_GTEST_KEEP = ("--gtest_also_run_disabled_tests", "--gtest_color=", "--gtest_brief", "--gtest_output=")
+_CATCH_VALUED = ("--reporter", "-r", "--out", "-o")
+
+
+def _selects(kind: str, args: list[str]) -> bool:
+    """Whether a CTest command's arguments only pick the executable's tests (as gtest_discover_tests
+    and catch_discover_tests write them), so running its tests by name runs them as CTest would."""
+    if kind == fmt.GTEST:
+        return all(
+            a.startswith(_GTEST_KEEP)
+            or (a.startswith("--gtest_filter=") and not any(c in a[len("--gtest_filter=") :] for c in "*?:-"))
+            for a in args
+        )
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in _CATCH_VALUED:
+            i += 1  # its value
+        elif a.startswith("-") and not a.startswith(tuple(f"{o}=" for o in _CATCH_VALUED if o.startswith("--"))):
+            return False
+        i += 1
+    return True
 
 
 def _parses(raw: bytes, key: str) -> bool:
