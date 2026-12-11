@@ -24,6 +24,8 @@ from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import TestInfo, TestRow, now
 from codeithax.tests_sub.adapters.pytest_adapter import PytestAdapter
 from codeithax.tests_sub.cpp import ADAPTERS as CPP_ADAPTERS
+from codeithax.tests_sub.cpp.build import CANNOT_START
+from codeithax.tests_sub.cpp.build import build as cpp_build
 from codeithax.tests_sub.js import ADAPTERS as JS_ADAPTERS
 from codeithax.tests_sub.python_env import find_python
 
@@ -31,6 +33,7 @@ PYTEST = "pytest"
 SUBPROJECT = "."
 LAST = ("passed", "failed", "skipped", "error", "none")
 NO_PYTHON = "no Python environment found for this project (.venv, venv, conda or python3)"
+CPP = frozenset(cls.framework for cls in CPP_ADAPTERS)
 
 
 class _Adapter(Protocol):
@@ -81,13 +84,29 @@ def frameworks(ws: Workspace) -> tuple[dict[str, _Framework | None], str | None]
     return found, f"{env.python} ({env.how})" if env else None
 
 
+def _build_cpp(ws: Workspace, ctx: JobContext, names: Iterable[str]) -> str | None:
+    """Build the project first when the job may run C++ tests (WS-02, ADR-36); the error if that fails.
+    The C++ frameworks then keep their stored tests and fail (or give their chosen tests that error)."""
+    if not CPP.intersection(names):
+        return None
+    try:
+        ran = cpp_build(ws.root, RunOptions(cancelled=ctx.cancelled))
+    except RuntimeError as e:
+        return str(e)
+    if ran:
+        ctx.progress(0.0, "built: " + "; ".join(ran))
+    return None
+
+
 def _check_trust(ws: Workspace) -> None:
     if not ws.trusted:  # trust may have been withdrawn since the job was queued
         raise JobFailed("the workspace is no longer trusted", "untrusted")
 
 
 def _failed(errors: dict[str, str]) -> JobFailed:
-    return JobFailed("; ".join(f"{fw}: {why}" for fw, why in errors.items()), "user_code")
+    """Cause ``environment`` when the only failure is a build program that is not there, else ``user_code``."""
+    missing = set(errors) == {"build"} and errors["build"].startswith(CANNOT_START)
+    return JobFailed("; ".join(f"{fw}: {why}" for fw, why in errors.items()), "environment" if missing else "user_code")
 
 
 def discover(ws: Workspace, ctx: JobContext) -> dict[str, Any]:
@@ -96,14 +115,19 @@ def discover(ws: Workspace, ctx: JobContext) -> dict[str, Any]:
     others are stored."""
     _check_trust(ws)
     known, python = frameworks(ws)
-    used = {name: fw for name, fw in known.items() if fw is not None and fw.adapter.detect(fw.project)}
-    if not used and known[PYTEST] is None:
+    built = _build_cpp(ws, ctx, known)
+    errors: dict[str, str] = {"build": built} if built else {}
+    used = {
+        name: fw
+        for name, fw in known.items()
+        if fw is not None and not (built and name in CPP) and fw.adapter.detect(fw.project)
+    }
+    if not used and known[PYTEST] is None and not built:
         raise JobFailed(NO_PYTHON, "environment")
     found: dict[str, dict[str, int]] = {}
-    errors: dict[str, str] = {}
     for name, fw in known.items():
-        if fw is None:
-            continue  # no Python environment: what pytest found last stays
+        if fw is None or (built and name in CPP):
+            continue  # no Python environment, or the build failed: what it found last stays
         cases: list[TestCase] = []
         if name in used:
             try:
@@ -163,13 +187,19 @@ def run(ws: Workspace, ctx: JobContext, bus: EventBus, test_ids: list[str] | Non
             if t.state == "runnable":  # with its parameters: a C++ test names its executable there
                 plan.setdefault(t.framework, []).append(_case(t))
         expected = sum(len(v) for v in plan.values())
+        built = _build_cpp(ws, ctx, plan)
     else:
-        plan = {n: [] for n, fw in known.items() if fw is not None and fw.adapter.detect(fw.project)}
-        if not plan and known[PYTEST] is None:
+        built = _build_cpp(ws, ctx, known)
+        plan = {
+            n: []
+            for n, fw in known.items()
+            if fw is not None and not (built and n in CPP) and fw.adapter.detect(fw.project)
+        }
+        if not plan and known[PYTEST] is None and not built:
             raise JobFailed(NO_PYTHON, "environment")
         expected = sum(ws.store.tests(n, limit=1)[1] for n in plan)
     started, counts, done = now(), dict.fromkeys(LAST[:4], 0), 0
-    errors: dict[str, str] = {}
+    errors: dict[str, str] = {"build": built} if built and test_ids is None else {}
     opts = RunOptions(timeout_s=3600, cancelled=ctx.cancelled)
 
     def record(test_id: str, status: str, ms: int, message: str | None, stack: str | None) -> None:
@@ -186,6 +216,8 @@ def run(ws: Workspace, ctx: JobContext, bus: EventBus, test_ids: list[str] | Non
         try:
             if fw is None:  # pytest without a Python environment, or a framework this version no longer drives
                 raise RuntimeError(NO_PYTHON if name == PYTEST else "no adapter for this framework")
+            if built and name in CPP:  # chosen C++ tests after a failed build
+                raise RuntimeError(built)
             remember = getattr(fw.adapter, "remember", None)
             if chosen and callable(remember):  # a fresh JS adapter: the stored discovery, broken files included
                 remember(fw.project, [_case(t) for t in ws.store.tests(name, limit=-1)[0]])
@@ -256,15 +288,23 @@ def coverage(ws: Workspace, ctx: JobContext, test_ids: list[str] | None) -> dict
         for tid in test_ids:
             if tid in stored:
                 plan.setdefault(stored[tid].framework, []).append(_case(stored[tid]))
+        built = _build_cpp(ws, ctx, plan)
     else:
-        plan = {n: [] for n, fw in known.items() if fw is not None and fw.adapter.detect(fw.project)}
-        if not plan and known[PYTEST] is None:
+        built = _build_cpp(ws, ctx, known)
+        plan = {
+            n: []
+            for n, fw in known.items()
+            if fw is not None and not (built and n in CPP) and fw.adapter.detect(fw.project)
+        }
+        if not plan and known[PYTEST] is None and not built:
             raise JobFailed(NO_PYTHON, "environment")
     opts = RunOptions(timeout_s=3600, cancelled=ctx.cancelled)
-    errors: dict[str, str] = {}
+    errors: dict[str, str] = {"build": built} if built else {}
     measured = links = calls = 0
     for name, chosen in plan.items():
         fw = known.get(name)
+        if built and name in CPP:
+            continue  # the build failed: named once in the job's error
         try:
             if fw is None:
                 raise RuntimeError(NO_PYTHON if name == PYTEST else "no adapter for this framework")

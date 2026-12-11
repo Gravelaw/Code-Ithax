@@ -48,8 +48,8 @@ combined graph and code view in the browser app (ADPT-06, #97).
    read off the watcher thread (IDX-03, IDX-06); GoogleTest, Catch2 and CTest reports and parsers (#108).
    The C++ TestAdapters (`tests_sub/cpp/adapters.py`, #112), driven by the backend registry (#118).
    Their review minors (#117), and #117's: CTest properties that change results, probes per place
-   and only for the executables a run needs. Then: a per-workspace build command run before C++ tests
-   (WS-02).
+   and only for the executables a run needs. The per-workspace build command run before C++ tests
+   (WS-02, ADR-36) and environment detection (uv, Poetry, conda, pnpm and yarn).
 2. C++ follow-ups after that: `using` declarations and directives; argument counts from an included
    header's declarations; C++ in the dogfood and benchmark scripts, and bounding the per-pass C++ store
    check (`Store._settle_cpp`) to the names a changed file touches once the benchmark measures it.
@@ -234,7 +234,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] pytest adapter: discovery plugin, run with JSON results (in review, ADR-32), one-run per-test coverage
 
-- [ ] Environment detection: venv, uv, poetry, conda, npm, pnpm, yarn, C++ build folder
+- [x] Environment detection: venv, uv, poetry, conda, npm, pnpm, yarn, C++ build folder; the C++ build before its tests (WS-02, ADR-36)
 
 - [ ] Static and naming linkers; coverage linker mapping lines to symbols
 

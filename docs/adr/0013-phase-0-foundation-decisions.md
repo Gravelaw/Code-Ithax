@@ -807,3 +807,48 @@ changing.
 - Addendum to ADR-34 addendum 3: coverage of a file the run saw with other content than the index has
   (edited after the last index pass) is stored without a hash, so it is stale from the start.
 
+
+## ADR-36 The project is built before its C++ tests, with the user's own command or CMake's
+
+Status: accepted 2026-12-11 (WS-02, TEST-01, TEST-08).
+
+**Problem.** The C++ test adapters read a CMake build folder (ADR-32): CTest's list and the test
+executables. Without a build first, a fresh clone has no tests to list, and after an edit the tests
+run a stale binary that does not have the change. Building runs the project's own code (CMake scripts,
+code generators, the compiler on its sources), and the right command differs from project to project.
+Like the editor command (ADR-30), a command that the server runs must not be settable by a repository,
+a web page or anything holding the session token.
+
+**Decision.**
+- Before a discovery, run or coverage job that may run C++ tests, the server builds the workspace once
+  (`tests_sub/cpp/build.py`): a full job always, a job of chosen tests when one of them is C++. The job
+  has already checked workspace trust (ADR-18).
+- The command is the user's, per workspace, in the workspace's data folder
+  (`~/.codeithax/workspaces/<key>/build.json`, `core/build_config.py`), never in the repository. Only
+  the CLI writes it: `codeithax build set FOLDER -- PROGRAM ARGS`, `none` (no build), `clear` (the
+  default) and `show`. The server has no route that writes it and MCP no tool.
+- The default, for a project with `CMakeLists.txt` at its root: when no build folder has a
+  `compile_commands.json` written by CMake (with its `CMakeCache.txt`), configure
+  `cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON`; then `cmake --build <build folder>`. With no
+  `cmake` on PATH the default build is skipped and the tests use whatever build folder there is. A
+  project that is not CMake and has no command builds nothing.
+- Each command runs in the workspace folder through `run_limited`: no shell, the environment
+  allow-list plus the compiler and generator choices (`CC`, `CXX`, `CMAKE_GENERATOR`,
+  `CMAKE_BUILD_PARALLEL_LEVEL`, `CMAKE_PREFIX_PATH`), one hour and 16 GB at most, stopped when the job
+  is. The program is a bare name looked up only in the absolute `PATH` entries, or an absolute path, as
+  for the editor (`runner/editor.py`); a Windows batch program gets no argument holding a cmd
+  metacharacter.
+- A failed build fails the job once, as `build: <the command, why, and the end of its output>`, after
+  the other frameworks have run, with cause `user_code`, or `environment` when the user's program is not
+  there. The C++ frameworks keep the tests they found last and are not run; a
+  chosen C++ test is stored as `error`.
+
+**Consequences.**
+- A fresh CMake clone needs no setup: the first discovery configures and builds it. The configure
+  writes `build/` in the project, the folder CMake projects use and the index already skips.
+- `cmake --build` is incremental, so a run after no change costs CMake's up-to-date check.
+- Rules out a build command in a committed project file, over HTTP or MCP, and shell command strings: a
+  project that needs several steps names a script, which is its own code and runs as such.
+- Other build systems (Make, Ninja, Bazel, Meson) work through the user's command, as long as they
+  leave a CMake build folder that CTest has set up, which is what the adapters read.
+- Running each test still never builds: one build per job.
