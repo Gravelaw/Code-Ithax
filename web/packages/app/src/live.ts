@@ -139,7 +139,18 @@ export function applyEvent(
       void client.invalidateQueries({ queryKey: ["outline", ws] });
       void client.invalidateQueries({ queryKey: ["source", ws] });
     }
-    for (const key of ["files", "symbol", "search", "workspaces"]) void client.invalidateQueries({ queryKey: [key] });
+    // A whole pass may also take the commit's stats snapshot (ADR-42), so the stats read again too.
+    for (const key of [
+      "files",
+      "symbol",
+      "search",
+      "workspaces",
+      "stats",
+      "stats-trend",
+      "stats-health",
+      "test-summary",
+    ])
+      void client.invalidateQueries({ queryKey: [key] });
   } else if (ev.type === "watch.state") {
     if (!ws) return;
     const watch: Watch = { state: d.state as WatchState, ...(d.reason ? { reason: String(d.reason) } : {}) };
@@ -202,6 +213,7 @@ export function applyEvent(
         "tests-flaky",
         "test-history",
         "stats-trend",
+        "stats-health",
       ])
         void client.invalidateQueries({ queryKey: [key] });
   }
