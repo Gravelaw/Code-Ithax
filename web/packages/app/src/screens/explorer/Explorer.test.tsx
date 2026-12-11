@@ -441,6 +441,8 @@ function setup(path = "/explorer", opts: Options = {}) {
                       },
                     ],
           };
+        case "/api/v1/ws/w1/tests/history":
+          return { test_id: url.searchParams.get("test"), flaky: false, runs: [] };
         case "/api/v1/ws/w1/history/walk":
           if (opts.git && !opts.git.walkFails) opts.git.walked += opts.git.reads ?? 40;
           return { job_id: "h1" };
