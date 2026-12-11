@@ -247,6 +247,7 @@ describe("index pass", () => {
       ["stats-trend", "w1"],
       ["stats-health", "w1", ""],
       ["test-summary", "w1", "", "framework"],
+      ["notes", "w1", { id: "py:a.py:f" }],
     ];
     for (const k of keys) client.setQueryData(k, {});
     applyEvent(client, {
@@ -257,5 +258,22 @@ describe("index pass", () => {
       data: { paths: ["a.py"] },
     });
     expect(keys.map((k) => client.getQueryState(k)?.isInvalidated)).toEqual(keys.map(() => true));
+  });
+});
+
+describe("note events", () => {
+  it("marks the workspace's notes stale when a note moves, comes from a file or is deleted there", () => {
+    for (const type of ["note.anchor_changed", "note.updated", "note.deleted"]) {
+      const client = new QueryClient();
+      const mine = ["notes", "w1", { status: "open" }];
+      const other = ["notes", "w2", {}];
+      client.setQueryData(mine, {});
+      client.setQueryData(other, {});
+      applyEvent(client, { seq: 1, at: "2026-12-11T00:00:00Z", type, workspace: "w1", data: { notes: ["n1"] } });
+      expect([client.getQueryState(mine)?.isInvalidated, client.getQueryState(other)?.isInvalidated]).toEqual([
+        true,
+        false,
+      ]);
+    }
   });
 });
