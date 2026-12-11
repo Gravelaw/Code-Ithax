@@ -73,6 +73,72 @@ jobs:
       - run: uv run codeithax doctor
       - run: uv run pytest -q
 
+  # The oldest SQLite the store supports (MIN_SQLITE in store/db.py): the other jobs run on a newer one,
+  # where a query needing something newer would pass. SQLite is built from the pinned release and loaded
+  # by the runner's own Python, whose sqlite3 module links libsqlite3 dynamically (uv's Pythons bundle
+  # their own). The version step fails the job if anything else got loaded.
+  test-sqlite-min:
+    runs-on: ubuntu-24.04
+    env:
+      SQLITE_TARBALL: https://www.sqlite.org/2023/sqlite-autoconf-3430000.tar.gz
+      SQLITE_SHA256: 49008dbf3afc04d4edc8ecfc34e4ead196973034293c997adad2f63f01762ae1
+    steps:
+      # This repository uses SHA-256 object IDs. actions/checkout creates a SHA-1 repository and then
+      # cannot fetch a 64-character commit ID ("couldn't find remote ref"), so check out by hand.
+      - name: Checkout (SHA-256 repository)
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch -q --no-tags --depth=1 origin "$GITHUB_REF"
+          git checkout -q --detach FETCH_HEAD
+          git log --oneline -1
+      - name: Build SQLite 3.43.0
+        shell: bash
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/sqlite.tar.gz" "$SQLITE_TARBALL"
+          echo "$SQLITE_SHA256  $RUNNER_TEMP/sqlite.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/sqlite.tar.gz" -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/sqlite-autoconf-3430000"
+          CFLAGS="-O2 -DSQLITE_ENABLE_FTS5" ./configure -q --prefix="$RUNNER_TEMP/sqlite" --enable-fts5
+          make -s -j"$(nproc)" && make -s install
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/sqlite/lib" >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --python /usr/bin/python3
+      - name: SQLite in use is 3.43.0
+        run: uv run --python /usr/bin/python3 python -c "import sqlite3, sys; print(sqlite3.sqlite_version); sys.exit(sqlite3.sqlite_version != '3.43.0')"
+      - run: uv run --python /usr/bin/python3 codeithax doctor
+      - run: uv run --python /usr/bin/python3 pytest -q
+
+  # The spec's speed targets (NFR-01 to NFR-03) on the 5,300-file (106,000-line) generated project:
+  # full index under 60 s, one changed file under 1 s, symbol search under 50 ms, a 2-hop focus graph
+  # under 200 ms, project stats under 300 ms. scripts/bench_index.py --check exits 1 on a miss.
+  bench:
+    runs-on: ubuntu-latest
+    steps:
+      # This repository uses SHA-256 object IDs. actions/checkout creates a SHA-1 repository and then
+      # cannot fetch a 64-character commit ID ("couldn't find remote ref"), so check out by hand.
+      - name: Checkout (SHA-256 repository)
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch -q --no-tags --depth=1 origin "$GITHUB_REF"
+          git checkout -q --detach FETCH_HEAD
+          git log --oneline -1
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run python scripts/bench_index.py --check 5300
+
   # macOS jobs run one after the other: this account only gets one macOS runner at a time,
   # and a second parallel macOS job waited until GitHub cancelled it. A macOS runner often takes
   # longer to start than the rest of CI takes to finish, so macOS runs on main, nightly and on

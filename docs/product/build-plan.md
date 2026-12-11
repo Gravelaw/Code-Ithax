@@ -50,12 +50,10 @@ check (#50), review minors (#56).
    an unseen namespace are methods; self-includes; architecture C++ row); use the compilation
    database's include folders to break ties between headers with the same path suffix; `using`
    declarations and directives; C++ in the dogfood and benchmark scripts.
-3. Owner-approved CI changes: a CI job on the minimum SQLite version (3.43); a timed check of the 1 s
-   re-index budget. (The role-review follow-ups are dropped: Codex replaced it, ADR-26.)
+3. In review (owner-approved): CI jobs `test-sqlite-min` (the suite on SQLite 3.43.0) and `bench` (NFR-01
+   to NFR-03 budgets on the 106,000-line project). The last item for G1.
 4. Phase 2, tests (TEST-*): the pytest adapter and test status per symbol, which also unblocks the
-   frontend's Tests filter. G1's indexing work is done; what G1 still lacks is item 3's CI budget
-   (NFR-01 to NFR-03 are measured, #83: the 2-hop focus graph on a hub at the 2,000-node cap takes
-   155 ms of its 200 ms, the closest margin).
+   frontend's Tests filter.
 
 **Frontend lane** (restarted by the owner)
 
