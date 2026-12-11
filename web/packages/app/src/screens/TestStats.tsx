@@ -23,6 +23,11 @@ const RESULTS: [keyof Counts, string][] = [
  * share of functions a test is linked to, and the share of measured lines some test reaches
  * (`GET /tests/summary`). */
 export function TestStats({ ws }: { ws: string }) {
+  // Keyed on the workspace, so another workspace starts with no folder and none of the last one's numbers.
+  return <WorkspaceTestStats key={ws} ws={ws} />;
+}
+
+function WorkspaceTestStats({ ws }: { ws: string }) {
   const api = useApi();
   const [draft, setDraft] = useState("");
   const [prefix, setPrefix] = useState("");
