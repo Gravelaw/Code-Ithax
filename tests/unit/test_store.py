@@ -385,6 +385,27 @@ def test_state_v12_gives_bookmarks_anchor_columns_and_keeps_every_row(tmp_path: 
     assert list(data.glob("state.v11.*.bak"))
 
 
+def test_state_v13_adds_note_blocks_and_keeps_every_note(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    open_workspace_db(data).close()
+    raw = sqlite3.connect(data / "state.db")
+    with raw:  # back to a version 12 store, with a note in it
+        raw.execute("ALTER TABLE notes DROP COLUMN anchor_block")
+        raw.execute("UPDATE meta SET value='12' WHERE key='schema_version'")
+        raw.execute(
+            "INSERT INTO notes(id, body, created_at, updated_at, anchor_symbol) VALUES ('n', 'b', 't', 't', 's')"
+        )
+    raw.close()
+    open_workspace_db(data).close()
+    raw = sqlite3.connect(data / "state.db")
+    assert raw.execute("SELECT id, body, anchor_symbol, anchor_block FROM notes").fetchall() == [("n", "b", "s", None)]
+    assert raw.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == (
+        str(db.STATE_SCHEMA_VERSION),
+    )
+    raw.close()
+    assert list(data.glob("state.v12.*.bak"))
+
+
 def test_newer_state_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     data = tmp_path / "data"
     open_workspace_db(data).close()

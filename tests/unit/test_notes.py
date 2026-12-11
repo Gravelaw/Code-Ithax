@@ -736,3 +736,112 @@ def test_an_add_that_fails_after_the_gate_spends_or_gives_back_the_approval(
     assert state() != "allowed"  # spent: the allowed note can never be added
     monkeypatch.undo()
     assert services.list_notes(wid)["total"] == 0
+
+
+LOOP = "    for item in items:\n        if item.weight > limit:\n            heavy.append(item.name)\n"
+
+
+def test_notes_on_inner_blocks_follow_edits(tmp_path: Path, services: Services) -> None:
+    root = tmp_path / "proj"
+    (root / "pkg").mkdir(parents=True)
+    calc = root / "pkg" / "calc.py"
+    calc.write_text(
+        f"def sort(items, limit):\n    heavy = []\n{LOOP}    if not heavy:\n        return None\n    return heavy\n"
+    )
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    sort = make_id("py", "pkg/calc.py", "sort")
+    note = services.add_note(wid, f"{sort}/for[1]/if[1]", "Why only heavy ones?")
+    assert (note["anchor_symbol"], note["block_path"], note["block_lines"]) == (sort, "for[1]/if[1]", [4, 5])
+    whole = services.add_note(wid, sort, "On the whole function")
+    assert (whole["block_path"], whole["block_lines"]) == (None, None)
+    tail = services.add_note(wid, f"{sort}/if[1]", "Empty case")["id"]
+    assert [n["id"] for n in services.list_notes(wid, symbol_id=sort)["items"]] == [tail, whole["id"], note["id"]]
+    assert [n["id"] for n in services.list_notes(wid, symbol_id=f"{sort}/if[1]")["items"]] == [tail]
+    with pytest.raises(CodeIthaxError) as e:
+        services.add_note(wid, f"{sort}/while[1]", "x")
+    assert e.value.code == "not_found"
+    start = services.bus.seq
+
+    # lines above it: same path, new lines
+    calc.write_text(calc.read_text().replace("    heavy = []\n", "    heavy = []\n    count = 0\n"))
+    _index(services, wid)
+    got = services.get_note(wid, note["id"])
+    assert (got["anchor_state"], got["block_path"], got["block_lines"]) == ("attached", "for[1]/if[1]", [5, 6])
+
+    # a new block before it in the same parent: its path changes, found by its text
+    calc.write_text(
+        calc.read_text().replace(
+            LOOP, LOOP.replace("    for item", "    for x in []:\n        if x: pass\n    for item")
+        )
+    )
+    _index(services, wid)
+    got = services.get_note(wid, note["id"])
+    assert (got["anchor_state"], got["block_path"]) == ("moved", "for[2]/if[1]")
+    assert services.get_note(wid, tail)["block_path"] == "if[1]"  # "if not heavy" is at top level: still if[1]
+
+    # the symbol renamed with its blocks: both steps
+    calc.write_text(calc.read_text().replace("def sort(", "def sort_heavy("))
+    _index(services, wid)
+    got = services.get_note(wid, note["id"])
+    assert (got["anchor_symbol"], got["block_path"]) == (make_id("py", "pkg/calc.py", "sort_heavy"), "for[2]/if[1]")
+
+    # the block deleted: needs review; the whole-symbol note stays attached
+    calc.write_text(
+        calc.read_text().replace(
+            "        if item.weight > limit:\n            heavy.append(item.name)\n", "        heavy.append(item)\n"
+        )
+    )
+    _index(services, wid)
+    assert services.get_note(wid, note["id"])["anchor_state"] == "needs_review"
+    assert services.get_note(wid, whole["id"])["anchor_state"] == "moved"
+    # back again: attached
+    calc.write_text(
+        calc.read_text().replace(
+            "        heavy.append(item)\n", "        if item.weight > limit:\n            heavy.append(item.name)\n"
+        )
+    )
+    _index(services, wid)
+    assert services.get_note(wid, note["id"])["anchor_state"] == "attached"
+    changed = [n for e in services.bus.since(start) or [] if e.type == "note.anchor_changed" for n in e.data["notes"]]
+    assert changed.count(note["id"]) == 4
+
+    # moved by hand onto another block
+    moved = services.update_note(wid, note["id"], symbol_id=make_id("py", "pkg/calc.py", "sort_heavy") + "/for[1]")
+    assert (moved["block_path"], moved["anchor_state"]) == ("for[1]", "attached")
+
+
+def test_notes_on_blocks_are_shared_as_format_2(tmp_path: Path, services: Services) -> None:
+    from codeithax.services import notes_share
+
+    root = tmp_path / "proj"
+    (root / "pkg").mkdir(parents=True)
+    (root / "pkg" / "calc.py").write_text(f"def sort(items, limit):\n    heavy = []\n{LOOP}    return heavy\n")
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    sort = make_id("py", "pkg/calc.py", "sort")
+    services.set_notes_sharing(wid, True)
+    on_block = services.add_note(wid, f"{sort}/for[1]", "Loop")["id"]
+    plain = services.add_note(wid, sort, "Whole")["id"]
+    folder = root / ".codeithax" / "notes"
+    doc = json.loads((folder / f"{on_block}.json").read_text())
+    assert doc["format_version"] == 2 and doc["anchor"]["block"]["path"] == "for[1]"
+    assert json.loads((folder / f"{plain}.json").read_text())["format_version"] == 1
+    assert notes_share.decode((folder / f"{on_block}.json").read_bytes(), on_block)["anchor_block"]["start"] == 3
+
+    for bad in (
+        {"path": "for[1]/../x", "text": "", "start": 1, "end": 1},
+        {"path": "for[1]", "text": "", "start": True, "end": 1},
+        None,
+    ):
+        broken = dict(doc, anchor=dict(doc["anchor"], block=bad))
+        assert notes_share.decode(json.dumps(broken).encode(), on_block) is None
+    assert notes_share.decode(json.dumps(dict(doc, format_version=1)).encode(), on_block) is None  # a block needs 2
+
+    # another clone edits the block note: it comes back with its block
+    doc["body"] = "Loop, edited"
+    doc["updated_at"] = "9999"
+    (folder / f"{on_block}.json").write_text(json.dumps(doc))
+    services.sync_notes(wid)
+    got = services.get_note(wid, on_block)
+    assert (got["body"], got["block_path"]) == ("Loop, edited", "for[1]")

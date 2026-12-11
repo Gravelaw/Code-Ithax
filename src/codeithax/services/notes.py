@@ -4,8 +4,10 @@ A note is anchored to a symbol by its ID, its fingerprint (body hash) and its te
 that was not cancelled, ``reanchor`` keeps every note on its symbol: the ID first; when the ID is gone, a
 symbol with the same fingerprint (a move); then a symbol in the same file whose text, with its own name set
 aside, is at least ``LIKENESS`` alike (a rename with or without edits), for texts of at least
-``MIN_TOKENS`` tokens. A note no step places waits for a person as ``needs_review``; a note is never
-deleted for losing its symbol.
+``MIN_TOKENS`` tokens. A note on an inner block (its symbol ID ends in a block path, ``.../if[2]``) is
+then found in its symbol by its path, confirmed by its text; failing that, by the one block whose text is
+``LIKENESS`` alike (ADR-49). A note no step places waits for a person as ``needs_review``; a note is
+never deleted for losing its symbol.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from typing import Any
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.ids import SymbolId, SymbolIdError
+from codeithax.lang.blocks import Block, blocks
 from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import SymbolRow, now
 
@@ -26,11 +29,50 @@ STATUSES = ("open", "resolved")
 STATES = ("attached", "moved", "needs_review")
 MAX_BODY = 100_000
 _TOKEN = re.compile(r"\w+|[^\w\s]")
-_INNER = frozenset({"anchor_fingerprint", "anchor_text", "anchor_peers", "synced_hash"})  # not served
+_INNER = frozenset({"anchor_fingerprint", "anchor_text", "anchor_peers", "synced_hash", "anchor_block"})  # not served
 
 
 def _out(note: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in note.items() if k not in _INNER}
+    out = {k: v for k, v in note.items() if k not in _INNER}
+    block = note.get("anchor_block")
+    out["block_path"] = block["path"] if block else None  # the inner block, under anchor_symbol (ADR-49)
+    out["block_lines"] = [block["start"], block["end"]] if block else None  # as of the last index pass
+    return out
+
+
+def _split(symbol_id: str) -> tuple[str, str]:
+    """A symbol ID's symbol part and its block path ("" for none)."""
+    try:
+        sid = SymbolId.parse(symbol_id)
+    except SymbolIdError:
+        return symbol_id, ""
+    return str(SymbolId(sid.lang, sid.path, sid.qualname, sid.overload)), "/".join(sid.blocks)
+
+
+def _blocks(ws: Workspace, sym: SymbolRow) -> list[Block]:
+    try:
+        src = (ws.root / sym.path).read_bytes()
+    except OSError:
+        return []
+    return blocks(sym.lang, sym.path, src, sym.start_line, sym.end_line)
+
+
+def _block(b: Block) -> dict[str, Any]:
+    return {"path": b.path, "text": b.text, "start": b.start_line, "end": b.end_line}
+
+
+def _target(ws: Workspace, symbol_id: str) -> tuple[SymbolRow, dict[str, Any] | None]:
+    """The symbol a note goes on and, for an ID with a block path, that block now."""
+    base, path = _split(symbol_id)
+    sym = ws.store.get_symbol(base)
+    if sym is None:
+        raise CodeIthaxError("not_found", f"no symbol {base}")
+    if not path:
+        return sym, None
+    for b in _blocks(ws, sym):
+        if b.path == path:
+            return sym, _block(b)
+    raise CodeIthaxError("not_found", f"no block {path} in {base}")
 
 
 def _lines(ws: Workspace, path: str) -> list[str]:
@@ -79,18 +121,15 @@ def _check_body(body: str) -> str:
 def request(ws: Workspace, symbol_id: str, body: str, tags: list[str]) -> dict[str, Any]:
     """A note an agent asks to add, checked as ``add`` would and with its tags in stored form: what the
     user sees and allows (ADR-37 addendum)."""
-    if ws.store.get_symbol(symbol_id) is None:
-        raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
+    _target(ws, symbol_id)
     return {"symbol_id": symbol_id, "body": _check_body(body), "tags": _check_tags(tags)}
 
 
 def add(ws: Workspace, symbol_id: str, body: str, tags: list[str], author: str, author_kind: str) -> dict[str, Any]:
-    """A new open note on a symbol the index holds (NOTE-01)."""
+    """A new open note on a symbol the index holds, or on one of its inner blocks (NOTE-01)."""
     if author_kind not in {"human", "agent"}:
         raise CodeIthaxError("bad_request", "author_kind must be human or agent")
-    sym = ws.store.get_symbol(symbol_id)
-    if sym is None:
-        raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
+    sym, block = _target(ws, symbol_id)
     at, note_id = now(), uuid.uuid4().hex
     note: dict[str, Any] = {
         "id": note_id,
@@ -105,6 +144,7 @@ def add(ws: Workspace, symbol_id: str, body: str, tags: list[str], author: str, 
         **_place(ws, sym),
         "anchor_state": "attached",
         "synced_hash": None,
+        "anchor_block": block,
     }
     ws.store.add_note(note)
     return get(ws, note_id)
@@ -136,10 +176,8 @@ def update(
             raise CodeIthaxError("bad_request", "status must be open or resolved")
         fields["status"] = status
     if symbol_id is not None:
-        sym = ws.store.get_symbol(symbol_id)
-        if sym is None:
-            raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
-        fields |= {**_place(ws, sym), "anchor_state": "attached"}
+        sym, block = _target(ws, symbol_id)
+        fields |= {**_place(ws, sym), "anchor_state": "attached", "anchor_block": block}
     fields["updated_at"] = now()
     if not ws.store.update_note(note_id, fields):
         raise CodeIthaxError("not_found", f"no note {note_id}")
@@ -179,10 +217,11 @@ def listing(
     if state and state not in STATES:
         raise CodeIthaxError("bad_request", f"state must be one of {', '.join(STATES)}")
     prefix = path_prefix.strip("/")
+    base, block = _split(symbol_id) if symbol_id else ("", "")
     items = [
         _out(n)
-        for n in ws.store.notes(symbol_id, status, state, author, tag)
-        if under(n["anchor_symbol"] or "", prefix)
+        for n in ws.store.notes(base, status, state, author, tag)
+        if under(n["anchor_symbol"] or "", prefix) and (not block or (n["anchor_block"] or {}).get("path") == block)
     ]
     return {"items": items, "total": len(items)}
 
@@ -225,6 +264,34 @@ def _closest(ws: Workspace, old_id: str, text: str, peers: dict[str, bytes | Non
     return scored[0][1]
 
 
+def _like(a: str, b: str) -> float:
+    if a == b:
+        return 1.0
+    m = SequenceMatcher(None, _TOKEN.findall(a), _TOKEN.findall(b), autojunk=False)
+    return m.ratio() if min(m.real_quick_ratio(), m.quick_ratio()) >= LIKENESS else 0.0
+
+
+def _reblock(ws: Workspace, symbol_id: str, block: dict[str, Any], state: str) -> dict[str, Any]:
+    """The anchor fields of a note on an inner block of ``symbol_id`` (ADR-49): its block at the same path
+    if that text is at least ``LIKENESS`` alike; else the one block of the symbol that is (an exact copy,
+    or of at least ``MIN_TOKENS`` tokens), moved; else ``needs_review``, the block kept as it was."""
+    sym = ws.store.get_symbol(symbol_id)
+    found = _blocks(ws, sym) if sym is not None else []
+    same = [b for b in found if b.path == block["path"] and _like(b.text, block["text"]) >= LIKENESS]
+    if same:
+        new = _block(same[0])
+        return {"anchor_block": new} if new != block else {}
+    long = len(_TOKEN.findall(block["text"])) >= MIN_TOKENS
+    scored = sorted(
+        ((r, b.path) for b in found if (r := _like(b.text, block["text"])) >= LIKENESS and (long or r == 1.0)),
+        reverse=True,
+    )
+    if not scored or (len(scored) > 1 and scored[1][0] == scored[0][0]):
+        return {"anchor_state": "needs_review"} if state != "needs_review" else {}
+    new = _block(next(b for b in found if b.path == scored[0][1]))
+    return {"anchor_block": new, "anchor_state": "moved"}
+
+
 def reanchor(ws: Workspace, table: str = "notes") -> list[str]:
     """Keep each note (or, with ``table`` "bookmarks", each bookmark: ADR-48) on its symbol after an index
     pass (NOTE-02, NOTE-03). Returns the IDs of those whose symbol or state changed. Each write holds only
@@ -255,7 +322,14 @@ def reanchor(ws: Workspace, table: str = "notes") -> list[str]:
                 fields = {**_place(ws, sym), "anchor_state": "moved"}
             elif a.state != "needs_review":
                 fields = {"anchor_state": "needs_review"}
-        moved = fields.get("anchor_symbol", a.symbol) != a.symbol or fields.get("anchor_state", a.state) != a.state
+        if a.block is not None and (a.found or "anchor_symbol" in fields):  # its symbol is placed: now its block
+            state = fields.get("anchor_state", a.state)
+            fields |= _reblock(ws, fields.get("anchor_symbol", a.symbol), a.block, state)
+        moved = (
+            fields.get("anchor_symbol", a.symbol) != a.symbol
+            or fields.get("anchor_state", a.state) != a.state
+            or (fields.get("anchor_block") or a.block or {}).get("path") != (a.block or {}).get("path")
+        )
         if fields and store.set_anchor(table, a.id, fields, if_symbol=a.symbol) and moved:
             changed.append(a.id)
     return changed
