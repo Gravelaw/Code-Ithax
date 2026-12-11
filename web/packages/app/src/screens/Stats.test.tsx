@@ -15,12 +15,16 @@ const lang = (l: string, code: number, share: number) => ({
   code_share: share,
 });
 
+// A summary for the folder "slow" waits until the test lets it go.
+let release: () => void = () => {};
+
 function setup() {
   const requests: URL[] = [];
   const history = createMemoryHistory({ initialEntries: ["/stats"] });
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
     requests.push(url);
+    if (url.searchParams.get("prefix") === "slow") await new Promise<void>((go) => (release = go));
     const body = (() => {
       if (url.pathname === "/api/v1/hello") return { version: "0.1.0" };
       if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
@@ -58,7 +62,7 @@ function setup() {
         const prefix = url.searchParams.get("prefix") ?? "";
         const counts = { passed: 0, failed: 0, skipped: 0, error: 0, none: 0, broken: 0 };
         if (prefix === "broken") return "500";
-        if (prefix === "docs")
+        if (prefix === "docs" || prefix === "slow")
           return {
             path_prefix: prefix,
             tests: counts,
@@ -106,7 +110,8 @@ describe("project stats", () => {
     expect(within(block).getByText("150 of 200 in 3 measured files")).toBeTruthy();
     expect(within(block).getAllByText("75%")).toHaveLength(2);
     const results = block.querySelector('dl[aria-label="Tests by last result"]');
-    expect(results?.textContent).toBe("Passed7Failed2Not run1Broken1");
+    expect(results?.textContent).toBe("Passed7Failed2Not run1");
+    expect(within(block).getByText(/1 of these is broken/)).toBeTruthy();
     // A folder narrows the stats once applied with Enter.
     const field = within(block).getByRole("searchbox", { name: "Folder or file" });
     await user.type(field, "docs{Enter}");
@@ -120,6 +125,21 @@ describe("project stats", () => {
         .at(-1)
         ?.searchParams.get("prefix"),
     ).toBe("docs");
+    // While another folder loads, the numbers on screen keep the folder they are for.
+    await user.clear(field);
+    await user.type(field, "slow{Enter}");
+    await waitFor(() =>
+      expect(
+        requests
+          .filter((u) => u.pathname.endsWith("/tests/summary"))
+          .at(-1)
+          ?.searchParams.get("prefix"),
+      ).toBe("slow"),
+    );
+    expect(within(block).getByText("no functions under docs")).toBeTruthy();
+    expect(within(block).queryByText(/under slow/)).toBeNull();
+    release();
+    expect(await within(block).findByText("no functions under slow")).toBeTruthy();
     await user.clear(field);
     await user.type(field, "broken{Enter}");
     expect(await within(block).findByText(/Could not load the test stats\./)).toBeTruthy();

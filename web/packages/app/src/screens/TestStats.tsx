@@ -9,14 +9,14 @@ type Counts = components["schemas"]["TestCountsOut"];
 const fmt = new Intl.NumberFormat("en");
 const pct = (share: number) => `${Math.round(share * 100)}%`;
 
-/** Last results in the words the Tests screen uses, in its order. */
+/** Last results in the words the Tests screen uses, in its order. Broken tests are also counted by their
+ * last result (TestCountsOut), so they are said apart, not as one more group. */
 const RESULTS: [keyof Counts, string][] = [
   ["passed", "Passed"],
   ["failed", "Failed"],
   ["error", "Error"],
   ["skipped", "Skipped"],
   ["none", "Not run"],
-  ["broken", "Broken"],
 ];
 
 /** Test stats under a folder or file (STATS-05; Screens.md "Project stats"): tests by last result, the
@@ -33,7 +33,9 @@ export function TestStats({ ws }: { ws: string }) {
       must((await api.GET("/api/v1/ws/{ws}/tests/summary", { params: { path: { ws }, query: { prefix } } })).data),
   });
   const s = summary.data;
-  const where = prefix ? `under ${prefix}` : "in the project";
+  // Worded from the folder the numbers are for, not the one being loaded.
+  const shown = s?.path_prefix ?? prefix;
+  const where = shown ? `under ${shown}` : "in the project";
   const tests = s ? RESULTS.reduce((n, [k]) => n + s.tests[k], 0) : 0;
   return (
     <section className="cx-stats-block" aria-labelledby="cx-tests-title">
@@ -84,6 +86,12 @@ export function TestStats({ ws }: { ws: string }) {
                 </div>
               ))}
             </dl>
+          )}
+          {s.tests.broken > 0 && (
+            <p className="cx-faint">
+              {fmt.format(s.tests.broken)} of these {s.tests.broken === 1 ? "is" : "are"} broken (the file fails to
+              collect).
+            </p>
           )}
         </>
       )}
