@@ -151,8 +151,12 @@ export function applyEvent(
       "test-summary",
       "notes",
       "clusters",
+      "bookmarks",
     ])
       void client.invalidateQueries({ queryKey: [key] });
+  } else if (ev.type === "bookmark.anchor_changed") {
+    // A bookmark followed its code or lost it (ADPT-08).
+    if (ws) void client.invalidateQueries({ queryKey: ["bookmarks", ws] });
   } else if (ev.type === "node_style.changed") {
     // A label, colour or tooltip changed, here or from another client (ADPT-07).
     if (ws) void client.invalidateQueries({ queryKey: ["node-styles", ws] });
