@@ -39,6 +39,7 @@ type Options = {
   editorOpen?: 422;
   editorLinks?: 404 | 500;
   editorSettings?: 500;
+  testStatus?: 500;
   history?: ReturnType<typeof createMemoryHistory>;
   classCase?: boolean; // class Cli in main.py, whose start and stop call the focus
   foldCase?: boolean; // main.py holds run and cli; every link is high but cli -> run, inside main.py
@@ -405,7 +406,9 @@ function setup(path = "/explorer", opts: Options = {}) {
               ? opts.editorLinks
               : url.pathname.endsWith("/settings/editor") && opts.editorSettings
                 ? opts.editorSettings
-                : 200;
+                : url.pathname.endsWith("/tests/status") && opts.testStatus
+                  ? opts.testStatus
+                  : 200;
     const problem = status === 422 ? { status, detail: "cannot start 'nano-x': not found" } : { status };
     return new Response(JSON.stringify(status === 200 ? body : problem), {
       status,
@@ -795,6 +798,16 @@ describe("filter bar: symbols, language and the F key", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Tests" })).toBeTruthy();
     const testInspector = screen.getByRole("complementary", { name: "Inspector" });
     expect(await within(testInspector).findByText("assert 1 == 2")).toBeTruthy();
+  });
+
+  it("says when the test states fail to load, since the Tests filter then hides nothing", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { testStatus: 500 });
+    await screen.findByRole("figure", { name: /Focus graph/ });
+    await user.click(screen.getByRole("button", { name: /^Tests/ }));
+    await user.click(screen.getByRole("checkbox", { name: "Passing" }));
+    await user.keyboard("{Escape}");
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Could not load the test states/);
   });
 
   it("hides symbols by kind and by language in the graph, says how many, and F moves to the bar", async () => {

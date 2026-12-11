@@ -99,6 +99,11 @@ export function ExplorerScreen() {
           <SymbolSearch ws={ws} langs={langs} selected={symbol} onSelect={select} />
           {/* The bar stays while a filter is on, so the tree it narrows can always be cleared. */}
           {(symbol || isNarrowed(filters)) && <FocusFilters value={filters} langs={langCounts} onChange={setFilters} />}
+          {status.isError && testsNarrowed(filters) && (
+            <p className="cx-empty" role="alert">
+              Could not load the test states, so the Tests filter hides nothing. {status.error.message}
+            </p>
+          )}
           {symbol && (
             <div className={codeShown ? "cx-graph-code" : undefined}>
               <FocusGraph

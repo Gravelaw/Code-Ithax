@@ -6,11 +6,11 @@ import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
 import {
   disputedParam,
   type Filters,
-  isNarrowed,
   langsParam,
   referenceKindsParam,
   symbolKindsParam,
   testsNarrowed,
+  usesNarrowed,
 } from "./FocusFilters.tsx";
 
 /** The server filters uses by kind, symbol and language, not yet by test state. */
@@ -108,7 +108,7 @@ export function References({
   if (total === 0)
     return (
       <p className="cx-empty">
-        {isNarrowed(filters)
+        {usesNarrowed(filters)
           ? "No uses match these filters. Clear filters to see them all."
           : "Nothing in the index uses this symbol."}
       </p>

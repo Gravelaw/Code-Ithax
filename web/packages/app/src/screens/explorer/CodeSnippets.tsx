@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { Evidence } from "./Evidence.tsx";
-import { type Filters, isNarrowed, testsNarrowed } from "./FocusFilters.tsx";
+import { type Filters, testsNarrowed, usesNarrowed } from "./FocusFilters.tsx";
 import { NO_TESTS_FILTER, useReferences } from "./References.tsx";
 
 type Site = components["schemas"]["SiteOut"];
@@ -133,7 +133,7 @@ export function CodeSnippets({
     if (total === 0)
       return (
         <p className="cx-empty">
-          {isNarrowed(filters)
+          {usesNarrowed(filters)
             ? "No uses match these filters. Clear filters to see them all."
             : "Nothing in the index uses this symbol."}
         </p>

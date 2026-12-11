@@ -156,6 +156,8 @@ function LinkedSymbols({ ws, id }: { ws: string; id: string }) {
         ).data,
       ).items,
   });
+  if (edges.isError)
+    return <p className="cx-empty">Could not load what this test is linked to. {edges.error.message}</p>;
   if (!edges.data) return null;
   return (
     <section className="cx-rel" aria-label="Tests these">
