@@ -1489,8 +1489,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
   index still has for it, and paths the index lacks are listed as `unindexed`. Callers are walked over `calls` edges as flows are (default
   medium, depth 3), each keeping the changed symbol it reaches (`via`); the entry points among the
   changed symbols and callers are the flows affected. Tests come once each, in their best tier:
-  `changed` (the test itself is changed), then `coverage` (their coverage ran a changed symbol, read from `coverage_links` with stale rows kept and
+  `changed` (the test itself, or code of its file outside any test: a fixture, a helper, module code), then `coverage` (their coverage ran a changed symbol, read from `coverage_links` with stale rows kept and
   marked `stale`, since a change makes its own file's coverage stale), then `static` and `naming`
-  links to a changed symbol, then `reachable` (linked to an affected caller, or one itself). `POST
+  links to a changed symbol, then `reachable` (linked to an affected caller, its own coverage ran one, or it is one itself; coverage is read test by test, never widened to a test file). `POST
   /impact` (body: the diff can be large) and MCP `impact`. Rules out: reading the diff's old side
   against an older index, and running git from the server to get the diff.

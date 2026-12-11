@@ -102,7 +102,8 @@ def impact(
 ) -> dict[str, Any]:
     """What a change affects: ``changed`` symbols (``symbol_id``, or those a ``diff`` touches), their callers
     within ``depth`` calls (``affected``, each with the changed symbol it reaches, ``via``), the entry points
-    among them (``flows``) and the ``tests`` to run. Tests come in tiers: ``changed`` (the test itself),
+    among them (``flows``) and the ``tests`` to run. Tests come in tiers: ``changed`` (the test itself, or
+    code of its file outside any test),
     ``coverage`` (their coverage ran a
     changed symbol; ``stale`` when measured before the file last changed), ``static`` and ``naming`` (linked
     to a changed symbol), ``reachable`` (linked to an affected caller, or one itself). At most ``limit``
@@ -111,7 +112,7 @@ def impact(
         raise CodeIthaxError("bad_request", "give symbol_id or diff, not both")
     if not 1 <= depth <= MAX_DEPTH:
         raise CodeIthaxError("bad_request", f"depth must be 1 to {MAX_DEPTH}")
-    if len(diff) > MAX_DIFF:
+    if len(diff.encode()) > MAX_DIFF:
         raise CodeIthaxError("bad_request", f"diff over {MAX_DIFF} bytes")
     limit, store = max(1, min(limit, 2000)), ws.store
     with store.snapshot():
@@ -172,17 +173,20 @@ def _tests(ws: Workspace, changed: set[str], affected: set[str]) -> list[dict[st
         if test_id in every and (test_id not in best or tier < (best[test_id][0], best[test_id][3])):
             best[test_id] = (_TIERS[reason], reason, sid, stale)
 
-    for test_id, sid, stale in ws.store.coverage_tests(changed):
-        offer(test_id, "coverage", sid, stale)
+    for test_id, sid, stale in ws.store.coverage_tests(changed | affected):
+        offer(test_id, "reachable" if sid in affected else "coverage", sid, stale)  # per test, never per file
     for sid in sorted(changed | affected):
         for src, path, _, _, how in ws.store.test_links(sid):
-            reason = "reachable" if sid in affected else "coverage" if how == "coverage" else how
-            if how == "coverage" and reason == "coverage":
-                continue  # read with stale rows above
-            for t in testing._linked(src, path, by_symbol, by_file):
-                offer(t.id, reason, sid)
+            if how != "coverage":  # coverage rows were read above, test by test
+                for t in testing._linked(src, path, by_symbol, by_file):
+                    offer(t.id, "reachable" if sid in affected else how, sid)
         for t in by_symbol.get(sid, []):  # a test that is itself changed, or calls into the change
             offer(t.id, "reachable" if sid in affected else "changed", sid)
+        if sid in changed and sid not in by_symbol:
+            # A change in a test file outside any test (module code, a fixture, a helper, a JS `it` body):
+            # every test of that file.
+            for t in by_file.get(sid.rsplit(":", 1)[0].split(":", 1)[1], []):
+                offer(t.id, "changed", sid)
     return [
         {**testing._item(every[tid]), "reason": reason, "via": sid, "stale": stale}
         for tid, (_, reason, sid, stale) in sorted(best.items(), key=lambda b: (b[1][0], b[1][3], b[0]))

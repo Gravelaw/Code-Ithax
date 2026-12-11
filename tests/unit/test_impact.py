@@ -156,7 +156,7 @@ def test_a_symbol_and_the_limits(proj: tuple[Services, str]) -> None:
     with pytest.raises(CodeIthaxError, match="not both"):
         services.impact(wid, symbol_id="py:app/store.py:write", diff=DIFF)
     with pytest.raises(CodeIthaxError, match="diff over"):
-        services.impact(wid, diff="x" * (5 * 1024 * 1024 + 1))
+        services.impact(wid, diff="\u00e9" * (5 * 1024 * 1024 // 2 + 1))  # bytes, not characters
     least = services.impact(wid, symbol_id="py:app/store.py:write", limit=0)  # clamped to 1
     assert len(least["affected"]) == 1 and least["truncated"] is True
     with pytest.raises(CodeIthaxError, match="no symbol"):
@@ -234,3 +234,35 @@ def test_low_confidence_callers_only_when_asked(proj: tuple[Services, str]) -> N
     assert "py:tools.py:report" not in [a["id"] for a in plain["affected"]]
     low = services.impact(wid, symbol_id="py:app/store.py:write", depth=1, min_confidence="low")
     assert "py:tools.py:report" in [a["id"] for a in low["affected"]]
+
+
+def test_a_deleted_file_still_indexed_changes_every_symbol_it_has(proj: tuple[Services, str]) -> None:
+    services, wid = proj
+    gone = "--- a/app/store.py\n+++ /dev/null\n@@ -1,7 +0,0 @@\n-def save():\n"
+    out = services.impact(wid, diff=gone, depth=1)
+    assert {_short(c["id"]) for c in out["changed"]} == {
+        "app/store.py:<module>", "app/store.py:save", "app/store.py:write", "app/store.py:LIMIT",
+    }  # fmt: skip
+    assert "py:app/service.py:handle" in [a["id"] for a in out["affected"]]
+    assert {t["id"].split("::")[1] for t in out["tests"]} >= {"test_other", "test_save"}
+    emptied = services.impact(wid, diff="--- a/app/store.py\n+++ b/app/store.py\n@@ -1,7 +0,0 @@\n-x\n", depth=1)
+    assert len(emptied["changed"]) == 4
+
+
+def test_a_change_in_a_test_file_outside_a_test_runs_that_files_tests(proj: tuple[Services, str]) -> None:
+    services, wid = proj
+    edit = "--- a/tests/test_store.py\n+++ b/tests/test_store.py\n@@ -1 +1 @@\n-from app.store import save\n+import x\n"
+    out = services.impact(wid, diff=edit)
+    assert [_short(c["id"]) for c in out["changed"]] == ["tests/test_store.py:<module>"]
+    assert [(t["id"].split("::")[1], t["reason"]) for t in out["tests"]] == [("test_save", "changed")]
+
+
+def test_coverage_of_a_caller_names_only_its_own_test(proj: tuple[Services, str]) -> None:
+    services, wid = proj
+    ws = services.workspaces.get(wid)
+    # test_other's coverage ran handle, a caller of save: reachable through its own row, stale or not.
+    ws.store.replace_coverage("pytest:tests/test_other.py::test_other", "r3", [("py:app/service.py:handle", [4], 1.0)])
+    ws.store.relink_tests()
+    out = services.impact(wid, symbol_id="py:app/store.py:save", depth=1)
+    reasons = {t["id"].split("::")[1]: (t["reason"], _short(t["via"])) for t in out["tests"]}
+    assert reasons["test_other"] == ("reachable", "app/service.py:handle")
