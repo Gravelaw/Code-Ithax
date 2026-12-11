@@ -11,6 +11,16 @@ import { Panes } from "./Panes.tsx";
 export type TracedError = components["schemas"]["ErrorOut"];
 type Page = components["schemas"]["ErrorsOut"];
 type Frame = components["schemas"]["ErrorFrameOut"];
+export type Suspects = components["schemas"]["SuspectsOut"];
+
+/** The signals that rank a suspect (TRACE-05, ADR-52), in words. */
+const SIGNAL: Record<string, string> = {
+  coverage: "Run by failing tests",
+  distance: "Near the raise",
+  changed: "Changed recently",
+  writes: "Writes data read there",
+  untested: "No test",
+};
 
 const route = getRouteApi("/errors");
 const PAGE = 100;
@@ -58,6 +68,63 @@ function FrameRow({ frame, onOpen }: { frame: Frame; onOpen: (id: string) => voi
   );
 }
 
+/** The symbols likeliest to have caused an error, highest score first, each with the reasons behind it.
+ * Worked out when asked, so a test run or a commit changes the ranking without tracing again. */
+function SuspectList({ ws, id, onOpen }: { ws: string; id: string; onOpen: (symbol: string) => void }) {
+  const api = useApi();
+  const [limit, setLimit] = useState(20);
+  const suspects = useQuery({
+    queryKey: ["error-suspects", ws, id, limit],
+    placeholderData: (previous) => previous,
+    queryFn: async () =>
+      must(
+        (
+          await api.GET("/api/v1/ws/{ws}/errors/{error_id}/suspects", {
+            params: { path: { ws, error_id: id }, query: { limit } },
+          })
+        ).data,
+      ),
+  });
+  const s = suspects.data;
+  return (
+    <section aria-label="Suspects">
+      <h3>Suspects</h3>
+      {suspects.isError && <p className="cx-empty">Could not rank the suspects. {suspects.error.message}</p>}
+      {s && s.items.length === 0 && <p className="cx-empty">No frame of this error maps to a symbol to suspect.</p>}
+      {s && s.items.length > 0 && (
+        <p className="cx-faint">
+          {s.failing_tests === 0
+            ? "No test is failing, so coverage does not rank them yet: run the tests to sharpen this."
+            : `Ranked with ${s.failing_tests} failing ${s.failing_tests === 1 ? "test" : "tests"}.`}
+        </p>
+      )}
+      <ol className="cx-rel-list" aria-label="Suspect symbols">
+        {s?.items.map((x) => (
+          <li key={x.symbol_id}>
+            <button type="button" className="cx-edge-row" title={x.symbol_id} onClick={() => onOpen(x.symbol_id)}>
+              <span className="cx-kind-tag">{x.kind}</span> <span className="cx-mono">{x.name}</span>{" "}
+              <span className="cx-faint">{`${x.path}:${x.line} · score ${x.score.toFixed(2)}`}</span>
+              {!x.on_path && <span className="cx-tag">not on the path</span>}
+            </button>
+            <ul className="cx-faint" aria-label={`Why ${x.name}`}>
+              {x.reasons.map((why) => (
+                <li key={why.signal} title={why.tests.length ? why.tests.join("\n") : undefined}>
+                  {`${SIGNAL[why.signal] ?? why.signal}: ${why.detail}`}
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ol>
+      {s && s.items.length === limit && limit < 50 && (
+        <Button className="cx-button" isDisabled={suspects.isFetching} onPress={() => setLimit(50)}>
+          Show more suspects
+        </Button>
+      )}
+    </section>
+  );
+}
+
 /** One traced error: its type and message, how often it was seen, and its frames from the outermost call to
  * the one that raised it, each opening on the Explorer when it maps to a symbol. */
 export function ErrorView({ ws, id, onDeleted }: { ws: string; id: string; onDeleted: () => void }) {
@@ -99,6 +166,8 @@ export function ErrorView({ ws, id, onDeleted }: { ws: string; id: string; onDel
         {e.count > 1 ? `, first ${when(e.first_seen)}` : ""}
         {` · ${LANG[e.lang ?? ""] ?? e.lang ?? "unknown language"} · ${SOURCE[e.source] ?? e.source}`}
       </p>
+      <SuspectList ws={ws} id={e.id} onOpen={(symbol) => navigate({ to: "/explorer", search: { symbol } })} />
+      <h3>Frames</h3>
       <p className="cx-faint">{`${mapped} of ${e.frames.length} frames mapped to symbols, outermost first.`}</p>
       <ol className="cx-rel-list" aria-label="Frames">
         {e.frames.map((f) => (
