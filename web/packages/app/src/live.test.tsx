@@ -252,6 +252,8 @@ describe("index pass", () => {
       ["clusters", "w1"],
       // Bookmarks may follow their code or lose it in a pass (ADPT-08).
       ["bookmarks", "w1", {}],
+      // A symbol's inner blocks are read from its file now (ADR-49).
+      ["symbol-blocks", "w1", "py:a.py:f"],
     ];
     for (const k of keys) client.setQueryData(k, {});
     applyEvent(client, {

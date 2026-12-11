@@ -152,6 +152,7 @@ export function applyEvent(
       "notes",
       "clusters",
       "bookmarks",
+      "symbol-blocks",
     ])
       void client.invalidateQueries({ queryKey: [key] });
   } else if (ev.type === "bookmark.anchor_changed") {
