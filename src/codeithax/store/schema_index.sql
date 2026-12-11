@@ -49,7 +49,9 @@ CREATE TABLE IF NOT EXISTS symbols (
   docstring TEXT,
   body_hash BLOB,                                -- fingerprint for notes and history
   is_test INTEGER NOT NULL DEFAULT 0,
-  visibility TEXT
+  visibility TEXT,
+  least INTEGER,                                 -- C++ functions: arguments needed by this declaration's
+  most INTEGER                                   -- defaults, and the most taken (NULL: variadic)
 );
 CREATE INDEX IF NOT EXISTS symbols_file ON symbols(file_id);
 CREATE INDEX IF NOT EXISTS symbols_parent ON symbols(parent_sid);
@@ -115,8 +117,10 @@ CREATE TABLE IF NOT EXISTS refs (
   kind INTEGER NOT NULL,
   line INTEGER, col INTEGER, args TEXT,
   dst INTEGER,                                   -- resolved target sid, NULL while unresolved
-  how TEXT                                       -- local|import|name|precise: how dst was found;
+  how TEXT,                                      -- local|import|name|precise: how dst was found;
                                                  -- external: names an import whose target is not indexed
+  lookup TEXT,                                   -- C++ calls the file left: scopes to look in (JSON)
+  nargs INTEGER                                  -- and their argument count
 );
 CREATE INDEX IF NOT EXISTS refs_name ON refs(name_sid);
 CREATE INDEX IF NOT EXISTS refs_dst ON refs(dst);

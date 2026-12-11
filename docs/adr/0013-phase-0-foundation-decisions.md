@@ -938,3 +938,42 @@ a web page or anything holding the session token.
   the next coverage run measures the file again.
 - Rules out: working executable lines out of the parse tree, and storing every statement line per test.
 
+
+## ADR-41 C++ calls follow `using` and are looked up in the files a file includes
+
+- Status: accepted (2026-12-11). Amends ADR-29, whose "still not modelled" list named both.
+- Problem: a C++ file is parsed alone, so a call it cannot bind in the file (a function only declared in
+  the header it includes, a member defined out of line whose class is in that header) went to the name
+  fallback: low when the name is unique, unbound when it has overloads, even when the header's
+  declarations tell the overloads apart by their argument count. `using` declarations and directives
+  were ignored, so `using namespace geo; length(v)` was never looked up in `geo`.
+- Decision:
+  - The adapter reads `using a::f;` and `using namespace a;` in a namespace, at file level or in a
+    function (anywhere in it, as for its local names; not in a class, where it names a base's members;
+    never `std`). A declaration makes `a::f` a name of `f` in its scope (a function's own come first); a
+    directive makes `a::<name>` a name of every name in the nearest namespace that encloses both the
+    directive and `a`, as C++ does. A name written in a namespace is first taken as one inside it.
+  - A call the file cannot bind keeps the scopes it is looked up in, from the inside out, with the
+    qualified names it may have in each, and its argument count (`refs.lookup`, `refs.nargs`). A scope the
+    file does not define (the class of an out-of-line method) is marked, and a class with a base stops
+    the lookup. Each C++ function symbol keeps the arguments it needs by the defaults that declaration
+    shows and the most it takes (`symbols.least`, `symbols.most`). INDEX_SCHEMA_VERSION 24.
+  - A C++ scope tier (`index/cpp_scope.py`) runs after includes are bound and before the name fallback.
+    It looks in the referring file and all the files it includes, directly or not. The first scope where
+    those files declare or define one of the names decides, as in C++; a marked scope is passed only when
+    those files show it as a namespace or as a class without a base. Among that scope's overloads the one
+    whose parameter count fits (the fewest arguments any of its declarations needs) is taken; two that
+    fit, or two definitions of it, bind nothing. The call is bound, medium, to the definition of that
+    overload wherever it is; with none, to the one definition no declaration pairs with when this is the
+    one declared overload without a definition (ADR-29: one function spelled two ways); else to its
+    declaration. What the tier cannot bind is left to the name fallback, and what it bound before and
+    cannot now is released to it.
+  - An answer depends on the included files and on the definitions of the name anywhere. A pass that
+    changes files decides again the calls in those files and in every file that includes one of them,
+    the calls named like a function those files declare or define, and the calls still unbound; a pass
+    that adds or removes files decides them all. Only changed answers are written.
+- Consequences: calls into headers become medium edges where they were low or missing, and IDs do not
+  change. A call that has a lookup and stays unbound (a library function) is looked at again on every
+  pass, like the name fallback's unbound refs. Lookup ignores where in a scope a `using` stands.
+- Rules out: transitive `using` directives, namespace aliases, argument-dependent lookup, templates and
+  overload choice by parameter type; those stay with a precise indexer (IDX-07).

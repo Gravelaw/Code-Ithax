@@ -229,7 +229,11 @@ def test_overloads_this_file_does_not_show(tmp_path: Path) -> None:
         got = {(s, d, c) for s, d, k, c in store.edge_snapshot() if s.startswith("cpp:src/v.cpp") and k == "calls"}
     finally:
         store.close()
-    assert not any(c == "medium" for _, _, c in got)  # neither call can be told apart in v.cpp alone
+    # v.cpp alone cannot tell either call apart. The header it includes tells the length calls apart by
+    # their argument count (ADR-41): w.cpp's length, not itself. Both dot overloads take one argument.
+    assert {(s, d) for s, d, c in got if c == "medium"} == {
+        ("cpp:src/v.cpp:geo::length#1f16", "cpp:src/w.cpp:geo::length#8b1d")
+    }
     assert ("cpp:src/v.cpp:geo::length#1f16", "cpp:src/v.cpp:geo::length#1f16", "medium") not in got
 
 
@@ -594,7 +598,9 @@ def test_a_declared_overload_in_a_library_keeps_a_call_ambiguous(tmp_path: Path)
         got = {d for s, d, k, _ in store.edge_snapshot() if s.startswith("cpp:main.cpp:main") and k == "calls"}
     finally:
         store.close()
-    assert got == set()  # two declarations without a definition: not one function spelled two ways
+    # Two declarations without a definition: not one function spelled two ways, so never util.cpp's
+    # log(int). The header main.cpp includes declares the overload that fits one argument (ADR-41).
+    assert got == {"cpp:lib.h:log#794c"}
 
 
 def test_declared_library_overloads_make_a_local_pick_low(tmp_path: Path) -> None:

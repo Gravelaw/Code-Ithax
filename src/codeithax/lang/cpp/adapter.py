@@ -14,13 +14,16 @@ name fallback passes over when a definition with the same qualified name exists 
 
 References: calls (``f()``, ``ns::f()``, ``obj.f()``, ``p->f()``, ``this->f()``), ``new``, base classes
 and ``#include``. Calls are resolved in the file by C++ scope rules: the enclosing class and namespaces
-from the inside out, and among overloads the one whose parameter count fits the arguments. Calls into
+from the inside out, with the names ``using`` declarations and directives bring in, and among overloads
+the one whose parameter count fits the arguments. A call the file cannot bind keeps where it is looked up
+for the C++ scope tier, which looks in the files the file includes (``index/cpp_scope.py``, ADR-41). Calls into
 ``std`` are never project code and are not recorded. An include is named as written (``geo/vec.hpp`` or
 ``<vector>``); the import tier binds it to a project file (``index/resolver.py``).
 """
 
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -45,9 +48,7 @@ _CLASSES = {
 }
 _TRANSPARENT = frozenset({"preproc_if", "preproc_ifdef", "preproc_else", "preproc_elif", "preproc_elifdef"})
 _WRAPPERS = frozenset({"pointer_declarator", "reference_declarator", "attributed_declarator"})
-_IGNORED = frozenset(
-    {"comment", "access_specifier", "using_declaration", "friend_declaration", "static_assert_declaration"}
-)
+_IGNORED = frozenset({"comment", "access_specifier", "friend_declaration", "static_assert_declaration"})
 _COMPILE_DB = "compile_commands.json"
 
 
@@ -274,6 +275,9 @@ class _Extractor:
         self._namespaces: set[str] = set()
         self._opened: set[str] = set()  # namespaces already defined (a namespace may be reopened)
         self._names: dict[str, list[_Callable]] = {}
+        # `using` in a namespace (by its name, "" for the file) or a function (by its key): for each,
+        # whether it is a directive (`using namespace a;`) and the name as written.
+        self._usings: dict[str, list[tuple[bool, str]]] = {}
         # Each call or base, with the scope its name is looked up from and its argument count.
         self._pending: list[tuple[Reference, str, int]] = []
 
@@ -347,6 +351,7 @@ class _Extractor:
                 docstring=_doc(outer),
                 body_hash=_body_hash(node) if body else None,
                 overload=overload,
+                arity=(arity[2], arity[1]) if overload else None,
             )
         )
         return key
@@ -399,6 +404,9 @@ class _Extractor:
                 named = item.field_name_for_child(i) == "declarator" and d.type == "type_identifier"
                 if named and _text(d) != tag_name:
                     self._define(item, outer, _join(scope, _text(d)), SymbolKind.TYPE_ALIAS, scope, _text(item))
+        elif t == "using_declaration":
+            if cls is None and not self._collect:  # in a class it names a base's members
+                self._using(item, scope or "")
         elif t == "alias_declaration":
             name = _text(item.child_by_field_name("name"))
             if name:
@@ -460,6 +468,13 @@ class _Extractor:
         qual = key.split("#")[0]
         container = qual.rsplit("::", 1)[0] if "::" in qual else ""
         local = _locals(item)
+        stack = [item]
+        while stack:  # `using` inside the function counts for all of it, like its local names
+            n = stack.pop()
+            if n.type == "using_declaration":
+                self._using(n, key)
+            elif n.type not in {"class_specifier", "struct_specifier", "union_specifier"}:
+                stack.extend(n.named_children)
         for i, part in enumerate(item.children):
             if part.is_named and item.field_name_for_child(i) not in {"type", "declarator"}:
                 self._calls(part, key, container, local)
@@ -547,6 +562,13 @@ class _Extractor:
         if default is not None and not self._collect:  # a member's default initializer
             self._calls(default, cls or scope or "<module>", scope or "")
 
+    def _using(self, item: Node, key: str) -> None:
+        target = next((c for c in item.named_children if c.type in {"identifier", "qualified_identifier"}), None)
+        parts = _name_parts(target)
+        if parts and parts[0] != "std":  # names from the standard library are never project code
+            directive = any(c.type == "namespace" for c in item.children)
+            self._usings.setdefault(key, []).append((directive, "::".join(parts)))
+
     # -- references ----------------------------------------------------------------
     def _include(self, item: Node) -> None:
         path = item.child_by_field_name("path")
@@ -571,6 +593,7 @@ class _Extractor:
         self.facts.references.append(ref)
         if scope is not None:
             nargs = sum(1 for a in args.named_children if a.type != "comment") if args is not None else 0
+            ref.nargs = nargs
             self._pending.append((ref, scope, nargs))
 
     def _calls(self, node: Node, owner: str, scope: str, local: frozenset[str] = frozenset()) -> None:
@@ -603,30 +626,72 @@ class _Extractor:
                     kids.append(fn)  # make()(), (*fp)()
             stack.extend(reversed(kids))
 
+    def _relative(self, here: str, target: str) -> str:
+        """A namespace a ``using`` at ``here`` names: the one inside ``here`` when the file has it."""
+        inner = _join(here, target)
+        return inner if here and target and inner in self._namespaces else target
+
+    def _scopes(self, owner: str, scope: str, name: str) -> list[tuple[str | None, list[str]]]:
+        """Where a name is looked up, from the inside out, each scope with the qualified names the name
+        may have there: declared in it, brought in by a ``using`` declaration in it, or brought in by a
+        ``using`` directive whose names appear in it (the nearest namespace that encloses both the
+        directive and the namespace it names, as in C++). A function's own ``using`` declarations come
+        first, as a block scope (None)."""
+        parts = scope.split("::") if scope else []
+        levels = [_join(*parts[:i]) for i in range(len(parts), -1, -1)]
+        extra: dict[str | None, list[str]] = {}
+        for key, here in [(owner, scope), *((lv, lv) for lv in levels if lv != owner)]:
+            for directive, target in self._usings.get(key, []):
+                if directive:
+                    ns = self._relative(here, target)
+                    hp, tp = (here.split("::") if here else []), ns.split("::")
+                    k = 0
+                    while k < min(len(hp), len(tp)) and hp[k] == tp[k]:
+                        k += 1
+                    extra.setdefault(_join(*hp[:k]), []).append(_join(ns, name))
+                elif "::" not in name and target.rsplit("::", 1)[-1] == name:
+                    head = target.rsplit("::", 1)[0] if "::" in target else ""
+                    full = _join(self._relative(here, head), name)
+                    extra.setdefault(None if key == owner and owner not in levels else here, []).append(full)
+        out: list[tuple[str | None, list[str]]] = [(None, extra[None])] if extra.get(None) else []
+        for lv in levels:
+            out.append((lv, list(dict.fromkeys([_join(lv, name), *extra.get(lv, [])]))))
+        return out
+
     def _resolve_locals(self) -> None:
         """Bind calls and bases to a definition in this file, looking from the innermost scope out; the
         first scope that has the name decides, as in C++. The lookup stops at a class whose members it
-        cannot all see, and the name fallback decides instead."""
+        cannot all see, and later tiers decide instead: a call keeps the scopes it is looked up in
+        (``Reference.lookup``) for the C++ scope tier, which looks in the files the file includes."""
         through: set[int] = set()
         for ref, scope, nargs in self._pending:
-            name = _join(ref.qualifier, ref.name)
-            parts = scope.split("::") if scope else []
-            for i in range(len(parts), -1, -1):
-                here = _join(*parts[:i])
-                found = self._names.get(_join(here, name))
+            groups = self._scopes(ref.src_qualname, scope, _join(ref.qualifier, ref.name))
+            lookup: list[dict[str, object]] = []
+            for here, cands in groups:
+                known = here is None or not here or here in self._classes or here in self._namespaces
+                group: dict[str, object] = {"c": cands}
+                if not known:
+                    group["cls"] = here  # a container the file does not define: the tier checks it
+                elif here in self._based:
+                    group["stop"] = True  # a class with a base: its members may hide the rest
+                lookup.append(group)
+            for here, cands in groups:
+                found = [c for q in cands for c in self._names.get(q, [])]
                 if found and all(c.field for c in found):
                     through.add(id(ref))  # a call through a data member, not of a function
                     break
+                known = here is None or not here or here in self._classes or here in self._namespaces
                 if found:
                     # A class defined in another file may have overloads this file does not show.
-                    seen = not i or here in self._classes or here in self._namespaces
                     fits = [c for c in found if c.least <= nargs and (c.most is None or nargs <= c.most)]
                     one = fits[0] if len(fits) == 1 else None
-                    ok = seen and one is not None and one.defined and one.needs <= nargs
+                    ok = known and one is not None and one.defined and one.needs <= nargs
                     ref.local_target = one.key if ok and one is not None else None
                     break
-                if i and (here in self._based or (here not in self._classes and here not in self._namespaces)):
+                if here and (here in self._based or not known):
                     break  # members we cannot see (a base class, or a class defined in another file) may hide it
+            if ref.local_target is None and id(ref) not in through and ref.kind == EdgeKind.CALLS:
+                ref.lookup = json.dumps(lookup, separators=(",", ":"))
         if through:
             self.facts.references = [r for r in self.facts.references if id(r) not in through]
 

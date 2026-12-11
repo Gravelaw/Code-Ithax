@@ -224,6 +224,7 @@ class JobRow:
 
 
 _CALLABLE = f"({int(SymbolKind.FUNCTION)}, {int(SymbolKind.METHOD)})"  # constants, not values
+_CONTAINERS = (int(SymbolKind.NAMESPACE), int(SymbolKind.CLASS), int(SymbolKind.STRUCT))
 _RUNS = f"({int(SymbolKind.FUNCTION)}, {int(SymbolKind.METHOD)}, {int(SymbolKind.TEST)})"  # code a frame runs
 _FRAMES = f"({int(SymbolKind.FUNCTION)}, {int(SymbolKind.METHOD)}, {int(SymbolKind.TEST)}, {int(SymbolKind.MODULE)})"
 # Symbols a name fallback may bind to: the same name in the same language (JavaScript and TypeScript are
@@ -622,8 +623,9 @@ class Store:
                 new_names.add(name_sid)
                 c.execute(
                     """INSERT OR REPLACE INTO idx.symbols(sid, file_id, kind, name_sid, qualname_sid, parent_sid,
-                       start_line, end_line, start_col, end_col, signature, docstring, body_hash, is_test)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       start_line, end_line, start_col, end_col, signature, docstring, body_hash, is_test,
+                       least, most)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (
                         sid,
                         file_id,
@@ -639,6 +641,8 @@ class Store:
                         d.docstring,
                         d.body_hash,
                         int(d.is_test),
+                        d.arity[0] if d.arity else None,
+                        d.arity[1] if d.arity else None,
                     ),
                 )
                 c.execute(
@@ -675,8 +679,9 @@ class Store:
                     continue
                 target = new_sids.get(r.local_target) if r.local_target else None
                 cur = c.execute(
-                    """INSERT INTO idx.refs(file_id, src, name_sid, qualifier, kind, line, col, args, dst, how)
-                       VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                    """INSERT INTO idx.refs(file_id, src, name_sid, qualifier, kind, line, col, args, dst, how,
+                       lookup, nargs)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (
                         file_id,
                         src,
@@ -688,6 +693,8 @@ class Store:
                         r.args,
                         target,
                         "local" if target is not None else None,
+                        r.lookup,
+                        r.nargs,
                     ),
                 )
                 if target is not None:
@@ -767,6 +774,101 @@ class Store:
                            OR r.id IN (SELECT d.ref_id FROM idx.ref_deps d WHERE d.file_id IN (SELECT id FROM ch)))"""
             )
         return [dict(r) for r in self._own(sql, params)]
+
+    def cpp_scope_refs(self, files: Collection[int] | None, names: Collection[str]) -> list[dict[str, Any]]:
+        """C++ calls with lookup scopes (``Reference.lookup``) for the C++ scope tier: all of them when
+        ``files`` is None; else those in ``files``, those named in ``names``, and the unresolved ones."""
+        sql = """SELECT r.id, r.file_id, r.src, n.s AS name, r.lookup, r.nargs, r.dst, r.how
+                 FROM idx.refs r JOIN idx.strs n ON n.id=r.name_sid WHERE r.lookup IS NOT NULL"""
+        if files is None:
+            return [dict(r) for r in self._own(sql)]
+        out: dict[int, dict[str, Any]] = {}
+        for part, values in (("r.file_id", sorted(files)), ("n.s", sorted(names))):
+            for i in range(0, len(values), 500):
+                chunk = values[i : i + 500]
+                q = f"{sql} AND {part} IN ({','.join('?' * len(chunk))})"
+                out.update((r["id"], dict(r)) for r in self._own(q, chunk))
+        out.update((r["id"], dict(r)) for r in self._own(sql + " AND r.dst IS NULL AND r.how IS NULL"))
+        return list(out.values())
+
+    def cpp_includes(self) -> list[tuple[int, int]]:
+        """(file, included file) for every C++ ``#include`` bound to a project file."""
+        rows = self._own(
+            """SELECT r.file_id, s.file_id FROM idx.refs r JOIN idx.files f ON f.id=r.file_id
+               JOIN idx.symbols s ON s.sid=r.dst WHERE f.lang='cpp' AND r.kind=? AND r.dst IS NOT NULL""",
+            (int(EdgeKind.IMPORTS),),
+        )
+        return [(int(a), int(b)) for a, b in rows]
+
+    def cpp_callables(self, quals: Collection[str]) -> list[tuple[str, int, str, int, bool, int | None, int | None]]:
+        """C++ functions and methods with these qualified names: (qualified name, sid, overload tag, file,
+        whether it has a body, arguments it needs, most it takes)."""
+        out: list[tuple[str, int, str, int, bool, int | None, int | None]] = []
+        values = sorted(quals)
+        for i in range(0, len(values), 500):
+            chunk = values[i : i + 500]
+            out.extend(
+                (q, int(sid), f"#{t.rsplit('#', 1)[1]}" if "#" in t else "", int(fid), body, least, most)
+                for q, sid, t, fid, body, least, most in self._own(
+                    f"""SELECT q.s, s.sid, si.s, s.file_id, s.body_hash IS NOT NULL, s.least, s.most
+                        FROM idx.strs q JOIN idx.symbols s ON s.qualname_sid=q.id JOIN idx.strs si ON si.id=s.sid
+                        JOIN idx.files f ON f.id=s.file_id
+                        WHERE q.s IN ({",".join("?" * len(chunk))}) AND f.lang='cpp' AND s.kind IN {_CALLABLE}""",
+                    chunk,
+                )
+            )
+        return out
+
+    def cpp_containers(self, quals: Collection[str]) -> list[tuple[str, int, int, bool]]:
+        """C++ namespaces, classes and structs with these qualified names: (qualified name, kind, file,
+        whether it has a base class)."""
+        out: list[tuple[str, int, int, bool]] = []
+        values = sorted(quals)
+        for i in range(0, len(values), 500):
+            chunk = values[i : i + 500]
+            out.extend(
+                (q, int(kind), int(fid), bool(based))
+                for q, kind, fid, based in self._own(
+                    f"""SELECT q.s, s.kind, s.file_id,
+                               EXISTS (SELECT 1 FROM idx.refs b WHERE b.src=s.sid AND b.kind=?)
+                        FROM idx.strs q JOIN idx.symbols s ON s.qualname_sid=q.id JOIN idx.files f ON f.id=s.file_id
+                        WHERE q.s IN ({",".join("?" * len(chunk))}) AND f.lang='cpp' AND s.kind IN (?, ?, ?)""",
+                    (int(EdgeKind.INHERITS), *chunk, *_CONTAINERS),
+                )
+            )
+        return out
+
+    def cpp_callable_names(self, paths: Collection[str]) -> set[str]:
+        """Names of the C++ functions and methods defined or declared in these files."""
+        values = sorted(paths)
+        out: set[str] = set()
+        for i in range(0, len(values), 500):
+            chunk = values[i : i + 500]
+            out.update(
+                r[0]
+                for r in self._own(
+                    f"""SELECT DISTINCT n.s FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid
+                        JOIN idx.symbols s ON s.file_id=f.id JOIN idx.strs n ON n.id=s.name_sid
+                        WHERE p.s IN ({",".join("?" * len(chunk))}) AND f.lang='cpp' AND s.kind IN {_CALLABLE}""",
+                    chunk,
+                )
+            )
+        return out
+
+    def file_ids(self, paths: Collection[str]) -> dict[str, int]:
+        values = sorted(paths)
+        out: dict[str, int] = {}
+        for i in range(0, len(values), 500):
+            chunk = values[i : i + 500]
+            out.update(
+                (p, int(fid))
+                for p, fid in self._own(
+                    f"""SELECT p.s, f.id FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid
+                        WHERE p.s IN ({",".join("?" * len(chunk))})""",
+                    chunk,
+                )
+            )
+        return out
 
     def facts_unresolved(self) -> bool:
         """Whether an index pass changed facts and stopped before resolving them."""
