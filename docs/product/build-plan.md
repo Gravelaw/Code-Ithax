@@ -73,10 +73,13 @@ combined graph and code view in the browser app (ADPT-06, #97).
 
 **Frontend lane** (restarted by the owner)
 
-1. Filter bar, rest of VIEW-05: the Tests filter (passing, failing, not run, untested), from
+1. Tests screen, rest (TEST-02, TEST-03, TEST-07): linked symbols in the test inspector from
+   `GET /tests/for` (ADR-33), then coverage and the coverage gaps section once per-test coverage lands.
+   The list, Find tests, Run and live results are built.
+2. Filter bar, rest of VIEW-05: the Tests filter (passing, failing, not run, untested), from
    `GET /tests/status` (ADR-33), not started. Everything else in the bar is
    built, over the graph, the file tree and the inspector lists.
-2. Custom node labels, colours and tooltips (ADPT-07) and bookmarks (ADPT-08): need per-workspace
+3. Custom node labels, colours and tooltips (ADPT-07) and bookmarks (ADPT-08): need per-workspace
    storage in `state.db` and REST from the backend lane first; module clusters (ADPT-01) need the
    clustering on the server.
 
@@ -222,7 +225,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] GoogleTest, Catch2 and CTest adapters with LLVM per-test coverage; gcov fallback
 
-- [ ] Tests screen, inspector Tests tab, Test map graph mode, coverage gaps view
+- [ ] Tests screen (list by file, find and run, live results: done), inspector Tests tab, Test map graph mode, coverage gaps view
 
 - [ ] Live results on the graph; run history and flaky test detection
 

@@ -30,3 +30,41 @@ body {
   padding: var(--space-3);
   outline: none;
 }
+/* A status dot with its word, never colour alone (Index status, Tests). */
+.cx-status-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.cx-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+}
+.cx-dot-pass {
+  background: var(--pass);
+}
+.cx-dot-warn {
+  background: var(--warn);
+}
+.cx-dot-fail {
+  background: var(--fail);
+}
+.cx-dot-neutral {
+  background: var(--edge);
+}
+/* Label and value pairs in an inspector (Index status, Tests). */
+.cx-kv {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-4) 0;
+}
+.cx-kv dt {
+  color: var(--text-muted);
+}
+.cx-kv dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
