@@ -85,7 +85,7 @@ function WorkspaceHealth({ ws }: { ws: string }) {
             <div className="cx-kpi">
               <span className="cx-kpi-label">Notes needing review</span>
               <span className="cx-kpi-value">{fmt.format(h.notes_needing_review)}</span>
-              <span className="cx-faint">in the whole workspace</span>
+              <span className="cx-faint">on symbols {where}</span>
             </div>
           </div>
           {h.cycles.items.length > 0 && (

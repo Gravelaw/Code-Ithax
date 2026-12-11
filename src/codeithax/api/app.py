@@ -51,6 +51,20 @@ class RunTests(BaseModel):
     test_ids: list[str] | None = None
 
 
+class NoteIn(BaseModel):
+    symbol_id: str
+    body: str
+    tags: list[str] = []
+    author: str = ""
+
+
+class NotePatch(BaseModel):
+    body: str | None = None
+    tags: list[str] | None = None
+    status: str | None = None
+    symbol_id: str | None = None  # move the note to another symbol
+
+
 class AgentRunTests(BaseModel):
     test_ids: list[str] | None = None
     symbol_id: str | None = None
@@ -256,6 +270,33 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         waiting for review; each with its first ``limit`` items."""
         return await call(services.project_health, ws, prefix, limit)
 
+    @app.get("/api/v1/ws/{ws}/notes", response_model=m.NotesOut)
+    async def list_notes(
+        ws: str, id: str = "", status: str = "", state: str = "", author: str = "", tag: str = "", prefix: str = ""
+    ) -> dict[str, Any]:
+        """Notes, newest first, narrowed by symbol, status (open, resolved), anchor state (attached, moved,
+        needs_review), author, tag and folder or file (NOTE-06)."""
+        return await call(services.list_notes, ws, id, status, state, author, tag, prefix)
+
+    @app.post("/api/v1/ws/{ws}/notes", response_model=m.NoteOut, status_code=201)
+    async def add_note(ws: str, body: NoteIn) -> dict[str, Any]:
+        """A new open note on a symbol (NOTE-01), anchored by its ID, fingerprint and text (NOTE-02)."""
+        return await call(services.add_note, ws, body.symbol_id, body.body, body.tags, body.author)
+
+    @app.get("/api/v1/ws/{ws}/notes/{note_id}", response_model=m.NoteOut)
+    async def get_note(ws: str, note_id: str) -> dict[str, Any]:
+        return await call(services.get_note, ws, note_id)
+
+    @app.patch("/api/v1/ws/{ws}/notes/{note_id}", response_model=m.NoteOut)
+    async def update_note(ws: str, note_id: str, body: NotePatch) -> dict[str, Any]:
+        """Change a note's text, tags or status, or move it to another symbol (which ends its review)."""
+        return await call(services.update_note, ws, note_id, body.body, body.tags, body.status, body.symbol_id)
+
+    @app.delete("/api/v1/ws/{ws}/notes/{note_id}", status_code=204)
+    async def delete_note(ws: str, note_id: str) -> Response:
+        await call(services.delete_note, ws, note_id)
+        return Response(status_code=204)
+
     @app.get("/api/v1/ws/{ws}/tests/history", response_model=m.TestHistoryOut)
     async def test_history(ws: str, test: str, limit: int = 50) -> dict[str, Any]:
         """One test's runs, newest first, each with the code it ran on, and whether the test is flaky:
@@ -428,9 +469,16 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         min_confidence: str = "low",
         limit: int = 200,
         include_disputed: bool = False,
+        cluster: str | None = None,
     ) -> dict[str, Any]:
-        """Folders or files under a path prefix and the dependencies between them."""
-        return await call(services.module_graph, ws, prefix, level, min_confidence, limit, include_disputed)
+        """Folders, files or module clusters under a path prefix and the dependencies between them;
+        ``cluster`` keeps the files of one cluster."""
+        return await call(services.module_graph, ws, prefix, level, min_confidence, limit, include_disputed, cluster)
+
+    @app.get("/api/v1/ws/{ws}/clusters", response_model=m.ClustersOut)
+    async def clusters(ws: str, prefix: str = "") -> dict[str, Any]:
+        """Module clusters (ADPT-01) with a file under a path prefix, largest first, with their files."""
+        return await call(services.clusters, ws, prefix)
 
     # -- WebSocket (ADR-19): hello/capabilities, request/response, events with seq/since ----------
     RPC: dict[str, Callable[..., Any]] = {
@@ -446,6 +494,7 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         "call_hierarchy": services.call_hierarchy,
         "focus_graph": services.focus_graph,
         "module_graph": services.module_graph,
+        "clusters": services.clusters,
         "file_status": services.file_status,
         "start_index": services.start_index,
         "start_precise": services.start_precise,

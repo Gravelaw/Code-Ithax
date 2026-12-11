@@ -348,7 +348,7 @@ describe("project stats", () => {
     const block = await screen.findByRole("region", { name: "Health" });
     expect(await within(block).findByText("44 files in the project")).toBeTruthy();
     expect(within(block).getByText("1 could not be indexed")).toBeTruthy();
-    expect(within(block).getByText("in the whole workspace")).toBeTruthy();
+    expect(within(block).getByText("on symbols in the project")).toBeTruthy();
     const cycles = within(block).getByRole("list", { name: "Import cycles, largest first" });
     expect(
       within(cycles)

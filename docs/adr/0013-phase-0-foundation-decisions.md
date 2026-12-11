@@ -1149,6 +1149,43 @@ history is slow, so it cannot be redone on every request, and it must not run th
   (finding the top folder, the config check, HEAD).
 - Rules out: zstd for snapshots, and a snapshot on every index pass.
 
+## ADR-43 Module clusters are Louvain communities of a sub-project's file graph, kept by overlap
+
+- Status: accepted (2026-12-11)
+- Problem: the overview of a large project needs groups of files that belong together (ADPT-01), with
+  names a person recognises, that stay the same while the code changes little, without a graph
+  database or a GPL library.
+- Decision:
+  - Clusters are computed per sub-project from the file graph the module graph already counts:
+    calls, imports and inherits of low confidence and up between files of that sub-project,
+    disputed edges left out, each link weighted by the symbol-level edges it stands for. Louvain
+    community detection from networkx (BSD, `graph/clusters.py`) runs with a fixed seed on a graph
+    built in sorted order, so the same input gives the same clusters.
+  - A file linked to more than 50 files and to more than 1 in 50 of its sub-project (whichever is
+    more) is a hub (a shared header or helper): it is left out of community detection, which it slows
+    (10 s to 0.3 s on the 5,300-file C++ benchmark) and blurs, and joins the cluster it has the most
+    link weight to.
+    Files with no links are grouped by folder.
+  - A new cluster takes the id of an old one of the same sub-project when they share at least half of
+    their files (Jaccard), largest overlap first; other clusters get an id from a digest of their
+    files. A cluster is named by its deepest common folder and the word most of its files use in
+    their symbol and file names (letters only, common words left out), made unique per sub-project.
+  - Clusters are stored in `index.db` (`clusters`, INDEX_SCHEMA_VERSION 26) with a digest of the
+    sub-project's files and weighted links, and computed again on request (`/clusters`,
+    `/graph/modules`) only for a sub-project whose digest changed. On the 106,000-line benchmarks the
+    first computation takes 0.6 to 0.7 s and a request that finds them current 0.15 s.
+  - `/graph/modules` gains `level=cluster` (nodes `cluster:<id>` with `name` and `folder`), a `cluster`
+    filter, and `cluster` on file and folder nodes (a folder: the cluster most of its files are in);
+    `GET /clusters?prefix=` lists clusters with their member files.
+- Consequences: clusters follow the index without a job or an event: a request by cluster after a
+  change sees current clusters; file and folder nodes are tagged from the clusters as last computed.
+  "Updated incrementally" is per sub-project: a change in it runs Louvain over that whole
+  sub-project, while other sub-projects keep theirs. Ids live in the disposable `index.db`, so a
+  rebuild (a schema bump) gives clusters new ids. Renames and pins (ADPT-01) are user data and belong in
+  `state.db`; they come in a later change that keeps each one with the member files it was made for and
+  applies it to the cluster that overlaps them most, so they survive a rebuild. Rules out: Leiden and igraph (GPL),
+  clusters that span sub-projects, and computing clusters during an index pass.
+
 ## ADR-44 Health counts: what counts as an import cycle and as unused code
 
 - Status: accepted (2026-12-11). ADR-43 is kept for module clusters (ADPT-01, C++ lane).
@@ -1159,7 +1196,9 @@ history is slow, so it cannot be redone on every request, and it must not run th
 - Decision:
   - A cycle is a strongly connected group of two or more files in the graph of import edges between
     files, at medium confidence or more and not disputed, with both files under the asked folder.
-    Calls and inheritance are left out: a call back into an importer is not a load-order loop.
+    Only imports a file makes when it loads count (from its module symbol); an import inside a
+    function, the usual way to break a load-order loop, does not. Calls and inheritance are left out:
+    a call back into an importer is not a load-order loop.
   - Unused code is a function or method of application code (not a test, not in a test or generated
     file, not a C++ declaration without a body) that nothing in the project uses, as far as the index
     sees: no active edge other than `contains` reaches it (a call, read, reference, test or coverage
@@ -1169,8 +1208,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
     decorated Python definitions (a decorator may register it with a framework) and TypeScript
     declaration files are left out. The list is "possibly unused", for a person to check.
   - Unreadable files are those whose index state is `failed` or that parsed with errors.
-  - Notes needing review count notes whose anchor state is `needs_review` (NOTE-03); there are none
-    until notes are built.
+  - Notes needing review count the notes whose anchor state is `needs_review` (NOTE-03) and whose
+    symbol ID names a file under the asked folder.
   - `GET /stats/health?prefix=&limit=` and MCP `get_project_health` give each count with its first
     `limit` items. They are computed on request from the index, not stored.
 - Consequences: a function called only through a name the index cannot see (`getattr`, a string, a
@@ -1179,3 +1218,37 @@ history is slow, so it cannot be redone on every request, and it must not run th
   extra work, and cost one pass over the edges and the callables under the folder per request.
 - Rules out: storing health counts in stats snapshots (a later decision may add them), cycles through
   calls or inheritance, and treating any public or exported function as used.
+
+## ADR-45 Notes on symbols are kept on them by ID, fingerprint and text likeness after every pass
+
+- Status: accepted (2026-12-11).
+- Problem: NOTE-01 to NOTE-03 ask for notes on symbols that stay attached through edits, moves and
+  renames, and are never lost silently. The `notes` table was in state.db, unused. The architecture
+  names four anchors (ID, fingerprint, block path and text, git renames) but not when re-anchoring runs,
+  what a fingerprint match is when several symbols share a body, or how alike a rename must be.
+- Decision:
+  - A note is on one symbol. It stores the symbol's ID, its fingerprint (the index's body hash, which
+    ignores whitespace and comments) and its text as the file held it when the note was placed. While
+    the symbol stays, each pass that finds its fingerprint changed stores the new fingerprint and text,
+    so a later rename is compared with the latest text.
+  - After every index pass that was not cancelled (an index job, the watcher's whole pass, or its pass
+    over a few changed files, which is complete for those files), each note whose ID the index no
+    longer holds is placed again: on the one symbol of the note's language with its fingerprint (a
+    move); else on the symbol of the old file whose text, each symbol's own name set aside, is most
+    alike, at least 0.8 by `difflib` and with no other as alike, when the stored text has at least 16
+    tokens (a rename, with or without edits; shorter bodies such as `return 1` are too common). Such a
+    note's state becomes `moved`. A note no step places becomes `needs_review`; it is never deleted, and
+    it becomes `attached` again when its ID comes back. A user can move a note to any symbol, which
+    ends a review. Each change of symbol or state publishes `note.anchor_changed`. A failure while
+    re-anchoring is logged and never fails the pass.
+  - REST: `GET /notes` (filters: symbol, status, anchor state, author, tag, folder), `POST /notes`,
+    `GET`, `PATCH` and `DELETE /notes/{id}`. MCP: `list_notes`. Writing notes over MCP waits for the
+    agent policy to cover it (ADR-37), in a later change.
+  - No state.db change: the table had every column needed.
+- Consequences: a note survives an edit, a move with the same body, and a rename in the same file. A
+  rename together with a move to another file, or a heavy rewrite, goes to review. A cancelled pass
+  never moves a note, as its index may be part way. Re-anchoring reads the files of notes whose
+  symbol is gone, and each moved note's text, so its cost follows the notes that lost their symbol.
+- Rules out, for now: notes on inner blocks (block paths and text context), following git renames,
+  likeness against symbols in other files, the `.codeithax/notes` files for git sharing (NOTE-04) and
+  notes over MCP that write.

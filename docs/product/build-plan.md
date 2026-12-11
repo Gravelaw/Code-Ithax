@@ -83,12 +83,20 @@ combined graph and code view in the browser app (ADPT-06, #97).
    folder or file (`GET /tests/summary`, STATS-05, #146). Run history per test and flaky tests, test
    counts by state and per framework, language or folder (TEST-06, STATS-04, ADR-40; MCP
    `get_test_stats`, `get_test_history`; #147). Stats snapshots per commit and their trend (STATS-08,
-   ADR-42, state.db version 8; `GET /stats/trend`, MCP `get_stats_trend`; #151). In review: health
-   counts (STATS-07, ADR-44: import cycles, unused functions, unreadable files, notes needing review;
-   `GET /stats/health`, MCP `get_project_health`) and the #151 minors. Next: Phase 3 notes (NOTE-01 to
-   NOTE-04: CRUD, re-anchoring, needs-review, git sharing), which bookmarks (ADPT-08) anchor through;
-   then labels and bookmarks (ADPT-07/08, state.db version 9). Calls seen in JS and C++ runs stay
-   optional (G2 asks only for pytest's). The JavaScript and C++ test adapters are other lanes' work, on the same interface.
+   ADR-42, state.db version 8; `GET /stats/trend`, MCP `get_stats_trend`; #151). Health counts (STATS-07, ADR-44: import cycles,
+   unused functions, unreadable files, notes needing review; `GET /stats/health`, MCP
+   `get_project_health`; #154). Phase 3 notes, in review: notes on symbols kept on them by ID,
+   fingerprint and text likeness after every pass, needs-review, filters (NOTE-01, -02, -03, -06;
+   ADR-45; REST `/notes`, MCP `list_notes`) with the #154 minors. Next: git sharing as
+   `.codeithax/notes` JSON files (NOTE-04) and MCP `add_note` under the agent policy; notes on inner
+   blocks; then labels and bookmarks (ADPT-07/08). Calls seen in JS and C++ runs stay optional (G2 asks
+   only for pytest's). The JavaScript and C++ test adapters are other lanes' work, on the same interface.
+6. Module clusters on the server (ADPT-01, ADR-43; C++ lane). In review (this PR): Louvain clusters
+   per sub-project stored in `index.db` (INDEX_SCHEMA_VERSION 26) and computed again only when a
+   sub-project's files or links change; `GET /clusters`, `level=cluster` and `cluster=` on
+   `/graph/modules`, `cluster` on file and folder nodes. Next: renames and pins in `state.db` (a
+   version number from the backend lane), the `codeithax://clusters` MCP resource; then the CI change
+   for `scripts/dogfood.py` and `bench_index.py --cpp` (owner's approval).
 
 **JS test lane** (Phase 2, parallel to the backend lane)
 
@@ -139,8 +147,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
    stats snapshots (STATS-08 web) are built. A Health block on Project stats
    (STATS-07 web) is built too. Next: module clusters on the Overview (ADPT-01, below).
 2. Custom node labels, colours and tooltips (ADPT-07) and bookmarks (ADPT-08): need per-workspace
-   storage in `state.db` and REST from the backend lane first; module clusters (ADPT-01) need the
-   clustering on the server.
+   storage in `state.db` and REST from the backend lane first. Module clusters (ADPT-01): the server
+   side is backend item 6 (`/clusters`, `/graph/modules?level=cluster`); next is the Overview by
+   cluster.
 
 ## Repository layout
 
@@ -294,9 +303,9 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 ### Phase 3: Notes, history and error tracing
 
-- [ ] Notes CRUD, markdown editor, tags, status; markers in tree, graph and code gutter
+- [ ] Notes CRUD, markdown editor, tags, status; markers in tree, graph and code gutter (server CRUD and filters: ADR-45)
 
-- [ ] Re-anchoring on every index event: symbol ID, fingerprint, block path, text context
+- [ ] Re-anchoring on every index event: symbol ID, fingerprint, block path, text context (ID, fingerprint and likeness: ADR-45)
 
 - [ ] needs_review queue; git sharing as JSON files in .codeithax/notes
 

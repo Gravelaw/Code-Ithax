@@ -8,6 +8,7 @@ from typing import Any
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.models import Confidence, EdgeKind
+from codeithax.services import notes
 from codeithax.services.workspaces import Workspace
 
 # Names a framework or the language calls without a call the index can see: special methods and `main`.
@@ -76,7 +77,7 @@ def health(ws: Workspace, path_prefix: str, limit: int) -> dict[str, Any]:
     store = ws.store
     links = [
         (a, b)
-        for a, b, _kind, _n, _disputed in store.file_links((EdgeKind.IMPORTS,), Confidence.MEDIUM)
+        for a, b, _kind, _n, _disputed in store.file_links((EdgeKind.IMPORTS,), Confidence.MEDIUM, from_modules=True)
         if _under(a, prefix) and _under(b, prefix)
     ]
     groups = cycles(links)
@@ -114,5 +115,7 @@ def health(ws: Workspace, path_prefix: str, limit: int) -> dict[str, Any]:
             "failed": sum(1 for _p, state, _n in unreadable if state == "failed"),
             "items": [{"path": p, "state": state, "parse_errors": n} for p, state, n in unreadable[:limit]],
         },
-        "notes_needing_review": store.notes_needing_review(),
+        "notes_needing_review": sum(
+            1 for n in store.notes(state="needs_review") if notes.under(n["anchor_symbol"] or "", prefix)
+        ),
     }

@@ -226,8 +226,8 @@ CREATE TABLE suspects (error_id TEXT, symbol_id TEXT, score REAL, reasons TEXT);
 CREATE TABLE hypotheses (id TEXT PRIMARY KEY, error_id TEXT, text TEXT, check_spec TEXT,
   check_job_id TEXT, status TEXT);                    -- pending|confirmed|ruled_out
 
-CREATE TABLE clusters (id TEXT PRIMARY KEY, subproject TEXT, name TEXT, pinned INTEGER,
-  members TEXT, index_gen INTEGER);                -- members: JSON list of file IDs
+CREATE TABLE clusters (id TEXT PRIMARY KEY, subproject TEXT, name TEXT, folder TEXT,
+  members TEXT, input_key TEXT);                   -- index.db (ADR-43); members: JSON list of file paths
 CREATE TABLE flows (id TEXT PRIMARY KEY, entry_symbol TEXT, entry_kind TEXT,  -- main|cli|route|test
   steps TEXT, confirmed_steps INTEGER, index_gen INTEGER);
 CREATE TABLE bookmarks (id TEXT PRIMARY KEY, symbol_id TEXT, category TEXT, comment TEXT,
@@ -341,11 +341,11 @@ These three features share one base: the symbol ID plus the body fingerprint. Bo
 Each note stores four anchors. After every index of a file, the re-anchor step tries them in order and stops at the first match.
 
 1. **Symbol ID.** If the symbol still exists, the note stays. Edits inside the body do not matter.
-2. **Fingerprint.** If the ID is gone, look for a symbol with the same body hash anywhere in the workspace (a move or rename). If none, look for a high token similarity (above 0.8) in the same file or among newly added symbols.
+2. **Fingerprint.** If the ID is gone, look for a symbol with the same body hash anywhere in the workspace (a move): the one symbol of the note's language with it. If none, look for a high token similarity (0.8 or more, the symbol's own name set aside, texts of 16 tokens or more) in the old file (a rename). Built as ADR-45; similarity among symbols added in other files is not.
 3. **Block path and text.** For notes on inner blocks, find the block by its tree path (e.g. `if[2]`), then confirm with the stored text snippet and its prefix and suffix. Use fuzzy match if the path changed.
 4. **Git rename data.** On commit, use `git diff -M` to follow file renames and update the path part of anchors.
 
-If no step matches with confidence, the note's state becomes needs\_review. It is never deleted. The Notes screen has a queue for these.
+If no step matches with confidence, the note's state becomes needs\_review. It is never deleted, and it is attached again when its symbol ID returns or the user moves it. The Notes screen has a queue for these. Steps 3 and 4 are not built yet (ADR-45). Re-anchoring runs after every index pass that was not cancelled, the watcher's too, and publishes `note.anchor_changed`.
 
 ### Change tracking
 
@@ -430,7 +430,7 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/tests/summary?prefix=&group_by= | Test stats (STATS-04, STATS-05): `tests` (counts by state: discovered, runnable, broken; by last result: passed, failed, skipped, error, none; and flaky, ADR-40), `functions`, `tested`, `function_share`, `measured_files`, `executable`, `reached`, `line_share` (a share is null when there is nothing to count); with `group_by` (framework, language or folder) also `groups`, each with its `tests` counts (MCP `get_test_stats`) |
 | GET /ws/{ws}/tests/history?test=&limit= | One test's runs, newest first, each with status, duration, message, start time and `code_rev` (the indexed code it ran on), and `flaky` (TEST-06, ADR-40; MCP `get_test_history`). `GET /tests?last=flaky` lists flaky tests |
 | POST /ws/{ws}/blocks/{id}/run | Run a block with inputs |
-| GET, POST, PATCH, DELETE /ws/{ws}/notes | Notes |
+| GET /ws/{ws}/notes?id=&status=&state=&author=&tag=&prefix=, POST /ws/{ws}/notes, GET, PATCH, DELETE /ws/{ws}/notes/{id} | Notes on symbols: list (newest first, filtered), add (`symbol_id`, `body`, `tags`, `author`), read, edit (`body`, `tags`, `status`, or `symbol_id` to move it), delete (NOTE-01, NOTE-06, ADR-45; MCP `list_notes`) |
 | POST /ws/{ws}/history/walk?limit=, GET /ws/{ws}/history?id=&limit= | Read commits not read before into per-symbol changes, as a `history.walk` job (no trust needed); one symbol's timeline, newest first, followed back past renames and moves, with `walked` (commits read so far) (ADR-38; MCP `walk_history`, `get_history`) |
 | GET /ws/{ws}/diff/{id}?from=&to= | Symbol diff |
 | POST /ws/{ws}/impact | Impact for a symbol or a diff |

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from dataclasses import asdict
 from pathlib import Path, PurePosixPath
 from typing import Any, ClassVar
@@ -14,13 +15,14 @@ from codeithax.core import editor_config
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.events import EventBus
 from codeithax.core.ids import SymbolId, SymbolIdError
+from codeithax.core.logging import get_logger
 from codeithax.core.models import Confidence, EdgeKind, SymbolKind
 from codeithax.index.indexer import IndexReport, default_adapters, index_workspace
 from codeithax.index.upgrade import UpgradeReport, upgrade_calls
 from codeithax.index.watcher import Watcher
 from codeithax.precise.jedi_upgrade import close_helper, safe_for
 from codeithax.runner.jobs import JobContext, JobFailed, JobManager
-from codeithax.services import approvals, editor, health, history, stats, testing, trend
+from codeithax.services import approvals, clusters, editor, health, history, notes, stats, testing, trend
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
 from codeithax.store.repo import FileRow
 
@@ -46,7 +48,11 @@ CAPABILITIES = [
     "tests.run",
     "tests.coverage",
     "history",
+    "notes",
 ]
+
+
+log = get_logger("services")
 
 
 class Services:
@@ -167,11 +173,23 @@ class Services:
         cancelled snapshot the stats of a commit seen for the first time (STATS-08, ADR-42): a pass over a
         few changed files, or a cancelled one, may leave the index part way to the commit. The pass's
         report as a job result."""
+        if not rep.cancelled:
+            self._reanchor(ws)
         if full and not rep.cancelled:
             trend.take(ws, refresh=False)
         if self.precise and rep.written and not self._closing and self._precise_allowed(ws):
             self._submit_precise(ws, rep.written, "system")
         return {k: v for k, v in asdict(rep).items() if k != "written"}
+
+    def _reanchor(self, ws: Workspace) -> None:
+        """Keep notes on their symbols after a pass (NOTE-02); a failure is logged and never fails the pass."""
+        try:
+            changed = notes.reanchor(ws)
+        except Exception:  # re-anchoring is a side effect of the pass: never fail it
+            log.warning("re-anchoring notes failed", exc_info=True)
+            return
+        if changed:
+            self.bus.publish("note.anchor_changed", ws.id, notes=changed)
 
     def start_precise(self, wid: str, started_by: str = "user") -> dict[str, Any]:
         """Upgrade every Python file's call edges with Jedi, as a background job (IDX-07)."""
@@ -695,26 +713,41 @@ class Services:
         min_confidence: str = "low",
         limit: int = 200,
         include_disputed: bool = False,
+        cluster: str | None = None,
     ) -> dict[str, Any]:
-        """Files or folders under ``path_prefix`` and the dependencies between them (calls, imports,
-        inherits), each link counting the symbol-level edges it stands for. Links that leave the
-        prefix are counted on their node as ``external_out``/``external_in``. With more than ``limit``
-        nodes, the ones with the most symbols are kept and ``truncated`` is set."""
-        if level not in {"file", "folder"}:
-            raise CodeIthaxError("bad_request", "level must be 'file' or 'folder'")
+        """Files, folders or module clusters (ADPT-01) under ``path_prefix`` and the dependencies between
+        them (calls, imports, inherits), each link counting the symbol-level edges it stands for. Links
+        that leave the prefix are counted on their node as ``external_out``/``external_in``. With more
+        than ``limit`` nodes, the ones with the most symbols are kept and ``truncated`` is set.
+
+        File and folder nodes carry the ``cluster`` they are in as last computed (a folder: the one most
+        of its files are in); cluster nodes, ids ``cluster:<id>``, carry its ``name`` and ``folder``.
+        ``cluster`` keeps only the files of that cluster."""
+        if level not in {"file", "folder", "cluster"}:
+            raise CodeIthaxError("bad_request", "level must be 'file', 'folder' or 'cluster'")
         floor, limit = self._confidence(min_confidence), max(1, min(limit, 2000))
         prefix = path_prefix.strip("/")
         store = self.workspaces.get(wid).store
+        # Only a view by cluster computes clusters; file and folder nodes are tagged from the stored ones.
+        rows = clusters.ensure(store) if level == "cluster" or cluster is not None else clusters.stored(store)
+        where = clusters.of_files(rows)
+        if cluster is not None and cluster not in {c.id for c in rows}:
+            raise CodeIthaxError("not_found", f"no cluster {cluster}")
 
         def node(path: str) -> str | None:
             if prefix and path != prefix and not path.startswith(prefix + "/"):
                 return None
+            if cluster is not None and where.get(path) != cluster:
+                return None
+            if level == "cluster":
+                return f"cluster:{where[path]}" if path in where else None
             return path if level == "file" else (path.rsplit("/", 1)[0] if "/" in path else ".")
 
         with store.snapshot():
             sizes = store.symbol_counts()
             links = store.file_links(self.GRAPH_KINDS, floor, include_disputed)
         nodes: dict[str, dict[str, Any]] = {}
+        votes: dict[str, Counter[str]] = {}
         for path, n in sizes.items():
             if (key := node(path)) is not None:
                 entry = nodes.setdefault(
@@ -722,6 +755,14 @@ class Services:
                 )
                 entry["files"] += 1
                 entry["symbols"] += n
+                if path in where:
+                    votes.setdefault(key, Counter())[where[path]] += 1
+        named = {f"cluster:{c.id}": c for c in rows}
+        for key, entry in nodes.items():
+            if level == "cluster":
+                entry["name"], entry["folder"] = named[key].name, named[key].folder
+            elif key in votes:
+                entry["cluster"] = min(votes[key].items(), key=lambda kv: (-kv[1], kv[0]))[0]
         truncated = len(nodes) > limit
         if truncated:
             keep = sorted(nodes.values(), key=lambda x: (-x["symbols"], x["id"]))[:limit]
@@ -748,6 +789,11 @@ class Services:
             ],
             "truncated": truncated,
         }
+
+    def clusters(self, wid: str, path_prefix: str = "") -> dict[str, Any]:
+        """The module clusters (ADPT-01) with a file under ``path_prefix``, largest first, with their
+        member files. Computed when the index changed since they were stored (ADR-43)."""
+        return clusters.listing(self.workspaces.get(wid).store, path_prefix.strip("/"))
 
     def file_outline(self, wid: str, path: str) -> dict[str, Any]:
         store = self.workspaces.get(wid).store
@@ -949,10 +995,52 @@ class Services:
 
     def project_health(self, wid: str, path_prefix: str = "", limit: int = 20) -> dict[str, Any]:
         """Health counts under a folder or file: import cycles, functions nothing uses, files that failed
-        to index or parsed with errors, notes waiting for review (STATS-07, ADR-43)."""
+        to index or parsed with errors, notes waiting for review (STATS-07, ADR-44)."""
         ws = self.workspaces.get(wid)
         with ws.store.snapshot():
             return health.health(ws, path_prefix, limit)
+
+    # -- notes (NOTE-01 to NOTE-03, NOTE-06; ADR-45) ----------------------------------------------------
+
+    def list_notes(
+        self,
+        wid: str,
+        symbol_id: str = "",
+        status: str = "",
+        state: str = "",
+        author: str = "",
+        tag: str = "",
+        path_prefix: str = "",
+    ) -> dict[str, Any]:
+        """Notes, newest first, narrowed by symbol, status, anchor state, author, tag and folder."""
+        return notes.listing(self.workspaces.get(wid), symbol_id, status, state, author, tag, path_prefix)
+
+    def add_note(
+        self, wid: str, symbol_id: str, body: str, tags: list[str] | None = None, author: str = "",
+        author_kind: str = "human",
+    ) -> dict[str, Any]:  # fmt: skip
+        """A new open note on a symbol."""
+        self._check_id(symbol_id)
+        return notes.add(self.workspaces.get(wid), symbol_id, body, tags or [], author, author_kind)
+
+    def get_note(self, wid: str, note_id: str) -> dict[str, Any]:
+        return notes.get(self.workspaces.get(wid), note_id)
+
+    def update_note(
+        self, wid: str, note_id: str, body: str | None = None, tags: list[str] | None = None,
+        status: str | None = None, symbol_id: str | None = None,
+    ) -> dict[str, Any]:  # fmt: skip
+        """Change a note's text, tags or status, or move it to another symbol (which ends its review)."""
+        if symbol_id is not None:
+            self._check_id(symbol_id)
+        ws = self.workspaces.get(wid)
+        note = notes.update(ws, note_id, body, tags, status, symbol_id)
+        if symbol_id is not None:
+            self.bus.publish("note.anchor_changed", ws.id, notes=[note_id])
+        return note
+
+    def delete_note(self, wid: str, note_id: str) -> None:
+        notes.delete(self.workspaces.get(wid), note_id)
 
     def test_history(self, wid: str, test_id: str, limit: int = 50) -> dict[str, Any]:
         """One test's runs, newest first, with the code each ran on, and whether it is flaky (TEST-06)."""

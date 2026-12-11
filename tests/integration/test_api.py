@@ -405,3 +405,18 @@ def test_response_literals_match_the_enums() -> None:
     from codeithax.core.models import Confidence
 
     assert set(get_args(EdgeOut.model_fields["confidence"].annotation)) == {c.name.lower() for c in Confidence}
+
+
+def test_clusters_and_the_module_graph_by_cluster(client: TestClient, services: Services, py_small: Path) -> None:
+    wid = _open_and_index(client, services, py_small)
+    listing = client.get(f"/api/v1/ws/{wid}/clusters").json()
+    assert listing["path_prefix"] == "" and listing["clusters"]
+    first = listing["clusters"][0]
+    assert {"id", "name", "subproject", "folder", "files", "symbols", "members"} <= set(first)
+    graph = client.get(f"/api/v1/ws/{wid}/graph/modules", params={"level": "cluster"}).json()
+    assert f"cluster:{first['id']}" in {n["id"] for n in graph["nodes"]}
+    files = client.get(f"/api/v1/ws/{wid}/graph/modules", params={"level": "file", "cluster": first["id"]}).json()
+    assert sorted(n["id"] for n in files["nodes"]) == sorted(first["members"])
+    assert all(n["cluster"] == first["id"] for n in files["nodes"])
+    r = client.get(f"/api/v1/ws/{wid}/graph/modules", params={"level": "file", "cluster": "nope"})
+    assert r.status_code == 404 and r.json()["code"] == "not_found"
