@@ -264,7 +264,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] Live results on the graph; run history and flaky test detection
 
-- [x] MCP tools: get_tests_for, get_code_for_test, coverage_gaps, run_tests, job_status, with approval policy (ADR-37; the UI approvals prompt is a frontend item)
+- [x] MCP tools: get_tests_for, get_code_for_test, coverage_gaps, run_tests, job_status, with approval policy (ADR-37; the UI approvals prompt: Agent requests in the shell)
 
 - [ ] Test stats: counts by state (discovered, runnable, broken) and last result, coverage percentage, health counts, stats snapshots per commit with trend charts; MCP tool get_project_stats
 
