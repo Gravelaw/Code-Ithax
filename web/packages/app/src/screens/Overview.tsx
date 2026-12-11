@@ -7,7 +7,10 @@ import { BOX, layout, type Placed } from "./overview/layout.ts";
 import "./overview/overview.css";
 import { Panes } from "./Panes.tsx";
 
-type Level = "folder" | "file";
+type Level = "folder" | "file" | "cluster";
+/** A module cluster opened from its box (ADPT-01): the view lists all its files, wherever they are, and
+ * going back shows the clusters under the path it was opened from. */
+type OpenCluster = { id: string; name: string; from: string };
 type Confidence = "low" | "medium" | "high";
 const PAD = 24;
 /** A folder opened from its box lists its own files: up to the server cap, then filtered to direct children. */
@@ -61,13 +64,17 @@ export function OverviewScreen() {
   const [asTable, setAsTable] = useState(false);
   const [selected, setSelected] = useState<string>();
   const [pathInput, setPathInput] = useState("");
+  const [cluster, setCluster] = useState<OpenCluster>();
   const graph = useQuery({
-    queryKey: ["modules", ws, prefix, level, direct, minConfidence],
+    queryKey: ["modules", ws, prefix, level, direct, minConfidence, cluster?.id],
     enabled: Boolean(ws),
     // Keep the old graph on screen only while the confidence filter changes: after a drill-down the old
     // nodes would be drawn with the new level and prefix.
     placeholderData: (previous, query) =>
-      query?.queryKey[2] === prefix && query.queryKey[3] === level && query.queryKey[4] === direct
+      query?.queryKey[2] === prefix &&
+      query.queryKey[3] === level &&
+      query.queryKey[4] === direct &&
+      query.queryKey[6] === cluster?.id
         ? previous
         : undefined,
     queryFn: async () => {
@@ -76,7 +83,13 @@ export function OverviewScreen() {
           await api.GET("/api/v1/ws/{ws}/graph/modules", {
             params: {
               path: { ws },
-              query: { prefix, level, min_confidence: minConfidence, ...(direct ? { limit: DIRECT_LIMIT } : {}) },
+              query: {
+                prefix,
+                level,
+                min_confidence: minConfidence,
+                ...(direct || cluster ? { limit: DIRECT_LIMIT } : {}),
+                ...(cluster ? { cluster: cluster.id } : {}),
+              },
             },
           })
         ).data,
@@ -88,9 +101,18 @@ export function OverviewScreen() {
     },
   });
   const drawn = graph.data ? layout(graph.data.nodes, graph.data.edges) : undefined;
+  // Cluster nodes are named by the server; their ids ("cluster:<id>") are not for people.
+  const names = new Map((graph.data?.nodes ?? []).filter((n) => n.name).map((n) => [n.id, n.name as string]));
+  const folderOf = new Map((graph.data?.nodes ?? []).map((n) => [n.id, n.folder ?? ""]));
+  const label = (id: string) => names.get(id) ?? relative(id, prefix);
   const at = new Map((drawn?.placed ?? []).map((p) => [p.id, p]));
   const open = (n: Placed) => {
-    if (level === "folder") {
+    if (level === "cluster") {
+      setCluster({ id: n.id.replace(/^cluster:/, ""), name: names.get(n.id) ?? n.id, from: prefix });
+      setPrefix("");
+      setLevel("file");
+      setSelected(undefined);
+    } else if (level === "folder") {
       setPrefix(n.id === "." ? "" : n.id);
       setLevel("file");
       setDirect(true);
@@ -102,31 +124,49 @@ export function OverviewScreen() {
     setPrefix(p);
     setLevel("folder");
     setDirect(false);
+    setCluster(undefined);
     setSelected(undefined);
   };
   const switchLevel = (l: Level) => {
     setLevel(l);
     setDirect(false);
+    setCluster(undefined);
     setSelected(undefined);
   };
-  const noun = level === "folder" ? "folders" : "files";
+  const backToClusters = () => {
+    if (cluster) setPrefix(cluster.from);
+    switchLevel("cluster");
+  };
+  const noun = level === "folder" ? "folders" : level === "cluster" ? "clusters" : "files";
   const rootFiles = direct && prefix === "";
   const crumbs = prefix ? prefix.split("/") : [];
   return (
     <Panes
       title="Overview"
-      meta={
-        graph.data
-          ? `${graph.data.nodes.length} ${level === "folder" ? "folders" : "files"} · ${drawn?.links.length ?? 0} dependencies`
-          : undefined
+      meta={graph.data ? `${graph.data.nodes.length} ${noun} · ${drawn?.links.length ?? 0} dependencies` : undefined}
+      inspector={
+        <p className="cx-empty">
+          {level === "cluster"
+            ? "Clusters group files that use each other most. Click a cluster to see its files."
+            : "Click a folder to see its files."}{" "}
+          Edge width grows with the number of uses.
+        </p>
       }
-      inspector={<p className="cx-empty">Click a folder to see its files. Edge width grows with the number of uses.</p>}
     >
       <nav aria-label="Path" className="cx-crumbs">
         <button type="button" className="cx-link" onClick={() => goTo("")}>
           Project
         </button>
         {rootFiles && <span> / files in the root</span>}
+        {cluster && (
+          <span>
+            {" / "}
+            <button type="button" className="cx-link" onClick={backToClusters}>
+              Clusters
+            </button>
+            {` / ${cluster.name}`}
+          </span>
+        )}
         {crumbs.map((c, i) => (
           <span key={crumbs.slice(0, i + 1).join("/")}>
             {" / "}
@@ -163,6 +203,7 @@ export function OverviewScreen() {
           options={[
             ["folder", "Folders"],
             ["file", "Files"],
+            ["cluster", "Clusters"],
           ]}
           onChange={switchLevel}
         />
@@ -180,24 +221,34 @@ export function OverviewScreen() {
           {asTable ? "Show as graph" : "Show as table"}
         </ToggleButton>
       </div>
-      {graph.isError && <p className="cx-empty">Could not load the overview. {graph.error.message}</p>}
+      {graph.isError &&
+        (cluster ? (
+          // Clusters are computed again as the code changes, so an opened one can be gone.
+          <p className="cx-empty">
+            Could not load this cluster's files: the clusters may have changed. {graph.error.message}{" "}
+            <button type="button" className="cx-link" onClick={backToClusters}>
+              Show the clusters again
+            </button>
+          </p>
+        ) : (
+          <p className="cx-empty">Could not load the overview. {graph.error.message}</p>
+        ))}
       {drawn && drawn.placed.length === 0 && <p className="cx-empty">Nothing indexed under this path.</p>}
       {graph.data?.truncated && (
         <p className="cx-empty">
-          {direct
-            ? `This folder has more than ${DIRECT_LIMIT} files below it, so some of its own files with the fewest symbols may not be listed.`
-            : level === "folder"
-              ? `Only the ${graph.data.nodes.length} folders with the most symbols are shown. Open a folder in the path, or type a path above, to see the rest.`
-              : `Only the ${graph.data.nodes.length} files with the most symbols are shown. Switch to Folders, or type a folder path above, and open a folder box to see the files in it.`}
+          {direct || cluster
+            ? `This ${cluster ? "cluster" : "folder"} has more than ${DIRECT_LIMIT} files below it, so some of its own files with the fewest symbols may not be listed.`
+            : level === "cluster"
+              ? `Only the ${graph.data.nodes.length} largest clusters are shown. Type a folder path above to see the clusters there.`
+              : level === "folder"
+                ? `Only the ${graph.data.nodes.length} folders with the most symbols are shown. Open a folder in the path, or type a path above, to see the rest.`
+                : `Only the ${graph.data.nodes.length} files with the most symbols are shown. Switch to Folders, or type a folder path above, and open a folder box to see the files in it.`}
         </p>
       )}
       {drawn && drawn.placed.length > 0 && !asTable && (
-        <figure
-          className="cx-overview-canvas"
-          aria-label={`Dependencies between ${level === "folder" ? "folders" : "files"}`}
-        >
+        <figure className="cx-overview-canvas" aria-label={`Dependencies between ${noun}`}>
           <svg width={drawn.width + PAD * 2} height={drawn.height + PAD * 2}>
-            <title>{`${drawn.placed.length} ${level === "folder" ? "folders" : "files"} and ${drawn.links.length} dependencies; the table view lists them`}</title>
+            <title>{`${drawn.placed.length} ${noun} and ${drawn.links.length} dependencies; the table view lists them`}</title>
             <defs>
               <marker id="cx-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
                 <path d="M0 0 L8 4 L0 8 z" className="cx-mk" />
@@ -223,7 +274,7 @@ export function OverviewScreen() {
                     strokeWidth={edgeWidth(l.count)}
                     markerEnd="url(#cx-arrow)"
                   >
-                    <title>{`${l.src} uses ${l.dst}: ${l.count} (${l.kinds.join(", ")})`}</title>
+                    <title>{`${label(l.src)} uses ${label(l.dst)}: ${l.count} (${l.kinds.join(", ")})`}</title>
                   </path>
                 );
               })}
@@ -232,12 +283,14 @@ export function OverviewScreen() {
                   <button
                     type="button"
                     className={n.id === selected ? "cx-mod cx-mod-sel" : "cx-mod"}
-                    aria-label={`${n.id}: ${plural(n.files, "file")}, ${plural(n.symbols, "symbol")}`}
+                    aria-label={`${names.get(n.id) ?? n.id}: ${plural(n.files, "file")}, ${plural(n.symbols, "symbol")}`}
                     aria-pressed={level === "file" ? n.id === selected : undefined}
-                    title={n.id}
+                    title={
+                      names.has(n.id) ? `${names.get(n.id)}, in ${folderOf.get(n.id) || "the project root"}` : n.id
+                    }
                     onClick={() => open(n)}
                   >
-                    <span className="cx-mod-name">{relative(n.id, prefix)}</span>
+                    <span className="cx-mod-name">{label(n.id)}</span>
                     <span className="cx-mod-meta">
                       {plural(n.files, "file")} · {plural(n.symbols, "symbol")}
                     </span>
@@ -267,8 +320,8 @@ export function OverviewScreen() {
               .sort((x, y) => y.count - x.count)
               .map((l) => (
                 <tr key={`${l.src}>${l.dst}`}>
-                  <td className="cx-mono">{l.src}</td>
-                  <td className="cx-mono">{l.dst}</td>
+                  <td className="cx-mono">{names.get(l.src) ?? l.src}</td>
+                  <td className="cx-mono">{names.get(l.dst) ?? l.dst}</td>
                   <td>{l.kinds.join(", ")}</td>
                   <td className="cx-num">{l.count}</td>
                 </tr>
