@@ -1,0 +1,34 @@
+[
+  {
+    "name": "geometry > computes area",
+    "file": "/work/proj/test/geometry.test.js",
+    "location": {
+      "line": 4,
+      "column": 3
+    }
+  },
+  {
+    "name": "geometry > perimeter > of a square",
+    "file": "/work/proj/test/geometry.test.js",
+    "location": {
+      "line": 9,
+      "column": 5
+    }
+  },
+  {
+    "name": "geometry > perimeter > fails",
+    "file": "/work/proj/test/geometry.test.js",
+    "location": {
+      "line": 13,
+      "column": 5
+    }
+  },
+  {
+    "name": "area(%i, %i) = %i",
+    "file": "/work/proj/test/geometry.test.js",
+    "location": {
+      "line": 19,
+      "column": 34
+    }
+  }
+]

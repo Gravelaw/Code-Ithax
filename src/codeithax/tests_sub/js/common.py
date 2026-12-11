@@ -1,0 +1,267 @@
+"""Shared parts of the Vitest, Jest and Mocha adapters (TEST-01, TEST-03, TEST-05).
+
+The adapters return facts: the commands to run and parsers for what the runners write. They never
+run anything themselves, so the caller decides trust (ADR-18) and limits (runner.limits).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from pathlib import Path, PurePath, PurePosixPath
+from typing import Any
+
+from codeithax.lang.base import CoverageData, TestCase, TestResult
+
+TITLE_SEP = " > "
+
+
+@dataclass(frozen=True, slots=True)
+class Command:
+    """One runner invocation. `report` is the file the runner writes its JSON to (relative to
+    the scratch folder the caller passes in), `coverage_dir` the folder for coverage-final.json.
+    `env` is added to the caller's filtered environment: CI=true stops watch mode, prompts and
+    snapshot writes in all three runners."""
+
+    argv: list[str]
+    cwd: Path
+    report: Path | None = None
+    coverage_dir: Path | None = None
+    env: dict[str, str] = field(default_factory=lambda: {"CI": "true"})
+
+
+def load_json(raw: bytes | str) -> Any:
+    """Parse a report file. Raises ValueError when it is not JSON (a crashed runner)."""
+    return json.loads(raw)
+
+
+_DRIVE = re.compile(r"^/?([A-Za-z]):/")
+
+
+def rel_path(path: str, root: PurePath) -> str | None:
+    """The POSIX path of `path` relative to `root`, or None when it lies outside or in node_modules.
+    Windows paths (`C:\\x`, `file:///C:/x`) compare with the drive letter in any case."""
+    p = (path[7:] if path.startswith("file://") else path).replace("\\", "/")
+    r = root.as_posix().replace("\\", "/")
+    m, rm = _DRIVE.match(p), _DRIVE.match(r)
+    if m:
+        p = m.group(1).lower() + ":/" + p[m.end() :]
+    if rm:
+        r = rm.group(1).lower() + ":/" + r[rm.end() :]
+    if m or p.startswith("/"):
+        prefix = r.rstrip("/") + "/"
+        if not p.startswith(prefix):
+            return None
+        p = p[len(prefix) :]
+    rel = PurePosixPath(p)
+    if "node_modules" in rel.parts or ".." in rel.parts:
+        return None
+    return rel.as_posix()
+
+
+def test_id(file: str, titles: list[str] | tuple[str, ...]) -> str:
+    """`test/a.test.ts::outer > inner > name`, stable across runs of the same source."""
+    return f"{file}::{TITLE_SEP.join(titles)}"
+
+
+# printf-style tokens (`%#` row index from 0, `%$` from 1, `%p` Jest's pretty-format) and
+# `$name` / `${a.b}` interpolations that test.each fills in per row.
+_EACH_TOKEN = re.compile(r"%[sdifjoOcp#$]|\$\{[^}]*\}|\$[A-Za-z_][\w.]*")
+
+
+_JS_SPECIAL = re.compile(r"[\\^$.*+?()[\]{}|/]")
+
+
+def js_escape(text: str) -> str:
+    """Escape for a JavaScript RegExp, also valid in Python's `re`. Only syntax characters are
+    escaped: an identity escape such as `\\#` is an error in a JavaScript `u`-flag pattern."""
+    return _JS_SPECIAL.sub(lambda m: "\\" + m.group(0), text)
+
+
+def _title_regex(title: str) -> str:
+    """A regex for one title; test.each placeholders match any text, `%%` a literal `%`."""
+    parts = []
+    for chunk in title.split("%%"):
+        pos, pieces = 0, []
+        for m in _EACH_TOKEN.finditer(chunk):
+            pieces.append(js_escape(chunk[pos : m.start()]) + ".*?")
+            pos = m.end()
+        pieces.append(js_escape(chunk[pos:]))
+        parts.append("".join(pieces))
+    return "%".join(parts)
+
+
+def name_pattern(cases: list[TestCase] | list[list[str]], seps: tuple[str, ...] = (TITLE_SEP, " ")) -> str:
+    """One anchored regex for the full names of the given tests (title lists). Runners join
+    titles with " > " (Vitest 4+) or a space (Jest, Mocha, older Vitest): both are accepted."""
+    sep = "(?:" + "|".join(js_escape(s) for s in seps) + ")"
+    alts = []
+    for c in cases:
+        titles = titles_of(c) if isinstance(c, TestCase) else c
+        alts.append(sep.join(_title_regex(t) for t in titles))
+    return "^(?:" + "|".join(alts) + ")$"
+
+
+def titles_of(case: TestCase) -> list[str]:
+    return case.id.split("::", 1)[1].split(TITLE_SEP) if "::" in case.id else [case.name]
+
+
+def split_failure(text: str) -> tuple[str, str | None]:
+    """Split a failure message into the message and the stack (from the first `    at ` line)."""
+    m = re.search(r"^\s+at ", text, re.MULTILINE)
+    if not m:
+        return text.strip(), None
+    return text[: m.start()].strip(), text[m.start() :].rstrip() or None
+
+
+STATUS = {
+    "passed": "passed",
+    "failed": "failed",
+    "pending": "skipped",
+    "skipped": "skipped",
+    "todo": "skipped",
+    "disabled": "skipped",
+    "focused": "passed",
+}
+
+
+def assertion_results(data: dict[str, Any], root: Path) -> list[TestResult]:
+    """Results from a Jest-shaped report (Jest `--json`, Vitest `--reporter=json`), one per test,
+    plus an `error` result with the file as its ID for a file that failed to load."""
+    out: list[TestResult] = []
+    for suite in data.get("testResults", []):
+        file = rel_path(str(suite.get("name", "")), root)
+        if file is None:
+            continue
+        asserts = suite.get("assertionResults") or []
+        if not asserts and suite.get("status") == "failed":
+            msg, stack = split_failure(str(suite.get("message") or "test file failed to load"))
+            out.append(TestResult(test_id=file, status="error", message=msg, stack=stack))
+            continue
+        for a in asserts:
+            tid = test_id(file, [*a.get("ancestorTitles", []), a.get("title", "")])
+            res = TestResult(
+                test_id=tid,
+                status=STATUS.get(str(a.get("status")), "error"),
+                duration_ms=round(a.get("duration") or 0),
+            )
+            fails = a.get("failureMessages") or []
+            if fails:
+                res.message, res.stack = split_failure(str(fails[0]))
+            out.append(res)
+    return out
+
+
+def make_case(framework: str, file: str, titles: list[str], line: int | None) -> TestCase:
+    return TestCase(id=test_id(file, titles), framework=framework, file=file, line=line, name=titles[-1])
+
+
+def istanbul_lines(data: dict[str, Any], root: Path) -> CoverageData:
+    """Covered lines per file from an Istanbul `coverage-final.json` (all three runners write it).
+
+    A line counts as covered when a statement that starts on it ran, as Istanbul's own line
+    summary counts. Files outside `root` and in node_modules are dropped."""
+    out: CoverageData = {}
+    for key, entry in data.items():
+        if not isinstance(entry, dict):
+            continue
+        file = rel_path(str(entry.get("path") or key), root)
+        if file is None:
+            continue
+        smap = entry.get("statementMap") or {}
+        counts = entry.get("s") or {}
+        lines = {
+            int(loc["start"]["line"])
+            for sid, loc in smap.items()
+            if counts.get(sid, 0) > 0 and loc.get("start", {}).get("line") is not None
+        }
+        if lines:
+            out[file] = sorted(lines)
+    return out
+
+
+def package_json(root: Path) -> dict[str, Any]:
+    try:
+        data = json.loads((root / "package.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def uses(root: Path, package: str, configs: tuple[str, ...]) -> bool:
+    """True when the project depends on `package` or has one of its config files."""
+    pkg = package_json(root)
+    for section in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
+        deps = pkg.get(section)
+        if isinstance(deps, dict) and package in deps:
+            return True
+    if package in pkg:  # "jest": {...} or "mocha": {...} config keys
+        return True
+    return any((root / c).is_file() for c in configs)
+
+
+class RunnerMissing(LookupError):
+    """The project has no copy of the runner. Code-Ithax never installs or downloads one."""
+
+
+def bin_argv(root: Path, package: str, top: Path | None = None) -> list[str]:
+    """`node <entry>` for the project's own copy of a runner (TEST-08): the nearest
+    node_modules/<package> from `root` up to `top` (the workspace root, where workspaces hoist
+    it), its entry point read from the `bin` of its package.json. Starting the entry with node,
+    not the .bin shim, keeps cmd.exe out on Windows, where a `.cmd` shim would read `^ | % &`
+    in a name filter as its own syntax. Raises RunnerMissing when no copy is found."""
+    dirs = [root]
+    if top is not None and root.is_relative_to(top):
+        dirs += [p for p in root.parents if p.is_relative_to(top)]
+    for d in dirs:
+        pkg_dir = d / "node_modules" / package
+        meta = package_json(pkg_dir)
+        entry = meta.get("bin")
+        if isinstance(entry, dict):
+            entry = entry.get(package)
+        if isinstance(entry, str) and (pkg_dir / entry).is_file():
+            return ["node", str(pkg_dir / entry)]
+    raise RunnerMissing(f"{package} is not installed in this project (node_modules/{package})")
+
+
+def matches(case: TestCase, result_id: str) -> bool:
+    """True when a reported test is `case` or one row of it, when `case` is a test.each template."""
+    if result_id == case.id:
+        return True
+    prefix = case.file + "::"
+    rx = re.compile(name_pattern([titles_of(case)], seps=(TITLE_SEP,)))
+    return result_id.startswith(prefix) and rx.match(result_id[len(prefix) :]) is not None
+
+
+_RANK = {"error": 3, "failed": 2, "passed": 1, "skipped": 0}
+
+
+def select(results: list[TestResult], wanted: list[TestCase]) -> list[TestResult]:
+    """The results for the tests that were asked for, one each, in the order asked.
+
+    A name filter reports the file's other tests as skipped, so those are dropped. A test.each
+    template matches each of its rows: they fold into one result (the worst status, the summed
+    duration, the first failure). A file that failed to load fails each of its tests, and a test
+    the runner did not report at all is an `error`, so a crash never reads as a pass."""
+    by_id = {r.test_id: r for r in results}
+    out: list[TestResult] = []
+    for case in wanted:
+        hits = [by_id[case.id]] if case.id in by_id else [r for r in results if matches(case, r.test_id)]
+        if not hits and case.file in by_id:  # the whole file failed to load
+            broken = by_id[case.file]
+            hits = [TestResult(case.id, "error", 0, broken.message, broken.stack)]
+        if not hits:
+            out.append(TestResult(case.id, "error", 0, f"{case.framework} did not report this test"))
+            continue
+        worst = max(hits, key=lambda r: _RANK.get(r.status, 3))
+        out.append(
+            TestResult(
+                test_id=case.id,
+                status=worst.status,
+                duration_ms=sum(r.duration_ms for r in hits),
+                message=worst.message,
+                stack=worst.stack,
+            )
+        )
+    return out

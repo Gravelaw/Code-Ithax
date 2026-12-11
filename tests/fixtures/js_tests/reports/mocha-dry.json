@@ -1,0 +1,81 @@
+{
+  "stats": {
+    "suites": 2,
+    "tests": 4,
+    "passes": 3,
+    "pending": 1,
+    "failures": 0,
+    "start": "2026-12-11T03:12:12.566Z",
+    "end": "2026-12-11T03:12:12.567Z",
+    "duration": 1
+  },
+  "tests": [
+    {
+      "title": "computes area",
+      "fullTitle": "geometry computes area",
+      "file": "/work/proj/mtest/geometry.spec.js",
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "of a square",
+      "fullTitle": "geometry perimeter of a square",
+      "file": "/work/proj/mtest/geometry.spec.js",
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "skipped one",
+      "fullTitle": "geometry perimeter skipped one",
+      "file": "/work/proj/mtest/geometry.spec.js",
+      "currentRetry": 0,
+      "err": {}
+    },
+    {
+      "title": "fails",
+      "fullTitle": "geometry perimeter fails",
+      "file": "/work/proj/mtest/geometry.spec.js",
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    }
+  ],
+  "pending": [
+    {
+      "title": "skipped one",
+      "fullTitle": "geometry perimeter skipped one",
+      "file": "/work/proj/mtest/geometry.spec.js",
+      "currentRetry": 0,
+      "err": {}
+    }
+  ],
+  "failures": [],
+  "passes": [
+    {
+      "title": "computes area",
+      "fullTitle": "geometry computes area",
+      "file": "/work/proj/mtest/geometry.spec.js",
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "of a square",
+      "fullTitle": "geometry perimeter of a square",
+      "file": "/work/proj/mtest/geometry.spec.js",
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "fails",
+      "fullTitle": "geometry perimeter fails",
+      "file": "/work/proj/mtest/geometry.spec.js",
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    }
+  ]
+}
