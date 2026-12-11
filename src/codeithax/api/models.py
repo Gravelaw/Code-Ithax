@@ -371,6 +371,37 @@ class SuspectsOut(BaseModel):
     items: list[SuspectOut]
 
 
+class ErrorGraphNodeOut(BaseModel):
+    id: str
+    name: str
+    kind: str
+    path: str
+    parent: str | None
+    role: str  # path | caller | data | test
+    step: int | None  # place on the path, 0 where the trace enters the project; None off the path
+    line: int | None  # on the path: the frame's line (the call it makes, or where it raised)
+
+
+class ErrorGraphEdgeOut(BaseModel):
+    src: str
+    dst: str
+    kind: str
+    confidence: str | None  # None for a path step the index has no edge for
+    resolver: str  # "trace" when only the trace shows the call
+    line: int | None
+    disputed: bool
+    on_path: bool
+    indexed: bool  # False: the trace shows this call and the index has no edge for it
+
+
+class ErrorGraphOut(BaseModel):
+    error_id: str
+    path: list[str]  # symbol IDs, outermost first; the last raised the error
+    nodes: list[ErrorGraphNodeOut]
+    edges: list[ErrorGraphEdgeOut]
+    truncated: bool  # some path symbol had more than ``around`` callers, data or tests
+
+
 class TracedErrorOut(ErrorOut):
     repeated: bool  # counted as a repeat of an earlier error with the same path
     suspects: list[SuspectOut]  # the first 5; GET /errors/{id}/suspects for more (TRACE-05)

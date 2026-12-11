@@ -1122,6 +1122,159 @@
         ],
         "type": "object"
       },
+      "ErrorGraphEdgeOut": {
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "disputed": {
+            "type": "boolean"
+          },
+          "dst": {
+            "type": "string"
+          },
+          "indexed": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "on_path": {
+            "type": "boolean"
+          },
+          "resolver": {
+            "type": "string"
+          },
+          "src": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "src",
+          "dst",
+          "kind",
+          "confidence",
+          "resolver",
+          "line",
+          "disputed",
+          "on_path",
+          "indexed"
+        ],
+        "type": "object"
+      },
+      "ErrorGraphNodeOut": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "path",
+          "parent",
+          "role",
+          "step",
+          "line"
+        ],
+        "type": "object"
+      },
+      "ErrorGraphOut": {
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorGraphEdgeOut"
+            },
+            "type": "array"
+          },
+          "error_id": {
+            "type": "string"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorGraphNodeOut"
+            },
+            "type": "array"
+          },
+          "path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "error_id",
+          "path",
+          "nodes",
+          "edges",
+          "truncated"
+        ],
+        "type": "object"
+      },
       "ErrorIn": {
         "properties": {
           "source": {
@@ -5362,6 +5515,80 @@
           }
         },
         "summary": "Get Error"
+      }
+    },
+    "/api/v1/ws/{ws}/errors/{error_id}/graph": {
+      "get": {
+        "description": "An error's path on the graph (TRACE-04, ADR-53): its mapped symbols from where the trace enters\nthe project to the one that raised it, joined by the index's call edges or, where the index has\nnone, by a call only the trace shows; and up to ``around`` (0 to 20) callers, data and tests beside\neach path symbol.",
+        "operationId": "error_graph_api_v1_ws__ws__errors__error_id__graph_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "error_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "around",
+            "required": false,
+            "schema": {
+              "default": 5,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_confidence",
+            "required": false,
+            "schema": {
+              "default": "low",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_disputed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorGraphOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Error Graph"
       }
     },
     "/api/v1/ws/{ws}/errors/{error_id}/suspects": {

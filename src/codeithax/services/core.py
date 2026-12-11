@@ -27,6 +27,7 @@ from codeithax.services import (
     bookmarks,
     clusters,
     editor,
+    error_graph,
     errors,
     flows,
     health,
@@ -1252,6 +1253,16 @@ class Services:
         ws = self.workspaces.get(wid)
         with ws.store.snapshot():
             return suspects.suspects(ws, error_id, limit)
+
+    def error_graph(
+        self, wid: str, error_id: str, around: int = 5, min_confidence: str = "low", include_disputed: bool = False
+    ) -> dict[str, Any]:
+        """An error's path on the graph, from where the trace enters the project to the symbol that raised
+        it, with up to ``around`` callers, data and tests beside each path symbol (TRACE-04, ADR-53)."""
+        floor = self._confidence(min_confidence)
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return error_graph.graph(ws, error_id, around, floor, include_disputed)
 
     def list_errors(self, wid: str, limit: int = 100, offset: int = 0) -> dict[str, Any]:
         return errors.listing(self.workspaces.get(wid), limit, offset)
