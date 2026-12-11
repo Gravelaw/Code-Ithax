@@ -200,3 +200,31 @@ def test_coverage_links_tests_to_the_code_they_ran(project: Path, services: Serv
         ("py:test_calc.py:test_add", "py:calc.py:add"),
         ("js:t/a.test.js:<module>", "js:twice.js:twice"),
     }
+
+
+def test_coverage_of_one_js_test_is_not_given_to_its_siblings(
+    project: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (project / "twice.js").write_text(JS + "export function half(x) {\n  return x / 2;\n}\n")
+    (project / "t").mkdir()
+    (project / "t" / "a.test.js").write_text("import { half, twice } from '../twice.js';\n")
+    cases = [Case("t/a.test.js::twice", "jest", "t/a.test.js", 1), Case("t/a.test.js::half", "jest", "t/a.test.js", 2)]
+    monkeypatch.setattr(FakeJest, "discover", lambda self, p, o=None: cases)
+    runs = {"t/a.test.js::twice": {"twice.js": [2]}, "t/a.test.js::half": {"twice.js": [5]}}
+    monkeypatch.setattr(FakeJest, "run_with_coverage", lambda self, p, test, o: runs[test.id])
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    _done(
+        services,
+        wid,
+        services.start_test_coverage(wid, ["jest:t/a.test.js::twice", "jest:t/a.test.js::half"])["job_id"],
+    )
+    # Both covers edges start at the file's module (JS tests have no symbol), yet each test keeps its own.
+    assert [t["id"] for t in services.tests_for(wid, "js:twice.js:twice")["items"]] == ["jest:t/a.test.js::twice"]
+    links = services.test_links(wid, "jest:t/a.test.js::half")["items"]
+    assert [(i["id"], i["link_types"]) for i in links] == [("js:twice.js:half", ["coverage"])]
+    store = services.workspaces.get(wid).store
+    store.record_test_result("r", "jest:t/a.test.js::half", "failed", 1, "no", None, "2026-12-11T00:00:01")
+    status = services.test_status(wid)["symbols"]
+    assert status["js:twice.js:half"] == "failing" and status["js:twice.js:twice"] == "not_run"

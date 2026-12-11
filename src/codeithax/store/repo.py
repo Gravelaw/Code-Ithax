@@ -1596,6 +1596,20 @@ class Store:
                 [(test_id, sid, pack_lines(lines), ratio, run_id) for sid, lines, ratio in links],
             )
 
+    def coverage_pairs(self, symbol_id: str | None = None, test_id: str | None = None) -> list[tuple[str, str]]:
+        """(test id, symbol id) for each stored coverage row of a discovered test and an indexed symbol,
+        all or for one symbol or one test: coverage is per test, never widened to its file."""
+        sql = """SELECT cl.test_id, cl.symbol_id FROM coverage_links cl JOIN tests t ON t.id=cl.test_id
+                 JOIN idx.strs s ON s.s=cl.symbol_id JOIN idx.symbols sy ON sy.sid=s.id WHERE 1=1"""
+        params: list[str] = []
+        if symbol_id is not None:
+            sql += " AND cl.symbol_id=?"
+            params.append(symbol_id)
+        if test_id is not None:
+            sql += " AND cl.test_id=?"
+            params.append(test_id)
+        return [(r[0], r[1]) for r in self._read(sql, params)]
+
     def coverage_of(self, test_id: str) -> list[tuple[str, list[int], float, str]]:
         """One test's coverage as (symbol id, lines, line ratio, run id), by symbol id."""
         rows = self._read(

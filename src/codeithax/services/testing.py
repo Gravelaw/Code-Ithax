@@ -359,8 +359,13 @@ def status_map(ws: Workspace) -> dict[str, Any]:
     also when their links stand for no discovered test."""
     by_symbol, by_file = _tests_by_source(ws)
     linked: dict[str, list[TestInfo]] = {}
-    for src, path, dst, _, _ in ws.store.test_links():
-        linked.setdefault(dst, []).extend(_linked(src, path, by_symbol, by_file))
+    for src, path, dst, _, how in ws.store.test_links():
+        if how != "coverage":  # coverage is per test: from its rows below, never widened to a file
+            linked.setdefault(dst, []).extend(_linked(src, path, by_symbol, by_file))
+    tests = {t.id: t for ts in by_file.values() for t in ts}
+    for test_id, dst in ws.store.coverage_pairs():
+        if test_id in tests:
+            linked.setdefault(dst, []).append(tests[test_id])
     return {"symbols": {dst: _status(ts) for dst, ts in sorted(linked.items()) if ts}}  # no test found: untested
 
 
@@ -374,11 +379,14 @@ def tests_for(ws: Workspace, symbol_id: str) -> dict[str, Any]:
     by_symbol, by_file = _tests_by_source(ws)
     best: dict[str, tuple[int, TestInfo]] = {}
     types: dict[str, set[str]] = {}
-    for src, path, _, conf, how in ws.store.test_links(symbol_id):
-        for t in _linked(src, path, by_symbol, by_file):
-            if RANK[conf] > best.get(t.id, (0, t))[0]:
-                best[t.id] = (RANK[conf], t)
-            types.setdefault(t.id, set()).add(how)
+    found = [(t, conf, how) for src, path, _, conf, how in ws.store.test_links(symbol_id) if how != "coverage"
+             for t in _linked(src, path, by_symbol, by_file)]  # fmt: skip
+    tests = {t.id: t for ts in by_file.values() for t in ts}
+    found += [(tests[tid], "high", "coverage") for tid, _ in ws.store.coverage_pairs(symbol_id) if tid in tests]
+    for t, conf, how in found:
+        if RANK[conf] > best.get(t.id, (0, t))[0]:
+            best[t.id] = (RANK[conf], t)
+        types.setdefault(t.id, set()).add(how)
     items = sorted(best.values(), key=lambda b: (b[1].file or "", b[1].line or 0, b[1].id))
     return {"items": [{**_item(t), "link_confidence": _NAMES[r], "link_types": sorted(types[t.id])} for r, t in items]}
 
@@ -413,10 +421,12 @@ def links_of(ws: Workspace, test_id: str) -> dict[str, Any]:
     sources = set(_stands_for(t))
     best: dict[str, int] = {}
     types: dict[str, set[str]] = {}
-    for src, path, dst, conf, how in ws.store.test_links():
-        if src in sources or (src.endswith(":<module>") and t.file is not None and path == t.file):
-            best[dst] = max(best.get(dst, 0), RANK[conf])
-            types.setdefault(dst, set()).add(how)
+    pairs = [(dst, conf, how) for src, path, dst, conf, how in ws.store.test_links() if how != "coverage" and (
+        src in sources or (src.endswith(":<module>") and t.file is not None and path == t.file))]  # fmt: skip
+    pairs += [(dst, "high", "coverage") for _, dst in ws.store.coverage_pairs(test_id=test_id)]
+    for dst, conf, how in pairs:
+        best[dst] = max(best.get(dst, 0), RANK[conf])
+        types.setdefault(dst, set()).add(how)
     items = []
     for dst, r in best.items():
         sym = ws.store.get_symbol(dst)
