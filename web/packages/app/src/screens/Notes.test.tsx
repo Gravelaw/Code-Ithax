@@ -1,5 +1,5 @@
 import { createApiClient } from "@codeithax/api-client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -143,8 +143,28 @@ describe("notes", () => {
     await user.click(within(inspector).getByRole("button", { name: "Delete" }));
     await user.click(within(inspector).getByRole("button", { name: "Delete this note for good" }));
     await waitFor(() => expect(seen.some((s) => s.method === "DELETE" && s.url.pathname.endsWith("/n1"))).toBe(true));
+    // The deleted note leaves the inspector and the address.
+    await waitFor(() => expect(within(inspector).queryByRole("article")).toBeNull());
+    expect(history.location.search).not.toContain("note=");
+    expect(within(inspector).getByText(/Select a note to read it/)).toBeTruthy();
     await user.click(screen.getByRole("radio", { name: "All" }));
     await waitFor(() => expect(within(list).queryByRole("button", { name: /Note n1/ })).toBeNull());
+  });
+
+  it("drops a note from the inspector once it is deleted elsewhere", async () => {
+    // n3 is resolved, so the Open list leaves it out and the inspector reads it on its own.
+    const { notes } = app([note("n1"), note("n3", { status: "resolved" })], "/notes?note=n3");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    expect(await within(inspector).findByRole("button", { name: "Reopen" })).toBeTruthy();
+    notes.splice(
+      notes.findIndex((n) => n.id === "n3"),
+      1,
+    );
+    // Read again (as on returning to the window): the note is gone, so its last copy is not shown.
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await waitFor(() => expect(within(inspector).queryByRole("article")).toBeNull());
+    focusManager.setFocused(undefined);
   });
 
   it("shows a note that needs review with its banner, and opens its symbol on the graph", async () => {

@@ -96,7 +96,9 @@ export function NotesScreen() {
         (await api.GET("/api/v1/ws/{ws}/notes/{note_id}", { params: { path: { ws, note_id: selected ?? "" } } })).data,
       ),
   });
-  const chosen = items.find((n) => n.id === selected) ?? (one.data?.id === selected ? one.data : undefined);
+  // A query that failed (the note was deleted, here or elsewhere) keeps its last data: that is not shown.
+  const fetched = one.isError ? undefined : one.data;
+  const chosen = items.find((n) => n.id === selected) ?? (fetched?.id === selected ? fetched : undefined);
   const field = (key: keyof typeof draft, label: string, hint: string) => (
     <label className="cx-field-label">
       {label}
@@ -115,7 +117,13 @@ export function NotesScreen() {
       inspector={
         ws ? (
           chosen ? (
-            <NoteView key={chosen.id} ws={ws} note={chosen} showSymbol />
+            <NoteView
+              key={chosen.id}
+              ws={ws}
+              note={chosen}
+              showSymbol
+              onDeleted={() => navigate({ to: "/notes", search: {} })}
+            />
           ) : (
             <p className="cx-empty">
               Select a note to read it, edit it or resolve it. Add notes from a symbol's Notes tab.

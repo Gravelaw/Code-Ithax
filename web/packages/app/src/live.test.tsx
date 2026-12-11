@@ -248,6 +248,8 @@ describe("index pass", () => {
       ["stats-health", "w1", ""],
       ["test-summary", "w1", "", "framework"],
       ["notes", "w1", { id: "py:a.py:f" }],
+      // Clusters are computed again from the new index (ADPT-01).
+      ["clusters", "w1"],
     ];
     for (const k of keys) client.setQueryData(k, {});
     applyEvent(client, {

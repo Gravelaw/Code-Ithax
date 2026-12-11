@@ -150,6 +150,7 @@ export function applyEvent(
       "stats-health",
       "test-summary",
       "notes",
+      "clusters",
     ])
       void client.invalidateQueries({ queryKey: [key] });
   } else if (ev.type.startsWith("note.")) {

@@ -8,13 +8,36 @@ import { App } from "../App.tsx";
 
 function setup() {
   const requests: URL[] = [];
+  const patches: unknown[] = [];
+  const c1 = {
+    id: "c1",
+    name: "api routes",
+    auto_name: "api routes",
+    renamed: false,
+    pinned: false,
+    subproject: "",
+    folder: "",
+    files: 2,
+    symbols: 9,
+    members: ["app/api/routes.py", "lib/shapes.py"],
+  };
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
     requests.push(url);
+    if (url.pathname === "/api/v1/ws/w1/clusters/c1" && req.method === "PATCH") {
+      const p = (await req.json()) as { name?: string; pinned?: boolean };
+      patches.push(p);
+      // The server folds runs of spaces, as it keeps names.
+      const name = p.name?.split(/\s+/).filter(Boolean).join(" ");
+      if (name !== undefined) Object.assign(c1, { name: name || c1.auto_name, renamed: Boolean(name) });
+      if (p.pinned !== undefined) c1.pinned = p.pinned;
+    }
     const n = (id: string) => ({ id, files: 2, symbols: 9, external_in: 0, external_out: 0 });
     const body = (() => {
       if (url.pathname === "/api/v1/hello") return { version: "0.1.0" };
       if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
+      if (url.pathname === "/api/v1/ws/w1/clusters/c1") return c1;
+      if (url.pathname === "/api/v1/ws/w1/clusters") return { path_prefix: "", clusters: [c1] };
       if (url.pathname === "/api/v1/ws/w1/graph/modules" && url.searchParams.get("cluster") === "gone") return "404";
       if (url.pathname === "/api/v1/ws/w1/graph/modules" && url.searchParams.get("cluster"))
         return {
@@ -45,7 +68,7 @@ function setup() {
           path_prefix: url.searchParams.get("prefix") ?? "",
           level: "cluster",
           nodes: [
-            { ...n("cluster:c1"), name: "api routes", folder: "app/api" },
+            { ...n("cluster:c1"), name: c1.name, folder: "app/api" },
             { ...n("cluster:gone"), name: "shapes", folder: "" },
           ],
           edges: [{ src: "cluster:c1", dst: "cluster:gone", kind: "calls", count: 4 }],
@@ -90,7 +113,7 @@ function setup() {
       />
     </QueryClientProvider>,
   );
-  return requests;
+  return Object.assign(requests, { patches });
 }
 
 afterEach(cleanup);
@@ -213,6 +236,35 @@ describe("overview", () => {
         .at(-1)
         ?.searchParams.get("prefix"),
     ).toBe("app");
+  });
+
+  it("renames an opened cluster, gives back its computed name, and pins it (ADPT-01, ADR-47)", async () => {
+    const user = userEvent.setup();
+    const { patches } = setup();
+    await screen.findByRole("button", { name: /^app\/api: / });
+    await user.click(screen.getByRole("radio", { name: "Clusters" }));
+    await user.click(await screen.findByRole("button", { name: "api routes: 2 files, 9 symbols" }));
+    const panel = await screen.findByRole("region", { name: "This cluster" });
+    const field = within(panel).getByRole("textbox", { name: "Cluster name" });
+    expect((field as HTMLInputElement).value).toBe("api routes");
+    expect(within(panel).queryByRole("button", { name: /Use the computed name/ })).toBeNull();
+    await user.clear(field);
+    await user.type(field, "  web   api {Enter}");
+    // The new name shows in the path, and the clusters read again carry it.
+    const crumbs = screen.getByRole("navigation", { name: "Path" });
+    await waitFor(() => expect(crumbs.textContent).toBe("Project / Clusters / web api"));
+    expect(patches).toEqual([{ name: "web   api" }]);
+    expect(within(panel).getByText(/Computed name: api routes\./)).toBeTruthy();
+    await user.click(within(panel).getByRole("button", { name: "Use the computed name (api routes)" }));
+    await waitFor(() => expect(crumbs.textContent).toBe("Project / Clusters / api routes"));
+    expect(patches.at(-1)).toEqual({ name: "" });
+    const pin = within(panel).getByRole("checkbox", { name: /Pin: keep these files together/ });
+    expect((pin as HTMLInputElement).checked).toBe(false);
+    await user.click(pin);
+    await waitFor(() => expect((pin as HTMLInputElement).checked).toBe(true));
+    expect(patches.at(-1)).toEqual({ pinned: true });
+    await user.click(within(crumbs).getByRole("button", { name: "Clusters" }));
+    expect(await screen.findByRole("button", { name: "api routes: 2 files, 9 symbols" })).toBeTruthy();
   });
 
   it("says when an opened cluster is gone and offers the clusters again", async () => {

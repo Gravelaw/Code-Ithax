@@ -6,7 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
 import { useLive } from "../live.ts";
-import { requestWords } from "./Approvals.tsx";
+import { noteOf, requestWords } from "./Approvals.tsx";
 
 class FakeSocket implements SocketLike {
   onopen: (() => void) | null = null;
@@ -148,11 +148,42 @@ describe("agent requests", () => {
     expect((await within(panel).findByRole("alert")).textContent).toMatch(/Could not send the answer\. disk full/);
   });
 
+  it("shows the note an agent asks to add, with its symbol, text and tags, before it is allowed", async () => {
+    const user = userEvent.setup();
+    const ask = {
+      ...REQUEST,
+      tool: "add_note",
+      arguments: {
+        symbol_id: "py:shapes:Shape.area",
+        body: "Check **units**\nbefore release",
+        tags: ["todo", "units"],
+      },
+    };
+    const { posts } = setup({ pending: [ask], answer: 200 });
+    const panel = await screen.findByRole("region", { name: "Agent requests" });
+    expect(within(panel).getByText("claude-code asks to add this note on Shape.area.")).toBeTruthy();
+    expect(within(panel).getByText("py:shapes:Shape.area")).toBeTruthy();
+    // The text as the agent wrote it, Markdown and line breaks included.
+    expect(within(panel).getByText((_, el) => el?.textContent === "Check **units**\nbefore release")).toBeTruthy();
+    expect(within(panel).getByText("todo")).toBeTruthy();
+    expect(within(panel).getByText("units")).toBeTruthy();
+    await user.click(within(panel).getByRole("button", { name: "Deny" }));
+    await waitFor(() => expect(posts.at(-1)?.searchParams.get("decision")).toBe("deny"));
+  });
+
   it("words what an agent asks", () => {
     expect(requestWords({ ...REQUEST, arguments: { test_ids: null, with_coverage: false } })).toBe(
       "claude-code asks to run every test.",
     );
     expect(requestWords({ ...REQUEST, arguments: { test_ids: ["x"] } })).toBe("claude-code asks to run 1 test.");
-    expect(requestWords({ ...REQUEST, tool: "add_note", arguments: {} })).toBe("claude-code asks to use add_note.");
+    expect(requestWords({ ...REQUEST, tool: "add_note", arguments: {} })).toBe("claude-code asks to add this note.");
+    expect(requestWords({ ...REQUEST, tool: "other_tool", arguments: {} })).toBe("claude-code asks to use other_tool.");
+    // Arguments are the agent's: anything malformed is left out, not shown as something else.
+    expect(noteOf({ symbol_id: 3, body: null, tags: ["a", 2, "b"] })).toEqual({
+      symbol: "",
+      body: "",
+      tags: ["a", "b"],
+    });
+    expect(noteOf(undefined)).toEqual({ symbol: "", body: "", tags: [] });
   });
 });

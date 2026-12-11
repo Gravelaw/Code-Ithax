@@ -152,7 +152,17 @@ export function NoteForm(props: {
 
 /** One note in full with what can be done to it: edit, resolve or reopen, delete, and its symbol on the
  * graph. Delete asks once more, since a deleted note is gone (NOTE-03: never deleted silently). */
-export function NoteView({ ws, note, showSymbol }: { ws: string; note: Note; showSymbol: boolean }) {
+export function NoteView({
+  ws,
+  note,
+  showSymbol,
+  onDeleted,
+}: {
+  ws: string;
+  note: Note;
+  showSymbol: boolean;
+  onDeleted?: () => void;
+}) {
   const navigate = useNavigate();
   const { change, remove } = useNoteWrites(ws);
   const [editing, setEditing] = useState(false);
@@ -175,8 +185,8 @@ export function NoteView({ ws, note, showSymbol }: { ws: string; note: Note; sho
     <article className="cx-note" aria-label={`Note by ${note.author || "someone"}`}>
       {note.anchor_state === "needs_review" && (
         <p className="cx-banner" role="status">
-          Needs review: its code could not be found with confidence. It is kept until someone edits, moves or deletes
-          it.
+          Needs review: its code could not be found with confidence. It is kept, and this ends when its code is found
+          again or the note is moved to another symbol.
         </p>
       )}
       <p className="cx-note-body">{note.body}</p>
@@ -221,7 +231,11 @@ export function NoteView({ ws, note, showSymbol }: { ws: string; note: Note; sho
         )}
         {confirm ? (
           <>
-            <Button className="cx-button" isDisabled={remove.isPending} onPress={() => remove.mutate(note.id)}>
+            <Button
+              className="cx-button"
+              isDisabled={remove.isPending}
+              onPress={() => remove.mutate(note.id, { onSuccess: onDeleted })}
+            >
               Delete this note for good
             </Button>
             <Button className="cx-button" onPress={() => setConfirm(false)}>

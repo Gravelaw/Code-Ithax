@@ -3,6 +3,7 @@ import { useState } from "react";
 import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
+import { ClusterPanel } from "./overview/ClusterPanel.tsx";
 import { BOX, layout, type Placed } from "./overview/layout.ts";
 import "./overview/overview.css";
 import { Panes } from "./Panes.tsx";
@@ -154,12 +155,21 @@ export function OverviewScreen() {
       title="Overview"
       meta={graph.data ? `${graph.data.nodes.length} ${noun} · ${drawn?.links.length ?? 0} dependencies` : undefined}
       inspector={
-        <p className="cx-empty">
-          {level === "cluster"
-            ? "Clusters group files that use each other most. Click a cluster to see its files."
-            : "Click a folder to see its files."}{" "}
-          Edge width grows with the number of uses.
-        </p>
+        cluster ? (
+          <ClusterPanel
+            key={cluster.id}
+            ws={ws}
+            id={cluster.id}
+            onRenamed={(name) => setCluster((c) => (c ? { ...c, name } : c))}
+          />
+        ) : (
+          <p className="cx-empty">
+            {level === "cluster"
+              ? "Clusters group files that use each other most. Click a cluster to see its files."
+              : "Click a folder to see its files."}{" "}
+            Edge width grows with the number of uses.
+          </p>
+        )
       }
     >
       <nav aria-label="Path" className="cx-crumbs">
