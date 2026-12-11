@@ -106,8 +106,8 @@ def test_coverage_is_stored_per_test_and_symbol(project: Path, services: Service
     js = services.test_coverage(wid, "jest:t/a.test.js::twice")["items"]
     assert [(i["symbol_id"], i["lines"]) for i in js] == [("js:twice.js:twice", [2])]  # unindexed file dropped
     assert services.test_coverage(wid, "jest:t/a.test.js::none") == {
-        "test_id": "jest:t/a.test.js::none", "run_id": None, "items": []
-    }  # fmt: skip
+        "test_id": "jest:t/a.test.js::none", "run_id": None, "measured": False, "items": []
+    }  # fmt: skip  # no coverage that was this test's alone: never measured
 
     (project / "calc.py").write_text(CALC.replace("return a + b", "return b + a"))  # a chosen test, again
     one = _done(services, wid, services.start_test_coverage(wid, ["pytest:test_calc.py::test_add"])["job_id"])
@@ -290,11 +290,29 @@ def test_calls_seen_in_a_coverage_run_confirm_and_add_call_edges(project: Path, 
     assert [(r["user_id"], r["line"]) for r in refs if r["user_id"] == "py:calc.py:Box.size"] == [
         ("py:calc.py:Box.size", 7)
     ]  # the run confirms that site; it is not a second one
+    # Asked for high confidence only, the low static site is left out and the confirmation stands for it.
+    high = services.find_references(wid, "py:calc.py:add", kinds="calls", min_confidence="high")["items"]
+    assert [(r["user_id"], r["confidence"], r["resolver"]) for r in high] == [
+        ("py:calc.py:Box.size", "high", "runtime")
+    ]
+    # An edge only the run saw lists that run as its one use.
+    dyn = services.find_references(wid, "py:calc.py:Box.size", kinds="calls")["items"]
+    assert ("py:test_dyn.py:test_dyn", "runtime") in [(r["user_id"], r["resolver"]) for r in dyn]
 
-    (project / "calc.py").write_text(CALC + "\n")  # the file changes: what the run saw there no longer holds
+    (project / "calc.py").write_text("\n" + CALC)  # the file changes: what the run saw there no longer holds
     services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
     assert calls()[("py:calc.py:Box.size", "py:calc.py:add")] == before[("py:calc.py:Box.size", "py:calc.py:add")]
     assert ("py:test_dyn.py:test_dyn", "py:calc.py:Box.size") not in calls()
+
+    # The next coverage run drops what was seen in calc.py's old content and records it afresh.
+    def seen_in_calc() -> set[tuple[int, str, int]]:
+        rows = store._read("SELECT caller_line, caller_name, line FROM observed_calls WHERE caller_path='calc.py'")
+        return {(r[0], r[1], r[2]) for r in rows}
+
+    assert (6, "size", 7) in seen_in_calc()
+    _done(services, wid, services.start_test_coverage(wid, ["pytest:test_dyn.py::test_dyn"])["job_id"])
+    assert (6, "size", 7) not in seen_in_calc() and (7, "size", 8) in seen_in_calc()
+    assert calls()[("py:calc.py:Box.size", "py:calc.py:add")] == ("high", "runtime", 1)
 
 
 def test_coverage_of_a_file_edited_before_indexing_is_stale(project: Path, services: Services) -> None:
@@ -304,3 +322,19 @@ def test_coverage_of_a_file_edited_before_indexing_is_stale(project: Path, servi
     (project / "calc.py").write_text("\n\n" + CALC)  # not indexed yet: its lines no longer fit the index
     _done(services, wid, services.start_test_coverage(wid, ["pytest:test_calc.py::test_add"])["job_id"])
     assert all(i["stale"] for i in services.test_coverage(wid, "pytest:test_calc.py::test_add")["items"])
+
+
+def test_a_test_measured_without_covering_anything_says_so(
+    project: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(FakeJest, "run_with_coverage", lambda self, p, test, o: {"README.md": [1]})
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    job = services.start_test_coverage(wid, ["jest:t/a.test.js::none"])["job_id"]
+    _done(services, wid, job)
+    # It ran and was measured, but reached no indexed symbol: a run, no rows.
+    assert services.test_coverage(wid, "jest:t/a.test.js::none") == {
+        "test_id": "jest:t/a.test.js::none", "run_id": job, "measured": True, "items": []
+    }  # fmt: skip
+    assert services.test_coverage(wid, "jest:t/a.test.js::twice")["measured"] is False
