@@ -92,8 +92,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
    `.codeithax/notes` JSON files (NOTE-04, ADR-46, state.db version 10; #162). MCP `add_note`
    under the agent policy (ADR-37 addendum) with the #162 minors (#164). In review: bookmarks anchored
    as notes are and node labels, colours and tooltips by symbol ID (ADPT-07, -08; ADR-48, state.db
-   version 12; REST `/bookmarks`, `/node-styles`). Next: notes on inner blocks; node styles shared
-   through git with saved views. Calls seen in JS and C++ runs stay optional (G2 asks
+   version 12; REST `/bookmarks`, `/node-styles`; #169). In review: notes on inner blocks by block path
+   confirmed by text (NOTE-01, -02; ADR-49, state.db version 13) with the #169 minors. Next: replies on
+   notes, then node styles shared through git with saved views. Calls seen in JS and C++ runs stay optional (G2 asks
    only for pytest's). The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 6. Module clusters on the server (ADPT-01; C++ lane). Done (#155, ADR-43): Louvain clusters per
    sub-project stored in `index.db` (INDEX_SCHEMA_VERSION 26) and computed again only when a

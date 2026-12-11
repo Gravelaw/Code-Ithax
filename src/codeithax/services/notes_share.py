@@ -27,6 +27,7 @@ log = get_logger("notes")
 FOLDER = Path(".codeithax") / "notes"
 SETTING = "notes.share"
 FORMAT = 1
+BLOCK_FORMAT = 2  # a note on an inner block (ADR-49): a Code-Ithax that reads only 1 skips it, never loses it
 MAX_FILE = 1_000_000
 _ID = re.compile(r"[0-9a-f]{32}")
 _KEYS = ("id", "body", "tags", "status", "author", "author_kind", "created_at", "updated_at")
@@ -46,9 +47,11 @@ def _digest(data: bytes) -> str:
 
 def encode(note: dict[str, Any]) -> bytes:
     """A note's file: sorted keys and one field per line, so two people's changes merge line by line."""
+    block = note.get("anchor_block")
     doc = {k: note[k] for k in _KEYS} | {
-        "format_version": FORMAT,
-        "anchor": {
+        "format_version": BLOCK_FORMAT if block else FORMAT,
+        "anchor": ({"block": block} if block else {})
+        | {
             "symbol": note["anchor_symbol"],
             "state": note["anchor_state"],
             "fingerprint": note["anchor_fingerprint"].hex() if note["anchor_fingerprint"] else None,
@@ -66,14 +69,27 @@ def _peers_ok(peers: Any) -> bool:
     return peers is None or (isinstance(peers, list) and all(isinstance(p, str) for p in peers))
 
 
+def _block_ok(block: Any) -> bool:
+    return (
+        isinstance(block, dict)
+        and set(block) == {"path", "text", "start", "end"}
+        and isinstance(block["path"], str)
+        and all(re.fullmatch(r"[a-z_]+\[\d+\]", p) for p in block["path"].split("/"))
+        and isinstance(block["text"], str)
+        and all(isinstance(block[k], int) and not isinstance(block[k], bool) and block[k] > 0 for k in ("start", "end"))
+    )
+
+
 def decode(data: bytes, name: str) -> dict[str, Any] | None:
     """The note a file holds, as state.db columns, or None when it is not a valid note file."""
     try:
         doc = json.loads(data)
         anchor = doc["anchor"]
         ok = (
-            doc["format_version"] == FORMAT
-            and doc["id"] == name
+            (doc["format_version"] == FORMAT and "block" not in anchor)
+            or (doc["format_version"] == BLOCK_FORMAT and _block_ok(anchor.get("block")))
+        ) and (
+            doc["id"] == name
             and _ID.fullmatch(name) is not None
             and all(isinstance(doc[k], str) for k in ("body", "status", "author_kind", "created_at", "updated_at"))
             and doc["body"].strip() != ""
@@ -97,6 +113,7 @@ def decode(data: bytes, name: str) -> dict[str, Any] | None:
             "anchor_fingerprint": bytes.fromhex(anchor["fingerprint"]) if anchor["fingerprint"] else None,
             "anchor_text": str(anchor["text"] or ""),
             "anchor_peers": anchor["peers"],
+            "anchor_block": anchor.get("block"),
         }
         # the hash of the file as this program writes it, so a file that git or an editor changed only in
         # form (line ends, key order, escapes) is the same note

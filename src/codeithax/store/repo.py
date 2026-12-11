@@ -73,6 +73,7 @@ class NoteAnchor:
     # the file's other symbols when it was placed, each with its fingerprint then (b"" when it had none;
     # None when not known: a stored list, from before the fingerprints were kept, gives None for each)
     peers: dict[str, bytes | None] | None
+    block: dict[str, Any] | None = None  # a note on an inner block: path, text, start and end lines (ADR-49)
 
 
 @dataclass(frozen=True, slots=True)
@@ -2462,15 +2463,16 @@ class Store:
     # ------------------------------------------------------------------ notes (state.db, NOTE-01 to NOTE-03)
     _NOTE_COLS = (
         "id, body, tags, status, visibility, author, author_kind, created_at, updated_at, "
-        "anchor_symbol, anchor_fingerprint, anchor_text, anchor_state, anchor_peers, synced_hash"
+        "anchor_symbol, anchor_fingerprint, anchor_text, anchor_state, anchor_peers, synced_hash, anchor_block"
     )
-    _NOTE_JSON = frozenset({"tags", "anchor_peers"})
+    _NOTE_JSON = frozenset({"tags", "anchor_peers", "anchor_block"})
 
     @staticmethod
     def _note(row: sqlite3.Row) -> dict[str, Any]:
         note = dict(row)
         note["tags"] = json.loads(note["tags"])
         note["anchor_peers"] = json.loads(note["anchor_peers"]) if note["anchor_peers"] is not None else None
+        note["anchor_block"] = json.loads(note["anchor_block"]) if note["anchor_block"] is not None else None
         note["anchor_fingerprint"] = note["anchor_fingerprint"] or None
         return note
 
@@ -2500,7 +2502,7 @@ class Store:
 
     _NOTE_UPDATABLE = frozenset(
         {"body", "tags", "status", "updated_at", "anchor_symbol", "anchor_fingerprint", "anchor_text"}
-        | {"anchor_state", "anchor_peers", "synced_hash"}
+        | {"anchor_state", "anchor_peers", "synced_hash", "anchor_block"}
     )
 
     def update_note(self, note_id: str, fields: dict[str, Any]) -> bool:
@@ -2607,14 +2609,21 @@ class Store:
 
     _ANCHORED = frozenset({"notes", "bookmarks"})  # tables with the anchor columns (ADR-45, ADR-48)
     _ANCHOR_COLS = frozenset({"anchor_symbol", "anchor_fingerprint", "anchor_text", "anchor_state", "anchor_peers"})
+    _BLOCKS: ClassVar[dict[str, str]] = {
+        "notes": "n.anchor_block",
+        "bookmarks": "NULL",
+    }  # notes on inner blocks (ADR-49)
 
     def set_anchor(self, table: str, row_id: str, fields: dict[str, Any], if_symbol: str) -> bool:
         """Change the anchor columns of one note or bookmark, only while it is still on ``if_symbol``
         (a person may have moved it meanwhile); False when it is not."""
-        if table not in self._ANCHORED or set(fields) - self._ANCHOR_COLS:
+        cols = self._ANCHOR_COLS | ({"anchor_block"} if table == "notes" else set())
+        if table not in self._ANCHORED or set(fields) - cols:
             raise ValueError(f"cannot set {table} anchor fields")
         sets = ", ".join(f"{k}=?" for k in fields)
-        values = [json.dumps(v) if k == "anchor_peers" and v is not None else v for k, v in fields.items()]
+        values = [
+            json.dumps(v) if k in ("anchor_peers", "anchor_block") and v is not None else v for k, v in fields.items()
+        ]
         with self.tx() as c:
             sql = f"UPDATE {table} SET {sets} WHERE id=? AND anchor_symbol=?"
             return c.execute(sql, (*values, row_id, if_symbol)).rowcount > 0
@@ -2626,7 +2635,7 @@ class Store:
             raise ValueError(f"{table} has no anchors")
         rows = self._own(
             f"""SELECT n.id, n.anchor_symbol, n.anchor_fingerprint, n.anchor_text, n.anchor_state,
-                      y.sid IS NOT NULL, y.body_hash, n.anchor_peers
+                      y.sid IS NOT NULL, y.body_hash, n.anchor_peers, {self._BLOCKS[table]}
                FROM {table} n LEFT JOIN idx.strs s ON s.s = n.anchor_symbol
                LEFT JOIN idx.symbols y ON y.sid = s.id
                WHERE n.anchor_symbol IS NOT NULL"""
@@ -2641,6 +2650,7 @@ class Store:
                 bool(r[5]),
                 bytes(r[6]) if r[6] is not None else None,
                 _peers(json.loads(r[7])) if r[7] is not None else None,
+                json.loads(r[8]) if r[8] is not None else None,
             )
             for r in rows
         ]
