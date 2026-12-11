@@ -65,9 +65,13 @@ const ZERO: TracedError = {
 
 type Seen = { url: URL; method: string; body: unknown };
 
-function app(path: string, opts: { held?: TracedError[]; total?: number } = {}) {
+function app(
+  path: string,
+  opts: { held?: TracedError[]; total?: number; traceFails?: boolean; listFails?: boolean; deleteFails?: boolean } = {},
+) {
   const seen: Seen[] = [];
   const held = opts.held ?? [ZERO];
+  const workspaces = [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
     const body = req.method === "POST" ? await req.json() : undefined;
@@ -79,14 +83,17 @@ function app(path: string, opts: { held?: TracedError[]; total?: number } = {}) 
       });
     const p = url.pathname;
     if (p === "/api/v1/hello") return json(200, { version: "0.1.0" });
-    if (p === "/api/v1/ws") return json(200, [{ id: "w1", name: "shapes", root: "/s", watch: "off" }]);
+    if (p === "/api/v1/ws") return json(200, workspaces);
+    if (p === "/api/v1/ws/w2/errors") return json(200, { items: [], total: 0 });
     if (p === "/api/v1/ws/w1/errors" && req.method === "GET") {
+      if (opts.listFails) return json(500, { status: 500, detail: "store busy" });
       const limit = Number(url.searchParams.get("limit") ?? 100);
       const offset = Number(url.searchParams.get("offset") ?? 0);
       const items = held.map(({ frames: _f, raw_trace: _r, ...summary }) => summary);
       return json(200, { items: items.slice(offset, offset + limit), total: opts.total ?? items.length });
     }
     if (p === "/api/v1/ws/w1/errors" && req.method === "POST") {
+      if (opts.traceFails) return json(400, { status: 400, detail: "no stack trace found" });
       const known = held.find((e) => e.id === "e1");
       if (known) known.count += 1;
       return json(201, { ...(known ?? ZERO), repeated: Boolean(known) });
@@ -96,6 +103,7 @@ function app(path: string, opts: { held?: TracedError[]; total?: number } = {}) 
       const at = held.findIndex((e) => e.id === one[1]);
       if (at < 0) return json(404, { status: 404, detail: "no error" });
       if (req.method === "DELETE") {
+        if (opts.deleteFails) return json(500, { status: 500, detail: "store busy" });
         held.splice(at, 1);
         return json(204, null);
       }
@@ -104,12 +112,13 @@ function app(path: string, opts: { held?: TracedError[]; total?: number } = {}) 
     return json(404, { status: 404 });
   }) as unknown as typeof globalThis.fetch;
   const history = createMemoryHistory({ initialEntries: [path] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <App api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })} history={history} />
     </QueryClientProvider>,
   );
-  return { seen, history, held };
+  return { seen, history, held, client, workspaces };
 }
 
 afterEach(cleanup);
@@ -154,7 +163,12 @@ describe("errors", () => {
     const user = userEvent.setup();
     const { history, seen } = app("/errors?error=e1");
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    // Delete asks first; Keep it leaves the error.
     await user.click(await within(inspector).findByRole("button", { name: "Delete" }));
+    await user.click(within(inspector).getByRole("button", { name: "Keep it" }));
+    expect(seen.some((x) => x.method === "DELETE")).toBe(false);
+    await user.click(within(inspector).getByRole("button", { name: "Delete" }));
+    await user.click(within(inspector).getByRole("button", { name: "Delete this error for good" }));
     await waitFor(() => expect(history.location.search).toBe(""));
     expect(seen.some((x) => x.method === "DELETE" && x.url.pathname.endsWith("/errors/e1"))).toBe(true);
     expect(await screen.findByText(/No errors yet/)).toBeTruthy();
@@ -173,5 +187,46 @@ describe("errors", () => {
     await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(130));
     const pages = seen.filter((x) => x.method === "GET" && x.url.pathname === "/api/v1/ws/w1/errors");
     expect(pages.map((x) => x.url.searchParams.get("offset"))).toEqual(["0", "100"]);
+  });
+
+  it("keeps the trace and the selection when the text holds no stack trace", async () => {
+    const user = userEvent.setup();
+    const { history } = app("/errors?error=e1", { traceFails: true });
+    await user.click(await screen.findByRole("textbox", { name: "Stack trace" }));
+    await user.paste("just a log line");
+    await user.click(screen.getByRole("button", { name: "Trace" }));
+    expect(await screen.findByText("Could not trace it. no stack trace found")).toBeTruthy();
+    expect((screen.getByRole("textbox", { name: "Stack trace" }) as HTMLTextAreaElement).value).toBe("just a log line");
+    expect(new URLSearchParams(history.location.search).get("error")).toBe("e1");
+  });
+
+  it("says when the errors cannot be read, or one cannot be deleted", async () => {
+    const user = userEvent.setup();
+    app("/errors", { listFails: true });
+    expect(await screen.findByText("Could not load the errors. store busy")).toBeTruthy();
+    cleanup();
+    const { history } = app("/errors?error=e1", { deleteFails: true });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("button", { name: "Delete" }));
+    await user.click(within(inspector).getByRole("button", { name: "Delete this error for good" }));
+    expect(await within(inspector).findByText("Could not delete the error. store busy")).toBeTruthy();
+    expect(new URLSearchParams(history.location.search).get("error")).toBe("e1");
+  });
+
+  it("drops the draft and the selection in another workspace", async () => {
+    const user = userEvent.setup();
+    const { seen, history, client, workspaces } = app("/errors?error=e1");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await within(inspector).findByRole("list", { name: "Frames" });
+    await user.click(screen.getByRole("textbox", { name: "Stack trace" }));
+    await user.paste(TRACE);
+    workspaces.splice(0, 1, { id: "w2", name: "other", root: "/o", watch: "off" });
+    await client.invalidateQueries({ queryKey: ["workspaces"] });
+    await waitFor(() => expect(history.location.search).toBe(""));
+    expect(await screen.findByText(/No errors yet/)).toBeTruthy();
+    expect((screen.getByRole("textbox", { name: "Stack trace" }) as HTMLTextAreaElement).value).toBe("");
+    expect(within(inspector).getByText("Select an error to see its frames.")).toBeTruthy();
+    // w1's error was never asked of w2.
+    expect(seen.some((x) => x.url.pathname.startsWith("/api/v1/ws/w2/errors/"))).toBe(false);
   });
 });
