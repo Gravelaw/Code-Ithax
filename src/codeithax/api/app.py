@@ -162,6 +162,17 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         """Run tests by id, or every test without ids, as a job; results stream as tests.result events."""
         return await call(services.start_test_run, ws, body.test_ids if body else None, started_by)
 
+    @app.post("/api/v1/ws/{ws}/tests/coverage")
+    async def measure_coverage(ws: str, body: RunTests | None = None, started_by: str = "user") -> dict[str, Any]:
+        """Measure per-test coverage of tests by id, or of every test, as a tests.coverage job."""
+        return await call(services.start_test_coverage, ws, body.test_ids if body else None, started_by)
+
+    @app.get("/api/v1/ws/{ws}/tests/coverage", response_model=m.TestCoverageOut)
+    async def test_coverage(ws: str, test: str) -> dict[str, Any]:
+        """The lines one test ran in each symbol, from its last coverage run; unknown_test (404) when no
+        such test was discovered, empty items when it was never measured."""
+        return await call(services.test_coverage, ws, test)
+
     @app.get("/api/v1/ws/{ws}/tests/status", response_model=m.TestStatusOut)
     async def test_status(ws: str) -> dict[str, Any]:
         """Test status of each code symbol a test is linked to: failing, passing or not_run. A symbol left

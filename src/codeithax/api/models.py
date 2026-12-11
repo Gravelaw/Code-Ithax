@@ -127,6 +127,18 @@ class LinkedTestsOut(BaseModel):
     items: list[LinkedTestOut]
 
 
+class CoveredSymbolOut(BaseModel):
+    symbol_id: str
+    lines: list[int]
+    line_ratio: float
+
+
+class TestCoverageOut(BaseModel):
+    test_id: str
+    run_id: str | None
+    items: list[CoveredSymbolOut]
+
+
 class LinkedSymbolOut(SymbolOut):
     link_confidence: Literal["high", "medium", "low"]
 

@@ -11,6 +11,7 @@ from typing import Any
 
 CODES: dict[str, tuple[int, str]] = {
     "not_found": (404, "Not found"),
+    "unknown_test": (404, "No such test"),
     "bad_request": (400, "Bad request"),
     "bad_symbol_id": (400, "Malformed symbol ID"),
     "unauthorized": (401, "Missing or wrong session token"),

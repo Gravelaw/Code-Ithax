@@ -711,3 +711,37 @@ treated, how links stay right as files change, and how a status is worked out fr
 - Linking adds a whole-index query to every pass that changed a file. Rules out keeping links in
   state.db: they are derived facts, and the index is the one place that changes with the code.
 - `INDEX_SCHEMA_VERSION` 22 rebuilds older indexes, which have no links.
+
+## ADR-34 Per-test coverage is a job; lines are stored per test and symbol
+
+Status: accepted 2026-12-11 (TEST-03).
+
+**Problem.** Per-test coverage (ADR-32 amendment 2) gives each test's lines per file. Phase 2 has to
+keep that data so it can serve and use it. The data must survive index rebuilds, because measuring it
+reruns the tests. It must follow the code to symbols, and it must stay cheap to store. The
+architecture names Roaring bitmaps, which would add a dependency before any set operation needs it.
+
+**Decision.**
+- `POST /tests/coverage` (test ids, or none for every test) starts a `tests.coverage` job, for trusted
+  workspaces only (ADR-18).
+  - Each framework the project uses measures a batch in one run when it can (`batch_coverage`).
+    Otherwise each test runs alone (`run_with_coverage`).
+  - A framework that cannot run fails the job, naming it, after the others are stored.
+- Each covered line goes to the innermost indexed symbol around it. A module holds the lines
+  outside its functions and classes. Lines in files the index does not have are dropped.
+- A test's links replace its earlier ones in state.db `coverage_links` (test id, symbol id, lines,
+  line ratio, run id). The line ratio is covered lines over the symbol's line span.
+- Lines are stored as sorted little-endian unsigned 32-bit integers, which is lossless and needs no
+  dependency.
+- `GET /tests/coverage?test=` serves one test's lines per symbol. An unknown test gets the problem code
+  `unknown_test` (404), as `/tests/links` now does.
+
+**Consequences.**
+- Coverage is user data, measured at a cost, so it stays across index rebuilds. A symbol whose ID
+  changes loses its coverage until the test is measured again.
+- Coverage is not checked against file hashes yet. A test's coverage is from its last run, even if a
+  file has changed since then.
+- `covers` edges, and coverage as a link type on `/tests/for` and `/tests/links`, come next, derived
+  from these rows on every pass as ADR-33 does for `tests` edges.
+- Rules out Roaring bitmaps for now. They replace this encoding when suspect scoring needs set
+  operations, by a state.db migration.
