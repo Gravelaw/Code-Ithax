@@ -9,7 +9,7 @@ import "../explorer/focus/focus.css";
 import { SIZE } from "../explorer/focus/layout.ts";
 import "../overview/overview.css";
 import "./errors.css";
-import { type ErrorGraph, layoutPath, stepLine } from "./pathLayout.ts";
+import { type ErrorGraph, layoutPath, pathSteps, stepLine } from "./pathLayout.ts";
 
 type Suspects = components["schemas"]["SuspectsOut"];
 
@@ -59,12 +59,14 @@ export function ErrorPath({ ws, id, onOpen }: { ws: string; id: string; onOpen: 
   const at = new Map((drawn?.placed ?? []).map((n) => [n.id, n]));
   const names = new Map((g?.nodes ?? []).map((n) => [n.id, n.name]));
   const edges = (g?.edges ?? []).filter((e) => at.has(e.src) && at.has(e.dst));
+  const steps = g ? pathSteps(g) : [];
+  const stepOf = new Map(steps.map((sid, i) => [sid, i + 1]));
   const last = g?.path[g.path.length - 1];
   const words = (n: ErrorGraph["nodes"][number]) => {
     const where = `${n.path}${n.line ? `:${n.line}` : ""}`;
     const what =
       n.role === "path"
-        ? `step ${(n.step ?? 0) + 1} of ${g?.path.length}${n.id === last ? ", raised the error" : ""}`
+        ? `step ${stepOf.get(n.id)} of ${steps.length}${n.id === last ? ", raised the error" : ""}`
         : (ROLE[n.role] ?? n.role);
     const r = rank.get(n.id);
     return `${n.kind} ${n.name} in ${where}, ${what}${r ? `, suspect ${r}` : ""}`;
@@ -79,7 +81,7 @@ export function ErrorPath({ ws, id, onOpen }: { ws: string; id: string; onOpen: 
       {g && g.path.length > 0 && (
         <>
           <p className="cx-faint">
-            {`${g.path.length} ${g.path.length === 1 ? "step" : "steps"} from where the trace enters the project to the raise, with what calls, uses and tests each one.`}
+            {`${steps.length} ${steps.length === 1 ? "step" : "steps"} from where the trace enters the project to the raise, with what calls, uses and tests each one.`}
             {edges.some((e) => !e.indexed) && " Dash-dotted calls are seen only in the trace, not in the index."}
             {g.truncated && " Only the strongest few beside each step are shown."}
           </p>
@@ -94,7 +96,7 @@ export function ErrorPath({ ws, id, onOpen }: { ws: string; id: string; onOpen: 
           aria-label="Error path: from the entry at the top to the raise, callers on the left, data and tests on the right"
         >
           <svg width={drawn.width + PAD * 2} height={drawn.height + PAD * 2}>
-            <title>{`${g.path.length} steps and ${edges.length} links; the table view lists them`}</title>
+            <title>{`${steps.length} steps and ${edges.length} links; the table view lists them`}</title>
             <defs>
               <marker
                 id="cx-ep-arrow"
@@ -131,7 +133,9 @@ export function ErrorPath({ ws, id, onOpen }: { ws: string; id: string; onOpen: 
                 const b = at.get(e.dst);
                 if (!a || !b) return null;
                 const kind = STYLE[e.kind] ?? "calls";
-                const down = a.column === 1 && b.column === 1 && b.y > a.y;
+                // A call to the next step runs straight down; any other call between steps (back up in a
+                // recursion, or past a step) loops out to the right.
+                const down = a.role === "path" && (stepOf.get(e.dst) ?? 0) === (stepOf.get(e.src) ?? 0) + 1;
                 const d = down ? stepLine(a, b) : edgePath(a, b).d;
                 const cls = [
                   "cx-fedge",
@@ -173,7 +177,7 @@ export function ErrorPath({ ws, id, onOpen }: { ws: string; id: string; onOpen: 
                       title={`${n.id}${n.line ? ` · line ${n.line}` : ""}`}
                       onClick={() => onOpen(n.id)}
                     >
-                      {n.role === "path" && <span className="cx-kind-tag">{(n.step ?? 0) + 1}</span>}
+                      {n.role === "path" && <span className="cx-kind-tag">{stepOf.get(n.id)}</span>}
                       <span className="cx-kind-tag">{n.kind}</span> <span className="cx-mono">{n.name}</span>
                       {r && <span className="cx-tag">{`suspect ${r}`}</span>}
                     </button>

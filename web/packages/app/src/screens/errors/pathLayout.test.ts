@@ -84,4 +84,21 @@ describe("error path layout", () => {
     const b = { x: 10, y: 50, w: 100, column: 1 };
     expect(stepLine(a, b)).toBe(`M60 ${SIZE.row - 4} L60 50`);
   });
+
+  it("places each symbol of a recursive path once, at the step it first appears at (ADR-53)", () => {
+    const g: ErrorGraph = {
+      error_id: "e1",
+      path: ["a", "b", "a", "c"],
+      truncated: false,
+      nodes: [node("a", "path", 0), node("b", "path", 1), node("c", "path", 3), node("t", "test")],
+      edges: [edge("a", "b"), edge("b", "a"), edge("a", "c"), edge("t", "c", "tests")],
+    };
+    const { placed } = layoutPath(g);
+    expect(placed.map((n) => [n.id, n.column, n.y])).toEqual([
+      ["a", 1, 0],
+      ["b", 1, SIZE.row + SIZE.boxGap / 2],
+      ["c", 1, 2 * (SIZE.row + SIZE.boxGap / 2)],
+      ["t", 2, 2 * (SIZE.row + SIZE.boxGap / 2)],
+    ]);
+  });
 });

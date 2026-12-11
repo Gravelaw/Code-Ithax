@@ -12,12 +12,20 @@ const COLUMN: Record<string, number> = { caller: 0, path: 1, data: 2, test: 2 };
 const ORDER: Record<string, number> = { data: 0, test: 1 };
 const GAP = SIZE.boxGap / 2;
 
+/** The path's symbols, each once, in the order the error first reached them: a recursive symbol keeps the
+ * step it first appears at (ADR-53), and the server merges only repeats in a row, so a mutual recursion
+ * (a, b, a, c) still repeats one. */
+export function pathSteps(g: ErrorGraph): string[] {
+  return [...new Set(g.path)];
+}
+
 /** Lays out an error's path (TRACE-04, ADR-53): one band per path step, top to bottom from where the trace
  * enters the project to the symbol that raised it. Each neighbour sits in the band of the first step it
  * links to, callers to the left and data and tests to the right, so its lines stay short. A band is as
  * tall as its longest side. */
 export function layoutPath(g: ErrorGraph): { placed: PlacedPathNode[]; width: number; height: number } {
-  const step = new Map(g.path.map((id, i) => [id, i]));
+  const steps = pathSteps(g);
+  const step = new Map(steps.map((id, i) => [id, i]));
   const byId = new Map(g.nodes.map((n) => [n.id, n]));
   // The first path step each neighbour links to, either way round.
   const home = new Map<string, number>();
@@ -31,12 +39,12 @@ export function layoutPath(g: ErrorGraph): { placed: PlacedPathNode[]; width: nu
       home.set(near, Math.min(home.get(near) ?? at, at));
     }
   }
-  const left: PathNode[][] = g.path.map(() => []);
-  const right: PathNode[][] = g.path.map(() => []);
+  const left: PathNode[][] = steps.map(() => []);
+  const right: PathNode[][] = steps.map(() => []);
   for (const n of g.nodes) {
     if (step.has(n.id)) continue;
     // A neighbour with no line to the path (not sent by the server) goes beside the raising step.
-    const at = home.get(n.id) ?? g.path.length - 1;
+    const at = home.get(n.id) ?? steps.length - 1;
     if (at < 0) continue;
     ((COLUMN[n.role] ?? 2) === 0 ? left : right)[at]?.push(n);
   }
@@ -45,7 +53,7 @@ export function layoutPath(g: ErrorGraph): { placed: PlacedPathNode[]; width: nu
   const placed: PlacedPathNode[] = [];
   const x = (column: number) => column * (SIZE.colW + SIZE.colGap);
   let y = 0;
-  g.path.forEach((id, i) => {
+  steps.forEach((id, i) => {
     const sides = [left[i] ?? [], right[i] ?? []];
     const rows = Math.max(1, ...sides.map((s) => s.length));
     const n = byId.get(id);

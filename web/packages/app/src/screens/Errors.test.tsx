@@ -525,4 +525,50 @@ describe("errors", () => {
     app("/errors?error=e1", { graph: 500 });
     expect(await screen.findByText("Could not draw the error path. store busy")).toBeTruthy();
   });
+
+  it("draws a recursive path's symbols once, with the call back up, and calls the trace proves at full strength", async () => {
+    const a = "py:app/r.py:a";
+    const b = "py:app/r.py:b";
+    const c = "py:app/r.py:c";
+    const recursive: ErrorGraph = {
+      error_id: "e1",
+      path: [a, b, a, c],
+      truncated: false,
+      nodes: [
+        gnode(a, "a", "path", 0, 1),
+        gnode(b, "b", "path", 1, 5),
+        gnode(c, "c", "path", 3, 9),
+        gnode("py:x.py:x", "x", "caller", null, null),
+      ],
+      edges: [
+        // Jedi could not confirm it and the index rates it low, but the trace shows it ran.
+        gedge(a, b, { on_path: true, disputed: true, confidence: "low" }),
+        gedge(b, a, { on_path: true }),
+        gedge(a, c, { on_path: true }),
+        gedge("py:x.py:x", a, { disputed: true, confidence: "low" }),
+      ],
+    };
+    app("/errors?error=e1", { graph: recursive });
+    const figure = await screen.findByRole("figure", { name: /^Error path/ });
+    expect(
+      within(figure)
+        .getAllByRole("button")
+        .map((x) => x.getAttribute("aria-label")),
+    ).toEqual([
+      "function a in app/r.py:1, step 1 of 3",
+      "function x in x.py, calls it",
+      "function b in app/r.py:5, step 2 of 3",
+      "function c in app/r.py:9, step 3 of 3, raised the error",
+    ]);
+    expect(screen.getByText(/^3 steps from where the trace enters/)).toBeTruthy();
+    const lines = [...figure.querySelectorAll("path[data-kind]")];
+    expect(lines.map((l) => [l.querySelector("title")?.textContent, l.getAttribute("class")])).toEqual([
+      ["a calls b · name match · low · disputed", "cx-fedge cx-fedge-calls cx-fedge-sel"],
+      ["b calls a · name match · medium", "cx-fedge cx-fedge-calls cx-fedge-sel"],
+      ["a calls c · name match · medium", "cx-fedge cx-fedge-calls cx-fedge-sel"],
+      ["x calls a · name match · low · disputed", "cx-fedge cx-fedge-calls cx-fedge-disputed cx-fedge-low"],
+    ]);
+    // a to b runs straight down to the next step; b back up to a and a past b to c loop out to the right.
+    expect(lines.map((l) => (l.getAttribute("d") ?? "").includes(" C"))).toEqual([false, true, true, true]);
+  });
 });
