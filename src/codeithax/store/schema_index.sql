@@ -49,7 +49,9 @@ CREATE TABLE IF NOT EXISTS symbols (
   docstring TEXT,
   body_hash BLOB,                                -- fingerprint for notes and history
   is_test INTEGER NOT NULL DEFAULT 0,
-  visibility TEXT
+  visibility TEXT,
+  least INTEGER,                                 -- C++ functions: arguments needed by this declaration's
+  most INTEGER                                   -- defaults, and the most taken (NULL: variadic)
 );
 CREATE INDEX IF NOT EXISTS symbols_file ON symbols(file_id);
 CREATE INDEX IF NOT EXISTS symbols_parent ON symbols(parent_sid);
@@ -115,13 +117,24 @@ CREATE TABLE IF NOT EXISTS refs (
   kind INTEGER NOT NULL,
   line INTEGER, col INTEGER, args TEXT,
   dst INTEGER,                                   -- resolved target sid, NULL while unresolved
-  how TEXT                                       -- local|import|name|precise: how dst was found;
+  how TEXT,                                      -- local|import|name|precise: how dst was found;
                                                  -- external: names an import whose target is not indexed
+  lookup TEXT,                                   -- C++ calls the file left: scopes to look in (JSON)
+  nargs INTEGER                                  -- and their argument count
 );
 CREATE INDEX IF NOT EXISTS refs_name ON refs(name_sid);
 CREATE INDEX IF NOT EXISTS refs_dst ON refs(dst);
 CREATE INDEX IF NOT EXISTS refs_file ON refs(file_id);
 CREATE INDEX IF NOT EXISTS refs_how ON refs(how);   -- the import tier reads refs by how on every pass
+CREATE INDEX IF NOT EXISTS refs_src ON refs(src, kind);  -- the C++ scope tier asks whether a class has a base
+
+-- Namespace scopes ("" for the file) where a C++ file has a `using` declaration or directive. The C++
+-- scope tier binds nothing through a scope that a file other than the referring one does this in.
+CREATE TABLE IF NOT EXISTS cpp_usings (
+  file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+  scope TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS cpp_usings_file ON cpp_usings(file_id);
 
 -- The files an import-tier answer was read from: the module a reference goes through, and each module
 -- that re-exports the name on the way. When files change but none is added or removed, only refs in
