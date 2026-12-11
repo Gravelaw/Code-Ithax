@@ -121,22 +121,59 @@ def test_the_path_runs_from_the_entry_to_the_raise_with_callers_data_and_tests(
     assert not g["truncated"]
 
 
-def test_a_call_only_the_trace_shows_is_marked_not_indexed(proj: tuple[Services, str, Path]) -> None:
+def _frames(calc: Path, *frames: tuple[str, int, str]) -> str:
+    """A Python traceback through ``frames`` (file, line, function), ending in a ZeroDivisionError."""
+    body = "".join(f'  File "{f}", line {n}, in {name}\n    pass\n' for f, n, name in frames)
+    return f"Traceback (most recent call last):\n{body}ZeroDivisionError: division by zero\n"
+
+
+def test_a_call_the_trace_shows_becomes_runtime_evidence_until_the_error_is_deleted(
+    proj: tuple[Services, str, Path],
+) -> None:
     services, wid, calc = proj
-    trace = (
-        "Traceback (most recent call last):\n"
-        f'  File "{calc}", line 18, in checkout\n'
-        "    return total(items)\n"
-        f'  File "{calc}", line 10, in price\n'
-        "    return n / RATE\n"
-        "ZeroDivisionError: division by zero\n"
-    )
-    g = services.error_graph(wid, services.trace_error(wid, trace)["id"])
-    assert g["path"] == [CHECKOUT, PRICE]
+    # checkout never calls price in the source: only the trace shows the call (TRACE-08)
+    eid = services.trace_error(wid, _frames(calc, (str(calc), 18, "checkout"), (str(calc), 10, "price")))["id"]
+    g = services.error_graph(wid, eid)
+    assert g["path"] == [CHECKOUT, PRICE] and g["gaps"] == []
     [step] = [e for e in g["edges"] if e["on_path"]]
+    assert (step["src"], step["dst"], step["indexed"], step["resolver"], step["confidence"]) == (
+        CHECKOUT, PRICE, True, "runtime", "high",
+    )  # fmt: skip
+    assert services.get_error(wid, eid)["frames"][1]["edge_from_caller"] is True
+    services.delete_error(wid, eid)  # its evidence goes with it
+    again = services.error_graph(
+        wid, services.trace_error(wid, _frames(calc, (str(calc), 18, "checkout"), (str(calc), 99, "price")))["id"]
+    )
+    [step] = [e for e in again["edges"] if e["on_path"]]
+    # line 99 is past the file: price is found by name only, so the trace is of another version of the file
+    # and proves nothing; the step is drawn from the trace alone
     assert (step["src"], step["dst"], step["indexed"], step["resolver"], step["confidence"], step["line"]) == (
         CHECKOUT, PRICE, False, "trace", None, 18,
     )  # fmt: skip
+
+
+def test_left_out_frames_break_the_path_instead_of_joining_it(proj: tuple[Services, str, Path]) -> None:
+    services, wid, calc = proj
+    lib = "/usr/lib/python3.12/functools.py"
+    trace = _frames(calc, (str(calc), 18, "checkout"), (lib, 5, "wrapper"), (str(calc), 10, "price"))
+    eid = services.trace_error(wid, trace)["id"]
+    g = services.error_graph(wid, eid)
+    assert g["path"] == [CHECKOUT, PRICE] and g["gaps"] == [1]
+    assert not any(e["on_path"] for e in g["edges"])  # the trace shows checkout calling into a library
+    # nor is the library call stored as runtime evidence
+    assert not any(e["src"] == CHECKOUT and e["dst"] == PRICE for e in g["edges"])
+    # one symbol on both sides of a library frame is two steps, not one
+    twice = _frames(calc, (str(calc), 14, "total"), (lib, 5, "wrapper"), (str(calc), 14, "<genexpr>"))
+    g2 = services.error_graph(wid, services.trace_error(wid, twice)["id"])
+    assert g2["path"] == [TOTAL, TOTAL] and g2["gaps"] == [1]
+    # a path symbol that has left the index since the trace leaves a gap where it was
+    whole = services.trace_error(wid, _trace(calc))["id"]
+    calc.write_text(CALC.replace("def total(items):\n    return sum(price(i) for i in items)\n", "pass\n"))
+    ws = services.workspaces.get(wid)
+    index_workspace(ws.root, ws.store)
+    g3 = services.error_graph(wid, whole)
+    assert g3["path"] == [CHECKOUT, PRICE] and g3["gaps"] == [1]
+    assert not any(e["on_path"] for e in g3["edges"])
 
 
 def test_around_limits_the_neighbours_and_sets_truncated(proj: tuple[Services, str, Path]) -> None:

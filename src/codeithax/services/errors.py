@@ -12,9 +12,9 @@ project frames are one entry with a count and the time last seen.
 from __future__ import annotations
 
 import hashlib
-from itertools import pairwise
 import re
 import uuid
+from itertools import pairwise
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any
 

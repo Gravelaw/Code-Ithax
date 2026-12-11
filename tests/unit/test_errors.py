@@ -13,6 +13,7 @@ import pytest
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.ids import make_id
 from codeithax.core.logging import redact
+from codeithax.core.models import Confidence, EdgeKind
 from codeithax.errors import node, python
 from codeithax.services.core import Services
 
@@ -275,10 +276,16 @@ def test_frames_map_to_innermost_symbols_with_call_steps(tmp_path: Path, service
         ("mapped", "pkg/calc.py", make_id("py", "pkg/calc.py", "weigh.scale"), True),
     ]
 
-    # A call the index cannot see (by name, through globals()) is a step with no edge.
+    # A call the index cannot see (by name, through globals()) has no edge until a trace shows it: then it
+    # is a runtime edge (TRACE-08).
+    run = make_id("py", "pkg/calc.py", "run")
+    calls = services.workspaces.get(wid).store.edges_of
+    assert not [e for _, e in calls([run], "out", [EdgeKind.CALLS], Confidence.LOW) if e.other_id == weigh]
     dyn = services.trace_error(wid, _real_trace(calc, "run('weigh')"))
     steps = [(f["symbol_id"], f["edge_from_caller"]) for f in dyn["frames"] if f["state"] == "mapped"]
-    assert steps[:2] == [(make_id("py", "pkg/calc.py", "run"), None), (weigh, False)]
+    assert steps[:2] == [(run, None), (weigh, True)]
+    [edge] = [e for _, e in calls([run], "out", [EdgeKind.CALLS], Confidence.LOW) if e.other_id == weigh]
+    assert (edge.resolver, edge.confidence) == ("runtime", "high")
 
 
 def test_frames_from_another_checkout_map_by_path_tail_and_unknown_files_stay_unmapped(

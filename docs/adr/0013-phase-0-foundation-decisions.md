@@ -1674,3 +1674,24 @@ history is slow, so it cannot be redone on every request, and it must not run th
   the index leaves the path. Suspects are a separate call; the client marks them on the path. Rules
   out: walking further than one step from the path (use the focus graph from any node), and storing
   the path's runtime edges here.
+
+### ADR-53 addendum: traced calls are runtime evidence; left-out frames break the path (TRACE-08)
+
+- Status: accepted (2026-12-11). Extends ADR-35 to traced errors.
+- Problem: a trace proves the calls it shows, as a test run does, but ADR-53 only drew them. And joining
+  two steps with library or unmapped frames (or a symbol no longer indexed) between them drew a call the
+  trace does not show.
+- Decision:
+  - When an error is traced, each pair of frames next to each other whose symbols are different and
+    whose current spans hold the frames' lines (so the trace is of the indexed version, not mapped by
+    name) is stored in `observed_calls` under run `error:<id>`, against the files' indexed content
+    hashes, and the runtime edges are synced at once. ADR-35's rules then apply: a `calls` edge, resolver
+    `runtime`, confidence high, until either file changes. Deleting the error drops its calls.
+  - `GET /errors/{id}/graph` returns `gaps`, the positions in `path` whose step follows left-out frames;
+    no edge joins such a step to the one before, and frames of one symbol merge only when next to each
+    other.
+- Consequences: a dynamic call seen in a trace shows on the graph and in references as a confirmed call,
+  and `edge_from_caller` is true for it from then on. A pasted trace (by a person or an agent) is trusted
+  as test runs are; a trace of another version of a file proves nothing. Rules out: evidence from frames
+  separated by library code (a callback through a framework) until the framework's call is known.
+
