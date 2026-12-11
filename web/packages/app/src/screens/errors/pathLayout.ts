@@ -14,9 +14,11 @@ const GAP = SIZE.boxGap / 2;
 /** Extra room above a step that follows frames left out of the path, for the break drawn there. */
 export const BREAK = 20;
 
-/** Frames left out between two steps (library or unmapped frames, or a symbol no longer indexed): drawn
- * as a break centred at `y`, above the step `to`, which the trace reached from `from` through them. */
-export type PathBreak = { y: number; from: string; to: string };
+/** Frames left out between two steps (library or unmapped frames, or a symbol no longer indexed): the
+ * trace reached `to` from `from` through them. Drawn as a break centred at `y`, above `to`; `y` is null
+ * when `to` was reached before (a recursion), which has no band of its own to break: the table and the
+ * caption still name it. */
+export type PathBreak = { y: number | null; from: string; to: string };
 
 /** The path's symbols, each once, in the order the error first reached them: a recursive symbol keeps the
  * step it first appears at (ADR-53), and the server merges only repeats in a row, so a mutual recursion
@@ -61,24 +63,26 @@ export function layoutPath(g: ErrorGraph): {
   }
   const byName = (a: PathNode, b: PathNode) =>
     (ORDER[a.role] ?? 0) - (ORDER[b.role] ?? 0) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
-  // A gap is a position in the path whose step follows left-out frames. It breaks the band where that
-  // step first appears; a gap before a step seen already (a recursion) has no band of its own to break.
+  // A gap is a position in the path whose step follows left-out frames, in path order. It breaks the band
+  // where that step first appears; before a step seen already it is kept with no place in the drawing.
+  const breaks: PathBreak[] = [];
   const broken = new Map<number, PathBreak>();
-  for (const i of g.gaps) {
+  for (const i of [...g.gaps].sort((a, b) => a - b)) {
     const to = g.path[i];
     const from = g.path[i - 1];
-    if (to === undefined || from === undefined || g.path.indexOf(to) !== i) continue;
+    if (to === undefined || from === undefined) continue;
+    const gap: PathBreak = { y: null, from, to };
+    breaks.push(gap);
     const band = step.get(to);
-    if (band !== undefined && band > 0) broken.set(band, { y: 0, from, to });
+    if (g.path.indexOf(to) === i && band !== undefined && band > 0) broken.set(band, gap);
   }
-  const breaks: PathBreak[] = [];
   const placed: PlacedPathNode[] = [];
   const x = (column: number) => column * (SIZE.colW + SIZE.colGap);
   let y = 0;
   steps.forEach((id, i) => {
     const gap = broken.get(i);
     if (gap) {
-      breaks.push({ ...gap, y: y + (BREAK - GAP) / 2 });
+      gap.y = y + (BREAK - GAP) / 2;
       y += BREAK;
     }
     const sides = [left[i] ?? [], right[i] ?? []];

@@ -635,4 +635,33 @@ describe("errors", () => {
     const rows = within(screen.getByRole("table")).getAllByRole("row");
     expect(rows[rows.length - 1]?.textContent).toBe("mainframes left outareaa library, or code not in the index");
   });
+
+  it("lists a recursion's return through left-out frames in the table, with no break drawn", async () => {
+    const user = userEvent.setup();
+    const a = "py:app/r.py:a";
+    const b = "py:app/r.py:b";
+    const back: ErrorGraph = {
+      error_id: "e1",
+      path: [a, b, a],
+      gaps: [2],
+      truncated: false,
+      nodes: [gnode(a, "a", "path", 0, 1), gnode(b, "b", "path", 1, 5)],
+      edges: [gedge(a, b, { on_path: true })],
+    };
+    app("/errors?error=e1", { graph: back });
+    const figure = await screen.findByRole("figure", { name: /^Error path/ });
+    expect(figure.querySelector("text.cx-path-break")).toBeNull();
+    expect(
+      within(figure)
+        .getByRole("button", { name: /^function a / })
+        .getAttribute("aria-label"),
+    ).toBe("function a in app/r.py:1, step 1 of 2, raised the error");
+    expect(screen.getByText(/^2 steps from where/).textContent).toContain("A break marks frames left out");
+    await user.click(screen.getByRole("button", { name: "Show as table" }));
+    const rows = within(screen.getByRole("table")).getAllByRole("row");
+    expect(rows.slice(1).map((r) => r.textContent)).toEqual([
+      "acalls (on the path)bname match · medium",
+      "bframes left outaa library, or code not in the index",
+    ]);
+  });
 });
