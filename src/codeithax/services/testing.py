@@ -301,6 +301,7 @@ def coverage(ws: Workspace, ctx: JobContext, test_ids: list[str] | None) -> dict
     opts = RunOptions(timeout_s=3600, cancelled=ctx.cancelled)
     errors: dict[str, str] = {"build": built} if built else {}
     measured = links = calls = 0
+    executable: dict[str, set[int]] = {}  # statement lines per file, joined across this job's frameworks
     for name, chosen in plan.items():
         fw = known.get(name)
         if built and name in CPP:
@@ -337,13 +338,17 @@ def coverage(ws: Workspace, ctx: JobContext, test_ids: list[str] | None) -> dict
                 calls += len(seen)
             statements_of = getattr(fw.adapter, "executable_lines", None)
             statements = statements_of(fw.project) if callable(statements_of) else {}
-            if statements:  # what a test could reach (ADR-39), with the files as the run saw them
-                hashes = _on_disk(ws.root, statements)
-                ws.store.record_executable(ctx.job_id, statements, {p: h for p, h in hashes.items() if h})
+            for path, lines in statements.items():  # what a test could reach (ADR-39)
+                executable.setdefault(path, set()).update(lines)
         except (RuntimeError, OSError) as e:
             errors[name] = str(e)
         if ctx.cancelled():
             break
+    if executable:  # one row per file: two frameworks measuring one file add up (a header in two programs)
+        hashes = _on_disk(ws.root, executable)
+        ws.store.record_executable(
+            ctx.job_id, {p: sorted(ls) for p, ls in executable.items()}, {p: h for p, h in hashes.items() if h}
+        )
     if measured or calls:
         with ws.index_lock:  # covers edges follow the stored coverage (ADR-34), as an index pass would
             ws.store.relink_tests()

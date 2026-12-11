@@ -233,6 +233,21 @@ def test_coverage_of_one_js_test_is_not_given_to_its_siblings(
     assert status["js:twice.js:half"] == "failing" and status["js:twice.js:twice"] == "not_run"
 
 
+def test_two_frameworks_measuring_one_file_add_up_its_statement_lines(
+    project: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A file two frameworks measure in one job (a header built into two programs) keeps both lists of lines.
+    monkeypatch.setattr(FakeJest, "executable_lines", lambda self, p: {"calc.py": [99], "twice.js": [2]}, raising=False)
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    _done(services, wid, services.start_test_coverage(wid)["job_id"])
+    store = services.workspaces.get(wid).store
+    rows = {r[0]: unpack_lines(r[1]) for r in store._read("SELECT path, lines FROM executable_lines")}
+    assert rows["twice.js"] == [2]
+    assert 99 in rows["calc.py"] and 2 in rows["calc.py"] and 7 in rows["calc.py"]  # jest's line and pytest's
+
+
 def test_coverage_of_a_changed_file_is_stale_until_measured_again(project: Path, services: Services) -> None:
     (project / "t").mkdir()
     (project / "t" / "a.test.js").write_text("import { twice } from '../twice.js';\ntest('twice', () => twice(1));\n")
