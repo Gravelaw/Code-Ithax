@@ -1,16 +1,17 @@
 import { createApiClient } from "@codeithax/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
-import { applyEvent } from "../live.ts";
+import { applyEvent, useLive } from "../live.ts";
 import type { TestRow } from "../model.ts";
 import { groupTests, testName, testStatus } from "./Tests.tsx";
 
+// Ids as the server stores them: `pytest:<node id>`, and `pytest:<file>` for a file that failed to collect.
 const row = (id: string, more: Partial<TestRow> = {}): TestRow => ({
-  id,
+  id: `pytest:${id}`,
   symbol_id: null,
   framework: "pytest",
   file: id.split("::")[0] ?? null,
@@ -40,12 +41,13 @@ const TESTS = [
     last_message: "assert 4 == 5",
   }),
   row("tests/test_io.py::test_read", { line: 2 }),
-  row("tests/test_broken.py::test_x", { state: "broken", collect_error: "ImportError: no module named nope\nmore" }),
+  row("tests/test_broken.py", { state: "broken", collect_error: "ImportError: no module named nope\nmore" }),
 ];
 
 type Seen = { url: URL; method: string; body: unknown };
 
-function setup(fail?: string) {
+function setup(fail?: string, opts: { tests?: TestRow[]; running?: boolean; noSymbol?: boolean } = {}) {
+  const tests = opts.tests ?? TESTS;
   const seen: Seen[] = [];
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
@@ -54,15 +56,25 @@ function setup(fail?: string) {
     const json = (() => {
       if (url.pathname === "/api/v1/hello") return { version: "0.1.0" };
       if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
-      if (url.pathname === "/api/v1/ws/w1/tests") return { total: TESTS.length, offset: 0, items: TESTS };
+      if (url.pathname === "/api/v1/ws/w1/tests") return { total: tests.length, offset: 0, items: tests };
       if (url.pathname.endsWith("/tests/run") || url.pathname.endsWith("/tests/discover")) {
         if (fail) return undefined;
         return { job_id: "j1" };
       }
-      if (url.pathname === "/api/v1/ws/w1/jobs/j1") return { state: "done", result: {} };
+      if (url.pathname === "/api/v1/ws/w1/jobs/j1") return { state: opts.running ? "running" : "done", result: {} };
+      if (url.pathname === "/api/v1/ws/w1/editor") {
+        if (opts.noSymbol && url.searchParams.has("id")) return "404";
+        const line = url.searchParams.has("id") ? 3 : 1;
+        return { path: "tests/test_area.py", line, column: 1, links: {}, command: null };
+      }
       if (url.pathname === "/api/v1/ws/w1/jobs") return [];
       return {};
     })();
+    if (json === "404")
+      return new Response(JSON.stringify({ title: "not found", status: 404, detail: "no such symbol" }), {
+        status: 404,
+        headers: { "content-type": "application/problem+json" },
+      });
     if (json === undefined)
       return new Response(JSON.stringify({ title: fail, status: 409, detail: fail }), {
         status: 409,
@@ -132,7 +144,9 @@ describe("Tests screen", () => {
     );
     await user.click(screen.getByRole("button", { name: "Run failed tests (1)" }));
     await waitFor(() =>
-      expect(posts("/tests/run").at(-1)?.body).toEqual({ test_ids: ["tests/test_area.py::TestShape::test_scale[2]"] }),
+      expect(posts("/tests/run").at(-1)?.body).toEqual({
+        test_ids: ["pytest:tests/test_area.py::TestShape::test_scale[2]"],
+      }),
     );
     // The inspector: the failure message, parameters, and Run this test.
     await user.click(screen.getByRole("button", { name: /test_scale/ }));
@@ -141,14 +155,62 @@ describe("Tests screen", () => {
     expect(within(inspector).getByText("k=2")).toBeTruthy();
     await user.click(within(inspector).getByRole("button", { name: "Run this test" }));
     await waitFor(() =>
-      expect(posts("/tests/run").at(-1)?.body).toEqual({ test_ids: ["tests/test_area.py::TestShape::test_scale[2]"] }),
+      expect(posts("/tests/run").at(-1)?.body).toEqual({
+        test_ids: ["pytest:tests/test_area.py::TestShape::test_scale[2]"],
+      }),
     );
     expect(posts("/tests/run")).toHaveLength(3);
     // A test with a symbol links to the graph; a broken test cannot be run.
     await user.click(screen.getByRole("button", { name: /test_total/ }));
     expect(within(inspector).getByRole("button", { name: "Show on graph" })).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: /test_x.*Broken/ }));
+    // A file that failed to collect has no test name of its own.
+    await user.click(screen.getByRole("button", { name: /\(collecting the file\).*Broken/ }));
     expect(within(inspector).getByRole("button", { name: "Run this test" }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("keeps a run on the test it was started for, and waits for a running tests job", async () => {
+    const user = userEvent.setup();
+    setup(undefined, { running: true });
+    await user.click(await screen.findByRole("button", { name: /test_scale/ }));
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    await user.click(within(inspector).getByRole("button", { name: "Run this test" }));
+    expect(await within(inspector).findByRole("button", { name: "Running this test" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /test_total/ }));
+    expect(within(inspector).getByRole("button", { name: "Run this test" }).hasAttribute("disabled")).toBe(false);
+    // A tests job the server reports as running blocks another run.
+    act(() => useLive.setState((s) => ({ jobs: { ...s.jobs, j9: { id: "j9", workspace: "w1", type: "tests.run" } } })));
+    expect(within(inspector).getByRole("button", { name: "Run this test" }).hasAttribute("disabled")).toBe(true);
+    act(() => useLive.setState({ jobs: {} }));
+  });
+
+  it("opens a test with a symbol at the test itself", async () => {
+    const user = userEvent.setup();
+    const { seen } = setup();
+    await user.click(await screen.findByRole("button", { name: /test_total/ }));
+    await user.click(screen.getByRole("button", { name: "Open in editor" }));
+    await waitFor(() =>
+      expect(seen.find((s) => s.url.pathname.endsWith("/editor"))?.url.searchParams.get("id")).toBe(
+        "py:tests/test_area.py:test_total",
+      ),
+    );
+  });
+
+  it("opens the test's file when the index has no symbol for it", async () => {
+    const user = userEvent.setup();
+    const { seen } = setup(undefined, { noSymbol: true });
+    await user.click(await screen.findByRole("button", { name: /test_total/ }));
+    await user.click(screen.getByRole("button", { name: "Open in editor" }));
+    const popover = await screen.findByRole("dialog", { name: "Open in editor" });
+    expect(await within(popover).findByText("tests/test_area.py:1")).toBeTruthy();
+    const asked = seen.filter((s) => s.url.pathname.endsWith("/editor")).map((s) => [...s.url.searchParams.keys()]);
+    expect(asked).toEqual([["id"], ["path"]]);
+  });
+
+  it("asks for a full run when more tests failed than one run can name", async () => {
+    const many = Array.from({ length: 1001 }, (_, i) => row(`tests/t.py::t${i}`, { last_status: "failed" }));
+    setup(undefined, { tests: many });
+    expect(await screen.findByText("More than 1000 tests failed: run all tests instead.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Run failed tests (1001)" }).hasAttribute("disabled")).toBe(true);
   });
 
   it("says why a run could not start", async () => {
@@ -165,7 +227,11 @@ describe("Tests screen", () => {
 describe("test helpers", () => {
   it("names a test inside its file and words its status", () => {
     expect(testName(row("a/t.py::K::t[1]"))).toEqual({ file: "a/t.py", name: "K::t[1]" });
-    expect(testName(row("plain", { file: null }))).toEqual({ file: "", name: "plain" });
+    expect(testName(row("a/t.py::K::t[1]", { file: null }))).toEqual({ file: "a/t.py", name: "K::t[1]" });
+    expect(testName(row("a/broken.py", { file: null }))).toEqual({
+      file: "a/broken.py",
+      name: "(collecting the file)",
+    });
     expect(testStatus(row("x", { last_status: "error" }))).toEqual({ word: "Error", tone: "fail" });
     expect(testStatus(row("x", { last_status: "skipped" }))).toEqual({ word: "Skipped", tone: "warn" });
     expect(testStatus(row("x", { state: "broken", last_status: "passed" })).word).toBe("Broken");
@@ -173,21 +239,22 @@ describe("test helpers", () => {
 
   it("orders each file's tests by line", () => {
     const g = groupTests([row("t.py::b", { line: 9 }), row("t.py::a", { line: 2 })], "all");
-    expect(g[0]?.tests.map((t) => t.id)).toEqual(["t.py::a", "t.py::b"]);
+    expect(g[0]?.tests.map((t) => t.id)).toEqual(["pytest:t.py::a", "pytest:t.py::b"]);
   });
 
   it("shows a finished test's result as soon as its event arrives", () => {
     const client = new QueryClient();
-    client.setQueryData(["tests", "w1"], [row("t.py::a"), row("t.py::b")]);
+    client.setQueryData(["tests", "w1"], [row("t.py::a"), row("t.py::b", { last_message: "assert 1 == 2" })]);
     applyEvent(client, {
       type: "tests.result",
       workspace: "w1",
-      data: { run_id: "j1", test_id: "t.py::b", status: "failed", duration_ms: 40 },
+      data: { run_id: "j1", test_id: "pytest:t.py::b", status: "passed", duration_ms: 40 },
     } as never);
     const rows = client.getQueryData<TestRow[]>(["tests", "w1"]);
-    expect(rows?.map((t) => [t.last_status, t.last_duration_ms])).toEqual([
-      [null, null],
-      ["failed", 40],
+    // The old failure message goes with the old result: the reload brings this run's message.
+    expect(rows?.map((t) => [t.last_status, t.last_duration_ms, t.last_message])).toEqual([
+      [null, null, null],
+      ["passed", 40, null],
     ]);
     expect(rows?.[1]?.last_run_at).toBeTruthy();
   });
