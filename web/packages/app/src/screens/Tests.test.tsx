@@ -99,12 +99,43 @@ function setup(
           ? {
               test_id: test,
               run_id: "c1",
+              measured: true,
               items: [
                 { symbol_id: "py:app/area.py:total_area", lines: [4, 5], line_ratio: 0.5 },
                 { symbol_id: "py:app/area.py:helper", lines: [9], line_ratio: 1 },
               ],
             }
-          : { test_id: test, run_id: null, items: [] };
+          : test.includes("TestShape")
+            ? { test_id: test, run_id: "c1", measured: true, items: [] }
+            : { test_id: test, run_id: null, measured: false, items: [] };
+      }
+      if (url.pathname === "/api/v1/ws/w1/tests/gaps") {
+        const prefix = url.searchParams.get("prefix") ?? "";
+        if (prefix === "docs") return { path_prefix: "docs", functions: 0, tested: 0, total: 0, offset: 0, items: [] };
+        const fn = (name: string, line: number) => ({
+          id: `py:app/area.py:${name}`,
+          name,
+          qualname: name,
+          kind: "function",
+          path: "app/area.py",
+          start_line: line,
+          end_line: line + 2,
+          lang: "py",
+          signature: null,
+          docstring: null,
+          parent_id: null,
+          is_test: false,
+        });
+        // Two untested functions over two pages, so Show more must follow the server's counts.
+        const offset = Number(url.searchParams.get("offset") ?? 0);
+        return {
+          path_prefix: prefix,
+          functions: 3,
+          tested: 1,
+          total: 2,
+          offset,
+          items: offset === 0 ? [fn("area", 4)] : [fn("perimeter", 9)],
+        };
       }
       if (url.pathname === "/api/v1/ws/w1/editor") {
         if (opts.noSymbol && url.searchParams.has("id")) return "404";
@@ -132,16 +163,14 @@ function setup(
       });
     return new Response(JSON.stringify(json), { status: 200, headers: { "content-type": "application/json" } });
   }) as unknown as typeof globalThis.fetch;
+  const history = createMemoryHistory({ initialEntries: [opts.path ?? "/tests"] });
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <App
-        api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })}
-        history={createMemoryHistory({ initialEntries: [opts.path ?? "/tests"] })}
-      />
+      <App api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })} history={history} />
     </QueryClientProvider>,
   );
   const posts = (end: string) => seen.filter((s) => s.method === "POST" && s.url.pathname.endsWith(end));
-  return { seen, posts };
+  return { seen, posts, history };
 }
 
 afterEach(cleanup);
@@ -231,10 +260,11 @@ describe("Tests screen", () => {
     await user.click(screen.getByRole("button", { name: /test_scale\[2\]/ }));
     const byClass = await within(inspector).findByRole("region", { name: "Tests these" });
     expect(await within(byClass).findByRole("button", { name: /Shape.*medium confidence/ })).toBeTruthy();
-    expect(await within(byClass).findByText("No coverage recorded for this test.")).toBeTruthy();
+    expect(await within(byClass).findByText("The last coverage run reached no project code.")).toBeTruthy();
     // A test the server links to nothing (404) says so instead of failing.
     await user.click(screen.getByRole("button", { name: /test_read/ }));
     expect(await within(inspector).findByText("No symbol is linked to this test yet.")).toBeTruthy();
+    expect(within(inspector).getByText("Coverage not measured yet.")).toBeTruthy();
     // A file that failed to collect has no test name of its own.
     await user.click(screen.getByRole("button", { name: /\(collecting the file\).*Broken/ }));
     expect(within(inspector).getByRole("button", { name: "Run this test" }).hasAttribute("disabled")).toBe(true);
@@ -270,6 +300,35 @@ describe("Tests screen", () => {
     act(() => useLive.setState({ jobs: {} }));
     await user.click(screen.getByRole("button", { name: /\(collecting the file\).*Broken/ }));
     expect(measure().hasAttribute("disabled")).toBe(true);
+  });
+
+  it("lists coverage gaps with the tested share, under a folder, page by page", async () => {
+    const user = userEvent.setup();
+    const { seen, history } = setup();
+    await screen.findByRole("region", { name: "tests/test_area.py" });
+    await user.click(screen.getByRole("radio", { name: "Coverage gaps" }));
+    const gaps = await screen.findByRole("region", { name: "Coverage gaps" });
+    expect(screen.queryByRole("region", { name: "tests/test_area.py" })).toBeNull();
+    expect(
+      (await within(gaps).findByText(/1 of 3 functions in the project have a linked test · 2 untested/)).textContent,
+    ).toBeTruthy();
+    expect(within(gaps).getByRole("button", { name: /area.*app\/area\.py:4/ })).toBeTruthy();
+    await user.click(within(gaps).getByRole("button", { name: "Show more (1 left)" }));
+    expect(await within(gaps).findByRole("button", { name: /perimeter.*app\/area\.py:9/ })).toBeTruthy();
+    // A folder narrows the gaps once applied with Enter.
+    await user.type(within(gaps).getByRole("searchbox", { name: "Folder or file" }), "docs{Enter}");
+    expect(await within(gaps).findByText("No functions under docs.")).toBeTruthy();
+    expect(
+      seen
+        .filter((x) => x.url.pathname.endsWith("/tests/gaps"))
+        .at(-1)
+        ?.url.searchParams.get("prefix"),
+    ).toBe("docs");
+    // Escape clears the folder; a function opens on the graph.
+    await user.keyboard("{Escape}");
+    await user.click(await within(gaps).findByRole("button", { name: /area.*app\/area\.py:4/ }));
+    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
+    expect(history.location.search).toContain("area");
   });
 
   it("says why coverage could not load or start", async () => {

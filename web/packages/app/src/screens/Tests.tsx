@@ -10,6 +10,7 @@ import { useWorkspace } from "../workspace.ts";
 import { OpenInEditor } from "./explorer/OpenInEditor.tsx";
 import { useJobRun } from "./jobs.ts";
 import { Panes } from "./Panes.tsx";
+import { TestGaps } from "./TestGaps.tsx";
 import "./explorer/explorer.css";
 import "./tests.css";
 
@@ -180,7 +181,7 @@ function LinkedSymbols({ ws, id }: { ws: string; id: string }) {
           (await api.GET("/api/v1/ws/{ws}/tests/coverage", { params: { path: { ws }, query: { test: id } } })).data,
         );
       } catch (e) {
-        if (unknownTest(e)) return { test_id: id, run_id: null, items: [] };
+        if (unknownTest(e)) return { test_id: id, run_id: null, measured: false, items: [] };
         throw e;
       }
     },
@@ -234,7 +235,12 @@ function LinkedSymbols({ ws, id }: { ws: string; id: string }) {
       {coverage.isError ? (
         <p className="cx-faint">Could not load this test's coverage. {coverage.error.message}</p>
       ) : (
-        coverage.data?.run_id === null && <p className="cx-faint">No coverage recorded for this test.</p>
+        coverage.data &&
+        (!coverage.data.measured ? (
+          <p className="cx-faint">Coverage not measured yet.</p>
+        ) : (
+          coverage.data.items.length === 0 && <p className="cx-faint">The last coverage run reached no project code.</p>
+        ))
       )}
     </section>
   );
@@ -341,7 +347,7 @@ export function TestsScreen() {
   const api = useApi();
   const { workspace } = useWorkspace();
   const ws = workspace?.id;
-  const [show, setShow] = useState<Show>("all");
+  const [show, setShow] = useState<Show | "gaps">("all");
   const navigate = useNavigate();
   const selected = route.useSearch().test;
   const setSelected = (test: string) => navigate({ to: "/tests", search: { test } });
@@ -361,7 +367,8 @@ export function TestsScreen() {
     },
   });
   const rows = tests.data ?? [];
-  const groups = groupTests(rows, show);
+  // Coverage gaps replace the list of tests (TEST-07).
+  const groups = show === "gaps" ? [] : groupTests(rows, show);
   const chosen = rows.find((t) => t.id === selected);
   const count = (f: (t: TestRow) => boolean) => rows.filter(f).length;
   return (
@@ -390,7 +397,7 @@ export function TestsScreen() {
         selectionMode="single"
         disallowEmptySelection
         selectedKeys={[show]}
-        onSelectionChange={(keys) => setShow([...keys][0] as Show)}
+        onSelectionChange={(keys) => setShow([...keys][0] as Show | "gaps")}
       >
         <ToggleButton id="all" className="cx-seg-item">
           All
@@ -401,12 +408,16 @@ export function TestsScreen() {
         <ToggleButton id="none" className="cx-seg-item">
           Not run
         </ToggleButton>
+        <ToggleButton id="gaps" className="cx-seg-item">
+          Coverage gaps
+        </ToggleButton>
       </ToggleButtonGroup>
+      {ws && show === "gaps" && <TestGaps ws={ws} />}
       {tests.isError && <p className="cx-empty">Could not load the tests. {tests.error.message}</p>}
-      {tests.data && rows.length === 0 && (
+      {tests.data && rows.length === 0 && show !== "gaps" && (
         <p className="cx-empty">No tests found yet. Find tests to look for them with the project's own Python.</p>
       )}
-      {tests.data && rows.length > 0 && groups.length === 0 && (
+      {tests.data && rows.length > 0 && groups.length === 0 && show !== "gaps" && (
         <p className="cx-empty">No tests match. Show all to see every test.</p>
       )}
       {groups.map((g) => {
