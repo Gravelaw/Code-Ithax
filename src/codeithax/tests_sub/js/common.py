@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path, PurePath, PurePosixPath
 from typing import Any
@@ -225,10 +226,14 @@ def bin_argv(root: Path, package: str, top: Path | None = None) -> list[str]:
     raise RunnerMissing(f"{package} is not installed in this project (node_modules/{package})")
 
 
-def matches(case: TestCase, result_id: str) -> bool:
-    """True when a reported test is `case` or one row of it, when `case` is a test.each template."""
+def matches(case: TestCase, result_id: str, known: Collection[str] = ()) -> bool:
+    """True when a reported test is `case` or one row of it, when `case` is a test.each template.
+    A result that is itself a discovered test (`known`, the discovered IDs) is never a row of
+    another: `adds %i` must not absorb a sibling `adds negative numbers`."""
     if result_id == case.id:
         return True
+    if result_id in known:
+        return False
     prefix = case.file + "::"
     rx = re.compile(name_pattern([titles_of(case)], seps=(TITLE_SEP,)))
     return result_id.startswith(prefix) and rx.match(result_id[len(prefix) :]) is not None
@@ -237,7 +242,7 @@ def matches(case: TestCase, result_id: str) -> bool:
 _RANK = {"error": 3, "failed": 2, "passed": 1, "skipped": 0}
 
 
-def select(results: list[TestResult], wanted: list[TestCase]) -> list[TestResult]:
+def select(results: list[TestResult], wanted: list[TestCase], known: Collection[str] = ()) -> list[TestResult]:
     """The results for the tests that were asked for, one each, in the order asked.
 
     A name filter reports the file's other tests as skipped, so those are dropped. A test.each
@@ -247,7 +252,7 @@ def select(results: list[TestResult], wanted: list[TestCase]) -> list[TestResult
     by_id = {r.test_id: r for r in results}
     out: list[TestResult] = []
     for case in wanted:
-        hits = [by_id[case.id]] if case.id in by_id else [r for r in results if matches(case, r.test_id)]
+        hits = [by_id[case.id]] if case.id in by_id else [r for r in results if matches(case, r.test_id, known)]
         if not hits and case.file in by_id:  # the whole file failed to load
             broken = by_id[case.file]
             hits = [TestResult(case.id, "error", 0, broken.message, broken.stack)]

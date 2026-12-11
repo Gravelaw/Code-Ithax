@@ -8,7 +8,8 @@ their V8 provider, Mocha under c8. All three write Istanbul's coverage-final.jso
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import re
+from collections.abc import Collection, Iterable
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -30,6 +31,9 @@ from codeithax.tests_sub.js.common import (
 )
 
 REPORT = "report.json"
+# A Mocha hook's full title: `<suite titles> "before each" hook for "<test>"` (or after/all, or
+# `hook in "<suite>"`). A root hook has no suite part.
+_HOOK = re.compile(r'^(?:(.*?) )?"(?:before|after) (?:each|all)" hook\b')
 COVERAGE = "coverage"
 
 
@@ -60,17 +64,21 @@ class JsRunner:
         """Every test the report names, before `select` keeps the ones asked for."""
         raise NotImplementedError
 
-    def parse_results(self, raw: bytes | str, project: SubProject, tests: list[TestCase]) -> list[TestResult]:
-        return select(self.all_results(load_json(raw), project), tests)
+    def parse_results(
+        self, raw: bytes | str, project: SubProject, tests: list[TestCase], known: Collection[str] = ()
+    ) -> list[TestResult]:
+        """Results for `tests`. `known` holds every discovered test ID, so that a test.each
+        template never takes a sibling test's result as one of its rows."""
+        return select(self.all_results(load_json(raw), project), tests, known)
 
-    def ran_alone(self, raw: bytes | str, project: SubProject, test: TestCase) -> bool:
+    def ran_alone(self, raw: bytes | str, project: SubProject, test: TestCase, known: Collection[str] = ()) -> bool:
         """Whether a coverage run ran only `test`, so its coverage is this test's alone. A run
         can select more than asked in every runner: Vitest matches a file filter as a substring
         of the path (`test/a.test.ts` also selects `xtest/a.test.ts`), Mocha adds the files to
         the `spec` of its rc file, and Jest matches `-t` ignoring case, with a space that may be
         a title's own. A coverage run whose report ran another test is not this test's."""
         results = self.all_results(load_json(raw), project)
-        return not any(r.status in ("passed", "failed") and not matches(test, r.test_id) for r in results)
+        return not any(r.status in ("passed", "failed") and not matches(test, r.test_id, known) for r in results)
 
     @staticmethod
     def files(tests: list[TestCase]) -> list[str]:
@@ -237,3 +245,28 @@ class Mocha(JsRunner):
                     res.message, res.stack = str(err.get("message") or msg), stack
                 results.append(res)
         return results
+
+    def parse_results(
+        self, raw: bytes | str, project: SubProject, tests: list[TestCase], known: Collection[str] = ()
+    ) -> list[TestResult]:
+        """As for every runner, plus hook failures: when a `before`/`after` hook throws, Mocha
+        reports only the hook (`suite "before each" hook for "t"`) and skips the rest of its
+        suite. Each asked-for test that went unreported in that suite (any suite, for a root
+        hook) gets the hook's error, so the cause shows instead of "did not report"."""
+        results = self.all_results(load_json(raw), project)
+        hooks = []
+        for r in results:
+            file, _, title = r.test_id.partition("::")
+            m = _HOOK.match(title)
+            if m and r.status == "failed":
+                hooks.append((file, m.group(1) or "", title, r))
+        blocked: list[TestResult] = []
+        for case in tests:
+            if any(matches(case, r.test_id, known) for r in results):
+                continue
+            title = case.id.partition("::")[2]
+            for file, suite, hook_title, r in hooks:
+                if not suite or (file == case.file and title.startswith(suite + " ")):
+                    blocked.append(TestResult(case.id, "error", 0, f"{hook_title}: {r.message}", r.stack))
+                    break
+        return select(results + blocked, tests, known)
