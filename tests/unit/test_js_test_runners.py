@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import re
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import pytest
 
@@ -218,10 +218,10 @@ def test_vitest_commands() -> None:
     v = Vitest()
     cases = v.parse_discovery(report("vitest-list.json"), PROJ)
     disc = v.discover_command(PROJ, SCRATCH)
-    assert disc.argv[-2:] == ["list", "--json=/scratch/report.json"]
+    assert disc.argv[-2:] == ["list", f"--json={SCRATCH / 'report.json'}"]
     assert disc.report == SCRATCH / "report.json" and disc.cwd == PROJ.root and disc.env == {"CI": "true"}
     run = v.run_command(PROJ, cases[:2], SCRATCH)
-    assert run.argv[-1] == F and "--reporter=json" in run.argv and "--outputFile=/scratch/report.json" in run.argv
+    assert run.argv[-1] == F and "--reporter=json" in run.argv and f"--outputFile={SCRATCH / 'report.json'}" in run.argv
     pattern = run.argv[run.argv.index("-t") + 1]
     assert re.match(pattern, "geometry > computes area") and re.match(pattern, "geometry perimeter of a square")
     assert not re.match(pattern, "geometry > perimeter > fails")
@@ -251,9 +251,9 @@ def test_mocha_commands_and_c8() -> None:
     assert m.discover_command(PROJ, SCRATCH).argv[-1] == "--dry-run"
     run = m.run_command(PROJ, [cases[1]], SCRATCH)
     assert run.argv[-3:] == ["--grep", "^(?:geometry perimeter of a square)$", M]
-    assert run.argv[run.argv.index("--reporter-option") + 1] == "output=/scratch/report.json"
+    assert run.argv[run.argv.index("--reporter-option") + 1] == f"output={SCRATCH / 'report.json'}"
     cov = m.coverage_command(PROJ, cases[1], SCRATCH)
-    assert cov.argv[:5] == ["npx", "--no-install", "c8", "--reporter=json", "--report-dir=/scratch/coverage"]
+    assert cov.argv[:5] == ["npx", "--no-install", "c8", "--reporter=json", f"--report-dir={SCRATCH / 'coverage'}"]
     assert cov.argv[5:] == run.argv
 
 
@@ -282,6 +282,12 @@ def test_rel_path() -> None:
     assert rel_path("/work/other/a.ts", root) is None
     assert rel_path("/work/proj/node_modules/x/a.js", root) is None
     assert rel_path("../a.ts", root) is None
+    # Windows: backslashes, file URLs and either case of the drive letter.
+    win = PureWindowsPath("D:\\a\\proj")
+    assert rel_path("d:\\a\\proj\\src\\a.ts", win) == "src/a.ts"
+    assert rel_path("file:///D:/a/proj/src/a.ts", win) == "src/a.ts"
+    assert rel_path("D:\\a\\project\\a.ts", win) is None
+    assert rel_path("/work/projx/a.ts", root) is None
 
 
 # Detection and the project's own binaries (TEST-08)

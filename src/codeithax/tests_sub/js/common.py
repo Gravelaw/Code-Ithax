@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePath, PurePosixPath
 from typing import Any
 
 from codeithax.lang.base import CoverageData, TestCase, TestResult
@@ -36,17 +36,25 @@ def load_json(raw: bytes | str) -> Any:
     return json.loads(raw)
 
 
-def rel_path(path: str, root: Path) -> str | None:
-    """The POSIX path of `path` relative to `root`, or None when it lies outside or in node_modules."""
-    p = path[7:] if path.startswith("file://") else path
-    pure = PurePosixPath(p.replace("\\", "/"))
-    if not pure.is_absolute():
-        rel = pure
-    else:
-        try:
-            rel = pure.relative_to(PurePosixPath(root.as_posix()))
-        except ValueError:
+_DRIVE = re.compile(r"^/?([A-Za-z]):/")
+
+
+def rel_path(path: str, root: PurePath) -> str | None:
+    """The POSIX path of `path` relative to `root`, or None when it lies outside or in node_modules.
+    Windows paths (`C:\\x`, `file:///C:/x`) compare with the drive letter in any case."""
+    p = (path[7:] if path.startswith("file://") else path).replace("\\", "/")
+    r = root.as_posix().replace("\\", "/")
+    m, rm = _DRIVE.match(p), _DRIVE.match(r)
+    if m:
+        p = m.group(1).lower() + ":/" + p[m.end() :]
+    if rm:
+        r = rm.group(1).lower() + ":/" + r[rm.end() :]
+    if m or p.startswith("/"):
+        prefix = r.rstrip("/") + "/"
+        if not p.startswith(prefix):
             return None
+        p = p[len(prefix) :]
+    rel = PurePosixPath(p)
     if "node_modules" in rel.parts or ".." in rel.parts:
         return None
     return rel.as_posix()
