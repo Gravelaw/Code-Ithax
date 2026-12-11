@@ -94,6 +94,27 @@ class FileStatusOut(BaseModel):
     offset: int
 
 
+class TestOut(BaseModel):
+    id: str
+    symbol_id: str | None
+    framework: str
+    file: str | None
+    line: int | None
+    params: dict[str, str]
+    state: Literal["discovered", "runnable", "broken"]
+    collect_error: str | None
+    last_status: Literal["passed", "failed", "skipped", "error"] | None
+    last_duration_ms: int | None
+    last_message: str | None
+    last_run_at: str | None
+
+
+class TestsOut(BaseModel):
+    total: int
+    offset: int
+    items: list[TestOut]
+
+
 class DefinitionOut(BaseModel):
     path: str
     line: int

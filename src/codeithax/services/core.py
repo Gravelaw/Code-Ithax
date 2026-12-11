@@ -19,7 +19,7 @@ from codeithax.index.upgrade import UpgradeReport, upgrade_calls
 from codeithax.index.watcher import Watcher
 from codeithax.precise.jedi_upgrade import close_helper, safe_for
 from codeithax.runner.jobs import JobContext, JobFailed, JobManager
-from codeithax.services import editor, stats
+from codeithax.services import editor, stats, testing
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
 from codeithax.store.repo import FileRow
 
@@ -42,6 +42,7 @@ CAPABILITIES = [
     "index.precise",
     "events.seq",
     "nav.editor",
+    "tests.run",
 ]
 
 
@@ -759,6 +760,41 @@ class Services:
     ) -> dict[str, Any]:
         store = self.workspaces.get(wid).store
         return stats.project_stats(store, group_by, path_prefix, include_tests, include_generated, limit)
+
+    # -- tests (TEST-01, TEST-04, TEST-05, TEST-08; ADR-32) --------------------------------------
+    def start_test_discovery(self, wid: str, started_by: str = "user") -> dict[str, Any]:
+        """Find the project's tests with its own interpreter, as a job. Discovery imports test modules,
+        so the workspace must be trusted."""
+        ws = self._for_tests(wid, started_by, "Test discovery")
+        return {
+            "job_id": self.jobs.submit(
+                ws.id, ws.store, "tests.discover", lambda ctx: testing.discover(ws, ctx), {}, started_by
+            )
+        }
+
+    def start_test_run(self, wid: str, test_ids: list[str] | None = None, started_by: str = "user") -> dict[str, Any]:
+        """Run the given tests (ids from ``list_tests``), or every test when none are given, as a job whose
+        id is the run id. Results stream as ``tests.result`` events."""
+        ws = self._for_tests(wid, started_by, "Running tests")
+        if test_ids is not None:
+            testing.check_ids(ws, test_ids)
+
+        def run(ctx: JobContext) -> dict[str, Any]:
+            return testing.run(ws, ctx, self.bus, test_ids)
+
+        params = {"test_ids": test_ids} if test_ids is not None else {}
+        return {"job_id": self.jobs.submit(ws.id, ws.store, "tests.run", run, params, started_by)}
+
+    def _for_tests(self, wid: str, started_by: str, action: str) -> Workspace:
+        if started_by not in {"user", "agent"}:
+            raise CodeIthaxError("bad_request", "started_by must be user or agent")
+        ws = self.workspaces.get(wid)
+        ws.require_trust(action)
+        return ws
+
+    def list_tests(self, wid: str, last: str | None = None, limit: int = 100, offset: int = 0) -> dict[str, Any]:
+        """Discovered tests with their last result; ``last`` keeps one result (``none``: never ran)."""
+        return testing.listing(self.workspaces.get(wid), last, limit, offset)
 
     # -- open in editor (NAV-03, ADR-30) ------------------------------------------------------------
 
