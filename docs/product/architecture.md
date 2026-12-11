@@ -453,7 +453,7 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/node-styles, PUT, DELETE /ws/{ws}/node-styles?id= | Custom node labels (80 characters), colours (`#rrggbb`) and tooltips (2,000 characters) by symbol ID (ADPT-07, ADR-48); a PUT with none of them removes the style; `node_style.changed` events |
 | POST /ws/{ws}/query | Read-only graph query over documented views |
 
-**WebSocket /api/v1/events** pushes: index.progress, index.file\_updated, job.progress, tests.result, note.anchor\_changed, note.updated, note.deleted, error.traced, hypothesis.checked, stats.updated. The UI invalidates cached queries based on these events.
+**WebSocket /api/v1/events** pushes: index.progress, index.file\_updated, job.progress, tests.result, note.anchor\_changed, note.updated, note.deleted, bookmark.anchor\_changed, node\_style.changed, error.traced, hypothesis.checked, stats.updated. The UI invalidates cached queries based on these events.
 
 Messages on the socket (ADR-19) are JSON objects told apart by `type`. The client starts with `{"type": "hello", "since": n}`; the server answers `hello` (API version, capabilities, current `seq`), then replays missed events or sends `resync`. A request is `{"type": "request", "id", "method", "params"}` and its answer `{"type": "response", "id", "result"}` or `{..., "error"}`. An event is sent as itself: `{"type": "<event name>", "seq", "workspace", "data", "at"}`, for example `job.created` or `index.updated`. The server needs a WebSocket library (`websockets`); `codeithax doctor` checks for it.
 

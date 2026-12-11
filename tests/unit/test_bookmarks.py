@@ -220,3 +220,28 @@ def test_bookmarks_and_node_styles_over_rest(tmp_path: Path, services: Services)
         assert c.get(f"{base}/node-styles", headers=auth).json()["total"] == 1
         assert c.delete(f"{base}/node-styles", params={"id": weigh}, headers=auth).status_code == 204
         assert c.get(f"{base}/node-styles", headers=auth).json() == {"items": [], "total": 0}
+
+
+def test_a_failed_bookmark_reanchor_keeps_the_note_events(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codeithax.services import notes
+
+    root = _project(tmp_path)
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    note = services.add_note(wid, make_id("py", "pkg/calc.py", "other"), "x")["id"]
+    real = notes.reanchor
+
+    def notes_only(ws: object, table: str = "notes") -> list[str]:
+        if table == "bookmarks":
+            raise RuntimeError("boom")
+        return real(ws, table)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(notes, "reanchor", notes_only)
+    start = services.bus.seq
+    calc = root / "pkg" / "calc.py"
+    calc.write_text(calc.read_text().replace("def other():\n    return 1\n", ""))
+    _index(services, wid)  # asserts the job ends done
+    events = [e for e in services.bus.since(start) or [] if e.type == "note.anchor_changed"]
+    assert [n for e in events for n in e.data["notes"]] == [note]
