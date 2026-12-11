@@ -5,7 +5,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
-import type { TracedError } from "./Errors.tsx";
+import type { Suspects, TracedError } from "./Errors.tsx";
 
 const TRACE = `Traceback (most recent call last):
   File "/s/main.py", line 9, in main
@@ -63,11 +63,59 @@ const ZERO: TracedError = {
   ],
 };
 
+/** area raised; run, which calls it, is on the path; reset writes the width area reads. */
+const SUSPECTS: Suspects = {
+  error_id: "e1",
+  failing_tests: 2,
+  weights: { coverage: 0.4, distance: 0.25, changed: 0.15, writes: 0.15, untested: 0.05 },
+  items: [
+    {
+      symbol_id: "py:app/area.py:area",
+      name: "area",
+      kind: "function",
+      path: "app/area.py",
+      line: 2,
+      on_path: true,
+      score: 0.65,
+      reasons: [
+        {
+          signal: "coverage",
+          value: 1,
+          weight: 0.4,
+          detail: "run by 2 of 2 failing tests and 0 passing",
+          tests: ["pytest:tests/test_area.py::test_zero", "pytest:tests/test_area.py::test_flat"],
+        },
+        { signal: "distance", value: 1, weight: 0.25, detail: "raised the error", tests: [] },
+      ],
+    },
+    {
+      symbol_id: "py:app/area.py:reset",
+      name: "reset",
+      kind: "function",
+      path: "app/area.py",
+      line: 8,
+      on_path: false,
+      score: 0.2,
+      reasons: [
+        { signal: "writes", value: 1, weight: 0.15, detail: "writes w, read where the error was raised", tests: [] },
+        { signal: "untested", value: 1, weight: 0.05, detail: "no test runs it", tests: [] },
+      ],
+    },
+  ],
+};
+
 type Seen = { url: URL; method: string; body: unknown };
 
 function app(
   path: string,
-  opts: { held?: TracedError[]; total?: number; traceFails?: boolean; listFails?: boolean; deleteFails?: boolean } = {},
+  opts: {
+    held?: TracedError[];
+    total?: number;
+    traceFails?: boolean;
+    listFails?: boolean;
+    deleteFails?: boolean;
+    suspects?: Suspects | 500;
+  } = {},
 ) {
   const seen: Seen[] = [];
   const held = opts.held ?? [ZERO];
@@ -97,6 +145,13 @@ function app(
       const known = held.find((e) => e.id === "e1");
       if (known) known.count += 1;
       return json(201, { ...(known ?? ZERO), repeated: Boolean(known) });
+    }
+    const why = p.match(/^\/api\/v1\/ws\/w1\/errors\/([^/]+)\/suspects$/);
+    if (why) {
+      if (opts.suspects === 500) return json(500, { status: 500, detail: "store busy" });
+      const all = opts.suspects ?? { ...SUSPECTS, items: [] };
+      const limit = Number(url.searchParams.get("limit") ?? 20);
+      return json(200, { ...all, error_id: why[1], items: all.items.slice(0, limit) });
     }
     const one = p.match(/^\/api\/v1\/ws\/w1\/errors\/(.+)$/);
     if (one) {
@@ -269,5 +324,65 @@ describe("errors", () => {
     expect(within(within(inspector).getByRole("list", { name: "Frames" })).getByRole("listitem").textContent).toBe(
       "__libc_start_main <libc.so.6>:0 library",
     );
+  });
+
+  it("ranks the suspects of an error with the reasons for each, each opening on the graph (TRACE-05)", async () => {
+    const user = userEvent.setup();
+    const { seen, history } = app("/errors?error=e1", { suspects: SUSPECTS });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const list = await within(inspector).findByRole("list", { name: "Suspect symbols" });
+    await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(2));
+    expect(
+      within(list)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["function area app/area.py:2 · score 0.65", "function reset app/area.py:8 · score 0.20not on the path"]);
+    expect(
+      within(within(list).getByRole("list", { name: "Why area" }))
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual(["Run by failing tests: run by 2 of 2 failing tests and 0 passing", "Near the raise: raised the error"]);
+    expect(
+      within(within(list).getByRole("list", { name: "Why reset" }))
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual(["Writes data read there: writes w, read where the error was raised", "No test: no test runs it"]);
+    expect(within(inspector).getByText("Ranked with 2 failing tests.")).toBeTruthy();
+    const asked = seen.find((x) => x.url.pathname.endsWith("/errors/e1/suspects"));
+    expect(asked?.url.searchParams.get("limit")).toBe("20");
+    // Fewer than asked for: nothing more to show.
+    expect(within(inspector).queryByRole("button", { name: "Show more suspects" })).toBeNull();
+    await user.click(within(list).getByRole("button", { name: /reset/ }));
+    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
+    expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:app/area.py:reset");
+  });
+
+  it("asks for more suspects when a full page came back, and says when none or no failing test", async () => {
+    const user = userEvent.setup();
+    const many: Suspects = {
+      ...SUSPECTS,
+      failing_tests: 0,
+      items: Array.from({ length: 30 }, (_, i) => ({
+        ...(SUSPECTS.items[0] as Suspects["items"][number]),
+        symbol_id: `py:app/area.py:f${i}`,
+        name: `f${i}`,
+      })),
+    };
+    const { seen } = app("/errors?error=e1", { suspects: many });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const list = await within(inspector).findByRole("list", { name: "Suspect symbols" });
+    await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(20));
+    expect(within(inspector).getByText(/No test is failing, so coverage does not rank them yet/)).toBeTruthy();
+    await user.click(within(inspector).getByRole("button", { name: "Show more suspects" }));
+    await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(30));
+    expect(
+      seen.filter((x) => x.url.pathname.endsWith("/suspects")).map((x) => x.url.searchParams.get("limit")),
+    ).toEqual(["20", "50"]);
+    cleanup();
+    app("/errors?error=e1");
+    expect(await screen.findByText("No frame of this error maps to a symbol to suspect.")).toBeTruthy();
+    cleanup();
+    app("/errors?error=e1", { suspects: 500 });
+    expect(await screen.findByText("Could not rank the suspects. store busy")).toBeTruthy();
   });
 });
