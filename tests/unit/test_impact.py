@@ -13,6 +13,7 @@ import pytest
 from codeithax.core.errors import CodeIthaxError
 from codeithax.index.indexer import index_workspace
 from codeithax.mcp.server import RemoteBackend
+from codeithax.services import impact as impact_mod
 from codeithax.services.core import Services
 from codeithax.services.impact import parse_diff
 from codeithax.store.repo import TestRow as Row
@@ -376,13 +377,19 @@ def test_plain_diffs_strip_only_a_and_b_and_merge_paths_are_unquoted() -> None:
 
 
 def test_plain_diff_hunks_that_end_on_comment_lines_and_long_git_lines() -> None:
-    import time
-
     # Without "diff --git", a "-- "/"++ " pair that uses up the counts exactly is the hunk's own.
     plain = "--- a/q.sql\n+++ b/q.sql\n@@ -1,2 +1,2 @@\n x\n--- c\n+++ d\n@@ -9 +9 @@\n-p\n+q\n"
     assert parse_diff(plain) == {"q.sql": {2, 9}}
-    # A "diff --git" line full of spaces is read in linear time.
+    # A hunk that claims one line too many still ends at the next file's headers.
+    one_over = "--- a/a.py\n+++ b/a.py\n@@ -1,3 +1,3 @@\n keep\n-old\n+new\n--- a/b.py\n+++ b/b.py\n"
+    assert parse_diff(one_over + "@@ -4 +4 @@\n-p\n+q\n") == {"a.py": {2}, "b.py": {4}}
+    stamped = "--- x.py\t2026-01-01 10:00\n+++ y.py\t2026-01-02 10:00\n"
+    assert parse_diff(one_over.replace("--- a/b.py\n+++ b/b.py\n", stamped) + "@@ -4 +4 @@\n-p\n+q\n")["y.py"] == {4}
+    # A "diff --git" line full of spaces is read in linear time: _has_prefix sees at most 3 characters.
     name = "a/" + " " * 400_000 + "x.py"
-    start = time.monotonic()
-    parse_diff(f"diff --git {name} b/{name[2:]}\n")
-    assert time.monotonic() - start < 0.5
+    seen: list[int] = []
+    real = impact_mod._has_prefix
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(impact_mod, "_has_prefix", lambda n, *a: seen.append(len(n)) or real(n, *a))
+        parse_diff(f"diff --git {name} b/{name[2:]}\n")
+    assert seen and max(seen) <= 3

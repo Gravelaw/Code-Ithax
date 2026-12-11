@@ -56,6 +56,8 @@ def _authorizer(action: int, a: str | None, b: str | None, db: str | None, inner
 
 _ID, _STR, _PUNCT = "id", "str", "punct"
 _TABLE_BEFORE = {("from", _ID), ("join", _ID), (",", _PUNCT), (".", _PUNCT), ("(", _PUNCT)}
+_FROM_ENDS = {"where", "group", "order", "limit", "having", "window", "union", "intersect", "except", "on", "using",
+              "select", "values"}  # fmt: skip
 
 
 def _tokens(sql: str) -> list[tuple[str, str]]:
@@ -97,11 +99,22 @@ def _refused(sql: str, tables: set[str]) -> str | None:
     or defines a CTE or window named like a view, whose reads the authorizer would take for the view's
     own."""
     toks = _tokens(sql)
+    in_from = [False]  # per parenthesis depth: whether a FROM clause is being read there
     for k, (word, kind) in enumerate(toks):
-        if kind == _PUNCT:
-            continue
         before = toks[k - 1] if k else None
-        if word in tables and (before in _TABLE_BEFORE if kind == _STR else before != ("as", _ID)):
+        if kind == _PUNCT:
+            if word == "(":  # a parenthesised table list goes on with the FROM clause; a subquery resets it
+                in_from.append(in_from[-1] and before in _TABLE_BEFORE)
+            elif word == ")" and len(in_from) > 1:
+                in_from.pop()
+            continue
+        if kind == _ID and word in ("from", "join"):
+            in_from[-1] = True
+        elif kind == _ID and word in _FROM_ENDS:
+            in_from[-1] = False
+        # A string names a table only where a FROM clause takes one; an identifier anywhere but as an alias.
+        table = in_from[-1] and before in _TABLE_BEFORE if kind == _STR else before != ("as", _ID)
+        if word in tables and table:
             return f"query the views ({', '.join(VIEWS)}), not the table {word}"
         if word in VIEWS and _defines(toks, k + 1):
             return f"{word} names a view: give the CTE another name"

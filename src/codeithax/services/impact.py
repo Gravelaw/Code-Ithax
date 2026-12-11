@@ -80,14 +80,22 @@ def _git_prefixed(names: str) -> bool:
 
 
 def _starts_file(rows: list[str], i: int) -> bool:
-    """A ``--- ``/``+++ ``/``@@`` run at ``i``: the next file's headers, even inside a hunk whose counts
-    claim more lines (a diff written by hand or by an agent)."""
-    return (
+    """A ``--- ``/``+++ ``/``@@`` run at ``i`` that reads as the next file's headers, even inside a hunk
+    whose counts claim more lines (a diff written by hand or by an agent): both names are the same path
+    once a/ b/ are stripped, one is ``/dev/null``, or they carry diff -u's tab and timestamp. A removed
+    ``-- c`` and an added ``++ d`` line (SQL comments) do not."""
+    if not (
         rows[i].startswith("--- ")
         and i + 2 < len(rows)
         and rows[i + 1].startswith("+++ ")
         and rows[i + 2].startswith("@@")
-    )
+    ):
+        return False
+    old, new = rows[i][4:], rows[i + 1][4:]
+    if "\t" in old and "\t" in new:
+        return True
+    old_path, new_path = _path(old), _path(new)
+    return old_path is None or new_path is None or old_path == new_path
 
 
 def parse_diff(text: str) -> dict[str, set[int]]:
@@ -105,9 +113,7 @@ def parse_diff(text: str) -> dict[str, set[int]]:
     gap: set[int] = set()  # lines either side of removals not (yet) replaced by added lines
     rows = [line.removesuffix("\r") for line in text.split("\n")]  # not splitlines(): \f is text
     for i, raw in enumerate(rows):
-        if (old_left > 0 or new_left > 0) and (
-            raw.startswith(("@@", "diff ")) or (not git and not (old_left == new_left == 1) and _starts_file(rows, i))
-        ):
+        if (old_left > 0 or new_left > 0) and (raw.startswith(("@@", "diff ")) or (not git and _starts_file(rows, i))):
             old_left = new_left = 0  # the counts overstated the hunk
             if lines is not None:
                 lines |= gap
