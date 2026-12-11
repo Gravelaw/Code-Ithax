@@ -1,0 +1,213 @@
+import { ApiError, type components } from "@codeithax/api-client";
+import { useQuery } from "@tanstack/react-query";
+import { getRouteApi, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+import { Button } from "react-aria-components";
+import { must, useApi } from "../api.tsx";
+import { useWorkspace } from "../workspace.ts";
+import "./notes/notes.css";
+import { Panes } from "./Panes.tsx";
+
+export type Entry = components["schemas"]["EntryOut"];
+export type Flow = components["schemas"]["FlowOut"];
+
+const route = getRouteApi("/flows");
+
+/** Entry point kinds as the server names them (ADR-51), in words. */
+const KINDS = [
+  ["", "Any kind"],
+  ["main", "Main"],
+  ["cli", "Command"],
+  ["route", "HTTP route"],
+  ["test", "Test"],
+] as const;
+const KIND_WORD: Record<string, string> = { main: "main", cli: "command", route: "route", test: "test" };
+const PAGE = 100;
+
+/** The flow from one entry point, a few calls deep, each step marked when a test's coverage ran it. */
+export function FlowView({ ws, entry }: { ws: string; entry: string }) {
+  const api = useApi();
+  const navigate = useNavigate();
+  const [depth, setDepth] = useState(3);
+  const trace = useQuery({
+    queryKey: ["flow-trace", ws, entry, depth],
+    queryFn: async () =>
+      must((await api.GET("/api/v1/ws/{ws}/flows/trace", { params: { path: { ws }, query: { entry, depth } } })).data),
+  });
+  const flow = trace.data?.flows[0];
+  return (
+    <section aria-label="Flow">
+      <label className="cx-field-label">
+        Calls deep
+        <select className="cx-input" value={depth} onChange={(e) => setDepth(Number(e.target.value))}>
+          {[1, 2, 3, 4, 5].map((d) => (
+            <option key={d} value={d}>
+              {d}
+            </option>
+          ))}
+        </select>
+      </label>
+      {trace.isError &&
+        (trace.error instanceof ApiError && trace.error.problem.status === 404 ? (
+          <p className="cx-empty">This entry point is no longer in the index.</p>
+        ) : (
+          <p className="cx-empty">Could not trace the flow. {trace.error.message}</p>
+        ))}
+      {trace.data && !flow && <p className="cx-empty">No flow starts at this entry point.</p>}
+      {flow && (
+        <>
+          <p>
+            <span className="cx-tag">{KIND_WORD[flow.entry.kind] ?? flow.entry.kind}</span>{" "}
+            <span className="cx-mono">{flow.entry.name}</span>
+            <span className="cx-faint">
+              {" "}
+              · {flow.entry.framework}
+              {flow.entry.detail ? ` · ${flow.entry.detail}` : ""}
+            </span>
+          </p>
+          <p className="cx-faint">
+            {flow.confirmed
+              ? `Every step was run by a test (${flow.confirmed_steps} of ${flow.steps.length}).`
+              : `${flow.confirmed_steps} of ${flow.steps.length} steps run by a test.`}
+            {trace.data?.truncated ? " Cut at the step limit: lower the depth to see a whole flow." : ""}
+          </p>
+          <ol className="cx-rel-list" aria-label="Steps">
+            {flow.steps.map((s) => (
+              <li key={s.id} style={{ paddingLeft: `calc(${s.depth} * var(--space-3))` }}>
+                <button
+                  type="button"
+                  className="cx-edge-row"
+                  title={s.id}
+                  onClick={() => navigate({ to: "/explorer", search: { symbol: s.id } })}
+                >
+                  <span className="cx-kind-tag">{s.kind}</span> <span className="cx-mono">{s.name}</span>{" "}
+                  <span className="cx-faint">{s.path}</span>{" "}
+                  {s.covered ? (
+                    <span className="cx-tag">Run by a test</span>
+                  ) : (
+                    <span className="cx-faint">not run</span>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Entry points of execution flows (ADPT-02, ADR-51; Screens.md "Flows"): mains, commands, HTTP routes and
+ * tests, by kind and folder or file. The inspector traces the selected one; `?entry=<id>` selects it. */
+export function FlowsScreen() {
+  const api = useApi();
+  const { workspace } = useWorkspace();
+  const ws = workspace?.id ?? "";
+  const navigate = useNavigate();
+  const selected = route.useSearch().entry;
+  const [kind, setKind] = useState("");
+  const [draft, setDraft] = useState("");
+  const [prefix, setPrefix] = useState("");
+  const [shown, setShown] = useState(PAGE);
+  const entries = useQuery({
+    queryKey: ["flows", ws, kind, prefix, shown],
+    enabled: Boolean(ws),
+    placeholderData: (previous, query) =>
+      query?.queryKey[2] === kind && query.queryKey[3] === prefix ? previous : undefined,
+    queryFn: async () =>
+      must(
+        (
+          await api.GET("/api/v1/ws/{ws}/flows", {
+            params: { path: { ws }, query: { kind, prefix, limit: shown } },
+          })
+        ).data,
+      ),
+  });
+  const items = entries.data?.entries ?? [];
+  const total = entries.data?.total ?? 0;
+  return (
+    <Panes
+      title="Flows"
+      meta={entries.data ? `${total} entry points` : undefined}
+      inspector={
+        ws ? (
+          selected ? (
+            <FlowView key={selected} ws={ws} entry={selected} />
+          ) : (
+            <p className="cx-empty">Select an entry point to follow the calls it makes.</p>
+          )
+        ) : null
+      }
+    >
+      <div className="cx-note-filters">
+        <label className="cx-field-label">
+          Kind
+          <select
+            className="cx-input"
+            value={kind}
+            onChange={(e) => {
+              setKind(e.target.value);
+              setShown(PAGE);
+            }}
+          >
+            {KINDS.map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <form
+          className="cx-note-fields"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setPrefix(draft.trim());
+            setShown(PAGE);
+          }}
+        >
+          <label className="cx-field-label">
+            Folder or file
+            <input
+              className="cx-input"
+              value={draft}
+              placeholder="src/app"
+              onChange={(e) => setDraft(e.target.value)}
+            />
+          </label>
+          <Button type="submit" className="cx-button">
+            Filter
+          </Button>
+        </form>
+      </div>
+      {entries.isError && <p className="cx-empty">Could not load the entry points. {entries.error.message}</p>}
+      {entries.data && items.length === 0 && (
+        <p className="cx-empty">
+          No entry points match. They are found when the project is indexed: mains, commands, HTTP routes and tests.
+        </p>
+      )}
+      <ul className="cx-rel-list" aria-label="Entry points">
+        {items.map((e) => (
+          <li key={e.id}>
+            <button
+              type="button"
+              className="cx-edge-row"
+              aria-pressed={e.id === selected}
+              onClick={() => navigate({ to: "/flows", search: { entry: e.id } })}
+            >
+              <span className="cx-tag">{KIND_WORD[e.kind] ?? e.kind}</span> <span className="cx-mono">{e.name}</span>{" "}
+              <span className="cx-faint">
+                {e.detail ? `${e.detail} · ` : ""}
+                {e.path}:{e.line}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {items.length < total && (
+        <Button className="cx-button" onPress={() => setShown((n) => n + PAGE)}>
+          {`Show more (${items.length} of ${total})`}
+        </Button>
+      )}
+    </Panes>
+  );
+}
