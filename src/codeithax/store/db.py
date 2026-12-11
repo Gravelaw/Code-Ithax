@@ -70,7 +70,7 @@ INDEX_SCHEMA_VERSION = 28
 # 27: the entry_points table (ADPT-02, ADR-51) replaces the unused flows table: adapters extract entry
 #     points (routes, CLI commands, mains), so unchanged files must be extracted again.
 # 28: views v_files and v_entry_points for query_graph (ADR-51 addendum 2); views are made only with the file.
-STATE_SCHEMA_VERSION = 14  # 2: index on test_runs(test_id), for each test's last result
+STATE_SCHEMA_VERSION = 15  # 2: index on test_runs(test_id), for each test's last result
 # 3: index on coverage_links(symbol_id), for the tests that cover one symbol (/tests/for)
 # 4: observed_calls, the calls seen during test runs (ADR-35)
 # 5: coverage_runs, each test's last coverage run, also one that covered nothing
@@ -87,6 +87,8 @@ STATE_SCHEMA_VERSION = 14  # 2: index on test_runs(test_id), for each test's las
 # 13: notes.anchor_block, the inner block a note is on: its path, text and lines (NOTE-01, ADR-49)
 # 14: errors.lang, error_type and causes, the errors_by_path index for grouping repeats, and
 #     error_frames.name and path, for traced errors (TRACE-02, -03, -10; ADR-50)
+# 15: errors.test_id and run_id, the failing test and test run an error was captured from (TRACE-01,
+#     ADR-50 addendum 3)
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete
 
 # Ordered migrations for state.db: version -> function. Version 1 is the base schema.
@@ -194,10 +196,17 @@ def _state_v14(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS errors_by_path ON errors(path_fingerprint)")
 
 
+def _state_v15(conn: sqlite3.Connection) -> None:
+    have = {r[1] for r in conn.execute("PRAGMA table_info(errors)")}
+    for col in ("test_id", "run_id"):
+        if col not in have:
+            conn.execute(f"ALTER TABLE errors ADD COLUMN {col} TEXT")  # NULL: a pasted trace
+
+
 STATE_MIGRATIONS: dict[int, StateMigration] = {
     2: _state_v2, 3: _state_v3, 4: _state_v4, 5: _state_v5, 6: _state_v6, 7: _state_v7, 8: _state_v8,
     9: _state_v9, 10: _state_v10, 11: _state_v11, 12: _state_v12, 13: _state_v13,
-    14: _state_v14,
+    14: _state_v14, 15: _state_v15,
 }  # fmt: skip
 
 
