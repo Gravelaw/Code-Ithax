@@ -50,10 +50,12 @@ combined graph and code view in the browser app (ADPT-06, #97).
    Their review minors (#117), and #117's: CTest properties that change results, probes per place
    and only for the executables a run needs. The per-workspace build command run before C++ tests
    (WS-02, ADR-36) and environment detection (uv, Poetry, conda, pnpm and yarn).
-2. C++ follow-ups after that. Done (this PR): `using` declarations and directives; calls looked up in
-   the files a file includes, with argument counts from their declarations (ADR-41). Left: C++ in the
-   dogfood and benchmark scripts, and bounding the per-pass C++ store check (`Store._settle_cpp`) to the
-   names a changed file touches once the benchmark measures it.
+2. Done (#143 and this PR): C++ follow-ups. `using` declarations and directives; calls looked up in
+   the files a file includes, with argument counts from their declarations (ADR-41); C++ in the
+   benchmark (`scripts/bench_index.py --cpp`) and the dogfood check (`scripts/dogfood.py`, every
+   language of this repository, C++ from its fixtures); the per-pass C++ store check bounded to what
+   the changed files touch (ADR-41 addendum). A daily CI run of `scripts/dogfood.py` and of the C++
+   benchmark needs a workflow change, which is the owner's.
 3. Done (#87): CI jobs `test-sqlite-min` (the suite on SQLite 3.43.0) and `bench` (NFR-01 to NFR-03
    budgets on the 106,000-line project; on a hosted runner the focus graph took 120 ms of its 200 ms).
 4. Done (#88): `include_disputed` on every edge, reference and graph read (REST and MCP; `disputed` on

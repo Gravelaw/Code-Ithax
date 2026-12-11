@@ -227,4 +227,76 @@ def test_a_directive_names_the_namespace_inside_when_an_included_file_has_it(tmp
             "main.cpp": '#include "d.hpp"\nnamespace app { using namespace detail; int run() { return f(1); } }\n',
         },
     )
-    assert not any(s.startswith("app::run") and d.endswith(f"d.cpp:detail::f#{tag('int', ')')}") for s, d, _ in calls)
+    runs = {(d, c) for s, d, c in calls if s.startswith("app::run")}
+    assert runs == {(f"d.cpp:app::detail::f#{tag('int', ')')}", "medium")}  # never ::detail::f
+
+
+SETTLE = {
+    "k.hpp": "namespace Y { int g(); }\n",
+    "a.cpp": '#include "k.hpp"\nint X::f() { return 1; }\n',
+    "o.cpp": "namespace geo { int other(); }\n",
+    # Out-of-line X::h in two files: once X is a namespace, they are overloads c.cpp shows one of.
+    "c.cpp": "int X::h() { return 1; }\nint use() { return X::h(); }\n",
+    "d.cpp": "int X::h(int a) { return a; }\n",
+    "main.cpp": "namespace geo {\nint len(int a) { return a; }\nint run() { return len(1); }\n}\n",
+}
+OVERLOAD = "namespace geo { int len(double d) { return 2; } }\n"
+NAMESPACE = "namespace X { int f(); }\n"
+
+
+def _kinds(store: Store) -> set[tuple[str, int]]:
+    return {(r[0], r[1]) for r in store._read("SELECT si.s, s.kind FROM idx.symbols s JOIN idx.strs si ON si.id=s.sid")}
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ({}, {"o.cpp": OVERLOAD}),  # an overload main.cpp does not show appears: its call is a guess
+        ({"o.cpp": OVERLOAD}, {"o.cpp": SETTLE["o.cpp"]}),  # and goes again
+        ({}, {"k.hpp": NAMESPACE}),  # X turns out to be a namespace: the out-of-line X::f is a function
+        ({"k.hpp": NAMESPACE}, {"k.hpp": SETTLE["k.hpp"]}),  # X is gone: a method again
+        ({"k.hpp": NAMESPACE}, {"k.hpp": "struct X { int f(); };\n"}),  # X is a class: a method
+        ({}, {"k.hpp": "namespace X {}\n"}),  # X::h are functions now, so c.cpp's call is a guess
+    ],
+)
+def test_the_cpp_checks_of_one_changed_file_equal_a_full_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, before: dict[str, str], after: dict[str, str]
+) -> None:
+    root = tmp_path / "p"
+    _write(root, SETTLE | before)
+    inc = Store(tmp_path / "inc")
+    index_workspace(root, inc)
+    start = (inc.edge_snapshot(), _kinds(inc))
+    seen: list[object] = []
+    settle = Store._settle_cpp
+
+    def spy(self: Store, c: sqlite3.Connection, changed: object = None) -> None:
+        seen.append(changed)
+        settle(self, c, changed)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Store, "_settle_cpp", spy)
+    _write(root, after)
+    index_workspace(root, inc)
+    assert seen == [set(after)]  # the bounded check ran, not the full one
+    full = Store(tmp_path / "full")
+    index_workspace(root, full)
+    try:
+        end = (inc.edge_snapshot(), _kinds(inc))
+        assert end == (full.edge_snapshot(), _kinds(full))
+        assert end != start  # the change does reach what the checks decide
+    finally:
+        inc.close()
+        full.close()
+
+
+def test_a_header_using_namespace_std_does_not_stop_the_lookup(tmp_path: Path) -> None:
+    assert CppAdapter().extract("u.hpp", b"using namespace std;\nusing std::sort;\n").using_scopes == []
+    calls = _calls(
+        tmp_path,
+        {
+            "u.hpp": "#pragma once\nusing namespace std;\nnamespace m { int size(int a); }\n",
+            "u.cpp": '#include "u.hpp"\nnamespace m { int size(int a) { return a; } }\n',
+            "main.cpp": '#include "u.hpp"\nint run() { using namespace m; return size(1); }\n',
+        },
+    )
+    assert ("run", f"u.cpp:m::size#{tag('int', ')')}", "medium") in {(s.split("#")[0], d, c) for s, d, c in calls}

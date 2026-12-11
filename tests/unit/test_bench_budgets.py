@@ -59,3 +59,20 @@ def test_check_fails_a_run_over_budget(monkeypatch: pytest.MonkeyPatch, capsys: 
     assert bench.main(["5300"]) == 0  # without --check a miss is printed, not fatal
     monkeypatch.setattr(bench, "bench", lambda n: FAST)
     assert bench.main(["--check", "5300"]) == 0
+
+
+def test_a_cpp_file_is_twenty_lines(tmp_path: Path) -> None:
+    bench.make_cpp_project(tmp_path, 10)  # five headers and five sources, as the size check counts
+    files = sorted((tmp_path / "src").iterdir())
+    assert len(files) == 10
+    assert sum(f.read_text().count("\n") + 1 for f in files) == 200
+
+
+def test_the_cpp_benchmark_binds_its_calls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CODEITHAX_HOME", str(tmp_path / "home"))
+    result = bench.bench(16, cpp=True)
+    assert result["lines"] == 321 and result["focus2"] >= 0  # 320 and the line the one change adds
+    # Every call of the generated sources is bound (9 a module), and every include: a source includes
+    # its own header and those of modules i - 1, i - 7 and 0, a header that of module i // 2.
+    includes = sum(len({i, max(i - 1, 0), max(i - 7, 0), 0}) + (i > 0) for i in range(8))
+    assert (result["calls"], result["imports"]) == (8 * 9, includes)

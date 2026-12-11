@@ -1,7 +1,8 @@
-"""Index a generated Python project of N files and print timings (NFR-01, NFR-02, NFR-03, IDX-06).
+"""Index a generated Python or C++ project of N files and print timings (NFR-01, NFR-02, NFR-03, IDX-06).
 
-Run: uv run python scripts/bench_index.py [--check] [N ...]   (default: 250 1000; 5300 files is about
-100,000 lines, the size NFR-01 and NFR-03 are set for)
+Run: uv run python scripts/bench_index.py [--check] [--cpp] [N ...]   (default: 250 1000; 5300 files is
+about 100,000 lines, the size NFR-01 and NFR-03 are set for). ``--cpp`` generates C++ headers and
+sources instead of Python modules (``make_cpp_project``).
 
 With ``--check`` it exits 1 when a size of at least 100,000 lines misses a budget of the spec (BUDGETS):
 CI runs ``--check 5300`` so a change that makes indexing or a query slower than its target fails.
@@ -26,6 +27,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from codeithax.core.models import SymbolKind
 from codeithax.index.indexer import index_workspace
 from codeithax.store.repo import Store
 
@@ -49,10 +51,73 @@ def make_project(root: Path, n: int) -> None:
         (pkg / f"m{i}.py").write_text("\n".join(lines))
 
 
-def bench(n: int) -> dict[str, float]:
+def make_cpp_project(root: Path, n: int) -> None:
+    """n C++ files, 20 lines each: n // 2 pairs of a header ``mI.h`` and a source ``mI.cpp``.
+
+    Each header declares a namespace ``pI`` with three functions (two overloads of one name) and a
+    class, and includes the header of module I // 2, so include chains are about log2(n) deep, as in
+    a project whose headers include a few lower-level ones. Each source includes its own header and
+    those of two earlier modules and of module 0, binds names with a using directive and a using
+    declaration (ADR-41), and calls across them, so the scope tier and the overload checks
+    (``Store._settle_cpp``) have work in every file. ``p0::f0_2`` is the hub every module calls.
+    """
+    src = root / "src"
+    src.mkdir(parents=True)
+    for i in range(max(n // 2, 1)):
+        a, b = max(i - 1, 0), max(i - 7, 0)
+        up = f'#include "m{i // 2}.h"' if i else "// the root of every include chain"
+        header = [
+            "#pragma once",
+            up,
+            f"namespace p{i} {{",
+            f"// Functions of module {i}.",
+            f"int f{i}_0(int x);",
+            f"int f{i}_1(int x);",
+            f"int f{i}_2(int x);",
+            f"int f{i}_2(int x, int y);",
+            "",
+            f"class C{i} {{",
+            " public:",
+            "  int run();",
+            "  int size() const { return 1; }",
+            "",
+            " private:",
+            "  int value_ = 0;",
+            "};",
+            "",
+            f"}}  // namespace p{i}",
+            "",
+        ]
+        source = [
+            f'#include "m{i}.h"',
+            f'#include "m{a}.h"',
+            f'#include "m{b}.h"',
+            '#include "m0.h"',
+            "",
+            f"using namespace p{a};",
+            "",
+            f"namespace p{i} {{",
+            f"int f{i}_0(int x) {{ return f{a}_0(x) + p{b}::f{b}_1(x) + 0; }}",
+            f"int f{i}_1(int x) {{",
+            "  using p0::f0_2;",
+            "  return f0_2(x) + f0_2(x, 1);",
+            "}",
+            f"int f{i}_2(int x) {{ return f{i}_2(x, 2); }}",
+            f"int f{i}_2(int x, int y) {{ return f{i}_0(x) + y; }}",
+            "",
+            f"int C{i}::run() {{ return f{i}_0(1) + f{i}_1(2) + size(); }}",
+            "",
+            f"}}  // namespace p{i}",
+            "",
+        ]
+        (src / f"m{i}.h").write_text("\n".join(header))
+        (src / f"m{i}.cpp").write_text("\n".join(source))
+
+
+def bench(n: int, cpp: bool = False) -> dict[str, float]:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "proj"
-        make_project(root, n)
+        (make_cpp_project if cpp else make_project)(root, n)
         # Files saved well before indexing, as in a real project; otherwise every file is "racy"
         # (changed within 2 s of being read) and the one-change pass re-reads them all.
         old = time.time_ns() - 60_000_000_000
@@ -63,20 +128,26 @@ def bench(n: int) -> dict[str, float]:
         index_workspace(root, store)
         full = time.perf_counter() - t0
         edges = store.counts().get("edges", 0)
-        target = root / "pkg" / f"m{n // 2}.py"
-        target.write_text(target.read_text() + "\n\ndef extra():\n    return 1\n")
+        kinds = {k: sum(1 for e in store.edge_snapshot() if e[2] == k) for k in ("calls", "imports")}
+        if cpp:
+            target = root / "src" / f"m{n // 4}.cpp"
+            target.write_text(target.read_text() + "int extra() { return 1; }\n")
+        else:
+            target = root / "pkg" / f"m{n // 2}.py"
+            target.write_text(target.read_text() + "\n\ndef extra():\n    return 1\n")
         t0 = time.perf_counter()
         index_workspace(root, store)
         one = time.perf_counter() - t0
         store.close()
-        lines = sum(f.read_text().count("\n") + 1 for f in root.rglob("*.py"))
-        search, focus, stats = queries(root, Path(tmp) / "home", n)
+        lines = sum(f.read_text().count("\n") + 1 for f in root.rglob("*") if f.is_file())
+        search, focus, stats = queries(root, Path(tmp) / "home", n, cpp)
     print(
-        f"files={n:6d} lines={lines:7d} edges={edges:7d} full={full:7.2f}s per_file={1000 * full / n:6.2f}ms "
+        f"{'cpp ' if cpp else ''}files={n:6d} lines={lines:7d} edges={edges:7d} full={full:7.2f}s "
+        f"per_file={1000 * full / n:6.2f}ms "
         f"one_change={one:6.3f}s search={search:6.1f}ms focus2={focus:6.1f}ms stats={stats:6.1f}ms",
         flush=True,
     )
-    return {"lines": lines, "full": full, "one_change": one, "search": search, "focus2": focus, "stats": stats}
+    return {"lines": lines, "full": full, "one_change": one, "search": search, "focus2": focus, "stats": stats} | kinds
 
 
 def over_budget(result: dict[str, float]) -> list[str]:
@@ -96,7 +167,7 @@ def _median_ms(call: Callable[[], object]) -> float:
     return statistics.median(times)
 
 
-def queries(root: Path, home: Path, n: int) -> tuple[float, float, float]:
+def queries(root: Path, home: Path, n: int, cpp: bool = False) -> tuple[float, float, float]:
     """NFR-03: symbol search under 50 ms, a 2-hop focus graph under 200 ms, project stats under 300 ms."""
     os.environ["CODEITHAX_HOME"] = str(home)  # the workspace store goes there, not in the user's home
     from codeithax.services.core import Services
@@ -106,10 +177,17 @@ def queries(root: Path, home: Path, n: int) -> tuple[float, float, float]:
         wid = str(services.open_workspace(root)["id"])
         ws = services.workspaces.get(wid)
         index_workspace(ws.root, ws.store)
-        mid = f"py:pkg/m{n // 2}.py:f{n // 2}_0"
-        hub = "py:pkg/m0.py:f0_2"  # called from every module: the walk fills the 2,000-node cap (NFR-04)
+        if cpp:
+            i = n // 4
+            mid = ws.store.search_symbols(f"f{i}_0", kinds=[SymbolKind.FUNCTION])[0].id
+            hub = ws.store.search_symbols("f0_2", kinds=[SymbolKind.FUNCTION])[0].id
+            name = f"f{n // 6}"
+        else:
+            mid = f"py:pkg/m{n // 2}.py:f{n // 2}_0"
+            hub = "py:pkg/m0.py:f0_2"  # called from every module: the walk fills the 2,000-node cap (NFR-04)
+            name = f"f{n // 3}"
         return (
-            _median_ms(lambda: services.search_symbols(wid, f"f{n // 3}")),
+            _median_ms(lambda: services.search_symbols(wid, name)),
             max(
                 _median_ms(lambda: services.focus_graph(wid, mid, hops=2)),
                 _median_ms(lambda: services.focus_graph(wid, hub, hops=2, limit=2000)),
@@ -122,11 +200,12 @@ def queries(root: Path, home: Path, n: int) -> tuple[float, float, float]:
 
 def main(argv: list[str]) -> int:
     check = "--check" in argv
-    sizes = [int(a) for a in argv if a != "--check"] or [250, 1000]
+    cpp = "--cpp" in argv
+    sizes = [int(a) for a in argv if a not in ("--check", "--cpp")] or [250, 1000]
     if check and not any(n * 20 >= BUDGET_LINES for n in sizes):  # a module is 20 lines
         print("--check needs a size of at least 100,000 lines (5,000 files or more)", file=sys.stderr)
         return 2
-    missed = [m for n in sizes for m in over_budget(bench(n))]
+    missed = [m for n in sizes for m in over_budget(bench(n, cpp) if cpp else bench(n))]
     for m in missed:
         print(f"over budget: {m}", file=sys.stderr)
     return 1 if check and missed else 0
