@@ -228,7 +228,7 @@ def test_reanchoring_waits_for_the_index_and_keeps_a_hand_move(tmp_path: Path, s
     root = _project(tmp_path)
     wid = str(services.open_workspace(root)["id"])
     _index(services, wid)
-    other, third = make_id("py", "pkg/calc.py", "other"), make_id("py", "pkg/calc.py", "third")
+    other = make_id("py", "pkg/calc.py", "other")
     note = services.add_note(wid, other, "x")["id"]
     ws = services.workspaces.get(wid)
     ws.store.remove_file("pkg/calc.py")
@@ -239,6 +239,31 @@ def test_reanchoring_waits_for_the_index_and_keeps_a_hand_move(tmp_path: Path, s
         assert not done.wait(0.3)
     worker.join(10)
     assert done.is_set() and services.get_note(wid, note)["anchor_state"] == "needs_review"
-    # a write made for the symbol the note was read on does not undo a move made meanwhile
-    assert not ws.store.update_note(note, {"anchor_state": "moved"}, if_symbol=third)
+    # a person moves the note while re-anchoring is between its read and its write: the move stays
+    ws.store.update_note(note, {"anchor_state": "attached"})  # as if not yet seen gone: re-anchoring will act
+    helper = make_id("py", "pkg/util.py", "helper")
+    read = ws.store.note_anchors
+
+    def read_then_moved() -> list[object]:
+        anchors = read()
+        services.update_note(wid, note, symbol_id=helper)
+        return anchors  # type: ignore[return-value]
+
+    ws.store.note_anchors = read_then_moved  # type: ignore[method-assign]
+    services._after_index(ws, IndexReport())
+    got = services.get_note(wid, note)
+    assert (got["anchor_symbol"], got["anchor_state"]) == (helper, "attached")
+
+
+def test_a_same_body_twin_that_was_there_all_along_is_not_a_move(tmp_path: Path, services: Services) -> None:
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "m.py").write_text(
+        "class A:\n    def run(self):\n        return 1\n\n\nclass B:\n    def run(self):\n        return 1\n"
+    )
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    note = services.add_note(wid, make_id("py", "m.py", "A.run"), "x")["id"]
+    (root / "m.py").write_text("class B:\n    def run(self):\n        return 1\n")  # same body hash as A.run
+    _index(services, wid)
     assert services.get_note(wid, note)["anchor_state"] == "needs_review"

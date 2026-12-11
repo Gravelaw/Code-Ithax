@@ -222,7 +222,11 @@ def reanchor(ws: Workspace) -> list[str]:
                 fields |= _place(ws, sym)  # edited in place: keep the fingerprint, text and peers current
         else:
             lang = a.symbol.partition(":")[0] + ":"
-            same = [s for s in by_body.get(a.fingerprint, []) if s.startswith(lang)] if a.fingerprint else []
+            same = [
+                s
+                for s in (by_body.get(a.fingerprint, []) if a.fingerprint else [])
+                if s.startswith(lang) and (a.peers is None or s not in a.peers)  # not a twin there all along
+            ]
             target = same[0] if len(same) == 1 else _closest(ws, a.symbol, a.text, a.peers)
             if target is not None and (sym := store.get_symbol(target)) is not None:
                 fields = {**_place(ws, sym), "anchor_state": "moved"}
