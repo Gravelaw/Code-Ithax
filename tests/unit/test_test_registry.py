@@ -26,7 +26,9 @@ class FakeVitest:
 
     framework = "vitest"
     broken: ClassVar[bool] = False  # discovery and runs fail as a whole
+    missing: ClassVar[bool] = False  # node cannot start
     runs: ClassVar[list[list[str]]] = []
+    remembered: ClassVar[list[list[str]]] = []
 
     def __init__(self, top: Path | None = None) -> None:
         self.top = top
@@ -34,7 +36,12 @@ class FakeVitest:
     def detect(self, project: SubProject) -> bool:
         return project.kind == "node" and (project.root / "package.json").is_file()
 
+    def remember(self, project: SubProject, cases: list[Case]) -> None:
+        FakeVitest.remembered.append(sorted(f"{c.id} {c.error}" for c in cases))
+
     def discover(self, project: SubProject, opts: RunOptions | None = None) -> list[Case]:
+        if self.missing:
+            raise FileNotFoundError(2, "No such file or directory", "node")
         if self.broken:
             raise RuntimeError("vitest could not list the tests (exit 1): config is broken")
         return [
@@ -43,6 +50,8 @@ class FakeVitest:
         ]
 
     def run(self, project: SubProject, tests: list[Case], opts: RunOptions) -> Iterator[Result]:
+        if self.missing:
+            raise FileNotFoundError(2, "No such file or directory", "node")
         if self.broken:
             raise RuntimeError("vitest could not run the tests (exit 1): config is broken")
         FakeVitest.runs.append([t.id for t in tests])
@@ -69,6 +78,8 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(testing, "JS_ADAPTERS", (FakeVitest, FakeMocha))
     monkeypatch.setattr(FakeVitest, "broken", False)
     monkeypatch.setattr(FakeVitest, "runs", [])
+    monkeypatch.setattr(FakeVitest, "remembered", [])
+    monkeypatch.setattr(FakeVitest, "missing", False)
     root = tmp_path / "proj"
     root.mkdir()
     (root / "calc.py").write_text("def add(a, b):\n    return a + b\n")
@@ -114,6 +125,8 @@ def test_every_framework_the_project_uses_is_discovered_and_run(project: Path, s
     one = _done(services, wid, services.start_test_run(wid, chosen)["job_id"])
     assert one["frameworks"] == ["pytest", "vitest"] and one["counts"]["failed"] == 1
     assert FakeVitest.runs[-1] == ["test/b.test.ts::subtracts"]  # each framework gets only its own tests
+    # A fresh adapter is told the stored discovery first (broken files to leave out, every test id).
+    assert FakeVitest.remembered == [["test/a.test.ts::adds None", "test/b.test.ts::subtracts None"]]
     assert [t["id"] for t in services.list_tests(wid, last="failed")["items"]] == ["vitest:test/b.test.ts::subtracts"]
 
 
@@ -207,3 +220,19 @@ def test_chosen_tests_of_a_framework_that_cannot_run_are_errors(
     assert errors["vitest:test/a.test.ts::adds"]["last_message"] == "No result: vitest could not run."
     detail = services.workspaces.get(wid).store.tests(ids=["nose:t.py:a"])[0][0]
     assert detail.last_status == "error"
+
+
+def test_a_runner_that_cannot_start_fails_only_its_framework(
+    project: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wid = str(services.open_workspace(project)["id"])
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    monkeypatch.setattr(FakeVitest, "missing", True)
+    (project / "test_more.py").write_text("def test_more():\n    pass\n")
+    job = services.start_test_discovery(wid)["job_id"]
+    services.jobs.wait(job, timeout=60)
+    failed = services.job_status(wid, job)
+    assert failed["state"] == "failed" and failed["result"]["error"].startswith("vitest: ")
+    assert "pytest:test_more.py::test_more" in {t["id"] for t in services.list_tests(wid, limit=100)["items"]}
+    ran = _done(services, wid, services.start_test_run(wid, ["vitest:test/a.test.ts::adds"])["job_id"])
+    assert ran["counts"]["error"] == 1  # the chosen test gets the reason, the job ends

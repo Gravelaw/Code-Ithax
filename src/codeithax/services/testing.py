@@ -97,7 +97,7 @@ def discover(ws: Workspace, ctx: JobContext) -> dict[str, Any]:
         if name in used:
             try:
                 cases = fw.adapter.discover(fw.project, RunOptions(timeout_s=300, cancelled=ctx.cancelled))
-            except RuntimeError as e:
+            except (RuntimeError, OSError) as e:  # OSError: the runner's program (node) cannot start
                 errors[name] = str(e)
                 continue
         rows = [
@@ -166,10 +166,13 @@ def run(ws: Workspace, ctx: JobContext, bus: EventBus, test_ids: list[str] | Non
         try:
             if fw is None:  # pytest without a Python environment, or a framework this version no longer drives
                 raise RuntimeError(NO_PYTHON if name == PYTEST else "no adapter for this framework")
+            remember = getattr(fw.adapter, "remember", None)
+            if chosen and callable(remember):  # a fresh JS adapter: the stored discovery, broken files included
+                remember(fw.project, [_case(t) for t in ws.store.tests(name, limit=-1)[0]])
             for r in fw.adapter.run(fw.project, chosen, opts):
                 reported.add(r.test_id)
                 record(f"{name}:{r.test_id}", r.status, r.duration_ms, r.message, r.stack)
-        except RuntimeError as e:  # the run failed as a whole
+        except (RuntimeError, OSError) as e:  # the run failed as a whole
             if chosen and not ctx.cancelled():
                 for c in chosen:
                     if c.id not in reported:
@@ -181,6 +184,11 @@ def run(ws: Workspace, ctx: JobContext, bus: EventBus, test_ids: list[str] | Non
     if errors and not ctx.cancelled():  # stopped before a runner collected anything: cancelled, not failed
         raise _failed(errors)
     return {"frameworks": sorted(plan), "python": python, "counts": counts}
+
+
+def _case(t: TestInfo) -> TestCase:
+    error = (t.collect_error or "failed to collect") if t.state == "broken" else None
+    return TestCase(t.runner_id, t.framework, t.file or "", t.line, params=t.params, error=error)
 
 
 def check_ids(ws: Workspace, test_ids: list[str]) -> None:

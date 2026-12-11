@@ -92,6 +92,11 @@ class JsAdapter:
         argv = [*cmd.argv, *self.runner.exclude_args(files)]
         return Command(argv, cmd.cwd, cmd.report, cmd.coverage_dir, cmd.env)
 
+    def remember(self, project: SubProject, cases: list[TestCase]) -> None:
+        """Take `cases` as the project's last discovery (the tests the service stored), so a run of
+        chosen tests by a fresh adapter still leaves broken files out and knows every test id."""
+        self._known[project.root] = list(cases)
+
     def _discovered(self, project: SubProject, opts: RunOptions) -> list[TestCase]:
         if project.root not in self._known:
             self.discover(project, opts)
