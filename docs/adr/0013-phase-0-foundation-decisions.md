@@ -1120,7 +1120,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
     tested functions and both coverage shares. They are stored as zlib-compressed JSON, one row per
     commit in scope `workspace`.
   - An index pass takes one when it sees a commit that has none. A test run or coverage run takes one
-    every time it ends, replacing that commit's snapshot, since its results change the test counts.
+    every time it ends, replacing that commit's metrics, since its results change the test counts; the
+    commit keeps the time it was first seen, so the trend stays in the order commits came.
     A failed snapshot is logged and never fails the job.
   - `GET /stats/trend?limit=` and MCP `get_stats_trend` give the newest snapshots, oldest first.
   - state.db version 8 adds the index `stats_snapshots_by_time` for that order. No snapshot was ever
@@ -1128,5 +1129,7 @@ history is slow, so it cannot be redone on every request, and it must not run th
 - Consequences: a workspace outside git, or with no commit yet, has no trend. A snapshot describes the
   index when the commit was first seen, so uncommitted edits at that time are in it, and edits made
   after it, before the next commit, are not (until a test run refreshes it). Per-folder snapshots
-  (other scopes) are not taken yet. Reading HEAD costs one git call per pass.
+  (other scopes) are not taken yet. Reading HEAD on every index pass (each watcher pass too) opens the
+  repository: cheap with pygit2, but with the `git` program (SHA-256 repositories) a few short git calls
+  (finding the top folder, the config check, HEAD).
 - Rules out: zstd for snapshots, and a snapshot on every index pass.

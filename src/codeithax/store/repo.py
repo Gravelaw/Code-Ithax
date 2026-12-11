@@ -1915,14 +1915,6 @@ class Store:
             digest.update(path.encode("utf-8") + b"\0" + bytes(content_hash or b"") + b"\n")
         return digest.hexdigest()[:32]
 
-    def latest_snapshot_rev(self, scope: str = "workspace", key: str = "") -> str | None:
-        """The commit of the newest stats snapshot (STATS-08)."""
-        rows = self._read(
-            "SELECT rev FROM stats_snapshots WHERE scope=? AND scope_key=? ORDER BY taken_at DESC LIMIT 1",
-            (scope, key),
-        )
-        return str(rows[0][0]) if rows else None
-
     def has_snapshot(self, rev: str, scope: str = "workspace", key: str = "") -> bool:
         return bool(
             self._read("SELECT 1 FROM stats_snapshots WHERE rev=? AND scope=? AND scope_key=?", (rev, scope, key))
@@ -1930,11 +1922,13 @@ class Store:
 
     def put_snapshot(self, rev: str, taken_at: str, metrics: dict[str, Any], scope: str = "workspace",
                      key: str = "") -> None:  # fmt: skip
-        """Store the stats of one commit (STATS-08, ADR-42); a later snapshot of the same commit replaces it."""
+        """Store the stats of one commit (STATS-08, ADR-42). A later snapshot of the same commit replaces its
+        metrics and keeps the time the commit was first seen, so the trend stays in the order commits came."""
         blob = zlib.compress(json.dumps(metrics, sort_keys=True).encode("utf-8"))
         with self.tx() as c:
             c.execute(
-                "INSERT OR REPLACE INTO stats_snapshots(rev, taken_at, scope, scope_key, metrics) VALUES (?,?,?,?,?)",
+                """INSERT INTO stats_snapshots(rev, taken_at, scope, scope_key, metrics) VALUES (?,?,?,?,?)
+                   ON CONFLICT(rev, scope, scope_key) DO UPDATE SET metrics=excluded.metrics""",
                 (rev, taken_at, scope, key, blob),
             )
 

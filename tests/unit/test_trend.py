@@ -67,7 +67,12 @@ async def test_one_snapshot_per_commit_updated_by_test_runs(tmp_path: Path, serv
     _done(services, wid, services.start_test_run(wid)["job_id"])
     (after_run,) = services.stats_trend(wid)["items"]  # the same commit, now with the run's results
     assert after_run["rev"] == first and after_run["test_counts"]["passed"] == 1
-    assert after_run["function_share"] == 1.0 and after_run["taken_at"] > snap["taken_at"]
+    assert after_run["function_share"] == 1.0 and after_run["taken_at"] == snap["taken_at"]
+
+    _done(services, wid, services.start_test_coverage(wid)["job_id"])
+    (after_cov,) = services.stats_trend(wid)["items"]  # a coverage run refreshes it with the line share
+    assert after_cov["line_share"] == 1.0 and after_run["line_share"] is None
+    assert after_cov["taken_at"] == snap["taken_at"]  # the commit keeps the time it was first seen
 
     (root / "calc.py").write_text("def add(a, b):\n    return a + b\n\n\ndef sub(a, b):\n    return a - b\n")
     _git(root, "commit", "-q", "-am", "second")
@@ -107,3 +112,41 @@ def test_no_snapshot_outside_git_or_before_the_first_commit(tmp_path: Path, serv
     _git(root, "init", "-q")  # a repository with no commit yet
     _done(services, wid, services.start_index(wid)["job_id"])
     assert services.stats_trend(wid)["items"] == []
+
+
+def test_a_failed_snapshot_never_fails_its_job(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codeithax.services import trend
+
+    def broken(_ws: object) -> dict[str, object]:
+        raise RuntimeError("no stats today")
+
+    monkeypatch.setattr(trend, "metrics", broken)
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "test_a.py").write_text("def test_a():\n    pass\n")
+    (root / ".gitignore").write_text(".venv/\n")
+    make_venv(root)
+    set_trusted(root, True)
+    _git(root, "init", "-q")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "first")
+    wid = str(services.open_workspace(root)["id"])
+    _done(services, wid, services.start_index(wid)["job_id"])  # each asserts the job ended done
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    _done(services, wid, services.start_test_run(wid)["job_id"])
+    assert services.stats_trend(wid)["items"] == []
+
+
+def test_head_through_the_git_program(tmp_path: Path) -> None:
+    from codeithax.history import source
+
+    _git(tmp_path, "init", "-q")
+    git = source._GitProgram(tmp_path, "forced")
+    assert git.head() is None  # no commit yet
+    (tmp_path / "a.txt").write_text("a\n")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-q", "-m", "first")
+    assert git.head() == _git(tmp_path, "rev-parse", "HEAD")
+    git.close()

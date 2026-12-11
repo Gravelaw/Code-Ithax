@@ -237,7 +237,7 @@ CREATE TABLE node_styles (symbol_id TEXT PRIMARY KEY, label TEXT, color TEXT, to
 CREATE TABLE stats_snapshots (
   rev TEXT, taken_at TEXT,
   scope TEXT, scope_key TEXT,     -- scope: workspace|subproject|language|folder
-  metrics TEXT,                   -- JSON: lines, files, symbols, tests, coverage, health
+  metrics BLOB,                   -- zlib JSON (ADR-42): lines, files, symbols, tests, coverage
   PRIMARY KEY (rev, scope, scope_key)
 );
 
@@ -262,7 +262,8 @@ The index keeps code facts in compact, lossless encodings that queries read dire
 | Coverage | Covered lines per test and symbol, packed as little-endian uint32 (ADR-34); Roaring bitmaps when suspect scoring needs set operations | Lossless and dependency-free; small for per-symbol line sets |
 | Source code | Not copied; read from disk when shown | Spans and hashes are enough for the index |
 | Function bodies in history | Stored once per body hash | Unchanged functions across commits cost nothing |
-| Raw traces, old history, stats snapshots | zstd-compressed blobs | Rarely read, so the unpacking cost is acceptable |
+| Raw traces, old history | zstd-compressed blobs | Rarely read, so the unpacking cost is acceptable |
+| Stats snapshots | zlib-compressed JSON (ADR-42: zstd is not in the standard library before Python 3.14) | Small, read only for trends |
 
 ### Rules that keep outputs unchanged
 
