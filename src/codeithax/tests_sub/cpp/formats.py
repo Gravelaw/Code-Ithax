@@ -222,18 +222,32 @@ class CTestEntry:
     line: int | None
     env: tuple[str, ...] = ()  # its ENVIRONMENT property, NAME=value each
     special: tuple[str, ...] = ()  # properties that change how it runs or is judged (CTEST_SPECIAL)
+    skip_code: int | None = None  # its SKIP_RETURN_CODE (catch_discover_tests sets 4: Catch2's own)
 
 
 # Set on a test, these make CTest's verdict differ from the executable's own report, or run other tests
-# first; gtest_discover_tests' SKIP_REGULAR_EXPRESSION is not among them (GoogleTest reports skips).
+# first; gtest_discover_tests' SKIP_REGULAR_EXPRESSION is not among them (GoogleTest reports skips),
+# and SKIP_RETURN_CODE is kept apart (``skip_code``) since what it means depends on the framework.
 CTEST_SPECIAL = (
     "WILL_FAIL",
     "PASS_REGULAR_EXPRESSION",
     "FAIL_REGULAR_EXPRESSION",
-    "SKIP_RETURN_CODE",
     "FIXTURES_REQUIRED",
     "ENVIRONMENT_MODIFICATION",
 )
+_CMAKE_FALSE = {"", "0", "OFF", "NO", "FALSE", "N", "IGNORE", "NOTFOUND"}
+
+
+def _set(name: str, value: object) -> bool:
+    """Whether a property is on: WILL_FAIL by CMake's truth rules, any other by being there at all."""
+    if value is None:
+        return False
+    if name != "WILL_FAIL":
+        return True
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().upper()
+    return text not in _CMAKE_FALSE and not text.endswith("-NOTFOUND")
 
 
 def ctest_list_args() -> list[str]:
@@ -264,8 +278,10 @@ def parse_ctest_list(raw: bytes | str, root: Path) -> list[CTestEntry]:
         cmd = [str(a) for a in t.get("command") or []]
         raw_env = props.get("ENVIRONMENT") or []
         env = tuple(str(v) for v in (raw_env if isinstance(raw_env, list) else [raw_env]) if "=" in str(v))
-        special = tuple(n for n in CTEST_SPECIAL if props.get(n) not in (None, False, "", [], "0", "OFF", "FALSE"))
-        out.append(CTestEntry(str(t.get("name", "")), cmd, str(cwd) if cwd else None, file, line, env, special))
+        special = tuple(n for n in CTEST_SPECIAL if _set(n, props.get(n)))
+        code = props.get("SKIP_RETURN_CODE")
+        skip = int(code) if isinstance(code, (int, str)) and str(code).lstrip("-").isdigit() else None
+        out.append(CTestEntry(str(t.get("name", "")), cmd, str(cwd) if cwd else None, file, line, env, special, skip))
     return out
 
 

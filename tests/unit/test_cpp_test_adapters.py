@@ -578,6 +578,9 @@ def test_two_spellings_of_one_program_are_one_executable(fake: Fake, project: Su
         {"name": "PASS_REGULAR_EXPRESSION", "value": ["all good"]},
         {"name": "FAIL_REGULAR_EXPRESSION", "value": ["LEAK"]},
         {"name": "SKIP_RETURN_CODE", "value": 77},
+        {"name": "SKIP_RETURN_CODE", "value": 0},  # every clean exit is a skip
+        {"name": "SKIP_RETURN_CODE", "value": 4},  # GoogleTest never says so itself
+        {"name": "WILL_FAIL", "value": "yes"},
         {"name": "FIXTURES_REQUIRED", "value": ["db"]},
         {"name": "ENVIRONMENT_MODIFICATION", "value": ["PATH=path_list_prepend:/x"]},
     ],
@@ -591,8 +594,24 @@ def test_ctest_properties_that_change_results_leave_the_executable_to_ctest(
 
 
 def test_gtest_discover_tests_skip_expression_keeps_the_executable(fake: Fake, project: SubProject) -> None:
-    fake.edit = lambda listing: _gtest_tests(listing)[0]["properties"].append({"name": "WILL_FAIL", "value": False})
-    assert _ids(project)[0] > 0  # the fixture's SKIP_REGULAR_EXPRESSION, and a WILL_FAIL that is off
+    for off in (False, "off", "No", "0", "IGNORE"):
+        fake.edit = lambda listing, v=off: _gtest_tests(listing)[0]["properties"].append(
+            {"name": "WILL_FAIL", "value": v}
+        )
+        assert _ids(project)[0] > 0  # the fixture's SKIP_REGULAR_EXPRESSION, and a WILL_FAIL that is off
+
+
+def test_catch_discover_tests_skip_code_keeps_a_catch2_executable(fake: Fake, project: SubProject) -> None:
+    def code(listing: dict[str, Any], value: int) -> None:
+        for t in listing["tests"]:
+            if t["command"][0].endswith("calc_catch"):
+                t["properties"].append({"name": "SKIP_RETURN_CODE", "value": value})
+
+    fake.edit = lambda listing: code(listing, 4)  # as catch_discover_tests sets it without SKIP_IS_FAILURE
+    assert _ids(project)[1] == 4
+    fake.edit = lambda listing: code(listing, 77)
+    n_catch, plain = _ids(project)[1:]
+    assert n_catch == 0 and "catch_all" in plain
 
 
 def test_a_stored_run_probes_only_its_executables_and_names_a_cut_probe(fake: Fake, project: SubProject) -> None:
