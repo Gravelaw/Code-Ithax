@@ -1797,16 +1797,14 @@ class Store:
         row = _first(self._read("SELECT * FROM approvals WHERE id=?", (approval_id,)))
         return dict(row) if row else None
 
-    def pending_approval(self, client: str, tool: str, arguments: str) -> dict[str, Any] | None:
-        """The pending request for the same call, so asking again does not queue a second prompt."""
-        row = _first(
-            self._read(
-                "SELECT * FROM approvals WHERE client=? AND tool=? AND arguments=? AND state='pending' "
-                "ORDER BY created_at DESC LIMIT 1",
-                (client, tool, arguments),
-            )
+    def pending_approvals(self, client: str, tool: str) -> list[dict[str, Any]]:
+        """Requests from ``client`` for ``tool`` still waiting for an answer, newest first. Read on the
+        writer, so a caller inside ``tx`` sees its own view."""
+        rows = self._own(
+            "SELECT * FROM approvals WHERE client=? AND tool=? AND state='pending' ORDER BY created_at DESC",
+            (client, tool),
         )
-        return dict(row) if row else None
+        return [dict(r) for r in rows]
 
     def approvals(self, state: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
         if state:
@@ -1838,6 +1836,14 @@ class Store:
         with self.tx() as c:
             cur = c.execute("UPDATE approvals SET state='expired' WHERE id=? AND state='allowed'", (approval_id,))
             return cur.rowcount == 1
+
+    def restore_approval(self, approval_id: str) -> None:
+        """Undo ``use_approval`` when the call it allowed did not start."""
+        with self.tx() as c:
+            c.execute(
+                "UPDATE approvals SET state='allowed' WHERE id=? AND state='expired' AND decided_by='user'",
+                (approval_id,),
+            )
 
     def expire_approvals(self, before: str) -> None:
         """Requests created before ``before`` (an ISO time) that are unanswered, or allowed and unused,

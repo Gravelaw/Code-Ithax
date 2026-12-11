@@ -291,8 +291,8 @@ def main(argv: list[str] | None = None) -> int:
 
     po = sub.add_parser("policy", help="set what agents over MCP may do in a folder: allow, ask (default) or deny")
     po.add_argument("folder")
-    po.add_argument("tool", nargs="?", default="run_tests", choices=["run_tests"])
     po.add_argument("choice", nargs="?", choices=["allow", "ask", "deny", "default"], help="omit to show")
+    po.add_argument("--tool", default="run_tests", choices=["run_tests"], help="the gated tool (default run_tests)")
     po.set_defaults(fn=cmd_policy)
 
     args = p.parse_args(argv)
