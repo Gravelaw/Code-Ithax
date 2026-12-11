@@ -17,6 +17,8 @@ CODES: dict[str, tuple[int, str]] = {
     "unauthorized": (401, "Missing or wrong session token"),
     "forbidden_origin": (403, "Request origin not allowed"),
     "untrusted_workspace": (403, "Workspace is not trusted"),
+    "policy_denied": (403, "The workspace's agent policy denies this tool"),
+    "not_approved": (403, "The user denied this request, or it expired unanswered"),
     "method_not_allowed": (405, "Method not allowed"),
     "conflict": (409, "Conflict"),
     "busy": (409, "Another job of this kind is running"),

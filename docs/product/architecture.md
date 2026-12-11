@@ -415,6 +415,8 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | POST /ws/{ws}/tests/discover | Discover tests with the project's interpreter, as a job (trusted workspaces) |
 | POST /ws/{ws}/tests/run | Run tests by id, or all, as a job whose id is the run id |
 | POST /ws/{ws}/tests/coverage, GET /ws/{ws}/tests/coverage?test= | Measure per-test coverage of tests by id, or all, as a `tests.coverage` job; one test's covered lines per symbol with the line ratio, from its last coverage run, with `measured` and each row's `stale` (ADR-34; `unknown_test` for a test never discovered) |
+| POST /ws/{ws}/tests/agent-run | An agent's test run under the agent policy (ADR-37): `started` with a job ID, `pending` with an approval ID, or `policy_denied` / `not_approved` (403); MCP `run_tests` over stdio goes here |
+| GET /ws/{ws}/approvals?state=&limit=, POST /ws/{ws}/approvals/{id}?decision=allow\|deny | Agent requests and the user's answer; `approval.requested` and `approval.decided` events; `conflict` when already answered (ADR-37). No MCP tool reaches these |
 | GET /ws/{ws}/tests/gaps?prefix=&limit=&offset= | Coverage gaps (TEST-07): functions and methods of application code under a folder or file that no discovered test is linked to, by path and line, with `functions`, `tested` and `total` (untested) (MCP `coverage_gaps`) |
 | POST /ws/{ws}/blocks/{id}/run | Run a block with inputs |
 | GET, POST, PATCH, DELETE /ws/{ws}/notes | Notes |
@@ -448,7 +450,7 @@ Messages on the socket (ADR-19) are JSON objects told apart by `type`. The clien
 
 - Built with the official MCP Python SDK 2.x and its MCPServer class. The old FastMCP import path was removed in 2.0.
 - **Two transports, one index.** Streamable HTTP is mounted inside the FastAPI app at /mcp, so agents and the UI share the same process and data. A `codeithax mcp` command starts a stdio server for agent clients that launch their own servers; it opens the same SQLite file and forwards run requests to the main process if it is running.
-- **Approval.** Tools that run code, write notes or save summary drafts check workspace policy: allow, ask (the UI shows an approval prompt), or deny.
+- **Approval.** Tools that run code, write notes or save summary drafts check the folder's agent policy: allow, ask (the UI shows an approval prompt), or deny. Only `codeithax policy` sets it, in `~/.codeithax/policy.json`; under ask the request waits in state.db `approvals` until the user answers over REST, and the agent calls again with its `approval_id` (ADR-37). `run_tests` is gated now.
 - **Limits.** Responses are paged to stay small. The SDK caps Streamable HTTP request bodies at 4 MiB, so large inputs (such as a diff for impact) are passed by reference when possible.
 
 ## Error tracing

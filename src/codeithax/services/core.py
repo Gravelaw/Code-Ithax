@@ -3,6 +3,7 @@ JSON-ready dicts; async callers wrap them with ``anyio.to_thread``."""
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import asdict
 from pathlib import Path, PurePosixPath
@@ -19,7 +20,7 @@ from codeithax.index.upgrade import UpgradeReport, upgrade_calls
 from codeithax.index.watcher import Watcher
 from codeithax.precise.jedi_upgrade import close_helper, safe_for
 from codeithax.runner.jobs import JobContext, JobFailed, JobManager
-from codeithax.services import editor, stats, testing
+from codeithax.services import approvals, editor, stats, testing
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
 from codeithax.store.repo import FileRow
 
@@ -804,6 +805,49 @@ class Services:
 
         params = {"test_ids": test_ids} if test_ids is not None else {}
         return {"job_id": self.jobs.submit(ws.id, ws.store, "tests.coverage", measure, params, started_by)}
+
+    def agent_run_tests(
+        self,
+        wid: str,
+        test_ids: list[str] | None = None,
+        symbol_id: str | None = None,
+        with_coverage: bool = False,
+        approval_id: str | None = None,
+        client: str = "mcp",
+    ) -> dict[str, Any]:
+        """An agent's test run (MCP run_tests), under the folder's agent policy (ADR-37): runs at once
+        (``allow``), is refused (``deny``), or waits for the user to allow it in the UI (``ask``, the
+        default), when the request comes back as ``state: pending`` with an ``approval_id`` to call again
+        with. Tests by id, the tests linked to ``symbol_id``, or every test."""
+        if test_ids is not None and symbol_id is not None:
+            raise CodeIthaxError("bad_request", "give test_ids or symbol_id, not both")
+        ws = self._for_tests(wid, "agent", "Running tests")
+        if symbol_id is not None:
+            self.tests_for(wid, symbol_id)  # checks the id
+            with ws.store.snapshot():
+                test_ids = [t["id"] for t in testing.tests_for(ws, symbol_id)["items"]]
+            if not test_ids:
+                raise CodeIthaxError("bad_request", f"no discovered test is linked to {symbol_id}")
+        if test_ids is not None:
+            test_ids = sorted(set(test_ids))
+            testing.check_ids(ws, test_ids)
+        arguments = {"test_ids": test_ids, "with_coverage": with_coverage}
+        pending = approvals.gate(ws, self.bus, client, "run_tests", arguments, approval_id)
+        if pending is not None:
+            return {"state": "pending", "approval_id": pending["id"], "detail": "waiting for the user to allow it"}
+        start = self.start_test_coverage if with_coverage else self.start_test_run
+        job_id = str(start(wid, test_ids, "agent")["job_id"])
+        how = f" with approval {approval_id}" if approval_id else ""
+        ws.store.log_agent_activity(client, "run_tests", json.dumps(arguments, sort_keys=True), f"job {job_id}{how}")
+        return {"state": "started", "job_id": job_id}
+
+    def list_approvals(self, wid: str, state: str | None = None, limit: int = 100) -> dict[str, Any]:
+        """Agent requests waiting for, or given, the user's answer (ADR-37), newest first."""
+        return approvals.listing(self.workspaces.get(wid), state, limit)
+
+    def decide_approval(self, wid: str, approval_id: str, decision: str) -> dict[str, Any]:
+        """The user allows or denies one pending agent request (ADR-37)."""
+        return approvals.decide(self.workspaces.get(wid), self.bus, approval_id, decision)
 
     def test_coverage(self, wid: str, test_id: str) -> dict[str, Any]:
         """The lines one test ran in each symbol, from its last coverage run (TEST-03)."""

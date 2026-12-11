@@ -22,7 +22,7 @@ content running code the user did not expect.
 | Runaway tests (fork bombs, memory) | Process-tree kill, RSS cap, timeouts. Not a sandbox (ADR-24) | `runner/limits.py` | `test_limits_timeout_kills_tree` |
 | Two processes write one database | Owner lock per workspace; stdio MCP is a proxy | `services/workspaces.py` | `test_owner_lock_is_exclusive` |
 | Secrets end up in logs or LLM prompts | Redaction filter on every log handler; same patterns for LLM payloads (Phase 5) | `core/logging.py` | `test_logs_are_json_and_redacted` |
-| An agent over MCP does something unexpected | Agent jobs are tagged `started_by=agent`; approvals queue and per-tool policy arrive in Phase 3 | `runner/jobs.py` | `test_mcp_tools_local` |
+| An agent over MCP does something unexpected | Agent jobs are tagged `started_by=agent`; tools that run code follow the folder's agent policy (allow, ask by default, deny), set only by `codeithax policy`; under ask the user allows each call over REST, which no MCP tool reaches; outcomes logged in `agent_activity` (ADR-37). A process holding the session token can still call REST directly: splitting the UI and agent tokens is a Phase 3 review item | `runner/jobs.py`, `core/policy.py`, `services/approvals.py` | `test_mcp_tools_local`, `tests/unit/test_coverage_job.py::test_agent_test_runs_follow_the_folder_policy`, `tests/unit/test_policy.py` |
 | An agent re-blesses a golden or weakens the schema to pass CI | Codex (or a Claude review standing in when Codex is unavailable) reviews every PR against AGENTS.md "Code Review Rules" (goldens worked out from the fixture source); humans own `.github/` and `AGENTS.md` (ADR-26) | `AGENTS.md`, `.github/CODEOWNERS` | `tests/integration/test_ts_golden.py` |
 | Malicious file crashes the parser | Adapters never raise; one bad file is logged and skipped; 2 MB file cap | `index/indexer.py` | Phase 1 fuzz test |
 
@@ -30,4 +30,4 @@ content running code the user did not expect.
 
 - File-system or network isolation for project code (needs OS sandboxing; out of scope for 1.0).
 - Signed releases and dependency pinning audit (Phase 6, release hygiene).
-- MCP approvals UI and per-tool policy (Phase 3).
+- MCP approvals UI (the prompt; the policy and REST answers are in, ADR-37); separate UI and agent tokens (Phase 3).
