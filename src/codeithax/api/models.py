@@ -327,6 +327,18 @@ class NodeStylesOut(BaseModel):
     total: int
 
 
+class SymbolBlockOut(BaseModel):
+    path: str  # e.g. "if[2]/for[1]"; the note's symbol_id is the symbol's ID, "/", then this
+    kind: str  # if | for | while | do | try | with | match | switch
+    start_line: int
+    end_line: int
+
+
+class SymbolBlocksOut(BaseModel):
+    symbol_id: str
+    items: list[SymbolBlockOut]
+
+
 class NotesOut(BaseModel):
     items: list[NoteOut]
     total: int
