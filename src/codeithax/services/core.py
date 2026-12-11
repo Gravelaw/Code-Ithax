@@ -43,6 +43,7 @@ CAPABILITIES = [
     "events.seq",
     "nav.editor",
     "tests.run",
+    "tests.coverage",
 ]
 
 
@@ -788,6 +789,27 @@ class Services:
 
         params = {"test_ids": test_ids} if test_ids is not None else {}
         return {"job_id": self.jobs.submit(ws.id, ws.store, "tests.run", run, params, started_by)}
+
+    def start_test_coverage(
+        self, wid: str, test_ids: list[str] | None = None, started_by: str = "user"
+    ) -> dict[str, Any]:
+        """Measure per-test coverage of the given tests, or of every test, as a ``tests.coverage`` job; each
+        test's lines per symbol are stored (TEST-03, ADR-34). Runs project code: trusted workspaces only."""
+        ws = self._for_tests(wid, started_by, "Measuring test coverage")
+        if test_ids is not None:
+            testing.check_ids(ws, test_ids)
+
+        def measure(ctx: JobContext) -> dict[str, Any]:
+            return testing.coverage(ws, ctx, test_ids)
+
+        params = {"test_ids": test_ids} if test_ids is not None else {}
+        return {"job_id": self.jobs.submit(ws.id, ws.store, "tests.coverage", measure, params, started_by)}
+
+    def test_coverage(self, wid: str, test_id: str) -> dict[str, Any]:
+        """The lines one test ran in each symbol, from its last coverage run (TEST-03)."""
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return testing.coverage_of(ws, test_id)
 
     def _for_tests(self, wid: str, started_by: str, action: str) -> Workspace:
         if started_by not in {"user", "agent"}:

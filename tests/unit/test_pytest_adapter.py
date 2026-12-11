@@ -380,3 +380,13 @@ def test_coverage_of_xdist_workers_is_merged(tmp_path: Path) -> None:
         f.write_text("")
     with pytest.raises(RuntimeError, match="wrote no coverage"):
         _coverage(tmp_path)
+
+
+def test_a_module_with_doctests_is_still_code_under_test(tmp_path: Path) -> None:
+    root = make_project(tmp_path / "p")
+    (root / "test_broken.py").unlink()
+    (root / "calc.py").write_text('def add(a, b):\n    """>>> add(1, 1)\n    2\n    """\n    return a + b\n')
+    (root / "pytest.ini").write_text("[pytest]\naddopts = --doctest-modules\n")
+    got = PytestAdapter(venv_python(root)).batch_coverage(SubProject(root, ".", "python"), [], RunOptions())
+    assert got is not None and got["test_calc.py::test_add"] == {"calc.py": [5]}
+    assert got["calc.py::calc.add"] == {"calc.py": [5]}  # the doctest ran add too

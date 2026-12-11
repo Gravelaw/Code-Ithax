@@ -284,7 +284,7 @@ Every framework Code-Ithax drives is in one registry (`services/testing.py`): py
 
 | Framework | Discover | Run and report | Per-test coverage |
 | --- | --- | --- | --- |
-| pytest | Our plugin (ADR-32) writes each collected item (node ID, file, line, parameters) as a JSON line | `pytest <node ids> --continue-on-collection-errors`; the same plugin writes each result as a JSON line, read while pytest runs | One run: our plugin starts the project's coverage.py (no pytest-cov needed) with a dynamic context per test (setup, call and teardown) and writes each test's lines per project file; import-time lines and test files are left out; under pytest-xdist each worker writes its own file and the adapter merges them |
+| pytest | Our plugin (ADR-32) writes each collected item (node ID, file, line, parameters) as a JSON line | `pytest <node ids> --continue-on-collection-errors`; the same plugin writes each result as a JSON line, read while pytest runs | One run: our plugin starts the project's coverage.py (no pytest-cov needed) with a dynamic context per test (setup, call and teardown) and writes each test's lines per project file; import-time lines and test files are left out; under pytest-xdist each worker writes its own file and the adapter merges them (the merge is tested; CI has no xdist run) |
 | unittest | Run through pytest, which collects unittest cases | Same as pytest | Same as pytest |
 | Vitest | `vitest list --json=<file>` (file, line; a `test.each` set is one test with its template name; skipped tests are left out) | `vitest run --reporter=json --outputFile=<file> --includeTaskLocation -t <regex> <files>` | One run per test with `--coverage.provider=v8 --coverage.reporter=json --coverage.reportOnFailure` (without the last, a failing test writes no coverage) |
 | Jest | No dry run: `jest --json --testLocationInResults --testNamePattern=(?!)` loads every test file and reports each test as pending, with its line (`test.each` rows expanded) | `jest --json --outputFile=<file> -t <regex> --runTestsByPath <files>` | One run per test with `--coverage --coverageProvider=v8 --coverageReporters=json` |
@@ -303,7 +303,7 @@ Known issues to handle: GoogleTest JSON listing with a filter leaves empty suite
 
 1. **Static pass** (after every index pass and precise job, ADR-33). A test is a symbol marked as a test, a C++ test macro (`TEST(...)`), or the module of a JavaScript, TypeScript or C++ test file with none (JavaScript tests are anonymous); import edges are not followed. Follow its active call and reference edges one or two steps into non-test code. Add `tests` edges at the lowest confidence on the way.
 2. **Naming pass.** Match `test_foo` to `foo`, `FooTest` and `TestFoo` to `Foo`, and `test_foo.py`, `foo_test.cpp` or `foo.test.ts` to the `foo` module, when one symbol or file in the language matches (a C++ header and its source count as one). Add low-confidence `tests` edges. Both passes are worked out again from the whole index, writing only what changed.
-3. **Coverage pass** (on demand, as a job). Run each test with coverage, map hit lines to symbols by line span, and write `coverage_links` plus `covers` edges with high confidence.
+3. **Coverage pass** (on demand, as a `tests.coverage` job, ADR-34). Measure each test's coverage (a batch in one run where the framework can), give each line to the innermost symbol around it, and write `coverage_links`; `covers` edges with high confidence follow from those rows.
 4. **Cache.** Coverage for a test is reused until the test or any file it covered changes content hash.
 
 **Status per symbol.** A code symbol is `failing` when a linked test's last result failed, `passing` when one passed and none failed, `not_run` otherwise, and untested with no link. A test class stands for its tests and a test module for its file's tests.
@@ -401,7 +401,8 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/graph/calltree/{id}?dir=out | Layered call tree |
 | GET /ws/{ws}/tests, GET /ws/{ws}/tests/for?id=, GET /ws/{ws}/tests/links?test=, GET /ws/{ws}/tests/status | Tests with their last result (`last=` filters on it); tests linked to a symbol, with each link's confidence; the symbols one test is linked to (from the test, its test class or its file's module; the inverse of `/tests/for`); status of every linked symbol (failing, passing, not\_run; the rest are untested) |
 | POST /ws/{ws}/tests/discover | Discover tests with the project's interpreter, as a job (trusted workspaces) |
-| POST /ws/{ws}/tests/run | Run tests by id, or all, as a job whose id is the run id; coverage jobs come with the coverage linker |
+| POST /ws/{ws}/tests/run | Run tests by id, or all, as a job whose id is the run id |
+| POST /ws/{ws}/tests/coverage, GET /ws/{ws}/tests/coverage?test= | Measure per-test coverage of tests by id, or all, as a `tests.coverage` job; one test's covered lines per symbol with the line ratio, from its last coverage run (ADR-34; `unknown_test` for a test never discovered) |
 | POST /ws/{ws}/blocks/{id}/run | Run a block with inputs |
 | GET, POST, PATCH, DELETE /ws/{ws}/notes | Notes |
 | GET /ws/{ws}/history/{id}, GET /ws/{ws}/diff/{id}?from=&to= | Symbol history and diff |

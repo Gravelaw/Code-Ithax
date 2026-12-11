@@ -141,7 +141,8 @@ def pytest_collection_finish(session: Any) -> None:
         spec = getattr(item, "callspec", None)
         params = {k: repr(v)[:200] for k, v in spec.params.items()} if spec is not None else {}
         full = getattr(item, "path", None)
-        _test_files.add(_rel(str(full), root) if full is not None else path.replace(os.sep, "/"))
+        if type(item).__name__ != "DoctestItem":  # a doctest's file is the code it documents, not a test file
+            _test_files.add(_rel(str(full), root) if full is not None else path.replace(os.sep, "/"))
         _emit(
             {
                 "t": "item",
