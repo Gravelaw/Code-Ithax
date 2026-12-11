@@ -372,7 +372,8 @@ def test_gtest_commands_that_do_more_than_pick_tests_are_left_to_ctest(
 ) -> None:
     def give(listing: dict[str, Any]) -> None:
         for t in _gtest_tests(listing):
-            t["command"] = [t["command"][0], *args]
+            if "DISABLED_" not in " ".join(t["command"]):  # gtest_discover_tests' disabled test keeps its own
+                t["command"] = [t["command"][0], *args]
 
     fake.edit = give
     assert (_ids(project)[0] > 0) is kept
@@ -581,6 +582,7 @@ def test_two_spellings_of_one_program_are_one_executable(fake: Fake, project: Su
         {"name": "SKIP_RETURN_CODE", "value": 0},  # every clean exit is a skip
         {"name": "SKIP_RETURN_CODE", "value": 4},  # GoogleTest never says so itself
         {"name": "WILL_FAIL", "value": "yes"},
+        {"name": "DISABLED", "value": True},  # on a test whose name has no DISABLED_: CTest leaves it out
         {"name": "FIXTURES_REQUIRED", "value": ["db"]},
         {"name": "ENVIRONMENT_MODIFICATION", "value": ["PATH=path_list_prepend:/x"]},
     ],

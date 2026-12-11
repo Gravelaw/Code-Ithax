@@ -239,10 +239,10 @@ _CMAKE_FALSE = {"", "0", "OFF", "NO", "FALSE", "N", "IGNORE", "NOTFOUND"}
 
 
 def _set(name: str, value: object) -> bool:
-    """Whether a property is on: WILL_FAIL by CMake's truth rules, any other by being there at all."""
+    """Whether a property is on: WILL_FAIL and DISABLED by CMake's truth rules, any other by being there."""
     if value is None:
         return False
-    if name != "WILL_FAIL":
+    if name not in ("WILL_FAIL", "DISABLED"):
         return True
     if isinstance(value, bool):
         return value
@@ -279,6 +279,8 @@ def parse_ctest_list(raw: bytes | str, root: Path) -> list[CTestEntry]:
         raw_env = props.get("ENVIRONMENT") or []
         env = tuple(str(v) for v in (raw_env if isinstance(raw_env, list) else [raw_env]) if "=" in str(v))
         special = tuple(n for n in CTEST_SPECIAL if _set(n, props.get(n)))
+        if _set("DISABLED", props.get("DISABLED")) and not any("DISABLED_" in a for a in cmd[1:]):
+            special += ("DISABLED",)  # CTest skips it; gtest_discover_tests' own DISABLED_ tests run when asked
         code = props.get("SKIP_RETURN_CODE")
         skip = int(code) if isinstance(code, (int, str)) and str(code).lstrip("-").isdigit() else None
         out.append(CTestEntry(str(t.get("name", "")), cmd, str(cwd) if cwd else None, file, line, env, special, skip))
