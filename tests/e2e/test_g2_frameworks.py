@@ -8,7 +8,8 @@ start them, with the real runner.
 
 A framework is skipped when its tools are missing: the JS runners come from a ``node_modules`` folder
 named by ``CODEITHAX_E2E_NODE_MODULES`` (one with vitest, @vitest/coverage-v8, jest, mocha and c8), the
-C++ ones need CMake, Ninja, clang with its LLVM tools, and GoogleTest or Catch2 3 where CMake finds them.
+C++ ones need CMake, Ninja, clang with its LLVM tools, and GoogleTest or Catch2 3.7 where CMake finds them (a
+sample that does not build here is skipped with the build output).
 ``scripts/g2_check.sh`` runs this file and fails when anything was skipped.
 """
 
@@ -141,9 +142,8 @@ def _project(tmp_path: Path, framework: str) -> Path:
         (root / "node_modules").symlink_to(Path(NODE_MODULES).resolve(), target_is_directory=True)
     else:
         failed = _build_cpp(root)
-        if failed and "find_package" in failed:  # GoogleTest or Catch2 is not installed where CMake looks
-            pytest.skip(f"CMake did not find {framework}: {failed[-300:]}")
-        assert failed is None, failed
+        if failed:  # GoogleTest or Catch2 not where CMake looks, or a clang this machine's C++ library refuses
+            pytest.skip(f"the {framework} sample does not build here (g2_check.sh fails on this): {failed[-600:]}")
     set_trusted(root, True)
     return root
 

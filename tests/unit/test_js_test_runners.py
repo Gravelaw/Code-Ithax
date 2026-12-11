@@ -221,7 +221,7 @@ def test_a_callback_that_never_ran_keeps_the_code_on_its_line(
     here = REPORTS.parent / "callbacks"
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "cb.js").write_text((here / source).read_text())
-    data = json.loads((here / report).read_text().replace("/work/proj", str(tmp_path)))
+    data = json.loads((here / report).read_text().replace("/work/proj", json.dumps(tmp_path.as_posix())[1:-1]))
     assert istanbul_lines(data, tmp_path) == {"src/cb.js": lines}
 
 
