@@ -252,29 +252,32 @@ repository; each fixing PR lists the ones it closes under "Review minors carried
 
 Each phase lists its tasks in build order. Every task includes its REST endpoint, MCP tool, UI part and tests where they apply.
 
+`[x]` is done on `main`. `[ ] *In progress.*` has merged work and ends with "Open:", the part not built yet.
+A plain `[ ]` is not started. A pull request that finishes or advances a task updates its box here.
+
 ### Phase 0: Foundations
 
-- [ ] Repo under the MIT license with a dependency license check in CI, CI (lint, type check, unit tests on Linux, macOS, Windows), release pipeline for wheel plus bundled frontend
+- [ ] *In progress.* Repo under the MIT license with a dependency license check in CI, CI (lint, type check, unit tests on Linux, macOS, Windows), release pipeline for wheel plus bundled frontend. Open: the release pipeline
 
-- [ ] Symbol ID module with round-trip tests for all four languages, including C++ overload tags and block paths
+- [x] Symbol ID module with round-trip tests for all four languages, including C++ overload tags and block paths
 
-- [ ] Full SQLite schema (all tables, including notes and history) with a strings table, integer keys and compact encodings, migrations, store repository layer
+- [x] Full SQLite schema (all tables, including notes and history) with a strings table, integer keys and compact encodings, migrations, store repository layer
 
-- [ ] Job runner: queue, progress events, cancel, retry, subprocess sandbox with time and memory limits
+- [ ] *In progress.* Job runner: queue, progress events, cancel, retry, subprocess sandbox with time and memory limits. Open: retrying a failed job
 
-- [ ] Event bus and WebSocket channel
+- [x] Event bus and WebSocket channel
 
-- [ ] Adapter interfaces: LanguageAdapter, TestAdapter, PreciseIndexer, EditorOpener
+- [x] Adapter interfaces: LanguageAdapter, TestAdapter, PreciseIndexer, EditorOpener
 
-- [ ] Service layer skeleton, FastAPI app, auth token, Host and Origin checks
+- [x] Service layer skeleton, FastAPI app, auth token, Host and Origin checks
 
-- [ ] MCP server skeleton on SDK 2.x, mounted at /mcp and as codeithax mcp stdio; contract test harness
+- [x] MCP server skeleton on SDK 2.x, mounted at /mcp and as codeithax mcp stdio; contract test harness
 
-- [ ] Frontend shell: nav, three-pane layout, selection bus, command palette, theme
+- [x] Frontend shell: nav, three-pane layout, selection bus, command palette, theme
 
-- [ ] Fixture repos for each language with hand-written expected graphs
+- [x] Fixture repos for each language with hand-written expected graphs
 
-- [ ] Shared ui-core package and generated API client, used by the browser app from the start, so the extensions can reuse every view later
+- [ ] *In progress.* Shared ui-core package and generated API client, used by the browser app from the start, so the extensions can reuse every view later. Open: the views themselves, which live in the browser app; ui-core holds the design tokens and fonts
 
 ### Phase 1: Index and graph
 
@@ -290,7 +293,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [x] Overview graph: server-side aggregation and an SVG view with drill-down (ADR-27, #47)
 
-- [ ] JavaScript and TypeScript adapters, tsconfig paths, workspaces (adapters, imports, `require`, tsconfig paths and workspace packages, reads and writes done, #40, #49, #53)
+- [x] JavaScript and TypeScript adapters, tsconfig paths, workspaces (adapters, imports, `require`, tsconfig paths and workspace packages, reads and writes; #40, #49, #53, #58, #84, #101)
 
 - [x] C++ adapter (#55): includes, namespaces, classes, overload tags; compile_commands.json detection
 
@@ -302,7 +305,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [x] Line counts per file (code, comment, blank); Project Stats screen with language share, size by folder and symbol counts (#30, #48)
 
-- [ ] Adopted features, part 1 (clean-room): combined graph and code view (browser app done; ui-core for VS Code and JupyterLab with those hosts), module clusters for the overview, bookmarks, custom node labels, colours and tooltips
+- [ ] *In progress.* Adopted features, part 1 (clean-room): combined graph and code view (browser app, #97), module clusters for the overview (ADR-43, ADR-47), bookmarks and custom node labels, colours and tooltips (ADR-48). Open: the graph and code view in ui-core for VS Code and JupyterLab, with those hosts (Phase 5)
 
 ### Phase 2: Tests and test map
 
@@ -318,34 +321,34 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [x] GoogleTest, Catch2 and CTest adapters with LLVM per-test coverage; gcov fallback
 
-- [ ] Tests screen (list by file, find and run, live results: done), inspector Tests tab, Test map graph mode, coverage gaps view
+- [ ] *In progress.* Tests screen (list by file, find and run, live results), inspector Tests tab, Test map graph mode, coverage gaps view. Open: the Test map graph mode
 
-- [ ] Live results on the graph (web); run history and flaky test detection (done, ADR-40)
+- [ ] *In progress.* Live results on the graph (web); run history and flaky test detection (ADR-40). Open: live results on the graph
 
 - [x] MCP tools: get_tests_for, get_code_for_test, coverage_gaps, run_tests, job_status, with approval policy (ADR-37; the UI approvals prompt: Agent requests in the shell)
 
-- [ ] Test stats: counts by state (discovered, runnable, broken) and last result, coverage percentage, health counts, stats snapshots per commit (server done: STATS-04, -05, -07, -08) with trend charts (web); MCP tool get_project_stats
+- [x] Test stats: counts by state (discovered, runnable, broken) and last result, coverage percentage, health counts, stats snapshots per commit (STATS-04, -05, -07, -08) with trend charts (web); MCP tool get_project_stats
 
 ### Phase 3: Notes, history and error tracing
 
-- [ ] Notes CRUD, markdown editor, tags, status; markers in tree, graph and code gutter (server CRUD and filters: ADR-45)
+- [ ] *In progress.* Notes CRUD, markdown editor, tags, status; markers in tree, graph and code gutter (ADR-45; Notes screen, Notes tab, markers on tree rows, Focus graph nodes and the Code tab). Open: Markdown shown rendered (bodies are shown as written)
 
-- [ ] Re-anchoring on every index event: symbol ID, fingerprint, block path, text context (ID, fingerprint and likeness: ADR-45)
+- [x] Re-anchoring on every index event: symbol ID, fingerprint, block path, text context (ADR-45, block paths ADR-49)
 
-- [ ] needs_review queue; git sharing as JSON files in .codeithax/notes
+- [x] needs_review queue; git sharing as JSON files in .codeithax/notes (ADR-45, ADR-46)
 
 - [x] History walker with pygit2; rename and move detection by fingerprint (ADR-38: `history.walk` job,
   `/history`, MCP `walk_history` and `get_history`; state.db version 7)
 
 - [ ] Live uncommitted changes per symbol; structural diff with difftastic
 
-- [ ] Changes screen, impact analysis, hotspots
+- [ ] *In progress.* Changes screen, impact analysis, hotspots (impact: `POST /impact` and the Impact screen, ADR-51 addendum). Open: the Changes screen, hotspots
 
-- [ ] MCP tools: list_notes, add_note, get_history, diff_symbol, impact
+- [ ] *In progress.* MCP tools: list_notes, add_note, get_history, diff_symbol, impact. Open: diff_symbol
 
 - [x] Adopted features, part 2 (clean-room): execution flows with framework entry points and coverage confirmation (done: ADR-51, `GET /flows`, `GET /flows/trace`, MCP `list_entry_points` and `trace_flow`; entry points are the tool `list_entry_points`, not a resource), flow-aware change detection (done: `POST /impact`, MCP `impact`, ADR-51 addendum), read-only query_graph MCP tool (done: `POST /query`, MCP `query_graph`, ADR-51 addendum 2); clusters through the `list_clusters` tool (ADR-47)
 
-- [ ] Error tracing: trace parsers (Python, Node with source maps, C++ sanitizers and debuggers), frame-to-symbol mapping, error path on the graph, runtime edges from traces, suspect ranking (coverage, changes, data writes, missing tests), Errors screen, trace_error MCP tool, secret redaction (Python traces, frame mapping, grouping, redaction, REST `/errors` and MCP `trace_error`: ADR-50)
+- [ ] *In progress.* Error tracing: trace parsers (Python, Node with source maps, C++ sanitizers and debuggers), frame-to-symbol mapping, error path on the graph, runtime edges from traces, suspect ranking (coverage, changes, data writes, missing tests), Errors screen, trace_error MCP tool, secret redaction (ADR-50 and its addenda, suspects ADR-52). Open: Node source maps, the error path on the graph, runtime edges from traces
 
 ### Phase 4: Block runner, precise mode and LLM features
 
@@ -367,7 +370,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 ### Phase 5: VS Code and Jupyter extensions
 
-- [ ] Server discovery file, headless start, API version check
+- [ ] *In progress.* Server discovery file, headless start, API version check (the server writes `server.json`, starts headless and serves its `api_version`). Open: the extensions' check of that version
 
 - [ ] VS Code extension: connection, CodeLens, gutter marks, hovers, commands
 
@@ -387,11 +390,11 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] Performance pass against all NFR targets on benchmark repos
 
-- [ ] Accessibility audit (WCAG 2.1 AA) and the list-based graph alternative
+- [ ] *In progress.* Accessibility audit (WCAG 2.1 AA) and the list-based graph alternative (table views beside the Overview and Focus graphs). Open: the audit
 
 - [ ] Security review of the sandbox, token flow, MCP approval paths and LLM data handling (redaction, what is sent)
 
-- [ ] codeithax doctor, first-run guide, docs site, MCP setup guides for common agent clients
+- [ ] *In progress.* codeithax doctor, first-run guide, docs site, MCP setup guides for common agent clients (`codeithax doctor` runs in CI). Open: the first-run guide, docs site and MCP setup guides
 
 - [ ] Export: JSON, GraphML, DOT, Mermaid
 
