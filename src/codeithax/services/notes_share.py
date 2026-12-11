@@ -229,7 +229,8 @@ def sync(ws: Workspace, deletions: bool = False) -> tuple[dict[str, int], list[s
             counts["written"] += 1
             continue
         mine = (note or {}).get("anchor_block")
-        if theirs["anchor_block"] and mine and mine["path"] == theirs["anchor_block"]["path"]:
+        same = note is not None and note["anchor_symbol"] == theirs["anchor_symbol"]
+        if theirs["anchor_block"] and mine and same and mine["path"] == theirs["anchor_block"]["path"]:
             theirs["anchor_block"] |= {"start": mine["start"], "end": mine["end"]}
         ws.store.put_note(theirs)
         counts["read"] += 1

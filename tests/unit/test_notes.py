@@ -932,3 +932,29 @@ def test_a_block_note_from_another_clone_gets_its_lines_on_the_next_pass(tmp_pat
     assert services.get_note(wid, nid)["block_lines"] == [3, 5]
     changed = [n for e in services.bus.since(start) or [] if e.type == "note.anchor_changed" for n in e.data["notes"]]
     assert changed == [nid]
+
+
+def test_lines_are_kept_from_a_file_only_on_the_same_symbol(tmp_path: Path, services: Services) -> None:
+    from codeithax.services import notes_share
+
+    root = tmp_path / "proj"
+    (root / "pkg").mkdir(parents=True)
+    body = f"(items, limit):\n    heavy = []\n{LOOP}    return heavy\n"
+    (root / "pkg" / "calc.py").write_text(f"def f{body}\n\ndef g{body}")
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    services.set_notes_sharing(wid, True)
+    f, g = make_id("py", "pkg/calc.py", "f"), make_id("py", "pkg/calc.py", "g")
+    nid = services.add_note(wid, f"{f}/for[1]", "Loop")["id"]
+    path = root / ".codeithax" / "notes" / f"{nid}.json"
+    doc = json.loads(path.read_text())
+    doc["anchor"]["symbol"] = g  # a teammate moved it to g's loop
+    doc["updated_at"] = "9999"
+    path.write_text(json.dumps(doc))
+    ws = services.workspaces.get(wid)
+    with ws.notes_lock:
+        notes_share.sync(ws)
+    got = services.get_note(wid, nid)
+    assert (got["anchor_symbol"], got["block_lines"]) == (g, None)  # not f's lines
+    _index(services, wid)
+    assert services.get_note(wid, nid)["block_lines"] == [11, 13]
