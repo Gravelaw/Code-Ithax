@@ -24,3 +24,9 @@ describe("Q", function () {
   it("a", function () {});
   it("b", function () {});
 });
+describe("N", function () {
+  beforeEach(function () { if (this.currentTest.title === "b") this.skip(); });
+  afterEach(function cleanup() { if (this.currentTest.title === "b") throw new Error("n broke"); });
+  it("a", function () {});
+  it("b", function () {});
+});

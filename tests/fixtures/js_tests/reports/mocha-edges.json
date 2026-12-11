@@ -1,13 +1,13 @@
 {
   "stats": {
-    "suites": 6,
-    "tests": 9,
-    "passes": 6,
-    "pending": 3,
-    "failures": 4,
-    "start": "2026-12-11T05:28:22.763Z",
-    "end": "2026-12-11T05:28:22.766Z",
-    "duration": 3
+    "suites": 7,
+    "tests": 11,
+    "passes": 7,
+    "pending": 4,
+    "failures": 5,
+    "start": "2026-12-11T05:35:03.994Z",
+    "end": "2026-12-11T05:35:03.998Z",
+    "duration": 4
   },
   "tests": [
     {
@@ -57,7 +57,7 @@
       "title": "b",
       "fullTitle": "R b",
       "file": "/work/proj/mh/edges.spec.js",
-      "duration": 0,
+      "duration": 1,
       "currentRetry": 0,
       "err": {}
     },
@@ -85,6 +85,22 @@
       "file": "/work/proj/mh/edges.spec.js",
       "currentRetry": 0,
       "err": {}
+    },
+    {
+      "title": "a",
+      "fullTitle": "N a",
+      "file": "/work/proj/mh/edges.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "b",
+      "fullTitle": "N b",
+      "file": "/work/proj/mh/edges.spec.js",
+      "currentRetry": 0,
+      "err": {}
     }
   ],
   "pending": [
@@ -99,13 +115,20 @@
       "title": "b",
       "fullTitle": "R b",
       "file": "/work/proj/mh/edges.spec.js",
-      "duration": 0,
+      "duration": 1,
       "currentRetry": 0,
       "err": {}
     },
     {
       "title": "b",
       "fullTitle": "Q b",
+      "file": "/work/proj/mh/edges.spec.js",
+      "currentRetry": 0,
+      "err": {}
+    },
+    {
+      "title": "b",
+      "fullTitle": "N b",
       "file": "/work/proj/mh/edges.spec.js",
       "currentRetry": 0,
       "err": {}
@@ -154,6 +177,17 @@
       "err": {
         "stack": "Error: q broke\n    at Context.<anonymous> (mh/edges.spec.js:23:69)\n    at process.processImmediate (node:internal/timers:484:21)",
         "message": "q broke"
+      }
+    },
+    {
+      "title": "\"after each\" hook: cleanup for \"b\"",
+      "fullTitle": "N \"after each\" hook: cleanup for \"b\"",
+      "file": "/work/proj/mh/edges.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "err": {
+        "stack": "Error: n broke\n    at Context.cleanup (mh/edges.spec.js:29:76)\n    at process.processImmediate (node:internal/timers:484:21)",
+        "message": "n broke"
       }
     }
   ],
@@ -206,6 +240,15 @@
     {
       "title": "a",
       "fullTitle": "Q a",
+      "file": "/work/proj/mh/edges.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    },
+    {
+      "title": "a",
+      "fullTitle": "N a",
       "file": "/work/proj/mh/edges.spec.js",
       "duration": 0,
       "currentRetry": 0,

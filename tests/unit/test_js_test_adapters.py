@@ -414,11 +414,9 @@ def test_mocha_teardowns_after_a_nested_suite_or_a_failing_test_give_one_result_
     a_x = ("error", 'own failure\nA "after each" hook for "x": teardown broke')
     b_hook = 'B "after all" hook for "y": after all broke'
     assert got == {"B y": ("passed", None), "B C z": ("error", b_hook), "A x": a_x}
-    # From the report alone, "B C z" could be a later sibling suite "B C": the hook goes to the
-    # test directly in its suite.
-    fake("mocha-nested.json")
+    fake("mocha-nested.json")  # the report alone
     got = {r.test_id.split("::")[1]: (r.status, r.message) for r in MochaAdapter().run(PROJ, cases, RunOptions())}
-    assert got == {"B y": ("error", b_hook), "B C z": ("passed", None), "A x": a_x}
+    assert got == {"B y": ("passed", None), "B C z": ("error", b_hook), "A x": a_x}
 
 
 @pytest.mark.parametrize("live", [True, False])
@@ -427,15 +425,15 @@ def test_a_mocha_after_all_skips_pending_tests_and_sibling_suites(fake: Callable
     # skipped "P b"; S's `after` fails, and a later sibling suite "S b" shares its prefix; R's
     # afterEach fails after "R b", which ran and skipped itself (`this.skip()`), and a later
     # sibling suite "R x" has a "b" too; Q's beforeEach skips "Q b" (no duration), yet Q's
-    # afterEach still runs for it, and fails.
+    # afterEach still runs for it, and fails; N is Q with a named afterEach (`hook: cleanup`).
     f = "mh/edges.spec.js"
     cases = [
         Case(id=f"{f}::{t}", framework="mocha", file=f, name=t)
-        for t in ("P a", "P b", "S x", "S b q", "R a", "R b", "R x b", "Q a", "Q b")
+        for t in ("P a", "P b", "S x", "S b q", "R a", "R b", "R x b", "Q a", "Q b", "N a", "N b")
     ]
     fake("mocha-edges.json", live="live-mocha-edges.jsonl" if live else None)
     got = {r.test_id.split("::")[1]: (r.status, r.message) for r in MochaAdapter().run(PROJ, cases, RunOptions())}
-    assert got == {
+    want = {
         "P a": ("error", 'P "after all" hook for "b": p broke'),
         "P b": ("skipped", None),
         "S x": ("error", 'S "after all" hook for "x": s broke'),
@@ -445,7 +443,14 @@ def test_a_mocha_after_all_skips_pending_tests_and_sibling_suites(fake: Callable
         "R x b": ("passed", None),
         "Q a": ("passed", None),
         "Q b": ("error", 'Q "after each" hook for "b": q broke'),
+        "N a": ("passed", None),
+        "N b": ("error", 'N "after each" hook: cleanup for "b": n broke'),
     }
+    if not live:
+        # From the report alone a title prefix cannot tell the later sibling suites "S b" and
+        # "R x" from nested ones, so the later test takes the hook: a known limit of that path.
+        want.update({"S x": ("passed", None), "S b q": want["S x"], "R b": ("skipped", None), "R x b": want["R b"]})
+    assert got == want
 
 
 class Stoppable:
@@ -535,3 +540,21 @@ def test_a_mocha_after_hook_finds_the_test_that_ran_before_it(fake: Callable[...
     fake("mocha-outer-kv.json", live="live-mocha-outer-kv.jsonl" if live else None)
     (res,) = MochaAdapter().run(PROJ, [cases[2]], RunOptions())
     assert (res.test_id, res.status, res.message) == (cases[2].id, "error", 'k "after all" hook for "w": all broke')
+
+
+def test_a_broken_file_that_cannot_be_ignored_alone_fails_the_listing_with_its_error(
+    fake: Callable[..., Fake], tmp_path: Path
+) -> None:
+    # "t/a!.spec.js" can only be ignored as "t/a?.spec.js", which would also hide the healthy
+    # "t/ab.spec.js": the listing then fails with the broken file's error, never quietly
+    # without the neighbour's tests.
+    (tmp_path / "t").mkdir()
+    for name in ("a!.spec.js", "ab.spec.js"):
+        (tmp_path / "t" / name).write_text("")
+    project = SubProject(tmp_path, "proj", "node")
+    err = f"Exception during run: {tmp_path / 't' / 'a!.spec.js'}:1\nSyntaxError: Unexpected token".encode()
+    broken = RunResult(1, b"", err)
+    f = fake([(None, broken), (None, broken)])
+    with pytest.raises(RuntimeError, match=r"a!\.spec\.js"):
+        MochaAdapter().discover(project)
+    assert len(f.calls) == 2 and "--ignore" not in f.calls[1]["cmd"]

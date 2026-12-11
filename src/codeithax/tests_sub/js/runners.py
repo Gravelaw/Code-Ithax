@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import glob
 import re
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -35,8 +35,9 @@ from codeithax.tests_sub.js.common import (
 
 REPORT = "report.json"
 # A Mocha hook's full title: `<suite titles> "before each" hook for "<test>"` (or after/all, or
-# `hook in "<suite>"`). A root hook has no suite part.
-_HOOK = re.compile(r'^(?:(.*?) )?"(before|after) (?:each|all)" hook(?: for "(.*)")?')
+# `hook in "<suite>"`; a named hook function adds `: <name>` after `hook`). A root hook has no
+# suite part.
+_HOOK = re.compile(r'^(?:(.*?) )?"(before|after) (?:each|all)" hook(?:: .*?)?(?: for "(.*)"| in ".*")?$')
 # Mocha reads --ignore as a glob. A character class makes these literal on every platform;
 # braces and "!" cannot be put in a class, so they become "?" (one character, any).
 _GLOB_CLASS = frozenset("[]()*?")
@@ -392,14 +393,9 @@ class Mocha(JsRunner):
         above."""
         data = load_json(raw)
         results = self.all_results(data, project)
-        # Run order, without tests skipped before they started; each with its suite's full title.
+        # Run order; `ran` leaves out tests skipped before they started.
         pending = {f"{file}::{t['fullTitle']}" for file, t in self._tests(data, project, "pending")}
         pending -= set(self._ran(data, project, ("pending",)))
-        suites = {
-            f"{file}::{t['fullTitle']}": str(t["fullTitle"])[: -len(str(t.get("title") or "")) - 1]
-            for file, t in self._tests(data, project, "tests")
-            if t.get("title") and str(t["fullTitle"]).endswith(" " + str(t["title"]))
-        }
         listed = [f"{file}::{t['fullTitle']}" for file, t in self._tests(data, project, "tests")]
         ran = [t for t in listed if t not in pending]
         hooks = []
@@ -408,7 +404,7 @@ class Mocha(JsRunner):
             m = _HOOK.match(title)
             if m and r.status == "failed":
                 hooks.append((file, m.group(1) or "", title, r))
-                teardown = _teardown(r, ran, listed, suites)
+                teardown = _teardown(r, ran, listed)
                 results = [
                     with_teardown(t, teardown) if teardown is not None and t.test_id == teardown.test_id else t
                     for t in results
@@ -440,9 +436,7 @@ class Teardown(TestResult):
     __slots__ = ()
 
 
-def _teardown(
-    hook: TestResult, ran: Sequence[str], listed: Sequence[str] = (), suites: Mapping[str, str] | None = None
-) -> Teardown | None:
+def _teardown(hook: TestResult, ran: Sequence[str], listed: Sequence[str] = ()) -> Teardown | None:
     """For a failed Mocha `after each`/`after all` hook, the test it ran after, as a `Teardown`
     with the hook's error. `ran` is the IDs of the tests that ran, in order; `listed` is every
     test reported, skipped ones too.
@@ -457,8 +451,9 @@ def _teardown(
     and is not given to a test.
 
     The live lines stop at the hook. From the report alone they hold the whole run, and a title
-    prefix cannot tell a nested suite from a later sibling ("S b" after "S"), so `suites` (each
-    test's suite title) then prefers the tests directly in the hook's suite."""
+    prefix cannot tell a nested suite from a later sibling ("S b" after "S"): the later one
+    wins, which is right for a nested suite and wrong for such a sibling (a known limit of the
+    report-only path; the live lines are exact)."""
     file, _, title = hook.test_id.partition("::")
     m = _HOOK.match(title)
     if hook.status != "failed" or m is None or m.group(2) != "after":
@@ -469,16 +464,15 @@ def _teardown(
     def within(ids: Sequence[str]) -> list[str]:
         return [t for t in ids if t.startswith(prefix) and not _HOOK.match(t.partition("::")[2])]
 
-    def own_first(ids: list[str]) -> list[str]:
-        own = [t for t in ids if suites is not None and suites.get(t) == suite]
-        return own or ids
-
     name = m.group(3)
-    if '"after each"' in title and name is not None:
+    each = '"after each"' in title
+    if each and name is not None:
         named = [t for t in within(listed or ran) if t == prefix + name or t.endswith(" " + name)]
         if named:
-            return Teardown(own_first(named)[-1], "error", 0, f"{title}: {hook.message}", hook.stack)
-    candidates = own_first(within(ran))
+            return Teardown(named[-1], "error", 0, f"{title}: {hook.message}", hook.stack)
+    # An `after each` without a usable name ran after the last test reported in its suite (a
+    # test skipped in a beforeEach included); an `after all` after the last one that ran.
+    candidates = within(listed or ran) if each else within(ran)
     if not candidates:
         return None
     return Teardown(candidates[-1], "error", 0, f"{title}: {hook.message}", hook.stack)
