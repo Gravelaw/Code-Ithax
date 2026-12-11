@@ -286,10 +286,11 @@ class Jest(JsRunner):
 _MOCHA_TESTS = frozenset({"it", "test", "specify", "xit", "xtest", "xspecify"})
 _JS = Language(tree_sitter_javascript.language())
 _TS = Language(tree_sitter_typescript.language_typescript())
+_TSX = Language(tree_sitter_typescript.language_tsx())
 _ESCAPE = re.compile(r"\\(?:u\{([0-9a-fA-F]{1,6})\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(\r\n|.))", re.DOTALL)
 _ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f", "v": "\v", "0": "\0", "\n": "", "\r\n": "", "\r": ""}
 _MAX_SOURCE = 2_000_000
-_TS_SUFFIXES = frozenset({".ts", ".mts", ".cts"})
+_GRAMMARS = {".ts": "ts", ".mts": "ts", ".cts": "ts", ".tsx": "tsx"}
 
 
 def _unescape(raw: str) -> str | None:
@@ -313,12 +314,13 @@ def _unescape(raw: str) -> str | None:
     return text
 
 
-def mocha_lines(source: str, typescript: bool = False) -> dict[str, int | None]:
+def mocha_lines(source: str, grammar: str = "js") -> dict[str, int | None]:
     """The line of each test title written once as a literal in `source`; None for a title
     written more than once (two suites with one test name), which a title alone cannot place.
     The file is parsed (tree-sitter), so a call in a comment, a string or a regex is not a test,
-    and neither is a member call (`/re/.test("x")`); `it.only(`, `xit(` and the like are."""
-    parser = Parser(_TS if typescript else _JS)
+    and neither is a member call (`/re/.test("x")`); `it.only(`, `xit(` and the like are.
+    `grammar` is "js", "ts" or "tsx", from the file's suffix."""
+    parser = Parser({"ts": _TS, "tsx": _TSX}.get(grammar, _JS))
     out: dict[str, int | None] = {}
     stack = [parser.parse(source.encode("utf-8", "surrogatepass")).root_node]
     while stack:
@@ -408,7 +410,7 @@ class Mocha(JsRunner):
         try:
             if path.stat().st_size > _MAX_SOURCE:
                 return {}
-            return mocha_lines(path.read_text(encoding="utf-8", errors="replace"), path.suffix in _TS_SUFFIXES)
+            return mocha_lines(path.read_text(encoding="utf-8", errors="replace"), _GRAMMARS.get(path.suffix, "js"))
         except OSError:
             return {}
 
