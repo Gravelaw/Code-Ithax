@@ -6,6 +6,10 @@ runs is a GoogleTest one when its command passes ``--gtest_*`` options or it ans
 ``--gtest_list_tests`` with a report, and a Catch2 one when it answers ``--list-tests --reporter
 json``; its tests are then run by name, and every other CTest test is run through ``ctest``. Nothing
 is built here: an executable that is not built yet is left out (CTest reports its test as not run).
+An executable is left to CTest too when its CTest tests run it in more than one way (other working
+folders or environments), in a working folder outside the project (ADR-18: only ``ctest`` starts it
+there), or with arguments that do more than pick tests (a custom ``main``'s data path, a GoogleTest
+filter with wildcards): only CTest knows how to run it then.
 
 Every command goes through ``run_limited`` (an allowlisted environment, time and memory limits,
 ``opts.cancelled`` to stop the whole process tree). The reports come when a run ends, so results
@@ -25,6 +29,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import tempfile
 from collections.abc import Iterator
@@ -39,6 +44,7 @@ from codeithax.tests_sub.cpp import formats as fmt
 log = get_logger(__name__)
 
 PROBE_TIMEOUT_S = 30.0
+LCOV_MAX_BYTES = 200_000_000  # llvm-cov's LCOV for one program; a fuller answer was cut short
 _PROBES: dict[tuple[str, int, int], str | None] = {}  # (executable, mtime, size) -> framework
 
 
@@ -77,8 +83,13 @@ class CppAdapter:
 
     # Shared plumbing ------------------------------------------------------------------------------
 
-    def _exec(self, cmd: list[str], cwd: Path, opts: RunOptions, env: dict[str, str] | None = None) -> RunResult:
-        return run_limited(cmd, cwd, Limits(timeout_s=opts.timeout_s), env, stop=opts.cancelled)
+    def _exec(
+        self, cmd: list[str], cwd: Path, opts: RunOptions, env: dict[str, str] | None = None, out: int = 0
+    ) -> RunResult:
+        limits = Limits(timeout_s=opts.timeout_s)
+        if out:
+            limits.max_output_bytes = out
+        return run_limited(cmd, cwd, limits, env, stop=opts.cancelled)
 
     def _ctest(self, project: SubProject, build: Path, opts: RunOptions) -> list[fmt.CTestEntry]:
         res = self._exec(["ctest", *fmt.ctest_list_args()], build, opts)
@@ -88,41 +99,49 @@ class CppAdapter:
             raise RuntimeError(f"ctest could not list the tests ({_why(res)})") from e
 
     def _executables(self, project: SubProject, build: Path, opts: RunOptions) -> dict[str, str | None]:
-        """Each built executable inside the project that a CTest test runs, with its framework."""
-        out: dict[str, str | None] = {}
-        hinted: set[str] = set()
-        for e in self._ctest(project, build, opts):
+        """Each built executable inside the project that a CTest test runs, with its framework: None
+        for neither, and for one that only CTest knows how to run (module docstring)."""
+        entries: dict[str, list[fmt.CTestEntry]] = {}
+        spelled: dict[str, str] = {}  # one spelling of each program, however CTest's tests name it
+        for e in self._read_places(project, build, opts):
             exe = _program(e, build)
-            if exe is None:
+            if exe is not None and fmt.rel(str(exe), project.root) is not None and exe.is_file():
+                path = spelled.setdefault(_key(project, exe), str(exe))
+                entries.setdefault(path, []).append(e)
+        out: dict[str, str | None] = {}
+        for path, es in entries.items():
+            places = {_place(e, build) for e in es}
+            cwd = next(iter(places))[0]
+            if len(places) > 1 or not _inside(cwd, project.root):
+                log.info("%s runs in more than one way or outside the project: left to ctest", path)
+                out[path] = None
                 continue
-            if fmt.rel(str(exe), project.root) is None or not exe.is_file():
-                continue
-            out.setdefault(str(exe), None)
-            self._record(e, exe, build)
-            if any(a.startswith("--gtest_") for a in e.command[1:]):
-                hinted.add(str(exe))
-        for path in out:
-            out[path] = fmt.GTEST if path in hinted else self._probe(Path(path), build, opts)
+            kind = self._probe(project, Path(path), build, opts)
+            if kind is None and all(any(a.startswith("--gtest_") for a in e.command[1:]) for e in es):
+                kind = None if _script(Path(path)) else fmt.GTEST  # it would not list: a broken GoogleTest one
+            if kind is not None and not all(_selects(kind, e.command[1:]) for e in es):
+                log.info("%s gets arguments beyond picking tests: left to ctest", path)
+                kind = None
+            out[path] = kind
         return out
 
-    def _record(self, entry: fmt.CTestEntry, exe: Path, build: Path) -> None:
-        env = dict(v.split("=", 1) for v in entry.env)
-        self._places.setdefault(str(exe), (Path(entry.cwd) if entry.cwd else build, env))
+    def _read_places(self, project: SubProject, build: Path, opts: RunOptions) -> list[fmt.CTestEntry]:
+        """CTest's tests, with where each program runs remembered afresh (the first test that runs it)."""
+        entries = self._ctest(project, build, opts)
+        self._places = {}
+        for e in entries:
+            exe = _program(e, build)
+            if exe is not None:
+                cwd, env = _place(e, build)
+                self._places.setdefault(_key(project, exe), (cwd, dict(env)))
+        return entries
 
-    def _load_places(self, project: SubProject, build: Path, opts: RunOptions) -> None:
-        """Where CTest runs each program, when no discovery in this adapter has read it yet."""
-        if not self._places:
-            for e in self._ctest(project, build, opts):
-                exe = _program(e, build)
-                if exe is not None:
-                    self._record(e, exe, build)
-
-    def _probe(self, exe: Path, build: Path, opts: RunOptions) -> str | None:
+    def _probe(self, project: SubProject, exe: Path, build: Path, opts: RunOptions) -> str | None:
         st = exe.stat()
         key = (str(exe), st.st_mtime_ns, st.st_size)
         if key not in _PROBES:
             probe = RunOptions(timeout_s=min(opts.timeout_s, PROBE_TIMEOUT_S), cancelled=opts.cancelled)
-            cwd, env = self._where(exe, build)
+            cwd, env = self._where(project, exe, build)
             with tempfile.TemporaryDirectory(prefix="codeithax-probe-") as tmp:
                 report = Path(tmp) / "list.json"
                 res = self._exec([str(exe), *fmt.gtest_list_args(report)], cwd, probe, env)
@@ -137,9 +156,9 @@ class CppAdapter:
             _PROBES[key] = kind
         return _PROBES[key]
 
-    def _where(self, exe: Path, build: Path) -> tuple[Path, dict[str, str]]:
+    def _where(self, project: SubProject, exe: Path, build: Path) -> tuple[Path, dict[str, str]]:
         """The working folder and environment the CTest test running ``exe`` gives it."""
-        return self._places.get(str(exe), (build, {}))
+        return self._places.get(_key(project, exe), (build, {}))
 
     def _rel_exe(self, project: SubProject, exe: str) -> str:
         return fmt.rel(exe, project.root) or exe
@@ -177,15 +196,14 @@ class CppAdapter:
         profdata, cov = _tool("llvm-profdata"), _tool("llvm-cov")
         if raws and profdata and cov:
             merged = tmp / "all.profdata"
-            res = self._exec([profdata, "merge", "-sparse", *map(str, raws), "-o", str(merged)], tmp, opts)
+            res = self._exec([profdata, "merge", "-sparse", *map(str, raws), "-o", str(merged)], build, opts)
             if res.returncode != 0:
                 return None
-            res = self._exec([cov, "export", "-format=lcov", f"-instr-profile={merged}", str(exe)], tmp, opts)
-            return (
-                fmt.parse_lcov(res.stdout.decode("utf-8", "replace"), project.root, drop)
-                if res.returncode == 0
-                else None
-            )
+            export = [cov, "export", "-format=lcov", f"-instr-profile={merged}", str(exe)]
+            res = self._exec(export, build, opts, out=LCOV_MAX_BYTES)
+            if res.returncode != 0 or len(res.stdout) >= LCOV_MAX_BYTES:  # failed, or cut short: no partial lines
+                return None
+            return fmt.parse_lcov(res.stdout.decode("utf-8", "replace"), project.root, drop)
         gcov = shutil.which("gcov") if os.name != "nt" else None  # GCOV_PREFIX mirrors POSIX paths
         datas = sorted((tmp / "gcov").rglob("*.gcda"))
         if not datas or gcov is None:
@@ -242,19 +260,25 @@ class _ExecutableAdapter(CppAdapter):
 
     def run(self, project: SubProject, tests: list[TestCase], opts: RunOptions) -> Iterator[TestResult]:
         """Run ``tests``, or every test when the list is empty (discovered afresh first). Each asked
-        test yields one result; a test its executable did not report is an ``error``."""
+        test yields one result; a test its executable did not report is an ``error``, and so is one
+        whose executable CTest no longer runs as this framework's, in one place inside the project
+        (stored tests are checked again: the build may have changed since they were found)."""
         cases = tests or self.discover(project, opts)
         build = build_folder(project) or project.root
-        if build_folder(project) is not None:
-            self._load_places(project, build, opts)
+        kinds = self._executables(project, build, opts) if build_folder(project) is not None else {}
         yield from (TestResult(c.id, "error", 0, c.error) for c in cases if c.error)
         by_exe: dict[Path, list[TestCase]] = {}
         for c in (c for c in cases if not c.error):
             by_exe.setdefault(self._exe(project, c), []).append(c)
         for exe, group in by_exe.items():
+            if _kind(project, kinds, exe) != self.framework:
+                name = self._rel_exe(project, str(exe))
+                why = f"No result: ctest no longer runs {name} as {self.framework} tests here; discover again."
+                yield from (TestResult(c.id, "error", 0, why) for c in group)
+                continue
             with tempfile.TemporaryDirectory(prefix=f"codeithax-{self.framework}-") as tmp:
                 report = Path(tmp) / "report.json"
-                cwd, env = self._where(exe, build)
+                cwd, env = self._where(project, exe, build)
                 res = self._exec([str(exe), *self._run_args(group if tests else [], report)], cwd, opts, env)
                 raw = report.read_bytes() if report.is_file() else None
             try:
@@ -270,11 +294,12 @@ class _ExecutableAdapter(CppAdapter):
             return None
         exe = self._exe(project, test)
         drop = {c.file for c in self._discovered(project, opts)} | {test.file}
-        self._load_places(project, build, opts)
+        if _kind(project, self._executables(project, build, opts), exe) != self.framework:
+            return None  # CTest runs it otherwise now (run's docstring)
         with tempfile.TemporaryDirectory(prefix=f"codeithax-{self.framework}-cov-") as name:
             tmp = Path(name)
             report = tmp / "report.json"
-            cwd, env = self._where(exe, build)
+            cwd, env = self._where(project, exe, build)
             res = self._exec([str(exe), *self._run_args([test], report)], cwd, opts, {**env, **self._coverage_env(tmp)})
             if res.timed_out or not report.is_file():
                 return None
@@ -292,9 +317,8 @@ class GoogleTestAdapter(_ExecutableAdapter):
     def _list(self, exe: Path, build: Path, project: SubProject, opts: RunOptions) -> list[TestCase]:
         with tempfile.TemporaryDirectory(prefix="codeithax-gtest-") as tmp:
             report = Path(tmp) / "list.json"
-            res = self._exec(
-                [str(exe), *fmt.gtest_list_args(report)], self._where(exe, build)[0], opts, self._where(exe, build)[1]
-            )
+            cwd, env = self._where(project, exe, build)
+            res = self._exec([str(exe), *fmt.gtest_list_args(report)], cwd, opts, env)
             raw = report.read_bytes() if report.is_file() else None
         try:
             if raw is not None:
@@ -318,9 +342,8 @@ class Catch2Adapter(_ExecutableAdapter):
     framework = fmt.CATCH2
 
     def _list(self, exe: Path, build: Path, project: SubProject, opts: RunOptions) -> list[TestCase]:
-        res = self._exec(
-            [str(exe), *fmt.catch_list_args()], self._where(exe, build)[0], opts, self._where(exe, build)[1]
-        )
+        cwd, env = self._where(project, exe, build)
+        res = self._exec([str(exe), *fmt.catch_list_args()], cwd, opts, env)
         try:
             return fmt.parse_catch_list(res.stdout, project.root, self._rel_exe(project, str(exe)), build)
         except ValueError:
@@ -350,10 +373,11 @@ class CTestAdapter(CppAdapter):
         build = build_folder(project)
         if build is None:
             raise RuntimeError("no CMake build folder with tests (compile_commands.json and CTestTestfile.cmake)")
-        owned = {exe for exe, kind in self._executables(project, build, opts).items() if kind is not None}
+        owned = {_key(project, Path(x)) for x, kind in self._executables(project, build, opts).items() if kind}
         cases = []
         for e in self._ctest(project, build, opts):
-            if str(_program(e, build)) not in owned:
+            program = _program(e, build)
+            if program is None or _key(project, program) not in owned:
                 cases.append(fmt.ctest_case(e))
         self._known[project.root] = cases
         return cases
@@ -399,6 +423,66 @@ def _program(entry: fmt.CTestEntry, build: Path) -> Path | None:
         return None
     first = Path(entry.command[0])
     return first if first.is_absolute() else build / first
+
+
+def _key(project: SubProject, exe: Path) -> str:
+    """One spelling of an executable's path, however CTest or a stored test wrote it."""
+    return fmt.rel(str(exe), project.root) or str(exe)
+
+
+def _kind(project: SubProject, kinds: dict[str, str | None], exe: Path) -> str | None:
+    return {_key(project, Path(k)): v for k, v in kinds.items()}.get(_key(project, exe))
+
+
+def _inside(folder: Path, root: Path) -> bool:
+    """Whether ``folder`` is ``root`` or lies under it (``fmt.rel`` is for files: the root is not one)."""
+    return fmt.rel(str(folder / "x"), root) is not None
+
+
+_CATCH_FILTER = re.compile(r"(?<!\\)[\[\]*~,]")  # an unescaped tag, wildcard, exclusion or list
+
+
+def _script(path: Path) -> bool:
+    """A program that starts with ``#!``: a wrapper, whose options say nothing of what it runs."""
+    try:
+        with path.open("rb") as f:
+            return f.read(2) == b"#!"
+    except OSError:  # execute-only: not a script a shell could read either
+        return False
+
+
+def _place(entry: fmt.CTestEntry, build: Path) -> tuple[Path, tuple[tuple[str, str], ...]]:
+    """The working folder and environment CTest gives a test (pairs, sorted, so places compare)."""
+    env = sorted(tuple(v.split("=", 1)) for v in entry.env if "=" in v)
+    return (Path(entry.cwd) if entry.cwd else build, tuple((k, v) for k, v in env))
+
+
+_GTEST_KEEP = ("--gtest_also_run_disabled_tests", "--gtest_color=", "--gtest_brief", "--gtest_output=")
+_CATCH_VALUED = ("--reporter", "-r", "--out", "-o")
+
+
+def _selects(kind: str, args: list[str]) -> bool:
+    """Whether a CTest command's arguments only pick the executable's tests (as gtest_discover_tests
+    and catch_discover_tests write them), so running its tests by name runs them as CTest would."""
+    if kind == fmt.GTEST:
+        return all(
+            a.startswith(_GTEST_KEEP)
+            or (a.startswith("--gtest_filter=") and not any(c in a[len("--gtest_filter=") :] for c in "*?:-"))
+            for a in args
+        )
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in _CATCH_VALUED:
+            i += 1  # its value
+        elif not a.startswith("-") and _CATCH_FILTER.search(a):
+            return False  # picks some tests by tag or pattern, or leaves some out: CTest's choice
+        elif " " in a and a.split(" ", 1)[0] in _CATCH_VALUED:
+            pass  # "--reporter junit", "--out dir/file": one argument each, as catch_discover_tests passes them
+        elif a.startswith("-") and not a.startswith(tuple(f"{o}=" for o in _CATCH_VALUED if o.startswith("--"))):
+            return False
+        i += 1
+    return True
 
 
 def _parses(raw: bytes, key: str) -> bool:

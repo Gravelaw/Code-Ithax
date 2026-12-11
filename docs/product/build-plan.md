@@ -46,8 +46,11 @@ combined graph and code view in the browser app (ADPT-06, #97).
    fallback; include folders from `compile_commands.json` (angle includes only through them; ADR-29
    addendum 2), self-includes, tsconfig references to configs with other names, the extended-config set
    read off the watcher thread (IDX-03, IDX-06); GoogleTest, Catch2 and CTest reports and parsers (#108).
-   The C++ TestAdapters (`tests_sub/cpp/adapters.py`, #112), driven by the backend registry. Then: a per-workspace build command run before C++ tests (WS-02),
-   Catch2 3.8 reports.
+   The C++ TestAdapters (`tests_sub/cpp/adapters.py`, #112), driven by the backend registry (#118).
+   In review: their #112 review minors (executables CTest runs in more than one way, outside the
+   project or with more than test selection are left to `ctest`; LLVM tools in the build folder; a
+   cut-short LCOV export is no coverage; Catch2 3.7+). Then: a per-workspace build command run before
+   C++ tests (WS-02).
 2. C++ follow-ups after that: `using` declarations and directives; argument counts from an included
    header's declarations; C++ in the dogfood and benchmark scripts, and bounding the per-pass C++ store
    check (`Store._settle_cpp`) to the names a changed file touches once the benchmark measures it.
@@ -82,11 +85,12 @@ combined graph and code view in the browser app (ADPT-06, #97).
    line per finished test that the adapter reads as the run goes); nyc for Mocha coverage when the
    project has no c8; the #99 review minors (a failing Mocha `after` hook makes the test it followed
    `error`; broken file names with glob characters are left out).
-4. In review: the #105 review minors (Mocha `after all` teardowns skip pending tests and later
+4. Done (#114): the #105 review minors (Mocha `after all` teardowns skip pending tests and later
    sibling suites; `--ignore` never leaves out a healthy neighbour file).
-5. Next: move the body of `coverage(...)` into `run_with_coverage(project, test, opts)`, which now
-   calls it (ADR-32 amendment 2, #111); the backend's framework registry already drives these
-   adapters (#106).
+5. In review: per-test coverage under the TestAdapter name `run_with_coverage(project, test, opts)`
+   (ADR-32 amendment 2); a Mocha test's line from where its file writes its title; the #114 minor
+   (a hook for a title with a newline) and its own review minors (one pass over a file, member calls skipped).
+6. Next: none queued in this lane; JS/TS test work after this goes to the backend lane's queue.
 
 **Frontend lane** (restarted by the owner)
 
