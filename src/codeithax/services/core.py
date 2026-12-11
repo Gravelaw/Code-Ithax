@@ -104,7 +104,7 @@ class Services:
             rep = index_workspace(ws.root, ws.store, paths=paths)
         if rep.changed or rep.removed or rep.failed or rep.skipped_large:
             self.bus.publish("index.updated", ws.id, counts=ws.store.counts(), paths=sorted(paths))
-        self._after_index(ws, rep)
+        self._after_index(ws, rep, full=False)
 
     def _submit_full_pass(self, ws: Workspace) -> None:
         def run(ctx: JobContext) -> dict[str, Any]:
@@ -162,10 +162,13 @@ class Services:
 
         return self.jobs.submit(ws.id, ws.store, "index", run, {}, started_by)
 
-    def _after_index(self, ws: Workspace, rep: IndexReport) -> dict[str, Any]:
-        """Queue the precise upgrade for the files a pass wrote, and snapshot the stats of a commit seen for
-        the first time (STATS-08); the pass's report as a job result."""
-        trend.take(ws, refresh=False)
+    def _after_index(self, ws: Workspace, rep: IndexReport, full: bool = True) -> dict[str, Any]:
+        """Queue the precise upgrade for the files a pass wrote, and after a whole pass that was not
+        cancelled snapshot the stats of a commit seen for the first time (STATS-08, ADR-42): a pass over a
+        few changed files, or a cancelled one, may leave the index part way to the commit. The pass's
+        report as a job result."""
+        if full and not rep.cancelled:
+            trend.take(ws, refresh=False)
         if self.precise and rep.written and not self._closing and self._precise_allowed(ws):
             self._submit_precise(ws, rep.written, "system")
         return {k: v for k, v in asdict(rep).items() if k != "written"}
