@@ -114,13 +114,16 @@ What the reviewer does:
 2. Read, as they are on `main` (`git show origin/main:<path>`), this file and the docs under "Scope"
    that bear on the change; for changes under `web/`, also `design/system/` (e.g. `Screens.md` and the
    component READMEs).
-3. It may run tests at the head, only in a scratch worktree
-   (`git worktree add --detach <tmpdir> <head>`, removed afterwards), never in the shared checkout,
-   and with GitHub and other credentials removed from the environment, since tests run the PR's own code
-   (prefix each command with `env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN GH_CONFIG_DIR=<empty tmpdir>`):
-   `uv run pytest -q <path>`; for `web/`, `cd web && pnpm install --frozen-lockfile && pnpm tokens &&
-   pnpm api && pnpm --filter @codeithax/app exec vitest run <path>`. It changes no tracked file,
-   commits, pushes or posts nothing, and does not touch GitHub.
+3. It may run tests at the head once it has read the diff and found nothing that reads files outside
+   the worktree or reaches the network, because tests run the PR's own code. It runs them only in a
+   scratch worktree (`git worktree add --detach <tmpdir> <head>`, removed afterwards), never in the
+   shared checkout, and in one shell with the GitHub tokens unset:
+   `env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN GH_CONFIG_DIR=<empty tmpdir> sh -c '<commands>'`,
+   where `<commands>` is `uv run pytest -q <path>`, or for `web/`
+   `cd web && pnpm install --frozen-lockfile && pnpm tokens && pnpm api && pnpm --filter @codeithax/app exec vitest run <path>`.
+   This hides the tokens from the environment only; it is not a sandbox. It changes no tracked file,
+   commits or pushes nothing, and posts, comments or changes nothing on GitHub (fetching is its only
+   use of GitHub).
 4. It reports correctness bugs, broken rules from this file, and missing or weak tests, rated:
    **P0** breaks data, security or the build for everyone; **P1** as listed under "Treat as P1" and
    "Protected files", or any other defect that must be fixed before merge; **P2** a real but minor
