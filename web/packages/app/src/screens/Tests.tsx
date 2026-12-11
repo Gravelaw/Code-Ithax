@@ -1,4 +1,4 @@
-import { ApiError } from "@codeithax/api-client";
+import { ApiError, type components } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -140,9 +140,18 @@ function TestActions({ ws, tests }: { ws: string; tests: TestRow[] }) {
   );
 }
 
+/** Whether an API error is the server's `unknown_test` problem: a test it no longer knows, because a
+ * discovery ran in between, has no links and no coverage rather than an error. */
+function unknownTest(e: unknown): boolean {
+  return e instanceof ApiError && e.problem.code === "unknown_test";
+}
+
+type Covered = components["schemas"]["CoveredSymbolOut"];
+
 /** What a test is linked to (TEST-02, TEST-03): `GET /tests/links`, which counts links made from the
- * test, its test class or its file's module (ADR-33), the same rule as a symbol's Tests tab. Each
- * symbol opens on the graph. */
+ * test, its test class or its file's module (ADR-33), the same rule as a symbol's Tests tab, with a
+ * thin bar for the share of each symbol's lines the test ran (`GET /tests/coverage`). Each symbol
+ * opens on the graph. */
 function LinkedSymbols({ ws, id }: { ws: string; id: string }) {
   const api = useApi();
   const navigate = useNavigate();
@@ -155,9 +164,21 @@ function LinkedSymbols({ ws, id }: { ws: string; id: string }) {
           (await api.GET("/api/v1/ws/{ws}/tests/links", { params: { path: { ws }, query: { test: id } } })).data,
         ).items;
       } catch (e) {
-        // A test the server no longer knows (a discovery ran in between) links to nothing; any other
-        // 404, such as a closed workspace, is an error.
-        if (e instanceof ApiError && e.problem.status === 404 && e.problem.detail === `no test ${id}`) return [];
+        if (unknownTest(e)) return [];
+        throw e;
+      }
+    },
+  });
+  const coverage = useQuery({
+    queryKey: ["test-coverage", ws, id],
+    retry: false,
+    queryFn: async () => {
+      try {
+        return must(
+          (await api.GET("/api/v1/ws/{ws}/tests/coverage", { params: { path: { ws }, query: { test: id } } })).data,
+        );
+      } catch (e) {
+        if (unknownTest(e)) return { test_id: id, run_id: null, items: [] };
         throw e;
       }
     },
@@ -165,29 +186,53 @@ function LinkedSymbols({ ws, id }: { ws: string; id: string }) {
   if (links.isError)
     return <p className="cx-empty">Could not load what this test is linked to. {links.error.message}</p>;
   if (!links.data) return null;
+  const ran = new Map<string, Covered>((coverage.data?.items ?? []).map((c) => [c.symbol_id, c]));
+  const linked = new Set(links.data.map((l) => l.id));
+  // Coverage makes covers links (ADR-34), so a covered symbol missing from the links is rare: shown by id.
+  const rows = [
+    ...links.data.map((l) => ({ id: l.id, name: l.name, path: l.path, confidence: l.link_confidence })),
+    ...[...ran.keys()].filter((s) => !linked.has(s)).map((s) => ({ id: s, name: s, path: "", confidence: undefined })),
+  ];
   return (
     <section className="cx-rel" aria-label="Tests these">
       <h3 className="cx-rel-head">
-        Tests these <span className="cx-faint">{links.data.length}</span>
+        Tests these <span className="cx-faint">{rows.length}</span>
       </h3>
-      {links.data.length === 0 ? (
+      {rows.length === 0 ? (
         <p className="cx-faint">No symbol is linked to this test yet.</p>
       ) : (
         <ul className="cx-rel-list">
-          {links.data.map((l) => (
-            <li key={l.id}>
-              <button
-                type="button"
-                className="cx-edge-row"
-                onClick={() => navigate({ to: "/explorer", search: { symbol: l.id } })}
-              >
-                <span className="cx-mono">{l.name}</span>
-                <span className="cx-faint">{l.path}</span>
-                <span className="cx-faint">{l.link_confidence} confidence</span>
-              </button>
-            </li>
-          ))}
+          {rows.map((r) => {
+            const c = ran.get(r.id);
+            const pct = c ? Math.round(c.line_ratio * 100) : undefined;
+            return (
+              <li key={r.id}>
+                <button
+                  type="button"
+                  className="cx-edge-row"
+                  onClick={() => navigate({ to: "/explorer", search: { symbol: r.id } })}
+                >
+                  <span className="cx-mono">{r.name}</span>
+                  {r.path && <span className="cx-faint">{r.path}</span>}
+                  {r.confidence && <span className="cx-faint">{r.confidence} confidence</span>}
+                  {pct !== undefined && (
+                    <span className="cx-cover">
+                      <span className="cx-cover-bar" aria-hidden="true">
+                        <span style={{ width: `${pct}%` }} />
+                      </span>
+                      <span className="cx-faint">{pct}% of its lines run</span>
+                    </span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
         </ul>
+      )}
+      {coverage.isError ? (
+        <p className="cx-faint">Could not load this test's coverage. {coverage.error.message}</p>
+      ) : (
+        coverage.data?.run_id === null && <p className="cx-faint">Coverage not measured yet.</p>
       )}
     </section>
   );
@@ -207,8 +252,20 @@ function TestDetails({ ws, test }: { ws: string; test: TestRow }) {
     "test run",
     ["tests"],
   );
+  const measure = useJobRun(
+    ws,
+    async () =>
+      must(
+        (await api.POST("/api/v1/ws/{ws}/tests/coverage", { params: { path: { ws } }, body: { test_ids: [test.id] } }))
+          .data,
+      ),
+    "coverage run",
+    ["test-coverage", "test-links"],
+  );
   const params = Object.entries(test.params);
-  const busy = [useLiveJob(ws, "tests.discover"), useLiveJob(ws, "tests.run")].some(Boolean);
+  const busy = [useLiveJob(ws, "tests.discover"), useLiveJob(ws, "tests.run"), useLiveJob(ws, "tests.coverage")].some(
+    Boolean,
+  );
   return (
     <>
       <div className="cx-file-head">
@@ -251,6 +308,13 @@ function TestDetails({ ws, test }: { ws: string; test: TestRow }) {
         <Button className="cx-button" onPress={again.run} isDisabled={again.running || busy || test.state === "broken"}>
           {again.running ? "Running this test" : "Run this test"}
         </Button>
+        <Button
+          className="cx-button"
+          onPress={measure.run}
+          isDisabled={measure.running || busy || test.state === "broken"}
+        >
+          {measure.running ? "Measuring coverage" : "Measure coverage"}
+        </Button>
         {test.symbol_id && (
           <Button
             className="cx-button"
@@ -261,11 +325,11 @@ function TestDetails({ ws, test }: { ws: string; test: TestRow }) {
         )}
       </div>
       <LinkedSymbols ws={ws} id={test.id} />
-      {again.error && (
-        <p className="cx-empty" role="alert">
-          {again.error}
+      {[again.error, measure.error].filter(Boolean).map((e) => (
+        <p key={e} className="cx-empty" role="alert">
+          {e}
         </p>
-      )}
+      ))}
     </>
   );
 }
