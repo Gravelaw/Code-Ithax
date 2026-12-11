@@ -1805,6 +1805,20 @@ class Store:
             for r in rows
         ]
 
+    def reads_at(self, symbol_id: str, line: int) -> list[str]:
+        """The symbols (variables, attributes) that a symbol reads at one line, by the evidence of its
+        ``reads`` edges that are not disputed (TRACE-05)."""
+        return [
+            str(r[0])
+            for r in self._read(
+                """SELECT DISTINCT d.s FROM idx.strs s JOIN idx.edges e ON e.src = s.id
+                   JOIN idx.edge_evidence ev ON ev.edge_id = e.id JOIN idx.strs d ON d.id = e.dst
+                   JOIN idx.symbols sy ON sy.sid = e.dst
+                   WHERE s.s = ? AND e.kind = ? AND e.state = 0 AND ev.line = ? ORDER BY d.s""",
+                (symbol_id, int(EdgeKind.READS), line),
+            )
+        ]
+
     def edges_of(
         self,
         symbol_ids: Sequence[str],

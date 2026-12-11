@@ -36,6 +36,7 @@ from codeithax.services import (
     notes,
     notes_share,
     stats,
+    suspects,
     testing,
     trend,
 )
@@ -70,6 +71,9 @@ CAPABILITIES = [
 
 
 log = get_logger("services")
+
+
+TRACED_SUSPECTS = 5  # suspects returned with a newly traced error; GET .../suspects gives more
 
 
 class Services:
@@ -1237,8 +1241,17 @@ class Services:
         """Parse a pasted stack trace, map its frames to symbols and store it, or count a repeat (ADR-50)."""
         ws = self.workspaces.get(wid)
         err = errors.trace(ws, trace, source)
+        with ws.store.snapshot():
+            err["suspects"] = suspects.suspects(ws, err["id"], TRACED_SUSPECTS)["items"]
         self.bus.publish("error.traced", ws.id, error=err["id"], repeated=err["repeated"])
         return err
+
+    def error_suspects(self, wid: str, error_id: str, limit: int = 20) -> dict[str, Any]:
+        """An error's suspects, ranked from the index, the tests' last results and the history as they are
+        now (TRACE-05, ADR-52)."""
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return suspects.suspects(ws, error_id, limit)
 
     def list_errors(self, wid: str, limit: int = 100, offset: int = 0) -> dict[str, Any]:
         return errors.listing(self.workspaces.get(wid), limit, offset)

@@ -65,6 +65,14 @@ def _in_root(ws: Workspace, file: str) -> str | None:
     return None
 
 
+def _by_name(indexed: set[str], names: dict[str, list[str]]) -> dict[str, list[str]]:
+    """Indexed paths by file name, built into ``names`` on first need."""
+    if not names:
+        for p in indexed:
+            names.setdefault(p.rsplit("/", 1)[-1], []).append(p)
+    return names
+
+
 def _project_path(ws: Workspace, file: str, indexed: set[str], names: dict[str, list[str]]) -> str | None:
     """The indexed path a frame's file names: relative to the workspace root, or else the longest
     indexed path its path ends with (a trace from another checkout or a CI machine). A bare file name
@@ -77,10 +85,7 @@ def _project_path(ws: Workspace, file: str, indexed: set[str], names: dict[str, 
         return rel
     parts = [p for p in norm.split("/") if p]
     if len(parts) == 1 and not file.startswith("<") and not _is_absolute(file):
-        if not names:
-            for p in indexed:
-                names.setdefault(p.rsplit("/", 1)[-1], []).append(p)
-        same = names.get(parts[0], [])
+        same = _by_name(indexed, names).get(parts[0], [])
         return same[0] if len(same) == 1 else None
     for i in range(1, len(parts) - 1):  # the longest tail first, never a file name alone
         if (tail := "/".join(parts[i:])) in indexed:
@@ -118,16 +123,17 @@ def _outside(lang: str, file: str, rel: str | None, names: dict[str, list[str]])
     as Node 14 and older print them (``internal/modules/cjs/loader.js``), or a C or C++ file of a
     system header, the C library or a sanitizer's runtime: an absolute path outside the workspace, a
     path relative to where that library was built (``./nptl/pthread_kill.c``, ``../csu/libc-start.c``),
-    or a bare file name (lldb) that no indexed file has. Any other C or C++ file (a relative path the
-    index does not hold, a bare name two indexed files share) stays unmapped."""
+    or a bare file name (lldb). Any C or C++ file whose name an indexed file has (a project file traced
+    from another checkout, a bare name two indexed files share), or a relative path the index does not
+    hold, stays unmapped."""
     if lang == "javascript":
         return file.startswith("internal/") and PurePosixPath(file).suffix in ("", ".js")
     if lang != "cpp" or rel is not None:
         return False
     norm = _norm(file)
-    if _is_absolute(file) or norm.startswith(("./", "../")):
-        return True
-    return "/" not in norm and not names.get(norm)
+    if names.get(norm.rsplit("/", 1)[-1]):
+        return False
+    return _is_absolute(file) or norm.startswith(("./", "../")) or "/" not in norm
 
 
 def _frames(ws: Workspace, parsed: python.ParsedError, lang: str) -> list[dict[str, Any]]:
@@ -143,7 +149,7 @@ def _frames(ws: Workspace, parsed: python.ParsedError, lang: str) -> list[dict[s
         rel = _in_root(ws, f.file)  # only the part inside the root says library (.venv), not the root's own path
         library = _library(rel if rel is not None else f.file)
         path = None if library else _project_path(ws, f.file, indexed, names)
-        library = library or (path is None and _outside(lang, f.file, rel, names))
+        library = library or (path is None and _outside(lang, f.file, rel, _by_name(indexed, names)))
         symbol_id = None if path is None else _symbol(ws, path, f.line, f.name, named)
         out.append(
             {
