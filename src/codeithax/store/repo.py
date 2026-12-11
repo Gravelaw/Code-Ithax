@@ -60,6 +60,19 @@ _SITE = f"""(ev.resolver<>{int(Resolver.RUNTIME)} OR NOT EXISTS (SELECT 1 FROM i
 
 
 @dataclass(frozen=True, slots=True)
+class NoteAnchor:
+    """A note's anchor (NOTE-02) and its symbol in the index now."""
+
+    id: str
+    symbol: str
+    fingerprint: bytes | None  # the body hash when the note was last placed
+    text: str  # the symbol's text then
+    state: str  # attached | moved | needs_review
+    found: bool  # the index holds the symbol
+    body_now: bytes | None  # its body hash now
+
+
+@dataclass(frozen=True, slots=True)
 class SymbolRow:
     id: str
     kind: str
@@ -1668,6 +1681,20 @@ class Store:
         )
         return [self._symbol(r) for r in rows]
 
+    def symbols_in_file(self, path: str) -> list[SymbolRow]:
+        """Every symbol of one file, nested ones too, by line."""
+        rows = self._read(self._SYMBOL_SELECT + " WHERE fp.s=? ORDER BY sy.start_line, si.s", (path,))
+        return [self._symbol(r) for r in rows]
+
+    def body_hash(self, symbol_id: str) -> bytes | None:
+        """A symbol's fingerprint: the hash of its text without whitespace and comments."""
+        row = _first(
+            self._read(
+                "SELECT y.body_hash FROM idx.symbols y JOIN idx.strs s ON s.id = y.sid WHERE s.s=?", (symbol_id,)
+            )
+        )
+        return bytes(row[0]) if row and row[0] is not None else None
+
     def edges(
         self,
         symbol_id: str,
@@ -1786,10 +1813,15 @@ class Store:
         ]
 
     def file_links(
-        self, kinds: Sequence[EdgeKind], min_confidence: Confidence, include_disputed: bool = False
+        self,
+        kinds: Sequence[EdgeKind],
+        min_confidence: Confidence,
+        include_disputed: bool = False,
+        from_modules: bool = False,
     ) -> list[tuple[str, str, str, int, int]]:
         """Edges between symbols in different files, counted per (source file, target file, kind), with
-        how many of them are disputed (none unless ``include_disputed``)."""
+        how many of them are disputed (none unless ``include_disputed``). ``from_modules`` keeps only edges
+        whose source is a module symbol: imports a file makes when it loads, not those inside a function."""
         marks = ",".join("?" * len(kinds))
         rows = self._read(
             f"""SELECT sp.s, dp.s, e.kind, COUNT(*), SUM(e.state)
@@ -1799,8 +1831,9 @@ class Store:
                 JOIN idx.symbols d ON d.sid=e.dst JOIN idx.files df ON df.id=d.file_id
                 JOIN idx.strs dp ON dp.id=df.path_sid
                 WHERE e.state<=? AND e.kind IN ({marks}) AND e.confidence>=? AND sf.id<>df.id
+                  AND (? = 0 OR s.kind = {int(SymbolKind.MODULE)})
                 GROUP BY sp.s, dp.s, e.kind""",
-            (int(include_disputed), *[int(k) for k in kinds], int(min_confidence)),
+            (int(include_disputed), *[int(k) for k in kinds], int(min_confidence), int(from_modules)),
         )
         return [(str(r[0]), str(r[1]), EdgeKind(r[2]).name.lower(), int(r[3]), int(r[4])) for r in rows]
 
@@ -1902,10 +1935,6 @@ class Store:
             (prefix, prefix, prefix, prefix),
         )
         return [(str(r[0]), str(r[1]), int(r[2])) for r in rows]
-
-    def notes_needing_review(self) -> int:
-        """How many notes lost their anchor and wait for a person (NOTE-03, STATS-07)."""
-        return int(self._read("SELECT COUNT(*) FROM notes WHERE anchor_state = 'needs_review'")[0][0])
 
     # ------------------------------------------------------------------ jobs (state.db)
     def create_job(self, job_id: str, job_type: str, params: dict[str, Any], started_by: str) -> None:
@@ -2320,6 +2349,97 @@ class Store:
                 "INSERT INTO agent_activity(client, tool, arguments, outcome, at) VALUES (?,?,?,?,?)",
                 (client, tool, arguments, outcome, now()),
             )
+
+    # ------------------------------------------------------------------ notes (state.db, NOTE-01 to NOTE-03)
+    _NOTE_COLS = (
+        "id, body, tags, status, visibility, author, author_kind, created_at, updated_at, "
+        "anchor_symbol, anchor_fingerprint, anchor_text, anchor_state"
+    )
+
+    @staticmethod
+    def _note(row: sqlite3.Row) -> dict[str, Any]:
+        note = dict(row)
+        note["tags"] = json.loads(note["tags"])
+        note["anchor_fingerprint"] = note["anchor_fingerprint"] or None
+        return note
+
+    def add_note(self, note: dict[str, Any]) -> None:
+        """Store a new note; ``note`` holds every column of ``_NOTE_COLS``, tags as a list."""
+        cols = [c.strip() for c in self._NOTE_COLS.split(",")]
+        with self.tx() as c:
+            c.execute(
+                f"INSERT INTO notes({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                [json.dumps(note[k]) if k == "tags" else note[k] for k in cols],
+            )
+
+    def get_note(self, note_id: str) -> dict[str, Any] | None:
+        row = _first(self._read(f"SELECT {self._NOTE_COLS} FROM notes WHERE id=?", (note_id,)))
+        return self._note(row) if row else None
+
+    def update_note(self, note_id: str, fields: dict[str, Any]) -> bool:
+        """Change the given columns (body, tags, status, anchor_*) of one note; False when there is none."""
+        allowed = {"body", "tags", "status", "updated_at", "anchor_symbol", "anchor_fingerprint", "anchor_text"}
+        allowed.add("anchor_state")
+        if bad := set(fields) - allowed:
+            raise ValueError(f"cannot update {sorted(bad)}")
+        sets = ", ".join(f"{k}=?" for k in fields)
+        values = [json.dumps(v) if k == "tags" else v for k, v in fields.items()]
+        with self.tx() as c:
+            return c.execute(f"UPDATE notes SET {sets} WHERE id=?", (*values, note_id)).rowcount > 0
+
+    def delete_note(self, note_id: str) -> bool:
+        with self.tx() as c:
+            return c.execute("DELETE FROM notes WHERE id=?", (note_id,)).rowcount > 0
+
+    def notes(
+        self, symbol: str = "", status: str = "", state: str = "", author: str = "", tag: str = ""
+    ) -> list[dict[str, Any]]:
+        """Notes, newest first, narrowed by each filter that is not empty (NOTE-06)."""
+        rows = self._read(
+            f"""SELECT {self._NOTE_COLS} FROM notes
+                WHERE (?='' OR anchor_symbol=?) AND (?='' OR status=?) AND (?='' OR anchor_state=?)
+                  AND (?='' OR author=?) AND (?='' OR EXISTS (SELECT 1 FROM json_each(tags) WHERE value=?))
+                ORDER BY created_at DESC, rowid DESC""",
+            (symbol, symbol, status, status, state, state, author, author, tag, tag),
+        )
+        return [self._note(r) for r in rows]
+
+    def note_anchors(self) -> list[NoteAnchor]:
+        """Every note's anchor with its symbol's body hash now (None when the index has no such symbol or
+        the symbol has no body hash; ``found`` tells them apart), for re-anchoring (NOTE-02)."""
+        rows = self._own(
+            """SELECT n.id, n.anchor_symbol, n.anchor_fingerprint, n.anchor_text, n.anchor_state,
+                      y.sid IS NOT NULL, y.body_hash
+               FROM notes n LEFT JOIN idx.strs s ON s.s = n.anchor_symbol
+               LEFT JOIN idx.symbols y ON y.sid = s.id
+               WHERE n.anchor_symbol IS NOT NULL"""
+        )
+        return [
+            NoteAnchor(
+                str(r[0]),
+                str(r[1]),
+                bytes(r[2]) if r[2] else None,
+                r[3] or "",
+                str(r[4]),
+                bool(r[5]),
+                bytes(r[6]) if r[6] is not None else None,
+            )
+            for r in rows
+        ]
+
+    def symbols_with_body(self, hashes: Iterable[bytes]) -> dict[bytes, list[str]]:
+        """Body hash -> the IDs of the symbols with that body (a fingerprint match, NOTE-02)."""
+        wanted = list(set(hashes))
+        found: dict[bytes, list[str]] = {}
+        for i in range(0, len(wanted), 500):
+            part = wanted[i : i + 500]
+            for r in self._own(
+                f"""SELECT y.body_hash, s.s FROM idx.symbols y JOIN idx.strs s ON s.id = y.sid
+                    WHERE y.body_hash IN ({",".join("?" * len(part))}) ORDER BY s.s""",
+                part,
+            ):
+                found.setdefault(bytes(r[0]), []).append(str(r[1]))
+        return found
 
 
 def pack_lines(lines: Iterable[int]) -> bytes:

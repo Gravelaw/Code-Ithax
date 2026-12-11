@@ -274,6 +274,25 @@ class ProjectHealthOut(BaseModel):
     notes_needing_review: int
 
 
+class NoteOut(BaseModel):
+    id: str
+    body: str  # Markdown
+    tags: list[str]
+    status: str  # open | resolved
+    visibility: str  # shared | private
+    author: str | None
+    author_kind: str  # human | agent
+    created_at: str
+    updated_at: str
+    anchor_symbol: str | None
+    anchor_state: str  # attached | moved (found again after a move or rename) | needs_review
+
+
+class NotesOut(BaseModel):
+    items: list[NoteOut]
+    total: int
+
+
 class UnreachedSymbolOut(BaseModel):
     id: str
     name: str

@@ -1159,7 +1159,9 @@ history is slow, so it cannot be redone on every request, and it must not run th
 - Decision:
   - A cycle is a strongly connected group of two or more files in the graph of import edges between
     files, at medium confidence or more and not disputed, with both files under the asked folder.
-    Calls and inheritance are left out: a call back into an importer is not a load-order loop.
+    Only imports a file makes when it loads count (from its module symbol); an import inside a
+    function, the usual way to break a load-order loop, does not. Calls and inheritance are left out:
+    a call back into an importer is not a load-order loop.
   - Unused code is a function or method of application code (not a test, not in a test or generated
     file, not a C++ declaration without a body) that nothing in the project uses, as far as the index
     sees: no active edge other than `contains` reaches it (a call, read, reference, test or coverage
@@ -1169,8 +1171,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
     decorated Python definitions (a decorator may register it with a framework) and TypeScript
     declaration files are left out. The list is "possibly unused", for a person to check.
   - Unreadable files are those whose index state is `failed` or that parsed with errors.
-  - Notes needing review count notes whose anchor state is `needs_review` (NOTE-03); there are none
-    until notes are built.
+  - Notes needing review count the notes whose anchor state is `needs_review` (NOTE-03) and whose
+    symbol ID names a file under the asked folder.
   - `GET /stats/health?prefix=&limit=` and MCP `get_project_health` give each count with its first
     `limit` items. They are computed on request from the index, not stored.
 - Consequences: a function called only through a name the index cannot see (`getattr`, a string, a
@@ -1179,3 +1181,37 @@ history is slow, so it cannot be redone on every request, and it must not run th
   extra work, and cost one pass over the edges and the callables under the folder per request.
 - Rules out: storing health counts in stats snapshots (a later decision may add them), cycles through
   calls or inheritance, and treating any public or exported function as used.
+
+## ADR-45 Notes on symbols are kept on them by ID, fingerprint and text likeness after every pass
+
+- Status: accepted (2026-12-11).
+- Problem: NOTE-01 to NOTE-03 ask for notes on symbols that stay attached through edits, moves and
+  renames, and are never lost silently. The `notes` table was in state.db, unused. The architecture
+  names four anchors (ID, fingerprint, block path and text, git renames) but not when re-anchoring runs,
+  what a fingerprint match is when several symbols share a body, or how alike a rename must be.
+- Decision:
+  - A note is on one symbol. It stores the symbol's ID, its fingerprint (the index's body hash, which
+    ignores whitespace and comments) and its text as the file held it when the note was placed. While
+    the symbol stays, each pass that finds its fingerprint changed stores the new fingerprint and text,
+    so a later rename is compared with the latest text.
+  - After every index pass that was not cancelled (an index job, the watcher's whole pass, or its pass
+    over a few changed files, which is complete for those files), each note whose ID the index no
+    longer holds is placed again: on the one symbol of the note's language with its fingerprint (a
+    move); else on the symbol of the old file whose text, each symbol's own name set aside, is most
+    alike, at least 0.8 by `difflib` and with no other as alike, when the stored text has at least 16
+    tokens (a rename, with or without edits; shorter bodies such as `return 1` are too common). Such a
+    note's state becomes `moved`. A note no step places becomes `needs_review`; it is never deleted, and
+    it becomes `attached` again when its ID comes back. A user can move a note to any symbol, which
+    ends a review. Each change of symbol or state publishes `note.anchor_changed`. A failure while
+    re-anchoring is logged and never fails the pass.
+  - REST: `GET /notes` (filters: symbol, status, anchor state, author, tag, folder), `POST /notes`,
+    `GET`, `PATCH` and `DELETE /notes/{id}`. MCP: `list_notes`. Writing notes over MCP waits for the
+    agent policy to cover it (ADR-37), in a later change.
+  - No state.db change: the table had every column needed.
+- Consequences: a note survives an edit, a move with the same body, and a rename in the same file. A
+  rename together with a move to another file, or a heavy rewrite, goes to review. A cancelled pass
+  never moves a note, as its index may be part way. Re-anchoring reads the files of notes whose
+  symbol is gone, and each moved note's text, so its cost follows the notes that lost their symbol.
+- Rules out, for now: notes on inner blocks (block paths and text context), following git renames,
+  likeness against symbols in other files, the `.codeithax/notes` files for git sharing (NOTE-04) and
+  notes over MCP that write.
