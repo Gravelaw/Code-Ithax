@@ -27,7 +27,10 @@ _SAN_FRAME = re.compile(r"^\s*#\d+\s+(?:0x[0-9a-fA-F]+(?: in |\s+))?(?P<rest>.+)
 _GDB_FRAME = re.compile(r"^#\d+\s+(?P<addr>0x[0-9a-fA-F]+ in )?(?P<rest>.+)$")
 # "  * frame #5: 0x00005555 b`shop::Box<int>::get(this=0x7ff) const at b.cpp:4:78"
 _LLDB_FRAME = re.compile(r"^\s*(?:\*\s*)?frame #\d+: 0x[0-9a-fA-F]+ (?:(?P<module>[^`\s]+)`)?(?P<rest>.+)$")
-_SIGNAL = re.compile(r"^Program (?:received|terminated with) signal (?P<sig>\w+), (?P<msg>.+?)\.?$")  # gdb
+# gdb: "Program received signal ..." for one thread; "Thread 2 "worker" received signal ..." for several
+_SIGNAL = re.compile(
+    r'^(?:Program|Thread \d+(?: "[^"\n]{0,200}")?) (?:received|terminated with) signal (?P<sig>\w+), (?P<msg>.+?)\.?$'
+)
 _STOP = re.compile(r"stop reason = (?:signal )?(?P<sig>[\w.]+)(?: \((?P<msg>.*)\))?")  # lldb
 _THROW = re.compile(r"^terminate called after throwing an instance of '(?P<type>.+)'$")
 _WHAT = re.compile(r"^\s*what\(\):\s*(?P<msg>.*)$")
@@ -216,7 +219,8 @@ def _cause(lines: list[str]) -> tuple[str, str]:
 
 def _crashed(lines: list[str], runs: list[list[Frame]], pattern: re.Pattern[str]) -> list[Frame]:
     """The stack of the thread that stopped. Both debuggers print the frame they stopped in before the
-    backtrace: gdb on the line after "Program received signal ...", lldb as a run of one frame under
+    backtrace: gdb on the line after "Program received signal ..." (or "Thread N "name" received signal ..."
+    when the program has several threads), lldb as a run of one frame under
     "* thread #N, ... stop reason = ...". Of the runs whose innermost frame is that frame, the longest
     (with "thread apply all bt" or "bt all" each thread is a run); else the longest of all; the last of
     equals."""

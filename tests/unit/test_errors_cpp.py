@@ -328,9 +328,11 @@ def test_relative_project_files_the_index_lacks_stay_unmapped(tmp_path: Path, se
 
 
 GDB_THREADS = """\
-Thread 2 "worker" received signal SIGSEGV, Segmentation fault.
+[New Thread 0x7ffff7a00640 (LWP 12)]
+[New Thread 0x7ffff6e00640 (LWP 13)]
 [Switching to Thread 0x7ffff7a00640 (LWP 12)]
-Program received signal SIGSEGV, Segmentation fault.
+
+Thread 2 "worker" received signal SIGSEGV, Segmentation fault.
 0x0000555555555199 in shop::price (n=-1) at b.cpp:5
 (gdb) thread apply all bt
 

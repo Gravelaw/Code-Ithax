@@ -447,7 +447,7 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/stats?group\_by=&path=&rev= | Project statistics |
 | GET /ws/{ws}/stats/trend?limit= | Stats snapshots, one per commit, oldest first: `app` and `tests` totals, `symbols`, `test_counts`, `functions`, `tested`, `function_share`, `line_share` (STATS-08, ADR-42; MCP `get_stats_trend`) |
 | GET /ws/{ws}/stats/health?prefix=&limit= | Health counts under a folder or file: `cycles` (import cycles between files), `unused` (functions and methods nothing uses), `unreadable` (failed or parse errors), `notes_needing_review` (STATS-07, ADR-44; MCP `get_project_health`) |
-| POST /ws/{ws}/errors, GET /ws/{ws}/errors, GET, DELETE /ws/{ws}/errors/{id} | Submit a trace `{trace, source}` (201; 400 when it holds no traceback): its frames mapped to symbols (`state` mapped, unmapped or library; `edge_from_caller`), secrets redacted, a repeat of the same path counted on the stored error (`repeated`, `count`); list errors last seen first; read one with its frames; delete one (TRACE-02, -03, -10, -11; ADR-50; MCP `trace_error`; `error.traced` events). Suspects and hypotheses come later |
+| POST /ws/{ws}/errors, GET /ws/{ws}/errors, GET, DELETE /ws/{ws}/errors/{id} | Submit a trace `{trace, source}` (201; 400 when it holds no traceback): its frames mapped to symbols (`state` mapped, unmapped or library; `edge_from_caller`), secrets redacted, a repeat of the same path counted on the stored error (`repeated`, `count`); list errors last seen first; read one with its frames; delete one (TRACE-02, -03, -10, -11; ADR-50; MCP `trace_error`; `error.traced` events). POST also returns the top 5 `suspects` (TRACE-05, ADR-52). Hypotheses come later |
 | GET /ws/{ws}/errors/{id}/suspects | The error's suspects, highest score first (`limit` 1 to 50, default 20), each with its reasons: signal, value, weight, detail, and for coverage the failing tests that ran it (TRACE-05, ADR-52). `POST /errors` returns the first five as `suspects` |
 | POST /ws/{ws}/errors/{id}/explain, POST /ws/{ws}/errors/{id}/checks | LLM explanation on request; run a hypothesis check |
 | POST /ws/{ws}/summaries, GET /ws/{ws}/summaries/{id} | Start an LLM summary on request; read the draft for review |
@@ -511,7 +511,7 @@ Here f(s) is the number of failing tests that ran symbol s, p(s) the number of p
 
 ### Storage and display
 
-- Errors, frames, suspects and hypotheses live in four tables (see the schema). Repeated errors with the same path fingerprint are grouped.
+- Errors and frames live in their own tables (see the schema). Suspects are computed on request and not stored (ADR-52); the `suspects` table stays unwritten. Repeated errors with the same path fingerprint are grouped.
 - The focus graph draws the error path as a highlighted chain from the entry point to the raise point, with suspects ranked beside it.
 
 ## Features adopted from GitNexus and NumbatUI

@@ -1628,8 +1628,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
     weighted sum: `coverage` 0.4, the Ochiai score `f / sqrt(F * (f + p))` with `f` and `p` the
     candidate's failing and passing tests (by their last result, from `coverage_links`, stale rows
     included) and `F` all tests whose last result is failed or error, given only when `f > 0`;
-    `distance` 0.25, `1 / (1 + d)` with `d` the number of other symbols between it and the raising frame
-    (path symbols only); `changed` 0.15, when its file changed since its coverage was measured, or its
+    `distance` 0.25, `1 / (1 + d)` with `d` its position among the path's distinct mapped symbols,
+    counted from the raising frame (the raising symbol 0, its direct caller 1; path symbols only); `changed` 0.15, when its file changed since its coverage was measured, or its
     newest history row is newer than the last passing run of a test that ran it; `writes` 0.15; and
     `untested` 0.05, when no test is linked to it and none ran it. Ties go to the nearer symbol.
   - Suspects are computed when asked: `GET /errors/{id}/suspects?limit=` (1 to 50, default 20) and MCP
