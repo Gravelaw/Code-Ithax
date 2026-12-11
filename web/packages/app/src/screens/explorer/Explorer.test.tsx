@@ -56,6 +56,8 @@ type Options = {
   // Bookmarks the server holds; POST adds one.
   bookmarks?: { anchor_symbol: string; id: string; category?: string; anchor_state?: string }[];
   styleDeleteFails?: boolean;
+  flowsCut?: boolean; // the flows through a symbol were cut at a cap
+  flowsFail?: boolean; // the flows through a symbol cannot be read
   styles?: {
     // A PUT waits for this before it answers, to see the form while the write is under way.
     gate?: Promise<void>;
@@ -509,6 +511,48 @@ function setup(path = "/explorer", opts: Options = {}) {
           return { launched: true, path: "/src/shapes/app/area.py", line: 3 };
         case "/api/v1/settings/editor":
           return { command: opts.editorCommand ?? [] };
+        case "/api/v1/ws/w1/flows/trace": {
+          // total_area is reached from the command main in two calls, and from a test in one, within 2 calls.
+          const id = url.searchParams.get("id") ?? "";
+          const depth = Number(url.searchParams.get("depth") ?? 3);
+          const step = (name: string, path: string, d: number, covered: boolean) => ({
+            id: `py:${path}:${name}`,
+            name,
+            path,
+            kind: "function",
+            depth: d,
+            covered,
+          });
+          const ep = (name: string, path: string, kind: string) => ({
+            id: `py:${path}:${name}`,
+            name,
+            path,
+            symbol_kind: "function",
+            line: 1,
+            kind,
+            framework: kind === "cli" ? "click" : "pytest",
+            detail: "",
+            declared_at: { path, line: 1 },
+          });
+          const at = step("total_area", "app/area.py", 0, true);
+          const flows = [
+            {
+              entry: ep("main", "main.py", "cli"),
+              steps: [step("main", "main.py", 0, false), step("run", "main.py", 1, false), { ...at, depth: 2 }],
+              edges: [],
+              confirmed_steps: 1,
+              confirmed: false,
+            },
+            {
+              entry: ep("test_total", "tests/test_area.py", "test"),
+              steps: [step("test_total", "tests/test_area.py", 0, true), { ...at, depth: 1 }],
+              edges: [],
+              confirmed_steps: 2,
+              confirmed: true,
+            },
+          ].filter((f) => id === at.id && f.steps.length - 1 <= depth);
+          return { root: id, depth, flows, truncated: opts.flowsCut ?? false };
+        }
         case "/api/v1/ws/w1/history":
           return {
             symbol_id: url.searchParams.get("id"),
@@ -582,9 +626,11 @@ function setup(path = "/explorer", opts: Options = {}) {
                 ? opts.editorSettings
                 : url.pathname.endsWith("/tests/status") && opts.testStatus
                   ? opts.testStatus
-                  : url.pathname.endsWith("/history") && opts.git?.status
-                    ? opts.git.status
-                    : 200;
+                  : url.pathname.endsWith("/flows/trace") && opts.flowsFail
+                    ? 500
+                    : url.pathname.endsWith("/history") && opts.git?.status
+                      ? opts.git.status
+                      : 200;
     const problem = status === 422 ? { status, detail: "cannot start 'nano-x': not found" } : { status };
     return new Response(JSON.stringify(status === 200 ? body : problem), {
       status,
@@ -674,6 +720,67 @@ describe("explorer", () => {
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     expect(await within(inspector).findByText("total_area")).toBeTruthy();
     expect(within(inspector).getByText("Area of a rectangle.")).toBeTruthy();
+  });
+
+  it("lists the flows that reach a symbol, a chosen number of calls deep, each opening on Flows (ADPT-02)", async () => {
+    const user = userEvent.setup();
+    const history = createMemoryHistory({ initialEntries: ["/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area"] });
+    const requests = setup("", { history });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "Flows" }));
+    const panel = await within(inspector).findByRole("region", { name: "Flows through this symbol" });
+    const list = within(panel).getByRole("list", { name: "Flows" });
+    await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(2));
+    expect(
+      within(list)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["command main 2 calls away", "test test_total 1 call away · run by a test"]);
+    const asked = requests.filter((u) => u.pathname.endsWith("/flows/trace")).at(-1);
+    expect([asked?.searchParams.get("id"), asked?.searchParams.get("depth")]).toEqual([
+      "py:app/area.py:total_area",
+      "3",
+    ]);
+    await user.selectOptions(within(panel).getByRole("combobox", { name: "Calls deep" }), "1");
+    await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(1));
+    await user.click(within(list).getByRole("button", { name: /test_total/ }));
+    await waitFor(() => expect(history.location.pathname).toBe("/flows"));
+    expect(new URLSearchParams(history.location.search).get("entry")).toBe("py:tests/test_area.py:test_total");
+  });
+
+  it("says when the flows through a symbol were cut, or cannot be read", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { flowsCut: true });
+    let inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "Flows" }));
+    expect(await within(inspector).findByText("Not every flow is shown: lower the depth to see fewer.")).toBeTruthy();
+    cleanup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { flowsFail: true });
+    inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "Flows" }));
+    expect(await within(inspector).findByText(/Could not find the flows/)).toBeTruthy();
+    expect(within(inspector).queryByText(/Not every flow is shown/)).toBeNull();
+  });
+
+  it("opens the impact of a symbol from its inspector (ADPT-03)", async () => {
+    const user = userEvent.setup();
+    const history = createMemoryHistory({ initialEntries: ["/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area"] });
+    setup("", { history });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("button", { name: "Impact" }));
+    await waitFor(() => expect(history.location.pathname).toBe("/impact"));
+    expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:app/area.py:total_area");
+  });
+
+  it("says when no entry point reaches a symbol", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Aarea");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "Flows" }));
+    const panel = await within(inspector).findByRole("region", { name: "Flows through this symbol" });
+    expect(await within(panel).findByText("No entry point reaches this symbol within 3 calls.")).toBeTruthy();
+    await user.selectOptions(within(panel).getByRole("combobox", { name: "Calls deep" }), "1");
+    expect(await within(panel).findByText("No entry point reaches this symbol within 1 call.")).toBeTruthy();
   });
 
   it("shows a symbol's history once the git history is read, renames included", async () => {

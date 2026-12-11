@@ -40,7 +40,7 @@ export function testStatus(t: TestRow): { word: string; tone: Tone } {
 
 /** The file a test is in, and its name inside that file. Ids are `framework:file::Class::test[param]`;
  * a file that failed to collect is `framework:file`, with no test name. */
-export function testName(t: TestRow): { file: string; name: string } {
+export function testName(t: Pick<TestRow, "id" | "framework" | "file">): { file: string; name: string } {
   const node = t.id.startsWith(`${t.framework}:`) ? t.id.slice(t.framework.length + 1) : t.id;
   const cut = node.indexOf("::");
   const file = t.file ?? (cut < 0 ? node : node.slice(0, cut));
