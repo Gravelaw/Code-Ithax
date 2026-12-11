@@ -6,6 +6,7 @@ import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { type Edge, KIND_TAG, RELATIONS, type SymbolDetail } from "../../model.ts";
 import { BookmarkButton } from "../bookmarks/BookmarkParts.tsx";
+import { SymbolFlows } from "../Flows.tsx";
 import { type Mark, NoteMark, useNoteMarks } from "../notes/marks.tsx";
 import { SymbolNotes } from "../notes/NoteParts.tsx";
 import { StyleLabel, StylePanel, useNodeStyles } from "../styles/NodeStyles.tsx";
@@ -344,6 +345,9 @@ export function SymbolInspector({
           <Tab id="tests" className="cx-tab">
             Tests
           </Tab>
+          <Tab id="flows" className="cx-tab">
+            Flows
+          </Tab>
           <Tab id="history" className="cx-tab">
             History
           </Tab>
@@ -366,6 +370,9 @@ export function SymbolInspector({
         </TabPanel>
         <TabPanel id="tests">
           <LinkedTests ws={ws} id={s.id} />
+        </TabPanel>
+        <TabPanel id="flows">
+          <SymbolFlows key={s.id} ws={ws} id={s.id} />
         </TabPanel>
         <TabPanel id="history">
           <History ws={ws} id={s.id} />

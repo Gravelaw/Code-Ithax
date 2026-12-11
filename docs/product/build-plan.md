@@ -167,8 +167,8 @@ combined graph and code view in the browser app (ADPT-06, #97).
    an inner block from the symbol's Notes tab is built. Bookmark markers on graph nodes and
    tree rows are built. The Overview's folder and file boxes show
    their open notes and bookmarks (not colours: custom styles are kept per symbol, and these boxes are files
-   and folders). The Flows screen (ADPT-02 web: entry points and their flows, ADR-51) is built. Next: an
-   Impact view on the flows lane's impact endpoint.
+   and folders). The Flows screen (ADPT-02 web: entry points and their flows, ADR-51) and the inspector's Flows tab
+   (flows that reach a symbol) are built. Next: an Impact view on the flows lane's impact endpoint.
 
 ## Repository layout
 

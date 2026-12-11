@@ -509,6 +509,48 @@ function setup(path = "/explorer", opts: Options = {}) {
           return { launched: true, path: "/src/shapes/app/area.py", line: 3 };
         case "/api/v1/settings/editor":
           return { command: opts.editorCommand ?? [] };
+        case "/api/v1/ws/w1/flows/trace": {
+          // total_area is reached from the command main in two calls, and from a test in one, within 2 calls.
+          const id = url.searchParams.get("id") ?? "";
+          const depth = Number(url.searchParams.get("depth") ?? 3);
+          const step = (name: string, path: string, d: number, covered: boolean) => ({
+            id: `py:${path}:${name}`,
+            name,
+            path,
+            kind: "function",
+            depth: d,
+            covered,
+          });
+          const ep = (name: string, path: string, kind: string) => ({
+            id: `py:${path}:${name}`,
+            name,
+            path,
+            symbol_kind: "function",
+            line: 1,
+            kind,
+            framework: kind === "cli" ? "click" : "pytest",
+            detail: null,
+            declared_at: null,
+          });
+          const at = step("total_area", "app/area.py", 0, true);
+          const flows = [
+            {
+              entry: ep("main", "main.py", "cli"),
+              steps: [step("main", "main.py", 0, false), step("run", "main.py", 1, false), { ...at, depth: 2 }],
+              edges: [],
+              confirmed_steps: 1,
+              confirmed: false,
+            },
+            {
+              entry: ep("test_total", "tests/test_area.py", "test"),
+              steps: [step("test_total", "tests/test_area.py", 0, true), { ...at, depth: 1 }],
+              edges: [],
+              confirmed_steps: 2,
+              confirmed: true,
+            },
+          ].filter((f) => id === at.id && f.steps.length - 1 <= depth);
+          return { root: id, depth, flows, truncated: false };
+        }
         case "/api/v1/ws/w1/history":
           return {
             symbol_id: url.searchParams.get("id"),
@@ -674,6 +716,43 @@ describe("explorer", () => {
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     expect(await within(inspector).findByText("total_area")).toBeTruthy();
     expect(within(inspector).getByText("Area of a rectangle.")).toBeTruthy();
+  });
+
+  it("lists the flows that reach a symbol, a chosen number of calls deep, each opening on Flows (ADPT-02)", async () => {
+    const user = userEvent.setup();
+    const history = createMemoryHistory({ initialEntries: ["/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area"] });
+    const requests = setup("", { history });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "Flows" }));
+    const panel = await within(inspector).findByRole("region", { name: "Flows through this symbol" });
+    const list = within(panel).getByRole("list", { name: "Flows" });
+    await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(2));
+    expect(
+      within(list)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["command main 2 calls away", "test test_total 1 call away · run by a test"]);
+    const asked = requests.filter((u) => u.pathname.endsWith("/flows/trace")).at(-1);
+    expect([asked?.searchParams.get("id"), asked?.searchParams.get("depth")]).toEqual([
+      "py:app/area.py:total_area",
+      "3",
+    ]);
+    await user.selectOptions(within(panel).getByRole("combobox", { name: "Calls deep" }), "1");
+    await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(1));
+    await user.click(within(list).getByRole("button", { name: /test_total/ }));
+    await waitFor(() => expect(history.location.pathname).toBe("/flows"));
+    expect(new URLSearchParams(history.location.search).get("entry")).toBe("py:tests/test_area.py:test_total");
+  });
+
+  it("says when no entry point reaches a symbol", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Aarea");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "Flows" }));
+    const panel = await within(inspector).findByRole("region", { name: "Flows through this symbol" });
+    expect(await within(panel).findByText("No entry point reaches this symbol within 3 calls.")).toBeTruthy();
+    await user.selectOptions(within(panel).getByRole("combobox", { name: "Calls deep" }), "1");
+    expect(await within(panel).findByText("No entry point reaches this symbol within 1 call.")).toBeTruthy();
   });
 
   it("shows a symbol's history once the git history is read, renames included", async () => {

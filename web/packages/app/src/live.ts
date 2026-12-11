@@ -229,6 +229,8 @@ export function applyEvent(
         "test-history",
         "stats-trend",
         "stats-health",
+        // A flow's steps say whether a test's coverage ran them (ADR-51).
+        "flow-trace",
       ])
         void client.invalidateQueries({ queryKey: [key] });
   }
