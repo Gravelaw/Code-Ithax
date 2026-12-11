@@ -344,6 +344,9 @@ def test_per_test_coverage_from_one_run(tmp_path: Path) -> None:
     assert got["test_shapes.py::test_three"] == {}  # a conftest fixture is test code
     assert got["test_helped.py::test_one"] == {}  # so is a helper under tests/
     assert "test_broken.py" not in got and not (root / ".coverage").exists()
+    # What a test could reach (ADR-39): coverage.py's statements less the lines that ran at import time
+    # (`def`, `from`), per measured project file; test code and helpers under tests/ are left out.
+    assert adapter.executable_lines(project) == {"calc.py": [2], "shapes.py": [5, 9]}
     # The same run saw the calls between project functions (ADR-35), test code included, each side named
     # by its code's file, first line (decorators included) and name; nothing from the environment,
     # pytest or the standard library (whose frozen modules have no file).

@@ -73,10 +73,11 @@ combined graph and code view in the browser app (ADPT-06, #97).
    stale and linking nothing (ADR-34 addendum 3, #119). Calls seen during pytest coverage runs as
    runtime evidence on call edges (ADR-35, state.db version 4, #122). Its minors and `measured` on
    `/tests/coverage` (state.db version 5, #127). MCP `list_tests`, `get_tests_for`,
-   `get_code_for_test` and `coverage_gaps`, and `GET /tests/gaps` (TEST-07, #128). In review: MCP
-   `run_tests` under a per-folder agent policy set with `codeithax policy`, approvals over REST (ADR-37;
-   the UI prompt is the frontend lane's). Next: lines no test reaches; test stats (STATS-05); calls seen in JS and C++
-   runs. The JavaScript and C++ test adapters are other lanes' work, on the same interface.
+   `get_code_for_test` and `coverage_gaps`, and `GET /tests/gaps` (TEST-07, #128). MCP
+   `run_tests` under a per-folder agent policy set with `codeithax policy`, approvals over REST (ADR-37,
+   #132, #135). In review: lines no test reaches for pytest (`GET /tests/unreached`, MCP `untested_lines`,
+   ADR-39, state.db version 6). Next: statement lines from JS and C++ coverage; test stats (STATS-05);
+   calls seen in JS and C++ runs. The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 
 **JS test lane** (Phase 2, parallel to the backend lane)
 

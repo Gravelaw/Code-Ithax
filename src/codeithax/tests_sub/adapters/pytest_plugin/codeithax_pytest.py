@@ -24,6 +24,7 @@ test's own calls are what static links follow.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sys
@@ -138,18 +139,26 @@ def pytest_unconfigure(config: Any) -> None:
     data = _cov.get_data()
     root = str(config.rootpath)
     tests: dict[str, dict[str, list[int]]] = {}
+    executable: dict[str, list[int]] = {}
     for path in data.measured_files():
         rel = _rel(path, root)
         if rel.startswith("../") or os.path.isabs(rel) or rel in _test_files or _is_test_path(rel):
             continue
+        at_import: set[int] = set()
         for line, contexts in data.contexts_by_lineno(path).items():
             for ctx in contexts:
-                if ctx:  # "" is code that ran outside any test (at import time)
+                if ctx:
                     tests.setdefault(ctx, {}).setdefault(rel, []).append(line)
+                else:  # "" is code that ran outside any test (at import time): def and class lines
+                    at_import.add(line)
+        # The lines coverage.py counts as statements, less those that ran at import: what a test could
+        # reach (TEST-07). A file gone or unparsable since it ran has none to give.
+        with contextlib.suppress(Exception):
+            executable[rel] = sorted(set(_cov.analysis2(path)[1]) - at_import)
     for files in tests.values():
         for lines in files.values():
             lines.sort()
-    _write_cov({"tests": tests, "calls": sorted(_calls)})
+    _write_cov({"tests": tests, "calls": sorted(_calls), "executable": executable})
 
 
 def pytest_collection_modifyitems(session: Any, config: Any, items: list[Any]) -> None:

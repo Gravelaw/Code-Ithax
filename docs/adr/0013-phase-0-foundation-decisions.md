@@ -902,3 +902,28 @@ a web page or anything holding the session token.
   `POST /tests/run` or the approval route itself, and an agent with a shell can run the tests directly;
   the threat model says so. Splitting the UI's token from the agents' token is a Phase 3 security review
   item.
+
+## ADR-39 Lines no test reaches come from the coverage tool's own statements
+
+- Status: accepted (2026-12-11).
+- Problem: TEST-07 asks for lines no test reaches. Per-test coverage (ADR-34) stores only the lines a test
+  ran, so the lines it could have run are unknown. Counting every non-blank line of a function from the
+  parse tree would disagree with the tool on multi-line statements, docstrings and `else:` lines.
+- Decision:
+  - A test adapter may offer `executable_lines(project) -> CoverageData`: the lines of each project file
+    its last coverage run measured that the tool counts as statements, less the lines that ran at import
+    time (`def`, `class`, imports), which no test runs and no test can reach. pytest gives coverage.py's
+    statements (`analysis2`). Like `observed_calls` (ADR-35), it is optional; an adapter without it gives
+    no lines. JavaScript (istanbul's statement map) and C++ (LCOV `DA` lines) are follow-ups.
+  - The coverage job stores them in state.db `executable_lines` (version 6), one row per file with the
+    content hash of the file as the run saw it. A row is fresh while that hash is the index's, as for
+    coverage rows (ADR-34 addendum 3).
+  - A file's unreached lines are its fresh statement lines less the union of every test's fresh
+    coverage in the file's symbols, grouped under the innermost function or method around each line.
+    `GET /tests/unreached` and MCP `untested_lines` serve them by path, with counts over every measured
+    application file under the prefix; test and generated files are left out.
+- Consequences: only files a coverage run measured are listed; a file no test imports has no rows and
+  does not count (coverage gaps, which list functions with no test link, cover it). Lines that run at
+  import are never counted as unreached.
+- Rules out: working executable lines out of the parse tree, and storing every statement line per test.
+

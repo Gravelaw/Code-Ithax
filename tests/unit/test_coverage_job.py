@@ -576,3 +576,58 @@ async def test_agent_test_runs_follow_the_folder_policy(project: Path, services:
             await remote.call("agent_run_tests", workspace=wid, test_ids=[add])
     finally:
         await remote.client.aclose()
+
+
+async def test_lines_no_test_reaches(project: Path, services: Services) -> None:
+    """After a coverage run, each measured application file's statement lines that no test ran, under the
+    function around them; a file changed since is left out until measured again (TEST-07, ADR-39)."""
+    import httpx
+
+    from codeithax.api.app import create_app
+    from codeithax.mcp.server import LocalBackend, RemoteBackend, build_mcp
+
+    (project / "util.py").write_text("def used():\n    return 1\n\n\ndef unused():\n    x = 1\n    return x\n")
+    (project / "test_util.py").write_text("from util import used\n\n\ndef test_used():\n    assert used() == 1\n")
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    assert services.untested_lines(wid)["files"] == 0  # nothing measured yet
+    _done(services, wid, services.start_test_coverage(wid)["job_id"])
+
+    got = services.untested_lines(wid)
+    assert got["files"] == 2 and got["total"] == 1  # calc.py and util.py; test files are left out
+    assert got["executable"] == 5 and got["reached"] == 3  # calc.py: 2 of 2, util.py: 1 of 3
+    (item,) = got["items"]
+    assert item["path"] == "util.py" and item["missing"] == [6, 7] and item["reached"] == 1
+    assert [(s["id"], s["missing"]) for s in item["symbols"]] == [("py:util.py:unused", [6, 7])]
+    assert services.untested_lines(wid, "calc.py") == {
+        "path_prefix": "calc.py", "files": 1, "executable": 2, "reached": 2, "total": 0, "offset": 0, "items": []
+    }  # fmt: skip
+    with pytest.raises(CodeIthaxError):
+        services.untested_lines(wid, limit=0)
+
+    mcp = build_mcp(LocalBackend(services))
+    res = await mcp.call_tool("untested_lines", {"workspace": wid, "path_prefix": "util.py"})
+    sc = getattr(res, "structuredContent", None)
+    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    assert out["items"][0]["missing"] == [6, 7]
+    port, token = 47133, "t" * 40
+    remote = RemoteBackend(f"http://127.0.0.1:{port}", token)
+    await remote.client.aclose()
+    remote.client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(services, token, port)),
+        base_url=f"http://127.0.0.1:{port}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    try:
+        over = await remote.call("untested_lines", workspace=wid, path_prefix="", limit=1, offset=0)
+        assert over["total"] == 1 and over["items"][0]["path"] == "util.py"
+    finally:
+        await remote.client.aclose()
+
+    # The file changes: its lines are positions in old content, so it is out until measured again.
+    (project / "util.py").write_text("def used():\n    return 1\n\n\ndef unused():\n    return 2\n")
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    assert services.untested_lines(wid)["files"] == 1
+    _done(services, wid, services.start_test_coverage(wid)["job_id"])
+    assert services.untested_lines(wid, "util.py")["items"][0]["missing"] == [6]
