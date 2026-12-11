@@ -521,3 +521,42 @@ a column, and a person who only cares about one file's links has no way to set t
   any other symbol.
 - Replaces only ADR-28's "rules out in-place expand and collapse" for file and class boxes; clicking a symbol still
   focuses it.
+
+## ADR-32 pytest runs in the project's interpreter with our own plugin; test adapters are synchronous
+
+Status: accepted 2026-12-11 (TEST-01, TEST-04, TEST-05, TEST-08). Amends the Phase 0 `TestAdapter`
+interface.
+
+**Problem.** Phase 2 needs to discover and run tests and stream each result. Tests must run in the
+project's own environment, never in Code-Ithax's interpreter (TEST-08), and the server must learn each
+collected test and result without parsing human-readable output. The Phase 0 interface made `run`
+an async iterator, while jobs run on worker threads with no event loop.
+
+**Decision.**
+- The project's interpreter is found without running anything (`tests_sub/python_env.py`): a virtual
+  environment in the project (`.venv`, `venv`, `env`, each with `pyvenv.cfg`), the conda environment
+  the server was started in when the project has `environment.yml`, the active virtual environment,
+  then `python3` or `python` on PATH. Code-Ithax's own prefix is never chosen; with nothing found the
+  job fails with cause `environment`.
+- pytest runs as `python -m pytest -p codeithax_pytest -p no:cacheprovider --rootdir . ...` in the
+  project folder through `run_limited` (allowlisted environment, time and memory limits, the process
+  tree killed on cancel). Our plugin is a single standard-library file whose folder is put on
+  PYTHONPATH; it writes collected items, collection errors and results as JSON lines to a file named in
+  `CODEITHAX_PYTEST_OUT`. The adapter reads that file while pytest runs, so results stream. Runs pass
+  `--continue-on-collection-errors`, so one broken file does not stop the others. unittest cases are
+  collected and run through pytest.
+- `TestAdapter.run(project, tests, opts)` is synchronous and returns an iterator of results; an empty
+  list runs every test. `RunOptions.cancelled` stops a run. A requested test that never reports is
+  yielded as `error`. `TestCase.error` marks a test or file that failed to collect.
+- An adapter's test id is what its framework runs it by (a pytest node id, relative to the project
+  folder). The service that stores tests prefixes the framework (`pytest:tests/test_a.py::test_b[1]`)
+  and links a test to the Python symbol its node id names when the index has it.
+- A test yields one result: a failing teardown turns the call's result into `error`.
+- Discovery and runs need workspace trust (ADR-18): the service that calls an adapter checks it when a
+  job is asked for and again when it starts; adapters never check it.
+
+**Consequences.**
+- The project needs pytest installed in its own environment; a project with unittest only still runs
+  through pytest. Rules out JUnit XML parsing and the `pytest-json-report` dependency.
+- With `-p no:cacheprovider`, `--lf` and `--ff` don't work in our runs; a run leaves no `.pytest_cache`.
+- The JavaScript and C++ adapters implement the same synchronous interface.

@@ -56,9 +56,12 @@ combined graph and code view (ADPT-06).
 4. Done (#88): `include_disputed` on every edge, reference and graph read (REST and MCP; `disputed` on
    each edge row, a count on module-graph links), for the frontend's toggle to show disputed edges.
    Its review minors (dispute rule without a bound-variable list, schema 20, REST and MCP tests) are in
-   the PR after it.
-5. Phase 2, tests (TEST-*): the pytest adapter and test status per symbol, which also unblocks the
-   frontend's Tests filter; then call tracing during test runs as evidence that confirms calls.
+   #91.
+5. Phase 2, tests (TEST-*), in review: the pytest adapter (ADR-32; synchronous `TestAdapter`). Next:
+   storing tests and results with `/tests`, `/tests/discover`, `/tests/run` and `tests.result` events;
+   static and naming linkers and test status per symbol (unblocks the frontend's Tests filter); per-test
+   coverage; call tracing during test runs as evidence that confirms calls; MCP test tools and test
+   stats. The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 
 **JS test lane** (Phase 2, parallel to the backend lane)
 
@@ -132,6 +135,11 @@ Phases 1 to 3 each finish Python first, then JavaScript and TypeScript, then C++
 
 ### Gate exit criteria
 
+Every gate also needs every review finding from the phase's pull requests closed: fixed, or recorded
+as won't-fix with its reason (AGENTS.md step 6, "Closing findings", the owner's rule of 2026-12-11).
+Carried findings are kept in `code-ithax/review-minors.md` in the project's shared files, outside the
+repository; each fixing PR lists the ones it closes under "Review minors carried over".
+
 | Gate                       | Exit criteria                                                                                                                                                                                                                       |
 |----------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | G0 Schema frozen           | Schema, symbol IDs and adapter interfaces reviewed; job runner, REST, MCP and UI shells run end to end on a fixture                                                                                                                 |
@@ -200,7 +208,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 ### Phase 2: Tests and test map
 
-- [ ] pytest adapter: discovery plugin, run with JSON results, one-run per-test coverage
+- [ ] pytest adapter: discovery plugin, run with JSON results (in review, ADR-32), one-run per-test coverage
 
 - [ ] Environment detection: venv, uv, poetry, conda, npm, pnpm, yarn, C++ build folder
 
