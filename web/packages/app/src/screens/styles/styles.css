@@ -1,0 +1,22 @@
+/* Custom node labels and colours (ADPT-07). The colour is an accent stripe or swatch, never text. */
+.cx-style-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: var(--space-1);
+  color: var(--text-faint);
+  font-family: var(--font-sans);
+  font-size: var(--type-floor);
+  white-space: nowrap;
+}
+.cx-style-swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+.cx-style-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}

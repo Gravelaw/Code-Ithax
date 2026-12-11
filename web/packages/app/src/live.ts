@@ -153,6 +153,9 @@ export function applyEvent(
       "clusters",
     ])
       void client.invalidateQueries({ queryKey: [key] });
+  } else if (ev.type === "node_style.changed") {
+    // A label, colour or tooltip changed, here or from another client (ADPT-07).
+    if (ws) void client.invalidateQueries({ queryKey: ["node-styles", ws] });
   } else if (ev.type.startsWith("note.")) {
     // A note moved with its code, came from a pulled file or was deleted there (NOTE-02, NOTE-04).
     if (ws) void client.invalidateQueries({ queryKey: ["notes", ws] });
