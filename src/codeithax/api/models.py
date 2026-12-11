@@ -3,7 +3,7 @@ so the OpenAPI schema (and the TypeScript client generated from it) names every 
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
@@ -149,6 +149,28 @@ class CoverageGapsOut(BaseModel):
     total: int  # untested: functions - tested
     offset: int
     items: list[SymbolOut]
+
+
+class ApprovalOut(BaseModel):
+    id: str
+    client: str  # who asked: "mcp" for an agent over MCP
+    tool: str
+    arguments: dict[str, Any]
+    state: Literal["pending", "allowed", "denied", "expired"]  # allowed and used once: expired
+    created_at: str
+    decided_at: str | None
+    decided_by: str | None  # "user", or "timeout" when it expired unanswered
+
+
+class ApprovalsOut(BaseModel):
+    items: list[ApprovalOut]
+
+
+class AgentRunOut(BaseModel):
+    state: Literal["started", "pending"]
+    job_id: str | None = None  # when started
+    approval_id: str | None = None  # when pending: call again with it once the user allows it
+    detail: str | None = None
 
 
 class LinkedSymbolOut(SymbolOut):

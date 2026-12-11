@@ -72,9 +72,10 @@ combined graph and code view in the browser app (ADPT-06, #97).
    `TEST` symbols (ADR-33 addendum), state.db version 3 (#118). Coverage of a changed file served as
    stale and linking nothing (ADR-34 addendum 3, #119). Calls seen during pytest coverage runs as
    runtime evidence on call edges (ADR-35, state.db version 4, #122). Its minors and `measured` on
-   `/tests/coverage` (state.db version 5, #127). In review: MCP `list_tests`, `get_tests_for`,
-   `get_code_for_test` and `coverage_gaps`, and `GET /tests/gaps` (TEST-07). Next: `run_tests` over MCP
-   behind a per-workspace approval policy; lines no test reaches; test stats (STATS-05); calls seen in JS and C++
+   `/tests/coverage` (state.db version 5, #127). MCP `list_tests`, `get_tests_for`,
+   `get_code_for_test` and `coverage_gaps`, and `GET /tests/gaps` (TEST-07, #128). In review: MCP
+   `run_tests` under a per-folder agent policy set with `codeithax policy`, approvals over REST (ADR-37;
+   the UI prompt is the frontend lane's). Next: lines no test reaches; test stats (STATS-05); calls seen in JS and C++
    runs. The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 
 **JS test lane** (Phase 2, parallel to the backend lane)
@@ -263,7 +264,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] Live results on the graph; run history and flaky test detection
 
-- [ ] MCP tools: get_tests_for, get_code_for_test, coverage_gaps, run_tests, job_status, with approval policy
+- [x] MCP tools: get_tests_for, get_code_for_test, coverage_gaps, run_tests, job_status, with approval policy (ADR-37; the UI approvals prompt is a frontend item)
 
 - [ ] Test stats: counts by state (discovered, runnable, broken) and last result, coverage percentage, health counts, stats snapshots per commit with trend charts; MCP tool get_project_stats
 

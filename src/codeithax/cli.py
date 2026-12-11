@@ -1,4 +1,4 @@
-"""Command line: serve, mcp, index, doctor, trust."""
+"""Command line: serve, mcp, index, doctor, trust, editor, policy."""
 
 from __future__ import annotations
 
@@ -232,6 +232,22 @@ def cmd_editor(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_policy(args: argparse.Namespace) -> int:
+    """Set or show what agents over MCP may do in a folder: allow, ask or deny (ADR-37)."""
+    from codeithax.core.errors import CodeIthaxError
+    from codeithax.core.policy import GATED_TOOLS, policy_for, set_policy
+
+    folder = Path(args.folder)
+    try:
+        if args.choice:
+            set_policy(folder, args.tool, None if args.choice == "default" else args.choice)
+    except CodeIthaxError as e:
+        print(e.detail)
+        return 2
+    print(json.dumps({"folder": str(folder.resolve()), **{t: policy_for(folder, t) for t in GATED_TOOLS}}))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="codeithax", description="Local-first codebase understanding.")
     p.add_argument("--version", action="version", version=f"codeithax {__version__}")
@@ -272,6 +288,12 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("action", choices=["set", "clear", "show"])
     e.add_argument("command", nargs=argparse.REMAINDER, help="after set: -- PROGRAM ARGS")
     e.set_defaults(fn=cmd_editor)
+
+    po = sub.add_parser("policy", help="set what agents over MCP may do in a folder: allow, ask (default) or deny")
+    po.add_argument("folder")
+    po.add_argument("tool", nargs="?", default="run_tests", choices=["run_tests"])
+    po.add_argument("choice", nargs="?", choices=["allow", "ask", "deny", "default"], help="omit to show")
+    po.set_defaults(fn=cmd_policy)
 
     args = p.parse_args(argv)
     return int(args.fn(args))

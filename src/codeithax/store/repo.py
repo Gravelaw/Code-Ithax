@@ -1792,6 +1792,70 @@ class Store:
                 (key, value),
             )
 
+    # ------------------------------------------------------------------ agent approvals (state.db, ADR-37)
+    def approval(self, approval_id: str) -> dict[str, Any] | None:
+        row = _first(self._read("SELECT * FROM approvals WHERE id=?", (approval_id,)))
+        return dict(row) if row else None
+
+    def pending_approval(self, client: str, tool: str, arguments: str) -> dict[str, Any] | None:
+        """The pending request for the same call, so asking again does not queue a second prompt."""
+        row = _first(
+            self._read(
+                "SELECT * FROM approvals WHERE client=? AND tool=? AND arguments=? AND state='pending' "
+                "ORDER BY created_at DESC LIMIT 1",
+                (client, tool, arguments),
+            )
+        )
+        return dict(row) if row else None
+
+    def approvals(self, state: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+        if state:
+            rows = self._read("SELECT * FROM approvals WHERE state=? ORDER BY created_at DESC LIMIT ?", (state, limit))
+        else:
+            rows = self._read("SELECT * FROM approvals ORDER BY created_at DESC LIMIT ?", (limit,))
+        return [dict(r) for r in rows]
+
+    def add_approval(self, approval_id: str, client: str, tool: str, arguments: str) -> None:
+        with self.tx() as c:
+            c.execute(
+                "INSERT INTO approvals(id, client, tool, arguments, state, created_at) VALUES (?,?,?,?,'pending',?)",
+                (approval_id, client, tool, arguments, now()),
+            )
+
+    def decide_approval(self, approval_id: str, from_states: tuple[str, ...], state: str, by: str) -> bool:
+        """Move an approval from one of ``from_states`` to ``state``; False when it was in none of them
+        (so two deciders, or a decision and a use, cannot both win)."""
+        marks = ",".join("?" * len(from_states))
+        with self.tx() as c:
+            cur = c.execute(
+                f"UPDATE approvals SET state=?, decided_at=?, decided_by=? WHERE id=? AND state IN ({marks})",
+                (state, now(), by, approval_id, *from_states),
+            )
+            return cur.rowcount == 1
+
+    def use_approval(self, approval_id: str) -> bool:
+        """An allowed approval is good for one call: using it expires it and keeps who allowed it."""
+        with self.tx() as c:
+            cur = c.execute("UPDATE approvals SET state='expired' WHERE id=? AND state='allowed'", (approval_id,))
+            return cur.rowcount == 1
+
+    def expire_approvals(self, before: str) -> None:
+        """Requests created before ``before`` (an ISO time) that are unanswered, or allowed and unused,
+        expire."""
+        with self.tx() as c:
+            c.execute(
+                "UPDATE approvals SET state='expired', decided_at=?, decided_by='timeout' "
+                "WHERE state IN ('pending','allowed') AND created_at < ?",
+                (now(), before),
+            )
+
+    def log_agent_activity(self, client: str, tool: str, arguments: str, outcome: str) -> None:
+        with self.tx() as c:
+            c.execute(
+                "INSERT INTO agent_activity(client, tool, arguments, outcome, at) VALUES (?,?,?,?,?)",
+                (client, tool, arguments, outcome, now()),
+            )
+
 
 def pack_lines(lines: Iterable[int]) -> bytes:
     """Sorted line numbers as little-endian unsigned 32-bit integers (ADR-34)."""

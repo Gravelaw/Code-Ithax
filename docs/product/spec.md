@@ -391,7 +391,7 @@ The MCP server gives agents the same index the UI uses, through 26 tools, 6 reso
 | diff\_symbol | symbol\_id, from\_rev, to\_rev | Structural diff | None |
 | list\_notes | symbol\_id? or tag? | Notes with anchor state | None |
 | add\_note | symbol\_id, text, tags?, block\_path? | Note ID | Writes a note. Needs approval |
-| run\_tests | test\_ids or symbol\_id, with\_coverage | Job ID; results by job\_status | Runs code. Needs approval |
+| run\_tests | test\_ids or symbol\_id (neither: every test), with\_coverage, approval\_id? | Job ID, or a pending request with its approval ID to call again with once the user allows it; results by job\_status | Runs code. Follows the folder's agent policy: allow, ask (default) or deny, set with `codeithax policy` (ADR-37) |
 | job\_status | job\_id | Progress and results | None |
 | get\_project\_stats | group\_by (language, subproject, folder or file), path\_prefix?, include\_tests?, include\_generated?, limit? | Line counts (application and test code apart), language share, symbol counts by kind, largest files and functions; later test state counts and coverage percentage | None |
 | get\_summary\_context | path (project or module) | Outline, key symbols with signatures, main relationships, tests and stats, for writing a summary | None |

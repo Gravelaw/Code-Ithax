@@ -112,6 +112,8 @@ function setup(
       if (url.pathname === "/api/v1/ws/w1/tests/gaps") {
         const prefix = url.searchParams.get("prefix") ?? "";
         if (prefix === "docs") return { path_prefix: "docs", functions: 0, tested: 0, total: 0, offset: 0, items: [] };
+        if (prefix === "lib") return { path_prefix: "lib", functions: 2, tested: 2, total: 0, offset: 0, items: [] };
+        if (prefix === "broken") return "404";
         const fn = (name: string, line: number) => ({
           id: `py:app/area.py:${name}`,
           name,
@@ -324,7 +326,20 @@ describe("Tests screen", () => {
         .at(-1)
         ?.url.searchParams.get("prefix"),
     ).toBe("docs");
+    const field = within(gaps).getByRole("searchbox", { name: "Folder or file" });
+    await user.clear(field);
+    await user.type(field, "lib{Enter}");
+    expect(await within(gaps).findByText("Every function under lib has a linked test.")).toBeTruthy();
+    await user.clear(field);
+    await user.type(field, "broken{Enter}");
+    expect(await within(gaps).findByText(/Could not load the coverage gaps\./)).toBeTruthy();
+    // Finding tests reads the gaps again, since links may change.
+    const asked = () => seen.filter((x) => x.url.pathname.endsWith("/tests/gaps")).length;
+    const before = asked();
+    await user.click(screen.getByRole("button", { name: "Find tests" }));
+    await waitFor(() => expect(asked()).toBeGreaterThan(before));
     // Escape clears the folder; a function opens on the graph.
+    await user.click(field);
     await user.keyboard("{Escape}");
     await user.click(await within(gaps).findByRole("button", { name: /area.*app\/area\.py:4/ }));
     await waitFor(() => expect(history.location.pathname).toBe("/explorer"));

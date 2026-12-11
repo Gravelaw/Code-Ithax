@@ -51,6 +51,13 @@ class RunTests(BaseModel):
     test_ids: list[str] | None = None
 
 
+class AgentRunTests(BaseModel):
+    test_ids: list[str] | None = None
+    symbol_id: str | None = None
+    with_coverage: bool = False
+    approval_id: str | None = None
+
+
 def _host_ok(host: str | None, port: int) -> bool:
     if not host:
         return False
@@ -161,6 +168,25 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
     async def run_tests(ws: str, body: RunTests | None = None, started_by: str = "user") -> dict[str, Any]:
         """Run tests by id, or every test without ids, as a job; results stream as tests.result events."""
         return await call(services.start_test_run, ws, body.test_ids if body else None, started_by)
+
+    @app.post("/api/v1/ws/{ws}/tests/agent-run", response_model=m.AgentRunOut, response_model_exclude_none=True)
+    async def agent_run_tests(ws: str, body: AgentRunTests) -> dict[str, Any]:
+        """An agent's test run under the folder's agent policy (ADR-37): started, refused (policy_denied,
+        not_approved), or pending until the user allows it; `codeithax mcp` sends run_tests here."""
+        return await call(
+            services.agent_run_tests, ws, body.test_ids, body.symbol_id, body.with_coverage, body.approval_id
+        )
+
+    @app.get("/api/v1/ws/{ws}/approvals", response_model=m.ApprovalsOut)
+    async def list_approvals(ws: str, state: str | None = None, limit: int = 100) -> dict[str, Any]:
+        """Agent requests waiting for, or given, the user's answer, newest first (ADR-37)."""
+        return await call(services.list_approvals, ws, state, limit)
+
+    @app.post("/api/v1/ws/{ws}/approvals/{approval_id}", response_model=m.ApprovalOut)
+    async def decide_approval(ws: str, approval_id: str, decision: str) -> dict[str, Any]:
+        """Allow or deny one pending agent request (decision=allow|deny); conflict when already answered.
+        No MCP tool reaches this (ADR-37)."""
+        return await call(services.decide_approval, ws, approval_id, decision)
 
     @app.post("/api/v1/ws/{ws}/tests/coverage")
     async def measure_coverage(ws: str, body: RunTests | None = None, started_by: str = "user") -> dict[str, Any]:
