@@ -875,7 +875,7 @@ a web page or anything holding the session token.
   something an agent can change, and an approval must not be something an agent can give.
 - Decision:
   - The policy lives in the user's own `~/.codeithax/policy.json`, keyed by folder like trust, and only
-    `codeithax policy FOLDER [TOOL] [allow|ask|deny|default]` sets it. A folder's setting covers the
+    `codeithax policy FOLDER [allow|ask|deny|default] [--tool TOOL]` sets it. A folder's setting covers the
     folders inside it; the nearest setting wins; with none, the answer is `ask`. No REST route or MCP tool
     reads or writes the file. `run_tests` is the only gated tool now; `add_note` and `save_summary` join
     the same list when they exist.
@@ -888,7 +888,11 @@ a web page or anything holding the session token.
     No MCP tool lists or answers requests. The agent calls `run_tests` again with the same arguments and
     the `approval_id`: an allowed request starts the job once and then expires (keeping who allowed it); a
     denied or expired one raises `not_approved` (403). Requests unanswered or unused after an hour expire.
-  - Every gated call's outcome goes into `agent_activity`.
+  - Every gated call's outcome goes into `agent_activity`: started, not started (and its approval given
+    back), denied by policy, asked, still waiting, not matching, denied or expired.
+  - A request by symbol is the same request while it names the same symbol: the tests stored with it (the
+    ones the user saw) are what runs, even if the links changed since. Asking is one transaction, so two
+    identical asks at once queue one request.
   - `codeithax mcp` (stdio) forwards `run_tests` to `POST /tests/agent-run` on the owner server, so the
     gate is in one place, in the services layer.
 - Consequences: an agent that only speaks MCP cannot run project code without the user's yes unless the
@@ -923,7 +927,10 @@ a web page or anything holding the session token.
     `GET /tests/unreached` and MCP `untested_lines` serve them by path, with counts over every measured
     application file under the prefix; test and generated files are left out.
 - Consequences: only files a coverage run measured are listed; a file no test imports has no rows and
-  does not count (coverage gaps, which list functions with no test link, cover it). Lines that run at
-  import are never counted as unreached.
+  does not count (coverage gaps, which list functions with no test link, cover it). Lines that run when
+  a test file imports the module are never counted as unreached. A module first imported inside a test
+  (a lazy import) keeps its `def`, `class` and import lines as statements; that test's coverage reaches
+  them, but if its coverage is later dropped while the file is unchanged, they show as unreached until
+  the next coverage run measures the file again.
 - Rules out: working executable lines out of the parse tree, and storing every statement line per test.
 

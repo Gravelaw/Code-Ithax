@@ -385,9 +385,15 @@ def test_coverage_of_xdist_workers_is_merged(tmp_path: Path) -> None:
     from codeithax.tests_sub.adapters.pytest_adapter import _coverage
 
     (tmp_path / "coverage").write_text("")  # the controller ran no test
-    (tmp_path / "coverage.gw0").write_text('{"tests": {"t.py::a": {"m.py": [2, 3]}}}')
-    (tmp_path / "coverage.gw1").write_text('{"tests": {"t.py::b": {"m.py": [3]}, "t.py::a": {"m.py": [1]}}}')
-    assert _coverage(tmp_path) == {"t.py::a": {"m.py": [1, 2, 3]}, "t.py::b": {"m.py": [3]}}
+    (tmp_path / "coverage.gw0").write_text(
+        '{"tests": {"t.py::a": {"m.py": [2, 3]}}, "executable": {"m.py": [2, 3, 5]}}'
+    )
+    (tmp_path / "coverage.gw1").write_text(
+        '{"tests": {"t.py::b": {"m.py": [3]}, "t.py::a": {"m.py": [1]}}, "executable": {"m.py": [1, 3], "n.py": [4]}}'
+    )
+    executable: dict[str, list[int]] = {}
+    assert _coverage(tmp_path, executable=executable) == {"t.py::a": {"m.py": [1, 2, 3]}, "t.py::b": {"m.py": [3]}}
+    assert executable == {"m.py": [1, 2, 3, 5], "n.py": [4]}  # each worker's statement lines, joined
     (tmp_path / "coverage.gw1").write_text('{"error": "coverage.py is not installed"}')
     with pytest.raises(RuntimeError, match="not installed"):
         _coverage(tmp_path)

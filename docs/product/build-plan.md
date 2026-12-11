@@ -95,8 +95,20 @@ combined graph and code view in the browser app (ADPT-06, #97).
    (ADR-32 amendment 2); a Mocha test's line from where its file writes its title; the #114 minor
    (a hook for a title with a newline).
 6. Done (#124): a `// comment.` before a Mocha test no longer hides its line.
-7. In review: the #124 minor (Mocha test lines come from a tree-sitter parse of the file, so no comment, string or regex can hide or fake a test). After it,
-   JS/TS test work goes to the backend lane's queue.
+7. Done (#125): the #124 minor (Mocha test lines come from a tree-sitter parse of the file, so no
+   comment, string or regex can hide or fake a test).
+
+**G2 and history lane** (this lane, after the JS test lane; agreed with the backend lane)
+
+1. In review: the G2 check. A small real project per framework (`tests/fixtures/g2/`: pytest, Vitest,
+   Jest, Mocha, GoogleTest, Catch2, CTest) discovered, run (all, and one chosen test) and measured
+   through the services (`tests/e2e/test_g2_frameworks.py`; `scripts/g2_check.sh` fails when a
+   framework was skipped for a missing tool). It found and fixes: a chosen run or coverage run of a
+   C++ test got no name back from the store and could not run; c8 and Jest's v8 coverage counted
+   blank lines and the header of a function that never ran. Known limit kept: `vitest list` leaves
+   out skipped tests, so they are not discovered.
+2. Phase 3 history walker (HIST-01, HIST-04): per-symbol history from git with pygit2, renames and
+   moves followed by fingerprint, in new `state.db` tables (version 6).
 
 **Frontend lane** (restarted by the owner)
 
@@ -253,7 +265,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [ ] Live results on the graph; run history and flaky test detection
 
-- [x] MCP tools: get_tests_for, get_code_for_test, coverage_gaps, run_tests, job_status, with approval policy (ADR-37; the UI approvals prompt is a frontend item)
+- [x] MCP tools: get_tests_for, get_code_for_test, coverage_gaps, run_tests, job_status, with approval policy (ADR-37; the UI approvals prompt: Agent requests in the shell)
 
 - [ ] Test stats: counts by state (discovered, runnable, broken) and last result, coverage percentage, health counts, stats snapshots per commit with trend charts; MCP tool get_project_stats
 

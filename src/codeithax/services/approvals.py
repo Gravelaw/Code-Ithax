@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -40,39 +42,87 @@ def _expire(ws: Workspace) -> None:
     ws.store.expire_approvals(cutoff)
 
 
+@dataclass
+class Go:
+    """The call may go ahead with these arguments; ``approval_id`` names the approval it used up, which
+    ``restore`` gives back if the start fails."""
+
+    arguments: dict[str, Any]
+    approval_id: str | None = None
+
+
+def _json(arguments: dict[str, Any]) -> str:
+    return json.dumps(arguments, sort_keys=True, separators=(",", ":"))
+
+
+def _same(stored: dict[str, Any], request: dict[str, Any]) -> bool:
+    """A stored request answers a call when the call asks the same thing: by symbol, the same symbol (the
+    tests the user saw are the ones that run), else the same arguments."""
+    if request.get("symbol_id"):
+        keys = ("symbol_id", "with_coverage")
+        return all(stored.get(k) == request.get(k) for k in keys)
+    return stored == request
+
+
 def gate(
-    ws: Workspace, bus: EventBus, client: str, tool: str, arguments: dict[str, Any], approval_id: str | None
-) -> dict[str, Any] | None:
-    """None when the call may go ahead now; else the pending request to give back to the agent. Raises
-    ``policy_denied`` or ``not_approved``. Every outcome but going ahead is logged here; the caller logs
-    the start."""
-    args = json.dumps(arguments, sort_keys=True, separators=(",", ":"))
+    ws: Workspace,
+    bus: EventBus,
+    client: str,
+    tool: str,
+    request: dict[str, Any],
+    resolve: Callable[[], dict[str, Any]],
+    approval_id: str | None,
+) -> Go | dict[str, Any]:
+    """A ``Go`` when the call may go ahead now; else the pending request to give back to the agent.
+    ``request`` is what the agent asked; ``resolve`` works out the full arguments (the tests a symbol
+    stands for), which are what the user sees and what runs. Raises ``policy_denied`` or
+    ``not_approved``. Every outcome but going ahead is logged here; the caller logs the start."""
     choice = policy_for(ws.root, tool)
     if choice == "deny":
-        ws.store.log_agent_activity(client, tool, args, "denied by policy")
+        ws.store.log_agent_activity(client, tool, _json(request), "denied by policy")
         raise CodeIthaxError("policy_denied", f"this workspace's policy denies {tool} to agents")
     if choice == "allow":
-        return None
+        return Go(resolve())
     _expire(ws)
     if approval_id:
         row = ws.store.approval(approval_id)
-        if row is None or row["tool"] != tool or row["arguments"] != args or row["client"] != client:
+        if (
+            row is None
+            or row["tool"] != tool
+            or row["client"] != client
+            or not _same(json.loads(row["arguments"]), request)
+        ):
+            ws.store.log_agent_activity(client, tool, _json(request), f"approval {approval_id} does not match")
             raise CodeIthaxError("bad_request", "no request with this approval_id for these arguments")
+        if row["state"] == "allowed" and ws.store.use_approval(approval_id):
+            return Go(json.loads(row["arguments"]), approval_id)
+        row = ws.store.approval(approval_id) or row
+        ws.store.log_agent_activity(client, tool, row["arguments"], f"approval {approval_id} {row['state']}")
         if row["state"] == "pending":
             return out(row)
-        if row["state"] == "allowed" and ws.store.use_approval(approval_id):
-            return None
-        ws.store.log_agent_activity(client, tool, args, f"approval {approval_id} {row['state']}")
         raise CodeIthaxError("not_approved", f"request {approval_id} was {row['state']}", {"state": row["state"]})
-    row = ws.store.pending_approval(client, tool, args)
-    if row is None:
-        new_id = uuid.uuid4().hex[:16]
-        ws.store.add_approval(new_id, client, tool, args)
-        ws.store.log_agent_activity(client, tool, args, f"asked user ({new_id})")
-        row = ws.store.approval(new_id)
-        assert row is not None
+    arguments = resolve()
+    with ws.store.tx():  # one transaction, so two identical asks at once queue one request
+        found = next(
+            (r for r in ws.store.pending_approvals(client, tool) if _same(json.loads(r["arguments"]), request)), None
+        )
+        created = found is None
+        approval_id = found["id"] if found else uuid.uuid4().hex[:16]
+        if created:
+            ws.store.add_approval(approval_id, client, tool, _json(arguments))
+    row = ws.store.approval(approval_id)
+    assert row is not None
+    outcome = f"asked user ({row['id']})" if created else f"still waiting on {row['id']}"
+    ws.store.log_agent_activity(client, tool, row["arguments"], outcome)
+    if created:
         bus.publish("approval.requested", ws.id, **out(row))
     return out(row)
+
+
+def restore(ws: Workspace, go: Go) -> None:
+    """Give back the approval a call used when its job did not start, so the user's yes is not spent."""
+    if go.approval_id:
+        ws.store.restore_approval(go.approval_id)
 
 
 def listing(ws: Workspace, state: str | None, limit: int) -> dict[str, Any]:

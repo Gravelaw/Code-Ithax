@@ -183,6 +183,48 @@ def test_coverage_drops_node_modules_and_files_outside_the_project() -> None:
     assert istanbul_lines(data, PROJ.root) == {"src/a.js": [3]}
 
 
+def test_line_by_line_v8_coverage_keeps_only_code_that_ran(tmp_path: Path) -> None:
+    """c8's report for a test that called add but not sub (recorded with c8 12 on the G2 sample,
+    tests/fixtures/g2/mocha): V8 turned into Istanbul's form line by line counts the blank line 4 and
+    sub's header line 5, because the module's range ran."""
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "calc.js").write_text((REPORTS.parent.parent / "g2" / "mocha" / "src" / "calc.js").read_text())
+
+    def loc(a: int, b: int) -> dict[str, dict[str, int]]:
+        return {"start": {"line": a, "column": 0}, "end": {"line": b, "column": 1}}
+
+    entry = {
+        "path": str(src / "calc.js"),
+        "statementMap": {str(i): loc(i + 1, i + 1) for i in range(7)},
+        "s": {"0": 1, "1": 1, "2": 1, "3": 1, "4": 1, "5": 0, "6": 0},
+        "fnMap": {"0": {"name": "add", "loc": loc(1, 3)}, "1": {"name": "sub", "loc": loc(5, 7)}},
+        "f": {"0": 1, "1": 0},
+    }
+    assert istanbul_lines({entry["path"]: entry}, tmp_path) == {"src/calc.js": [1, 2, 3]}
+    # A comment line, and a function with no call count, are read the same way.
+    (src / "calc.js").write_text("// add\nfunction add() {}\n")
+    entry = {"path": str(src / "calc.js"), "statementMap": {"0": loc(1, 1), "1": loc(2, 2)}, "s": {"0": 1, "1": 1}}
+    entry["fnMap"] = {"0": {"name": "add", "loc": loc(2, 2)}}
+    assert istanbul_lines({entry["path"]: entry}, tmp_path) == {"src/calc.js": [2]}
+
+
+@pytest.mark.parametrize(
+    ("report", "source", "lines"), [("c8.json", "cb.mjs", [1, 4, 5, 6, 12]), ("nyc.json", "cb.cjs", [1, 5, 12])]
+)
+def test_a_callback_that_never_ran_keeps_the_code_on_its_line(
+    tmp_path: Path, report: str, source: str, lines: list[int]
+) -> None:
+    """Real c8 (line form) and nyc (instrumented) reports of one test that called none and total,
+    whose callbacks chk and (i) => i.ok, and the function unused, never ran: a line keeps the code that
+    ran beside an uncalled callback; unused's lines, blank lines and the comment go."""
+    here = REPORTS.parent / "callbacks"
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "cb.js").write_text((here / source).read_text())
+    data = json.loads((here / report).read_text().replace("/work/proj", json.dumps(tmp_path.as_posix())[1:-1]))
+    assert istanbul_lines(data, tmp_path) == {"src/cb.js": lines}
+
+
 def test_vitest_coverage_run_flags_another_test_that_ran() -> None:
     cases = Vitest().parse_discovery(report("vitest-list.json"), PROJ)
     data = json.loads(report("vitest-run.json"))
