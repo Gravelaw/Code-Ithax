@@ -37,7 +37,9 @@ that safe to review.
 
    **Closing findings** (owner's decision, 2026-12-11). A lane or a phase counts as finished only when
    every review finding from its pull requests, carried minors included, is closed: fixed in a merged PR,
-   or recorded as won't-fix with a reason in the project's review-minors list.
+   or recorded as won't-fix with a reason. Carried findings are listed, per PR, in the project file
+   `code-ithax/review-minors.md` that every lane shares; the fixing PR names them under "Review minors
+   carried over", and a won't-fix entry stays in that file with its reason.
 
 7. Merging: the author squash-merges (pinned to the head SHA) once, for the latest commit:
    - CI passes;
