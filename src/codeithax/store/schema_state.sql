@@ -49,13 +49,21 @@ CREATE TABLE IF NOT EXISTS test_runs (
   PRIMARY KEY (run_id, test_id)
 );
 CREATE INDEX IF NOT EXISTS test_runs_by_test ON test_runs(test_id);  -- last result per test (by rowid)
--- Covered lines per (test, symbol) as a Roaring bitmap blob.
+-- Covered lines per (test, symbol), packed little-endian uint32 (ADR-34).
 CREATE TABLE IF NOT EXISTS coverage_links (
   test_id TEXT NOT NULL, symbol_id TEXT NOT NULL, lines BLOB NOT NULL, line_ratio REAL,
   run_id TEXT NOT NULL, file_hash BLOB,
   PRIMARY KEY (test_id, symbol_id)
 );
 CREATE INDEX IF NOT EXISTS coverage_links_by_symbol ON coverage_links(symbol_id);  -- tests covering one symbol
+-- Calls seen between project functions during test runs (ADR-35): each side a code object (file, first
+-- line, name), with the content hash of each file when they ran; mapped to symbols on every pass.
+CREATE TABLE IF NOT EXISTS observed_calls (
+  caller_path TEXT NOT NULL, caller_line INTEGER NOT NULL, caller_name TEXT NOT NULL, line INTEGER NOT NULL,
+  callee_path TEXT NOT NULL, callee_line INTEGER NOT NULL, callee_name TEXT NOT NULL,
+  caller_hash BLOB, callee_hash BLOB, run_id TEXT NOT NULL,
+  PRIMARY KEY (caller_path, caller_line, caller_name, line, callee_path, callee_line, callee_name)
+);
 
 CREATE TABLE IF NOT EXISTS symbol_history (
   symbol_id TEXT NOT NULL, rev TEXT NOT NULL, rev_time TEXT, author TEXT, message TEXT,

@@ -765,3 +765,45 @@ architecture names Roaring bitmaps, which would add a dependency before any set 
   and it gives no `covers` edge and no coverage link or status until the test is measured again. Rows
   from before this addendum have no hash and are stale. Rules out re-mapping old lines onto new
   content: measuring again is the only way back.
+
+## ADR-35 Calls seen during pytest coverage runs confirm call edges
+
+Status: accepted 2026-12-11, by the owner's choice of runtime call tracing as confirming evidence in
+Phase 2 (IDX-03, IDX-05, IDX-07).
+
+**Problem.** Static calls are low or medium confidence until Jedi confirms them, and a call through
+`getattr`, a callback or a dictionary of functions has no static edge at all. The architecture's
+runtime tier comes only from stack traces (error tracing, a later phase). A test run sees the calls
+that really happen, but tracing every call is costly, and the trace has to be tied to symbols that keep
+changing.
+
+**Decision.**
+- The pytest plugin records calls only while it measures coverage (a `tests.coverage` job, already an
+  opt-in run with a tracer): a `sys.setprofile` and `threading.setprofile` hook keeps each distinct
+  call whose caller and callee code both lie in project files outside environments, as the caller's
+  code (file, first line, name), the call's line and the callee's code. Test code counts. Frozen and
+  generated code (no real file) does not. The adapter returns them from `observed_calls(project)`, an
+  optional method of the TestAdapter interface.
+- state.db keeps them (`observed_calls`, version 4), each with the content hash each of its two files
+  had on disk after the run. A call seen again takes the newer run; a row whose caller file no longer
+  matches the index is dropped on the next write.
+- On every index pass, discovery and coverage job, as for `covers` edges (ADR-34), each row whose two
+  files still have the content it was seen against becomes `calls` evidence, resolver `runtime`,
+  confidence high: from the innermost function, method, test or module around the call's line to the
+  function, method or test whose span starts at the callee's first line with its name (spans start at
+  decorators, as code objects do). It confirms the static edge, or is a new edge when there is none.
+  A higher-confidence edge is never disputed by Jedi.
+- Runtime evidence does not count as a site: `site_count` leaves it out, and a reference list shows it
+  only for an edge with no other evidence.
+
+**Consequences.**
+- A call that ran is confirmed until either file changes; the next coverage run confirms it again.
+  Calls through code outside the project (a `functools.wraps` wrapper, a library callback) are not
+  seen, since one side of the frame pair is not project code. Class bodies run at import are not calls.
+- The profile hook slows a coverage run; a plain test run is unchanged.
+- JavaScript and C++ test runs see no calls yet; their adapters have no `observed_calls`.
+- Rules out keeping runtime evidence only in index.db, which is rebuilt on any schema change: like
+  coverage, it is measured at a cost.
+- Addendum to ADR-34 addendum 3: coverage of a file the run saw with other content than the index has
+  (edited after the last index pass) is stored without a hash, so it is stale from the start.
+
