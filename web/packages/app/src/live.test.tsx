@@ -250,6 +250,8 @@ describe("index pass", () => {
       ["notes", "w1", { id: "py:a.py:f" }],
       // Clusters are computed again from the new index (ADPT-01).
       ["clusters", "w1"],
+      // Bookmarks may follow their code or lose it in a pass (ADPT-08).
+      ["bookmarks", "w1", {}],
     ];
     for (const k of keys) client.setQueryData(k, {});
     applyEvent(client, {
@@ -293,6 +295,27 @@ describe("node style events", () => {
       type: "node_style.changed",
       workspace: "w1",
       data: { symbols: ["py:a.py:f"] },
+    });
+    expect([client.getQueryState(mine)?.isInvalidated, client.getQueryState(other)?.isInvalidated]).toEqual([
+      true,
+      false,
+    ]);
+  });
+});
+
+describe("bookmark events", () => {
+  it("marks the workspace's bookmarks stale when one follows its code or loses it (ADPT-08)", () => {
+    const client = new QueryClient();
+    const mine = ["bookmarks", "w1", { category: "Docs" }];
+    const other = ["bookmarks", "w2", {}];
+    client.setQueryData(mine, {});
+    client.setQueryData(other, {});
+    applyEvent(client, {
+      seq: 1,
+      at: "2026-12-11T00:00:00Z",
+      type: "bookmark.anchor_changed",
+      workspace: "w1",
+      data: { bookmarks: ["b1"] },
     });
     expect([client.getQueryState(mine)?.isInvalidated, client.getQueryState(other)?.isInvalidated]).toEqual([
       true,

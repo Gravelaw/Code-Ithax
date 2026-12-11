@@ -5,6 +5,7 @@ import { type ReactNode, useRef, useState } from "react";
 import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { type Edge, KIND_TAG, RELATIONS, type SymbolDetail } from "../../model.ts";
+import { BookmarkButton } from "../bookmarks/BookmarkParts.tsx";
 import { type Mark, NoteMark, useNoteMarks } from "../notes/marks.tsx";
 import { SymbolNotes } from "../notes/NoteParts.tsx";
 import { StyleLabel, StylePanel, useNodeStyles } from "../styles/NodeStyles.tsx";
@@ -319,6 +320,7 @@ export function SymbolInspector({
           {s.qualname}
           <StyleLabel style={styles.get(s.id)} />
         </h2>
+        <BookmarkButton key={s.id} ws={ws} id={s.id} />
         <OpenInEditor ws={ws} target={{ id: s.id }} />
       </div>
       <Tabs className="cx-tabs">
