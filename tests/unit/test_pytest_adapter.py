@@ -295,3 +295,14 @@ def test_a_chosen_run_that_fails_as_a_whole_reports_each_test(tmp_path: Path) ->
     got = list(adapter.run(SubProject(root, ".", "python"), tests, RunOptions()))
     assert [r.status for r in got] == ["error", "error"]
     assert all("not_a_module_anywhere" in (r.stack or "") for r in got)
+
+
+def test_a_long_selection_runs_only_the_chosen_tests(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import codeithax.tests_sub.adapters.pytest_adapter as mod
+
+    monkeypatch.setattr(mod, "_ARGS_LIMIT", 0)  # every selection is "too long" for the command line
+    root = make_project(tmp_path / "p")
+    adapter = PytestAdapter(venv_python(root))
+    tests = [Case("test_calc.py::test_add", "pytest", ""), Case("test_calc.py::TestCalc::test_zero", "pytest", "")]
+    got = {r.test_id: r.status for r in adapter.run(SubProject(root, ".", "python"), tests, RunOptions())}
+    assert got == {"test_calc.py::test_add": "passed", "test_calc.py::TestCalc::test_zero": "passed"}

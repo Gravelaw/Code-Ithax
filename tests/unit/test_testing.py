@@ -187,3 +187,20 @@ def test_a_chosen_run_that_fails_stores_the_output_per_test(project: Path, servi
     assert services.job_status(wid, run)["state"] == "done"
     (row,) = services.list_tests(wid, last="error")["items"]
     assert row["id"] == "pytest:test_calc.py::test_add" and row["last_message"].startswith("No result")
+
+
+def test_a_queued_job_checks_trust_again_when_it_starts(project: Path, services: Services) -> None:
+    from types import SimpleNamespace
+
+    from codeithax.runner.jobs import JobFailed
+    from codeithax.services import testing
+
+    set_trusted(project, True)
+    wid = str(services.open_workspace(project)["id"])
+    ws = services.workspaces.get(wid)
+    set_trusted(project, False)  # withdrawn after the job was asked for
+    ctx = SimpleNamespace(job_id="j", cancelled=lambda: False, progress=lambda *a, **k: None)
+    for start in (lambda: testing.discover(ws, ctx), lambda: testing.run(ws, ctx, services.bus, None)):  # type: ignore[arg-type]
+        with pytest.raises(JobFailed) as e:
+            start()
+        assert e.value.cause == "untrusted"
