@@ -52,6 +52,7 @@ const VERB: Record<string, string> = {
   precise: "Checking calls with Jedi",
   "tests.discover": "Finding tests",
   "tests.run": "Running tests",
+  "tests.coverage": "Measuring coverage",
 };
 
 /** One phrase for a running job: what it does, how far it is, and why it started. */
@@ -183,7 +184,7 @@ export function applyEvent(
     });
     if (unknown) unknownJob?.(ws, id);
     if (ENDED.has(ev.type))
-      for (const key of ["files", "tests", "test-status", "tests-for", "test-links"])
+      for (const key of ["files", "tests", "test-status", "tests-for", "test-links", "test-coverage"])
         void client.invalidateQueries({ queryKey: [key] });
   }
 }
