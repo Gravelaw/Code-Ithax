@@ -2559,6 +2559,47 @@
         ],
         "type": "object"
       },
+      "SymbolBlockOut": {
+        "properties": {
+          "end_line": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "start_line": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "kind",
+          "start_line",
+          "end_line"
+        ],
+        "type": "object"
+      },
+      "SymbolBlocksOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SymbolBlockOut"
+            },
+            "type": "array"
+          },
+          "symbol_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol_id",
+          "items"
+        ],
+        "type": "object"
+      },
       "SymbolDetailOut": {
         "properties": {
           "callees": {
@@ -5860,6 +5901,53 @@
           }
         },
         "summary": "Symbol"
+      }
+    },
+    "/api/v1/ws/{ws}/symbol/blocks": {
+      "get": {
+        "description": "A symbol's inner blocks (if, for, while, do, try, with, match, switch) in source order, each with\nits block path (as in `<symbol id>/if[2]/for[1]`), kind and lines, read from the file now (ADR-49).",
+        "operationId": "symbol_blocks_api_v1_ws__ws__symbol_blocks_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SymbolBlocksOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Symbol Blocks"
       }
     },
     "/api/v1/ws/{ws}/symbol/calls": {

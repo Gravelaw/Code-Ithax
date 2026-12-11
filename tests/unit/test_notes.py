@@ -200,6 +200,10 @@ async def test_notes_over_rest_and_mcp(tmp_path: Path, services: Services) -> No
         assert c.get(f"/api/v1/ws/{wid}/notes/{nid}", headers=auth).status_code == 404
         assert c.post(f"/api/v1/ws/{wid}/notes", json={"symbol_id": weigh, "body": ""}, headers=auth).status_code == 400
         # on an inner block (ADR-49)
+        got = c.get(f"/api/v1/ws/{wid}/symbol/blocks", params={"id": weigh}, headers=auth).json()
+        assert got == {"symbol_id": weigh, "items": [{"path": "for[1]", "kind": "for", "start_line": 3, "end_line": 4}]}
+        nothing = make_id("py", "pkg/calc.py", "nothing")
+        assert c.get(f"/api/v1/ws/{wid}/symbol/blocks", params={"id": nothing}, headers=auth).status_code == 404
         r = c.post(f"/api/v1/ws/{wid}/notes", json={"symbol_id": f"{weigh}/for[1]", "body": "Loop"}, headers=auth)
         assert r.status_code == 201 and (r.json()["block_path"], r.json()["block_lines"]) == ("for[1]", [3, 4])
         bid = r.json()["id"]

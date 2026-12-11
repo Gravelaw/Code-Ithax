@@ -1441,4 +1441,5 @@ history is slow, so it cannot be redone on every request, and it must not run th
   definition starts at the symbol's column is used. A shared file holds a block's path and text but
   not its lines, which change with every edit above it: reading a file keeps the note's own lines when
   the path holds, else they are unknown (`block_lines` null) until the next pass places it. A change of
-  lines alone publishes `note.anchor_changed`, so clients refresh `block_lines`.
+  lines alone publishes `note.anchor_changed`, so clients refresh `block_lines`. `GET /symbol/blocks?id=`
+  lists a symbol's blocks (path, kind, lines) for the web app to offer them.

@@ -65,6 +65,24 @@ def _blocks(ws: Workspace, sym: SymbolRow) -> list[Block]:
     return blocks(sym.lang, sym.path, src, sym.start_line, sym.end_line, sym.start_col, inner)
 
 
+def symbol_blocks(ws: Workspace, symbol_id: str) -> dict[str, Any]:
+    """The inner blocks of a symbol the index holds, in source order, each with its path, kind and lines:
+    what a note on a block can be put on (ADR-49)."""
+    sym = ws.store.get_symbol(symbol_id)
+    if sym is None:
+        raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
+    items = [
+        {
+            "path": b.path,
+            "kind": b.path.rsplit("/", 1)[-1].split("[")[0],
+            "start_line": b.start_line,
+            "end_line": b.end_line,
+        }
+        for b in _blocks(ws, sym)
+    ]
+    return {"symbol_id": symbol_id, "items": items}
+
+
 def _block(b: Block) -> dict[str, Any]:
     return {"path": b.path, "text": b.text, "start": b.start_line, "end": b.end_line}
 

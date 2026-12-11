@@ -1092,6 +1092,11 @@ class Services:
             notes_share.export(ws, note["id"])
         return note
 
+    def symbol_blocks(self, wid: str, symbol_id: str) -> dict[str, Any]:
+        """A symbol's inner blocks with their paths, kinds and lines, for notes on blocks (ADR-49)."""
+        self._check_id(symbol_id)
+        return notes.symbol_blocks(self.workspaces.get(wid), symbol_id)
+
     def get_note(self, wid: str, note_id: str) -> dict[str, Any]:
         return notes.get(self.workspaces.get(wid), note_id)
 
