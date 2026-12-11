@@ -33,7 +33,12 @@ export function Shell() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [rail, setRail] = useState<HTMLElement | null>(null);
   const hello = useHello();
-  const { workspace: ws, isSuccess: workspacesLoaded, isError: workspacesFailed } = useWorkspace(hello.isSuccess);
+  const {
+    workspace: ws,
+    data: workspaces,
+    isSuccess: workspacesLoaded,
+    isError: workspacesFailed,
+  } = useWorkspace(hello.isSuccess);
   const events = useContext(EventsContext);
   useLiveEvents(
     api,
@@ -118,7 +123,7 @@ export function Shell() {
           <kbd className="cx-kbd">{paletteKey}</kbd> Commands
         </span>
       </footer>
-      {ws && hello.isSuccess && <Approvals ws={ws.id} />}
+      {workspaces && hello.isSuccess && <Approvals workspaces={workspaces} />}
       <CommandPalette isOpen={paletteOpen} onOpenChange={setPaletteOpen} />
     </div>
   );
