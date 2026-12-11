@@ -85,9 +85,10 @@ combined graph and code view in the browser app (ADPT-06, #97).
    `get_test_stats`, `get_test_history`; #147). Stats snapshots per commit and their trend (STATS-08,
    ADR-42, state.db version 8; `GET /stats/trend`, MCP `get_stats_trend`; #151). Health counts (STATS-07, ADR-44: import cycles,
    unused functions, unreadable files, notes needing review; `GET /stats/health`, MCP
-   `get_project_health`; #154). Phase 3 notes, in review: notes on symbols kept on them by ID,
+   `get_project_health`; #154). Phase 3 notes: notes on symbols kept on them by ID,
    fingerprint and text likeness after every pass, needs-review, filters (NOTE-01, -02, -03, -06;
-   ADR-45; REST `/notes`, MCP `list_notes`) with the #154 minors. Next: git sharing as
+   ADR-45; REST `/notes`, MCP `list_notes`; #157). In review: the #157 minors (re-anchoring under the
+   index lock, peers left out of the likeness step, state.db version 9). Next: git sharing as
    `.codeithax/notes` JSON files (NOTE-04) and MCP `add_note` under the agent policy; notes on inner
    blocks; then labels and bookmarks (ADPT-07/08). Calls seen in JS and C++ runs stay optional (G2 asks
    only for pytest's). The JavaScript and C++ test adapters are other lanes' work, on the same interface.
