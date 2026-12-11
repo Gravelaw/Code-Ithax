@@ -1,0 +1,18 @@
+[
+  {
+    "name": "adds %i",
+    "file": "/work/proj/each/adds.test.js",
+    "location": {
+      "line": 1,
+      "column": 19
+    }
+  },
+  {
+    "name": "adds negative numbers",
+    "file": "/work/proj/each/adds.test.js",
+    "location": {
+      "line": 2,
+      "column": 1
+    }
+  }
+]

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path, PurePath, PurePosixPath
 from typing import Any
@@ -22,13 +23,14 @@ class Command:
     """One runner invocation. `report` is the file the runner writes its JSON to (relative to
     the scratch folder the caller passes in), `coverage_dir` the folder for coverage-final.json.
     `env` is added to the caller's filtered environment: CI=true stops watch mode, prompts and
-    snapshot writes in all three runners."""
+    snapshot writes in all three runners; NO_COLOR and FORCE_COLOR=0 keep colour codes out of
+    the output that errors quote and that names a file which failed to load."""
 
     argv: list[str]
     cwd: Path
     report: Path | None = None
     coverage_dir: Path | None = None
-    env: dict[str, str] = field(default_factory=lambda: {"CI": "true"})
+    env: dict[str, str] = field(default_factory=lambda: {"CI": "true", "NO_COLOR": "1", "FORCE_COLOR": "0"})
 
 
 def load_json(raw: bytes | str) -> Any:
@@ -201,8 +203,9 @@ def uses(root: Path, package: str, configs: tuple[str, ...]) -> bool:
     return any((root / c).is_file() for c in configs)
 
 
-class RunnerMissing(LookupError):
-    """The project has no copy of the runner. Code-Ithax never installs or downloads one."""
+class RunnerMissing(RuntimeError):
+    """The project has no copy of the runner. Code-Ithax never installs or downloads one. A
+    RuntimeError, as a run that cannot start is for the TestAdapter contract (ADR-32)."""
 
 
 def bin_argv(root: Path, package: str, top: Path | None = None) -> list[str]:
@@ -225,10 +228,14 @@ def bin_argv(root: Path, package: str, top: Path | None = None) -> list[str]:
     raise RunnerMissing(f"{package} is not installed in this project (node_modules/{package})")
 
 
-def matches(case: TestCase, result_id: str) -> bool:
-    """True when a reported test is `case` or one row of it, when `case` is a test.each template."""
+def matches(case: TestCase, result_id: str, known: Collection[str] = ()) -> bool:
+    """True when a reported test is `case` or one row of it, when `case` is a test.each template.
+    A result that is itself a discovered test (`known`, the discovered IDs) is never a row of
+    another: `adds %i` must not absorb a sibling `adds negative numbers`."""
     if result_id == case.id:
         return True
+    if result_id in known:
+        return False
     prefix = case.file + "::"
     rx = re.compile(name_pattern([titles_of(case)], seps=(TITLE_SEP,)))
     return result_id.startswith(prefix) and rx.match(result_id[len(prefix) :]) is not None
@@ -237,7 +244,7 @@ def matches(case: TestCase, result_id: str) -> bool:
 _RANK = {"error": 3, "failed": 2, "passed": 1, "skipped": 0}
 
 
-def select(results: list[TestResult], wanted: list[TestCase]) -> list[TestResult]:
+def select(results: list[TestResult], wanted: list[TestCase], known: Collection[str] = ()) -> list[TestResult]:
     """The results for the tests that were asked for, one each, in the order asked.
 
     A name filter reports the file's other tests as skipped, so those are dropped. A test.each
@@ -247,7 +254,7 @@ def select(results: list[TestResult], wanted: list[TestCase]) -> list[TestResult
     by_id = {r.test_id: r for r in results}
     out: list[TestResult] = []
     for case in wanted:
-        hits = [by_id[case.id]] if case.id in by_id else [r for r in results if matches(case, r.test_id)]
+        hits = [by_id[case.id]] if case.id in by_id else [r for r in results if matches(case, r.test_id, known)]
         if not hits and case.file in by_id:  # the whole file failed to load
             broken = by_id[case.file]
             hits = [TestResult(case.id, "error", 0, broken.message, broken.stack)]
@@ -265,3 +272,20 @@ def select(results: list[TestResult], wanted: list[TestCase]) -> list[TestResult
             )
         )
     return out
+
+
+# A source path with a line number in runner output: Vite's `File: /p/a.test.ts:1:0`, a stack
+# frame `(/p/a.spec.js:1:7)`, Node's syntax error header `/p/a.spec.js:1`, or a file:// URL.
+_SOURCE_AT = re.compile(r"(?:file://)?((?:/|[A-Za-z]:[\\/])[^\s()'\"]+?\.[cm]?[jt]sx?):\d+")
+
+
+def failing_files(output: str, root: Path) -> list[str]:
+    """The project files the runner output names, in order and once each, outside node_modules:
+    first the file that failed to load, then those down its stack (the test file that imported
+    it, when it is a source module)."""
+    seen: list[str] = []
+    for m in _SOURCE_AT.finditer(output):
+        rel = rel_path(m.group(1), root)
+        if rel is not None and rel not in seen:
+            seen.append(rel)
+    return seen

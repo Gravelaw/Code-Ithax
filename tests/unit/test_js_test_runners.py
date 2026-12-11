@@ -227,7 +227,7 @@ def test_vitest_commands() -> None:
     cases = v.parse_discovery(report("vitest-list.json"), PROJ)
     disc = v.discover_command(PROJ, SCRATCH)
     assert disc.argv[-2:] == ["list", f"--json={SCRATCH / 'report.json'}"]
-    assert disc.report == SCRATCH / "report.json" and disc.cwd == PROJ.root and disc.env == {"CI": "true"}
+    assert disc.report == SCRATCH / "report.json" and disc.cwd == PROJ.root and disc.env["CI"] == "true"
     run = v.run_command(PROJ, cases[:2], SCRATCH)
     assert run.argv[-1] == F and "--reporter=json" in run.argv and f"--outputFile={SCRATCH / 'report.json'}" in run.argv
     pattern = run.argv[run.argv.index("-t") + 1]
@@ -388,3 +388,39 @@ def test_a_missing_runner_is_never_downloaded(tmp_path: Path) -> None:
     _install(app, "mocha", {"other": "./x.js"}, "x.js")  # no bin entry named after the package
     with pytest.raises(RunnerMissing):
         bin_argv(app, "mocha", ws)
+
+
+# Review minors from #94
+
+
+def test_a_template_does_not_absorb_a_sibling_test_that_fits_its_placeholders() -> None:
+    # Real Vitest 5.1: `-t '^(?:adds .*?)$'` for the template `adds %i` also ran the failing
+    # sibling `adds negative numbers` (tests/fixtures/js_tests/project/each/adds.test.js).
+    v = Vitest()
+    cases = v.parse_discovery(report("vitest-each-list.json"), PROJ)
+    template, sibling = cases
+    assert (template.name, sibling.name) == ("adds %i", "adds negative numbers")
+    known = {c.id for c in cases}
+    raw = report("vitest-each-run.json")
+    (res,) = v.parse_results(raw, PROJ, [template], known)
+    assert (res.status, res.message) == ("passed", None)
+    assert not v.ran_alone(raw, PROJ, template, known)
+    # Without the discovered IDs the sibling reads as a row: why the wrapper passes them.
+    assert v.parse_results(raw, PROJ, [template])[0].status == "failed"
+    assert v.parse_results(raw, PROJ, [sibling], known)[0].status == "failed"
+
+
+def test_a_mocha_hook_failure_fails_the_tests_it_blocked_with_its_error() -> None:
+    # Real Mocha 12 (project/mh/hook.spec.js): a throwing beforeEach in "h" reports only the
+    # hook; "h t" and "h u" never run, "ok v" passes.
+    m = Mocha()
+    f = "mh/hook.spec.js"
+    cases = [Case(id=f"{f}::{t}", framework="mocha", file=f, name=t) for t in ("h t", "h u", "ok v")]
+    results = m.parse_results(report("mocha-hook.json"), PROJ, cases)
+    assert [r.status for r in results] == ["error", "error", "passed"]
+    assert results[0].message == 'h "before each" hook for "t": setup broke'
+    assert results[1].message == results[0].message
+    assert results[0].stack is not None and "hook.spec.js:2" in results[0].stack
+    # A test outside the hook's suite that went unreported is still "did not report".
+    other = Case(id=f"{f}::okay w", framework="mocha", file=f, name="okay w")
+    assert m.parse_results(report("mocha-hook.json"), PROJ, [other])[0].message == "mocha did not report this test"
