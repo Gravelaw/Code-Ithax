@@ -16,15 +16,16 @@ from codeithax.graph.clusters import KEEP_ID, Cluster, cluster_files, input_key
 from codeithax.store.repo import ClusterOverride, ClusterRow, Store
 
 KINDS = (EdgeKind.CALLS, EdgeKind.IMPORTS, EdgeKind.INHERITS)  # as the module graph counts them
-_LOCKS: weakref.WeakKeyDictionary[Store, threading.Lock] = weakref.WeakKeyDictionary()
+_LOCKS: weakref.WeakKeyDictionary[Store, threading.RLock] = weakref.WeakKeyDictionary()
 _LOCKS_LOCK = threading.Lock()
 NAME_MAX = 200
 
 
-def _lock(store: Store) -> threading.Lock:
-    """One computation at a time per store; a second caller then finds them stored."""
+def _lock(store: Store) -> threading.RLock:
+    """One computation or change at a time per store; a second caller then finds them stored. Reentrant,
+    so a change computes the clusters and writes its override under one hold."""
     with _LOCKS_LOCK:
-        return _LOCKS.setdefault(store, threading.Lock())
+        return _LOCKS.setdefault(store, threading.RLock())
 
 
 def _overlap(a: tuple[str, ...], b: tuple[str, ...]) -> float:
@@ -89,15 +90,19 @@ def ensure(store: Store) -> list[ClusterRow]:
 
 
 def _apply(store: Store, rows: list[ClusterRow], overrides: list[ClusterOverride]) -> list[ClusterRow]:
-    """The user's names and pins on the computed clusters. A pinned cluster keeps its id; a renamed one
-    is the cluster that shares most of its files (at least half, as ids are kept), and the rename moves
-    with it. A rename that matches no cluster is kept, unshown, until one does."""
+    """The user's names and pins on the computed clusters. A pinned cluster keeps its id, and so does a
+    renamed one while a cluster has it; otherwise a rename goes to the cluster that shares most of its
+    files (at least half, as ids are kept) and moves with it. A rename that matches no cluster is kept,
+    unshown, until one does."""
     by_id = {r.id: i for i, r in enumerate(rows)}
     claimed: set[int] = set()
     out = list(rows)
-    for o in sorted(overrides, key=lambda o: (not o.pinned, o.id)):
-        if o.pinned:
-            i = by_id.get(o.id)
+    # First every override whose cluster kept its id, then renames by the files they share.
+    first = [o for o in overrides if o.id in by_id]
+    rest = sorted((o for o in overrides if o.id not in by_id and not o.pinned), key=lambda o: o.id)
+    for o in [*sorted(first, key=lambda o: o.id), *rest]:
+        if o.id in by_id:
+            i: int | None = by_id[o.id]
         else:
             best = max(
                 (
@@ -124,22 +129,20 @@ def change(store: Store, cluster_id: str, name: str | None = None, pinned: bool 
         name = " ".join(name.split())
         if len(name) > NAME_MAX:
             raise CodeIthaxError("bad_request", f"a cluster name has at most {NAME_MAX} characters")
-    rows = ensure(store)
-    row = next((r for r in rows if r.id == cluster_id), None)
-    if row is None:
-        raise CodeIthaxError("not_found", f"no cluster {cluster_id!r}")
-    with _lock(store):
+    with _lock(store):  # the override is read under the same hold as the clusters it was applied to
+        row = next((r for r in ensure(store) if r.id == cluster_id), None)
+        if row is None:
+            raise CodeIthaxError("not_found", f"no cluster {cluster_id!r}")
         old = next((o for o in store.cluster_overrides() if o.id == cluster_id), None)
-        current = old.name if old else None
         new = ClusterOverride(
             cluster_id,
             row.subproject,
-            current if name is None else (name or None),
+            (old.name if old else None) if name is None else (name or None),
             (old.pinned if old else False) if pinned is None else pinned,
             row.members,
         )
         store.put_cluster_override(new)
-    return next(r for r in ensure(store) if r.id == cluster_id)
+        return next(r for r in ensure(store) if r.id == cluster_id)
 
 
 def stored(store: Store) -> list[ClusterRow]:

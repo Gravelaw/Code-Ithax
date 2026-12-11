@@ -1337,7 +1337,13 @@ history is slow, so it cannot be redone on every request, and it must not run th
     follows a cluster that drifts slowly or gets a new id after a rebuild. One that matches no cluster
     is kept, unshown, until one does.
   - `/clusters` and `level=cluster` nodes show the user's name as `name`, with `auto_name`, `renamed`
-    and `pinned` on `/clusters`. MCP `list_clusters` reads them; agents cannot rename or pin.
+    and `pinned` on `/clusters`. MCP `list_clusters` reads them; agents cannot rename or pin. The tool
+    replaces the `codeithax://clusters` resource the spec listed: like every other read it takes a
+    `path_prefix`, and the server offers no resources yet.
+  - Addendum (review of #163): an override whose cluster kept its id takes that cluster before any
+    rename is matched by files, so when two renamed clusters merge the one whose id survives keeps its
+    name. A change computes the clusters and reads and writes its override under one hold of the
+    store's (reentrant) cluster lock, so no other request moves the rename in between.
   - Symbol names are part of the input digest too, so a rename of symbols with the same links names the
     cluster again (the stored names were stale before). Cluster computation locks per store, not per
     process. These come from ADR-43's review.
