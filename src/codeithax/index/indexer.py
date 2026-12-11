@@ -275,7 +275,8 @@ def index_workspace(
     # tsconfig paths, workspace packages or C++ include folders changed: any import may differ
     remap = js_text != stored_js or cpp_text != stored_cpp
     js, cpp = JsConfig.from_json(js_text), CppConfig.from_json(cpp_text)
-    report.resolved = resolve_imports(store, None if layout or remap else written, js, cpp) + store.resolve_pending()
+    partial = None if layout or remap else written
+    report.resolved = resolve_imports(store, partial, js, cpp) + store.resolve_pending(partial)
     for key, text, stored in (("js_config", js_text, stored_js), ("cpp_config", cpp_text, stored_cpp)):
         if text is not None and text != stored:
             store.set_index_meta(key, text)  # after resolving, so a pass killed before repeats it

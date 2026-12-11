@@ -5,7 +5,9 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
+import { ApiContext } from "../api.tsx";
 import { shareSeries } from "./Stats.tsx";
+import { TestStats } from "./TestStats.tsx";
 
 const lang = (l: string, code: number, share: number) => ({
   lang: l,
@@ -202,5 +204,47 @@ describe("shareSeries", () => {
     expect(series.map((s) => s.label)).toEqual(["a", "b", "c", "d", "Other"]);
     expect(series[0]?.color).toBe("var(--chart-1)");
     expect(series[4]?.share).toBeCloseTo(0.1);
+  });
+
+  it("starts another workspace's test stats afresh: no folder, none of the last one's numbers", async () => {
+    const user = userEvent.setup();
+    let releaseW2: () => void = () => {};
+    const fetch = (async (req: Request) => {
+      const url = new URL(req.url);
+      if (url.pathname.startsWith("/api/v1/ws/w2/")) await new Promise<void>((go) => (releaseW2 = go));
+      const prefix = url.searchParams.get("prefix") ?? "";
+      const w1 = url.pathname.startsWith("/api/v1/ws/w1/");
+      const body = {
+        path_prefix: prefix,
+        tests: { passed: w1 ? 7 : 1, failed: 0, skipped: 0, error: 0, none: 0, broken: 0 },
+        functions: w1 ? 40 : 4,
+        tested: w1 ? 30 : 1,
+        function_share: w1 ? 0.75 : 0.25,
+        measured_files: 0,
+        executable: 0,
+        reached: 0,
+        line_share: null,
+      };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    }) as unknown as typeof globalThis.fetch;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const api = createApiClient({ baseUrl: "http://127.0.0.1:1", fetch });
+    const view = (ws: string) => (
+      <QueryClientProvider client={client}>
+        <ApiContext.Provider value={api}>
+          <TestStats ws={ws} />
+        </ApiContext.Provider>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view("w1"));
+    const field = screen.getByRole("searchbox", { name: "Folder or file" });
+    await user.type(field, "app{Enter}");
+    expect(await screen.findByText("30 of 40 under app")).toBeTruthy();
+    rerender(view("w2"));
+    // While w2 loads, w1's numbers are gone and the folder is cleared.
+    expect(screen.queryByText("30 of 40 under app")).toBeNull();
+    expect((screen.getByRole("searchbox", { name: "Folder or file" }) as HTMLInputElement).value).toBe("");
+    releaseW2();
+    expect(await screen.findByText("1 of 4 in the project")).toBeTruthy();
   });
 });
