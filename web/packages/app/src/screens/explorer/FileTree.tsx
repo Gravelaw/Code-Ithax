@@ -9,7 +9,12 @@ import { type NodeStyle, StyleLabel, useNodeStyles } from "../styles/NodeStyles.
 import { type Filters, NO_FILTERS, showsSymbol } from "./FocusFilters.tsx";
 
 /** Open notes by symbol and path, for the markers on tree rows (NOTE-05). */
-const MarksContext = createContext<Marks>({ symbols: new Map(), paths: new Map() });
+const MarksContext = createContext<Marks>({
+  symbols: new Map(),
+  heads: new Map(),
+  blockLines: new Map(),
+  paths: new Map(),
+});
 /** Custom labels, colours and tooltips by symbol, for symbol rows (ADPT-07). */
 const StylesContext = createContext<Map<string, NodeStyle>>(new Map());
 

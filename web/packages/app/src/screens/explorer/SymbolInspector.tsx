@@ -177,11 +177,15 @@ function SourceView({ ws, symbol, onSelect }: { ws: string; symbol: SymbolDetail
     lineMarks.set(line, was ? { open: was.open + m.open, review: was.review + m.review } : m);
   };
   for (const s of (outline.data?.items ?? []).flatMap((i) => [i, ...i.children])) {
-    const m = marks.symbols.get(s.id);
+    const m = marks.heads.get(s.id);
     if (m && s.id !== symbol.id) put(s.start_line, m);
   }
-  const own = marks.symbols.get(symbol.id);
+  const own = marks.heads.get(symbol.id);
   if (own) put(symbol.start_line, own);
+  // Notes on inner blocks sit at the block's first line (ADR-49).
+  for (const [line, m] of marks.blockLines.get(symbol.path) ?? []) {
+    if (line >= symbol.start_line && line <= symbol.end_line) put(line, m);
+  }
   if (source.isError) {
     return (
       <>

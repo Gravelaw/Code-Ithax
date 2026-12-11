@@ -1,5 +1,5 @@
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button, ToggleButton } from "react-aria-components";
 import { useWorkspace } from "../workspace.ts";
 import { BookmarkView, useBookmarks } from "./bookmarks/BookmarkParts.tsx";
@@ -28,6 +28,11 @@ export function BookmarksScreen() {
   // Every category, whatever the filters, for the Category choice and the editor's suggestions.
   const all = useBookmarks(ws, {});
   const categories = all.data?.categories ?? [];
+  // A category no bookmark has any more (its last one changed or went) stops filtering the list.
+  const gone = Boolean(category && all.data && !categories.includes(category));
+  useEffect(() => {
+    if (gone) setCategory("");
+  }, [gone]);
   const items = marks.data?.items ?? [];
   // The selected bookmark stays in the inspector while the filters leave it out.
   const chosen = items.find((b) => b.id === selected) ?? all.data?.items.find((b) => b.id === selected);

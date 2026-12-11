@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { localDate } from "../explorer/History.tsx";
+import { MoveTo } from "./MoveTo.tsx";
 
 export type Note = components["schemas"]["NoteOut"];
 export type NoteFilters = {
@@ -61,7 +62,7 @@ export function useNoteWrites(ws: string) {
     onSuccess: done,
   });
   const change = useMutation({
-    mutationFn: async (v: { id: string; body?: string; tags?: string[]; status?: string }) => {
+    mutationFn: async (v: { id: string; body?: string; tags?: string[]; status?: string; symbol_id?: string }) => {
       const { id, ...body } = v;
       return must(
         (await api.PATCH("/api/v1/ws/{ws}/notes/{note_id}", { params: { path: { ws, note_id: id } }, body })).data,
@@ -166,8 +167,23 @@ export function NoteView({
   const navigate = useNavigate();
   const { change, remove } = useNoteWrites(ws);
   const [editing, setEditing] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const error = change.error?.message ?? remove.error?.message;
+  if (moving)
+    return (
+      <>
+        <MoveTo
+          ws={ws}
+          what="note"
+          from={note.anchor_symbol}
+          busy={change.isPending}
+          onMove={(symbol_id) => change.mutate({ id: note.id, symbol_id }, { onSuccess: () => setMoving(false) })}
+          onCancel={() => setMoving(false)}
+        />
+        {change.error && <p role="alert">Could not move the note. {change.error.message}</p>}
+      </>
+    );
   if (editing)
     return (
       <NoteForm
@@ -210,9 +226,19 @@ export function NoteView({
           {note.anchor_state === "moved" ? ", which it followed after a move or rename" : ""}
         </p>
       )}
+      {note.block_path && (
+        // A note on an inner block (ADR-49): the block, and its lines as of the last index pass.
+        <p className="cx-faint">
+          On the block <span className="cx-mono">{note.block_path}</span>
+          {note.block_lines?.length === 2 ? `, lines ${note.block_lines[0]} to ${note.block_lines[1]}` : ""}
+        </p>
+      )}
       <div className="cx-actions">
         <Button className="cx-button" onPress={() => setEditing(true)}>
           Edit
+        </Button>
+        <Button className="cx-button" onPress={() => setMoving(true)}>
+          Move
         </Button>
         <Button
           className="cx-button"
