@@ -27,6 +27,7 @@ from collections.abc import Callable, Collection
 from typing import Any
 
 from codeithax.core.models import EdgeKind
+from codeithax.index.cpp_config import CppConfig
 from codeithax.index.js_config import JsConfig
 from codeithax.lang.javascript.adapter import module_name as js_module_name
 from codeithax.lang.python.adapter import module_name
@@ -102,11 +103,17 @@ class ModuleIndex:
 
 class IncludeIndex:
     """C++ files by path, for ``#include``. A quoted include (``"geo/vec.hpp"``) is first looked for next
-    to the including file; then either kind (``<geo/vec.hpp>`` too) is bound to the one project file whose
-    path ends with it, as an include folder (``-I``) would find it. Two files that both end with it are
-    ambiguous and never guessed; no file at all means a system or library header."""
+    to the including file. Then, when the compilation database names include folders (``CppConfig``), in
+    those: found in exactly one, it is bound; in more, it is ambiguous. An angle include (``<time.h>``)
+    goes no further, so a system header never lands on a project file of the same name. Without a
+    database, or for a quoted include not in its folders, the include is bound to the one project file
+    whose path ends with it, as an include folder (``-I``) would find it; without a database an angle
+    include must name a folder for that (``<geo/vec.hpp>``), since a bare ``<time.h>`` is most likely a
+    system header. Two files that both end with it are ambiguous and never guessed; no file at all means a
+    system or library header."""
 
-    def __init__(self, entries: list[tuple[str, int, int]]) -> None:
+    def __init__(self, entries: list[tuple[str, int, int]], config: CppConfig | None = None) -> None:
+        self.config = config or CppConfig()
         self.path_of = {file_id: path for path, _, file_id in entries}
         self.by_path = {path: sid for path, sid, _ in entries}
         self.by_suffix: dict[str, set[int]] = {}
@@ -124,6 +131,20 @@ class IncludeIndex:
             near = posixpath.normpath(posixpath.join(here, name))
             if near in self.by_path:
                 return self.by_path[near], True
+        if self.config.database:
+            # `-iquote` folders come before the others for a quoted include, as a compiler looks.
+            for folders in ([] if angle else self.config.quote, self.config.angle):
+                found = {
+                    self.by_path[p]
+                    for f in folders
+                    if (p := posixpath.normpath(posixpath.join(f, name))) in self.by_path
+                }
+                if found:
+                    return (next(iter(found)), True) if len(found) == 1 else (None, True)
+            if angle:
+                return None, False
+        elif angle and "/" not in name:
+            return None, False
         while name.startswith("../"):
             name = name[3:]
         hits = self.by_suffix.get(name, set())
@@ -206,7 +227,9 @@ def _decide(
         release.append(ref["id"])  # project code we could not follow: left to the name fallback
 
 
-def resolve_imports(store: Store, changed: Collection[str] | None = None, js: JsConfig | None = None) -> int:
+def resolve_imports(
+    store: Store, changed: Collection[str] | None = None, js: JsConfig | None = None, cpp: CppConfig | None = None
+) -> int:
     """Bind what the import tables can bind. Returns the number of references bound.
 
     ``changed`` lists the files whose facts were rewritten, when no file was added or removed; only the
@@ -235,8 +258,10 @@ def resolve_imports(store: Store, changed: Collection[str] | None = None, js: Js
     deps: list[tuple[int, int]] = []
     for ref in pending:
         if ref["lang"] == "cpp" and ref["kind"] == int(EdgeKind.IMPORTS):
-            includes = includes or IncludeIndex(store.module_symbols("cpp"))
-            _decide(ref, *includes.find(ref["file_id"], ref["name"]), bound, external, release)
+            includes = includes or IncludeIndex(store.module_symbols("cpp"), cpp)
+            found, project = includes.find(ref["file_id"], ref["name"])
+            # A file that includes itself (an include guard makes that harmless) gets no edge.
+            _decide(ref, None if found == ref["src"] else found, project, bound, external, release)
             continue
         namer = MODULE_NAMERS.get(ref["lang"])
         if namer is None:
