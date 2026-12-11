@@ -419,6 +419,16 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         and read at the raising line, no tests (TRACE-05, ADR-52). Computed when asked."""
         return await call(services.error_suspects, ws, error_id, limit)
 
+    @app.get("/api/v1/ws/{ws}/errors/{error_id}/graph", response_model=m.ErrorGraphOut)
+    async def error_graph(
+        ws: str, error_id: str, around: int = 5, min_confidence: str = "low", include_disputed: bool = False
+    ) -> dict[str, Any]:
+        """An error's path on the graph (TRACE-04, ADR-53): its mapped symbols from where the trace enters
+        the project to the one that raised it, joined by the index's call edges or, where the index has
+        none, by a call only the trace shows; and up to ``around`` (0 to 20) callers, data and tests beside
+        each path symbol."""
+        return await call(services.error_graph, ws, error_id, around, min_confidence, include_disputed)
+
     @app.delete("/api/v1/ws/{ws}/errors/{error_id}", status_code=204)
     async def delete_error(ws: str, error_id: str) -> Response:
         await call(services.delete_error, ws, error_id)

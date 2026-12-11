@@ -1636,8 +1636,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
     candidate's failing and passing tests (by their last result, from `coverage_links`, stale rows
     included) and `F` all tests whose last result is failed or error, given only when `f > 0`;
     `distance` 0.25, `1 / (1 + d)` with `d` its position among the path's distinct mapped symbols,
-    counted from the raising frame (the raising symbol 0, its direct caller 1; path symbols only); `changed` 0.15, when its file changed since its coverage was measured, or its
-    newest history row is newer than the last passing run of a test that ran it; `writes` 0.15; and
+    counted from the raising frame (the raising symbol 0, its direct caller 1; path symbols only);
+    `changed` 0.15, when its file changed since its coverage was measured, or its newest history row is newer than the last passing run of a test that ran it; `writes` 0.15; and
     `untested` 0.05, when no test is linked to it and none ran it. Ties go to the nearer symbol.
   - Suspects are computed when asked: `GET /errors/{id}/suspects?limit=` (1 to 50, default 20) and MCP
     `error_suspects`; `POST /errors` and MCP `trace_error` return the first five as `suspects`. Each
@@ -1647,3 +1647,30 @@ history is slow, so it cannot be redone on every request, and it must not run th
   stale. Weights are constants for now; per-workspace weights come with the settings screen. Without
   coverage and results the ranking rests on distance, writes and tests. Rules out: storing rankings
   (the `suspects` table stays empty), and LLM input to the score (TRACE-06 explains, it does not rank).
+
+## ADR-53 An error's path is drawn from its frames, joined by call edges or by calls only the trace shows
+
+- Status: accepted (2026-12-11).
+- Problem: TRACE-04 asks to draw an error's path on the graph, from the entry point to the function
+  that raised it, with the callers, data and tests around it. The focus graph (VIEW-02) walks edges
+  from one symbol and does not know which of them the error took; and a trace can show a call the
+  index lacks (a dynamic call, a callback), which must still be drawn.
+- Decision:
+  - The path is the error's mapped frames, outermost first; frames of one symbol in a row (a
+    generator expression, a lambda the index does not split out) merge into one step. The first step
+    is where the trace enters the project. A recursive symbol keeps the step it first appears at.
+  - Consecutive steps are joined by the index's `calls` edge between them when there is one, at any
+    confidence and even if disputed, since the trace proves it. Otherwise by an edge with `indexed`
+    false, `resolver` "trace", no confidence and the caller frame's line. No edge is stored:
+    runtime edges from traces are TRACE-08's work.
+  - Beside each path symbol come up to `around` (0 to 20, default 5) symbols of each role, at
+    `min_confidence` and with disputed edges only on request: `test` (tests or covers it), `caller`
+    (calls it, off the path) and `data` (variables it reads or writes). A symbol in two roles keeps the
+    first in that order. Strongest edges are kept first, then by ID; `truncated` says one was cut.
+  - Served as `GET /errors/{id}/graph` and MCP `error_graph`, computed on request like suspects
+    (ADR-52), with nodes and edges shaped like the focus graph's plus `role`, `step`, `line`,
+    `on_path` and `indexed`.
+- Consequences: the drawing follows the index as it is now: after a re-index, a symbol no longer in
+  the index leaves the path. Suspects are a separate call; the client marks them on the path. Rules
+  out: walking further than one step from the path (use the focus graph from any node), and storing
+  the path's runtime edges here.

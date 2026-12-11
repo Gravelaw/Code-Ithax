@@ -490,7 +490,16 @@ async def test_trace_error_over_rest_and_mcp(services: Services, py_small: Path)
             transport=httpx.ASGITransport(app=app), base_url=BASE, headers={"Authorization": f"Bearer {TOKEN}"}
         )
         assert (await remote.call("error_suspects", **args))["items"] == ranked["items"]
+        # the error path on the graph (TRACE-04), over REST and both MCP backends
+        drawn = c.get(f"/api/v1/ws/{wid}/errors/{err['id']}/graph", params={"around": 2}).json()
+        assert drawn["path"] == ["py:pkg/app.py:main", "py:pkg/app.py:total_area"]
+        assert [e["indexed"] for e in drawn["edges"] if e["on_path"]] == [True]
+        gargs = {"workspace": wid, "error_id": err["id"], "around": 2, "include_disputed": True}
+        assert await _tool(build_mcp(LocalBackend(services)), "error_graph", gargs) == drawn
+        assert await remote.call("error_graph", **gargs) == drawn
         await remote.client.aclose()
         assert c.get(f"/api/v1/ws/{wid}/errors/nope/suspects").status_code == 404
+        assert c.get(f"/api/v1/ws/{wid}/errors/nope/graph").status_code == 404
+        assert c.get(f"/api/v1/ws/{wid}/errors/{err['id']}/graph", params={"around": 21}).status_code == 400
         assert c.delete(f"/api/v1/ws/{wid}/errors/{err['id']}").status_code == 204
         assert c.get(f"/api/v1/ws/{wid}/errors/{err['id']}").status_code == 404

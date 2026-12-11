@@ -95,6 +95,7 @@ class RemoteBackend:
         "agent_add_note": ("POST", "/api/v1/ws/{workspace}/notes/agent-add"),
         "trace_error": ("POST", "/api/v1/ws/{workspace}/errors"),
         "error_suspects": ("GET", "/api/v1/ws/{workspace}/errors/{error_id}/suspects"),
+        "error_graph": ("GET", "/api/v1/ws/{workspace}/errors/{error_id}/graph"),
     }
     # Methods whose arguments go in a JSON body (test ids may hold commas).
     BODY: ClassVar[frozenset[str]] = frozenset(
@@ -642,6 +643,21 @@ def build_mcp(backend: Backend) -> MCPServer:
     )
     async def error_suspects(workspace: str, error_id: str, limit: int = 20) -> Any:
         return await backend.call("error_suspects", workspace=workspace, error_id=error_id, limit=limit)
+
+    @mcp.tool(
+        description="The path of a traced error (its id from trace_error) on the code graph: 'path' lists its "
+        "symbols from where the trace enters the project to the one that raised it. Path edges have "
+        "on_path true; indexed false marks a call only the trace shows. Beside each path symbol come up to "
+        "'around' (0 to 20) nodes of each role: caller (calls it, off the path), data (variables it reads or "
+        "writes) and test (tests or covers it)."
+    )
+    async def error_graph(
+        workspace: str, error_id: str, around: int = 5, min_confidence: str = "low", include_disputed: bool = False
+    ) -> Any:
+        return await backend.call(
+            "error_graph", workspace=workspace, error_id=error_id, around=around,
+            min_confidence=min_confidence, include_disputed=include_disputed,
+        )  # fmt: skip
 
     @mcp.tool(
         description="Lines no test reaches: for each application file under path_prefix (a folder or file; "

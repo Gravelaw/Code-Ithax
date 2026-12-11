@@ -1393,9 +1393,9 @@ class Store:
         each rename or move, those of the ID it had before (HIST-04), up to ``HISTORY_HOPS`` such steps."""
         out: list[HistoryRow] = []
         current, before = symbol_id, None
-        with self.tx() as c:
+        with self.snapshot():  # read-only: the reader, so it may run inside a caller's snapshot
             for _ in range(HISTORY_HOPS):
-                rows = c.execute(
+                rows = self._reader.execute(
                     """SELECT h.symbol_id, h.rev, h.rev_time, h.author, h.message, h.change, h.old_symbol_id,
                               COALESCE(h.lines_added, 0), COALESCE(h.lines_removed, 0), k.seq
                        FROM symbol_history h JOIN history_commits k ON k.rev = h.rev
