@@ -1499,6 +1499,20 @@ history is slow, so it cannot be redone on every request, and it must not run th
   are one entry. The redaction is pattern-based and can miss a secret in a form it does not know, or
   redact a value that only looks like one. Rules out: guessing a frame's file by its name alone, frames
   matched to symbols across files, and storing unredacted traces.
+- Addendum (Node stacks, TRACE-02): `errors/node.py` reads a Node or V8 stack as `err.stack` gives it
+  and as Node prints an uncaught error (source line and caret first): the `Type: message` block just
+  before the first `at` line (a `[ERR_CODE]` after the type is dropped), frames reversed to outermost
+  first; `file://` URLs become paths; `Object.foo` names `foo`, `new Foo` names `Foo`, `async run`
+  names `run`; an `eval` frame is left out and the frames around it are kept. Node's own modules
+  (`node:...`) are library frames. A `new Widget` frame keeps the innermost symbol when that is a
+  `constructor` of `Widget`; other frames still follow the moved-function rule above. Errors from
+  these stacks have `lang` `javascript`. The message head is in the block of non-empty lines just
+  above the frames (its first `...Error` line, else its first `Type: text` line); when that block has
+  none (a message may hold blank lines, as `assert`'s do), the nearest `...Error` line above it, never
+  past the caret under Node's source line. A last
+  frame ending ` {` (the error's properties follow) is kept, and each `[cause]: Type: message` is a
+  cause. Node 14's own modules (`internal/...`, not indexed) are library frames too. Not yet: source
+  maps for compiled TypeScript, the frames of a cause, C++ backtraces.
 
 ## ADR-51 Entry points are index facts; execution flows are walked over call edges on request
 

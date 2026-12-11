@@ -20,7 +20,7 @@ from typing import Any
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.logging import redact
 from codeithax.core.models import Confidence, EdgeKind
-from codeithax.errors import python
+from codeithax.errors import node, python
 from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import now
 
@@ -42,7 +42,7 @@ def _is_absolute(file: str) -> bool:
 def _library(file: str) -> bool:
     """A frame in an installed package, the standard library or code with no file (``<frozen ...>``,
     ``<string>``)."""
-    if file.startswith("<"):
+    if file.startswith(("<", "node:")):  # also Node's own modules (node:internal/...)
         return True
     parts = _norm(file).split("/")
     if _LIBRARY_PARTS & set(parts):
@@ -81,12 +81,19 @@ def _project_path(ws: Workspace, file: str, indexed: set[str]) -> str | None:
 
 
 def _symbol(ws: Workspace, path: str, line: int, name: str, named: dict[str, dict[str, list[str]]]) -> str | None:
-    """The innermost symbol whose lines hold ``line``. When that symbol is not the function the frame
-    names (a trace from an older or newer version of the file, whose lines have moved), the one symbol of
-    the file with that name, if there is exactly one."""
+    """The innermost symbol whose lines hold ``line`` (a JavaScript constructor for a ``new Class``
+    frame). When it is not the function the frame names (a trace from an older or newer version of
+    the file, whose lines have moved), the one symbol of the file with that name, if there is exactly
+    one."""
     around = ws.store.symbols_around(path, line)
     inner = around[-1] if around else None
-    if not name or name.startswith("<") or (inner is not None and inner.name == name):
+    # `new Widget` names the class whose constructor ran: keep the constructor.
+    ctor = (
+        inner is not None
+        and inner.name == "constructor"
+        and any(sym.id == inner.parent_id and sym.name == name for sym in around)
+    )
+    if not name or name.startswith("<") or ctor or (inner is not None and inner.name == name):
         return inner.id if inner else None
     if path not in named:
         named[path] = {}
@@ -110,6 +117,8 @@ def _frames(ws: Workspace, parsed: python.ParsedError) -> list[dict[str, Any]]:
         rel = _in_root(ws, f.file)  # only the part inside the root says library (.venv), not the root's own path
         library = _library(rel if rel is not None else f.file)
         path = None if library else _project_path(ws, f.file, indexed)
+        if path is None and f.file.startswith("internal/"):  # Node 14 and older print its own modules so
+            library = True
         symbol_id = None if path is None else _symbol(ws, path, f.line, f.name, named)
         out.append(
             {
@@ -172,14 +181,18 @@ def trace(ws: Workspace, text: str, source: str = "paste") -> dict[str, Any]:
         raise CodeIthaxError("bad_request", f"source must be one of {sorted(SOURCES)}")
     if len(text) > MAX_TRACE:
         raise CodeIthaxError("bad_request", f"a trace has at most {MAX_TRACE} characters")
-    parsed = python.parse(text)
+    lang = "python"
+    if (parsed := python.parse(text)) is None:
+        lang, parsed = "javascript", node.parse(text)
     if parsed is None:
-        raise CodeIthaxError("bad_request", "no Python traceback or pytest failure report found in the text")
+        raise CodeIthaxError(
+            "bad_request", "no Python traceback, pytest failure report or Node stack trace found in the text"
+        )
     frames = _frames(ws, parsed)
     err = {
         "id": uuid.uuid4().hex,
         "source": source,
-        "lang": "python",
+        "lang": lang,
         "error_type": parsed.type,
         "message": redact(parsed.message),
         "causes": [redact(c) for c in parsed.causes],
