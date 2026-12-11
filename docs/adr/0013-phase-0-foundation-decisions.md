@@ -1160,9 +1160,10 @@ history is slow, so it cannot be redone on every request, and it must not run th
     disputed edges left out, each link weighted by the symbol-level edges it stands for. Louvain
     community detection from networkx (BSD, `graph/clusters.py`) runs with a fixed seed on a graph
     built in sorted order, so the same input gives the same clusters.
-  - A file linked to more than 50 files, or to more than 1 in 50 of its sub-project, is a hub (a
-    shared header or helper): it is left out of community detection, which it slows (10 s to 0.3 s
-    on the 5,300-file C++ benchmark) and blurs, and joins the cluster it has the most link weight to.
+  - A file linked to more than 50 files and to more than 1 in 50 of its sub-project (whichever is
+    more) is a hub (a shared header or helper): it is left out of community detection, which it slows
+    (10 s to 0.3 s on the 5,300-file C++ benchmark) and blurs, and joins the cluster it has the most
+    link weight to.
     Files with no links are grouped by folder.
   - A new cluster takes the id of an old one of the same sub-project when they share at least half of
     their files (Jaccard), largest overlap first; other clusters get an id from a digest of their
@@ -1175,7 +1176,11 @@ history is slow, so it cannot be redone on every request, and it must not run th
   - `/graph/modules` gains `level=cluster` (nodes `cluster:<id>` with `name` and `folder`), a `cluster`
     filter, and `cluster` on file and folder nodes (a folder: the cluster most of its files are in);
     `GET /clusters?prefix=` lists clusters with their member files.
-- Consequences: clusters follow the index without a job or an event: a request after a change sees
-  current clusters. Renames and pins (ADPT-01) are user data and belong in `state.db`; they come in a
-  later change, applied by cluster id on top of this result. Rules out: Leiden and igraph (GPL),
+- Consequences: clusters follow the index without a job or an event: a request by cluster after a
+  change sees current clusters; file and folder nodes are tagged from the clusters as last computed.
+  "Updated incrementally" is per sub-project: a change in it runs Louvain over that whole
+  sub-project, while other sub-projects keep theirs. Ids live in the disposable `index.db`, so a
+  rebuild (a schema bump) gives clusters new ids. Renames and pins (ADPT-01) are user data and belong in
+  `state.db`; they come in a later change that keeps each one with the member files it was made for and
+  applies it to the cluster that overlaps them most, so they survive a rebuild. Rules out: Leiden and igraph (GPL),
   clusters that span sub-projects, and computing clusters during an index pass.

@@ -703,15 +703,16 @@ class Services:
         that leave the prefix are counted on their node as ``external_out``/``external_in``. With more
         than ``limit`` nodes, the ones with the most symbols are kept and ``truncated`` is set.
 
-        File and folder nodes carry the ``cluster`` they are in (a folder: the one most of its files are
-        in); cluster nodes, ids ``cluster:<id>``, carry its ``name`` and ``folder``. ``cluster`` keeps only
-        the files of that cluster."""
+        File and folder nodes carry the ``cluster`` they are in as last computed (a folder: the one most
+        of its files are in); cluster nodes, ids ``cluster:<id>``, carry its ``name`` and ``folder``.
+        ``cluster`` keeps only the files of that cluster."""
         if level not in {"file", "folder", "cluster"}:
             raise CodeIthaxError("bad_request", "level must be 'file', 'folder' or 'cluster'")
         floor, limit = self._confidence(min_confidence), max(1, min(limit, 2000))
         prefix = path_prefix.strip("/")
         store = self.workspaces.get(wid).store
-        rows = clusters.ensure(store)
+        # Only a view by cluster computes clusters; file and folder nodes are tagged from the stored ones.
+        rows = clusters.ensure(store) if level == "cluster" or cluster is not None else clusters.stored(store)
         where = clusters.of_files(rows)
         if cluster is not None and cluster not in {c.id for c in rows}:
             raise CodeIthaxError("not_found", f"no cluster {cluster}")

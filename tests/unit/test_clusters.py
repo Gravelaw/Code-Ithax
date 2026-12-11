@@ -169,3 +169,22 @@ def test_a_store_drops_the_clusters_of_a_sub_project_that_is_gone(tmp_path: Path
         assert store.clusters()[0].members == ("b.py",)
     finally:
         store.close()
+
+
+def test_file_and_folder_views_tag_nodes_without_computing_clusters(
+    ws: tuple[Services, str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    services, wid, root = ws
+    files = services.module_graph(wid, level="file")["nodes"]
+    assert not any("cluster" in n for n in files)  # none computed yet: no tags, and none computed now
+    listing = services.clusters(wid)["clusters"]
+    writes: list[str] = []
+    monkeypatch.setattr(Store, "replace_clusters", lambda self, sub, rows: writes.append(sub))
+    (root / "pay" / "p4.py").write_text("from pay.p0 import g0\n\ndef g4():\n    return g0()\n")
+    index_workspace(services.workspaces.get(wid).root, services.workspaces.get(wid).store)
+    tagged = {n["id"]: n.get("cluster") for n in services.module_graph(wid, level="file")["nodes"]}
+    assert writes == []  # the file view did not compute clusters again
+    assert tagged["pay/p0.py"] == next(c["id"] for c in listing if "pay/p0.py" in c["members"])
+    assert tagged["pay/p4.py"] is None  # not in the clusters as last computed
+    services.module_graph(wid, level="cluster")
+    assert writes == [""]  # the cluster view did

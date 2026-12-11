@@ -26,28 +26,35 @@ def ensure(store: Store) -> list[ClusterRow]:
             subs = store.file_subprojects()
             links = store.file_links(KINDS, Confidence.LOW)
             stored = store.clusters()
-        files: dict[str, list[str]] = {}
-        for path, sub in sorted(subs.items()):
-            files.setdefault(sub, []).append(path)
-        weights: dict[str, Counter[tuple[str, str]]] = {}
-        for a, b, _kind, n, _disputed in links:
-            if a in subs and subs.get(b) == subs[a]:
-                weights.setdefault(subs[a], Counter())[(a, b)] += n
-        names: dict[str, list[str]] | None = None
+            files: dict[str, list[str]] = {}
+            for path, sub in sorted(subs.items()):
+                files.setdefault(sub, []).append(path)
+            weights: dict[str, Counter[tuple[str, str]]] = {}
+            for a, b, _kind, n, _disputed in links:
+                if a in subs and subs.get(b) == subs[a]:
+                    weights.setdefault(subs[a], Counter())[(a, b)] += n
+            inputs = {
+                sub: (paths, sorted((a, b, n) for (a, b), n in weights.get(sub, Counter()).items()))
+                for sub, paths in files.items()
+            }
+            keys = {sub: input_key(*inputs[sub]) for sub in inputs}
+            current = {
+                sub
+                for sub in inputs
+                if (old := [c for c in stored if c.subproject == sub]) and all(c.input_key == keys[sub] for c in old)
+            }
+            # Names from the same snapshot as the files and links, read only when something changed.
+            names = store.symbol_names_by_file() if set(inputs) - current else {}
         out: list[ClusterRow] = []
-        for sub, paths in sorted(files.items()):
-            sub_links = sorted((a, b, n) for (a, b), n in weights.get(sub, Counter()).items())
-            key = input_key(paths, sub_links)
+        for sub, (paths, sub_links) in sorted(inputs.items()):
             old = [c for c in stored if c.subproject == sub]
-            if old and all(c.input_key == key for c in old):
+            if sub in current:
                 out += old
                 continue
-            if names is None:
-                names = store.symbol_names_by_file()
             taken = {c.id for c in stored if c.subproject != sub} | {c.id for c in out}
             previous = [Cluster(c.id, c.subproject, c.name, c.folder, c.members) for c in old]
             rows = [
-                ClusterRow(c.id, sub, c.name, c.folder, c.members, key)
+                ClusterRow(c.id, sub, c.name, c.folder, c.members, keys[sub])
                 for c in cluster_files(sub, paths, sub_links, names, previous, taken)
             ]
             store.replace_clusters(sub, rows)
@@ -55,6 +62,11 @@ def ensure(store: Store) -> list[ClusterRow]:
         if {c.subproject for c in stored} - set(files):
             store.drop_clusters_except(set(files))
         return out
+
+
+def stored(store: Store) -> list[ClusterRow]:
+    """The clusters as last computed, without computing them again: to tag file and folder nodes."""
+    return store.clusters()
 
 
 def of_files(rows: list[ClusterRow]) -> dict[str, str]:
