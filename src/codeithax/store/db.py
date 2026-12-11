@@ -14,7 +14,7 @@ from pathlib import Path
 
 from codeithax.core.models import CODE_TABLES
 
-INDEX_SCHEMA_VERSION = 19
+INDEX_SCHEMA_VERSION = 20
 # 2: imports table (Python import resolution); 3: files.mtime_ns, files.error;
 # 4: files.content_hash is the hash of the facts held, even for failed and skipped files; imports.id
 # 5: no table change. Since #16 the Python adapter extracts definitions and calls inside
@@ -51,6 +51,8 @@ INDEX_SCHEMA_VERSION = 19
 # 17: no table change. JSDoc lines that start with `** ` (the `/**  **  **/` style) lose both stars.
 # 18: no table change. JavaScript and TypeScript files have READS and WRITES references.
 # 19: no table change. JS/TS destructuring defaults in a declaration (`const { a = f() } = p`) are walked.
+# 20: no table change. A call edge is disputed only when Jedi checked every site of it in a file; edges
+#     disputed under the older per-site rule are rebuilt.
 STATE_SCHEMA_VERSION = 1
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete
 

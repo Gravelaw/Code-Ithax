@@ -52,8 +52,10 @@ check (#50), review minors (#56).
    declarations and directives; C++ in the dogfood and benchmark scripts.
 3. Done (#87): CI jobs `test-sqlite-min` (the suite on SQLite 3.43.0) and `bench` (NFR-01 to NFR-03
    budgets on the 106,000-line project; on a hosted runner the focus graph took 120 ms of its 200 ms).
-4. In review: `include_disputed` on every edge, reference and graph read (REST and MCP; `disputed` on
+4. Done (#88): `include_disputed` on every edge, reference and graph read (REST and MCP; `disputed` on
    each edge row, a count on module-graph links), for the frontend's toggle to show disputed edges.
+   Its review minors (dispute rule without a bound-variable list, schema 20, REST and MCP tests) are in
+   the PR after it.
 5. Phase 2, tests (TEST-*): the pytest adapter and test status per symbol, which also unblocks the
    frontend's Tests filter; then call tracing during test runs as evidence that confirms calls.
 
