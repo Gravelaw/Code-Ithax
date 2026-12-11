@@ -209,6 +209,22 @@ def test_line_by_line_v8_coverage_keeps_only_code_that_ran(tmp_path: Path) -> No
     assert istanbul_lines({entry["path"]: entry}, tmp_path) == {"src/calc.js": [2]}
 
 
+@pytest.mark.parametrize(
+    ("report", "source", "lines"), [("c8.json", "cb.mjs", [1, 4, 5, 6, 12]), ("nyc.json", "cb.cjs", [1, 5, 12])]
+)
+def test_a_callback_that_never_ran_keeps_the_code_on_its_line(
+    tmp_path: Path, report: str, source: str, lines: list[int]
+) -> None:
+    """Real c8 (line form) and nyc (instrumented) reports of one test that called none and total,
+    whose callbacks chk and (i) => i.ok, and the function unused, never ran: a line keeps the code that
+    ran beside an uncalled callback; unused's lines, blank lines and the comment go."""
+    here = REPORTS.parent / "callbacks"
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "cb.js").write_text((here / source).read_text())
+    data = json.loads((here / report).read_text().replace("/work/proj", str(tmp_path)))
+    assert istanbul_lines(data, tmp_path) == {"src/cb.js": lines}
+
+
 def test_vitest_coverage_run_flags_another_test_that_ran() -> None:
     cases = Vitest().parse_discovery(report("vitest-list.json"), PROJ)
     data = json.loads(report("vitest-run.json"))

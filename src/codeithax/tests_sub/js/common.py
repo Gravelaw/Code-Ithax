@@ -163,11 +163,11 @@ def istanbul_lines(data: dict[str, Any], root: Path) -> CoverageData:
     """Covered lines per file from an Istanbul `coverage-final.json` (all three runners write it).
 
     A line counts as covered when a statement that starts on it ran, as Istanbul's own line
-    summary counts. V8 coverage turned into Istanbul's form line by line (c8, Jest's v8 provider)
-    makes every line a statement and counts a whole range as run, so two cuts keep its answer to
-    code that ran: a line inside a function that was never called is not covered (its header line
-    falls in the module's range, which ran), and nor is a blank or `//` comment line. Files outside
-    `root` and in node_modules are dropped."""
+    summary counts. V8 coverage put into Istanbul's form line by line (c8, Jest's v8 provider)
+    makes every line a statement and counts a whole range as run, so a statement that starts
+    inside a function the run never called is not covered, and nor is a line whose only code is
+    the header of such a function (`export function f() {`, which the module's range holds), a
+    blank line or a `//` comment line. Files outside `root` and in node_modules are dropped."""
     out: CoverageData = {}
     for key, entry in data.items():
         if not isinstance(entry, dict):
@@ -177,40 +177,74 @@ def istanbul_lines(data: dict[str, Any], root: Path) -> CoverageData:
             continue
         smap = entry.get("statementMap") or {}
         counts = entry.get("s") or {}
-        lines = {
-            int(loc["start"]["line"])
-            for sid, loc in smap.items()
-            if counts.get(sid, 0) > 0 and loc.get("start", {}).get("line") is not None
-        }
-        lines -= _never_called(entry) | _no_code(root / file)
+        uncalled = _never_called(entry)
+        source = _source_lines(root / file)
+        lines: set[int] = set()
+        for sid, loc in smap.items():
+            start = _pos(loc.get("start") if isinstance(loc, dict) else None)
+            if counts.get(sid, 0) <= 0 or start is None or any(a <= start < b for a, b in uncalled):
+                continue
+            if source is not None and not _has_code(source, start[0], uncalled):
+                continue
+            lines.add(start[0])
         if lines:
             out[file] = sorted(lines)
     return out
 
 
-def _never_called(entry: dict[str, Any]) -> set[int]:
-    """The lines of every function the run never called: nothing in one ran (a function nested in
-    it cannot run either)."""
+_Pos = tuple[int, int]
+_NO_RUNTIME = re.compile(r"(?:export|default|async|[;,])")
+
+
+def _pos(p: Any) -> _Pos | None:
+    """A (line, column) position from Istanbul's {line, column}; a missing column counts as 0."""
+    if not isinstance(p, dict):
+        return None
+    try:
+        return int(p["line"]), int(p.get("column") or 0)
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _never_called(entry: dict[str, Any]) -> list[tuple[_Pos, _Pos]]:
+    """The (start, end) spans of every function the run never called: nothing in one ran (a
+    function nested in it cannot run either). A function with no call count is taken as called."""
     calls = entry.get("f") or {}
-    out: set[int] = set()
+    out: list[tuple[_Pos, _Pos]] = []
     for fid, fn in (entry.get("fnMap") or {}).items():
         loc = fn.get("loc") if isinstance(fn, dict) else None
         if calls.get(fid, 1) != 0 or not isinstance(loc, dict):
             continue
-        try:
-            out.update(range(int(loc["start"]["line"]), int(loc["end"]["line"]) + 1))
-        except (KeyError, TypeError, ValueError):
-            continue
+        start, end = _pos(loc.get("start")), _pos(loc.get("end"))
+        if start is not None and end is not None:
+            out.append((start, end))
     return out
 
 
-def _no_code(path: Path) -> set[int]:
-    """Blank and `//` comment lines of a source file (none when it cannot be read)."""
+def _source_lines(path: Path) -> list[str] | None:
     try:
-        text = path.read_text(encoding="utf-8", errors="replace")
+        return path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
-        return set()
-    return {n for n, line in enumerate(text.splitlines(), 1) if not line.strip() or line.lstrip().startswith("//")}
+        return None
+
+
+def _has_code(source: list[str], line: int, uncalled: list[tuple[_Pos, _Pos]]) -> bool:
+    """Whether `line` holds code outside the functions never called: not when it is blank, a `//`
+    comment, or only the header of such a function with `export`, `default` or `async` before it
+    (a declaration runs nothing; `const f = () => {` still assigns, and stays)."""
+    if not 1 <= line <= len(source):
+        return True
+    text = source[line - 1]
+    if text.lstrip().startswith("//"):
+        return False
+    kept = list(text)
+    for a, b in uncalled:
+        if a[0] <= line <= b[0]:
+            lo = a[1] if a[0] == line else 0
+            hi = b[1] if b[0] == line else len(text)
+            kept[lo:hi] = [" "] * len(kept[lo:hi])
+    rest = "".join(kept)
+    return bool(_NO_RUNTIME.sub("", rest.split("//")[0]).strip())
 
 
 def package_json(root: Path) -> dict[str, Any]:
