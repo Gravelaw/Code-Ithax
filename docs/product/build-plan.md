@@ -69,9 +69,10 @@ combined graph and code view in the browser app (ADPT-06, #97).
    every test's coverage in one run (#111). The `tests.coverage` job storing each test's lines per
    symbol, and `/tests/coverage` (ADR-34, #115). `covers` edges and coverage as a link type
    (ADR-34 addendum, #116). The C++ adapters in the framework registry, C++ tests counted as their
-   `TEST` symbols (ADR-33 addendum), state.db version 3 (#118). In review: coverage of a changed file
-   served as stale and linking nothing (ADR-34 addendum 3). Next: call tracing during test runs as evidence that confirms calls; MCP test tools and test
-   stats. The JavaScript and C++ test adapters are other lanes' work, on the same interface.
+   `TEST` symbols (ADR-33 addendum), state.db version 3 (#118). Coverage of a changed file served as
+   stale and linking nothing (ADR-34 addendum 3, #119). In review: calls seen during pytest coverage
+   runs as runtime evidence on call edges (ADR-35, state.db version 4). Next: MCP test tools (with approval), test stats (STATS-05) and coverage gaps (TEST-07); calls seen in JS and C++
+   runs. The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 
 **JS test lane** (Phase 2, parallel to the backend lane)
 
@@ -83,17 +84,19 @@ combined graph and code view in the browser app (ADPT-06, #97).
    line per finished test that the adapter reads as the run goes); nyc for Mocha coverage when the
    project has no c8; the #99 review minors (a failing Mocha `after` hook makes the test it followed
    `error`; broken file names with glob characters are left out).
-4. In review: the #105 review minors (Mocha `after all` teardowns skip pending tests and later
+4. Done (#114): the #105 review minors (Mocha `after all` teardowns skip pending tests and later
    sibling suites; `--ignore` never leaves out a healthy neighbour file).
-5. Next: move the body of `coverage(...)` into `run_with_coverage(project, test, opts)`, which now
-   calls it (ADR-32 amendment 2, #111); the backend's framework registry already drives these
-   adapters (#106).
+5. Done (#121): per-test coverage under the TestAdapter name `run_with_coverage(project, test, opts)`
+   (ADR-32 amendment 2); a Mocha test's line from where its file writes its title; the #114 minor
+   (a hook for a title with a newline).
+6. In review: the last #121 minor (a `// comment.` before a Mocha test no longer hides its line).
+   After it, JS/TS test work goes to the backend lane's queue.
 
 **Frontend lane** (restarted by the owner)
 
-1. Tests screen, rest (TEST-03, TEST-07): coverage bars in the test inspector and the coverage gaps
-   section once per-test coverage lands. The list, Find tests, Run, live results, linked symbols and
-   the Tests filter (VIEW-05, over References and Code too) are built.
+1. Coverage gaps (TEST-07): functions with no linked test and lines no test reaches, once the server
+   serves them per symbol or file. The Tests screen (list, Find tests, Run, live results, linked
+   symbols with coverage bars, Measure coverage) and the Tests filter (VIEW-05) are built.
 2. Custom node labels, colours and tooltips (ADPT-07) and bookmarks (ADPT-08): need per-workspace
    storage in `state.db` and REST from the backend lane first; module clusters (ADPT-01) need the
    clustering on the server.

@@ -67,7 +67,11 @@ function setup(
       if (url.pathname === "/api/v1/hello") return { version: "0.1.0" };
       if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
       if (url.pathname === "/api/v1/ws/w1/tests") return { total: tests.length, offset: 0, items: tests };
-      if (url.pathname.endsWith("/tests/run") || url.pathname.endsWith("/tests/discover")) {
+      if (
+        url.pathname.endsWith("/tests/run") ||
+        url.pathname.endsWith("/tests/discover") ||
+        (url.pathname.endsWith("/tests/coverage") && req.method === "POST")
+      ) {
         if (fail) return undefined;
         return { job_id: "j1" };
       }
@@ -83,7 +87,22 @@ function setup(
         if (sym) return { test_id: test, items: [sym] };
         return opts.closedWorkspace
           ? "404"
-          : { problem: { title: "not found", status: 404, detail: `no test ${test}` } };
+          : { problem: { title: "No such test", status: 404, code: "unknown_test", detail: `no test ${test}` } };
+      }
+      if (url.pathname === "/api/v1/ws/w1/tests/coverage" && req.method === "GET") {
+        const test = url.searchParams.get("test") ?? "";
+        if (test.endsWith("test_read"))
+          return { problem: { title: "No such test", status: 404, code: "unknown_test", detail: `no test ${test}` } };
+        return test.endsWith("test_total")
+          ? {
+              test_id: test,
+              run_id: "c1",
+              items: [
+                { symbol_id: "py:app/area.py:total_area", lines: [4, 5], line_ratio: 0.5 },
+                { symbol_id: "py:app/area.py:helper", lines: [9], line_ratio: 1 },
+              ],
+            }
+          : { test_id: test, run_id: null, items: [] };
       }
       if (url.pathname === "/api/v1/ws/w1/editor") {
         if (opts.noSymbol && url.searchParams.has("id")) return "404";
@@ -196,11 +215,21 @@ describe("Tests screen", () => {
     const linked = await within(inspector).findByRole("region", { name: "Tests these" });
     const asked = seen.filter((x) => x.url.pathname.endsWith("/tests/links")).at(-1)?.url.searchParams;
     expect(asked?.get("test")).toBe("pytest:tests/test_area.py::test_total");
-    expect(within(linked).getByRole("button", { name: /total_area.*high confidence/ })).toBeTruthy();
+    expect(
+      await within(linked).findByRole("button", { name: /total_area.*high confidence.*50% of its lines run/ }),
+    ).toBeTruthy();
+    // A covered symbol the links do not name is shown by its id, with its bar.
+    expect(within(linked).getByRole("button", { name: /py:app\/area\.py:helper.*100% of its lines run/ })).toBeTruthy();
+    // Measure coverage starts a coverage job for this test.
+    await user.click(within(inspector).getByRole("button", { name: "Measure coverage" }));
+    await waitFor(() =>
+      expect(posts("/tests/coverage").at(-1)?.body).toEqual({ test_ids: ["pytest:tests/test_area.py::test_total"] }),
+    );
     // A test with no symbol of its own still lists what its class is linked to.
     await user.click(screen.getByRole("button", { name: /test_scale\[2\]/ }));
     const byClass = await within(inspector).findByRole("region", { name: "Tests these" });
     expect(await within(byClass).findByRole("button", { name: /Shape.*medium confidence/ })).toBeTruthy();
+    expect(await within(byClass).findByText("Coverage not measured yet.")).toBeTruthy();
     // A test the server links to nothing (404) says so instead of failing.
     await user.click(screen.getByRole("button", { name: /test_read/ }));
     expect(await within(inspector).findByText("No symbol is linked to this test yet.")).toBeTruthy();

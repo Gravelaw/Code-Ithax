@@ -49,6 +49,10 @@ _SYMBOL_NAMES = {int(k): k.name.lower() for k in SymbolKind}
 # measured against: its lines are positions in that content (ADR-34 addendum 3). A row measured before
 # hashes were kept (NULL) is stale.
 _FRESH = "cl.file_hash = f.content_hash"
+# An evidence row (alias ``ev`` of edge ``e``) is a site of its own unless it is a call seen at run time
+# that confirms an edge with sites already (ADR-35): it is that call ran, not a second place that calls.
+_SITE = f"""(ev.resolver<>{int(Resolver.RUNTIME)} OR NOT EXISTS (SELECT 1 FROM idx.edge_evidence o
+             WHERE o.edge_id=e.id AND o.resolver<>{int(Resolver.RUNTIME)}))"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,6 +222,8 @@ class JobRow:
 
 
 _CALLABLE = f"({int(SymbolKind.FUNCTION)}, {int(SymbolKind.METHOD)})"  # constants, not values
+_RUNS = f"({int(SymbolKind.FUNCTION)}, {int(SymbolKind.METHOD)}, {int(SymbolKind.TEST)})"  # code a frame runs
+_FRAMES = f"({int(SymbolKind.FUNCTION)}, {int(SymbolKind.METHOD)}, {int(SymbolKind.TEST)}, {int(SymbolKind.MODULE)})"
 # Symbols a name fallback may bind to: the same name in the same language (JavaScript and TypeScript are
 # one, since each imports the other). A TypeScript call never lands on a Python function. A C++ function or
 # method declared with no body (body_hash NULL) is passed over when a C++ function or method with the same
@@ -527,11 +533,12 @@ class Store:
                AND NOT EXISTS (SELECT 1 FROM idx.edge_evidence ev WHERE ev.edge_id=edges.id)"""
         )
         c.execute(
-            """UPDATE idx.edges SET
+            f"""UPDATE idx.edges SET
                  confidence=(SELECT MAX(confidence) FROM idx.edge_evidence ev WHERE ev.edge_id=edges.id),
                  resolver=(SELECT resolver FROM idx.edge_evidence ev WHERE ev.edge_id=edges.id
                            ORDER BY confidence DESC, resolver DESC LIMIT 1),
-                 site_count=(SELECT COUNT(*) FROM idx.edge_evidence ev WHERE ev.edge_id=edges.id),
+                 site_count=MAX(1, (SELECT COUNT(*) FROM idx.edge_evidence ev WHERE ev.edge_id=edges.id
+                                    AND ev.resolver<>{int(Resolver.RUNTIME)})),
                  state=0
                WHERE id IN (SELECT edge_id FROM temp.dirty_edges)"""
         )
@@ -992,15 +999,25 @@ class Store:
         an unchanged link keeps its edge."""
         self._sync_edges(c, EdgeKind.TESTS, wanted_links(c))
         self._sync_edges(c, EdgeKind.COVERS, self._wanted_covers(c))
+        self._sync_edges(c, EdgeKind.CALLS, self._wanted_runtime(c), Resolver.RUNTIME)
         self._refresh_edges(c)
 
-    def _sync_edges(self, c: sqlite3.Connection, kind: EdgeKind, want: set[tuple[int, int, int, int, int]]) -> None:
+    def _sync_edges(
+        self,
+        c: sqlite3.Connection,
+        kind: EdgeKind,
+        want: set[tuple[int, int, int, int, int]],
+        only: Resolver | None = None,
+    ) -> None:
+        """Make the evidence of ``kind`` edges (of resolver ``only``, else all of it) exactly ``want``."""
         have: dict[tuple[int, int, int, int, int], int] = {}
-        for rowid, *key in c.execute(
-            """SELECT ev.rowid, e.src, e.dst, ev.resolver, ev.confidence, ev.file_id FROM idx.edges e
-               JOIN idx.edge_evidence ev ON ev.edge_id=e.id WHERE e.kind=?""",
-            (int(kind),),
-        ):
+        sql = """SELECT ev.rowid, e.src, e.dst, ev.resolver, ev.confidence, ev.file_id FROM idx.edges e
+                 JOIN idx.edge_evidence ev ON ev.edge_id=e.id WHERE e.kind=?"""
+        params: tuple[int, ...] = (int(kind),)
+        if only is not None:
+            sql += " AND ev.resolver=?"
+            params += (int(only),)
+        for rowid, *key in c.execute(sql, params):
             have[(int(key[0]), int(key[1]), int(key[2]), int(key[3]), int(key[4] or 0))] = int(rowid)
         c.executemany("DELETE FROM idx.edge_evidence WHERE rowid=?", [(r,) for k, r in have.items() if k not in want])
         for src, dst, resolver, conf, file_id in want - have.keys():
@@ -1026,6 +1043,58 @@ class Store:
             for src, dst, fid in rows
             if src is not None and src != dst
         }
+
+    @staticmethod
+    def _wanted_runtime(c: sqlite3.Connection) -> set[tuple[int, int, int, int, int]]:
+        """A ``calls`` link, high, runtime, for each call seen during a test run (ADR-35) whose two files
+        still have the content they had then: from the innermost function, method or module around the
+        call's line to the function or method whose span starts at the callee's first line with its
+        name. A call the index cannot place gives nothing."""
+        callers: dict[tuple[int, int], tuple[int, int]] = {}  # (file id, line) -> (span, symbol)
+        rows = c.execute(
+            f"""SELECT cf.id, oc.line, ks.sid FROM observed_calls oc
+                JOIN idx.strs cp ON cp.s=oc.caller_path JOIN idx.files cf ON cf.path_sid=cp.id
+                     AND cf.content_hash=oc.caller_hash
+                JOIN idx.strs kp ON kp.s=oc.callee_path JOIN idx.files kf ON kf.path_sid=kp.id
+                     AND kf.content_hash=oc.callee_hash
+                JOIN idx.symbols ks ON ks.file_id=kf.id AND ks.start_line=oc.callee_line AND ks.kind IN {_RUNS}
+                JOIN idx.strs kn ON kn.id=ks.name_sid AND kn.s=oc.callee_name"""
+        ).fetchall()
+        for fid, line in {(int(r[0]), int(r[1])) for r in rows}:
+            for sid, span in c.execute(
+                f"""SELECT sid, end_line - start_line FROM idx.symbols WHERE file_id=? AND start_line<=?
+                    AND end_line>=? AND kind IN {_FRAMES}
+                    ORDER BY end_line - start_line LIMIT 1""",
+                (fid, line, line),
+            ):
+                callers[(fid, line)] = (int(span), int(sid))
+        out = set()
+        for fid, line, callee in rows:
+            caller = callers.get((int(fid), int(line)))
+            if caller is not None:
+                out.add((caller[1], int(callee), int(Resolver.RUNTIME), int(Confidence.HIGH), int(fid)))
+        return out
+
+    def record_calls(
+        self, run_id: str, calls: Sequence[tuple[str, int, str, int, str, int, str]], hashes: dict[str, bytes]
+    ) -> int:
+        """Keep the calls a test run saw (ADR-35), each with the content hash ``hashes`` gives for its two
+        files as they were when it ran (None when unknown: never fresh). A call seen again takes the new
+        run and hashes; rows whose files have changed since and no longer match the index are dropped.
+        Returns how many rows are kept."""
+        with self.tx() as c:
+            c.executemany(
+                """INSERT OR REPLACE INTO observed_calls(caller_path, caller_line, caller_name, line, callee_path,
+                   callee_line, callee_name, caller_hash, callee_hash, run_id) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                [(*k, hashes.get(k[0]), hashes.get(k[4]), run_id) for k in calls],
+            )
+            c.execute(
+                """DELETE FROM observed_calls WHERE run_id<>? AND NOT EXISTS (
+                     SELECT 1 FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid
+                     WHERE p.s=observed_calls.caller_path AND f.content_hash=observed_calls.caller_hash)""",
+                (run_id,),
+            )
+            return int(c.execute("SELECT COUNT(*) FROM observed_calls").fetchone()[0])
 
     def relink_tests(self) -> None:
         """Link tests to code again, after a precise indexer confirmed or disputed calls."""
@@ -1223,6 +1292,7 @@ class Store:
         from those symbols, or with exclude leave them out. Uses on disputed edges are left out unless
         ``include_disputed``."""
         target = "e.dst=(SELECT id FROM idx.strs WHERE s=?) AND e.kind<>? AND e.state<=? AND ev.confidence>=?"
+        target += f" AND {_SITE}"
         params: tuple[Any, ...] = (symbol_id, int(EdgeKind.CONTAINS), int(include_disputed), int(min_confidence))
         if kinds:
             target += f" AND e.kind IN ({','.join('?' * len(kinds))})"
@@ -1591,17 +1661,29 @@ class Store:
             out.setdefault(r[0], []).append((r[1], r[2], r[3]))
         return out
 
-    def replace_coverage(self, test_id: str, run_id: str, links: Sequence[tuple[str, list[int], float]]) -> None:
+    def replace_coverage(
+        self,
+        test_id: str,
+        run_id: str,
+        links: Sequence[tuple[str, list[int], float]],
+        measured: dict[str, bytes | None] | None = None,
+    ) -> None:
         """Replace one test's coverage (TEST-03, ADR-34): the lines it ran in each symbol, and the share of
         the symbol's lines that is, each with the content hash the index has for the symbol's file. The
-        lines are positions in that content: once the file changes they are stale (``_FRESH``)."""
+        lines are positions in that content: once the file changes they are stale (``_FRESH``). With
+        ``measured`` (symbol id -> hash of the file content the run saw), a row whose file the run saw
+        with other content than the index has gets no hash: it is stale from the start."""
         with self.tx() as c:
             c.execute("DELETE FROM coverage_links WHERE test_id=?", (test_id,))
             c.executemany(
                 """INSERT INTO coverage_links(test_id, symbol_id, lines, line_ratio, run_id, file_hash)
                    VALUES (?,?,?,?,?, (SELECT f.content_hash FROM idx.strs si JOIN idx.symbols sy ON sy.sid=si.id
-                                       JOIN idx.files f ON f.id=sy.file_id WHERE si.s=?))""",
-                [(test_id, sid, pack_lines(lines), ratio, run_id, sid) for sid, lines, ratio in links],
+                                       JOIN idx.files f ON f.id=sy.file_id WHERE si.s=?
+                                       AND (? OR f.content_hash=?)))""",
+                [
+                    (test_id, sid, pack_lines(lines), ratio, run_id, sid, measured is None, (measured or {}).get(sid))
+                    for sid, lines, ratio in links
+                ],
             )
 
     def coverage_pairs(self, symbol_id: str | None = None, test_id: str | None = None) -> list[tuple[str, str]]:

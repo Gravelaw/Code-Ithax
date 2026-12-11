@@ -217,7 +217,7 @@ class JsAdapter:
             raise failed[0]
         yield ended[0]
 
-    def coverage(
+    def run_with_coverage(
         self,
         project: SubProject,
         test: TestCase,
@@ -249,9 +249,6 @@ class JsAdapter:
             return self.runner.parse_coverage(raw, project, {*test_files, test.file})
         except ValueError:
             return None
-
-    def run_with_coverage(self, project: SubProject, test: TestCase, opts: RunOptions) -> CoverageData | None:
-        return self.coverage(project, test, opts)  # the TestAdapter name (ADR-32 amendment)
 
     def batch_coverage(
         self, project: SubProject, tests: list[TestCase], opts: RunOptions

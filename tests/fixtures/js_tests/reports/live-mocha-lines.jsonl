@@ -1,0 +1,2 @@
+{"passes":[{"title":"a\nb","fullTitle":"S a\nb","file":"/work/proj/mh/lines.spec.js","duration":1}]}
+{"failures":[{"title":"\"after each\" hook for \"a\nb\"","fullTitle":"S \"after each\" hook for \"a\nb\"","file":"/work/proj/mh/lines.spec.js","duration":0,"err":{"message":"s broke","stack":"Error: s broke\n    at Context.<anonymous> (mh/lines.spec.js:2:72)\n    at process.processImmediate (node:internal/timers:484:21)"}}]}
