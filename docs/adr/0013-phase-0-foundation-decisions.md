@@ -1445,3 +1445,38 @@ history is slow, so it cannot be redone on every request, and it must not run th
   lists a symbol's blocks (path, kind, lines) for the web app to offer them. A file that still holds
   lines (as #170 wrote them) is read with its lines ignored. Block text is kept with `\n` line ends, so
   clones with CRLF files hold the same text.
+
+## ADR-51 Entry points are index facts; execution flows are walked over call edges on request
+
+- Status: accepted (2026-12-11). Replaces the `flows` table that the architecture planned (never filled).
+- Problem: ADPT-02 asks for execution flows from entry points (main, CLI commands, HTTP routes, tests),
+  detected per framework and confirmed by coverage. Storing every flow would mean walking every entry
+  point's calls again after each pass, and a flow stored at one index generation is wrong at the next.
+  A route often names its handler in another file (a Django `urls.py`, an Express router), and that
+  name is bound only after imports are resolved.
+- Decision:
+  - Adapters return entry points as facts (`FileFacts.entries`, `lang/entries.py`), only in a file that
+    imports the framework: FastAPI and Flask route decorators (`.get`/`.post`/... , `.route`,
+    `.api_route`, `.websocket` with a path starting `/`; methods from `methods=`, else GET), click and
+    typer `.command`/`.group`, Django `path`/`re_path` with a view named by a plain or dotted name,
+    Express `X.get|post|...|all('/path', ..., handler)` with a named handler, Python
+    `if __name__ == "__main__"` and Node `if (require.main === module)` at the top level (the module is
+    the entry), and a C++ `main` at file scope. Tests are entry points too, read from `symbols.is_test`
+    (functions, methods and test symbols).
+  - `index.db` version 27 holds them in `entry_points`: the file's own symbol (`sid`), or the reference
+    naming the handler (`ref_id`, found by its line and column), read through `refs.dst` so that the
+    entry follows the binding. An unbound handler gives no entry point.
+  - Flows are walked on request over `calls` edges at `min_confidence` (default medium), at most 5 deep
+    and 2,000 steps. From an entry point: one flow, the callees it reaches, each with the depth it was
+    first reached at. Through a symbol: one flow per entry point among its callers, the shortest call
+    path from it, mains first, then CLI commands, routes and tests.
+  - Confirmation: a step is `covered` when a `covers` edge reaches it (a test's fresh coverage ran it,
+    ADR-34); a call is `observed` when it has runtime evidence (ADR-35); a flow is `confirmed` when every
+    step is covered. `GET /flows` lists entry points; `GET /flows/trace` traces; MCP `list_entry_points`
+    and `trace_flow`. The list of entry points is a tool rather than a `codeithax://flows` resource, as
+    ADR-47 did for clusters: a resource has no workspace argument.
+- Consequences: flows always match the current index and cost nothing to keep; a trace through a hub
+  reads its callers once per level. Unchanged files are extracted again once (schema 27). Rules out:
+  inline handlers (an Express arrow function or a lambda has no symbol), class-based Django views
+  (`View.as_view()`), routes registered by calls (`add_url_rule`, `add_api_route`), console scripts
+  declared in `pyproject.toml`, and routes whose path is not a plain string.

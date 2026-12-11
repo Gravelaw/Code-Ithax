@@ -1,0 +1,292 @@
+"""Entry points and execution flows (ADPT-02, ADR-51): detection per framework, the stored entry points,
+and flows walked from an entry point or through a symbol, with coverage confirmation."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from codeithax.core.errors import CodeIthaxError
+from codeithax.index.indexer import index_workspace
+from codeithax.lang.cpp.adapter import CppAdapter
+from codeithax.lang.javascript.adapter import JavaScriptAdapter
+from codeithax.lang.python.adapter import PythonAdapter
+from codeithax.mcp.server import RemoteBackend
+from codeithax.services.core import Services
+from codeithax.store.repo import TestRow as Row
+
+
+def _entries(facts: Any) -> list[tuple[str, str, str, str | None, int | None]]:
+    return [(e.kind, e.framework, e.detail, e.target, e.ref_col) for e in facts.entries]
+
+
+def test_python_routes_commands_and_the_main_guard() -> None:
+    src = b"""from fastapi import FastAPI
+import click
+app = FastAPI()
+@app.get("/users/{id}")
+def get_user(id): pass
+@app.api_route("/x", methods=["post", "put"])
+async def x(): pass
+@app.get(f"/{prefix}")
+def dynamic(): pass
+@app.get("relative")
+def relative(): pass
+@click.command()
+def run(): pass
+@cli.group("db")
+def db(): pass
+class C:
+    @app.websocket("/ws")
+    def m(self): pass
+def outer():
+    if __name__ == "__main__":
+        pass
+if __name__ == '__main__':
+    run()
+"""
+    assert _entries(PythonAdapter().extract("app.py", src)) == [
+        ("route", "fastapi", "GET /users/{id}", "get_user", None),
+        ("route", "fastapi", "POST|PUT /x", "x", None),
+        ("cli", "click", "", "run", None),
+        ("cli", "click", "db", "db", None),
+        ("route", "fastapi", "WS /ws", "C.m", None),
+        ("main", "", "__main__", "<module>", None),  # only the guard at module level
+    ]
+
+
+def test_flask_routes_default_to_get() -> None:
+    src = b'from flask import Blueprint\nbp = Blueprint("b", __name__)\n@bp.route("/a")\ndef a(): pass\n'
+    assert _entries(PythonAdapter().extract("b.py", src)) == [("route", "flask", "GET /a", "a", None)]
+
+
+def test_decorators_of_a_file_without_the_framework_are_not_entries() -> None:
+    src = b'import cache\n@cache.get("/key")\ndef f(): pass\n@group.command()\ndef g(): pass\n'
+    assert PythonAdapter().extract("c.py", src).entries == []
+
+
+def test_django_paths_name_their_view_by_reference() -> None:
+    src = b"""from django.urls import path, re_path
+from . import views
+urlpatterns = [path("a/", views.index), re_path(r"^b/$", other), path("c/", views.V.as_view())]
+"""
+    # The view is the symbol the reference at that column is bound to; an as_view() call is not a name.
+    assert _entries(PythonAdapter().extract("app/urls.py", src)) == [
+        ("route", "django", "a/", None, 26),
+        ("route", "django", "^b/$", None, 57),
+    ]
+
+
+def test_express_routes_with_a_named_handler_and_the_require_main_guard() -> None:
+    src = b"""const express = require('express');
+const app = express();
+app.get('/users', auth, listUsers);
+app.post(`/x`, h.create);
+app.get('/y', (req, res) => res.send(1));
+cache.get('/z', f);
+if (require.main === module) { app.listen(3000); }
+"""
+    assert _entries(JavaScriptAdapter().extract("srv.js", src)) == [
+        ("route", "express", "GET /users", None, 24),
+        ("route", "express", "POST /x", None, 15),
+        ("route", "express", "GET /z", None, 16),  # any object: the file uses express
+        ("main", "", "require.main", "<module>", None),
+    ]
+    assert JavaScriptAdapter().extract("other.js", b"app.get('/a', f);\n").entries == []
+
+
+def test_cpp_main_at_file_scope_only() -> None:
+    facts = CppAdapter().extract("m.cpp", b"int main() { return 0; }\nnamespace n { int main() { return 1; } }\n")
+    assert [(e.kind, e.detail, e.target and e.target.split("#")[0]) for e in facts.entries] == [
+        ("main", "main", "main")
+    ]
+
+
+FILES = {
+    "app/__init__.py": "",
+    "app/api.py": (
+        "from fastapi import FastAPI\nfrom app.service import handle\napp = FastAPI()\n\n"
+        '@app.get("/items")\ndef items():\n    return handle()\n'
+    ),
+    "app/views.py": "from app.service import handle\n\ndef index(request):\n    return handle()\n",
+    "app/urls.py": 'from django.urls import path\nfrom app import views\nurlpatterns = [path("i/", views.index)]\n',
+    "app/service.py": "from app.store import save\n\ndef handle():\n    return save()\n",
+    "app/store.py": "def save():\n    return write()\n\ndef write():\n    return 1\n",
+    "app/cli.py": "from app.store import write\n\nif __name__ == '__main__':\n    write()\n",
+    "tests/test_store.py": "from app.store import save\n\ndef test_save():\n    assert save() == 1\n",
+}
+
+
+@pytest.fixture
+def flows(tmp_path: Path) -> Iterator[tuple[Services, str]]:
+    root = tmp_path / "p"
+    for rel, text in FILES.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    services = Services(workers=1)
+    wid = str(services.open_workspace(root)["id"])
+    ws = services.workspaces.get(wid)
+    index_workspace(ws.root, ws.store)
+    yield services, wid
+    services.close()
+
+
+def _short(sid: str) -> str:
+    return sid.split(":", 1)[1]
+
+
+def test_entry_points_are_listed_by_kind_with_where_they_are_declared(flows: tuple[Services, str]) -> None:
+    services, wid = flows
+    out = services.entry_points(wid)
+    got = [(e["kind"], e["framework"], e["detail"], _short(e["id"]), e["declared_at"]["path"]) for e in out["entries"]]
+    assert got == [
+        ("main", "", "__main__", "app/cli.py:<module>", "app/cli.py"),
+        ("route", "fastapi", "GET /items", "app/api.py:items", "app/api.py"),
+        ("route", "django", "i/", "app/views.py:index", "app/urls.py"),  # bound through the import
+        ("test", "", "", "tests/test_store.py:test_save", "tests/test_store.py"),
+    ]
+    assert out["total"] == 4
+    routes = services.entry_points(wid, kind="route", path_prefix="app/views.py")
+    assert [_short(e["id"]) for e in routes["entries"]] == ["app/views.py:index"] and routes["total"] == 1
+    page = services.entry_points(wid, limit=1, offset=1)
+    assert [e["detail"] for e in page["entries"]] == ["GET /items"] and page["total"] == 4
+    with pytest.raises(CodeIthaxError, match="unknown entry kind"):
+        services.entry_points(wid, kind="job")
+
+
+def test_a_view_renamed_away_is_no_longer_an_entry_point(flows: tuple[Services, str]) -> None:
+    services, wid = flows
+    ws = services.workspaces.get(wid)
+    (ws.root / "app/views.py").write_text("def other(request):\n    return 1\n")
+    index_workspace(ws.root, ws.store)
+    assert [e["framework"] for e in services.entry_points(wid, kind="route")["entries"]] == ["fastapi"]
+    (ws.root / "app/urls.py").unlink()
+    (ws.root / "app/api.py").write_text("def items():\n    return 1\n")
+    index_workspace(ws.root, ws.store)
+    assert services.entry_points(wid, kind="route")["total"] == 0
+
+
+def test_the_flow_from_an_entry_point_with_coverage_confirmation(flows: tuple[Services, str]) -> None:
+    services, wid = flows
+    ws = services.workspaces.get(wid)
+    out = services.trace_flow(wid, entry_id="py:app/api.py:items", depth=5)
+    (flow,) = out["flows"]
+    assert flow["entry"]["detail"] == "GET /items"
+    steps = {_short(s["id"]): s["depth"] for s in flow["steps"]}
+    assert steps == {"app/api.py:items": 0, "app/service.py:handle": 1, "app/store.py:save": 2, "app/store.py:write": 3}
+    assert flow["confirmed_steps"] == 0 and flow["confirmed"] is False
+    assert {(_short(e["src"]), _short(e["dst"])) for e in flow["edges"]} == {
+        ("app/api.py:items", "app/service.py:handle"),
+        ("app/service.py:handle", "app/store.py:save"),
+        ("app/store.py:save", "app/store.py:write"),
+    }
+    # A test's coverage ran save and write, and the run saw save call write.
+    test = "pytest:tests/test_store.py::test_save"
+    row = Row(test, "py:tests/test_store.py:test_save", test, "tests/test_store.py", 3, {}, "runnable")
+    ws.store.replace_tests("pytest", "", [row])
+    ws.store.replace_coverage(test, "r1", [("py:app/store.py:save", [2], 1.0), ("py:app/store.py:write", [5], 1.0)])
+    store_hash = ws.store.file_hash("app/store.py")
+    assert store_hash
+    ws.store.record_calls(
+        "r1", [("app/store.py", 1, "save", 2, "app/store.py", 4, "write")], {"app/store.py": store_hash}
+    )
+    ws.store.relink_tests()
+    (flow,) = services.trace_flow(wid, entry_id="py:app/api.py:items", depth=5)["flows"]
+    covered = {_short(s["id"]) for s in flow["steps"] if s["covered"]}
+    assert covered == {"app/store.py:save", "app/store.py:write"} and flow["confirmed_steps"] == 2
+    observed = {(_short(e["src"]), _short(e["dst"])) for e in flow["edges"] if e["observed"]}
+    assert observed == {("app/store.py:save", "app/store.py:write")}
+    # depth limits the walk
+    (short,) = services.trace_flow(wid, entry_id="py:app/api.py:items", depth=1)["flows"]
+    assert [_short(s["id"]) for s in short["steps"]] == ["app/api.py:items", "app/service.py:handle"]
+
+
+def test_flows_through_a_symbol_from_every_entry_point_that_reaches_it(flows: tuple[Services, str]) -> None:
+    services, wid = flows
+    out = services.trace_flow(wid, symbol_id="py:app/store.py:write", depth=5)
+    paths = [(f["entry"]["kind"], [_short(s["id"]).split(":")[1] for s in f["steps"]]) for f in out["flows"]]
+    assert paths == [
+        ("main", ["<module>", "write"]),
+        ("route", ["items", "handle", "save", "write"]),
+        ("route", ["index", "handle", "save", "write"]),
+        ("test", ["test_save", "save", "write"]),
+    ]
+    assert [s["depth"] for s in out["flows"][1]["steps"]] == [0, 1, 2, 3]
+    assert {(_short(e["src"]), _short(e["dst"])) for e in out["flows"][3]["edges"]} == {
+        ("tests/test_store.py:test_save", "app/store.py:save"),
+        ("app/store.py:save", "app/store.py:write"),
+    }
+    # kinds narrows, depth bounds, limit cuts the list
+    only = services.trace_flow(wid, symbol_id="py:app/store.py:write", depth=5, kinds="route")
+    assert {f["entry"]["kind"] for f in only["flows"]} == {"route"} and only["truncated"] is False
+    near = services.trace_flow(wid, symbol_id="py:app/store.py:write", depth=2)
+    assert [f["entry"]["kind"] for f in near["flows"]] == ["main", "test"]
+    cut = services.trace_flow(wid, symbol_id="py:app/store.py:write", depth=5, limit=1)
+    assert len(cut["flows"]) == 1 and cut["truncated"] is True
+    # an entry point traced through itself is a one-step flow
+    (own,) = services.trace_flow(wid, symbol_id="py:app/api.py:items", kinds="route")["flows"]
+    assert [s["id"] for s in own["steps"]] == ["py:app/api.py:items"] and own["edges"] == []
+
+
+def test_trace_flow_refuses_bad_arguments(flows: tuple[Services, str]) -> None:
+    services, wid = flows
+    with pytest.raises(CodeIthaxError, match="not both"):
+        services.trace_flow(wid)
+    with pytest.raises(CodeIthaxError, match="not both"):
+        services.trace_flow(wid, entry_id="py:app/api.py:items", symbol_id="py:app/store.py:save")
+    with pytest.raises(CodeIthaxError, match="not an entry point"):
+        services.trace_flow(wid, entry_id="py:app/store.py:save")
+    with pytest.raises(CodeIthaxError, match="depth"):
+        services.trace_flow(wid, symbol_id="py:app/store.py:save", depth=6)
+    with pytest.raises(CodeIthaxError, match="unknown entry kind"):
+        services.trace_flow(wid, symbol_id="py:app/store.py:save", kinds="route,job")
+    with pytest.raises(CodeIthaxError, match="no symbol"):
+        services.trace_flow(wid, symbol_id="py:app/store.py:gone")
+
+
+async def test_mcp_rest_and_the_stdio_proxy_serve_flows(flows: tuple[Services, str]) -> None:
+    import json
+
+    from fastapi.testclient import TestClient
+
+    from codeithax.api.app import create_app
+    from codeithax.mcp.server import LocalBackend, build_mcp
+
+    services, wid = flows
+    mcp = build_mcp(LocalBackend(services))
+    res = await mcp.call_tool("trace_flow", {"workspace": wid, "entry_id": "py:app/api.py:items", "depth": 2})
+    sc = getattr(res, "structuredContent", None)
+    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    assert len(out["flows"][0]["steps"]) == 3
+    res = await mcp.call_tool("list_entry_points", {"workspace": wid, "kind": "test"})
+    sc = getattr(res, "structuredContent", None)
+    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    assert [e["name"] for e in out["entries"]] == ["test_save"]
+
+    token, port = "t" * 40, 47151
+    h = {"Authorization": f"Bearer {token}"}
+    with TestClient(create_app(services, token, port), base_url=f"http://127.0.0.1:{port}") as c:
+        listed = c.get(f"/api/v1/ws/{wid}/flows", params={"kind": "main"}, headers=h).json()
+        assert [e["detail"] for e in listed["entries"]] == ["__main__"]
+        traced = c.get(f"/api/v1/ws/{wid}/flows/trace", params={"entry": "py:app/api.py:items"}, headers=h)
+        assert traced.status_code == 200 and len(traced.json()["flows"][0]["steps"]) == 4
+        assert c.get(f"/api/v1/ws/{wid}/flows/trace", headers=h).status_code == 400
+
+    seen: list[httpx.URL] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url)
+        return httpx.Response(200, json={})
+
+    backend = RemoteBackend("http://127.0.0.1:1", "tok")
+    backend.client = httpx.AsyncClient(base_url="http://127.0.0.1:1", transport=httpx.MockTransport(handler))
+    await backend.call("entry_points", workspace="w", kind="route", path_prefix="app")
+    await backend.call("trace_flow", workspace="w", entry_id="py:a.py:f", symbol_id="", depth=2, kinds="route")
+    await backend.client.aclose()
+    assert seen[0].path == "/api/v1/ws/w/flows" and seen[0].params["prefix"] == "app"
+    assert seen[1].path == "/api/v1/ws/w/flows/trace" and seen[1].params["entry"] == "py:a.py:f"
+    assert seen[1].params["kinds"] == "route"

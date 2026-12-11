@@ -17,6 +17,7 @@ from tree_sitter import Language, Node, Parser, Query, QueryCursor
 from codeithax.core.models import Definition, EdgeKind, FileFacts, ImportFact, Reference, SymbolKind
 from codeithax.lang.base import SubProject
 from codeithax.lang.common import _body_hash, _count_errors, _first_error, _text
+from codeithax.lang.entries import python_entries
 
 _LANGUAGE = Language(tree_sitter_python.language())
 
@@ -311,6 +312,7 @@ class _Extractor:
         self.facts.loc_code, self.facts.loc_comment, self.facts.loc_blank = _count_lines(root, self.src)
         self.facts.is_test_file = is_test_path(self.path)
         self.facts.is_generated = _is_generated(root)
+        python_entries(root, self.facts)
         return self.facts
 
     # -- definitions ---------------------------------------------------------------

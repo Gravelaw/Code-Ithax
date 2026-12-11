@@ -397,7 +397,8 @@ The MCP server gives agents the same index the UI uses, through 27 tools, 6 reso
 | get\_project\_stats | group\_by (language, subproject, folder or file), path\_prefix?, include\_tests?, include\_generated?, limit? | Line counts (application and test code apart), language share, symbol counts by kind, largest files and functions; later test state counts and coverage percentage | None |
 | get\_summary\_context | path (project or module) | Outline, key symbols with signatures, main relationships, tests and stats, for writing a summary | None |
 | save\_summary | path, markdown text | Draft ID, shown to the user for review | Writes a draft. Needs approval |
-| trace\_flow | entry\_id or symbol\_id, depth | Execution flows through the symbol, with coverage confirmation | None |
+| list\_entry\_points | kind?, path\_prefix?, limit, offset | Entry points (main, CLI command, HTTP route, test) with framework, detail and where each is declared (ADR-51) | None |
+| trace\_flow | entry\_id or symbol\_id, depth (1 to 5), min\_confidence, kinds?, limit | The flow from an entry point, or the flows through a symbol from each entry point that reaches it; steps marked covered, calls observed (ADR-51) | None |
 | query\_graph | read-only query over documented views, limit | Rows, capped by row and time limits | None |
 | trace\_error | stack trace text, or test run or block run ID | Mapped error path, ranked suspects with reasons, linked tests and recent changes | Stores the error |
 
@@ -405,7 +406,7 @@ A run\_block tool (run a function with given arguments) is off by default. Users
 
 ### Resources and prompts
 
-- **Resources:** codeithax://workspace/summary, codeithax://schema, codeithax://modules, codeithax://index-status, codeithax://flows. Module clusters are the tool `list_clusters` instead of a `codeithax://clusters` resource (ADR-47).
+- **Resources:** codeithax://workspace/summary, codeithax://schema, codeithax://modules, codeithax://index-status. Module clusters are the tool `list_clusters` instead of a `codeithax://clusters` resource (ADR-47), and entry points of flows the tool `list_entry_points` instead of `codeithax://flows` (ADR-51).
 - **Prompts:** explain\_symbol, review\_change, write\_tests\_for.
 
 ### Rules for every tool
