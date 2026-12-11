@@ -96,7 +96,7 @@ combined graph and code view in the browser app (ADPT-06, #97).
    sub-project stored in `index.db` (INDEX_SCHEMA_VERSION 26) and computed again only when a
    sub-project's input changes; `GET /clusters`, `level=cluster` and `cluster=` on `/graph/modules`,
    `cluster` on file and folder nodes. In review (this PR, ADR-47): renames and pins in `state.db`
-   (version 10, `cluster_overrides`), `PATCH /clusters/{id}`, MCP `list_clusters`, and #155's review
+   (version 11, `cluster_overrides`), `PATCH /clusters/{id}`, MCP `list_clusters`, and #155's review
    minors. The CI change for `scripts/dogfood.py` and `bench_index.py --cpp` is #160 (owner's approval).
 
 **JS test lane** (Phase 2, parallel to the backend lane)

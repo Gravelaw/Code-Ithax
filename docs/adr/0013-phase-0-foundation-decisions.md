@@ -1274,7 +1274,7 @@ history is slow, so it cannot be redone on every request, and it must not run th
   by id alone would be lost; clusters are computed again whenever a sub-project changes, so a pin must
   hold its files against Louvain.
 - Decision:
-  - `state.db` version 10 adds `cluster_overrides` (id, subproject, name or NULL, pinned, members as a
+  - `state.db` version 11 adds `cluster_overrides` (id, subproject, name or NULL, pinned, members as a
     JSON list of file paths, updated_at). The base schema's `cluster_pins` table was never written and
     stays unused. `PATCH /clusters/{id}` with `name` ('' gives the computed name back, at most 200
     characters, runs of spaces made one) and/or `pinned` writes it, with the cluster's files as they are

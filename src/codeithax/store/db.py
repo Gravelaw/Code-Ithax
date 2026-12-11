@@ -67,7 +67,7 @@ INDEX_SCHEMA_VERSION = 26
 #     an out-of-line definition that stops being a namespace function goes back to medium (ADR-41).
 # 26: the clusters table holds module clusters per sub-project (ADPT-01, ADR-43): subproject, name,
 #     folder, members (JSON file paths) and input_key; it had held nothing.
-STATE_SCHEMA_VERSION = 10  # 2: index on test_runs(test_id), for each test's last result
+STATE_SCHEMA_VERSION = 11  # 2: index on test_runs(test_id), for each test's last result
 # 3: index on coverage_links(symbol_id), for the tests that cover one symbol (/tests/for)
 # 4: observed_calls, the calls seen during test runs (ADR-35)
 # 5: coverage_runs, each test's last coverage run, also one that covered nothing
@@ -77,7 +77,7 @@ STATE_SCHEMA_VERSION = 10  # 2: index on test_runs(test_id), for each test's las
 # 8: stats_snapshots_by_time, for a stats trend in time order; snapshot metrics are zlib JSON (ADR-42)
 # 9: notes.anchor_peers, the symbols of a note's file when it was placed, which a rename never lands on
 #    (ADR-45 addendum)
-# 10: cluster_overrides, a user's renames and pins of module clusters (ADR-47)
+# 11: cluster_overrides, a user's renames and pins of module clusters (ADR-47)
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete
 
 # Ordered migrations for state.db: version -> function. Version 1 is the base schema.
@@ -137,7 +137,7 @@ def _state_v9(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE notes ADD COLUMN anchor_peers TEXT")  # NULL: not known, no rename by likeness
 
 
-def _state_v10(conn: sqlite3.Connection) -> None:
+def _state_v11(conn: sqlite3.Connection) -> None:
     conn.execute(
         """CREATE TABLE IF NOT EXISTS cluster_overrides (
              id TEXT PRIMARY KEY, subproject TEXT NOT NULL, name TEXT, pinned INTEGER NOT NULL DEFAULT 0,
@@ -148,7 +148,7 @@ def _state_v10(conn: sqlite3.Connection) -> None:
 STATE_MIGRATIONS: dict[int, StateMigration] = {
     2: _state_v2, 3: _state_v3, 4: _state_v4, 5: _state_v5, 6: _state_v6, 7: _state_v7, 8: _state_v8,
     9: _state_v9,
-    10: _state_v10,
+    11: _state_v11,
 }  # fmt: skip
 
 
