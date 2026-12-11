@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 
 FIXTURES = Path(__file__).parent / "fixtures"
+# Sample projects hold their own tests (tests/fixtures/g2/pytest): they are run on purpose, not collected.
+collect_ignore_glob = ["fixtures/*"]
 
 
 @pytest.fixture(autouse=True)
