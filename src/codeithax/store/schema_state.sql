@@ -56,6 +56,8 @@ CREATE TABLE IF NOT EXISTS coverage_links (
   PRIMARY KEY (test_id, symbol_id)
 );
 CREATE INDEX IF NOT EXISTS coverage_links_by_symbol ON coverage_links(symbol_id);  -- tests covering one symbol
+-- Each test's last coverage run, also when it ran no indexed symbol (ADR-34 addendum 4).
+CREATE TABLE IF NOT EXISTS coverage_runs (test_id TEXT PRIMARY KEY, run_id TEXT NOT NULL);
 -- Calls seen between project functions during test runs (ADR-35): each side a code object (file, first
 -- line, name), with the content hash of each file when they ran; mapped to symbols on every pass.
 CREATE TABLE IF NOT EXISTS observed_calls (

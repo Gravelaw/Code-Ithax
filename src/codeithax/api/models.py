@@ -137,7 +137,8 @@ class CoveredSymbolOut(BaseModel):
 
 class TestCoverageOut(BaseModel):
     test_id: str
-    run_id: str | None
+    run_id: str | None  # the last coverage run of this test, also when it covered nothing
+    measured: bool  # False: never measured (no run_id)
     items: list[CoveredSymbolOut]
 
 
