@@ -1,0 +1,48 @@
+{
+  "stats": {
+    "suites": 1,
+    "tests": 1,
+    "passes": 1,
+    "pending": 0,
+    "failures": 1,
+    "start": "2026-12-11T04:47:31.584Z",
+    "end": "2026-12-11T04:47:31.585Z",
+    "duration": 1
+  },
+  "tests": [
+    {
+      "title": "v",
+      "fullTitle": "k v",
+      "file": "/work/proj/mh/outer.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    }
+  ],
+  "pending": [],
+  "failures": [
+    {
+      "title": "\"after all\" hook for \"w\"",
+      "fullTitle": "k \"after all\" hook for \"w\"",
+      "file": "/work/proj/mh/outer.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "err": {
+        "stack": "Error: all broke\n    at Context.<anonymous> (mh/outer.spec.js:7:29)\n    at process.processImmediate (node:internal/timers:484:21)",
+        "message": "all broke"
+      }
+    }
+  ],
+  "passes": [
+    {
+      "title": "v",
+      "fullTitle": "k v",
+      "file": "/work/proj/mh/outer.spec.js",
+      "duration": 0,
+      "currentRetry": 0,
+      "speed": "fast",
+      "err": {}
+    }
+  ]
+}

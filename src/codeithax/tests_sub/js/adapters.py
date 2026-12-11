@@ -22,7 +22,7 @@ from pathlib import Path
 from codeithax.lang.base import CoverageData, RunOptions, SubProject, TestCase, TestResult
 from codeithax.runner.limits import Limits, RunResult, run_limited
 from codeithax.tests_sub.js.common import Command, failing_files
-from codeithax.tests_sub.js.runners import Jest, JsRunner, Mocha, Vitest, with_teardown
+from codeithax.tests_sub.js.runners import Jest, JsRunner, Mocha, Vitest
 
 
 class JsAdapter:
@@ -140,11 +140,12 @@ class JsAdapter:
     def _live(
         self, project: SubProject, cmd: Command, opts: RunOptions, wanted: set[str], live: Path
     ) -> Iterator[TestResult | tuple[RunResult, bytes | None]]:
-        """Run `cmd` on a thread and yield each result of `wanted` as its live line arrives, then
-        the run's end (its result and report). Mocha's results are held until a line from another
-        file arrives, as a failed `after` hook gives its test again, possibly after a nested
-        suite's tests; a root `after all` hook, outside any suite, fails after every file, so the
-        test it names keeps its live result. A caller that stops iterating stops the run."""
+        """Run `cmd` on a thread and yield the results of `wanted` as the run goes, then the run's
+        end (its result and report). A file's results are given when it ends (`file_end`), as a
+        later line may still fold into one; Mocha gives no such line but runs one file at a time,
+        so a line from another file ends it. A failed Mocha `after` hook comes after its test
+        and folds into it; a root `after all` hook, outside any suite, fails after every file, so
+        the test it names keeps its live result. A caller that stops iterating stops the run."""
         live.touch()
         cmd = Command(cmd.argv, cmd.cwd, cmd.report, cmd.coverage_dir, {**cmd.env, "CODEITHAX_JS_LIVE": str(live)})
         closed = threading.Event()
@@ -163,9 +164,16 @@ class JsAdapter:
 
         worker = threading.Thread(target=work, daemon=True)
         worker.start()
-        held: dict[str, TestResult] = {}  # Mocha: this file's results, which a teardown may still change
+        held: dict[str, dict[str, TestResult]] = {}  # per file, until it ends: results may still fold
         given: set[str] = set()
+        ran: list[str] = []  # every test ID given so far, in order (Mocha hooks need them)
         buf = b""
+
+        def flush(files: Collection[str]) -> Iterator[TestResult]:
+            for f in [f for f in held if f in files]:
+                given.update(held[f])
+                yield from held.pop(f).values()
+
         try:
             with live.open("rb") as fh:
                 while True:
@@ -173,26 +181,26 @@ class JsAdapter:
                     *lines, buf = (buf + fh.read()).split(b"\n")  # the last piece may be half written
                     for line in lines:
                         try:
-                            rows = self.runner.live_results(line, project)
-                        except ValueError:
+                            done = self.runner.file_end(line, project)
+                            rows = [] if done is not None else self.runner.live_results(line, project, ran)
+                        except (ValueError, KeyError, TypeError):
                             continue
+                        if done is not None:
+                            yield from flush([done])
                         for r in rows:
+                            ran.append(r.test_id)
                             if r.test_id not in wanted or r.test_id in given:
                                 continue  # a hook, a test.each row, another test; or too late
                             file = r.test_id.partition("::")[0]
-                            if held and next(iter(held)).partition("::")[0] != file:
-                                given.update(held)
-                                yield from held.values()
-                                held.clear()
-                            held[r.test_id] = with_teardown(held[r.test_id], r) if r.test_id in held else r
-                            if not self.runner.late_teardowns:
-                                given.update(held)
-                                yield from held.values()
-                                held.clear()
+                            if self.runner.files_in_order:  # a line from the next file: the last one ended
+                                yield from flush([f for f in held if f != file])
+                            bucket = held.setdefault(file, {})
+                            old = bucket.get(r.test_id)
+                            bucket[r.test_id] = r if old is None else self.runner.merge_live(old, r)
                     if finished:
                         break
                     time.sleep(0.05)
-            yield from held.values()
+            yield from flush(list(held))
         finally:
             closed.set()  # a no-op once the run has ended
             worker.join()

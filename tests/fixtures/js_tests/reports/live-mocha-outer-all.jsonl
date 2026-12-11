@@ -1,0 +1,6 @@
+{"passes":[{"title":"y","fullTitle":"O y","file":"/work/proj/mh/outer.spec.js","duration":0}]}
+{"passes":[{"title":"z","fullTitle":"O C z","file":"/work/proj/mh/outer.spec.js","duration":0}]}
+{"failures":[{"title":"\"after each\" hook for \"z\"","fullTitle":"O \"after each\" hook for \"z\"","file":"/work/proj/mh/outer.spec.js","duration":0,"err":{"message":"each broke","stack":"Error: each broke\n    at Context.<anonymous> (mh/outer.spec.js:2:69)\n    at process.processImmediate (node:internal/timers:484:21)"}}]}
+{"passes":[{"title":"v","fullTitle":"k v","file":"/work/proj/mh/outer.spec.js","duration":0}]}
+{"passes":[{"title":"w","fullTitle":"k w","file":"/work/proj/mh/outer.spec.js","duration":0}]}
+{"failures":[{"title":"\"after all\" hook for \"w\"","fullTitle":"k \"after all\" hook for \"w\"","file":"/work/proj/mh/outer.spec.js","duration":0,"err":{"message":"all broke","stack":"Error: all broke\n    at Context.<anonymous> (mh/outer.spec.js:7:29)\n    at process.processImmediate (node:internal/timers:484:21)"}}]}

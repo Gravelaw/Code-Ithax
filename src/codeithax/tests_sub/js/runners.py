@@ -9,7 +9,7 @@ their V8 provider, Mocha under c8. All three write Istanbul's coverage-final.jso
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Sequence
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -20,6 +20,7 @@ from codeithax.tests_sub.js.common import (
     RunnerMissing,
     assertion_results,
     bin_argv,
+    fold,
     istanbul_lines,
     load_json,
     make_case,
@@ -54,9 +55,9 @@ class JsRunner:
     framework: ClassVar[str]
     package: ClassVar[str]
     configs: ClassVar[tuple[str, ...]]
-    # True when a later live line can give a test again, as its failed teardown: the adapter
-    # then holds a file's results until a line from another file (or the end) arrives.
-    late_teardowns: ClassVar[bool] = False
+    # True when the runner runs files one at a time and gives no line when a file ends (Mocha):
+    # the adapter then holds a file's results until a line from another file arrives.
+    files_in_order: ClassVar[bool] = False
 
     def __init__(self, top: Path | None = None) -> None:
         self.top = top  # workspace root: where to stop looking for node_modules/.bin
@@ -80,10 +81,22 @@ class JsRunner:
         """Every test the report names, before `select` keeps the ones asked for."""
         raise NotImplementedError
 
-    def live_results(self, line: bytes | str, project: SubProject) -> list[TestResult]:
+    def live_results(self, line: bytes | str, project: SubProject, ran: Sequence[str] = ()) -> list[TestResult]:
         """The results in one line of the live reporter: a file entry of the JSON report with the
-        one test that just finished. A result for a test given before replaces it."""
-        return self.all_results({"testResults": [load_json(line)]}, project)
+        one test that just finished. `ran` is the IDs given so far, in order."""
+        data = load_json(line)
+        return [] if "fileEnd" in data else self.all_results({"testResults": [data]}, project)
+
+    def file_end(self, line: bytes | str, project: SubProject) -> str | None:
+        """The file a live line says has finished (`{"fileEnd": path}`), else None. Until then a
+        file's results are held: a test.each without placeholders, or two tests with one name,
+        give one ID several results, which fold into the worst (`fold`)."""
+        data = load_json(line)
+        return rel_path(str(data["fileEnd"]), project.root) if isinstance(data, dict) and "fileEnd" in data else None
+
+    def merge_live(self, given: TestResult, later: TestResult) -> TestResult:
+        """A test's held result and a later line with its ID."""
+        return fold(given, later)
 
     def discover_command(self, project: SubProject, scratch: Path) -> Command:
         raise NotImplementedError
@@ -236,7 +249,7 @@ class Mocha(JsRunner):
     """Mocha's JSON names a test only by its full title (titles joined by spaces) and gives no
     line, so a Mocha test ID is `file::full title` and its line is left to the static linker."""
 
-    late_teardowns = True
+    files_in_order = True
 
     framework = "mocha"
     package = "mocha"
@@ -309,13 +322,15 @@ class Mocha(JsRunner):
                 results.append(res)
         return results
 
-    def live_results(self, line: bytes | str, project: SubProject) -> list[TestResult]:
-        """A live line is `{"passes"|"failures"|"pending": [test]}`. A failed `after` hook gives
-        the test it ran after again, as the teardown (`with_teardown` folds it into that test's
-        result). An `after all` hook names its suite's last direct test, which may have run
-        before a nested suite's tests, so the adapter holds a file's results until the next file."""
+    def live_results(self, line: bytes | str, project: SubProject, ran: Sequence[str] = ()) -> list[TestResult]:
+        """A live line is `{"passes"|"failures"|"pending": [test]}`. A failed `after` hook also
+        gives the test it ran after (`_ran_after`), as a `Teardown` that `merge_live` folds in."""
         results = self.all_results(load_json(line), project)
-        return [t for r in results for t in [r, _teardown(r)] if t is not None]
+        seen = [*ran, *(r.test_id for r in results)]
+        return [t for r in results for t in [r, _teardown(r, seen)] if t is not None]
+
+    def merge_live(self, given: TestResult, later: TestResult) -> TestResult:
+        return with_teardown(given, later) if isinstance(later, Teardown) else fold(given, later)
 
     def parse_results(
         self, raw: bytes | str, project: SubProject, tests: list[TestCase], known: Collection[str] = ()
@@ -327,14 +342,16 @@ class Mocha(JsRunner):
         throws, the test it ran after (`... hook for "t"`) has already been reported: its result
         turns into `error` (`with_teardown`), and the tests Mocha then skipped get the error as
         above."""
-        results = self.all_results(load_json(raw), project)
+        data = load_json(raw)
+        results = self.all_results(data, project)
+        ran = [f"{file}::{t['fullTitle']}" for file, t in self._tests(data, project, "tests")]  # run order
         hooks = []
         for r in results:
             file, _, title = r.test_id.partition("::")
             m = _HOOK.match(title)
             if m and r.status == "failed":
                 hooks.append((file, m.group(1) or "", title, r))
-                teardown = _teardown(r)
+                teardown = _teardown(r, ran)
                 results = [
                     with_teardown(t, teardown) if teardown is not None and t.test_id == teardown.test_id else t
                     for t in results
@@ -360,12 +377,28 @@ def with_teardown(test: TestResult, teardown: TestResult) -> TestResult:
     return TestResult(test.test_id, "error", test.duration_ms, teardown.message, teardown.stack)
 
 
-def _teardown(hook: TestResult) -> TestResult | None:
-    """For a failed Mocha `after each`/`after all` hook, the test it ran after, as `error` with the
-    hook's message (ADR-32: a failing teardown turns the test's result into error)."""
+class Teardown(TestResult):
+    """A failed Mocha `after` hook, given as the test it ran after (see `with_teardown`)."""
+
+    __slots__ = ()
+
+
+def _teardown(hook: TestResult, ran: Sequence[str]) -> Teardown | None:
+    """For a failed Mocha `after each`/`after all` hook, the test it ran after, as a `Teardown`
+    with the hook's error. `ran` is the test IDs that ran, in order. The hook's title names a
+    test (`... hook for "t"`) but not where: an inherited `afterEach` names a test of a nested
+    suite, and an `after all` names its suite's last test even when a name filter kept that
+    test from running. So the test is the last one that ran inside the hook's suite with that
+    name, else the last one that ran inside the suite."""
     file, _, title = hook.test_id.partition("::")
     m = _HOOK.match(title)
-    if hook.status != "failed" or m is None or m.group(2) != "after" or m.group(3) is None:
+    if hook.status != "failed" or m is None or m.group(2) != "after":
         return None
-    ran = f"{m.group(1)} {m.group(3)}" if m.group(1) else m.group(3)
-    return TestResult(f"{file}::{ran}", "error", 0, f"{title}: {hook.message}", hook.stack)
+    prefix = f"{file}::{m.group(1)} " if m.group(1) else f"{file}::"
+    inside = [t for t in ran if t.startswith(prefix) and not _HOOK.match(t.partition("::")[2])]
+    name = m.group(3)
+    named = [t for t in inside if name is not None and (t == prefix + name or t.endswith(" " + name))]
+    candidates = named or inside
+    if not candidates:
+        return None
+    return Teardown(candidates[-1], "error", 0, f"{title}: {hook.message}", hook.stack)

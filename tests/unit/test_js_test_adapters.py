@@ -35,16 +35,15 @@ class Fake:
         coverage: str | None = None,
         result: RunResult | None = None,
         live: str | None = None,
-        after_two: Callable[[], None] | None = None,
+        after_line: tuple[int, Callable[[], None]] | None = None,
     ):
         """`report` may be a list of (report, result) pairs, one per call, in order. `live` is a
         fixture of live lines, written where the command's env says before the report, with
-        `after_two` called once two lines are written (the adapter gives a result when the next
-        line arrives, which may replace it)."""
+        `after_line` = (n, f): f is called once line n (from 0) is written."""
         self.steps = report if isinstance(report, list) else None
         self.report, self.coverage = (None if isinstance(report, list) else report), coverage
         self.result = result or RunResult(0, b"", b"")
-        self.live, self.after_two = live, after_two
+        self.live, self.after_line = live, after_line
         self.calls: list[dict[str, Any]] = []
 
     def __call__(
@@ -57,8 +56,8 @@ class Fake:
             for i, line in enumerate((REPORTS / self.live).read_bytes().splitlines(keepends=True)):
                 with open(env["CODEITHAX_JS_LIVE"], "ab") as fh:
                     fh.write(line)
-                if i == 1 and self.after_two is not None:
-                    self.after_two()
+                if self.after_line is not None and i == self.after_line[0]:
+                    self.after_line[1]()
         for a in cmd:
             for flag in ("--outputFile=", "--json=", "output="):
                 if a.startswith(flag) and self.report:
@@ -324,8 +323,9 @@ def test_a_missing_runner_is_a_runtime_error(tmp_path: Path) -> None:
 
 
 def test_a_run_yields_each_result_as_its_live_line_arrives(fake: Callable[..., Fake]) -> None:
-    # Real Jest 30 live lines (live/jest.cjs over test/geometry.test.js). The fake run waits after
-    # its second line until the first result has reached the caller, so a result arrives mid-run.
+    # Real Jest 30 live lines (live/jest.cjs over test/geometry.test.js): one per test, then the
+    # file's end. The fake run waits after that last line until a result has reached the caller,
+    # so the results arrive while the run goes on.
     fake("jest-discover.json")
     a = JestAdapter()
     cases = a.discover(PROJ)
@@ -334,7 +334,7 @@ def test_a_run_yields_each_result_as_its_live_line_arrives(fake: Callable[..., F
     def wait() -> None:
         assert first_seen.wait(5), "the first result did not arrive while the run went on"
 
-    f = fake("jest-run.json", live="live-jest.jsonl", after_two=wait)
+    f = fake("jest-run.json", live="live-jest.jsonl", after_line=(5, wait))
     got = []
     for r in a.run(PROJ, cases, RunOptions()):
         got.append((r.test_id.split("::")[1], r.status))
@@ -413,7 +413,8 @@ def test_mocha_teardowns_after_a_nested_suite_or_a_failing_test_give_one_result_
 
 
 class Stoppable:
-    """A run_limited that writes the first live line, then waits for `stop()` like the real one."""
+    """A run_limited that writes one test's live line and its file's end, then waits for `stop()`
+    like the real one."""
 
     def __init__(self) -> None:
         self.stopped = threading.Event()
@@ -421,8 +422,8 @@ class Stoppable:
     def __call__(
         self, cmd: list[str], cwd: Path, limits: Any = None, env: Any = None, stop: Callable[[], bool] | None = None
     ) -> RunResult:
-        line = (REPORTS / "live-jest.jsonl").read_bytes().splitlines(keepends=True)[0]
-        Path(env["CODEITHAX_JS_LIVE"]).write_bytes(line)
+        lines = (REPORTS / "live-jest.jsonl").read_bytes().splitlines(keepends=True)
+        Path(env["CODEITHAX_JS_LIVE"]).write_bytes(lines[0] + lines[-1])  # one test, then its file ends
         for _ in range(500):
             if stop is not None and stop():
                 self.stopped.set()
@@ -460,3 +461,41 @@ def test_cancelling_a_run_stops_the_runner_and_the_rest_are_errors(
     assert got[0].status == "passed" and len(got) == len(cases)
     assert {r.status for r in got[1:]} == {"error"}
     assert all(r.message == "No result: the run was stopped or timed out." for r in got[1:])
+
+
+def test_live_lines_with_one_id_fold_into_the_worst_before_the_file_is_given(
+    fake: Callable[..., Fake], tmp_path: Path
+) -> None:
+    # A test.each without placeholders (or two tests with one name) gives one ID two lines, the
+    # second failing: the file is held until it ends, so the result is the failure, given once.
+    row = {"name": "/work/proj/" + F, "assertionResults": [{"ancestorTitles": [], "title": "same name"}]}
+    ok = json.loads(json.dumps(row))
+    ok["assertionResults"][0].update(status="passed", duration=1, failureMessages=[])
+    bad = json.loads(json.dumps(row))
+    bad["assertionResults"][0].update(status="failed", duration=2, failureMessages=["Error: no\n    at x.js:1"])
+    end = {"fileEnd": "/work/proj/" + F}
+    (tmp_path / "live.jsonl").write_text("".join(json.dumps(x) + "\n" for x in (ok, bad, end)))
+    case = Case(id=f"{F}::same name", framework="vitest", file=F, name="same name")
+    fake(None, live=str(tmp_path / "live.jsonl"))
+    (res,) = VitestAdapter().run(PROJ, [case], RunOptions())
+    assert (res.status, res.duration_ms, res.message) == ("failed", 3, "Error: no")
+
+
+@pytest.mark.parametrize("live", [True, False])
+def test_a_mocha_after_hook_finds_the_test_that_ran_before_it(fake: Callable[..., Fake], live: bool) -> None:
+    # Real Mocha 12 (project/mh/outer.spec.js). O's afterEach fails after the nested "O C z" and
+    # names it only "z"; k's `after` names "w", its last test, even when a name filter ran only
+    # "k v". Live and from the report alone, the teardown goes to the test that ran.
+    f = "mh/outer.spec.js"
+    cases = [Case(id=f"{f}::{t}", framework="mocha", file=f, name=t) for t in ("O y", "O C z", "k v", "k w")]
+    fake("mocha-outer-all.json", live="live-mocha-outer-all.jsonl" if live else None)
+    got = {r.test_id.split("::")[1]: (r.status, r.message) for r in MochaAdapter().run(PROJ, cases, RunOptions())}
+    assert got == {
+        "O y": ("passed", None),
+        "O C z": ("error", 'O "after each" hook for "z": each broke'),
+        "k v": ("passed", None),
+        "k w": ("error", 'k "after all" hook for "w": all broke'),
+    }
+    fake("mocha-outer-kv.json", live="live-mocha-outer-kv.jsonl" if live else None)
+    (res,) = MochaAdapter().run(PROJ, [cases[2]], RunOptions())
+    assert (res.test_id, res.status, res.message) == (cases[2].id, "error", 'k "after all" hook for "w": all broke')
