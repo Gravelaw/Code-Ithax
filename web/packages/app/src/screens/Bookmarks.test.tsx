@@ -242,6 +242,8 @@ describe("bookmarks", () => {
     expect((within(card2).getByRole("combobox", { name: "Category" }) as HTMLInputElement).matches(":disabled")).toBe(
       true,
     );
+    // Move waits for the save too, so the save's result is not dropped.
+    expect(within(card2).getByRole("button", { name: "Move" }).hasAttribute("disabled")).toBe(true);
     open();
     await waitFor(() => expect(comment2.matches(":disabled")).toBe(false));
     expect(comment2.value).toBe("New");
