@@ -57,9 +57,11 @@ combined graph and code view in the browser app (ADPT-06, #97).
    each edge row, a count on module-graph links), for the frontend's toggle to show disputed edges.
    Its review minors (dispute rule without a bound-variable list, schema 20, REST and MCP tests) are in
    #91.
-5. Phase 2, tests (TEST-*): the pytest adapter (#95, ADR-32; synchronous `TestAdapter`) is in; in
-   review: storing tests and results with `/tests`, `/tests/discover`, `/tests/run` and `tests.result`
-   events. Next: static and naming linkers and test status per symbol (unblocks the frontend's Tests filter); per-test
+5. Phase 2, tests (TEST-*). Done: the pytest adapter (ADR-32, #95); tests and results stored and served
+   with `/tests`, `/tests/discover`, `/tests/run` and `tests.result` events (#100). In review: static
+   and naming links (`tests` edges, ADR-33) and test status per symbol (`/tests/status`,
+   `/tests/for`), which unblocks the frontend's Tests filter. Next: a framework registry so the
+   service runs every detected adapter (pytest, then the JS lane's Vitest, Jest and Mocha); per-test
    coverage; call tracing during test runs as evidence that confirms calls; MCP test tools and test
    stats. The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 
@@ -76,11 +78,11 @@ combined graph and code view in the browser app (ADPT-06, #97).
 
 **Frontend lane** (restarted by the owner)
 
-1. Tests screen, rest (TEST-02, TEST-03, TEST-07): linked symbols and coverage in the test inspector
-   and the coverage gaps section, once the backend's linkers land. The list, Find tests, Run and live
-   results are built.
-2. Filter bar, rest of VIEW-05: the Tests filter (passing, failing, not run, untested), which needs
-   test status per symbol from the backend's test linkers (next backend PR). Everything else in the bar is
+1. Tests screen, rest (TEST-02, TEST-03, TEST-07): linked symbols in the test inspector from
+   `GET /tests/for` (ADR-33), then coverage and the coverage gaps section once per-test coverage lands.
+   The list, Find tests, Run and live results are built.
+2. Filter bar, rest of VIEW-05: the Tests filter (passing, failing, not run, untested), from
+   `GET /tests/status` (ADR-33), not started. Everything else in the bar is
    built, over the graph, the file tree and the inspector lists.
 3. Custom node labels, colours and tooltips (ADPT-07) and bookmarks (ADPT-08): need per-workspace
    storage in `state.db` and REST from the backend lane first; module clusters (ADPT-01) need the

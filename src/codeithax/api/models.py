@@ -115,6 +115,18 @@ class TestsOut(BaseModel):
     items: list[TestOut]
 
 
+class TestStatusOut(BaseModel):
+    symbols: dict[str, Literal["failing", "passing", "not_run"]]
+
+
+class LinkedTestOut(TestOut):
+    link_confidence: Literal["high", "medium", "low"]
+
+
+class LinkedTestsOut(BaseModel):
+    items: list[LinkedTestOut]
+
+
 class DefinitionOut(BaseModel):
     path: str
     line: int
