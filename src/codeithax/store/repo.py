@@ -2427,7 +2427,7 @@ class Store:
         with self.tx() as c:
             c.execute(
                 f"INSERT INTO notes({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
-                [json.dumps(note[k]) if k in self._NOTE_JSON else note[k] for k in cols],
+                [json.dumps(note[k]) if k in self._NOTE_JSON and note[k] is not None else note[k] for k in cols],
             )
 
     def get_note(self, note_id: str) -> dict[str, Any] | None:
@@ -2445,7 +2445,9 @@ class Store:
         if bad := set(fields) - self._NOTE_UPDATABLE:
             raise ValueError(f"cannot update {sorted(bad)}")
         sets = ", ".join(f"{k}=?" for k in fields)
-        values = [json.dumps(v) if k in self._NOTE_JSON else v for k, v in fields.items()]
+        values = [
+            json.dumps(v) if k in self._NOTE_JSON and v is not None else v for k, v in fields.items()
+        ]  # None is NULL
         check = " AND anchor_symbol=?" if if_symbol is not None else ""
         args = (*values, note_id, *([if_symbol] if if_symbol is not None else []))
         with self.tx() as c:

@@ -267,3 +267,16 @@ def test_a_same_body_twin_that_was_there_all_along_is_not_a_move(tmp_path: Path,
     (root / "m.py").write_text("class B:\n    def run(self):\n        return 1\n")  # same body hash as A.run
     _index(services, wid)
     assert services.get_note(wid, note)["anchor_state"] == "needs_review"
+
+
+def test_a_note_stored_before_peers_gets_them_on_the_next_pass(tmp_path: Path, services: Services) -> None:
+    root = _project(tmp_path)
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    weigh = make_id("py", "pkg/calc.py", "weigh")
+    note = services.add_note(wid, weigh, "x")["id"]
+    ws = services.workspaces.get(wid)
+    ws.store.update_note(note, {"anchor_peers": None})  # as stored before state.db version 9
+    _index(services, wid)
+    peers = ws.store.get_note(note)["anchor_peers"]
+    assert peers is not None and make_id("py", "pkg/calc.py", "other") in peers

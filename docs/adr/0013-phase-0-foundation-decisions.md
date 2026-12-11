@@ -1258,6 +1258,7 @@ history is slow, so it cannot be redone on every request, and it must not run th
   its file when it was placed, or last refreshed after an edit (`anchor_peers`, state.db version 9); the
   fingerprint and likeness steps leave those out (and likeness the module), so deleting one of two
   twins, same-bodied or near, sends its note to review instead of onto the twin that was there all
-  along. A note stored before version 9 has no
-  peers and is placed by ID and fingerprint only. The likeness step reads the file once and skips a
+  along. A note stored before version 9 gets its
+  peers on the next pass while its symbol is still there; until then it is placed by ID and
+  fingerprint only. The likeness step reads the file once and skips a
   candidate whose quick bounds are under 0.8.

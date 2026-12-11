@@ -218,8 +218,9 @@ def reanchor(ws: Workspace) -> list[str]:
         if a.found:
             if a.state == "needs_review":  # the symbol is back
                 fields["anchor_state"] = "attached"
-            if a.body_now != a.fingerprint and (sym := store.get_symbol(a.symbol)) is not None:
-                fields |= _place(ws, sym)  # edited in place: keep the fingerprint, text and peers current
+            stale = a.body_now != a.fingerprint or a.peers is None  # edited in place, or stored before v9
+            if stale and (sym := store.get_symbol(a.symbol)) is not None:
+                fields |= _place(ws, sym)  # keep the fingerprint, text and peers current
         else:
             lang = a.symbol.partition(":")[0] + ":"
             same = [
