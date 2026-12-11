@@ -98,8 +98,12 @@ export function jediWords(done: Record<string, number>): string {
   const disputed = n("disputed") ?? 0;
   const parts = [`${confirmed} of ${calls} calls`];
   if (reads !== undefined && readsDone !== undefined && reads > 0) parts.push(`${readsDone} of ${reads} reads`);
-  const tail = disputed > 0 ? `; ${disputed} ${disputed === 1 ? "call is" : "calls are"} disputed and hidden` : "";
-  return `Jedi confirmed ${parts.join(" and ")} in ${files} files${tail}.`;
+  // Disputed calls are hidden only until the person turns on "Show disputed calls" in the Explorer.
+  const tail =
+    disputed > 0
+      ? `; ${disputed} disputed ${disputed === 1 ? "call is" : "calls are"} hidden unless Show disputed calls is on`
+      : "";
+  return `Jedi confirmed ${parts.join(" and ")} in ${files} ${files === 1 ? "file" : "files"}${tail}.`;
 }
 
 function percent(p: number | undefined): string {

@@ -201,12 +201,12 @@ describe("class boxes", () => {
   });
 
   it("tells parents with one name apart by their overload tag", () => {
-    expect(distinctLabels(["cpp:a.cpp:ns::f#int", "cpp:a.cpp:ns::f#char", "cpp:a.cpp:K"])).toEqual([
-      { parent: "cpp:a.cpp:ns::f#int", label: "ns::f(int)" },
-      { parent: "cpp:a.cpp:ns::f#char", label: "ns::f(char)" },
+    expect(distinctLabels(["cpp:a.cpp:ns::f#a1f3", "cpp:a.cpp:ns::f#07c2", "cpp:a.cpp:K"])).toEqual([
+      { parent: "cpp:a.cpp:ns::f#a1f3", label: "ns::f · a1f3" },
+      { parent: "cpp:a.cpp:ns::f#07c2", label: "ns::f · 07c2" },
       { parent: "cpp:a.cpp:K", label: "K" },
     ]);
-    expect(distinctLabels(["cpp:a.cpp:ns::f#int"])).toEqual([{ parent: "cpp:a.cpp:ns::f#int", label: "ns::f" }]);
+    expect(distinctLabels(["cpp:a.cpp:ns::f#a1f3"])).toEqual([{ parent: "cpp:a.cpp:ns::f#a1f3", label: "ns::f" }]);
   });
 
   it("names a parent by its id without the language and file", () => {
