@@ -1,0 +1,117 @@
+{
+  "tests": 7,
+  "failures": 2,
+  "disabled": 1,
+  "errors": 0,
+  "timestamp": "2026-12-11T04:37:39Z",
+  "time": "0s",
+  "name": "AllTests",
+  "testsuites": [
+    {
+      "name": "Calc",
+      "tests": 5,
+      "failures": 2,
+      "disabled": 1,
+      "errors": 0,
+      "timestamp": "2026-12-11T04:37:39Z",
+      "time": "0s",
+      "testsuite": [
+        {
+          "name": "Adds",
+          "file": "\/tmp\/cs\/tests\/calc_gtest.cpp",
+          "line": 4,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-12-11T04:37:39Z",
+          "time": "0s",
+          "classname": "Calc"
+        },
+        {
+          "name": "DividesBadly",
+          "file": "\/tmp\/cs\/tests\/calc_gtest.cpp",
+          "line": 8,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-12-11T04:37:39Z",
+          "time": "0s",
+          "classname": "Calc",
+          "failures": [
+            {
+              "failure": "\/tmp\/cs\/tests\/calc_gtest.cpp:9\nExpected equality of these values:\n  divide(7, 2)\n    Which is: 3\n  4\n",
+              "type": ""
+            }
+          ]
+        },
+        {
+          "name": "DISABLED_Later",
+          "file": "\/tmp\/cs\/tests\/calc_gtest.cpp",
+          "line": 12,
+          "status": "NOTRUN",
+          "result": "SUPPRESSED",
+          "timestamp": "1970-01-01T00:00:00Z",
+          "time": "0s",
+          "classname": "Calc"
+        },
+        {
+          "name": "Skips",
+          "file": "\/tmp\/cs\/tests\/calc_gtest.cpp",
+          "line": 16,
+          "status": "RUN",
+          "result": "SKIPPED",
+          "timestamp": "2026-12-11T04:37:39Z",
+          "time": "0s",
+          "classname": "Calc"
+        },
+        {
+          "name": "Throws",
+          "file": "\/tmp\/cs\/tests\/calc_gtest.cpp",
+          "line": 26,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-12-11T04:37:39Z",
+          "time": "0s",
+          "classname": "Calc",
+          "failures": [
+            {
+              "failure": "unknown file\nC++ exception with description \"divide by zero\" thrown in the test body.\n",
+              "type": ""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Small\/Fixture",
+      "tests": 2,
+      "failures": 0,
+      "disabled": 0,
+      "errors": 0,
+      "timestamp": "2026-12-11T04:37:39Z",
+      "time": "0s",
+      "testsuite": [
+        {
+          "name": "Positive\/0",
+          "value_param": "1",
+          "file": "\/tmp\/cs\/tests\/calc_gtest.cpp",
+          "line": 21,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-12-11T04:37:39Z",
+          "time": "0s",
+          "classname": "Small\/Fixture"
+        },
+        {
+          "name": "Positive\/1",
+          "value_param": "2",
+          "file": "\/tmp\/cs\/tests\/calc_gtest.cpp",
+          "line": 21,
+          "status": "RUN",
+          "result": "COMPLETED",
+          "timestamp": "2026-12-11T04:37:39Z",
+          "time": "0s",
+          "classname": "Small\/Fixture"
+        }
+      ]
+    }
+  ]
+}

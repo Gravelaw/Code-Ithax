@@ -1,0 +1,55 @@
+{
+  "tests": 7,
+  "name": "AllTests",
+  "testsuites": [
+    {
+      "name": "Calc",
+      "tests": 5,
+      "testsuite": [
+        {
+          "name": "Adds",
+          "file": "\/tmp\/cs\/tests\/calc_gtest.cpp",
+          "line": 4
+        },
+        {
+          "name": "DividesBadly",
+          "file": "\/tmp\/cs\/tests\/calc_gtest.cpp",
+          "line": 8
+        },
+        {
+          "name": "DISABLED_Later",
+          "file": "\/tmp\/cs\/tests\/calc_gtest.cpp",
+          "line": 12
+        },
+        {
+          "name": "Skips",
+          "file": "\/tmp\/cs\/tests\/calc_gtest.cpp",
+          "line": 16
+        },
+        {
+          "name": "Throws",
+          "file": "\/tmp\/cs\/tests\/calc_gtest.cpp",
+          "line": 26
+        }
+      ]
+    },
+    {
+      "name": "Small\/Fixture",
+      "tests": 2,
+      "testsuite": [
+        {
+          "name": "Positive\/0",
+          "value_param": "1",
+          "file": "\/tmp\/cs\/tests\/calc_gtest.cpp",
+          "line": 21
+        },
+        {
+          "name": "Positive\/1",
+          "value_param": "2",
+          "file": "\/tmp\/cs\/tests\/calc_gtest.cpp",
+          "line": 21
+        }
+      ]
+    }
+  ]
+}

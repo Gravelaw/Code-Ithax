@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -40,7 +41,8 @@ class Watcher:
     MAX_WAIT_MS = 800  # and at the latest this long after its first change
     BATCH_LIMIT = 500  # above this many files, one full pass is cheaper than file by file
     POLL_MS = 1000  # how often a polled workspace is scanned
-    CONFIG_WAIT_S = 30.0  # how long a .json event waits for the set of extended configs
+    CONFIG_WAIT_S = 0.2  # how long a .json event waits for the set of extended configs (NFR-02: 1 s)
+    CONFIG_RETRY_S = 30.0  # after a failed read, the soonest a .json event starts another
 
     def __init__(
         self,
@@ -56,8 +58,10 @@ class Watcher:
         self.adapters = adapters or default_adapters()
         self.rules = IgnoreRules(root)
         # Base configs with other names (and configs a reference names): read on a thread of their own
-        # when the watch starts and after a config or ignore file changes, never on the watcher's thread.
+        # when the watch starts and after a config or ignore file changes, never on the watcher's thread,
+        # which waits at most CONFIG_WAIT_S for a read and then takes the .json for a config.
         self._extended: set[str] | None = set()  # None: the last read failed
+        self._failed_at = 0.0  # monotonic time of the last failed read
         self._extended_ready = threading.Event()
         self._extended_lock = threading.Lock()
         self._extended_gen = 0
@@ -145,6 +149,7 @@ class Watcher:
             with self._extended_lock:
                 if gen == self._extended_gen:  # a later change started a newer read
                     self._extended = found
+                    self._failed_at = time.monotonic() if found is None else 0.0
                     self._extended_ready.set()
 
         threading.Thread(target=work, name=f"configs:{self.root.name}", daemon=True).start()
@@ -155,13 +160,17 @@ class Watcher:
         than a missed one."""
         if not self._extended_gen:  # not started (a test drives the filter directly)
             self._load_extended()
+        with self._extended_lock:
+            failed, retry = self._extended is None, self._extended_ready.is_set()
+        if failed:  # the last read failed: count this one, and read again at most every CONFIG_RETRY_S
+            if retry and time.monotonic() - self._failed_at >= self.CONFIG_RETRY_S:
+                self._load_extended()
+            return True
         if not self._extended_ready.wait(self.CONFIG_WAIT_S):  # only a .json event right after a change waits
-            log.warning("%s: the config set is still being read; %s is treated as a config", self.root, rel)
+            log.info("%s: the config set is still being read; %s is treated as a config", self.root, rel)
             return True
-        if self._extended is None:  # the last read failed: try again, and count this one meanwhile
-            self._load_extended()
-            return True
-        return rel in self._extended
+        with self._extended_lock:
+            return self._extended is None or rel in self._extended
 
     def _set_state(self, state: str, reason: str) -> None:
         # Report first, so whoever reads the new state can already find the event that explains it.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -332,16 +333,46 @@ def test_a_failed_config_read_counts_a_json_change_as_a_config(tmp_path: Path, m
     root = tmp_path / "p"
     _write(root, {"tsconfig.json": '{"extends": "./base.json"}', "base.json": "{}"})
     calls: list[int] = []
+    broken = [True]
 
     def failing(root: Path, rules: IgnoreRules | None = None) -> set[str]:
         calls.append(1)
-        if len(calls) == 1:
+        if broken[0]:
             raise OSError("disk went away")
         return {"base.json"}
 
     monkeypatch.setattr(watcher_mod, "extended_configs", failing)
     w = Watcher(root, lambda _paths: None)
-    assert w._batch({(watchfiles.Change.modified, str(root / "base.json"))}) is None  # failed: a config
-    assert w._extended_ready.wait(5)  # the failure started a new read, which succeeds
+    w._load_extended()
+    assert w._extended_ready.wait(5) and len(calls) == 1
+    for name in ("base.json", "other.json", "more.json"):  # failed: every .json is a config
+        assert w._wanted(watchfiles.Change.modified, str(root / name))
+    assert len(calls) == 1  # and no new read before CONFIG_RETRY_S
+    broken[0] = False
+    w.CONFIG_RETRY_S = 0.0
+    assert w._wanted(watchfiles.Change.modified, str(root / "other.json"))  # starts one read
+    assert w._extended_ready.wait(5) and len(calls) == 2  # which succeeds
     assert w._batch({(watchfiles.Change.modified, str(root / "other.json"))}) == {"other.json"}
     assert w._batch({(watchfiles.Change.modified, str(root / "base.json"))}) is None
+
+
+def test_a_slow_config_read_holds_the_watcher_well_under_a_second(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "p"
+    _write(root, {"tsconfig.json": "{}", "a.ts": "export const a = 1;\n"})
+    release = threading.Event()
+
+    def slow(root: Path, rules: IgnoreRules | None = None) -> set[str]:
+        release.wait(10)
+        return set()
+
+    monkeypatch.setattr(watcher_mod, "extended_configs", slow)
+    w = Watcher(root, lambda _paths: None)
+    try:
+        start = time.monotonic()
+        changes = {(watchfiles.Change.modified, str(root / "a.ts")), (watchfiles.Change.modified, str(root / "x.json"))}
+        assert w._batch(changes) is None  # the .json is taken for a config: a full pass
+        assert time.monotonic() - start < 0.8  # NFR-02: the source change is not held for the read
+    finally:
+        release.set()

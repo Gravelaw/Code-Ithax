@@ -1,0 +1,191 @@
+"""GoogleTest, Catch2 and CTest reports and commands (tests_sub/cpp/formats.py).
+
+The reports in tests/fixtures/cpp_tests/reports were written by real runs of the project in
+tests/fixtures/cpp_tests/project (GoogleTest 1.14, Catch2 3.7.1, CMake 3.28, clang 18, gcc 13),
+built in /tmp/cs; see the README there.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path, PurePosixPath, PureWindowsPath
+
+import pytest
+
+from codeithax.lang.base import TestCase as Case
+from codeithax.tests_sub.cpp import formats as f
+
+REPORTS = Path(__file__).parent.parent / "fixtures" / "cpp_tests" / "reports"
+ROOT = Path("/tmp/cs")
+
+
+def _read(name: str) -> bytes:
+    return (REPORTS / name).read_bytes()
+
+
+def test_rel_keeps_paths_inside_the_root() -> None:
+    assert f.rel("/tmp/cs/src/calc.cpp", PurePosixPath("/tmp/cs")) == "src/calc.cpp"
+    assert f.rel("/tmp/cs/build/../src/calc.cpp", PurePosixPath("/tmp/cs")) == "src/calc.cpp"
+    assert f.rel("/tmp/csx/a.cpp", PurePosixPath("/tmp/cs")) is None
+    assert f.rel("/usr/include/gtest/gtest.h", PurePosixPath("/tmp/cs")) is None
+    assert f.rel("/tmp/cs", PurePosixPath("/tmp/cs")) is None
+    assert f.rel("c:\\ws\\src\\a.cpp", PureWindowsPath("C:/ws")) == "src/a.cpp"
+
+
+def test_googletest_listing() -> None:
+    cases = f.parse_gtest_list(_read("gtest-list.json"), ROOT, "build/calc_gtest")
+    assert [(c.id, c.file, c.line) for c in cases] == [
+        ("tests/calc_gtest.cpp::Calc.Adds", "tests/calc_gtest.cpp", 4),
+        ("tests/calc_gtest.cpp::Calc.DividesBadly", "tests/calc_gtest.cpp", 8),
+        ("tests/calc_gtest.cpp::Calc.DISABLED_Later", "tests/calc_gtest.cpp", 12),
+        ("tests/calc_gtest.cpp::Calc.Skips", "tests/calc_gtest.cpp", 16),
+        ("tests/calc_gtest.cpp::Calc.Throws", "tests/calc_gtest.cpp", 26),
+        ("tests/calc_gtest.cpp::Small/Fixture.Positive/0", "tests/calc_gtest.cpp", 21),
+        ("tests/calc_gtest.cpp::Small/Fixture.Positive/1", "tests/calc_gtest.cpp", 21),
+    ]
+    assert {c.framework for c in cases} == {"googletest"}
+    assert cases[5].params == {"executable": "build/calc_gtest", "value_param": "1"}
+    assert cases[0].name == "Calc.Adds"
+    # A source outside the project (a test from a library) is named by its executable.
+    elsewhere = f.parse_gtest_list(_read("gtest-list.json"), Path("/elsewhere"), "build/calc_gtest")
+    assert (elsewhere[0].id, elsewhere[0].file, elsewhere[0].line) == (
+        "build/calc_gtest::Calc.Adds",
+        "build/calc_gtest",
+        None,
+    )
+
+
+def test_googletest_results() -> None:
+    cases = f.parse_gtest_list(_read("gtest-list.json"), ROOT, "build/calc_gtest")
+    gone = Case("tests/calc_gtest.cpp::Calc.Gone", "googletest", "tests/calc_gtest.cpp", 1, "Calc.Gone")
+    results = {r.test_id.split("::")[1]: r for r in f.parse_gtest_results(_read("gtest-run.json"), [*cases, gone])}
+    assert {k: r.status for k, r in results.items()} == {
+        "Calc.Adds": "passed",
+        "Calc.DividesBadly": "failed",
+        "Calc.DISABLED_Later": "skipped",
+        "Calc.Skips": "skipped",
+        "Calc.Throws": "failed",
+        "Small/Fixture.Positive/0": "passed",
+        "Small/Fixture.Positive/1": "passed",
+        "Calc.Gone": "error",  # not in the report: never a pass
+    }
+    bad = results["Calc.DividesBadly"]
+    assert bad.message == "  4" and bad.stack is not None and "Which is: 3" in bad.stack
+    assert "divide by zero" in (results["Calc.Throws"].stack or "")
+    # Only the wanted tests come back, in the order asked.
+    only = f.parse_gtest_results(_read("gtest-run.json"), [cases[1], cases[0]])
+    assert [r.test_id for r in only] == [cases[1].id, cases[0].id]
+
+
+def test_googletest_commands() -> None:
+    cases = f.parse_gtest_list(_read("gtest-list.json"), ROOT, "build/calc_gtest")
+    assert f.gtest_list_args(Path("/s/l.json")) == ["--gtest_list_tests", "--gtest_output=json:/s/l.json"]
+    assert f.gtest_run_args([], Path("/s/r.json")) == ["--gtest_output=json:/s/r.json"]
+    assert f.gtest_run_args(cases[:3], Path("/s/r.json")) == [
+        "--gtest_filter=Calc.Adds:Calc.DividesBadly:Calc.DISABLED_Later",
+        "--gtest_also_run_disabled_tests",
+        "--gtest_output=json:/s/r.json",
+    ]
+
+
+def test_catch2_listing_and_results() -> None:
+    cases = f.parse_catch_list(_read("catch-list.json"), ROOT, "build/calc_catch")
+    assert [(c.id, c.line, c.params.get("tags")) for c in cases] == [
+        ("tests/calc_catch.cpp::adds two numbers", 4, "calc"),
+        ("tests/calc_catch.cpp::divides by zero", 8, "!throws,calc"),
+        ("tests/calc_catch.cpp::skips for now", 21, None),
+        ("tests/calc_catch.cpp::throws unexpectedly", 25, None),
+    ]  # the hidden "[.]" test is not listed
+    assert {c.framework for c in cases} == {"catch2"} and cases[0].params["executable"] == "build/calc_catch"
+    results = f.parse_catch_results(_read("catch-run.json"), cases)
+    assert [r.status for r in results] == ["passed", "failed", "skipped", "failed"]
+    assert results[1].message == "Failed: calc_catch.cpp:13 (wrong on purpose)"
+    assert results[3].message == "Failed: calc_catch.cpp:26"
+    gone = Case("x::gone", "catch2", "x", None, "gone")
+    assert f.parse_catch_results(_read("catch-run.json"), [gone])[0].status == "error"
+
+
+def test_catch2_commands_match_names_exactly() -> None:
+    case = Case("a::x", "catch2", "a", None, "x, [y] *z~")
+    assert f.catch_spec("adds two numbers") == "adds two numbers"
+    assert f.catch_spec(case.name) == "x\\, \\[y\\] \\*z\\~"
+    assert f.catch_run_args([case, case], Path("/s/r.json")) == [
+        "x\\, \\[y\\] \\*z\\~,x\\, \\[y\\] \\*z\\~",
+        "--reporter",
+        "json::out=/s/r.json",
+    ]
+    assert f.catch_run_args([], Path("/s/r.json")) == ["--reporter", "json::out=/s/r.json"]
+    assert f.catch_list_args() == ["--list-tests", "--reporter", "json", "--verbosity", "high"]
+
+
+def test_ctest_listing_and_junit() -> None:
+    entries = f.parse_ctest_list(_read("ctest-list.json"), ROOT)
+    by_name = {e.name: e for e in entries}
+    assert list(by_name) == [
+        "Calc.Adds",
+        "Calc.DividesBadly",
+        "Calc.Later",
+        "Calc.Skips",
+        "Calc.Throws",
+        "Small/Fixture.Positive/1",
+        "Small/Fixture.Positive/2",
+        "catch_all",
+        "plain_ok",
+    ]
+    assert by_name["catch_all"] == f.CTestEntry(
+        "catch_all", ["/tmp/cs/build/calc_catch"], "/tmp/cs/build", "CMakeLists.txt", 15
+    )
+    assert by_name["Calc.Adds"].file is None  # gtest_discover_tests leaves no backtrace
+    assert by_name["Calc.Adds"].command[1:] == ["--gtest_filter=Calc.Adds", "--gtest_also_run_disabled_tests"]
+    cases = [f.ctest_case(e) for e in entries]
+    assert cases[7] == Case("ctest::catch_all", "ctest", "CMakeLists.txt", 15, "catch_all")
+    results = {
+        r.test_id: r
+        for r in f.parse_junit(_read("ctest-run.xml"), [*cases, Case("ctest::gone", "ctest", "", None, "gone")])
+    }
+    assert {k: r.status for k, r in results.items()} == {
+        "ctest::Calc.Adds": "passed",
+        "ctest::Calc.DividesBadly": "failed",
+        "ctest::Calc.Later": "skipped",
+        "ctest::Calc.Skips": "skipped",
+        "ctest::Calc.Throws": "failed",
+        "ctest::Small/Fixture.Positive/1": "passed",
+        "ctest::Small/Fixture.Positive/2": "passed",
+        "ctest::catch_all": "failed",
+        "ctest::plain_ok": "passed",
+        "ctest::gone": "error",
+    }
+    assert "Which is: 3" in (results["ctest::Calc.DividesBadly"].stack or "")
+    assert results["ctest::Calc.Adds"].duration_ms == 4
+
+
+def test_ctest_commands() -> None:
+    assert f.ctest_list_args() == ["--show-only=json-v1"]
+    assert f.ctest_run_args([], Path("/s/j.xml")) == ["--output-junit", "/s/j.xml"]
+    assert f.ctest_run_args(["a.b", "c+"], Path("/s/j.xml")) == ["-R", "^(a\\.b|c\\+)$", "--output-junit", "/s/j.xml"]
+
+
+def test_broken_reports_raise_value_error() -> None:
+    for parse in (
+        lambda raw: f.parse_gtest_list(raw, ROOT, "x"),
+        lambda raw: f.parse_catch_list(raw, ROOT, "x"),
+        lambda raw: f.parse_ctest_list(raw, ROOT),
+        lambda raw: f.parse_junit(raw, []),
+    ):
+        with pytest.raises(ValueError):
+            parse(b"{not json")
+        if parse is not f.parse_junit:
+            with pytest.raises(ValueError):
+                parse(b"[1, 2]")
+
+
+def test_llvm_and_gcov_coverage() -> None:
+    lcov = _read("llvm-adds.lcov").decode()
+    assert f.parse_lcov(lcov, ROOT) == {"src/calc.cpp": [4, 5, 6], "tests/calc_gtest.cpp": [4, 5, 6]}
+    assert f.parse_lcov(lcov, ROOT, drop={"tests/calc_gtest.cpp"}) == {"src/calc.cpp": [4, 5, 6]}
+    assert f.parse_lcov(lcov, Path("/elsewhere")) == {}
+    assert f.parse_gcov(_read("gcov-adds.json"), ROOT) == {"src/calc.cpp": [4, 5]}
+    relative = (
+        '{"current_working_directory": "/tmp/cs/build", "files": [{"file": "../src/a.cpp", "lines": '
+        '[{"line_number": 3, "count": 2}, {"line_number": 4, "count": 0}]}]}'
+    )
+    assert f.parse_gcov(relative, ROOT) == {"src/a.cpp": [3]}

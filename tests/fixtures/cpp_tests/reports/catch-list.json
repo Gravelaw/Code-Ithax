@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "metadata": {
+    "name": "calc_catch",
+    "rng-seed": 2605735413,
+    "catch2-version": "3.7.1"
+  },
+  "listings": {
+    "tests": [
+      {
+        "name": "adds two numbers",
+        "class-name": "",
+        "tags": [
+          "calc"
+        ],
+        "source-location": {
+          "filename": "/tmp/cs/tests/calc_catch.cpp",
+          "line": 4
+        }
+      },
+      {
+        "name": "divides by zero",
+        "class-name": "",
+        "tags": [
+          "!throws",
+          "calc"
+        ],
+        "source-location": {
+          "filename": "/tmp/cs/tests/calc_catch.cpp",
+          "line": 8
+        }
+      },
+      {
+        "name": "skips for now",
+        "class-name": "",
+        "tags": [
+        ],
+        "source-location": {
+          "filename": "/tmp/cs/tests/calc_catch.cpp",
+          "line": 21
+        }
+      },
+      {
+        "name": "throws unexpectedly",
+        "class-name": "",
+        "tags": [
+        ],
+        "source-location": {
+          "filename": "/tmp/cs/tests/calc_catch.cpp",
+          "line": 25
+        }
+      }
+    ]
+  }
+}
