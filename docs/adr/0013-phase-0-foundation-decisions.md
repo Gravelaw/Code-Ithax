@@ -931,7 +931,10 @@ a web page or anything holding the session token.
   allows is the whole note (symbol, body, tags in stored form), checked as `POST /notes` would before the
   user is asked; an approval answers only a call with exactly those arguments, once. The note is the
   agent's (`author_kind` agent, the MCP client as author). REST: `POST /notes/agent-add`, where
-  `codeithax mcp` over stdio sends it. Editing and deleting notes stay off MCP.
+  `codeithax mcp` over stdio sends it. Editing and deleting notes stay off MCP. The approvals list
+  (`GET /approvals`) carries the whole note; the UI's approval prompt shows only the tool name until the
+  frontend renders the symbol, body and tags (build plan, frontend queue), so until then the user reads
+  the note there or over REST before allowing it.
 
 
 ## ADR-38 Symbol history comes from a pygit2 walk that pairs renames and moves by fingerprint

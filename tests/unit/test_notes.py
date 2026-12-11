@@ -700,3 +700,38 @@ def test_agent_note_errors_after_and_before_the_gate(tmp_path: Path, services: S
     with pytest.raises(CodeIthaxError) as e:
         services.agent_add_note(wid, "py:nowhere.py:x", " ")  # a denied agent hears the policy first
     assert e.value.code == "policy_denied"
+
+
+def test_an_add_that_fails_after_the_gate_spends_or_gives_back_the_approval(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codeithax.services import notes as notes_mod
+
+    root = _project(tmp_path)
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    weigh = make_id("py", "pkg/calc.py", "weigh")
+    aid = str(services.agent_add_note(wid, weigh, "On weigh")["approval_id"])
+    services.decide_approval(wid, aid, "allow")
+
+    def state() -> str:
+        return next(a["state"] for a in services.list_approvals(wid)["items"] if a["id"] == aid)
+
+    def broken(*_: object, **__: object) -> None:
+        raise OSError("disk")
+
+    monkeypatch.setattr(notes_mod, "add", broken)
+    with pytest.raises(OSError):
+        services.agent_add_note(wid, weigh, "On weigh", approval_id=aid)
+    assert state() == "allowed"  # a failure a retry may get past: the user's yes is given back
+
+    def gone(*_: object, **__: object) -> None:
+        raise CodeIthaxError("not_found", "no symbol")
+
+    monkeypatch.setattr(notes_mod, "add", gone)
+    with pytest.raises(CodeIthaxError) as e:
+        services.agent_add_note(wid, weigh, "On weigh", approval_id=aid)
+    assert e.value.code == "not_found" and e.value.detail.endswith("ask again without approval_id")
+    assert state() != "allowed"  # spent: the allowed note can never be added
+    monkeypatch.undo()
+    assert services.list_notes(wid)["total"] == 0

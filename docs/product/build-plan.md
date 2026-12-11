@@ -151,6 +151,8 @@ combined graph and code view in the browser app (ADPT-06, #97).
    them.
 2. Custom node labels, colours and tooltips (ADPT-07) and bookmarks (ADPT-08): need per-workspace
    storage in `state.db` and REST from the backend lane first.
+3. The approval prompt shows an `add_note` request's symbol, body and tags (the approvals list carries
+   them; ADR-37 addendum), so the user reads the note before allowing it.
 
 ## Repository layout
 
