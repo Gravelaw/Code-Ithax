@@ -156,8 +156,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
    tree rows, Focus graph nodes and code lines (NOTE-05 web) are built. Next: moving a note to
    another symbol (NOTE-01).
 2. Custom node labels, colours and tooltips (ADPT-07 web) are built: the inspector's Style tab, and
-   labels, colours and tooltips on graph nodes and tree rows. Next: bookmarks (ADPT-08 web), a
-   Bookmarks list with categories and a Bookmark action in the inspector (`/bookmarks`, ADR-48).
+   labels, colours and tooltips on graph nodes and tree rows. Bookmarks (ADPT-08 web) are built: a
+   Bookmarks screen with categories and Bookmark in the inspector. Next: notes and bookmarks on inner
+   blocks (ADR-49, backend PR 170), and moving a note or bookmark to another symbol.
 
 ## Repository layout
 

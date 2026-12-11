@@ -1,4 +1,5 @@
 import { createRootRoute, createRoute, createRouter, type RouterHistory, redirect } from "@tanstack/react-router";
+import { BookmarksScreen } from "./screens/Bookmarks.tsx";
 import { ExplorerScreen } from "./screens/Explorer.tsx";
 import { IndexStatusScreen } from "./screens/IndexStatus.tsx";
 import { NotesScreen } from "./screens/Notes.tsx";
@@ -41,9 +42,17 @@ const notes = createRoute({
   validateSearch: (s: Record<string, unknown>): { note?: string } =>
     typeof s.note === "string" ? { note: s.note } : {},
 });
+const bookmarks = createRoute({
+  getParentRoute: () => root,
+  path: "/bookmarks",
+  component: BookmarksScreen,
+  // ?mark=<id> is the selected bookmark.
+  validateSearch: (s: Record<string, unknown>): { mark?: string } =>
+    typeof s.mark === "string" ? { mark: s.mark } : {},
+});
 const indexStatus = createRoute({ getParentRoute: () => root, path: "/index-status", component: IndexStatusScreen });
 
-export const routeTree = root.addChildren([home, explorer, overview, stats, tests, notes, indexStatus]);
+export const routeTree = root.addChildren([home, explorer, overview, stats, tests, notes, bookmarks, indexStatus]);
 
 export function makeRouter(history?: RouterHistory) {
   return createRouter({ routeTree, ...(history ? { history } : {}) });

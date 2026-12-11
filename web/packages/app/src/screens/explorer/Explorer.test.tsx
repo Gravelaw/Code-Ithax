@@ -1,5 +1,5 @@
 import { createApiClient } from "@codeithax/api-client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -52,6 +52,9 @@ type Options = {
   // "ts" adds an open note on a TypeScript symbol under app/ (in a file the tree does not list).
   notes?: boolean | "members" | "ts";
   // Custom node styles the server holds, by symbol id; PUT and DELETE change it and are recorded.
+  // Bookmarks the server holds; POST adds one.
+  bookmarks?: { anchor_symbol: string; id: string }[];
+  styleDeleteFails?: boolean;
   styles?: {
     held: Record<string, { label: string | null; color: string | null; tooltip: string | null }>;
     writes: { method: string; id: string | null; body?: unknown }[];
@@ -63,9 +66,39 @@ function setup(path = "/explorer", opts: Options = {}) {
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
     requests.push(url);
+    if (url.pathname === "/api/v1/ws/w1/bookmarks" && opts.bookmarks) {
+      const json = (b: unknown, status = 200) =>
+        new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
+      if (req.method === "POST") {
+        const { symbol_id } = (await req.json()) as { symbol_id: string };
+        const b = { id: `b${opts.bookmarks.length + 1}`, anchor_symbol: symbol_id };
+        opts.bookmarks.push(b);
+        return json(
+          { ...b, category: null, comment: null, created_at: "", updated_at: "", anchor_state: "attached" },
+          201,
+        );
+      }
+      const id = url.searchParams.get("id");
+      const items = opts.bookmarks
+        .filter((b) => !id || b.anchor_symbol === id)
+        .map((b) => ({
+          ...b,
+          category: null,
+          comment: null,
+          created_at: "",
+          updated_at: "",
+          anchor_state: "attached",
+        }));
+      return json({ items, total: items.length, categories: [] });
+    }
     if (url.pathname === "/api/v1/ws/w1/node-styles" && opts.styles && req.method !== "GET") {
       const id = url.searchParams.get("id");
       const held = opts.styles.held;
+      if (req.method === "DELETE" && opts.styleDeleteFails)
+        return new Response(JSON.stringify({ status: 500, detail: "disk full" }), {
+          status: 500,
+          headers: { "content-type": "application/problem+json" },
+        });
       if (req.method === "DELETE") {
         opts.styles.writes.push({ method: "DELETE", id });
         if (id) delete held[id];
@@ -933,6 +966,46 @@ describe("explorer", () => {
     expect(styles.writes.at(-1)).toEqual({ method: "DELETE", id: "py:app/area.py:total_area" });
     expect((label as HTMLInputElement).value).toBe("");
     await waitFor(() => expect(within(inspector).queryByText("Area sum")).toBeNull());
+  });
+
+  it("bookmarks the selected symbol from its inspector and opens it in Bookmarks (ADPT-08)", async () => {
+    const user = userEvent.setup();
+    const history = createMemoryHistory({ initialEntries: ["/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area"] });
+    const bookmarks: NonNullable<Options["bookmarks"]> = [];
+    setup("", { bookmarks, history });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("button", { name: "☆ Bookmark" }));
+    await waitFor(() => expect(history.location.pathname).toBe("/bookmarks"));
+    expect(history.location.search).toContain("mark=b1");
+    expect(bookmarks).toEqual([{ id: "b1", anchor_symbol: "py:app/area.py:total_area" }]);
+    // Back on the symbol, the button says it is bookmarked and leads to the bookmark.
+    history.back();
+    await user.click(await screen.findByRole("button", { name: "Bookmarked: open in Bookmarks" }));
+    await waitFor(() => expect(history.location.search).toContain("mark=b1"));
+  });
+
+  it("keeps the Style form in step with a change from elsewhere, and says when removing fails", async () => {
+    const user = userEvent.setup();
+    const styles: NonNullable<Options["styles"]> = {
+      held: { "py:app/area.py:total_area": { label: "Old", color: null, tooltip: null } },
+      writes: [],
+    };
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { styles, styleDeleteFails: true });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("tab", { name: "Style" }));
+    const form = await within(inspector).findByRole("form", { name: "Label and colour" });
+    const label = within(form).getByRole("textbox", { name: "Label" }) as HTMLInputElement;
+    expect(label.value).toBe("Old");
+    // Another client changes the style; the untouched form follows it once the styles are read again.
+    styles.held["py:app/area.py:total_area"] = { label: "New", color: "#112233", tooltip: "From elsewhere" };
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await waitFor(() => expect(label.value).toBe("New"));
+    expect((within(form).getByRole("checkbox", { name: "Colour" }) as HTMLInputElement).checked).toBe(true);
+    focusManager.setFocused(undefined);
+    await user.click(within(form).getByRole("button", { name: "Remove style" }));
+    expect((await within(form).findByRole("alert")).textContent).toMatch(/Could not change the style\. disk full/);
+    expect(label.value).toBe("New");
   });
 
   it("shows the file tree in the rail", async () => {

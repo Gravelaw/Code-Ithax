@@ -1,6 +1,6 @@
 import type { components } from "@codeithax/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type CSSProperties, useMemo, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import "./styles.css";
@@ -63,8 +63,19 @@ function StyleEditor({ ws, id }: { ws: string; id: string }) {
   const [color, setColor] = useState(current?.color ?? "#2e5aac");
   const [tooltip, setTooltip] = useState(current?.tooltip ?? "");
   const [saved, setSaved] = useState<string>();
+  // Fields the user has not touched follow the stored style, so a change from another client shows
+  // here instead of being saved over.
+  const [edited, setEdited] = useState(false);
+  useEffect(() => {
+    if (edited) return;
+    setLabel(current?.label ?? "");
+    setUseColor(Boolean(current?.color));
+    if (current?.color) setColor(current.color);
+    setTooltip(current?.tooltip ?? "");
+  }, [edited, current?.label, current?.color, current?.tooltip]);
   const done = (words: string) => {
     setSaved(words);
+    setEdited(false);
     return client.invalidateQueries({ queryKey: ["node-styles", ws] });
   };
   const save = useMutation({
@@ -101,6 +112,7 @@ function StyleEditor({ ws, id }: { ws: string; id: string }) {
         setSaved(undefined);
         save.mutate();
       }}
+      onChange={() => setEdited(true)}
     >
       <p className="cx-faint">Shown on this symbol in the graph and the file tree, for this workspace.</p>
       <label className="cx-field-label">
