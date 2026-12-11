@@ -1170,6 +1170,8 @@ class Store:
                 step = None
                 for r in rows:
                     out.append(HistoryRow(*r[:9]))
+                    if r[5] == "added":
+                        break  # older rows under this ID are another symbol's: renamed, moved or deleted before
                     if r[5] in ("renamed", "moved") and r[6]:
                         step = (r[6], r[9])
                         break

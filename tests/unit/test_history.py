@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -11,8 +11,11 @@ import pygit2
 import pytest
 
 from codeithax.core.errors import CodeIthaxError
+from codeithax.history import walker
 from codeithax.history.walker import HistoryError, walk
 from codeithax.index.indexer import default_adapters
+from codeithax.runner.jobs import JobContext
+from codeithax.services import history
 from codeithax.services.core import Services
 
 ADD = "def add(a, b):\n    total = a + b\n    return total\n"
@@ -164,7 +167,7 @@ def test_the_timeline_follows_a_symbol_back_past_renames_and_moves(tmp_path: Pat
     assert (first["lines_added"], first["lines_removed"]) == (3, 0)
     assert hist["items"][2]["lines_added"] == 1 and hist["items"][2]["lines_removed"] == 1
     newer = services.get_history(wid, "py:calc.py:sub")["items"]
-    assert [i["message"] for i in newer] == ["new sub", "edit", "first"]
+    assert [i["message"] for i in newer] == ["new sub"]  # the old sub's rows are minus's
     assert _walk(services, wid)["commits"] == 0
     assert len(services.get_history(wid, "py:ops.py:minus", limit=1)["items"]) == 1
     with pytest.raises(CodeIthaxError):
@@ -306,3 +309,78 @@ def test_files_the_index_ignores_are_left_out(tmp_path: Path) -> None:
         },
     )
     assert _changes(tmp_path) == [("first", "added", "py:calc.py:add", None)]
+
+
+def _stop_after(calls: int) -> Callable[[], bool]:
+    seen = [0]
+
+    def cancelled() -> bool:
+        seen[0] += 1
+        return seen[0] > calls
+
+    return cancelled
+
+
+def test_a_cancelled_walk_keeps_what_it_read_and_the_next_goes_on(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r = Repo(tmp_path)
+    text = ADD
+    for n in range(5):
+        text = text.replace("    return total", f"    total += {n}\n    return total")
+        r.commit(f"c{n}", {"calc.py": text})
+    monkeypatch.setattr(history, "BATCH", 2)  # one full batch, then a part one at the stop
+    wid = str(services.open_workspace(tmp_path)["id"])
+    ws = services.workspaces.get(wid)
+    ctx = JobContext("j", wid, ws.store, services.bus)
+    monkeypatch.setattr(ctx, "cancelled", _stop_after(3))  # three commits read, then stopped
+    ws.store.create_job("j", "history.walk", {}, "user")
+    result = history.walk_history(ws, ctx, 100)
+    assert (result["commits"], result["cancelled"]) == (3, True)
+    assert ws.store.walked_count() == 3
+    assert [i["message"] for i in services.get_history(wid, "py:calc.py:add")["items"]] == ["c4", "c3", "c2"]
+    assert _walk(services, wid)["commits"] == 2
+    assert len(services.get_history(wid, "py:calc.py:add")["items"]) == 5
+
+
+def test_large_binary_and_unreadable_files_are_left_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codeithax.lang.python.adapter import PythonAdapter
+
+    monkeypatch.setattr(walker, "MAX_BLOB", 500)
+    real = PythonAdapter.extract
+
+    def extract(self: PythonAdapter, rel: str, src: bytes) -> object:
+        if rel == "bad.py":
+            raise RuntimeError("adapter bug")
+        return real(self, rel, src)
+
+    monkeypatch.setattr(PythonAdapter, "extract", extract)
+    r = Repo(tmp_path)
+    big = ADD.replace("def add", "def big") + "\n# " + "x" * 600 + "\n"
+    r.commit("first", {"calc.py": ADD, "big.py": big, "bad.py": SUB, "bin.py": "def b():\n    return 1\n\0"})
+    assert _changes(tmp_path) == [("first", "added", "py:calc.py:add", None)]
+
+
+def test_unrelated_stubs_are_not_paired_but_a_short_symbol_in_its_file_is(tmp_path: Path) -> None:
+    r = Repo(tmp_path)
+    r.commit("first", {"a.py": "def load():\n    pass\n"})
+    r.commit("swap", {"a.py": None, "b.py": "def save():\n    pass\n"})
+    assert _changes(tmp_path, limit=1) == [
+        ("swap", "added", "py:b.py:save", None),
+        ("swap", "deleted", "py:a.py:load", None),
+    ]
+    r.commit("move", {"b.py": None, "c.py": "def save():\n    pass\n"})  # the same name moves
+    assert _changes(tmp_path, limit=1) == [("move", "moved", "py:c.py:save", "py:b.py:save")]
+
+
+def test_past_the_pair_limit_only_hash_and_shape_pair(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    r = Repo(tmp_path)
+    r.commit("first", {"calc.py": ADD})
+    edited = ADD.replace("def add", "def plus").replace("    return total", "    total = total * 1\n    return total")
+    r.commit("rename and edit", {"calc.py": edited})
+    assert _changes(tmp_path, limit=1) == [("rename and edit", "renamed", "py:calc.py:plus", "py:calc.py:add")]
+    monkeypatch.setattr(walker, "MAX_PAIRS", 0)
+    assert _changes(tmp_path, limit=1) == [
+        ("rename and edit", "added", "py:calc.py:plus", None),
+        ("rename and edit", "deleted", "py:calc.py:add", None),
+    ]

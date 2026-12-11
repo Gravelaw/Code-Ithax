@@ -65,7 +65,8 @@ STATE_SCHEMA_VERSION = 7  # 2: index on test_runs(test_id), for each test's last
 # 4: observed_calls, the calls seen during test runs (ADR-35)
 # 5: coverage_runs, each test's last coverage run, also one that covered nothing
 # 6: executable_lines, the statement lines of each measured file (ADR-39)
-# 7: history_commits, the commits the history walker has read, with their order (ADR-38); symbol_history by rev
+# 7: history_commits, the commits the history walker has read, with their order (ADR-38);
+#    symbol_history by rev
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete
 
 # Ordered migrations for state.db: version -> function. Version 1 is the base schema.

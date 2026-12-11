@@ -930,8 +930,9 @@ history is slow, so it cannot be redone on every request, and it must not run th
   leaves and one that appears in the same commit are one symbol, `renamed` (same file) or `moved`
   (another file; git's file rename detection pairs the two sides of a renamed file), when they have the
   same kind and: the same body hash; or the same tokens once their own names are set aside; or tokens at
-  least 0.8 alike (difflib), best pairs first, within 40,000 comparisons per commit. The rest are
-  `added` or `deleted`.
+  least 0.8 alike (difflib), best pairs first, within 40,000 comparisons per commit. A body of fewer
+  than 16 tokens pairs only with a symbol of the same name or in the same file, so unrelated stubs
+  (`pass`, `return None`) are not taken for one. The rest are `added` or `deleted`.
 - state.db keeps the rows in `symbol_history` (one per symbol and commit, with the commit's time,
   author, first message line and lines added and removed) and each walked commit in `history_commits`
   with its `seq`, its place on the first-parent line counted from the root commit, which orders every
@@ -944,7 +945,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
 - The walk reads git objects only and runs no project code, so it needs no workspace trust (ADR-18).
   `POST /history/walk?limit=` starts it; `GET /history?id=&limit=` and MCP `get_history` read one
   symbol's timeline, newest first: its own rows and, past each rename or move, the rows of the ID it
-  had before (from earlier commits on the line), at most 50 such steps. MCP `walk_history` starts a walk.
+  had before (from earlier commits on the line), at most 50 such steps. An `added` row ends it: older
+  rows under the same ID belong to a symbol renamed, moved or deleted before. MCP `walk_history` starts a walk.
 
 **Consequences.**
 - A timeline survives renames, moves and file renames, and an edited rename when most of the body

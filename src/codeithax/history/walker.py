@@ -27,6 +27,7 @@ from codeithax.index.indexer import adapter_for
 from codeithax.lang.base import LanguageAdapter
 
 SIMILAR = 0.8  # the share of tokens two bodies must share to be one symbol renamed or moved
+MIN_TOKENS = 16  # a shorter body pairs with one of another name in another file only by name or file
 MAX_PAIRS = 40_000  # removed x added symbols compared by tokens in one commit; past it, hash and text only
 MAX_BLOB = 2_000_000  # a larger file is not parsed (as the index skips large files)
 TRACKED = {
@@ -235,6 +236,12 @@ def _by_shape(s: _Sym) -> object:
     return (s.kind, s.shape())
 
 
+def _plausible(old: _Sym, new: _Sym) -> bool:
+    """Whether two symbols may be one: same name or same file, or a body long enough that a match is
+    not just boilerplate (`pass`, `return None`, `...`) that unrelated stubs share."""
+    return old.name == new.name or old.path == new.path or len(old.tokens()) >= MIN_TOKENS
+
+
 def _pairs(gone: list[_Sym], came: list[_Sym]) -> list[tuple[_Sym, _Sym]]:
     """Each removed symbol with the added one that is the same symbol under another name or place: by
     body hash, then by text with the names set aside, then (same kind) by token likeness, best first."""
@@ -247,9 +254,10 @@ def _pairs(gone: list[_Sym], came: list[_Sym]) -> list[tuple[_Sym, _Sym]]:
             if k is not None:
                 index.setdefault(k, []).append(s)
         for old in list(left):
-            match = index.get(key(old) or object(), [])
+            match = [n for n in index.get(key(old) or object(), []) if _plausible(old, n)]
             if match:
-                new = match.pop(0)
+                new = match[0]
+                index[key(old)].remove(new)
                 pairs.append((old, new))
                 left.remove(old)
                 right.remove(new)
@@ -260,7 +268,7 @@ def _pairs(gone: list[_Sym], came: list[_Sym]) -> list[tuple[_Sym, _Sym]]:
             matcher = difflib.SequenceMatcher(None, autojunk=False)
             matcher.set_seq1(old.tokens())
             for j, new in enumerate(right):
-                if old.kind == new.kind:
+                if old.kind == new.kind and _plausible(old, new):
                     matcher.set_seq2(right_tokens[j])
                     ratio = matcher.ratio()
                     if ratio >= SIMILAR:
