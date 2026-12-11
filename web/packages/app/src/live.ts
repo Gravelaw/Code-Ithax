@@ -153,6 +153,8 @@ export function applyEvent(
       "clusters",
       "bookmarks",
       "symbol-blocks",
+      "flows",
+      "flow-trace",
     ])
       void client.invalidateQueries({ queryKey: [key] });
   } else if (ev.type === "bookmark.anchor_changed") {
