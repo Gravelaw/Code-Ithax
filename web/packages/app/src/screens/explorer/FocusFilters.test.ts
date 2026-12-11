@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ALL_KINDS,
   ALL_SYMBOLS,
+  disputedParam,
   INDEX_SYMBOL_KINDS,
   isNarrowed,
   kindsParam,
@@ -74,5 +75,14 @@ describe("reference symbol and language params", () => {
     expect(langsParam(["py", "ts"], [])).toBeUndefined();
     expect(langsParam(["cpp", "py", "ts"], ["py"])).toBe("cpp,ts");
     expect(langsParam(["py"], ["py"])).toBe("");
+  });
+});
+
+describe("disputed calls", () => {
+  it("asks for them only when the toggle is on and low confidence is shown, and is not a filter", () => {
+    expect(disputedParam(NO_FILTERS)).toEqual({});
+    expect(disputedParam({ ...NO_FILTERS, disputed: true })).toEqual({ include_disputed: true });
+    expect(disputedParam({ ...NO_FILTERS, disputed: true, minConfidence: "medium" })).toEqual({});
+    expect(isNarrowed({ ...NO_FILTERS, disputed: true })).toBe(false);
   });
 });

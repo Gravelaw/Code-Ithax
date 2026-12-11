@@ -1,7 +1,15 @@
 import { Button, Dialog, DialogTrigger, Popover, Toolbar } from "react-aria-components";
 
 export type Confidence = "low" | "medium" | "high";
-export type Filters = { kinds: string[]; minConfidence: Confidence; symbols: string[]; hideLangs: string[] };
+/** `disputed`: also show low-confidence calls Jedi checked and could not confirm, which the server
+ * leaves out unless asked (IDX-07). Off by default; turning it on shows more, so it is not a filter. */
+export type Filters = {
+  kinds: string[];
+  minConfidence: Confidence;
+  symbols: string[];
+  hideLangs: string[];
+  disputed: boolean;
+};
 
 /** Symbol kinds a person can pick (Screens.md "Filter bar": Symbols), each with the index kinds it
  * stands for. A kind in no group (module, namespace, block, cell) always shows. */
@@ -28,7 +36,19 @@ export const EDGE_KINDS: [string, string, string[]][] = [
   ["imports", "Imports", ["imports"]],
 ];
 export const ALL_KINDS = EDGE_KINDS.map(([k]) => k);
-export const NO_FILTERS: Filters = { kinds: ALL_KINDS, minConfidence: "low", symbols: ALL_SYMBOLS, hideLangs: [] };
+export const NO_FILTERS: Filters = {
+  kinds: ALL_KINDS,
+  minConfidence: "low",
+  symbols: ALL_SYMBOLS,
+  hideLangs: [],
+  disputed: false,
+};
+
+/** The `include_disputed` query parameter: sent only when the person asked to see disputed calls, and
+ * only while low confidence is shown, since every disputed call is low confidence. */
+export function disputedParam(f: Filters): { include_disputed: true } | Record<string, never> {
+  return f.disputed && f.minConfidence === "low" ? { include_disputed: true } : {};
+}
 const RANK: Record<string, number> = { low: 0, medium: 1, high: 2 };
 
 /** Whether a filter is on: compared by value, so re-checking every kind counts as no filter. */
@@ -230,7 +250,9 @@ export function FocusFilters({
       <DialogTrigger>
         <Button className={value.minConfidence !== "low" ? "cx-button cx-filter-on" : "cx-button"}>
           {value.minConfidence === "low"
-            ? "Confidence"
+            ? value.disputed
+              ? "Confidence · with disputed"
+              : "Confidence"
             : `Confidence · ${value.minConfidence === "high" ? "high only" : "medium or high"}`}{" "}
           ▾
         </Button>
@@ -247,6 +269,18 @@ export function FocusFilters({
                 {label}
               </label>
             ))}
+            <label className="cx-check cx-check-sep">
+              <input
+                type="checkbox"
+                checked={value.disputed}
+                disabled={value.minConfidence !== "low"}
+                onChange={() => onChange({ ...value, disputed: !value.disputed })}
+              />
+              <span className="cx-check-label">
+                Show disputed calls
+                <span className="cx-faint cx-check-note">Jedi checked them and could not confirm the target</span>
+              </span>
+            </label>
           </Dialog>
         </Popover>
       </DialogTrigger>
@@ -267,7 +301,7 @@ export function FocusFilters({
         />
       )}
       {narrowed && (
-        <Button className="cx-button cx-ghost" onPress={() => onChange(NO_FILTERS)}>
+        <Button className="cx-button cx-ghost" onPress={() => onChange({ ...NO_FILTERS, disputed: value.disputed })}>
           Clear filters
         </Button>
       )}

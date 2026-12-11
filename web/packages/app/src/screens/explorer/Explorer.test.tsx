@@ -49,6 +49,8 @@ function setup(path = "/explorer", opts: Options = {}) {
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
     requests.push(url);
+    // With include_disputed, the server also returns guess -> the symbol, a call Jedi disputed.
+    const withDisputed = url.searchParams.get("include_disputed") === "true";
     const body = (() => {
       switch (url.pathname) {
         case "/api/v1/hello":
@@ -75,6 +77,23 @@ function setup(path = "/explorer", opts: Options = {}) {
             ...sym(url.searchParams.get("id")?.split(":").pop() ?? "total_area"),
             children: [],
             callers: [
+              ...(withDisputed
+                ? [
+                    {
+                      other_id: "py:main.py:guess",
+                      other_name: "guess",
+                      other_path: "main.py",
+                      other_kind: "function",
+                      other_parent: null,
+                      kind: "calls",
+                      confidence: "low",
+                      resolver: "naming",
+                      line: 9,
+                      args: null,
+                      disputed: true,
+                    },
+                  ]
+                : []),
               {
                 other_id: "py:main.py:run",
                 other_name: "run",
@@ -134,6 +153,7 @@ function setup(path = "/explorer", opts: Options = {}) {
               node("py:app/area.py:area", "area", "app/area.py", 1),
               node("py:tests/test_area.py:test_total", "test_total", "tests/test_area.py", 1, "test"),
               ...(opts.foldCase ? [node("py:main.py:cli", "cli", "main.py", 1)] : []),
+              ...(withDisputed ? [node("py:main.py:guess", "guess", "main.py", 1)] : []),
               ...(opts.classCase
                 ? [
                     { ...node("py:main.py:Cli.start", "start", "main.py", 1, "method"), parent: "py:main.py:Cli" },
@@ -182,6 +202,19 @@ function setup(path = "/explorer", opts: Options = {}) {
                       line: 2,
                     },
                   ]),
+              ...(withDisputed
+                ? [
+                    {
+                      src: "py:main.py:guess",
+                      dst: root,
+                      kind: "calls",
+                      confidence: "low",
+                      resolver: "naming",
+                      line: 9,
+                      disputed: true,
+                    },
+                  ]
+                : []),
               ...(opts.classCase
                 ? [
                     {
@@ -774,6 +807,37 @@ describe("focus graph", () => {
     await user.click(within(graph).getByRole("button", { name: "Expand main.py (3 symbols)" }));
     await user.click(within(graph).getByRole("button", { name: "Expand Cli in main.py (2 symbols)" }));
     expect(within(graph).getByRole("button", { name: "method stop in main.py" })).toBeTruthy();
+  });
+
+  it("shows disputed calls dashed, and says so, only when asked and while low confidence is shown", async () => {
+    const user = userEvent.setup();
+    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const graph = await screen.findByRole("figure", { name: /Focus graph/ });
+    const asked = (path: string) => requests.filter((u) => u.pathname.endsWith(path));
+    expect(asked("/graph/focus").every((u) => !u.searchParams.has("include_disputed"))).toBe(true);
+    expect(within(graph).queryByRole("button", { name: /guess in main.py/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: /^Confidence/ }));
+    await user.click(screen.getByRole("checkbox", { name: /Show disputed calls/ }));
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: /^Confidence · with disputed/ })).toBeTruthy();
+    const shown = await screen.findByRole("figure", { name: /Focus graph/ });
+    await within(shown).findByRole("button", { name: /guess in main.py/ });
+    const title = within(shown).getByText("guess calls total_area at line 9 · name match · low · disputed");
+    expect(title.closest("path")?.getAttribute("class")).toContain("cx-fedge-disputed");
+    expect(asked("/graph/focus").at(-1)?.searchParams.get("include_disputed")).toBe("true");
+    expect(asked("/symbol").at(-1)?.searchParams.get("include_disputed")).toBe("true");
+    // Relations names it disputed in words.
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    await user.click(within(inspector).getByRole("tab", { name: "Relations" }));
+    const row = (await within(inspector).findByText("guess")).closest("button") as HTMLElement;
+    expect(within(row).getByText(/low · name match · disputed/)).toBeTruthy();
+    // Every disputed call is low confidence, so a higher floor turns the toggle off in effect.
+    await user.click(screen.getByRole("button", { name: /^Confidence/ }));
+    await user.click(screen.getByRole("radio", { name: "Medium or high" }));
+    expect((screen.getByRole("checkbox", { name: /Show disputed calls/ }) as HTMLInputElement).disabled).toBe(true);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(asked("/graph/focus").at(-1)?.searchParams.get("min_confidence")).toBe("medium"));
+    expect(asked("/graph/focus").at(-1)?.searchParams.has("include_disputed")).toBe(false);
   });
 
   it("opens every box again when another symbol is focused and then the first one again", async () => {
