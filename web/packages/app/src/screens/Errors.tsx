@@ -1,0 +1,230 @@
+import { ApiError, type components } from "@codeithax/api-client";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { getRouteApi, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+import { Button } from "react-aria-components";
+import { must, useApi } from "../api.tsx";
+import { useWorkspace } from "../workspace.ts";
+import "./notes/notes.css";
+import { Panes } from "./Panes.tsx";
+
+export type TracedError = components["schemas"]["ErrorOut"];
+type Page = components["schemas"]["ErrorsOut"];
+type Frame = components["schemas"]["ErrorFrameOut"];
+
+const route = getRouteApi("/errors");
+const PAGE = 100;
+
+const LANG: Record<string, string> = { python: "Python", javascript: "JavaScript" };
+const SOURCE: Record<string, string> = {
+  paste: "pasted",
+  mcp: "from an agent",
+  test: "from a test",
+  block: "from a block",
+};
+
+/** When, in the reader's own clock: "2026-12-11 14:05". */
+const when = (iso: string) => {
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
+/** What a frame is: in the project and mapped to a symbol, in a library, or a project file the index lacks. */
+function FrameRow({ frame, onOpen }: { frame: Frame; onOpen: (id: string) => void }) {
+  const where = `${frame.path ?? frame.file}:${frame.line}`;
+  const tags = (
+    <>
+      {frame.state === "library" && <span className="cx-tag">library</span>}
+      {frame.state === "unmapped" && <span className="cx-tag">not in the index</span>}
+      {frame.edge_from_caller === false && (
+        <span className="cx-tag" title="The index has no call from the frame above to this one">
+          call not in the index
+        </span>
+      )}
+    </>
+  );
+  const text = (
+    <>
+      <span className="cx-mono">{frame.name}</span> <span className="cx-faint">{where}</span> {tags}
+    </>
+  );
+  return frame.symbol_id ? (
+    <button type="button" className="cx-edge-row" title={frame.symbol_id} onClick={() => onOpen(frame.symbol_id ?? "")}>
+      {text}
+    </button>
+  ) : (
+    <span className={frame.state === "library" ? "cx-edge-row cx-faint" : "cx-edge-row"}>{text}</span>
+  );
+}
+
+/** One traced error: its type and message, how often it was seen, and its frames from the outermost call to
+ * the one that raised it, each opening on the Explorer when it maps to a symbol. */
+export function ErrorView({ ws, id, onDeleted }: { ws: string; id: string; onDeleted: () => void }) {
+  const api = useApi();
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const err = useQuery({
+    queryKey: ["error", ws, id],
+    queryFn: async () =>
+      must((await api.GET("/api/v1/ws/{ws}/errors/{error_id}", { params: { path: { ws, error_id: id } } })).data),
+  });
+  const remove = useMutation({
+    mutationFn: async () => {
+      await api.DELETE("/api/v1/ws/{ws}/errors/{error_id}", { params: { path: { ws, error_id: id } } });
+    },
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ["errors", ws] });
+      onDeleted();
+    },
+  });
+  if (err.isError)
+    return err.error instanceof ApiError && err.error.problem.status === 404 ? (
+      <p className="cx-empty">This error was deleted.</p>
+    ) : (
+      <p className="cx-empty">Could not load the error. {err.error.message}</p>
+    );
+  const e = err.data;
+  if (!e) return <p className="cx-empty">Loading.</p>;
+  const mapped = e.frames.filter((f) => f.state === "mapped").length;
+  return (
+    <section aria-label="Error">
+      <p>
+        <span className="cx-tag">{e.error_type ?? "Error"}</span> <span className="cx-mono">{e.message ?? ""}</span>
+      </p>
+      {e.causes.length > 0 && <p className="cx-faint">{`Caused by ${e.causes.join(", then ")}`}</p>}
+      <p className="cx-faint">
+        {`${e.count === 1 ? "Seen once" : `Seen ${e.count} times`}, last ${when(e.last_seen)}`}
+        {e.count > 1 ? `, first ${when(e.first_seen)}` : ""}
+        {` · ${LANG[e.lang ?? ""] ?? e.lang ?? "unknown language"} · ${SOURCE[e.source] ?? e.source}`}
+      </p>
+      <p className="cx-faint">{`${mapped} of ${e.frames.length} frames mapped to symbols, outermost first.`}</p>
+      <ol className="cx-rel-list" aria-label="Frames">
+        {e.frames.map((f) => (
+          <li key={f.idx}>
+            <FrameRow frame={f} onOpen={(symbol) => navigate({ to: "/explorer", search: { symbol } })} />
+          </li>
+        ))}
+      </ol>
+      <details>
+        <summary>Trace as pasted (secrets removed)</summary>
+        <pre className="cx-mono">{e.raw_trace}</pre>
+      </details>
+      <Button className="cx-button" isDisabled={remove.isPending} onPress={() => remove.mutate()}>
+        Delete
+      </Button>
+      {remove.isError && <p className="cx-empty">Could not delete the error. {remove.error.message}</p>}
+    </section>
+  );
+}
+
+/** Traced errors (TRACE-02, -03, -10; Screens.md "Errors"): paste a stack trace to map its frames to symbols;
+ * repeats of one path are one entry with a count. `?error=<id>` selects one. */
+export function ErrorsScreen() {
+  const api = useApi();
+  const client = useQueryClient();
+  const { workspace } = useWorkspace();
+  const ws = workspace?.id ?? "";
+  const navigate = useNavigate();
+  const selected = route.useSearch().error;
+  const select = (error?: string) => navigate({ to: "/errors", search: error ? { error } : {} });
+  const [draft, setDraft] = useState("");
+  const [draftOf, setDraftOf] = useState(ws);
+  if (draftOf !== ws) {
+    setDraftOf(ws);
+    setDraft("");
+  }
+  const list = useInfiniteQuery({
+    queryKey: ["errors", ws],
+    enabled: Boolean(ws),
+    initialPageParam: 0,
+    getNextPageParam: (last: Page, all: Page[]) => {
+      const loaded = all.reduce((n, p) => n + p.items.length, 0);
+      return loaded < last.total && last.items.length > 0 ? loaded : undefined;
+    },
+    queryFn: async ({ pageParam }: { pageParam: number }): Promise<Page> =>
+      must(
+        (
+          await api.GET("/api/v1/ws/{ws}/errors", {
+            params: { path: { ws }, query: { limit: PAGE, offset: pageParam } },
+          })
+        ).data,
+      ),
+  });
+  const trace = useMutation({
+    mutationFn: async (text: string) =>
+      must(
+        (await api.POST("/api/v1/ws/{ws}/errors", { params: { path: { ws } }, body: { trace: text, source: "paste" } }))
+          .data,
+      ),
+    onSuccess: async (e) => {
+      setDraft("");
+      await client.invalidateQueries({ queryKey: ["errors", ws] });
+      await client.invalidateQueries({ queryKey: ["error", ws, e.id] });
+      select(e.id);
+    },
+  });
+  const items = list.data?.pages.flatMap((p) => p.items) ?? [];
+  const total = list.data?.pages[0]?.total ?? 0;
+  return (
+    <Panes
+      title="Errors"
+      meta={list.data ? `${total} ${total === 1 ? "error" : "errors"}` : undefined}
+      inspector={
+        ws ? (
+          selected ? (
+            <ErrorView key={selected} ws={ws} id={selected} onDeleted={() => select()} />
+          ) : (
+            <p className="cx-empty">Select an error to see its frames.</p>
+          )
+        ) : null
+      }
+    >
+      <form
+        className="cx-note-fields"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (draft.trim()) trace.mutate(draft);
+        }}
+      >
+        <label className="cx-field-label">
+          Stack trace
+          <textarea
+            className="cx-input cx-mono"
+            rows={8}
+            value={draft}
+            placeholder="Paste a Python traceback or a Node stack"
+            onChange={(e) => setDraft(e.target.value)}
+          />
+        </label>
+        <Button type="submit" className="cx-button" isDisabled={!ws || !draft.trim() || trace.isPending}>
+          Trace
+        </Button>
+      </form>
+      {trace.isError && <p className="cx-empty">Could not trace it. {trace.error.message}</p>}
+      {trace.data?.repeated && trace.data.id === selected && (
+        <p className="cx-faint">{`Seen before: now ${trace.data.count} times.`}</p>
+      )}
+      {list.isError && <p className="cx-empty">Could not load the errors. {list.error.message}</p>}
+      {list.data && items.length === 0 && (
+        <p className="cx-empty">No errors yet. Paste a stack trace above to map it to the code.</p>
+      )}
+      <ul className="cx-rel-list" aria-label="Errors list">
+        {items.map((e) => (
+          <li key={e.id}>
+            <button type="button" className="cx-edge-row" aria-pressed={e.id === selected} onClick={() => select(e.id)}>
+              <span className="cx-tag">{e.error_type ?? "Error"}</span>{" "}
+              <span className="cx-mono">{e.message ?? ""}</span>{" "}
+              <span className="cx-faint">{`${e.count > 1 ? `×${e.count} · ` : ""}last ${when(e.last_seen)}`}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {list.hasNextPage && (
+        <Button className="cx-button" isDisabled={list.isFetchingNextPage} onPress={() => void list.fetchNextPage()}>
+          {`Show more (${items.length} of ${total})`}
+        </Button>
+      )}
+    </Panes>
+  );
+}

@@ -10,9 +10,11 @@ import "./shell.css";
 
 const NAV = [
   { to: "/explorer", label: "Explorer" },
+  { to: "/errors", label: "Errors" },
   { to: "/overview", label: "Overview" },
   { to: "/tests", label: "Tests" },
   { to: "/flows", label: "Flows" },
+  { to: "/impact", label: "Impact" },
   { to: "/notes", label: "Notes" },
   { to: "/bookmarks", label: "Bookmarks" },
   { to: "/stats", label: "Project stats" },

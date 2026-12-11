@@ -155,6 +155,7 @@ export function applyEvent(
       "symbol-blocks",
       "flows",
       "flow-trace",
+      "impact",
     ])
       void client.invalidateQueries({ queryKey: [key] });
   } else if (ev.type === "bookmark.anchor_changed") {
@@ -171,6 +172,11 @@ export function applyEvent(
     const watch: Watch = { state: d.state as WatchState, ...(d.reason ? { reason: String(d.reason) } : {}) };
     useLive.setState((s) => ({ watch: { ...s.watch, [ws]: watch } }));
     void client.invalidateQueries({ queryKey: ["workspaces"] });
+  } else if (ev.type === "error.traced") {
+    // An error was traced here, by an agent or from a test: the list and that error read again (TRACE-10).
+    if (!ws) return;
+    void client.invalidateQueries({ queryKey: ["errors", ws] });
+    if (d.error) void client.invalidateQueries({ queryKey: ["error", ws, String(d.error)] });
   } else if (ev.type === "approval.requested" || ev.type === "approval.decided") {
     // An agent asked to run tests, or a request was answered: the prompt reads the pending list again.
     if (ws) void client.invalidateQueries({ queryKey: ["approvals", ws] });
@@ -229,6 +235,10 @@ export function applyEvent(
         "test-history",
         "stats-trend",
         "stats-health",
+        // A flow's steps say whether a test's coverage ran them (ADR-51).
+        "flow-trace",
+        // Tests to run follow coverage and test links (ADPT-03).
+        "impact",
       ])
         void client.invalidateQueries({ queryKey: [key] });
   }

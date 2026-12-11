@@ -1,0 +1,229 @@
+import { createApiClient } from "@codeithax/api-client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it } from "vitest";
+import { App } from "../App.tsx";
+import type { ImpactResult } from "./Impact.tsx";
+
+const DIFF = `diff --git a/app/area.py b/app/area.py
+--- a/app/area.py
++++ b/app/area.py
+@@ -3,1 +3,1 @@
+-    return w * h
++    return abs(w * h)
+`;
+
+const entry = (name: string, path: string, kind: string, detail: string, line: number) => ({
+  id: `py:${path}:${name}`,
+  name,
+  path,
+  symbol_kind: "function",
+  line: line + 1,
+  kind,
+  framework: kind === "route" ? "flask" : "click",
+  detail,
+  declared_at: { path, line },
+});
+
+/** area changed; total_area calls it, and main and the view list_shapes (two routes) call total_area. */
+const RESULT: ImpactResult = {
+  changed: [{ id: "py:app/area.py:area", name: "area", path: "app/area.py", kind: "function", lines: [3] }],
+  unindexed: ["notes.txt"],
+  affected: [
+    {
+      id: "py:app/area.py:total_area",
+      name: "total_area",
+      path: "app/area.py",
+      kind: "function",
+      depth: 1,
+      via: "py:app/area.py:area",
+    },
+    { id: "py:main.py:main", name: "main", path: "main.py", kind: "function", depth: 2, via: "py:app/area.py:area" },
+  ],
+  flows: [
+    { entry: entry("main", "main.py", "cli", "shapes", 9), depth: 2, via: "py:app/area.py:area" },
+    { entry: entry("list_shapes", "app/web.py", "route", "GET /shapes", 4), depth: 2, via: "py:app/area.py:area" },
+    { entry: entry("list_shapes", "app/web.py", "route", "GET /all", 5), depth: 2, via: "py:app/area.py:area" },
+  ],
+  tests: [
+    {
+      id: "pytest:tests/test_area.py::test_area",
+      framework: "pytest",
+      file: "tests/test_area.py",
+      line: 3,
+      symbol_id: "py:tests/test_area.py:test_area",
+      last_status: "passed",
+      reason: "coverage",
+      stale: true,
+      via: "py:app/area.py:area",
+    },
+    {
+      id: "pytest:tests/test_main.py::test_main",
+      framework: "pytest",
+      file: "tests/test_main.py",
+      line: 1,
+      symbol_id: "py:tests/test_main.py:test_main",
+      last_status: null,
+      reason: "reachable",
+      stale: false,
+      via: "py:main.py:main",
+    },
+  ],
+  truncated: true,
+};
+
+type Seen = { url: URL; method: string; body: unknown };
+
+function app(path: string, opts: { result?: ImpactResult; status?: number } = {}) {
+  const seen: Seen[] = [];
+  const workspaces = [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
+  const fetch = (async (req: Request) => {
+    const url = new URL(req.url);
+    const body = req.method === "POST" ? await req.json() : undefined;
+    seen.push({ url, method: req.method, body });
+    const json = (status: number, b: unknown) =>
+      new Response(JSON.stringify(b), {
+        status,
+        headers: { "content-type": status >= 400 ? "application/problem+json" : "application/json" },
+      });
+    const p = url.pathname;
+    if (p === "/api/v1/hello") return json(200, { version: "0.1.0" });
+    if (p === "/api/v1/ws") return json(200, workspaces);
+    if (p === "/api/v1/ws/w1/impact" || p === "/api/v1/ws/w2/impact") {
+      if (opts.status) return json(opts.status, { status: opts.status, detail: "no symbol" });
+      return json(200, opts.result ?? RESULT);
+    }
+    if (p === "/api/v1/ws/w1/tests/run") return json(202, { job_id: "j1" });
+    if (p === "/api/v1/ws/w1/jobs/j1")
+      return json(200, { id: "j1", type: "tests.run", state: "done", progress: 1, result: {} });
+    return json(404, { status: 404 });
+  }) as unknown as typeof globalThis.fetch;
+  const history = createMemoryHistory({ initialEntries: [path] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <App api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })} history={history} />
+    </QueryClientProvider>,
+  );
+  const impacts = () => seen.filter((s) => s.url.pathname === "/api/v1/ws/w1/impact");
+  return { seen, history, impacts, client, workspaces };
+}
+
+const rows = (name: string) =>
+  within(screen.getByRole("region", { name }))
+    .getAllByRole("button")
+    .map((b) => b.textContent);
+
+afterEach(cleanup);
+
+describe("impact", () => {
+  it("weighs a pasted diff: changed code, callers, entry points and the tests to run, which it runs (ADPT-03, UC-09)", async () => {
+    const user = userEvent.setup();
+    const { seen, history, impacts } = app("/impact");
+    expect(await screen.findByText(/Paste a diff, or choose Impact on a symbol/)).toBeTruthy();
+    expect(impacts()).toHaveLength(0);
+    await user.click(screen.getByRole("textbox", { name: "Diff" }));
+    await user.paste(DIFF);
+    await user.click(screen.getByRole("button", { name: "Show impact" }));
+    await screen.findByRole("region", { name: "Tests to run" });
+    expect(impacts().at(-1)?.body).toEqual({
+      symbol_id: "",
+      diff: DIFF,
+      depth: 3,
+      limit: 500,
+      min_confidence: "medium",
+    });
+    expect(rows("Changed")).toEqual(["function area app/area.py:3"]);
+    expect(rows("Callers")).toEqual([
+      "function total_area app/area.py · 1 call from area",
+      "function main main.py · 2 calls from area",
+    ]);
+    // Two routes on one view are two rows, told apart by their route.
+    expect(rows("Entry points")).toEqual([
+      "main shapes · 2 calls from area",
+      "list_shapes GET /shapes · 2 calls from area",
+      "list_shapes GET /all · 2 calls from area",
+    ]);
+    expect(rows("Tests to run")).toEqual([
+      "Run these 2",
+      "test_area tests/test_area.py Ran the changed code · areacoverage out of date",
+      "test_main tests/test_main.py Tests a caller · main",
+    ]);
+    expect(screen.getByText("Not in the index, so not followed: notes.txt.")).toBeTruthy();
+    expect(screen.getByText("Not every caller is shown: lower the calls to see fewer.")).toBeTruthy();
+    expect(screen.getByText("1 changed · 2 tests to run")).toBeTruthy();
+    // Fewer calls up asks again.
+    await user.selectOptions(screen.getByRole("combobox", { name: "Callers up to" }), "1");
+    await waitFor(() => expect((impacts().at(-1)?.body as { depth?: number } | undefined)?.depth).toBe(1));
+    // The tests to run run in one job.
+    await user.click(screen.getByRole("button", { name: "Run these 2" }));
+    await waitFor(() => expect(seen.some((s) => s.url.pathname.endsWith("/tests/run"))).toBe(true));
+    expect(seen.find((s) => s.url.pathname.endsWith("/tests/run"))?.body).toEqual({
+      test_ids: ["pytest:tests/test_area.py::test_area", "pytest:tests/test_main.py::test_main"],
+    });
+    // A caller opens on the graph.
+    await user.click(within(screen.getByRole("region", { name: "Callers" })).getByRole("button", { name: /main/ }));
+    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
+    expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:main.py:main");
+  });
+
+  it("weighs the symbol a link names, and says when nothing follows from it", async () => {
+    const user = userEvent.setup();
+    const none: ImpactResult = { changed: [], unindexed: [], affected: [], flows: [], tests: [], truncated: false };
+    const { history, impacts } = app("/impact?symbol=py%3Aapp%2Farea.py%3Aarea", { result: none });
+    expect(await screen.findByText("No test is linked to this change or its callers.")).toBeTruthy();
+    expect(impacts().at(-1)?.body).toMatchObject({ symbol_id: "py:app/area.py:area", diff: "" });
+    expect(screen.queryByRole("textbox", { name: "Diff" })).toBeNull();
+    expect(screen.getByText("The change touches no indexed symbol.")).toBeTruthy();
+    expect(screen.getByText("Nothing calls the changed code.")).toBeTruthy();
+    expect(screen.getByText("No entry point reaches the changed code.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Paste a diff instead" }));
+    await waitFor(() => expect(history.location.search).toBe(""));
+    expect(await screen.findByRole("textbox", { name: "Diff" })).toBeTruthy();
+  });
+
+  it("says when the symbol is gone, or the impact could not be worked out", async () => {
+    app("/impact?symbol=py%3Aapp%2Farea.py%3Agone", { status: 404 });
+    expect(await screen.findByText("This symbol is no longer in the index.")).toBeTruthy();
+    cleanup();
+    app("/impact?symbol=py%3Aapp%2Farea.py%3Aarea", { status: 500 });
+    expect(await screen.findByText(/Could not work out the impact/)).toBeTruthy();
+  });
+
+  it("runs at most the first 1000 tests to run", async () => {
+    const user = userEvent.setup();
+    const many = Array.from({ length: 1005 }, (_, i) => ({
+      ...(RESULT.tests[0] as ImpactResult["tests"][number]),
+      id: `pytest:tests/test_area.py::test_${i}`,
+      stale: false,
+    }));
+    const { seen } = app("/impact?symbol=py%3Aapp%2Farea.py%3Aarea", { result: { ...RESULT, tests: many } });
+    await user.click(await screen.findByRole("button", { name: "Run the first 1000" }));
+    await waitFor(() => expect(seen.some((x) => x.url.pathname.endsWith("/tests/run"))).toBe(true));
+    const ids =
+      (seen.find((x) => x.url.pathname.endsWith("/tests/run"))?.body as { test_ids?: string[] } | undefined)
+        ?.test_ids ?? [];
+    expect([ids.length, ids[0], ids.at(-1)]).toEqual([
+      1000,
+      "pytest:tests/test_area.py::test_0",
+      "pytest:tests/test_area.py::test_999",
+    ]);
+  });
+
+  it("leaves a pasted diff behind in another workspace", async () => {
+    const user = userEvent.setup();
+    const { seen, client, workspaces } = app("/impact");
+    await user.click(await screen.findByRole("textbox", { name: "Diff" }));
+    await user.paste(DIFF);
+    await user.click(screen.getByRole("button", { name: "Show impact" }));
+    await screen.findByRole("region", { name: "Tests to run" });
+    workspaces.splice(0, 1, { id: "w2", name: "other", root: "/o", watch: "off" });
+    await client.invalidateQueries({ queryKey: ["workspaces"] });
+    expect(await screen.findByText(/Paste a diff, or choose Impact on a symbol/)).toBeTruthy();
+    expect((screen.getByRole("textbox", { name: "Diff" }) as HTMLTextAreaElement).value).toBe("");
+    // w1's diff was never sent to w2.
+    expect(seen.some((x) => x.url.pathname === "/api/v1/ws/w2/impact")).toBe(false);
+  });
+});

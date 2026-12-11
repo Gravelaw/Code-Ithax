@@ -27,7 +27,9 @@ export function CommandPalette({ isOpen, onOpenChange }: { isOpen: boolean; onOp
   const commands: Command[] = [
     { id: "go-explorer", label: "Go to Explorer", run: () => navigate({ to: "/explorer" }) },
     { id: "go-overview", label: "Go to Overview", run: () => navigate({ to: "/overview" }) },
+    { id: "go-errors", label: "Go to Errors", run: () => navigate({ to: "/errors" }) },
     { id: "go-flows", label: "Go to Flows", run: () => navigate({ to: "/flows" }) },
+    { id: "go-impact", label: "Go to Impact", run: () => navigate({ to: "/impact" }) },
     { id: "go-notes", label: "Go to Notes", run: () => navigate({ to: "/notes" }) },
     { id: "go-bookmarks", label: "Go to Bookmarks", run: () => navigate({ to: "/bookmarks" }) },
     { id: "go-stats", label: "Go to Project stats", run: () => navigate({ to: "/stats" }) },

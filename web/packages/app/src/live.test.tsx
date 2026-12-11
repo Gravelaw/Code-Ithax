@@ -217,6 +217,8 @@ describe("job end", () => {
       ["test-history", "w1", "pytest:t.py::test_f"],
       ["stats-trend", "w1"],
       ["stats-health", "w1", ""],
+      ["flow-trace", "w1", "py:a.py:main", 3],
+      ["impact", "w1", { symbol_id: "py:a.py:f" }, 3],
     ];
     for (const k of keys) client.setQueryData(k, {});
     const stale = () => keys.map((k) => client.getQueryState(k)?.isInvalidated);
@@ -239,6 +241,26 @@ describe("job end", () => {
   });
 });
 
+describe("error traced", () => {
+  it("reads the errors list and that error again (TRACE-10)", () => {
+    const client = new QueryClient();
+    const keys = [
+      ["errors", "w1"],
+      ["error", "w1", "e1"],
+      ["error", "w1", "e2"],
+    ];
+    for (const k of keys) client.setQueryData(k, {});
+    applyEvent(client, {
+      seq: 1,
+      at: "2026-12-11T00:00:00Z",
+      type: "error.traced",
+      workspace: "w1",
+      data: { error: "e1", repeated: true },
+    });
+    expect(keys.map((k) => client.getQueryState(k)?.isInvalidated)).toEqual([true, true, false]);
+  });
+});
+
 describe("index pass", () => {
   it("marks the project stats, trend, health and test stats stale, since a pass may take a snapshot", () => {
     const client = new QueryClient();
@@ -254,6 +276,8 @@ describe("index pass", () => {
       ["bookmarks", "w1", {}],
       // A symbol's inner blocks are read from its file now (ADR-49).
       ["symbol-blocks", "w1", "py:a.py:f"],
+      // What a change affects is worked out from the index (ADPT-03).
+      ["impact", "w1", { diff: "x" }, 3],
     ];
     for (const k of keys) client.setQueryData(k, {});
     applyEvent(client, {

@@ -1,5 +1,5 @@
 import { ApiError, type components } from "@codeithax/api-client";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "react-aria-components";
@@ -10,6 +10,7 @@ import { Panes } from "./Panes.tsx";
 
 export type Entry = components["schemas"]["EntryOut"];
 export type Flow = components["schemas"]["FlowOut"];
+type Page = components["schemas"]["EntriesOut"];
 
 const route = getRouteApi("/flows");
 
@@ -23,6 +24,10 @@ const KINDS = [
 ] as const;
 const KIND_WORD: Record<string, string> = { main: "main", cli: "command", route: "route", test: "test" };
 const PAGE = 100;
+
+/** One symbol can be several entry points (two routes on one view), each declared at its own line. */
+export const entryKey = (e: Entry) =>
+  `${e.id}|${e.declared_at ? `${e.declared_at.path}:${e.declared_at.line}` : ""}|${e.detail ?? ""}`;
 
 /** The flow from one entry point, a few calls deep, each step marked when a test's coverage ran it. */
 export function FlowView({ ws, entry }: { ws: string; entry: string }) {
@@ -69,7 +74,7 @@ export function FlowView({ ws, entry }: { ws: string; entry: string }) {
             {flow.confirmed
               ? `Every step was run by a test (${flow.confirmed_steps} of ${flow.steps.length}).`
               : `${flow.confirmed_steps} of ${flow.steps.length} steps run by a test.`}
-            {trace.data?.truncated ? " Cut at the step limit: lower the depth to see a whole flow." : ""}
+            {trace.data?.truncated ? " Cut at 2,000 steps: lower the depth to see a whole flow." : ""}
           </p>
           <ol className="cx-rel-list" aria-label="Steps">
             {flow.steps.map((s) => (
@@ -97,8 +102,68 @@ export function FlowView({ ws, entry }: { ws: string; entry: string }) {
   );
 }
 
+/** The flows that reach one symbol (ADPT-02, ADR-51): one per entry point among its callers within a few
+ * calls, each the shortest call path, mains first. Each flow opens on the Flows screen. */
+export function SymbolFlows({ ws, id }: { ws: string; id: string }) {
+  const api = useApi();
+  const navigate = useNavigate();
+  const [depth, setDepth] = useState(3);
+  const trace = useQuery({
+    queryKey: ["flow-trace", ws, { through: id }, depth],
+    queryFn: async () =>
+      must((await api.GET("/api/v1/ws/{ws}/flows/trace", { params: { path: { ws }, query: { id, depth } } })).data),
+  });
+  const flows = trace.data?.flows ?? [];
+  return (
+    <section aria-label="Flows through this symbol">
+      <label className="cx-field-label">
+        Calls deep
+        <select className="cx-input" value={depth} onChange={(e) => setDepth(Number(e.target.value))}>
+          {[1, 2, 3, 4, 5].map((d) => (
+            <option key={d} value={d}>
+              {d}
+            </option>
+          ))}
+        </select>
+      </label>
+      {trace.isError && <p className="cx-empty">Could not find the flows. {trace.error.message}</p>}
+      {trace.data && flows.length === 0 && (
+        <p className="cx-empty">
+          {`No entry point reaches this symbol within ${depth} ${depth === 1 ? "call" : "calls"}.`}
+        </p>
+      )}
+      {trace.data?.truncated && <p className="cx-faint">Not every flow is shown: lower the depth to see fewer.</p>}
+      <ul className="cx-rel-list" aria-label="Flows">
+        {flows.map((f) => {
+          const calls = f.steps.length - 1;
+          // One symbol can be several entry points (two routes on one view): the detail tells them apart.
+          return (
+            <li key={entryKey(f.entry)}>
+              <button
+                type="button"
+                className="cx-edge-row"
+                title={f.steps.map((s) => s.name).join(" → ")}
+                onClick={() => navigate({ to: "/flows", search: { entry: f.entry.id } })}
+              >
+                <span className="cx-tag">{KIND_WORD[f.entry.kind] ?? f.entry.kind}</span>{" "}
+                <span className="cx-mono">{f.entry.name}</span>{" "}
+                <span className="cx-faint">
+                  {f.entry.detail ? `${f.entry.detail} · ` : ""}
+                  {calls === 0 ? "is the entry point" : `${calls} ${calls === 1 ? "call" : "calls"} away`}
+                  {f.confirmed ? " · run by a test" : ""}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 /** Entry points of execution flows (ADPT-02, ADR-51; Screens.md "Flows"): mains, commands, HTTP routes and
- * tests, by kind and folder or file. The inspector traces the selected one; `?entry=<id>` selects it. */
+ * tests, by kind and folder or file. The inspector traces the selected one; `?entry=<id>` selects it. Filters
+ * start again when the workspace changes. */
 export function FlowsScreen() {
   const api = useApi();
   const { workspace } = useWorkspace();
@@ -108,23 +173,33 @@ export function FlowsScreen() {
   const [kind, setKind] = useState("");
   const [draft, setDraft] = useState("");
   const [prefix, setPrefix] = useState("");
-  const [shown, setShown] = useState(PAGE);
-  const entries = useQuery({
-    queryKey: ["flows", ws, kind, prefix, shown],
+  const [filtersOf, setFiltersOf] = useState(ws);
+  if (filtersOf !== ws) {
+    setFiltersOf(ws);
+    setKind("");
+    setDraft("");
+    setPrefix("");
+  }
+  // Pages by offset, since the server lists at most 1000 at a time.
+  const entries = useInfiniteQuery({
+    queryKey: ["flows", ws, kind, prefix],
     enabled: Boolean(ws),
-    placeholderData: (previous, query) =>
-      query?.queryKey[2] === kind && query.queryKey[3] === prefix ? previous : undefined,
-    queryFn: async () =>
+    initialPageParam: 0,
+    getNextPageParam: (last: Page, all: Page[]) => {
+      const loaded = all.reduce((n, p) => n + p.entries.length, 0);
+      return loaded < last.total && last.entries.length > 0 ? loaded : undefined;
+    },
+    queryFn: async ({ pageParam }: { pageParam: number }): Promise<Page> =>
       must(
         (
           await api.GET("/api/v1/ws/{ws}/flows", {
-            params: { path: { ws }, query: { kind, prefix, limit: shown } },
+            params: { path: { ws }, query: { kind, prefix, limit: PAGE, offset: pageParam } },
           })
         ).data,
       ),
   });
-  const items = entries.data?.entries ?? [];
-  const total = entries.data?.total ?? 0;
+  const items = entries.data?.pages.flatMap((p) => p.entries) ?? [];
+  const total = entries.data?.pages[0]?.total ?? 0;
   return (
     <Panes
       title="Flows"
@@ -147,7 +222,6 @@ export function FlowsScreen() {
             value={kind}
             onChange={(e) => {
               setKind(e.target.value);
-              setShown(PAGE);
             }}
           >
             {KINDS.map(([k, label]) => (
@@ -162,7 +236,6 @@ export function FlowsScreen() {
           onSubmit={(e) => {
             e.preventDefault();
             setPrefix(draft.trim());
-            setShown(PAGE);
           }}
         >
           <label className="cx-field-label">
@@ -187,7 +260,7 @@ export function FlowsScreen() {
       )}
       <ul className="cx-rel-list" aria-label="Entry points">
         {items.map((e) => (
-          <li key={e.id}>
+          <li key={entryKey(e)}>
             <button
               type="button"
               className="cx-edge-row"
@@ -203,8 +276,12 @@ export function FlowsScreen() {
           </li>
         ))}
       </ul>
-      {items.length < total && (
-        <Button className="cx-button" onPress={() => setShown((n) => n + PAGE)}>
+      {entries.hasNextPage && (
+        <Button
+          className="cx-button"
+          isDisabled={entries.isFetchingNextPage}
+          onPress={() => void entries.fetchNextPage()}
+        >
           {`Show more (${items.length} of ${total})`}
         </Button>
       )}
