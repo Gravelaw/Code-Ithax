@@ -237,15 +237,19 @@ def test_two_frameworks_measuring_one_file_add_up_its_statement_lines(
     project: Path, services: Services, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A file two frameworks measure in one job (a header built into two programs) keeps both lists of lines.
-    monkeypatch.setattr(FakeJest, "executable_lines", lambda self, p: {"calc.py": [99], "twice.js": [2]}, raising=False)
+    lines = {"calc.py": [99], "twice.js": [2, 3]}
+    monkeypatch.setattr(FakeJest, "executable_lines", lambda self, p: lines, raising=False)
     wid = str(services.open_workspace(project)["id"])
     services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
     _done(services, wid, services.start_test_discovery(wid)["job_id"])
     _done(services, wid, services.start_test_coverage(wid)["job_id"])
     store = services.workspaces.get(wid).store
     rows = {r[0]: unpack_lines(r[1]) for r in store._read("SELECT path, lines FROM executable_lines")}
-    assert rows["twice.js"] == [2]
+    assert rows["twice.js"] == [2, 3]
     assert 99 in rows["calc.py"] and 2 in rows["calc.py"] and 7 in rows["calc.py"]  # jest's line and pytest's
+    # Through the service: jest's run of twice reached line 2 of twice.js, so only line 3 is left.
+    untested = {i["path"]: i for i in services.untested_lines(wid)["items"]}
+    assert (untested["twice.js"]["executable"], untested["twice.js"]["missing"]) == (2, [3])
 
 
 def test_coverage_of_a_changed_file_is_stale_until_measured_again(project: Path, services: Services) -> None:
