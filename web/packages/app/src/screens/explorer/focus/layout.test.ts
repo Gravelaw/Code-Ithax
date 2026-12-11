@@ -82,6 +82,7 @@ describe("folding file boxes", () => {
       ...e(src, dst),
       confidence,
       line: null,
+      disputed: false,
     });
     const lines = foldLines(
       [drawnEdge("f", "a", "medium"), drawnEdge("f", "b", "low"), drawnEdge("a", "b", "medium")],
@@ -132,7 +133,7 @@ describe("class boxes", () => {
     expect(shut.anchors.get("t")?.box).toBeUndefined();
     // k1 -> k2 is inside the folded class, f -> k1 and f -> k2 become one line.
     const lines = foldLines(
-      edges.map((x) => ({ ...x, confidence: "medium" as const, line: null })),
+      edges.map((x) => ({ ...x, confidence: "medium" as const, line: null, disputed: false })),
       shut.anchors,
     );
     expect(lines.map((l) => [l.edge.dst, l.count]).sort()).toEqual([

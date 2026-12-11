@@ -125,7 +125,7 @@ The Jedi tier runs as a `precise` job after each index pass, for the files the p
 
 
 - Edge key is (source ID, target ID, kind). A new result with the same key updates resolver and confidence only if its tier is higher.
-- When a precise indexer finishes for a file, low-confidence call edges from that file that it did not confirm are marked "disputed" and hidden by default. Only a call it looked at counts: one it could not place in the parse tree, or that made it give up, is not disputed. A change to the edge's evidence (the file indexed again, say) makes it active until the indexer looks again.
+- When a precise indexer finishes for a file, low-confidence call edges from that file that it did not confirm are marked "disputed" and hidden by default. Only a call it looked at counts: one it could not place in the parse tree, or that made it give up, is not disputed. A change to the edge's evidence (the file indexed again, say) makes it active until the indexer looks again. An edge is disputed only when the indexer checked every site of it in that file and confirmed none. Every edge, reference and graph read in REST and MCP takes `include_disputed` to show them, marked `disputed`.
 - Coverage edges never delete static edges. They add runtime evidence: a call that ran is shown as confirmed.
 - The UI and MCP can filter by minimum confidence.
 

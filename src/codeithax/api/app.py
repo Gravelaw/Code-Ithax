@@ -179,14 +179,21 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         return await call(services.search_symbols, ws, q, limit, offset, kinds, langs)
 
     @app.get("/api/v1/ws/{ws}/symbol", response_model=m.SymbolDetailOut)
-    async def symbol(ws: str, id: str) -> dict[str, Any]:
-        return await call(services.get_symbol, ws, id)
+    async def symbol(ws: str, id: str, include_disputed: bool = False) -> dict[str, Any]:
+        """A symbol with its children, callers and callees; disputed calls only with include_disputed."""
+        return await call(services.get_symbol, ws, id, include_disputed)
 
     @app.get("/api/v1/ws/{ws}/symbol/edges", response_model=m.EdgesOut)
     async def edges(
-        ws: str, id: str, dir: str = "out", kinds: str = "calls", min_confidence: str = "low"
+        ws: str,
+        id: str,
+        dir: str = "out",
+        kinds: str = "calls",
+        min_confidence: str = "low",
+        include_disputed: bool = False,
     ) -> dict[str, Any]:
-        return await call(services.symbol_edges, ws, id, dir, [k for k in kinds.split(",") if k], min_confidence)
+        ks = [k for k in kinds.split(",") if k]
+        return await call(services.symbol_edges, ws, id, dir, ks, min_confidence, include_disputed)
 
     @app.get("/api/v1/ws/{ws}/outline", response_model=m.OutlineOut)
     async def outline(ws: str, path: str) -> dict[str, Any]:
@@ -240,31 +247,61 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         kinds: str = "",
         symbol_kinds: str = "",
         langs: str = "",
+        include_disputed: bool = False,
     ) -> dict[str, Any]:
         """Every place that uses a symbol, at min_confidence or above. kinds (edge kinds), symbol_kinds
-        (the using symbol's kind) and langs (the file's language) are comma-separated filters."""
-        return await call(services.find_references, ws, id, limit, offset, min_confidence, kinds, symbol_kinds, langs)
+        (the using symbol's kind) and langs (the file's language) are comma-separated filters; uses on
+        disputed edges only with include_disputed."""
+        return await call(
+            services.find_references,
+            ws,
+            id,
+            limit,
+            offset,
+            min_confidence,
+            kinds,
+            symbol_kinds,
+            langs,
+            include_disputed,
+        )
 
     @app.get("/api/v1/ws/{ws}/symbol/calls", response_model=m.CallHierarchyOut)
     async def calls(
-        ws: str, id: str, dir: str = "in", depth: int = 1, min_confidence: str = "low", limit: int = 200
+        ws: str,
+        id: str,
+        dir: str = "in",
+        depth: int = 1,
+        min_confidence: str = "low",
+        limit: int = 200,
+        include_disputed: bool = False,
     ) -> dict[str, Any]:
         """Callers (dir=in) or callees (dir=out) of a symbol, to a depth of at most 5."""
-        return await call(services.call_hierarchy, ws, id, dir, depth, min_confidence, limit)
+        return await call(services.call_hierarchy, ws, id, dir, depth, min_confidence, limit, include_disputed)
 
     @app.get("/api/v1/ws/{ws}/graph/focus", response_model=m.FocusGraphOut)
     async def focus_graph(
-        ws: str, id: str, hops: int = 2, min_confidence: str = "low", limit: int = 500, kinds: str = ""
+        ws: str,
+        id: str,
+        hops: int = 2,
+        min_confidence: str = "low",
+        limit: int = 500,
+        kinds: str = "",
+        include_disputed: bool = False,
     ) -> dict[str, Any]:
         """Every symbol within ``hops`` (1 to 3) edges of a symbol, both ways, and the edges between them."""
-        return await call(services.focus_graph, ws, id, hops, min_confidence, limit, kinds)
+        return await call(services.focus_graph, ws, id, hops, min_confidence, limit, kinds, include_disputed)
 
     @app.get("/api/v1/ws/{ws}/graph/modules", response_model=m.ModuleGraphOut)
     async def module_graph(
-        ws: str, prefix: str = "", level: str = "folder", min_confidence: str = "low", limit: int = 200
+        ws: str,
+        prefix: str = "",
+        level: str = "folder",
+        min_confidence: str = "low",
+        limit: int = 200,
+        include_disputed: bool = False,
     ) -> dict[str, Any]:
         """Folders or files under a path prefix and the dependencies between them."""
-        return await call(services.module_graph, ws, prefix, level, min_confidence, limit)
+        return await call(services.module_graph, ws, prefix, level, min_confidence, limit, include_disputed)
 
     # -- WebSocket (ADR-19): hello/capabilities, request/response, events with seq/since ----------
     RPC: dict[str, Callable[..., Any]] = {
