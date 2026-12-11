@@ -105,7 +105,9 @@ function TestActions({ ws, tests }: { ws: string; tests: TestRow[] }) {
     "test run",
     ["tests"],
   );
-  const live = [useLiveJob(ws, "tests.discover"), useLiveJob(ws, "tests.run")].find(Boolean);
+  const live = [useLiveJob(ws, "tests.discover"), useLiveJob(ws, "tests.run"), useLiveJob(ws, "tests.coverage")].find(
+    Boolean,
+  );
   const busy = Boolean(live) || discover.running || runAll.running || runFailed.running;
   const error = discover.error ?? runAll.error ?? runFailed.error;
   return (
@@ -232,7 +234,7 @@ function LinkedSymbols({ ws, id }: { ws: string; id: string }) {
       {coverage.isError ? (
         <p className="cx-faint">Could not load this test's coverage. {coverage.error.message}</p>
       ) : (
-        coverage.data?.run_id === null && <p className="cx-faint">Coverage not measured yet.</p>
+        coverage.data?.run_id === null && <p className="cx-faint">No coverage recorded for this test.</p>
       )}
     </section>
   );
