@@ -4,6 +4,7 @@ import { createContext, type ReactNode, useContext, useMemo } from "react";
 import { Button, Tree, TreeItem, TreeItemContent } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { type CodeSymbol, type FileItem, KIND_TAG } from "../../model.ts";
+import { type Bookmark, BookmarkMark, useBookmarkMarks } from "../bookmarks/BookmarkParts.tsx";
 import { type Mark, type Marks, NoteMark, useNoteMarks } from "../notes/marks.tsx";
 import { type NodeStyle, StyleLabel, useNodeStyles } from "../styles/NodeStyles.tsx";
 import { type Filters, NO_FILTERS, showsSymbol } from "./FocusFilters.tsx";
@@ -17,6 +18,7 @@ const MarksContext = createContext<Marks>({
 });
 /** Custom labels, colours and tooltips by symbol, for symbol rows (ADPT-07). */
 const StylesContext = createContext<Map<string, NodeStyle>>(new Map());
+const BookmarksContext = createContext<Map<string, Bookmark>>(new Map());
 
 type Folder = { name: string; path: string; folders: Map<string, Folder>; files: FileItem[] };
 
@@ -44,12 +46,14 @@ function Label({
   tag,
   mark,
   style,
+  bookmark,
   children,
 }: {
   caret: boolean;
   tag?: string;
   mark?: Mark;
   style?: NodeStyle;
+  bookmark?: Bookmark;
   children: string;
 }) {
   return (
@@ -67,6 +71,7 @@ function Label({
       </span>
       <StyleLabel style={style} />
       <NoteMark mark={mark} />
+      <BookmarkMark mark={bookmark} />
     </>
   );
 }
@@ -86,6 +91,7 @@ export function filterOutline(items: OutlineItem[], filters: Filters): OutlineIt
 function SymbolNode({ symbol, children }: { symbol: CodeSymbol; children?: ReactNode[] }) {
   const marks = useContext(MarksContext);
   const style = useContext(StylesContext).get(symbol.id);
+  const bookmark = useContext(BookmarksContext).get(symbol.id);
   return (
     <TreeItem id={symbol.id} textValue={symbol.name}>
       <TreeItemContent>
@@ -94,6 +100,7 @@ function SymbolNode({ symbol, children }: { symbol: CodeSymbol; children?: React
           tag={KIND_TAG[symbol.kind] ?? symbol.kind}
           mark={marks.symbols.get(symbol.id)}
           style={style}
+          bookmark={bookmark}
         >
           {symbol.name}
         </Label>
@@ -224,6 +231,7 @@ export function FileTree(props: {
   const filters = props.filters ?? NO_FILTERS;
   const marks = useNoteMarks(props.ws, filters.hideLangs);
   const styles = useNodeStyles(props.ws);
+  const bookmarks = useBookmarkMarks(props.ws);
   const shown = useMemo(
     () => props.files.filter((f) => !filters.hideLangs.includes(f.lang)),
     [props.files, filters.hideLangs],
@@ -235,31 +243,33 @@ export function FileTree(props: {
   return (
     <MarksContext.Provider value={marks}>
       <StylesContext.Provider value={styles}>
-        {hidden > 0 && (
-          <p className="cx-faint">
-            {hidden} {hidden === 1 ? "file is" : "files are"} hidden by the Language filter.
-            {selectedHidden && " The selected symbol is among them; it stays in focus."}
-          </p>
-        )}
-        <Tree
-          aria-label="Files"
-          className="cx-tree"
-          selectionMode="single"
-          selectedKeys={props.selected ? [props.selected] : []}
-          expandedKeys={props.expanded}
-          onExpandedChange={(keys) => props.onExpandedChange(new Set([...keys].map(String)))}
-          onSelectionChange={(keys) => {
-            const id = [...(keys as Set<string>)][0];
-            if (id && !id.startsWith("#")) props.onSelectSymbol(id); // # marks folder, file and status rows
-          }}
-          renderEmptyState={() => (
-            <p className="cx-empty">
-              {hidden > 0 ? "No files match these filters. Clear filters to see them all." : "No indexed files yet."}
+        <BookmarksContext.Provider value={bookmarks}>
+          {hidden > 0 && (
+            <p className="cx-faint">
+              {hidden} {hidden === 1 ? "file is" : "files are"} hidden by the Language filter.
+              {selectedHidden && " The selected symbol is among them; it stays in focus."}
             </p>
           )}
-        >
-          <Children ws={props.ws} folder={root} expanded={props.expanded} filters={filters} />
-        </Tree>
+          <Tree
+            aria-label="Files"
+            className="cx-tree"
+            selectionMode="single"
+            selectedKeys={props.selected ? [props.selected] : []}
+            expandedKeys={props.expanded}
+            onExpandedChange={(keys) => props.onExpandedChange(new Set([...keys].map(String)))}
+            onSelectionChange={(keys) => {
+              const id = [...(keys as Set<string>)][0];
+              if (id && !id.startsWith("#")) props.onSelectSymbol(id); // # marks folder, file and status rows
+            }}
+            renderEmptyState={() => (
+              <p className="cx-empty">
+                {hidden > 0 ? "No files match these filters. Clear filters to see them all." : "No indexed files yet."}
+              </p>
+            )}
+          >
+            <Children ws={props.ws} folder={root} expanded={props.expanded} filters={filters} />
+          </Tree>
+        </BookmarksContext.Provider>
       </StylesContext.Provider>
     </MarksContext.Provider>
   );

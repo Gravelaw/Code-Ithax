@@ -1,7 +1,7 @@
 import type { components } from "@codeithax/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { localDate } from "../explorer/History.tsx";
@@ -104,7 +104,13 @@ export function NoteForm(props: {
 }) {
   const [body, setBody] = useState(props.initial?.body ?? "");
   // The block path the new note goes on; empty for the whole symbol.
-  const [block, setBlock] = useState("");
+  const [picked, setBlock] = useState("");
+  // A block no longer listed after the blocks are read again falls back to the whole symbol.
+  const block = props.blocks?.some((b) => b.path === picked) ? picked : "";
+  // Let go of a dropped choice, so it does not come back by itself if the block is listed again.
+  useEffect(() => {
+    if (props.blocks && picked && !block) setBlock("");
+  }, [props.blocks, picked, block]);
   const [tags, setTags] = useState(props.initial?.tags.join(", ") ?? "");
   const [author, setAuthor] = useState(savedAuthor);
   return (
@@ -259,6 +265,7 @@ export function NoteView({
         </Button>
         <Button
           className="cx-button"
+          isDisabled={change.isPending}
           onPress={() => {
             // A failed edit or save before this is not a failed move.
             change.reset();
