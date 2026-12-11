@@ -1,0 +1,112 @@
+"""Health counts (STATS-07, ADR-44)."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from codeithax.core.errors import CodeIthaxError
+from codeithax.services.core import Services
+from codeithax.services.health import cycles
+
+
+@pytest.fixture
+def services() -> Iterator[Services]:
+    s = Services(workers=1)
+    yield s
+    s.close()
+
+
+def _index(services: Services, root: Path) -> str:
+    wid = str(services.open_workspace(root)["id"])
+    job = services.start_index(wid)["job_id"]
+    services.jobs.wait(job, timeout=120)
+    assert services.job_status(wid, job)["state"] == "done"
+    return wid
+
+
+def test_cycles_are_groups_of_two_or_more_files_largest_first() -> None:
+    links = [("a", "b"), ("b", "c"), ("c", "a"), ("d", "e"), ("e", "d"), ("c", "d"), ("f", "g")]
+    assert cycles(links) == [["a", "b", "c"], ["d", "e"]]
+    assert cycles([]) == []
+    chain = [(str(i), str(i + 1)) for i in range(5000)] + [("5000", "0")]  # deep: no recursion limit
+    assert len(cycles(chain)[0]) == 5001
+
+
+async def test_health_counts(tmp_path: Path, services: Services) -> None:
+    root = tmp_path / "proj"
+    (root / "pkg").mkdir(parents=True)
+    (root / "pkg" / "a.py").write_text("from pkg import b\n\n\ndef used():\n    return b.helper()\n")
+    (root / "pkg" / "b.py").write_text(
+        "from pkg import a\n\n\ndef helper():\n    return 1\n\n\ndef lonely():\n    return 2\n\n\n"
+        "class K:\n    def __init__(self):\n        self.x = 1\n\n    def method(self):\n        return 2\n\n"
+        "    def run(self):\n        return 3\n\n\n"
+        "def caller(x):\n    return x.run()\n\n\n"  # `run` on a value of unknown type: K.run may be it
+        "@property\ndef framework_calls_me():\n    return 4\n\n\n"
+        "def main():\n    return caller(K()) + a.used()\n"
+    )
+    (root / "other.py").write_text("def stray():\n    return 0\n")
+    (root / "broken.py").write_text("def bad(:\n    pass\n")
+    (root / "test_b.py").write_text("def test_nothing():\n    pass\n")  # test code is never unused
+    (root / "f.h").write_text("int f(int x);\nint g(int x);\n")
+    (root / "f.cpp").write_text('#include "f.h"\nint f(int x) { return x + 1; }\nint g(int x) { return x; }\n')
+    (root / "main.cpp").write_text('#include "f.h"\nint main() { return f(1); }\n')  # f through its declaration
+    (root / "types.d.ts").write_text("export declare function declared(): void;\n")
+    wid = _index(services, root)
+
+    h = services.project_health(wid)
+    assert h["path_prefix"] == ""
+    assert h["cycles"] == {"count": 1, "files": 2, "items": [{"files": ["pkg/a.py", "pkg/b.py"]}]}
+    unused = [(i["path"], i["qualname"]) for i in h["unused"]["items"]]
+    assert unused == [
+        ("broken.py", "bad"),
+        ("f.cpp", "g"),
+        ("other.py", "stray"),
+        ("pkg/b.py", "lonely"),
+        ("pkg/b.py", "K.method"),
+    ]  # by path and line
+    assert h["unused"]["count"] == 5
+    assert h["unreadable"] == {
+        "count": 1,
+        "failed": 0,
+        "items": [{"path": "broken.py", "state": "indexed", "parse_errors": 1}],
+    }
+    assert h["notes_needing_review"] == 0
+
+    ws = services.workspaces.get(wid)
+    with ws.store.tx() as c:
+        c.execute(
+            "INSERT INTO notes(id, body, created_at, updated_at, anchor_state) VALUES ('n1', 'x', 't', 't', ?)",
+            ("needs_review",),
+        )
+    inside = services.project_health(wid, path_prefix="pkg/", limit=1)
+    assert inside["path_prefix"] == "pkg" and inside["cycles"]["count"] == 1
+    assert inside["unused"]["count"] == 2 and len(inside["unused"]["items"]) == 1  # limit cuts the list only
+    assert inside["unreadable"]["count"] == 0 and inside["notes_needing_review"] == 1
+    assert services.project_health(wid, path_prefix="other.py")["unused"]["count"] == 1
+    with pytest.raises(CodeIthaxError) as e:
+        services.project_health(wid, limit=0)
+    assert e.value.code == "bad_request"
+
+    from codeithax.mcp.server import LocalBackend, build_mcp
+
+    res = await build_mcp(LocalBackend(services)).call_tool(
+        "get_project_health", {"workspace": wid, "path_prefix": "pkg", "limit": 5}
+    )
+    sc = getattr(res, "structuredContent", None)
+    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    assert out["unused"]["count"] == 2 and out["cycles"]["files"] == 2
+
+    from fastapi.testclient import TestClient
+
+    from codeithax.api.app import create_app
+
+    token, port = "t" * 40, 47136
+    with TestClient(create_app(services, token, port), base_url=f"http://127.0.0.1:{port}") as c:
+        got = c.get(
+            f"/api/v1/ws/{wid}/stats/health", params={"prefix": "pkg"}, headers={"Authorization": f"Bearer {token}"}
+        ).json()
+    assert got["unused"]["count"] == 2 and got["notes_needing_review"] == 1

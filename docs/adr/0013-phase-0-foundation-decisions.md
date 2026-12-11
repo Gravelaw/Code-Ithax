@@ -1132,9 +1132,10 @@ history is slow, so it cannot be redone on every request, and it must not run th
     commit in scope `workspace`.
   - A whole index pass (an index job, or the watcher's full pass) that was not cancelled takes one when
     it sees a commit that has none; a watcher pass over a few changed files, or a cancelled pass, takes
-    none, as the index may be only part way to the commit. A test run or coverage run takes one
-    every time it ends, replacing that commit's metrics, since its results change the test counts; the
-    commit keeps the time it was first seen, so the trend stays in the order commits came.
+    none, as the index may be only part way to the commit. A test run or coverage run, when it ends,
+    replaces the metrics of a commit that already has a snapshot, since its results change the test
+    counts, but never takes a commit's first, for the same reason; the commit keeps the time it was
+    first seen, so the trend stays in the order commits came.
     A failed snapshot is logged and never fails the job.
   - `GET /stats/trend?limit=` and MCP `get_stats_trend` give the newest snapshots, oldest first.
   - state.db version 8 adds the index `stats_snapshots_by_time` for that order. No snapshot was ever
@@ -1184,3 +1185,34 @@ history is slow, so it cannot be redone on every request, and it must not run th
   `state.db`; they come in a later change that keeps each one with the member files it was made for and
   applies it to the cluster that overlaps them most, so they survive a rebuild. Rules out: Leiden and igraph (GPL),
   clusters that span sub-projects, and computing clusters during an index pass.
+
+## ADR-44 Health counts: what counts as an import cycle and as unused code
+
+- Status: accepted (2026-12-11). ADR-43 is kept for module clusters (ADPT-01, C++ lane).
+- Problem: STATS-07 asks for health counts: dependency cycles, orphan code, files that failed to parse
+  and notes needing review. The index has no single meaning for "a dependency" or "orphan", and a
+  count that flags code frameworks call (route handlers, pytest hooks, overriding methods) would be
+  noise.
+- Decision:
+  - A cycle is a strongly connected group of two or more files in the graph of import edges between
+    files, at medium confidence or more and not disputed, with both files under the asked folder.
+    Calls and inheritance are left out: a call back into an importer is not a load-order loop.
+  - Unused code is a function or method of application code (not a test, not in a test or generated
+    file, not a C++ declaration without a body) that nothing in the project uses, as far as the index
+    sees: no active edge other than `contains` reaches it (a call, read, reference, test or coverage
+    link all count as use), it overrides nothing, no unresolved reference anywhere has its name (a
+    call `x.run()` on a value of unknown type may be its), and for C++ no other symbol of the same
+    qualified name (its declaration in a header) is reached. Special methods (`__x__`), `main`,
+    decorated Python definitions (a decorator may register it with a framework) and TypeScript
+    declaration files are left out. The list is "possibly unused", for a person to check.
+  - Unreadable files are those whose index state is `failed` or that parsed with errors.
+  - Notes needing review count notes whose anchor state is `needs_review` (NOTE-03); there are none
+    until notes are built.
+  - `GET /stats/health?prefix=&limit=` and MCP `get_project_health` give each count with its first
+    `limit` items. They are computed on request from the index, not stored.
+- Consequences: a function called only through a name the index cannot see (`getattr`, a string, a
+  callback registered without a decorator, an entry point in packaging metadata) is listed as unused.
+  A file with a single import of itself never forms a cycle. The counts follow every index pass with no
+  extra work, and cost one pass over the edges and the callables under the folder per request.
+- Rules out: storing health counts in stats snapshots (a later decision may add them), cycles through
+  calls or inheritance, and treating any public or exported function as used.

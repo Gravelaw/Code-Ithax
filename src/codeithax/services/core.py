@@ -21,7 +21,7 @@ from codeithax.index.upgrade import UpgradeReport, upgrade_calls
 from codeithax.index.watcher import Watcher
 from codeithax.precise.jedi_upgrade import close_helper, safe_for
 from codeithax.runner.jobs import JobContext, JobFailed, JobManager
-from codeithax.services import approvals, clusters, editor, history, stats, testing, trend
+from codeithax.services import approvals, clusters, editor, health, history, stats, testing, trend
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
 from codeithax.store.repo import FileRow
 
@@ -975,6 +975,13 @@ class Services:
         ws = self.workspaces.get(wid)
         with ws.store.snapshot():
             return trend.trend(ws, limit)
+
+    def project_health(self, wid: str, path_prefix: str = "", limit: int = 20) -> dict[str, Any]:
+        """Health counts under a folder or file: import cycles, functions nothing uses, files that failed
+        to index or parsed with errors, notes waiting for review (STATS-07, ADR-43)."""
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return health.health(ws, path_prefix, limit)
 
     def test_history(self, wid: str, test_id: str, limit: int = 50) -> dict[str, Any]:
         """One test's runs, newest first, with the code each ran on, and whether it is flaky (TEST-06)."""

@@ -389,6 +389,42 @@
         ],
         "type": "object"
       },
+      "CycleOut": {
+        "properties": {
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "type": "object"
+      },
+      "CyclesOut": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "files": {
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CycleOut"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "files",
+          "items"
+        ],
+        "type": "object"
+      },
       "DefinitionOut": {
         "properties": {
           "column": {
@@ -1535,6 +1571,33 @@
         ],
         "type": "object"
       },
+      "ProjectHealthOut": {
+        "properties": {
+          "cycles": {
+            "$ref": "#/components/schemas/CyclesOut"
+          },
+          "notes_needing_review": {
+            "type": "integer"
+          },
+          "path_prefix": {
+            "type": "string"
+          },
+          "unreadable": {
+            "$ref": "#/components/schemas/UnreadableOut"
+          },
+          "unused": {
+            "$ref": "#/components/schemas/UnusedOut"
+          }
+        },
+        "required": [
+          "path_prefix",
+          "cycles",
+          "unused",
+          "unreadable",
+          "notes_needing_review"
+        ],
+        "type": "object"
+      },
       "ProjectStatsOut": {
         "properties": {
           "app": {
@@ -2587,6 +2650,47 @@
         ],
         "type": "object"
       },
+      "UnreadableFileOut": {
+        "properties": {
+          "parse_errors": {
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "state",
+          "parse_errors"
+        ],
+        "type": "object"
+      },
+      "UnreadableOut": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/UnreadableFileOut"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "failed",
+          "items"
+        ],
+        "type": "object"
+      },
       "UntestedLinesOut": {
         "properties": {
           "executable": {
@@ -2621,6 +2725,24 @@
           "reached",
           "total",
           "offset",
+          "items"
+        ],
+        "type": "object"
+      },
+      "UnusedOut": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SymbolOut"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
           "items"
         ],
         "type": "object"
@@ -4121,6 +4243,63 @@
           }
         },
         "summary": "Stats"
+      }
+    },
+    "/api/v1/ws/{ws}/stats/health": {
+      "get": {
+        "description": "Health counts under a folder or file (STATS-07): import cycles between files, functions and\nmethods nothing in the project uses, files that failed to index or parsed with errors, and notes\nwaiting for review; each with its first ``limit`` items.",
+        "operationId": "project_health_api_v1_ws__ws__stats_health_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prefix",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectHealthOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Project Health"
       }
     },
     "/api/v1/ws/{ws}/stats/trend": {

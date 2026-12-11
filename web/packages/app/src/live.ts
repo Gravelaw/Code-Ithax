@@ -201,6 +201,7 @@ export function applyEvent(
         "test-summary",
         "tests-flaky",
         "test-history",
+        "stats-trend",
       ])
         void client.invalidateQueries({ queryKey: [key] });
   }

@@ -1921,6 +1921,47 @@ class Store:
         )
         return [self._symbol(r) for r in rows]
 
+    def unused_functions(self, prefix: str) -> list[SymbolRow]:
+        """The functions and methods of application code under ``prefix`` (as ``code_functions``) that
+        nothing in the project uses: no active edge other than ``contains`` reaches them, they override
+        nothing, no unresolved reference has their name (``x.run()`` on a value of unknown type may be
+        theirs), and for C++ no other symbol of the same qualified name (its declaration) is reached
+        either (STATS-07, ADR-44). By path and line."""
+        rows = self._read(
+            self._SYMBOL_SELECT
+            + f""" WHERE sy.kind IN {_CALLABLE} AND sy.is_test = 0 AND f.is_test_file = 0 AND f.is_generated = 0
+                   AND NOT (f.lang = 'cpp' AND sy.body_hash IS NULL)
+                   AND (? = '' OR fp.s = ? OR substr(fp.s, 1, length(?) + 1) = ? || '/')
+                   AND NOT EXISTS (SELECT 1 FROM idx.edges e
+                                   WHERE e.dst = sy.sid AND e.kind <> {int(EdgeKind.CONTAINS)} AND e.state = 0)
+                   AND NOT EXISTS (SELECT 1 FROM idx.edges e
+                                   WHERE e.src = sy.sid AND e.kind = {int(EdgeKind.OVERRIDES)})
+                   AND NOT EXISTS (SELECT 1 FROM idx.refs r WHERE r.name_sid = sy.name_sid AND r.dst IS NULL)
+                   AND NOT (f.lang = 'cpp' AND EXISTS (
+                       SELECT 1 FROM idx.symbols o JOIN idx.edges e ON e.dst = o.sid
+                       WHERE o.qualname_sid = sy.qualname_sid AND o.sid <> sy.sid
+                         AND e.kind <> {int(EdgeKind.CONTAINS)} AND e.state = 0))
+                   ORDER BY fp.s, sy.start_line, si.s""",
+            (prefix, prefix, prefix, prefix),
+        )
+        return [self._symbol(r) for r in rows]
+
+    def unreadable_files(self, prefix: str) -> list[tuple[str, str, int]]:
+        """(path, state, parse errors) of the files under ``prefix`` that failed to index or parsed with
+        errors, by path (STATS-07)."""
+        rows = self._read(
+            """SELECT fp.s, f.state, f.parse_errors FROM idx.files f JOIN idx.strs fp ON fp.id = f.path_sid
+               WHERE (f.state = 'failed' OR f.parse_errors > 0)
+                 AND (? = '' OR fp.s = ? OR substr(fp.s, 1, length(?) + 1) = ? || '/')
+               ORDER BY fp.s""",
+            (prefix, prefix, prefix, prefix),
+        )
+        return [(str(r[0]), str(r[1]), int(r[2])) for r in rows]
+
+    def notes_needing_review(self) -> int:
+        """How many notes lost their anchor and wait for a person (NOTE-03, STATS-07)."""
+        return int(self._read("SELECT COUNT(*) FROM notes WHERE anchor_state = 'needs_review'")[0][0])
+
     # ------------------------------------------------------------------ jobs (state.db)
     def create_job(self, job_id: str, job_type: str, params: dict[str, Any], started_by: str) -> None:
         with self.tx() as c:

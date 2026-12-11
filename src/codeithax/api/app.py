@@ -249,6 +249,13 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         run (STATS-08)."""
         return await call(services.stats_trend, ws, limit)
 
+    @app.get("/api/v1/ws/{ws}/stats/health", response_model=m.ProjectHealthOut)
+    async def project_health(ws: str, prefix: str = "", limit: int = 20) -> dict[str, Any]:
+        """Health counts under a folder or file (STATS-07): import cycles between files, functions and
+        methods nothing in the project uses, files that failed to index or parsed with errors, and notes
+        waiting for review; each with its first ``limit`` items."""
+        return await call(services.project_health, ws, prefix, limit)
+
     @app.get("/api/v1/ws/{ws}/tests/history", response_model=m.TestHistoryOut)
     async def test_history(ws: str, test: str, limit: int = 50) -> dict[str, Any]:
         """One test's runs, newest first, each with the code it ran on, and whether the test is flaky:

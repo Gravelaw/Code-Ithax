@@ -344,8 +344,8 @@ function TestDetails({ ws, test }: { ws: string; test: TestRow }) {
           </Button>
         )}
       </div>
-      <LinkedSymbols ws={ws} id={test.id} />
       <TestRuns ws={ws} id={test.id} />
+      <LinkedSymbols ws={ws} id={test.id} />
       {[again.error, measure.error].filter(Boolean).map((e) => (
         <p key={e} className="cx-empty" role="alert">
           {e}
@@ -380,7 +380,10 @@ export function TestsScreen() {
     },
   });
   const rows = tests.data ?? [];
-  const flaky = useFlakyTests(ws).data ?? new Set<string>();
+  const flakyQuery = useFlakyTests(ws);
+  const flaky = flakyQuery.data ?? new Set<string>();
+  // Until the flaky list is read, the Flaky view cannot say that no test is flaky.
+  const flakyUnknown = show === "flaky" && !flakyQuery.data;
   // Coverage gaps and unreached lines replace the list of tests (TEST-07).
   const groups = show === "gaps" || show === "unreached" ? [] : groupTests(rows, show, flaky);
   const chosen = rows.find((t) => t.id === selected);
@@ -438,13 +441,24 @@ export function TestsScreen() {
       {tests.data && rows.length === 0 && show !== "gaps" && show !== "unreached" && (
         <p className="cx-empty">No tests found yet. Find tests to look for them with the project's own Python.</p>
       )}
-      {tests.data && rows.length > 0 && groups.length === 0 && show !== "gaps" && show !== "unreached" && (
-        <p className="cx-empty">
-          {show === "flaky"
-            ? "No flaky tests: none has passed and failed on the same code."
-            : "No tests match. Show all to see every test."}
+      {flakyUnknown && flakyQuery.isError && (
+        <p className="cx-empty" role="alert">
+          Could not load the flaky tests. {flakyQuery.error.message}
         </p>
       )}
+      {flakyUnknown && !flakyQuery.isError && ws && <p className="cx-empty">Reading the flaky tests…</p>}
+      {tests.data &&
+        rows.length > 0 &&
+        groups.length === 0 &&
+        show !== "gaps" &&
+        show !== "unreached" &&
+        !flakyUnknown && (
+          <p className="cx-empty">
+            {show === "flaky"
+              ? "No flaky tests: none has passed and failed on the same code."
+              : "No tests match. Show all to see every test."}
+          </p>
+        )}
       {groups.map((g) => {
         const broken = g.tests.find((t) => t.state === "broken");
         return (
