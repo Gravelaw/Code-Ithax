@@ -1,0 +1,81 @@
+"""A pytest plugin that Code-Ithax loads into the project's own interpreter (TEST-01, TEST-05, ADR-32).
+
+It runs in the project's environment, so it imports nothing from Code-Ithax and only the standard
+library. It writes one JSON object per line to the file named by ``CODEITHAX_PYTEST_OUT``:
+``{"t": "item", ...}`` for each collected test, ``{"t": "error", ...}`` for a file that failed to
+collect and ``{"t": "result", ...}`` for each finished test. Lines are flushed as they are written, so
+the server can stream results while pytest runs.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from typing import Any
+
+_OUT = os.environ.get("CODEITHAX_PYTEST_OUT")
+
+
+def _emit(obj: dict[str, Any]) -> None:
+    if not _OUT:
+        return
+    with open(_OUT, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(obj) + "\n")
+
+
+def _rel(path: str, root: str) -> str:
+    try:
+        rel = os.path.relpath(path, root)
+    except ValueError:  # another drive on Windows
+        return path.replace(os.sep, "/")
+    return rel.replace(os.sep, "/")
+
+
+def pytest_collection_finish(session: Any) -> None:
+    root = str(session.config.rootpath)  # the adapter passes --rootdir, so node ids are relative to it too
+    for item in session.items:
+        path, line, _name = item.location
+        spec = getattr(item, "callspec", None)
+        params = {k: repr(v)[:200] for k, v in spec.params.items()} if spec is not None else {}
+        full = getattr(item, "path", None)
+        _emit(
+            {
+                "t": "item",
+                "id": item.nodeid,
+                "file": _rel(str(full), root) if full is not None else path.replace(os.sep, "/"),
+                "line": None if line is None else line + 1,
+                "name": item.name,
+                "params": params,
+            }
+        )
+
+
+def pytest_collectreport(report: Any) -> None:
+    if report.failed:
+        _emit({"t": "error", "id": report.nodeid, "message": str(report.longrepr)[-4000:]})
+
+
+def pytest_runtest_logreport(report: Any) -> None:
+    # One result per test: the call phase, or setup when it failed or skipped, or teardown when it failed.
+    if (
+        report.when == "call"
+        or (report.when == "setup" and not report.passed)
+        or (report.when == "teardown" and report.failed)
+    ):
+        status = "passed" if report.passed else "skipped" if report.skipped else "failed"
+        if report.when != "call" and report.failed:
+            status = "error"
+        message = None
+        if not report.passed:
+            crash = getattr(report.longrepr, "reprcrash", None)
+            message = crash.message if crash is not None else str(report.longrepr)[-2000:]
+        _emit(
+            {
+                "t": "result",
+                "id": report.nodeid,
+                "status": status,
+                "duration_ms": int(report.duration * 1000),
+                "message": message,
+                "stack": None if report.passed else str(report.longrepr)[-20000:],
+            }
+        )

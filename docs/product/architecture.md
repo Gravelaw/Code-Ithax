@@ -273,7 +273,7 @@ class TestAdapter(Protocol):
     framework: str                                    # "pytest", "vitest", "gtest", ...
     def detect(self, project: SubProject) -> bool: ...
     def discover(self, project: SubProject) -> list[TestCase]: ...
-    def run(self, tests: list[TestCase], opts: RunOptions) -> AsyncIterator[TestResult]: ...
+    def run(self, project: SubProject, tests: list[TestCase], opts: RunOptions) -> Iterator[TestResult]: ...  # ADR-32
     def run_with_coverage(self, test: TestCase) -> CoverageData: ...   # {file: [lines]}
     def batch_coverage(self, tests: list[TestCase]) -> dict[str, CoverageData] | None: ...
 ```
@@ -282,7 +282,7 @@ class TestAdapter(Protocol):
 
 | Framework | Discover | Run and report | Per-test coverage |
 | --- | --- | --- | --- |
-| pytest | Small plugin on pytest\_collection\_modifyitems, writes JSON with node ID, file, line | `pytest <node ids> --junitxml` or JSON report plugin | One run: `--cov --cov-context=test`, then `coverage json --show-contexts` |
+| pytest | Our plugin (ADR-32) writes each collected item (node ID, file, line, parameters) as a JSON line | `pytest <node ids> --continue-on-collection-errors`; the same plugin writes each result as a JSON line, read while pytest runs | One run: `--cov --cov-context=test`, then `coverage json --show-contexts` |
 | unittest | Run through pytest, which collects unittest cases | Same as pytest | Same as pytest |
 | Vitest | `vitest list --json` | `vitest run <file> -t <name> --reporter=json` | One run per test with V8 coverage, or a reporter that snapshots coverage between tests |
 | Jest | `jest --listTests`, plus a custom reporter for names | `jest <path> -t <name> --json` | One run per test, or a custom environment calling v8.takeCoverage() |

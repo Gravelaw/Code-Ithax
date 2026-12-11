@@ -1,0 +1,133 @@
+"""pytest, and unittest through pytest (TEST-01, TEST-05, TEST-08; ADR-32).
+
+Runs ``python -m pytest`` with the project's interpreter, in the project's folder, through
+``run_limited`` (allowlisted environment, time and memory limits). Our plugin is loaded with
+``-p codeithax_pytest`` from its own folder on PYTHONPATH and reports collected items and results as
+JSON lines; the cache plugin is off so a run leaves no ``.pytest_cache`` behind, and ``--rootdir .``
+makes node ids relative to the project folder, where the run starts. An adapter: it returns
+facts and never touches the store. The caller checks workspace trust first (ADR-18).
+"""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import threading
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+from codeithax.lang.base import RunOptions, SubProject, TestCase, TestResult
+from codeithax.runner.limits import Limits, RunResult, run_limited
+
+PLUGIN_DIR = Path(__file__).parent / "pytest_plugin"
+_CONFIGS = ("pytest.ini", "conftest.py", "tox.ini", "setup.cfg")
+
+
+class PytestAdapter:
+    framework = "pytest"
+
+    def __init__(self, python: Path) -> None:
+        self.python = python
+
+    def detect(self, project: SubProject) -> bool:
+        root = project.root
+        if any((root / n).is_file() for n in _CONFIGS[:2]):
+            return True
+        if any("[tool:pytest]" in _text(root / n) or "[pytest]" in _text(root / n) for n in _CONFIGS[2:]):
+            return True
+        if "[tool.pytest" in _text(root / "pyproject.toml"):
+            return True
+        return any(True for _ in _first(root.rglob("test_*.py"))) or any(True for _ in _first(root.rglob("*_test.py")))
+
+    def _pytest(self, project: SubProject, args: list[str], out: Path, opts: RunOptions) -> RunResult:
+        cmd = [
+            str(self.python),
+            "-m",
+            "pytest",
+            "-p",
+            "codeithax_pytest",
+            "-p",
+            "no:cacheprovider",
+            "--rootdir",
+            ".",
+            *args,
+        ]
+        env = {"PYTHONPATH": str(PLUGIN_DIR), "CODEITHAX_PYTEST_OUT": str(out), "PYTHONDONTWRITEBYTECODE": "1"}
+        return run_limited(cmd, project.root, Limits(timeout_s=opts.timeout_s), env, stop=opts.cancelled)
+
+    def discover(self, project: SubProject, opts: RunOptions | None = None) -> list[TestCase]:
+        with tempfile.TemporaryDirectory(prefix="codeithax-pytest-") as tmp:
+            out = Path(tmp) / "out.jsonl"
+            res = self._pytest(project, ["--collect-only", "-q"], out, opts or RunOptions(timeout_s=120))
+            lines = _read(out)
+        cases = [
+            TestCase(e["id"], self.framework, e["file"], e["line"], e["name"], e["params"])
+            for e in lines
+            if e["t"] == "item"
+        ]
+        for e in lines:
+            if e["t"] == "error":
+                file = e["id"].split("::")[0]
+                cases.append(TestCase(e["id"] or file, self.framework, file, None, file, {}, e["message"]))
+        if not cases and res.returncode not in (0, 5):  # 5: no tests collected
+            why = "timed out" if res.timed_out else res.stderr.decode("utf-8", "replace")[-2000:]
+            why = why or res.stdout.decode("utf-8", "replace")[-2000:]
+            raise RuntimeError(f"pytest could not collect tests: {why}")
+        return cases
+
+    def run(self, project: SubProject, tests: list[TestCase], opts: RunOptions) -> Iterator[TestResult]:
+        """Run ``tests``, or every test of the project when the list is empty, yielding results as they come."""
+        with tempfile.TemporaryDirectory(prefix="codeithax-pytest-") as tmp:
+            out = Path(tmp) / "out.jsonl"
+            out.touch()
+            done: list[RunResult] = []
+            args = ["-q", "--continue-on-collection-errors", *(t.id for t in tests)]
+            worker = threading.Thread(target=lambda: done.append(self._pytest(project, args, out, opts)), daemon=True)
+            worker.start()
+            seen: set[str] = set()
+            buf = b""
+            with out.open("rb") as fh:
+                while True:
+                    finished = not worker.is_alive()
+                    *lines, buf = (buf + fh.read()).split(b"\n")  # the last piece may be half written
+                    for raw in lines:
+                        r = json.loads(raw)
+                        if r["t"] == "result":
+                            seen.add(r["id"])
+                            yield TestResult(r["id"], r["status"], r["duration_ms"], r["message"], r["stack"])
+                    if finished:
+                        break
+                    time.sleep(0.05)
+            worker.join()
+        why = "the run was stopped or timed out" if done and done[0].timed_out else "pytest exited first"
+        for t in tests:
+            if t.id not in seen:
+                yield TestResult(t.id, "error", 0, f"No result: {why}.")
+
+    def run_with_coverage(self, test: TestCase) -> dict[str, list[int]]:
+        raise NotImplementedError("per-test coverage comes with the coverage linker")
+
+    def batch_coverage(self, tests: list[TestCase]) -> dict[str, dict[str, list[int]]] | None:
+        return None
+
+
+def _text(p: Path) -> str:
+    try:
+        return p.read_text("utf-8", "replace") if p.is_file() else ""
+    except OSError:
+        return ""
+
+
+def _first(it: Iterator[Path]) -> Iterator[Path]:
+    for p in it:
+        if "node_modules" not in p.parts and not any(part.startswith(".") for part in p.parts[-6:-1]):
+            yield p
+            return
+
+
+def _read(out: Path) -> list[dict[str, Any]]:
+    if not out.is_file():
+        return []
+    return [json.loads(x) for x in out.read_text("utf-8").splitlines() if x.endswith("}")]
