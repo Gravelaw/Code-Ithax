@@ -236,10 +236,17 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         return await call(services.untested_lines, ws, prefix, limit, offset)
 
     @app.get("/api/v1/ws/{ws}/tests/summary", response_model=m.TestSummaryOut)
-    async def test_summary(ws: str, prefix: str = "") -> dict[str, Any]:
-        """Test stats under a folder or file (STATS-05): tests by last result, the share of functions a test
-        is linked to, and the share of measured statement lines some test reaches."""
-        return await call(services.test_summary, ws, prefix)
+    async def test_summary(ws: str, prefix: str = "", group_by: str | None = None) -> dict[str, Any]:
+        """Test stats under a folder or file (STATS-04, STATS-05): tests by state, last result and flaky
+        (also per framework, language or folder with group_by), the share of functions a test is linked
+        to, and the share of measured statement lines some test reaches."""
+        return await call(services.test_summary, ws, prefix, group_by)
+
+    @app.get("/api/v1/ws/{ws}/tests/history", response_model=m.TestHistoryOut)
+    async def test_history(ws: str, test: str, limit: int = 50) -> dict[str, Any]:
+        """One test's runs, newest first, each with the code it ran on, and whether the test is flaky:
+        passed and failed on the same code (TEST-06)."""
+        return await call(services.test_history, ws, test, limit)
 
     @app.get("/api/v1/ws/{ws}/tests/gaps", response_model=m.CoverageGapsOut)
     async def coverage_gaps(ws: str, prefix: str = "", limit: int = 100, offset: int = 0) -> dict[str, Any]:
@@ -249,7 +256,8 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
 
     @app.get("/api/v1/ws/{ws}/tests", response_model=m.TestsOut)
     async def list_tests(ws: str, last: str | None = None, limit: int = 100, offset: int = 0) -> dict[str, Any]:
-        """Discovered tests with their last result; last=passed|failed|skipped|error|none filters on it."""
+        """Discovered tests with their last result; last=passed|failed|skipped|error|none filters on it, and
+        last=flaky keeps tests that passed and failed on the same code (TEST-06)."""
         return await call(services.list_tests, ws, last, limit, offset)
 
     @app.get("/api/v1/ws/{ws}/files", response_model=m.FileStatusOut)
