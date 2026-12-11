@@ -16,8 +16,9 @@ external, so the name fallback never binds them to an unrelated symbol with the 
 exception is a module next to the referring file in a plain folder: a script may import it, so the name
 fallback keeps its low-confidence edge.
 
-A C++ ``#include`` is bound to a project file by path (``IncludeIndex``); other C++ refs are left to the
-adapter's local resolution and the name fallback.
+A C++ ``#include`` is bound to a project file by path (``IncludeIndex``); then a C++ call its file could
+not bind is looked up in the files it includes (``index/cpp_scope.py``), and the rest are left to the name
+fallback.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from typing import Any
 
 from codeithax.core.models import EdgeKind
 from codeithax.index.cpp_config import CppConfig
+from codeithax.index.cpp_scope import resolve_cpp_scopes
 from codeithax.index.js_config import JsConfig
 from codeithax.lang.javascript.adapter import module_name as js_module_name
 from codeithax.lang.python.adapter import module_name
@@ -239,7 +241,7 @@ def resolve_imports(
     """
     pending = store.import_candidates(changed)
     if not pending:
-        return 0
+        return resolve_cpp_scopes(store, changed)
     lookup = store.symbol_in_module
     cache: dict[tuple[int, str], int | None] = {}
 
@@ -328,4 +330,4 @@ def resolve_imports(
         deps.extend((ref["id"], f) for f in read)
     decided = None if changed is None else [ref["id"] for ref in pending]
     store.bind_refs(bound, external, release, deps, decided)
-    return len(bound)  # answers that changed to a binding this pass
+    return len(bound) + resolve_cpp_scopes(store, changed)  # answers that changed to a binding this pass

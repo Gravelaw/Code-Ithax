@@ -243,6 +243,7 @@ class JobRow:
 
 
 _CALLABLE = f"({int(SymbolKind.FUNCTION)}, {int(SymbolKind.METHOD)})"  # constants, not values
+_CONTAINERS = (int(SymbolKind.NAMESPACE), int(SymbolKind.CLASS), int(SymbolKind.STRUCT))
 _RUNS = f"({int(SymbolKind.FUNCTION)}, {int(SymbolKind.METHOD)}, {int(SymbolKind.TEST)})"  # code a frame runs
 _FRAMES = f"({int(SymbolKind.FUNCTION)}, {int(SymbolKind.METHOD)}, {int(SymbolKind.TEST)}, {int(SymbolKind.MODULE)})"
 # Symbols a name fallback may bind to: the same name in the same language (JavaScript and TypeScript are
@@ -327,6 +328,8 @@ class Store:
         self._rdepth = 0
         self._track_dirty_edges()
         self._str_cache: dict[str, int] = {}
+        # Names of C++ functions that rewritten or removed files held, for the C++ scope tier (ADR-41).
+        self._cpp_dropped: set[str] = set()
 
     def close(self) -> None:
         with self._rlock:
@@ -502,6 +505,14 @@ class Store:
         to unresolved, so the next resolve pass can rebind them (incremental = full re-index).
         """
         old = [int(r[0]) for r in c.execute("SELECT sid FROM idx.symbols WHERE file_id=?", (file_id,))]
+        self._cpp_dropped.update(
+            r[0]
+            for r in c.execute(
+                f"""SELECT DISTINCT n.s FROM idx.symbols s JOIN idx.strs n ON n.id=s.name_sid
+                    JOIN idx.files f ON f.id=s.file_id WHERE s.file_id=? AND f.lang='cpp' AND s.kind IN {_CALLABLE}""",
+                (file_id,),
+            )
+        )
         c.executemany("DELETE FROM idx.symbols_fts WHERE rowid=?", [(s,) for s in old])
         gone = [s for s in old if s not in keep]
         for i in range(0, len(gone), 500):
@@ -521,6 +532,7 @@ class Store:
         )
         c.execute("DELETE FROM idx.refs WHERE file_id=?", (file_id,))
         c.execute("DELETE FROM idx.imports WHERE file_id=?", (file_id,))
+        c.execute("DELETE FROM idx.cpp_usings WHERE file_id=?", (file_id,))
         c.execute("DELETE FROM idx.symbols WHERE file_id=?", (file_id,))
 
     def _track_dirty_edges(self) -> None:
@@ -641,8 +653,9 @@ class Store:
                 new_names.add(name_sid)
                 c.execute(
                     """INSERT OR REPLACE INTO idx.symbols(sid, file_id, kind, name_sid, qualname_sid, parent_sid,
-                       start_line, end_line, start_col, end_col, signature, docstring, body_hash, is_test)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       start_line, end_line, start_col, end_col, signature, docstring, body_hash, is_test,
+                       least, most)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (
                         sid,
                         file_id,
@@ -658,6 +671,8 @@ class Store:
                         d.docstring,
                         d.body_hash,
                         int(d.is_test),
+                        d.arity[0] if d.arity else None,
+                        d.arity[1] if d.arity else None,
                     ),
                 )
                 c.execute(
@@ -694,8 +709,9 @@ class Store:
                     continue
                 target = new_sids.get(r.local_target) if r.local_target else None
                 cur = c.execute(
-                    """INSERT INTO idx.refs(file_id, src, name_sid, qualifier, kind, line, col, args, dst, how)
-                       VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                    """INSERT INTO idx.refs(file_id, src, name_sid, qualifier, kind, line, col, args, dst, how,
+                       lookup, nargs)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (
                         file_id,
                         src,
@@ -707,6 +723,8 @@ class Store:
                         r.args,
                         target,
                         "local" if target is not None else None,
+                        r.lookup,
+                        r.nargs,
                     ),
                 )
                 if target is not None:
@@ -726,6 +744,10 @@ class Store:
             c.executemany(
                 "INSERT INTO idx.imports(file_id, alias, module, name, line) VALUES (?,?,?,?,?)",
                 [(file_id, i.alias, i.module, i.name, i.line) for i in facts.imports],
+            )
+            c.executemany(
+                "INSERT INTO idx.cpp_usings(file_id, scope) VALUES (?,?)",
+                [(file_id, scope) for scope in sorted(set(facts.using_scopes))],
             )
             self._refresh_edges(c)
 
@@ -786,6 +808,127 @@ class Store:
                            OR r.id IN (SELECT d.ref_id FROM idx.ref_deps d WHERE d.file_id IN (SELECT id FROM ch)))"""
             )
         return [dict(r) for r in self._own(sql, params)]
+
+    def cpp_scope_refs(self, files: Collection[int] | None, names: Collection[str]) -> list[dict[str, Any]]:
+        """C++ calls with lookup scopes (``Reference.lookup``) for the C++ scope tier: all of them when
+        ``files`` is None; else those in ``files``, those named in ``names``, and the unresolved ones."""
+        sql = """SELECT r.id, r.file_id, r.src, n.s AS name, r.lookup, r.nargs, r.dst, r.how
+                 FROM idx.refs r JOIN idx.strs n ON n.id=r.name_sid WHERE r.lookup IS NOT NULL"""
+        if files is None:
+            return [dict(r) for r in self._own(sql)]
+        out: dict[int, dict[str, Any]] = {}
+        for part, values in (("r.file_id", sorted(files)), ("n.s", sorted(names))):
+            for i in range(0, len(values), 500):
+                chunk = values[i : i + 500]
+                q = f"{sql} AND {part} IN ({','.join('?' * len(chunk))})"
+                out.update((r["id"], dict(r)) for r in self._own(q, chunk))
+        out.update((r["id"], dict(r)) for r in self._own(sql + " AND r.dst IS NULL AND r.how IS NULL"))
+        return list(out.values())
+
+    def take_cpp_dropped_names(self) -> set[str]:
+        """The names of C++ functions that files rewritten or removed since the last call held."""
+        with self._lock:
+            out, self._cpp_dropped = self._cpp_dropped, set()
+        return out
+
+    def cpp_includes(self) -> list[tuple[int, int]]:
+        """(file, included file) for every C++ ``#include`` bound to a project file."""
+        rows = self._own(
+            """SELECT r.file_id, s.file_id FROM idx.refs r JOIN idx.files f ON f.id=r.file_id
+               JOIN idx.symbols s ON s.sid=r.dst WHERE f.lang='cpp' AND r.kind=? AND r.dst IS NOT NULL""",
+            (int(EdgeKind.IMPORTS),),
+        )
+        return [(int(a), int(b)) for a, b in rows]
+
+    def cpp_using_scopes(self) -> dict[int, set[str]]:
+        """file id -> the namespace scopes ("" for the file) where the file has a C++ ``using``."""
+        out: dict[int, set[str]] = {}
+        for fid, scope in self._own("SELECT file_id, scope FROM idx.cpp_usings"):
+            out.setdefault(int(fid), set()).add(scope)
+        return out
+
+    def cpp_callables(
+        self, quals: Collection[str]
+    ) -> list[tuple[str, int, str | None, int, bool, int | None, int | None]]:
+        """C++ symbols with these qualified names, other than namespaces and modules: (qualified name,
+        sid, overload tag, file, whether it has a body, arguments it needs, most it takes). The tag is
+        None for a symbol that is not a function or method (a class, a variable): one that stops the
+        lookup."""
+        out: list[tuple[str, int, str | None, int, bool, int | None, int | None]] = []
+        values = sorted(quals)
+        for i in range(0, len(values), 500):
+            chunk = values[i : i + 500]
+            out.extend(
+                (
+                    q,
+                    int(sid),
+                    (f"#{t.rsplit('#', 1)[1]}" if "#" in t else "") if call else None,
+                    int(fid),
+                    body,
+                    least,
+                    most,
+                )
+                for q, sid, t, fid, body, least, most, call in self._own(
+                    f"""SELECT q.s, s.sid, si.s, s.file_id, s.body_hash IS NOT NULL, s.least, s.most,
+                               s.kind IN {_CALLABLE}
+                        FROM idx.strs q JOIN idx.symbols s ON s.qualname_sid=q.id JOIN idx.strs si ON si.id=s.sid
+                        JOIN idx.files f ON f.id=s.file_id
+                        WHERE q.s IN ({",".join("?" * len(chunk))}) AND f.lang='cpp' AND s.kind NOT IN (?, ?)""",
+                    (*chunk, int(SymbolKind.NAMESPACE), int(SymbolKind.MODULE)),
+                )
+            )
+        return out
+
+    def cpp_containers(self, quals: Collection[str]) -> list[tuple[str, int, int, bool]]:
+        """C++ namespaces, classes and structs with these qualified names: (qualified name, kind, file,
+        whether it has a base class)."""
+        out: list[tuple[str, int, int, bool]] = []
+        values = sorted(quals)
+        for i in range(0, len(values), 500):
+            chunk = values[i : i + 500]
+            out.extend(
+                (q, int(kind), int(fid), bool(based))
+                for q, kind, fid, based in self._own(
+                    f"""SELECT q.s, s.kind, s.file_id,
+                               EXISTS (SELECT 1 FROM idx.refs b WHERE b.src=s.sid AND b.kind=?)
+                        FROM idx.strs q JOIN idx.symbols s ON s.qualname_sid=q.id JOIN idx.files f ON f.id=s.file_id
+                        WHERE q.s IN ({",".join("?" * len(chunk))}) AND f.lang='cpp' AND s.kind IN (?, ?, ?)""",
+                    (int(EdgeKind.INHERITS), *chunk, *_CONTAINERS),
+                )
+            )
+        return out
+
+    def cpp_callable_names(self, paths: Collection[str]) -> set[str]:
+        """Names of the C++ functions and methods defined or declared in these files."""
+        values = sorted(paths)
+        out: set[str] = set()
+        for i in range(0, len(values), 500):
+            chunk = values[i : i + 500]
+            out.update(
+                r[0]
+                for r in self._own(
+                    f"""SELECT DISTINCT n.s FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid
+                        JOIN idx.symbols s ON s.file_id=f.id JOIN idx.strs n ON n.id=s.name_sid
+                        WHERE p.s IN ({",".join("?" * len(chunk))}) AND f.lang='cpp' AND s.kind IN {_CALLABLE}""",
+                    chunk,
+                )
+            )
+        return out
+
+    def file_ids(self, paths: Collection[str]) -> dict[str, int]:
+        values = sorted(paths)
+        out: dict[str, int] = {}
+        for i in range(0, len(values), 500):
+            chunk = values[i : i + 500]
+            out.update(
+                (p, int(fid))
+                for p, fid in self._own(
+                    f"""SELECT p.s, f.id FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid
+                        WHERE p.s IN ({",".join("?" * len(chunk))})""",
+                    chunk,
+                )
+            )
+        return out
 
     def facts_unresolved(self) -> bool:
         """Whether an index pass changed facts and stopped before resolving them."""

@@ -9,6 +9,7 @@ import { StatusDot, testName } from "../Tests.tsx";
 import { CallTree } from "./CallTree.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
 import { disputedParam, type Filters, isNarrowed, passes, showsSymbol } from "./FocusFilters.tsx";
+import { History } from "./History.tsx";
 import { OpenInEditor } from "./OpenInEditor.tsx";
 import { References } from "./References.tsx";
 
@@ -303,6 +304,9 @@ export function SymbolInspector({
           <Tab id="tests" className="cx-tab">
             Tests
           </Tab>
+          <Tab id="history" className="cx-tab">
+            History
+          </Tab>
         </TabList>
         <TabPanel id="code">
           {s.docstring && <p className="cx-reading">{s.docstring}</p>}
@@ -316,6 +320,9 @@ export function SymbolInspector({
         </TabPanel>
         <TabPanel id="tests">
           <LinkedTests ws={ws} id={s.id} />
+        </TabPanel>
+        <TabPanel id="history">
+          <History ws={ws} id={s.id} />
         </TabPanel>
         <TabPanel id="relations">
           <Relations detail={s} filters={filters} onSelect={onSelect} />

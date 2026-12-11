@@ -50,9 +50,10 @@ combined graph and code view in the browser app (ADPT-06, #97).
    Their review minors (#117), and #117's: CTest properties that change results, probes per place
    and only for the executables a run needs. The per-workspace build command run before C++ tests
    (WS-02, ADR-36) and environment detection (uv, Poetry, conda, pnpm and yarn).
-2. C++ follow-ups after that: `using` declarations and directives; argument counts from an included
-   header's declarations; C++ in the dogfood and benchmark scripts, and bounding the per-pass C++ store
-   check (`Store._settle_cpp`) to the names a changed file touches once the benchmark measures it.
+2. C++ follow-ups after that. Done (this PR): `using` declarations and directives; calls looked up in
+   the files a file includes, with argument counts from their declarations (ADR-41). Left: C++ in the
+   dogfood and benchmark scripts, and bounding the per-pass C++ store check (`Store._settle_cpp`) to the
+   names a changed file touches once the benchmark measures it.
 3. Done (#87): CI jobs `test-sqlite-min` (the suite on SQLite 3.43.0) and `bench` (NFR-01 to NFR-03
    budgets on the 106,000-line project; on a hosted runner the focus graph took 120 ms of its 200 ms).
 4. Done (#88): `include_disputed` on every edge, reference and graph read (REST and MCP; `disputed` on
@@ -125,6 +126,7 @@ combined graph and code view in the browser app (ADPT-06, #97).
 1. The Tests screen (list, Find tests, Run, live results, linked symbols with coverage bars, Measure
    coverage, Coverage gaps of untested functions, Unreached lines) and the Tests filter (VIEW-05) are
    built; Unreached lines shows JavaScript and C++ files once the server measures them.
+   The symbol inspector's History tab (HIST-01, HIST-04 web) is built.
 2. Custom node labels, colours and tooltips (ADPT-07) and bookmarks (ADPT-08): need per-workspace
    storage in `state.db` and REST from the backend lane first; module clusters (ADPT-01) need the
    clustering on the server.

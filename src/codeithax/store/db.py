@@ -14,7 +14,7 @@ from pathlib import Path
 
 from codeithax.core.models import CODE_TABLES
 
-INDEX_SCHEMA_VERSION = 23
+INDEX_SCHEMA_VERSION = 24
 # 2: imports table (Python import resolution); 3: files.mtime_ns, files.error;
 # 4: files.content_hash is the hash of the facts held, even for failed and skipped files; imports.id
 # 5: no table change. Since #16 the Python adapter extracts definitions and calls inside
@@ -58,6 +58,10 @@ INDEX_SCHEMA_VERSION = 23
 #     `int C::s` and `typedef ... *P`; the store settles kinds of out-of-line definitions.
 # 22: no table change. Every pass links tests to code (`tests` edges, ADR-33); an older index has none,
 #     and a pass that changes no file never adds them.
+# 23: no table change. C++ includes bound through the compilation database's include folders, and
+#     self-includes left out (ADR-29 addendum 2).
+# 24: symbols.least and symbols.most, refs.lookup and refs.nargs, the cpp_usings table and the refs_src
+#     index, for C++ `using` and the C++ scope tier (ADR-41).
 # 23: no table change. The C++ adapter reads `int (max)(int, int)` as a function, not a function pointer
 #     (ADR-29 addenda); unchanged C++ files must be extracted again.
 STATE_SCHEMA_VERSION = 7  # 2: index on test_runs(test_id), for each test's last result
