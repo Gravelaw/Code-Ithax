@@ -112,3 +112,15 @@ async def test_health_counts(tmp_path: Path, services: Services) -> None:
             f"/api/v1/ws/{wid}/stats/health", params={"prefix": "pkg"}, headers={"Authorization": f"Bearer {token}"}
         ).json()
     assert got["unused"]["count"] == 2 and got["notes_needing_review"] == 1
+
+
+def test_an_import_inside_a_function_makes_no_cycle(tmp_path: Path, services: Services) -> None:
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "a.py").write_text("import b\n\n\ndef f():\n    return b.g()\n")
+    (root / "b.py").write_text("def g():\n    import a\n\n    return a\n")  # deferred: no load-order loop
+    wid = _index(services, root)
+    assert services.project_health(wid)["cycles"]["count"] == 0
+    (root / "b.py").write_text("import a\n\n\ndef g():\n    return a\n")
+    _index(services, root)
+    assert services.project_health(wid)["cycles"]["files"] == 2
