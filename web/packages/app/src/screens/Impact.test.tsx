@@ -31,6 +31,8 @@ const entry = (name: string, path: string, kind: string, detail: string, line: n
 const RESULT: ImpactResult = {
   changed: [{ id: "py:app/area.py:area", name: "area", path: "app/area.py", kind: "function", lines: [3] }],
   unindexed: ["notes.txt"],
+  unread: [],
+  removed: [],
   affected: [
     {
       id: "py:app/area.py:total_area",
@@ -171,7 +173,16 @@ describe("impact", () => {
 
   it("weighs the symbol a link names, and says when nothing follows from it", async () => {
     const user = userEvent.setup();
-    const none: ImpactResult = { changed: [], unindexed: [], affected: [], flows: [], tests: [], truncated: false };
+    const none: ImpactResult = {
+      changed: [],
+      unindexed: [],
+      unread: [],
+      removed: [],
+      affected: [],
+      flows: [],
+      tests: [],
+      truncated: false,
+    };
     const { history, impacts } = app("/impact?symbol=py%3Aapp%2Farea.py%3Aarea", { result: none });
     expect(await screen.findByText("No test is linked to this change or its callers.")).toBeTruthy();
     expect(impacts().at(-1)?.body).toMatchObject({ symbol_id: "py:app/area.py:area", diff: "" });
