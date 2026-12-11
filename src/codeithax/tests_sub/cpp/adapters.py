@@ -10,9 +10,9 @@ out (CTest reports its test as not run).
 An executable is left to CTest too when its CTest tests run it in more than one way (other working
 folders or environments), in a working folder outside the project (ADR-18: only ``ctest`` starts it
 there), or with arguments that do more than pick tests (a custom ``main``'s data path, a GoogleTest
-filter with wildcards), or with properties that change how a test runs or is judged (``WILL_FAIL``,
-pass or fail expressions, ``SKIP_RETURN_CODE``, fixtures, ``ENVIRONMENT_MODIFICATION``): only CTest
-knows how to run it then.
+filter with wildcards), or with properties that change how a test runs or is judged (for example
+``WILL_FAIL``, pass or fail expressions, fixtures, ``TIMEOUT``; the list is ``formats.CTEST_SPECIAL``,
+with ``DISABLED`` and skip rules the framework does not report itself): only CTest knows how to run it.
 
 Every command goes through ``run_limited`` (an allowlisted environment, time and memory limits,
 ``opts.cancelled`` to stop the whole process tree). The reports come when a run ends, so results
@@ -323,7 +323,9 @@ class _ExecutableAdapter(CppAdapter):
         exe = self._exe(project, test)
         drop = {c.file for c in self._discovered(project, opts)} | {test.file}
         if _kind(project, self._executables(project, build, opts, {_key(project, exe)}), exe) != self.framework:
-            return None  # CTest runs it otherwise now (run's docstring)
+            why = "its probe was cut short" if _key(project, exe) in self._cut else "ctest runs it otherwise now"
+            log.info("no coverage for %s: %s", test.id, why)
+            return None
         with tempfile.TemporaryDirectory(prefix=f"codeithax-{self.framework}-cov-") as name:
             tmp = Path(name)
             report = tmp / "report.json"

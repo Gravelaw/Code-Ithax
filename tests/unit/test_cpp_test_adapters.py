@@ -274,7 +274,6 @@ def test_ctest_coverage_reads_the_tests_executable(fake: Fake, project: SubProje
     program = project.root / "build" / "calc_plain"
     program.write_text("x")
     fake.edit = lambda listing: _plain(listing, [str(program)])
-    adapters._PROBES[(str(program), program.stat().st_mtime_ns, program.stat().st_size)] = None  # plain
     fake.calls.clear()
     # CTest does not say which sources of a plain program are tests, so they stay in.
     assert t.coverage(project, case, RunOptions()) == {"src/calc.cpp": [4, 5, 6], "tests/calc_gtest.cpp": [4, 5, 6]}
