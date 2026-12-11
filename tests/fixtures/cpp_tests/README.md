@@ -12,6 +12,7 @@ CXX=clang++ cmake -S . -B build -G Ninja -DCMAKE_CXX_FLAGS="-fprofile-instr-gene
 cmake --build build && cd build
 ./calc_gtest --gtest_list_tests --gtest_output=json:gtest-list.json
 ./calc_gtest --gtest_output=json:gtest-run.json
+./calc_gtest --gtest_filter=Calc.Adds --gtest_also_run_disabled_tests --gtest_output=json:gtest-one.json
 ./calc_catch --list-tests --reporter json --verbosity high > catch-list.json
 ./calc_catch --reporter json::out=catch-run.json
 ctest -N --show-only=json-v1 > ctest-list.json; ctest --output-junit ctest-run.xml
@@ -22,3 +23,7 @@ llvm-cov export -format=lcov -instr-profile=adds.profdata ./calc_gtest \
 # gcc build (-DCMAKE_CXX_FLAGS=--coverage in bgcc/), after ./calc_gtest --gtest_filter=Calc.Adds:
 gcov --json-format --stdout CMakeFiles/calc.dir/src/calc.cpp.gcda > gcov-adds.json
 ```
+
+`tests/unit/test_cpp_test_adapters.py::test_the_fixture_project_for_real` builds and runs this project
+when CMake, Ninja, clang with its LLVM tools and GoogleTest are installed and
+`CODEITHAX_CATCH2_AMALGAMATED` names a folder with Catch2's `catch_amalgamated.{hpp,cpp}`.

@@ -200,3 +200,20 @@ def test_llvm_and_gcov_coverage() -> None:
         '[{"line_number": 3, "count": 2}, {"line_number": 4, "count": 0}]}]}'
     )
     assert f.parse_gcov(relative, ROOT) == {"src/a.cpp": [3]}
+
+
+def test_sources_relative_to_the_build_folder_and_catch2_skips() -> None:
+    listing = '{"testsuites": [{"name": "S", "testsuite": [{"name": "T", "file": "../tests/s.cpp", "line": 3}]}]}'
+    (case,) = f.parse_gtest_list(listing, ROOT, "build/s", ROOT / "build")  # __FILE__ as Meson passes it
+    assert (case.file, case.line) == ("tests/s.cpp", 3)
+    (alone,) = f.parse_gtest_list(listing, ROOT, "build/s")  # no build folder: not placed
+    assert (alone.file, alone.line) == ("build/s", None)
+    catch = '{"listings": {"tests": [{"name": "n", "source-location": {"filename": "../t.cpp", "line": 2}}]}}'
+    assert f.parse_catch_list(catch, ROOT, "build/t", ROOT / "build")[0].file == "t.cpp"
+    # Catch2 counts a test that skipped and failed nothing as skipped, whatever passed before the skip.
+    run = (
+        '{"test-run": {"test-cases": [{"test-info": {"name": "n"}, '
+        '"totals": {"assertions": {"passed": 2, "failed": 0, "skipped": 1}}}]}}'
+    )
+    assert f.parse_catch_results(run, [Case("build/t::n", "catch2", "t.cpp", 2, "n")])[0].status == "skipped"
+    assert f.catch_ran(run) == ["n"]
