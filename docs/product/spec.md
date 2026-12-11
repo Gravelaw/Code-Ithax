@@ -367,7 +367,7 @@ The same views appear in three places: the browser app, VS Code panels and Jupyt
 
 ## MCP server
 
-The MCP server gives agents the same index the UI uses, through 26 tools, 6 resources and 3 prompts. It runs over stdio for local agent clients and over Streamable HTTP inside the main app. Tool names follow the style agents already know from [Sourcegraph's MCP server](https://sourcegraph.com/docs/api/mcp).
+The MCP server gives agents the same index the UI uses, through 27 tools, 6 resources and 3 prompts. It runs over stdio for local agent clients and over Streamable HTTP inside the main app. Tool names follow the style agents already know from [Sourcegraph's MCP server](https://sourcegraph.com/docs/api/mcp).
 
 ### Tools
 
@@ -387,6 +387,7 @@ The MCP server gives agents the same index the UI uses, through 26 tools, 6 reso
 | get\_code\_for\_test | test\_id | Linked symbols with link type, and covered symbols and lines (measured, stale) | None |
 | impact | symbol\_id or diff text | Affected symbols and tests to run | None |
 | coverage\_gaps | path\_prefix?, limit, offset | Functions and methods with no test link, with how many there are and how many are tested | None |
+| untested\_lines | path\_prefix?, limit, offset | Per measured file, the statement lines no test reaches, under the function around them, with statement and reached counts (ADR-39) | None |
 | get\_history | symbol\_id, limit | Commits and live edits for the symbol | None |
 | diff\_symbol | symbol\_id, from\_rev, to\_rev | Structural diff | None |
 | list\_notes | symbol\_id? or tag? | Notes with anchor state | None |

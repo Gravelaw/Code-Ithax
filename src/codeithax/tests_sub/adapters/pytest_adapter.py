@@ -32,6 +32,7 @@ class PytestAdapter:
 
     def __init__(self, python: Path) -> None:
         self._calls: set[ObservedCall] = set()
+        self._executable: CoverageData = {}
         self.python = python
 
     def detect(self, project: SubProject) -> bool:
@@ -169,8 +170,8 @@ class PytestAdapter:
                 closed.set()  # a no-op once pytest has finished
                 worker.join()
             if coverage is not None and not failed:
-                self._calls = set()
-                coverage.append(_coverage(Path(tmp), done[0] if done else None, self._calls))
+                self._calls, self._executable = set(), {}
+                coverage.append(_coverage(Path(tmp), done[0] if done else None, self._calls, self._executable))
         if failed:
             raise RuntimeError(f"pytest could not start: {failed[0]}")
         res = done[0]
@@ -188,6 +189,11 @@ class PytestAdapter:
     def observed_calls(self, project: SubProject) -> list[ObservedCall]:
         """The calls between project functions that the last coverage run saw (ADR-35)."""
         return sorted(self._calls, key=lambda c: (c.caller_file, c.line, c.callee_file, c.callee_line, c.callee_name))
+
+    def executable_lines(self, project: SubProject) -> CoverageData:
+        """The statement lines of each project file the last coverage run measured, as coverage.py counts
+        them: the lines a test could reach (TEST-07, ADR-39)."""
+        return {path: list(lines) for path, lines in self._executable.items()}
 
     def run_with_coverage(self, project: SubProject, test: TestCase, opts: RunOptions) -> CoverageData | None:
         """The lines one test runs (TEST-03); None when it did not run."""
@@ -253,11 +259,14 @@ def _read(out: Path) -> list[dict[str, Any]]:
 
 
 def _coverage(
-    folder: Path, res: RunResult | None = None, calls: set[ObservedCall] | None = None
+    folder: Path,
+    res: RunResult | None = None,
+    calls: set[ObservedCall] | None = None,
+    executable: CoverageData | None = None,
 ) -> dict[str, CoverageData]:
-    """Merge what each pytest process wrote (one file, or one per xdist worker), and add the calls each
-    saw to ``calls``. With none written, the error says how pytest ended (a broken conftest, a usage
-    error, a coverage.py too old to load)."""
+    """Merge what each pytest process wrote (one file, or one per xdist worker), add the calls each saw
+    to ``calls`` and the statement lines of each measured file to ``executable``. With none written, the
+    error says how pytest ended (a broken conftest, a usage error, a coverage.py too old to load)."""
     merged: dict[str, CoverageData] = {}
     files = [f for f in folder.glob("coverage*") if f.stat().st_size]
     if not files:
@@ -278,6 +287,9 @@ def _coverage(
                         str(row[0]), int(row[1]), str(row[2]), int(row[3]), str(row[4]), int(row[5]), str(row[6])
                     )
                 )
+        for path, lines in data.get("executable", {}).items():
+            if executable is not None and isinstance(lines, list):
+                executable[str(path)] = sorted(set(executable.get(str(path), [])) | {int(n) for n in lines})
         for test_id, by_file in data.get("tests", {}).items():
             into = merged.setdefault(test_id, {})
             for path, lines in by_file.items():

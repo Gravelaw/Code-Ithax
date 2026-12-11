@@ -193,6 +193,7 @@ CREATE TABLE coverage_links (
 );
 CREATE INDEX coverage_links_by_symbol ON coverage_links(symbol_id);  -- the tests covering a symbol
 CREATE TABLE coverage_runs (test_id TEXT PRIMARY KEY, run_id TEXT NOT NULL);  -- last coverage run, rows or none
+CREATE TABLE executable_lines (path TEXT PRIMARY KEY, lines BLOB NOT NULL, file_hash BLOB, run_id TEXT NOT NULL);  -- statements a test could reach (ADR-39)
 CREATE TABLE observed_calls (  -- calls seen in a pytest coverage run (ADR-35)
   caller_path TEXT, caller_line INTEGER, caller_name TEXT, line INTEGER,
   callee_path TEXT, callee_line INTEGER, callee_name TEXT, caller_hash BLOB, callee_hash BLOB, run_id TEXT,
@@ -417,6 +418,7 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | POST /ws/{ws}/tests/coverage, GET /ws/{ws}/tests/coverage?test= | Measure per-test coverage of tests by id, or all, as a `tests.coverage` job; one test's covered lines per symbol with the line ratio, from its last coverage run, with `measured` and each row's `stale` (ADR-34; `unknown_test` for a test never discovered) |
 | POST /ws/{ws}/tests/agent-run | An agent's test run under the agent policy (ADR-37): `started` with a job ID, `pending` with an approval ID, or `policy_denied` / `not_approved` (403); MCP `run_tests` over stdio goes here |
 | GET /ws/{ws}/approvals?state=&limit=, POST /ws/{ws}/approvals/{id}?decision=allow\|deny | Agent requests and the user's answer; `approval.requested` and `approval.decided` events; `conflict` when already answered (ADR-37). No MCP tool reaches these |
+| GET /ws/{ws}/tests/unreached?prefix=&limit=&offset= | Lines no test reaches (TEST-07, ADR-39): per measured application file unchanged since, its statement lines no test's fresh coverage holds, under the innermost function, with `files`, `executable`, `reached` and `total` (MCP `untested_lines`) |
 | GET /ws/{ws}/tests/gaps?prefix=&limit=&offset= | Coverage gaps (TEST-07): functions and methods of application code under a folder or file that no discovered test is linked to, by path and line, with `functions`, `tested` and `total` (untested) (MCP `coverage_gaps`) |
 | POST /ws/{ws}/blocks/{id}/run | Run a block with inputs |
 | GET, POST, PATCH, DELETE /ws/{ws}/notes | Notes |

@@ -806,6 +806,12 @@ class Services:
         params = {"test_ids": test_ids} if test_ids is not None else {}
         return {"job_id": self.jobs.submit(ws.id, ws.store, "tests.coverage", measure, params, started_by)}
 
+    def untested_lines(self, wid: str, path_prefix: str = "", limit: int = 100, offset: int = 0) -> dict[str, Any]:
+        """Lines no test reaches, per measured application file under a folder or file (TEST-07, ADR-39)."""
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return testing.unreached(ws, path_prefix, limit, offset)
+
     def agent_run_tests(
         self,
         wid: str,
@@ -823,22 +829,36 @@ class Services:
             raise CodeIthaxError("bad_request", "give test_ids or symbol_id, not both")
         ws = self._for_tests(wid, "agent", "Running tests")
         if symbol_id is not None:
-            self.tests_for(wid, symbol_id)  # checks the id
-            with ws.store.snapshot():
-                test_ids = [t["id"] for t in testing.tests_for(ws, symbol_id)["items"]]
-            if not test_ids:
-                raise CodeIthaxError("bad_request", f"no discovered test is linked to {symbol_id}")
+            self._check_id(symbol_id)
         if test_ids is not None:
             test_ids = sorted(set(test_ids))
             testing.check_ids(ws, test_ids)
-        arguments = {"test_ids": test_ids, "with_coverage": with_coverage}
-        pending = approvals.gate(ws, self.bus, client, "run_tests", arguments, approval_id)
-        if pending is not None:
-            return {"state": "pending", "approval_id": pending["id"], "detail": "waiting for the user to allow it"}
-        start = self.start_test_coverage if with_coverage else self.start_test_run
-        job_id = str(start(wid, test_ids, "agent")["job_id"])
-        how = f" with approval {approval_id}" if approval_id else ""
-        ws.store.log_agent_activity(client, "run_tests", json.dumps(arguments, sort_keys=True), f"job {job_id}{how}")
+        request = {"symbol_id": symbol_id, "test_ids": test_ids, "with_coverage": with_coverage}
+
+        def resolve() -> dict[str, Any]:
+            if symbol_id is None:
+                return request
+            with ws.store.snapshot():
+                linked = sorted(t["id"] for t in testing.tests_for(ws, symbol_id)["items"])
+            if not linked:
+                raise CodeIthaxError("bad_request", f"no discovered test is linked to {symbol_id}")
+            testing.check_ids(ws, linked)  # a request the user can allow must be one that can start
+            return {**request, "test_ids": linked}
+
+        go = approvals.gate(ws, self.bus, client, "run_tests", request, resolve, approval_id)
+        if not isinstance(go, approvals.Go):
+            return {"state": "pending", "approval_id": go["id"], "detail": "waiting for the user to allow it"}
+        args = go.arguments
+        start = self.start_test_coverage if args["with_coverage"] else self.start_test_run
+        try:
+            job_id = str(start(wid, args["test_ids"], "agent")["job_id"])
+        except Exception as e:
+            approvals.restore(ws, go)
+            why = e.code if isinstance(e, CodeIthaxError) else type(e).__name__
+            ws.store.log_agent_activity(client, "run_tests", json.dumps(args, sort_keys=True), f"not started: {why}")
+            raise
+        how = f" with approval {go.approval_id}" if go.approval_id else ""
+        ws.store.log_agent_activity(client, "run_tests", json.dumps(args, sort_keys=True), f"job {job_id}{how}")
         return {"state": "started", "job_id": job_id}
 
     def list_approvals(self, wid: str, state: str | None = None, limit: int = 100) -> dict[str, Any]:

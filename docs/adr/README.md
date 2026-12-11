@@ -31,3 +31,4 @@ checks in AGENTS.md "Code Review Rules" (ADR-26).
 | 34 | Per-test coverage is a job; lines are stored per test and symbol | [0013](0013-phase-0-foundation-decisions.md#adr-34-per-test-coverage-is-a-job-lines-are-stored-per-test-and-symbol) |
 | 35 | Calls seen during pytest coverage runs confirm call edges | [0013](0013-phase-0-foundation-decisions.md#adr-35-calls-seen-during-pytest-coverage-runs-confirm-call-edges) |
 | 37 | Agents run tests under a per-folder policy the user sets; under ask, the user allows each call | [0013](0013-phase-0-foundation-decisions.md#adr-37-agents-run-tests-under-a-per-folder-policy-the-user-sets-under-ask-the-user-allows-each-call) |
+| 39 | Lines no test reaches come from the coverage tool's own statements | [0013](0013-phase-0-foundation-decisions.md#adr-39-lines-no-test-reaches-come-from-the-coverage-tools-own-statements) |
