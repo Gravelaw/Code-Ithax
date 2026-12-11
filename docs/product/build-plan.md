@@ -33,7 +33,7 @@ watcher with nested `.gitignore` (#25); index accuracy (#26); go to definition a
 (#32); incremental import tier (#33); parse pool and batch writes (#34); reads and writes (#35, #39);
 Jedi upgrade of Python calls (#38); JS and TS adapters (#40, #49); Jedi helper process (#41);
 `tsconfig.json` paths and workspace packages (#53); focus graph endpoint (#57); JS/TS follow-ups (#58, #61); confidence and kind filters on edges and references (#63, #65); open in editor (#67, #78); `parent` on Focus graph nodes (#80); NFR-01 to NFR-03
-measured (#83); JS/TS reads and writes (#84); Jedi reads. Frontend: design fixes (#17), web workspace and shell (#18, #19),
+measured (#83); JS/TS reads and writes (#84); Jedi reads (#85); disputed edges. Frontend: design fixes (#17), web workspace and shell (#18, #19),
 Explorer search (#22), inspector Code and Relations tabs (#27), file tree (#29), Index status screen
 (#36), re-index error handling (#37), live index and WebSocket (#44), go to definition and references
 (#45), call tree (#46), Overview graph (#47), Project stats screen (#48), edge confidence and the Jedi
@@ -52,10 +52,10 @@ check (#50), review minors (#56).
    declarations and directives; C++ in the dogfood and benchmark scripts.
 3. Owner-approved CI changes: a CI job on the minimum SQLite version (3.43); a timed check of the 1 s
    re-index budget. (The role-review follow-ups are dropped: Codex replaced it, ADR-26.)
-4. Disputed edges (IDX-07): the Jedi tier confirms Python calls and reads; low-confidence call edges it
-   did not confirm are not yet marked disputed and hidden by default, the last indexing gap for G1. (NFR-01 to NFR-03 are measured, #83: the 2-hop
-   focus graph on a hub at the 2,000-node cap takes 155 ms of its 200 ms, the closest margin; a CI
-   budget for them is part of item 3.)
+4. Phase 2, tests (TEST-*): the pytest adapter and test status per symbol, which also unblocks the
+   frontend's Tests filter. G1's indexing work is done; what G1 still lacks is item 3's CI budget
+   (NFR-01 to NFR-03 are measured, #83: the 2-hop focus graph on a hub at the 2,000-node cap takes
+   155 ms of its 200 ms, the closest margin).
 
 **Frontend lane** (restarted by the owner)
 
@@ -176,7 +176,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [x] C++ adapter (#55): includes, namespaces, classes, overload tags; compile_commands.json detection
 
-- [ ] Jedi upgrade for Python edges (calls and reads done: background job after each index pass; disputed edges not yet); edge confidence filters in UI and MCP
+- [x] Jedi upgrade for Python edges (calls and reads, #38, #85; disputed edges: a low-confidence call Jedi checked and did not confirm); edge confidence filters in UI and MCP (#50, #62, #63)
 
 - [x] MCP tools: search_symbols, get_symbol, file_outline, module_graph, go_to_definition, find_references, get_callers, get_callees
 
