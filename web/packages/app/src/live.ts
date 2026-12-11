@@ -8,6 +8,7 @@ import {
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { create } from "zustand";
+import type { TestRow } from "./model.ts";
 
 export type WatchState = "off" | "watching" | "polling" | "stopped";
 export type Job = {
@@ -46,7 +47,12 @@ export function useLiveJob(workspace: string, type: string): Job | undefined {
   return useLive((s) => Object.values(s.jobs).find((j) => j.workspace === workspace && j.type === type));
 }
 
-const VERB: Record<string, string> = { index: "Indexing", precise: "Checking calls with Jedi" };
+const VERB: Record<string, string> = {
+  index: "Indexing",
+  precise: "Checking calls with Jedi",
+  "tests.discover": "Finding tests",
+  "tests.run": "Running tests",
+};
 
 /** One phrase for a running job: what it does, how far it is, and why it started. */
 export function jobWords(job: Job): string {
@@ -137,6 +143,22 @@ export function applyEvent(
     const watch: Watch = { state: d.state as WatchState, ...(d.reason ? { reason: String(d.reason) } : {}) };
     useLive.setState((s) => ({ watch: { ...s.watch, [ws]: watch } }));
     void client.invalidateQueries({ queryKey: ["workspaces"] });
+  } else if (ev.type === "tests.result") {
+    // A test finished: its row shows the result at once; the job's end reloads the list with the message.
+    const id = String(d.test_id ?? "");
+    if (!id || !ws) return;
+    client.setQueriesData<TestRow[]>({ queryKey: ["tests", ws] }, (rows) =>
+      rows?.map((t) =>
+        t.id === id
+          ? {
+              ...t,
+              last_status: d.status as TestRow["last_status"],
+              last_duration_ms: typeof d.duration_ms === "number" ? d.duration_ms : t.last_duration_ms,
+              last_run_at: new Date().toISOString(),
+            }
+          : t,
+      ),
+    );
   } else if (ev.type.startsWith("job.")) {
     const id = String(d.id ?? "");
     if (!id || !ws) return;
@@ -158,7 +180,7 @@ export function applyEvent(
       return { jobs };
     });
     if (unknown) unknownJob?.(ws, id);
-    if (ENDED.has(ev.type)) void client.invalidateQueries({ queryKey: ["files"] });
+    if (ENDED.has(ev.type)) for (const key of ["files", "tests"]) void client.invalidateQueries({ queryKey: [key] });
   }
 }
 

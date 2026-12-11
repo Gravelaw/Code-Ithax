@@ -1,0 +1,14 @@
+/* Tests (Screens.md "Tests"): the actions row, then one section per file. */
+.cx-tests-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  margin: var(--space-3) 0;
+}
+.cx-tests-file {
+  margin-top: var(--space-4);
+}
+.cx-tests-file .cx-edge-row[aria-pressed="true"] {
+  background: var(--soft);
+}

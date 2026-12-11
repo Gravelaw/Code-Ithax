@@ -1,0 +1,194 @@
+import { createApiClient } from "@codeithax/api-client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it } from "vitest";
+import { App } from "../App.tsx";
+import { applyEvent } from "../live.ts";
+import type { TestRow } from "../model.ts";
+import { groupTests, testName, testStatus } from "./Tests.tsx";
+
+const row = (id: string, more: Partial<TestRow> = {}): TestRow => ({
+  id,
+  symbol_id: null,
+  framework: "pytest",
+  file: id.split("::")[0] ?? null,
+  line: 1,
+  params: {},
+  state: "runnable",
+  collect_error: null,
+  last_status: null,
+  last_duration_ms: null,
+  last_message: null,
+  last_run_at: null,
+  ...more,
+});
+
+const TESTS = [
+  row("tests/test_area.py::test_total", {
+    line: 3,
+    last_status: "passed",
+    last_duration_ms: 12,
+    symbol_id: "py:tests/test_area.py:test_total",
+  }),
+  row("tests/test_area.py::TestShape::test_scale[2]", {
+    line: 9,
+    params: { k: "2" },
+    last_status: "failed",
+    last_duration_ms: 1500,
+    last_message: "assert 4 == 5",
+  }),
+  row("tests/test_io.py::test_read", { line: 2 }),
+  row("tests/test_broken.py::test_x", { state: "broken", collect_error: "ImportError: no module named nope\nmore" }),
+];
+
+type Seen = { url: URL; method: string; body: unknown };
+
+function setup(fail?: string) {
+  const seen: Seen[] = [];
+  const fetch = (async (req: Request) => {
+    const url = new URL(req.url);
+    const body = req.method === "POST" ? await req.text().then((t) => (t ? JSON.parse(t) : undefined)) : undefined;
+    seen.push({ url, method: req.method, body });
+    const json = (() => {
+      if (url.pathname === "/api/v1/hello") return { version: "0.1.0" };
+      if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
+      if (url.pathname === "/api/v1/ws/w1/tests") return { total: TESTS.length, offset: 0, items: TESTS };
+      if (url.pathname.endsWith("/tests/run") || url.pathname.endsWith("/tests/discover")) {
+        if (fail) return undefined;
+        return { job_id: "j1" };
+      }
+      if (url.pathname === "/api/v1/ws/w1/jobs/j1") return { state: "done", result: {} };
+      if (url.pathname === "/api/v1/ws/w1/jobs") return [];
+      return {};
+    })();
+    if (json === undefined)
+      return new Response(JSON.stringify({ title: fail, status: 409, detail: fail }), {
+        status: 409,
+        headers: { "content-type": "application/problem+json" },
+      });
+    return new Response(JSON.stringify(json), { status: 200, headers: { "content-type": "application/json" } });
+  }) as unknown as typeof globalThis.fetch;
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <App
+        api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })}
+        history={createMemoryHistory({ initialEntries: ["/tests"] })}
+      />
+    </QueryClientProvider>,
+  );
+  const posts = (end: string) => seen.filter((s) => s.method === "POST" && s.url.pathname.endsWith(end));
+  return { seen, posts };
+}
+
+afterEach(cleanup);
+
+describe("Tests screen", () => {
+  it("lists tests by file, broken files first, with each last result in words", async () => {
+    setup();
+    const files = await screen.findAllByRole("region");
+    expect(files.map((f) => f.getAttribute("aria-label"))).toEqual([
+      "tests/test_broken.py",
+      "tests/test_area.py",
+      "tests/test_io.py",
+    ]);
+    expect(within(files[0] as HTMLElement).getByRole("status").textContent).toBe(
+      "This file could not be collected, so its tests cannot run. ImportError: no module named nope",
+    );
+    const area = within(files[1] as HTMLElement);
+    expect(area.getByRole("button", { name: /test_total.*Passed.*12 ms/ })).toBeTruthy();
+    expect(area.getByRole("button", { name: /TestShape::test_scale\[2\].*Failed.*1\.5 s/ })).toBeTruthy();
+    expect(within(files[2] as HTMLElement).getByRole("button", { name: /test_read.*Not run/ })).toBeTruthy();
+    expect(screen.getByText("4 tests · 1 passed · 1 failed · 2 not run")).toBeTruthy();
+  });
+
+  it("shows only failed or never-run tests when asked", async () => {
+    const user = userEvent.setup();
+    setup();
+    await screen.findByRole("region", { name: "tests/test_io.py" });
+    await user.click(screen.getByRole("radio", { name: "Failed" }));
+    expect(screen.queryByRole("region", { name: "tests/test_io.py" })).toBeNull();
+    expect(screen.getByRole("button", { name: /test_scale/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /test_total/ })).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Not run" }));
+    expect(screen.getByRole("button", { name: /test_read/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /test_scale/ })).toBeNull();
+  });
+
+  it("finds tests, runs all, runs only the failed ones, and runs one from its inspector", async () => {
+    const user = userEvent.setup();
+    const { posts } = setup();
+    await screen.findByRole("region", { name: "tests/test_area.py" });
+    await user.click(screen.getByRole("button", { name: "Find tests" }));
+    await waitFor(() => expect(posts("/tests/discover")).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Run all tests" }).hasAttribute("disabled")).toBe(false),
+    );
+    await user.click(screen.getByRole("button", { name: "Run all tests" }));
+    await waitFor(() => expect(posts("/tests/run").at(-1)?.body).toEqual({}));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Run failed tests (1)" }).hasAttribute("disabled")).toBe(false),
+    );
+    await user.click(screen.getByRole("button", { name: "Run failed tests (1)" }));
+    await waitFor(() =>
+      expect(posts("/tests/run").at(-1)?.body).toEqual({ test_ids: ["tests/test_area.py::TestShape::test_scale[2]"] }),
+    );
+    // The inspector: the failure message, parameters, and Run this test.
+    await user.click(screen.getByRole("button", { name: /test_scale/ }));
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    expect(within(inspector).getByText("assert 4 == 5")).toBeTruthy();
+    expect(within(inspector).getByText("k=2")).toBeTruthy();
+    await user.click(within(inspector).getByRole("button", { name: "Run this test" }));
+    await waitFor(() =>
+      expect(posts("/tests/run").at(-1)?.body).toEqual({ test_ids: ["tests/test_area.py::TestShape::test_scale[2]"] }),
+    );
+    expect(posts("/tests/run")).toHaveLength(3);
+    // A test with a symbol links to the graph; a broken test cannot be run.
+    await user.click(screen.getByRole("button", { name: /test_total/ }));
+    expect(within(inspector).getByRole("button", { name: "Show on graph" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /test_x.*Broken/ }));
+    expect(within(inspector).getByRole("button", { name: "Run this test" }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("says why a run could not start", async () => {
+    const user = userEvent.setup();
+    setup("Trust this workspace first.");
+    await screen.findByRole("region", { name: "tests/test_area.py" });
+    await user.click(screen.getByRole("button", { name: "Run all tests" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /Could not start the test run\..*Trust this workspace/,
+    );
+  });
+});
+
+describe("test helpers", () => {
+  it("names a test inside its file and words its status", () => {
+    expect(testName(row("a/t.py::K::t[1]"))).toEqual({ file: "a/t.py", name: "K::t[1]" });
+    expect(testName(row("plain", { file: null }))).toEqual({ file: "", name: "plain" });
+    expect(testStatus(row("x", { last_status: "error" }))).toEqual({ word: "Error", tone: "fail" });
+    expect(testStatus(row("x", { last_status: "skipped" }))).toEqual({ word: "Skipped", tone: "warn" });
+    expect(testStatus(row("x", { state: "broken", last_status: "passed" })).word).toBe("Broken");
+  });
+
+  it("orders each file's tests by line", () => {
+    const g = groupTests([row("t.py::b", { line: 9 }), row("t.py::a", { line: 2 })], "all");
+    expect(g[0]?.tests.map((t) => t.id)).toEqual(["t.py::a", "t.py::b"]);
+  });
+
+  it("shows a finished test's result as soon as its event arrives", () => {
+    const client = new QueryClient();
+    client.setQueryData(["tests", "w1"], [row("t.py::a"), row("t.py::b")]);
+    applyEvent(client, {
+      type: "tests.result",
+      workspace: "w1",
+      data: { run_id: "j1", test_id: "t.py::b", status: "failed", duration_ms: 40 },
+    } as never);
+    const rows = client.getQueryData<TestRow[]>(["tests", "w1"]);
+    expect(rows?.map((t) => [t.last_status, t.last_duration_ms])).toEqual([
+      [null, null],
+      ["failed", 40],
+    ]);
+    expect(rows?.[1]?.last_run_at).toBeTruthy();
+  });
+});

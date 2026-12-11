@@ -19,29 +19,6 @@
 .cx-num {
   text-align: right;
 }
-.cx-status-text {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-.cx-dot {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 3px;
-}
-.cx-dot-pass {
-  background: var(--pass);
-}
-.cx-dot-warn {
-  background: var(--warn);
-}
-.cx-dot-fail {
-  background: var(--fail);
-}
-.cx-dot-neutral {
-  background: var(--edge);
-}
 /* The file's path with Open in editor beside it (Screens.md: inspector header). */
 .cx-file-head {
   display: flex;
@@ -55,19 +32,6 @@
   font-size: var(--type-symbol-size);
   font-weight: var(--type-symbol-weight);
   overflow-wrap: anywhere;
-}
-.cx-kv {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: var(--space-2) var(--space-4);
-  margin: var(--space-4) 0;
-}
-.cx-kv dt {
-  color: var(--text-muted);
-}
-.cx-kv dd {
-  margin: 0;
-  font-variant-numeric: tabular-nums;
 }
 .cx-actions {
   display: flex;
