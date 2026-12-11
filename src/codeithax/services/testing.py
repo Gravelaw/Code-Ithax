@@ -129,8 +129,11 @@ def discover(ws: Workspace, ctx: JobContext) -> dict[str, Any]:
 
 def run(ws: Workspace, ctx: JobContext, bus: EventBus, test_ids: list[str] | None) -> dict[str, Any]:
     """Run the given tests, or every test of every framework the project uses when ``test_ids`` is None;
-    each result is stored and published as it comes. The run id is the job id. A framework whose run
-    fails as a whole (no runner, a broken config) fails the job, after the others have run."""
+    each result is stored and published as it comes. The run id is the job id.
+
+    A framework that cannot run at all (no Python environment, no runner, a broken config) fails a full
+    run, naming it, after the others have run. In a run of chosen tests its chosen tests are stored as
+    ``error`` with that reason instead, as the adapters do for a test that never reports."""
     _check_trust(ws)
     known, python = frameworks(ws)
     plan: dict[str, list[TestCase]] = {}
@@ -142,30 +145,37 @@ def run(ws: Workspace, ctx: JobContext, bus: EventBus, test_ids: list[str] | Non
         expected = sum(len(v) for v in plan.values())
     else:
         plan = {n: [] for n, fw in known.items() if fw is not None and fw.adapter.detect(fw.project)}
+        if not plan and known[PYTEST] is None:
+            raise JobFailed(NO_PYTHON, "environment")
         expected = sum(ws.store.tests(n, limit=1)[1] for n in plan)
-    if known[PYTEST] is None and (PYTEST in plan or (not plan and test_ids is None)):
-        raise JobFailed(NO_PYTHON, "environment")
     started, counts, done = now(), dict.fromkeys(LAST[:4], 0), 0
     errors: dict[str, str] = {}
     opts = RunOptions(timeout_s=3600, cancelled=ctx.cancelled)
+
+    def record(test_id: str, status: str, ms: int, message: str | None, stack: str | None) -> None:
+        nonlocal done
+        done += 1
+        ws.store.record_test_result(ctx.job_id, test_id, status, ms, message, stack, started)
+        counts[status] = counts.get(status, 0) + 1
+        bus.publish("tests.result", ws.id, run_id=ctx.job_id, test_id=test_id, status=status, duration_ms=ms)
+        ctx.progress(min(done / max(expected, 1), 0.99), f"{done} tests finished")
+
     for name, chosen in plan.items():
         fw = known.get(name)
-        if fw is None:  # stored by a framework this version no longer drives
-            errors[name] = "no adapter for this framework"
-            continue
+        reported: set[str] = set()
         try:
+            if fw is None:  # pytest without a Python environment, or a framework this version no longer drives
+                raise RuntimeError(NO_PYTHON if name == PYTEST else "no adapter for this framework")
             for r in fw.adapter.run(fw.project, chosen, opts):
-                done += 1
-                test_id = f"{name}:{r.test_id}"
-                ws.store.record_test_result(ctx.job_id, test_id, r.status, r.duration_ms, r.message, r.stack, started)
-                counts[r.status] = counts.get(r.status, 0) + 1
-                bus.publish(
-                    "tests.result", ws.id, run_id=ctx.job_id, test_id=test_id, status=r.status,
-                    duration_ms=r.duration_ms,
-                )  # fmt: skip
-                ctx.progress(min(done / max(expected, 1), 0.99), f"{done} tests finished")
-        except RuntimeError as e:  # the run failed as a whole: no interpreter or runner, a broken config
-            errors[name] = str(e)
+                reported.add(r.test_id)
+                record(f"{name}:{r.test_id}", r.status, r.duration_ms, r.message, r.stack)
+        except RuntimeError as e:  # the run failed as a whole
+            if chosen and not ctx.cancelled():
+                for c in chosen:
+                    if c.id not in reported:
+                        record(f"{name}:{c.id}", "error", 0, f"No result: {name} could not run.", str(e)[-2000:])
+            else:
+                errors[name] = str(e)
         if ctx.cancelled():
             break
     if errors and not ctx.cancelled():  # stopped before a runner collected anything: cancelled, not failed

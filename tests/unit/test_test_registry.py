@@ -159,3 +159,51 @@ def test_tests_discovered_before_the_index_count_for_status(project: Path, servi
     assert services.test_status(wid)["symbols"]["py:calc.py:add"] == "passing"
     (linked,) = services.tests_for(wid, "py:calc.py:add")["items"]
     assert linked["id"] == "pytest:test_calc.py::test_add"
+
+
+def test_without_a_python_environment_the_other_frameworks_still_run(
+    project: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wid = str(services.open_workspace(project)["id"])
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    monkeypatch.setattr(testing, "find_python", lambda _root: None)
+
+    found = _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    assert found["python"] is None and found["frameworks"] == {"vitest": {"tests": 2, "broken": 0}}
+    assert services.list_tests(wid, limit=100)["total"] == 3  # what pytest found last stays
+    ran = _done(services, wid, services.start_test_run(wid)["job_id"])
+    assert ran["frameworks"] == ["vitest"] and ran["counts"]["passed"] == 1
+
+    chosen = ["pytest:test_calc.py::test_add", "vitest:test/a.test.ts::adds"]
+    both = _done(services, wid, services.start_test_run(wid, chosen)["job_id"])
+    assert both["counts"] == {"passed": 1, "failed": 0, "skipped": 0, "error": 1}  # vitest's test still ran
+    (row,) = services.list_tests(wid, last="error")["items"]
+    assert row["id"] == "pytest:test_calc.py::test_add" and row["last_message"] == "No result: pytest could not run."
+
+    (project / "package.json").unlink()  # now no framework can run at all
+    for start in (services.start_test_discovery, services.start_test_run):
+        job = start(wid)["job_id"]
+        services.jobs.wait(job, timeout=60)
+        failed = services.job_status(wid, job)
+        assert failed["state"] == "failed" and failed["result"]["cause"] == "environment", failed
+
+
+def test_chosen_tests_of_a_framework_that_cannot_run_are_errors(
+    project: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wid = str(services.open_workspace(project)["id"])
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    from codeithax.store.repo import TestRow
+
+    services.workspaces.get(wid).store.replace_tests(
+        "nose", ".", [TestRow("nose:t.py:a", None, "t.py:a", "t.py", 1, {}, "runnable")]
+    )  # stored by a framework this version does not drive
+    monkeypatch.setattr(FakeVitest, "broken", True)
+    chosen = ["nose:t.py:a", "vitest:test/a.test.ts::adds", "pytest:test_calc.py::test_add"]
+    ran = _done(services, wid, services.start_test_run(wid, chosen)["job_id"])
+    assert ran["counts"] == {"passed": 1, "failed": 0, "skipped": 0, "error": 2}
+    errors = {t["id"]: t for t in services.list_tests(wid, last="error", limit=100)["items"]}
+    assert set(errors) == {"nose:t.py:a", "vitest:test/a.test.ts::adds"}
+    assert errors["vitest:test/a.test.ts::adds"]["last_message"] == "No result: vitest could not run."
+    detail = services.workspaces.get(wid).store.tests(ids=["nose:t.py:a"])[0][0]
+    assert detail.last_status == "error"
