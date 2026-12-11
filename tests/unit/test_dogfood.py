@@ -27,7 +27,8 @@ def test_every_language_read_passes(tmp_path: Path, capsys: pytest.CaptureFixtur
     )
     assert dogfood.main([str(root), "--langs", "py,cpp"]) == 0
     out = capsys.readouterr().out
-    assert "cpp  files=    1 symbols=     3" in out  # the file, n and n::g and "py   files=    1" in out
+    assert "cpp  files=    1 symbols=     3" in out  # the file, n and n::g
+    assert "py   files=    1 symbols=     2" in out  # the module and f
 
 
 def test_a_language_without_symbols_fails(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
