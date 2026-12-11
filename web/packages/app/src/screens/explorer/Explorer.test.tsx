@@ -8,6 +8,7 @@ import { App } from "../../App.tsx";
 import { ApiContext } from "../../api.tsx";
 import { useLive } from "../../live.ts";
 import type { FileItem } from "../../model.ts";
+import { countMarks } from "../notes/marks.tsx";
 import { buildCallTree, pruneCalls } from "./CallTree.tsx";
 import { buildTree, filterOutline } from "./FileTree.tsx";
 import { NO_FILTERS } from "./FocusFilters.tsx";
@@ -46,7 +47,9 @@ type Options = {
   git?: { walked: number; status?: 500; changes?: "none" | "many" | "exact"; walkFails?: boolean; reads?: number }; // the symbol history the server holds
   classCase?: boolean; // class Cli in main.py, whose start and stop call the focus
   foldCase?: boolean; // main.py holds run and cli; every link is high but cli -> run, inside main.py
-  notes?: boolean; // open notes on total_area (two, one needing review) and run; a resolved one on area
+  // open notes on total_area (two, one needing review) and run; a resolved one on area. "members" also
+  // puts the method area at line 4 of Shape as Shape.area, with an open note on it and one on Shape.
+  notes?: boolean | "members";
 };
 
 function setup(path = "/explorer", opts: Options = {}) {
@@ -310,6 +313,9 @@ function setup(path = "/explorer", opts: Options = {}) {
                 n("n2", "py:app/area.py:total_area", { anchor_state: "needs_review" }),
                 n("n3", "py:main.py:run"),
                 n("n4", "py:app/area.py:area", { status: "resolved" }),
+                ...(opts.notes === "members"
+                  ? [n("n5", "py:app/area.py:Shape.area"), n("n6", "py:app/area.py:Shape")]
+                  : []),
               ]
             : [];
           const items = all.filter(
@@ -332,7 +338,19 @@ function setup(path = "/explorer", opts: Options = {}) {
           return {
             path: "app/area.py",
             items: [
-              { ...sym("Shape", "class"), children: [{ ...sym("area", "method"), parent_id: sym("Shape").id }] },
+              {
+                ...sym("Shape", "class"),
+                children: [
+                  opts.notes === "members"
+                    ? {
+                        ...sym("area", "method"),
+                        id: "py:app/area.py:Shape.area",
+                        start_line: 4,
+                        parent_id: sym("Shape").id,
+                      }
+                    : { ...sym("area", "method"), parent_id: sym("Shape").id },
+                ],
+              },
               { ...sym("total_area"), children: [] },
             ],
           };
@@ -781,6 +799,32 @@ describe("explorer", () => {
         .getAllByRole("img")
         .map((m) => m.getAttribute("aria-label")),
     ).toEqual(["2 open notes, 1 needing review"]);
+  });
+
+  it("marks the code line of a member with notes inside the symbol shown, and its own line", async () => {
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3AShape", { notes: "members" });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const code = await within(inspector).findByRole("figure", { name: /app\/area\.py, lines 3 to 4/ });
+    await waitFor(() => expect(within(code).getAllByRole("img")).toHaveLength(2));
+    const marks = within(code).getAllByRole("img");
+    // Line 3 is Shape's own line, line 4 its method's.
+    expect(marks.map((m) => m.closest(".cx-source-line")?.querySelector(".cx-source-n")?.textContent)).toEqual([
+      "3",
+      "4",
+    ]);
+    expect(marks.map((m) => m.getAttribute("aria-label"))).toEqual(["1 open note", "1 open note"]);
+  });
+
+  it("leaves notes in a language the tree hides off its folder counts", () => {
+    const m = countMarks(
+      [
+        { anchor_symbol: "py:app/a.py:f", anchor_state: "attached", status: "open" },
+        { anchor_symbol: "ts:app/b.ts:g", anchor_state: "attached", status: "open" },
+      ],
+      ["ts"],
+    );
+    expect(m.paths.get("app")).toEqual({ open: 1, review: 0 });
+    expect(m.paths.has("app/b.ts")).toBe(false);
   });
 
   it("shows the file tree in the rail", async () => {

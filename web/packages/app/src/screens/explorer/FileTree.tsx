@@ -197,7 +197,7 @@ export function FileTree(props: {
   onSelectSymbol: (id: string) => void;
 }) {
   const filters = props.filters ?? NO_FILTERS;
-  const marks = useNoteMarks(props.ws);
+  const marks = useNoteMarks(props.ws, filters.hideLangs);
   const shown = useMemo(
     () => props.files.filter((f) => !filters.hideLangs.includes(f.lang)),
     [props.files, filters.hideLangs],

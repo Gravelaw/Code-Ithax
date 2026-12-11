@@ -200,7 +200,12 @@ function SourceView({ ws, symbol, onSelect }: { ws: string; symbol: SymbolDetail
               <span className="cx-source-n" aria-hidden="true">
                 {n}
               </span>
-              <NoteMark mark={lineMarks.get(n)} />
+              {lineMarks.size > 0 && (
+                // A gutter of its own, so code keeps its indentation and copies without the markers.
+                <span className="cx-source-mark">
+                  <NoteMark mark={lineMarks.get(n)} />
+                </span>
+              )}
               <SourceLine
                 text={text}
                 onName={(column) => {

@@ -10,6 +10,7 @@ export type Marks = {
   paths: Map<string, Mark>;
 };
 
+const NO_LANGS: readonly string[] = [];
 const NONE: Marks = { symbols: new Map(), paths: new Map() };
 
 /** The file path in a symbol id (`<lang>:<path>:<qualified name>`, the path's `%`, `:` and `#`
@@ -30,10 +31,15 @@ function add(map: Map<string, Mark>, key: string, review: boolean) {
 }
 
 /** Counts open notes by symbol and by path, from the same list the Notes screen shows first. */
-export function countMarks(notes: { anchor_symbol?: string | null; anchor_state: string; status: string }[]): Marks {
+export function countMarks(
+  notes: { anchor_symbol?: string | null; anchor_state: string; status: string }[],
+  hideLangs: readonly string[] = [],
+): Marks {
   const out: Marks = { symbols: new Map(), paths: new Map() };
   for (const n of notes) {
     if (n.status !== "open" || !n.anchor_symbol) continue;
+    // A language the tree hides counts on no file or folder row (an id starts with its language).
+    if (hideLangs.includes(n.anchor_symbol.split(":", 1)[0] ?? "")) continue;
     const review = n.anchor_state === "needs_review";
     add(out.symbols, n.anchor_symbol, review);
     const path = pathOf(n.anchor_symbol);
@@ -47,11 +53,11 @@ export function countMarks(notes: { anchor_symbol?: string | null; anchor_state:
 
 /** Open notes by symbol and path for note markers (NOTE-05). Read with the Notes screen's first
  * filter, so both share one request; note events and index passes read it again. */
-export function useNoteMarks(ws: string): Marks {
+export function useNoteMarks(ws: string, hideLangs: readonly string[] = NO_LANGS): Marks {
   const notes = useNotes(ws, { status: "open" });
   // A list that failed or is not in the expected shape draws no markers.
   const items = Array.isArray(notes.data?.items) ? notes.data.items : undefined;
-  return useMemo(() => (items ? countMarks(items) : NONE), [items]);
+  return useMemo(() => (items ? countMarks(items, hideLangs) : NONE), [items, hideLangs]);
 }
 
 /** Words for a marker, for its label and tooltip. */
