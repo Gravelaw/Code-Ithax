@@ -145,11 +145,11 @@ combined graph and code view in the browser app (ADPT-06, #97).
    (STATS-05 web), flaky tests with each test's run history (TEST-06 web), and test counts by state
    and per framework, language or folder on Project stats (STATS-04 web), and trend lines over the
    stats snapshots (STATS-08 web) are built. A Health block on Project stats
-   (STATS-07 web) is built too. Next: module clusters on the Overview (ADPT-01, below).
+   (STATS-07 web) is built too, and the Overview by module cluster (ADPT-01 web: a Clusters level,
+   each cluster opening on all its files). Next: renaming and pinning clusters once the server stores
+   them.
 2. Custom node labels, colours and tooltips (ADPT-07) and bookmarks (ADPT-08): need per-workspace
-   storage in `state.db` and REST from the backend lane first. Module clusters (ADPT-01): the server
-   side is backend item 6 (`/clusters`, `/graph/modules?level=cluster`); next is the Overview by
-   cluster.
+   storage in `state.db` and REST from the backend lane first.
 
 ## Repository layout
 
