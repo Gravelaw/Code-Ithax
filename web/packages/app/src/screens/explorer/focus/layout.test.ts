@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { edgePath, fitPath, foldLines } from "../FocusGraph.tsx";
-import { collapse, columns, type FocusEdge, type FocusNode, layout, parentLabel, SIZE } from "./layout.ts";
+import {
+  collapse,
+  columns,
+  distinctLabels,
+  type FocusEdge,
+  type FocusNode,
+  layout,
+  parentLabel,
+  SIZE,
+} from "./layout.ts";
 
 const e = (src: string, dst: string): FocusEdge => ({
   src,
@@ -189,6 +198,15 @@ describe("class boxes", () => {
     expect([some[0]?.count, some[0]?.disputed]).toEqual([2, 1]);
     const all = foldLines([call("k1", true), call("k2", true)], shut.anchors);
     expect([all[0]?.count, all[0]?.disputed]).toEqual([2, 2]);
+  });
+
+  it("tells parents with one name apart by their overload tag", () => {
+    expect(distinctLabels(["cpp:a.cpp:ns::f#a1f3", "cpp:a.cpp:ns::f#07c2", "cpp:a.cpp:K"])).toEqual([
+      { parent: "cpp:a.cpp:ns::f#a1f3", label: "ns::f · a1f3" },
+      { parent: "cpp:a.cpp:ns::f#07c2", label: "ns::f · 07c2" },
+      { parent: "cpp:a.cpp:K", label: "K" },
+    ]);
+    expect(distinctLabels(["cpp:a.cpp:ns::f#a1f3"])).toEqual([{ parent: "cpp:a.cpp:ns::f#a1f3", label: "ns::f" }]);
   });
 
   it("names a parent by its id without the language and file", () => {

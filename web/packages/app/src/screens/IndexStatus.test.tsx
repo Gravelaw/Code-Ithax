@@ -5,6 +5,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
+import { jediWords } from "./IndexStatus.tsx";
 
 const FILES = [
   { path: "app/ok.py", lang: "py", status: "fresh", parse_errors: 0, error: null, indexed_at: "2026-12-10" },
@@ -232,5 +233,18 @@ describe("index status", () => {
     expect((await within(inspector).findByRole("alert", {}, { timeout: 3000 })).textContent).toBe(
       "The Jedi check failed: the workspace is no longer trusted. See Jobs for its log.",
     );
+  });
+});
+
+describe("Jedi check words", () => {
+  it("names calls and reads confirmed and calls disputed, and falls back when counts are missing", () => {
+    expect(jediWords({ confirmed: 31, calls: 40, files: 3 })).toBe("Jedi confirmed 31 of 40 calls in 3 files.");
+    expect(jediWords({ confirmed: 31, calls: 40, confirmed_reads: 5, reads: 8, files: 3, disputed: 2 })).toBe(
+      "Jedi confirmed 31 of 40 calls and 5 of 8 reads in 3 files; 2 disputed calls are hidden unless Show disputed calls is on.",
+    );
+    expect(jediWords({ confirmed: 1, calls: 1, reads: 0, confirmed_reads: 0, files: 1, disputed: 1 })).toBe(
+      "Jedi confirmed 1 of 1 calls in 1 file; 1 disputed call is hidden unless Show disputed calls is on.",
+    );
+    expect(jediWords({ files: 3 })).toBe("The Jedi check finished.");
   });
 });

@@ -37,7 +37,8 @@ measured (#83); JS/TS reads and writes (#84); Jedi reads (#85); disputed edges. 
 Explorer search (#22), inspector Code and Relations tabs (#27), file tree (#29), Index status screen
 (#36), re-index error handling (#37), live index and WebSocket (#44), go to definition and references
 (#45), call tree (#46), Overview graph (#47), Project stats screen (#48), edge confidence and the Jedi
-check (#50), review minors (#56).
+check (#50), review minors (#56), Focus graph and filter bar (#60 to #82), show disputed calls (#89),
+combined graph and code view (ADPT-06).
 
 **Backend lane**
 
@@ -68,6 +69,9 @@ check (#50), review minors (#56).
 1. Filter bar, rest of VIEW-05: the Tests filter (passing, failing, not run, untested), which needs
    test status per symbol from the Tests work (TEST-*), not started. Everything else in the bar is
    built, over the graph, the file tree and the inspector lists.
+2. Custom node labels, colours and tooltips (ADPT-07) and bookmarks (ADPT-08): need per-workspace
+   storage in `state.db` and REST from the backend lane first; module clusters (ADPT-01) need the
+   clustering on the server.
 
 ## Repository layout
 
@@ -190,7 +194,7 @@ Each phase lists its tasks in build order. Every task includes its REST endpoint
 
 - [x] Line counts per file (code, comment, blank); Project Stats screen with language share, size by folder and symbol counts (#30, #48)
 
-- [ ] Adopted features, part 1 (clean-room): combined graph and code view, module clusters for the overview, bookmarks, custom node labels, colours and tooltips
+- [ ] Adopted features, part 1 (clean-room): combined graph and code view (done), module clusters for the overview, bookmarks, custom node labels, colours and tooltips
 
 ### Phase 2: Tests and test map
 
