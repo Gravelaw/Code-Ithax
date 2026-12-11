@@ -406,3 +406,31 @@ async def test_mcp_test_tools_and_coverage_gaps(project: Path, services: Service
         assert found["items"] and (await remote.call("list_tests", workspace=wid, limit=1))["total"] >= 2
     finally:
         await remote.client.aclose()
+
+
+def test_a_seen_call_links_every_callee_with_its_first_line_and_name(tmp_path: Path) -> None:
+    """Two C++ overloads written on one line are both the code a frame named (file, first line, name)
+    could be: the call confirms an edge to each, from the one innermost caller."""
+    from codeithax.services.core import Services as Svc
+
+    root = tmp_path / "cx"
+    root.mkdir()
+    (root / "lib.cpp").write_text("int g(int a) { return a; } int g(double b) { return 1; }\n")
+    (root / "main.cpp").write_text("int g(int a);\nint main() {\n  return g(1);\n}\n")
+    s = Svc(workers=1)
+    try:
+        wid = str(s.open_workspace(root)["id"])
+        s.jobs.wait(s.start_index(wid)["job_id"], timeout=60)
+        store = s.workspaces.get(wid).store
+        lib, main = store.file_hash("lib.cpp"), store.file_hash("main.cpp")
+        assert lib and main
+        store.record_calls("r1", [("main.cpp", 2, "main", 3, "lib.cpp", 1, "g")], {"lib.cpp": lib, "main.cpp": main})
+        store.relink_tests()
+        rows = store._read("SELECT src, dst FROM idx.v_edges WHERE kind='calls' AND resolver='runtime'")
+        got = sorted((r[0], r[1]) for r in rows)
+        overloads = sorted(sid for sid, _, _ in store.symbol_spans(["lib.cpp"])["lib.cpp"] if ":g" in sid)
+        assert len(overloads) == 2
+        (caller,) = {src for src, _ in got}
+        assert caller.startswith("cpp:main.cpp:main") and [dst for _, dst in got] == overloads
+    finally:
+        s.close()
