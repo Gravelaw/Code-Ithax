@@ -796,6 +796,19 @@ class Services:
         """Discovered tests with their last result; ``last`` keeps one result (``none``: never ran)."""
         return testing.listing(self.workspaces.get(wid), last, limit, offset)
 
+    def test_status(self, wid: str) -> dict[str, Any]:
+        """Test status per code symbol that a test is linked to (TEST-02, VIEW-05); the rest are untested."""
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return testing.status_map(ws)
+
+    def tests_for(self, wid: str, symbol_id: str) -> dict[str, Any]:
+        """The discovered tests linked to a symbol, statically or by name (TEST-02)."""
+        self._check_id(symbol_id)
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return testing.tests_for(ws, symbol_id)
+
     # -- open in editor (NAV-03, ADR-30) ------------------------------------------------------------
 
     def _editor_target(self, symbol_id: str, path: str) -> None:

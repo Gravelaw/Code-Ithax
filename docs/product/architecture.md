@@ -297,10 +297,12 @@ Known issues to handle: GoogleTest JSON listing with a filter leaves empty suite
 
 ### Linking tests to code
 
-1. **Static pass** (after every index). For each test symbol, follow its call and reference edges up to depth 2 into non-test code. Add `tests` edges with the call edge's confidence.
-2. **Naming pass.** Match `test_foo` to `foo`, `foo.test.ts` to `foo.ts`, `FooTest` to `Foo`. Add low-confidence `tests` edges.
+1. **Static pass** (after every index pass and precise job, ADR-33). A test is a symbol marked as a test, or the module of a test file with none (JavaScript and C++ tests are anonymous). Follow its active call and reference edges one or two steps into non-test code. Add `tests` edges at the lowest confidence on the way.
+2. **Naming pass.** Match `test_foo` to `foo`, `FooTest` and `TestFoo` to `Foo`, and `test_foo.py`, `foo_test.cpp` or `foo.test.ts` to the `foo` module, when one symbol or file in the language matches (a C++ header and its source count as one). Add low-confidence `tests` edges. Both passes are worked out again from the whole index, writing only what changed.
 3. **Coverage pass** (on demand, as a job). Run each test with coverage, map hit lines to symbols by line span, and write `coverage_links` plus `covers` edges with high confidence.
 4. **Cache.** Coverage for a test is reused until the test or any file it covered changes content hash.
+
+**Status per symbol.** A code symbol is `failing` when a linked test's last result failed, `passing` when one passed and none failed, `not_run` otherwise, and untested with no link. A test class stands for its tests and a test module for its file's tests.
 
 Caveat: Python code that runs at import time lands in no test context. We record it as "import-time" coverage, not linked to any single test.
 
@@ -393,7 +395,7 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/graph/overview?level=module | Aggregated overview graph |
 | GET /ws/{ws}/graph/focus?id=&hops=2&min_confidence=&limit=&kinds= | Neighbourhood graph: 1 to 3 hops both ways, capped at 2,000 nodes; each node names its `parent` (the class, namespace, function or module it is in) (MCP `focus_graph`) |
 | GET /ws/{ws}/graph/calltree/{id}?dir=out | Layered call tree |
-| GET /ws/{ws}/tests, GET /ws/{ws}/tests/for/{id} | Tests with their last result (`last=` filters on it), and tests linked to a symbol |
+| GET /ws/{ws}/tests, GET /ws/{ws}/tests/for?id=, GET /ws/{ws}/tests/status | Tests with their last result (`last=` filters on it); tests linked to a symbol, with each link's confidence; status of every linked symbol (failing, passing, not\_run; the rest are untested) |
 | POST /ws/{ws}/tests/discover | Discover tests with the project's interpreter, as a job (trusted workspaces) |
 | POST /ws/{ws}/tests/run | Run tests by id, or all, as a job whose id is the run id; coverage jobs come with the coverage linker |
 | POST /ws/{ws}/blocks/{id}/run | Run a block with inputs |

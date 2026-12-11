@@ -606,3 +606,41 @@ an async iterator, while jobs run on worker threads with no event loop.
   through pytest. Rules out JUnit XML parsing and the `pytest-json-report` dependency.
 - With `-p no:cacheprovider`, `--lf` and `--ff` don't work in our runs; a run leaves no `.pytest_cache`.
 - The JavaScript and C++ adapters implement the same synchronous interface.
+
+## ADR-33 Tests link to code from the index on every pass; test status per symbol
+
+Status: accepted 2026-12-11 (TEST-02, VIEW-05).
+
+**Problem.** The Explorer's Tests filter needs to know, for each code symbol, whether a test reaches it
+and how that test last did. Coverage gives exact answers but needs a run per test; the static links in
+the architecture ("follow calls up to depth 2", "match test names") left open what a test is for a
+language whose tests are anonymous callbacks or macros, how names that match several symbols are
+treated, how links stay right as files change, and how a status is worked out from several tests.
+
+**Decision.**
+- A test is a symbol the adapter marks as a test (`test_*` functions and methods, `Test*` classes), or
+  the module of a test file with none (JavaScript and C++ tests, whose calls come from the module).
+- Static links: every non-test symbol a test reaches through active `calls` and `references` edges in
+  one or two steps (through a helper in the test file, or through the code it calls), at the lowest
+  confidence on the way. Disputed edges are not followed.
+- Naming links, low: `test_foo` to `foo`; `TestFoo`, `FooTest`, `FooTests` to the class `Foo`; a test
+  file to the code file with its name (`test_geo.py`, `geo_test.cpp`, `geo.test.ts` to `geo`), module to
+  module. Only when exactly one non-test symbol or file in the language has the name; a C++ header and
+  its source with one name count as one.
+- Links are evidence on `tests` edges in index.db, from the test's file. The store works them out again
+  at the end of every index pass and after a precise job, and writes only what changed, so an
+  incremental index links as a full one does and an unchanged link keeps its edge. A test file edited
+  again gets new edges for its tests.
+- A discovered test (state.db) stands for a linked test symbol when its symbol is that symbol or inside
+  it (a test class), or, for a test module, when it is in that file. A code symbol's status is `failing`
+  when any linked test's last result failed or errored, `passing` when one passed and none failed, else
+  `not_run`; a symbol with no link is untested. `GET /tests/status` lists the linked symbols;
+  `GET /tests/for?id=` lists a symbol's discovered tests with each link's best confidence.
+
+**Consequences.**
+- Static links over-link (a test of `hyp` also tests what `hyp` calls) and under-link (three steps
+  away, or calls the index left unbound); coverage links will tell them apart. A shared helper name in
+  two packages links nothing by name.
+- Linking adds a whole-index query to every pass that changed a file. Rules out keeping links in
+  state.db: they are derived facts, and the index is the one place that changes with the code.
+- `INDEX_SCHEMA_VERSION` 22 rebuilds older indexes, which have no links.

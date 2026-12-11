@@ -106,6 +106,10 @@ class PytestAdapter:
             return closed.is_set() or (user_stop is not None and user_stop())
 
         run_opts = RunOptions(opts.timeout_s, opts.with_coverage, stop)
+        if tests and not any((project.root / t.id.split("::")[0]).is_file() for t in tests):
+            for t in tests:  # every chosen file is gone: nothing to run, and no reason to collect everything
+                yield TestResult(t.id, "error", 0, "No result: its test file no longer exists.", None)
+            return
         with tempfile.TemporaryDirectory(prefix="codeithax-pytest-") as tmp:
             out = Path(tmp) / "out.jsonl"
             out.touch()
@@ -131,15 +135,16 @@ class PytestAdapter:
             worker.start()
             expected = [t.id for t in tests]
             seen: set[str] = set()
+            collected: set[str] = set()
             buf = b""
             try:
                 with out.open("rb") as fh:
                     while True:
                         finished = not worker.is_alive()
                         *lines, buf = (buf + fh.read()).split(b"\n")  # the last piece may be half written
-                        for raw in lines:
-                            r = json.loads(raw)
-                            if r["t"] == "item" and not tests:
+                        for r in filter(None, map(_line, lines)):
+                            if r["t"] == "item" and not tests and r["id"] not in collected:
+                                collected.add(r["id"])
                                 expected.append(r["id"])  # a full run expects what it collected
                             elif r["t"] == "result":
                                 seen.add(r["id"])
@@ -192,7 +197,23 @@ def _has_test_file(root: Path) -> bool:
     return False
 
 
+def _line(raw: bytes | str) -> dict[str, Any] | None:
+    """One record, or None for a line two pytest-xdist workers wrote into each other."""
+    try:
+        r = json.loads(raw)
+    except ValueError:
+        return None
+    return r if isinstance(r, dict) and "t" in r and "id" in r else None
+
+
 def _read(out: Path) -> list[dict[str, Any]]:
+    """The records of a finished pytest, each item once (every xdist worker collects them all)."""
     if not out.is_file():
         return []
-    return [json.loads(x) for x in out.read_text("utf-8").splitlines() if x.endswith("}")]
+    seen: set[tuple[str, str]] = set()
+    found = []
+    for r in map(_line, out.read_text("utf-8").splitlines()):
+        if r is not None and (r["t"], r["id"]) not in seen:
+            seen.add((r["t"], r["id"]))
+            found.append(r)
+    return found

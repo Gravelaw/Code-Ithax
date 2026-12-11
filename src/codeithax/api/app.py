@@ -162,6 +162,17 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         """Run tests by id, or every test without ids, as a job; results stream as tests.result events."""
         return await call(services.start_test_run, ws, body.test_ids if body else None, started_by)
 
+    @app.get("/api/v1/ws/{ws}/tests/status", response_model=m.TestStatusOut)
+    async def test_status(ws: str) -> dict[str, Any]:
+        """Test status of each code symbol a test is linked to: failing, passing or not_run. A symbol left
+        out has no linked test (untested)."""
+        return await call(services.test_status, ws)
+
+    @app.get("/api/v1/ws/{ws}/tests/for", response_model=m.LinkedTestsOut)
+    async def tests_for(ws: str, id: str) -> dict[str, Any]:
+        """Discovered tests linked to a symbol, statically or by name, with each link's best confidence."""
+        return await call(services.tests_for, ws, id)
+
     @app.get("/api/v1/ws/{ws}/tests", response_model=m.TestsOut)
     async def list_tests(ws: str, last: str | None = None, limit: int = 100, offset: int = 0) -> dict[str, Any]:
         """Discovered tests with their last result; last=passed|failed|skipped|error|none filters on it."""
