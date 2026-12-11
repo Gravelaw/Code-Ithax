@@ -257,7 +257,8 @@ def test_a_run_cancelled_before_collection_is_cancelled_not_failed(project: Path
 
     ctx = SimpleNamespace(cancelled=lambda: True, job_id="j", progress=lambda *_: None)
     mp = pytest.MonkeyPatch()
-    mp.setattr(testing, "_adapter", lambda _ws: (SimpleNamespace(run=boom), None, "python"))
+    pytest_fw = SimpleNamespace(adapter=SimpleNamespace(run=boom, detect=lambda _p: True), project=None)
+    mp.setattr(testing, "frameworks", lambda _ws: ({"pytest": pytest_fw}, "python"))
     mp.setattr(testing, "now", lambda: "t")
     ws.store = SimpleNamespace(tests=lambda *a, **k: ([], 1))
     try:
