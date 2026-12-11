@@ -482,7 +482,10 @@ class ModuleGraphOut(BaseModel):
 
 class ClusterOut(BaseModel):
     id: str
-    name: str
+    name: str  # the user's name when renamed, else the computed one
+    auto_name: str  # the computed name (ADR-43)
+    renamed: bool
+    pinned: bool  # pinned clusters keep their files when the clusters are computed again (ADR-47)
     subproject: str  # "" for files in no sub-project
     folder: str
     files: int

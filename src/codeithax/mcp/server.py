@@ -69,6 +69,7 @@ class RemoteBackend:
         "find_references": ("GET", "/api/v1/ws/{workspace}/references"),
         "call_hierarchy": ("GET", "/api/v1/ws/{workspace}/symbol/calls"),
         "module_graph": ("GET", "/api/v1/ws/{workspace}/graph/modules"),
+        "clusters": ("GET", "/api/v1/ws/{workspace}/clusters"),
         "focus_graph": ("GET", "/api/v1/ws/{workspace}/graph/focus"),
         "file_status": ("GET", "/api/v1/ws/{workspace}/files"),
         "start_index": ("POST", "/api/v1/ws/{workspace}/index"),
@@ -450,6 +451,14 @@ def build_mcp(backend: Backend) -> MCPServer:
             "list_notes", workspace=workspace, symbol_id=symbol_id, status=status, state=state, author=author,
             tag=tag, path_prefix=path_prefix,
         )  # fmt: skip
+
+    @mcp.tool(
+        description="Module clusters (communities of files that call, import or extend each other, per "
+        "sub-project) with a file under path_prefix, largest first: id, name (the user's name when they "
+        "renamed it; auto_name is the computed one), pinned, folder, files, symbols and members (file paths)."
+    )
+    async def list_clusters(workspace: str, path_prefix: str = "") -> Any:
+        return await backend.call("clusters", workspace=workspace, path_prefix=path_prefix)
 
     @mcp.tool(
         description="The discovered tests linked to a symbol, each with its last result, the best confidence of "

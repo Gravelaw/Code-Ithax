@@ -176,6 +176,8 @@ CREATE INDEX edges_dst ON edges(dst, kind);
 
 CREATE TABLE unresolved_refs (file_id INTEGER, src TEXT, name TEXT, kind TEXT, line INTEGER);
 CREATE TABLE agg_edges (level TEXT, src TEXT, dst TEXT, kind TEXT, count INTEGER);
+CREATE TABLE clusters (id TEXT PRIMARY KEY, subproject TEXT, name TEXT, folder TEXT,
+  members TEXT, input_key TEXT);                   -- index.db (ADR-43); members: JSON list of file paths
 
 CREATE TABLE tests (
   id TEXT PRIMARY KEY, symbol_id TEXT, framework TEXT, runner_id TEXT,
@@ -228,8 +230,8 @@ CREATE TABLE suspects (error_id TEXT, symbol_id TEXT, score REAL, reasons TEXT);
 CREATE TABLE hypotheses (id TEXT PRIMARY KEY, error_id TEXT, text TEXT, check_spec TEXT,
   check_job_id TEXT, status TEXT);                    -- pending|confirmed|ruled_out
 
-CREATE TABLE clusters (id TEXT PRIMARY KEY, subproject TEXT, name TEXT, folder TEXT,
-  members TEXT, input_key TEXT);                   -- index.db (ADR-43); members: JSON list of file paths
+CREATE TABLE cluster_overrides (id TEXT PRIMARY KEY, subproject TEXT, name TEXT,  -- ADR-47: a user's
+  pinned INTEGER, members TEXT, updated_at TEXT);  -- rename (name) or pin of a module cluster; members: JSON paths
 CREATE TABLE flows (id TEXT PRIMARY KEY, entry_symbol TEXT, entry_kind TEXT,  -- main|cli|route|test
   steps TEXT, confirmed_steps INTEGER, index_gen INTEGER);
 CREATE TABLE bookmarks (id TEXT PRIMARY KEY, symbol_id TEXT, category TEXT, comment TEXT,
@@ -445,7 +447,7 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | POST /ws/{ws}/errors, GET /ws/{ws}/errors/{id} | Submit a trace; read its path, suspects and hypotheses |
 | POST /ws/{ws}/errors/{id}/explain, POST /ws/{ws}/errors/{id}/checks | LLM explanation on request; run a hypothesis check |
 | POST /ws/{ws}/summaries, GET /ws/{ws}/summaries/{id} | Start an LLM summary on request; read the draft for review |
-| GET /ws/{ws}/clusters, GET /ws/{ws}/flows?entry= | Module clusters and execution flows |
+| GET /ws/{ws}/clusters, PATCH /ws/{ws}/clusters/{id}, GET /ws/{ws}/flows?entry= | Module clusters (ADR-43; MCP `list_clusters`), a user's rename or pin of one (ADR-47), and execution flows |
 | GET, POST, DELETE /ws/{ws}/bookmarks; PUT /ws/{ws}/node-styles/{id} | Bookmarks and custom node labels, colours and tooltips |
 | POST /ws/{ws}/query | Read-only graph query over documented views |
 
@@ -520,7 +522,7 @@ Selected GitNexus and NumbatUI features are rebuilt from scratch in Python. They
 
 | Feature | Limit in the original | Code-Ithax design |
 | --- | --- | --- |
-| Module clusters | Lives inside GitNexus's embedded graph database (LadybugDB, a community fork of the archived Kùzu) | Louvain community detection from networkx (BSD) on file-level edges, per sub-project, re-run only for changed regions. Names come from common folder and symbol words; user renames and pins are kept. GPL options (igraph, leidenalg) are not used. |
+| Module clusters | Lives inside GitNexus's embedded graph database (LadybugDB, a community fork of the archived Kùzu) | Louvain community detection from networkx (BSD) on file-level edges, per sub-project, computed again only for a sub-project whose files, links, symbol names or pins changed (ADR-43). Names come from common folder and symbol words; user renames and pins live in `state.db` and outlast an index rebuild (ADR-47). GPL options (igraph, leidenalg) are not used. |
 | Execution flows | Static call paths | Entry-point detectors per language and framework; paths walked over call edges with depth limits; each step marked confirmed when a test's coverage ran it. Stored in the flows table. |
 | Change detection | Tests found by graph reachability | Diff to changed symbols, then callers and flows, then tests: coverage links first, static links second |
 | Graph queries | Cypher on the embedded graph database | SQL over read-only views (symbols\_v, edges\_v, tests\_v) on a read-only SQLite connection, with a time limit and row cap |

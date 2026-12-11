@@ -795,6 +795,12 @@ class Services:
             "truncated": truncated,
         }
 
+    def update_cluster(
+        self, wid: str, cluster_id: str, name: str | None = None, pinned: bool | None = None
+    ) -> dict[str, Any]:
+        """Rename, pin or unpin a module cluster (ADPT-01, ADR-47)."""
+        return clusters.update(self.workspaces.get(wid).store, cluster_id, name, pinned)
+
     def clusters(self, wid: str, path_prefix: str = "") -> dict[str, Any]:
         """The module clusters (ADPT-01) with a file under ``path_prefix``, largest first, with their
         member files. Computed when the index changed since they were stored (ADR-43)."""
