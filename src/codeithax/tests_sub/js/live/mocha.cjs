@@ -13,9 +13,13 @@ class CodeIthaxLive extends mocha.reporters.JSON {
     super(runner, options);
     if (!out) return;
     const write = (key, test, err) => {
-      const row = { title: test.title, fullTitle: test.fullTitle(), file: test.file, duration: test.duration };
-      if (err) row.err = { message: String(err.message), stack: String(err.stack || err.message) };
-      appendFileSync(out, JSON.stringify({ [key]: [row] }) + "\n");
+      try {
+        const row = { title: test.title, fullTitle: test.fullTitle(), file: test.file, duration: test.duration };
+        if (err) row.err = { message: String(err.message), stack: String(err.stack || err.message) };
+        appendFileSync(out, JSON.stringify({ [key]: [row] }) + "\n");
+      } catch {
+        // A line it cannot write is left out: the report at the end still has the test.
+      }
     };
     runner.on(EVENT_TEST_PASS, (test) => write("passes", test));
     runner.on(EVENT_TEST_FAIL, (test, err) => write("failures", test, err));

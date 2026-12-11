@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import os
 import re
+import shutil
+import subprocess
 from pathlib import Path, PureWindowsPath
 
 import pytest
@@ -27,7 +30,7 @@ from codeithax.tests_sub.js.common import (
     split_failure,
     uses,
 )
-from codeithax.tests_sub.js.runners import glob_literal, with_teardown
+from codeithax.tests_sub.js.runners import LIVE, glob_literal, with_teardown
 
 REPORTS = Path(__file__).parent.parent / "fixtures" / "js_tests" / "reports"
 PROJ = SubProject(Path("/work/proj"), "proj", "node")
@@ -288,9 +291,9 @@ def test_mocha_coverage_uses_nyc_when_the_project_has_no_c8(monkeypatch: pytest.
     m = Mocha()
     case = m.parse_discovery(report("mocha-dry.json"), PROJ)[0]
     cov = m.coverage_command(PROJ, case, SCRATCH)
-    tool = ["node", "/nm/nyc.js", "--reporter=json", f"--report-dir={SCRATCH / 'coverage'}"]
-    assert cov.argv[:5] == [*tool, f"--temp-dir={SCRATCH / 'nyc'}"]
-    assert cov.argv[5:] == m.run_command(PROJ, [case], SCRATCH).argv
+    tool = ["node", "/nm/nyc.js", "--no-cache", "--reporter=json", f"--report-dir={SCRATCH / 'coverage'}"]
+    assert cov.argv[:6] == [*tool, f"--temp-dir={SCRATCH / 'nyc'}"]
+    assert cov.argv[6:] == m.run_command(PROJ, [case], SCRATCH).argv
     assert cov.coverage_dir == SCRATCH / "coverage"
     have.discard("nyc")
     with pytest.raises(RunnerMissing, match="neither c8 nor nyc"):
@@ -489,3 +492,84 @@ def test_a_teardown_after_a_failing_test_keeps_its_own_failure_first() -> None:
     assert with_teardown(own, hook) == Res("f::t", "error", 3, "own failure\nteardown broke", "    at t.js:1")
     passed = Res("f::t", "passed", 3)
     assert with_teardown(passed, hook) == Res("f::t", "error", 3, "teardown broke", "    at t.js:2")
+
+
+@pytest.mark.usefixtures("installed")
+@pytest.mark.parametrize("selected", [True, False])
+def test_runs_load_the_live_reporters(selected: bool) -> None:
+    case = Case(id=f"{F}::geometry > computes area", framework="vitest", file=F, name="computes area")
+    tests = [case] if selected else []
+    for name in ("vitest.mjs", "jest.cjs", "mocha.cjs"):
+        assert (LIVE / name).is_file()
+    vitest = Vitest().run_command(PROJ, tests, SCRATCH).argv
+    assert "--reporter=json" in vitest and f"--reporter={LIVE / 'vitest.mjs'}" in vitest
+    jest = Jest().run_command(PROJ, tests, SCRATCH).argv
+    i = jest.index(f"--reporters={LIVE / 'jest.cjs'}")
+    assert jest[i - 1] == "--reporters=default" and "--json" in jest
+    # Jest's --reporters takes every bare word after it: the files must not follow it.
+    assert i == len(jest) - 1 or jest[i + 1].startswith("-")
+    mocha = Mocha().run_command(PROJ, tests, SCRATCH).argv
+    r = mocha.index("--reporter")
+    assert mocha[r + 1 : r + 4] == [str(LIVE / "mocha.cjs"), "--reporter-option", f"output={SCRATCH / 'report.json'}"]
+    assert "json" not in mocha  # the live reporter is Mocha's JSON reporter, extended
+
+
+NODE = shutil.which("node")
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_the_jest_and_vitest_reporters_write_lines_and_never_throw(tmp_path: Path) -> None:
+    # The reporters need nothing but node: call them as Jest and Vitest do, with a failure value
+    # JSON cannot hold (a BigInt), and with nowhere to write. Neither may throw into the run.
+    out = tmp_path / "live.jsonl"
+    script = f"""
+    const Jest = require({json.dumps(str(LIVE / "jest.cjs"))});
+    const big = {{ ancestorTitles: ["s"], title: "t", status: "failed", duration: 1,
+                   failureMessages: ["Error: no"], failureDetails: [{{ actual: 1n }}] }};
+    const j = new Jest();
+    j.onTestCaseResult({{ path: "/p/a.test.js" }}, big);
+    j.onTestResult({{ path: "/p/a.test.js" }});
+    import({json.dumps((LIVE / "vitest.mjs").as_uri())}).then(({{ default: Vitest }}) => {{
+      const suite = {{ type: "suite", name: "s", parent: {{ type: "module" }} }};
+      const test = {{ name: "u", parent: suite, module: {{ moduleId: "/p/b.test.js" }},
+                     result: () => ({{ state: "failed", errors: [{{ message: "no", stack: "Error: no", v: 1n }}] }}),
+                     diagnostic: () => ({{ duration: 2 }}) }};
+      const v = new Vitest();
+      v.onTestCaseResult(test);
+      v.onTestCaseResult({{ name: "broken" }});  // a shape it does not expect
+      v.onTestModuleEnd({{ moduleId: "/p/b.test.js" }});
+    }});
+    """
+    env = {"PATH": os.environ.get("PATH", ""), "CODEITHAX_JS_LIVE": str(out)}
+    subprocess.run([NODE, "-e", script], check=True, env=env, timeout=60)
+    lines = [json.loads(x) for x in out.read_text().splitlines()]
+    assert lines == [
+        {
+            "name": "/p/a.test.js",
+            "assertionResults": [
+                {
+                    "ancestorTitles": ["s"],
+                    "title": "t",
+                    "status": "failed",
+                    "duration": 1,
+                    "failureMessages": ["Error: no"],
+                }
+            ],
+        },
+        {"fileEnd": "/p/a.test.js"},
+        {
+            "name": "/p/b.test.js",
+            "assertionResults": [
+                {
+                    "ancestorTitles": ["s"],
+                    "title": "u",
+                    "status": "failed",
+                    "duration": 2,
+                    "failureMessages": ["Error: no"],
+                }
+            ],
+        },
+        {"fileEnd": "/p/b.test.js"},
+    ]
+    env["CODEITHAX_JS_LIVE"] = str(tmp_path / "no" / "such" / "dir" / "live.jsonl")
+    subprocess.run([NODE, "-e", script], check=True, env=env, timeout=60)  # nowhere to write: no throw

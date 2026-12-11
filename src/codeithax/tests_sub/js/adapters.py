@@ -142,10 +142,10 @@ class JsAdapter:
     ) -> Iterator[TestResult | tuple[RunResult, bytes | None]]:
         """Run `cmd` on a thread and yield the results of `wanted` as the run goes, then the run's
         end (its result and report). A file's results are given when it ends (`file_end`), as a
-        later line may still fold into one; Mocha gives no such line but runs one file at a time,
-        so a line from another file ends it. A failed Mocha `after` hook comes after its test
-        and folds into it; a root `after all` hook, outside any suite, fails after every file, so
-        the test it names keeps its live result. A caller that stops iterating stops the run."""
+        later line may still fold into one. Mocha gives no such line, but once the root-level
+        tests of every file have run it runs each file's suites in turn, so a line from another
+        file ends the file's results so far; a failed Mocha `after` hook comes right after its
+        suite's tests and folds into one of them. A caller that stops iterating stops the run."""
         live.touch()
         cmd = Command(cmd.argv, cmd.cwd, cmd.report, cmd.coverage_dir, {**cmd.env, "CODEITHAX_JS_LIVE": str(live)})
         closed = threading.Event()

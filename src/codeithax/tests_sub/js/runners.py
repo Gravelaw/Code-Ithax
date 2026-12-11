@@ -306,7 +306,8 @@ class Mocha(JsRunner):
                 raise RunnerMissing(
                     "neither c8 nor nyc is installed in this project, so Mocha has no coverage"
                 ) from None
-            tool = [*nyc, "--reporter=json", f"--report-dir={cov}", f"--temp-dir={scratch / 'nyc'}"]
+            # Without --no-cache nyc keeps instrumented copies in the project's node_modules/.cache.
+            tool = [*nyc, "--no-cache", "--reporter=json", f"--report-dir={cov}", f"--temp-dir={scratch / 'nyc'}"]
         return Command([*tool, *cmd.argv], project.root, report=cmd.report, coverage_dir=cov)
 
     def all_results(self, data: Any, project: SubProject) -> list[TestResult]:
@@ -385,11 +386,12 @@ class Teardown(TestResult):
 
 def _teardown(hook: TestResult, ran: Sequence[str]) -> Teardown | None:
     """For a failed Mocha `after each`/`after all` hook, the test it ran after, as a `Teardown`
-    with the hook's error. `ran` is the test IDs that ran, in order. The hook's title names a
-    test (`... hook for "t"`) but not where: an inherited `afterEach` names a test of a nested
-    suite, and an `after all` names its suite's last test even when a name filter kept that
-    test from running. So the test is the last one that ran inside the hook's suite with that
-    name, else the last one that ran inside the suite."""
+    with the hook's error. `ran` is the test IDs that ran, in order. An `after all` runs after
+    its suite's last test, nested suites included, so it goes to the last test that ran inside
+    the suite (its title names the suite's last direct test, which may have run earlier, or not
+    at all under a name filter). An `after each` runs after the test its title names, which
+    may sit in a nested suite: the last one that ran inside the suite with that name. A root
+    `after all`, outside any suite, has no file in Mocha's output and is not given to a test."""
     file, _, title = hook.test_id.partition("::")
     m = _HOOK.match(title)
     if hook.status != "failed" or m is None or m.group(2) != "after":
@@ -397,7 +399,8 @@ def _teardown(hook: TestResult, ran: Sequence[str]) -> Teardown | None:
     prefix = f"{file}::{m.group(1)} " if m.group(1) else f"{file}::"
     inside = [t for t in ran if t.startswith(prefix) and not _HOOK.match(t.partition("::")[2])]
     name = m.group(3)
-    named = [t for t in inside if name is not None and (t == prefix + name or t.endswith(" " + name))]
+    each = '"after each"' in title
+    named = [t for t in inside if each and name is not None and (t == prefix + name or t.endswith(" " + name))]
     candidates = named or inside
     if not candidates:
         return None

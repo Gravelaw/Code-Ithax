@@ -399,15 +399,16 @@ def test_mocha_teardowns_after_a_nested_suite_or_a_failing_test_give_one_result_
     fake: Callable[..., Fake],
 ) -> None:
     # Real Mocha 12 (project/mh/nested.spec.js): B's `after` names its last direct test "B y",
-    # but fails after the nested "B C z"; "A x" fails, then its afterEach fails too.
+    # but runs, and fails, after the nested "B C z", which gets it; "A x" fails, then its
+    # afterEach fails too.
     f = "mh/nested.spec.js"
     cases = [Case(id=f"{f}::{t}", framework="mocha", file=f, name=t) for t in ("B y", "B C z", "A x")]
     for live in ("live-mocha-nested.jsonl", None):  # the live path, then the report alone
         fake("mocha-nested.json", live=live)
         got = {r.test_id.split("::")[1]: (r.status, r.message) for r in MochaAdapter().run(PROJ, cases, RunOptions())}
         assert got == {
-            "B y": ("error", 'B "after all" hook for "y": after all broke'),
-            "B C z": ("passed", None),
+            "B y": ("passed", None),
+            "B C z": ("error", 'B "after all" hook for "y": after all broke'),
             "A x": ("error", 'own failure\nA "after each" hook for "x": teardown broke'),
         }, live
 
