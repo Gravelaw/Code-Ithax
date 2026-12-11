@@ -153,10 +153,11 @@ combined graph and code view in the browser app (ADPT-06, #97).
    (STATS-07 web) is built too, and the Overview by module cluster (ADPT-01 web: a Clusters level,
    each cluster opening on all its files, renamed or pinned there), and the Notes screen with a
    symbol's Notes tab (NOTE-01, -03, -04, -06 web: add, edit, resolve, delete, filters, needs review, sharing through git). The Agent
-   requests prompt shows the note an agent's `add_note` would write. Next: note markers on graph
-   nodes, tree rows and code lines (NOTE-05), and moving a note to another symbol (NOTE-01).
+   requests prompt shows the note an agent's `add_note` would write. Note markers on the Explorer's
+   tree rows, Focus graph nodes and code lines (NOTE-05 web) are built. Next: moving a note to
+   another symbol (NOTE-01).
 2. Custom node labels, colours and tooltips (ADPT-07) and bookmarks (ADPT-08): the backend's REST
-   (`/node-styles`, `/bookmarks`; ADR-48) is in review; then node colours and labels on graph nodes,
+   (`/node-styles`, `/bookmarks`; ADR-48) is on main; next, node colours and labels on graph nodes,
    tooltips, and a Bookmarks list with categories.
 
 ## Repository layout

@@ -175,6 +175,15 @@
   user-select: none;
   font-variant-numeric: tabular-nums;
 }
+/* Note markers (NOTE-05) in a gutter after the line numbers. */
+.cx-source-mark {
+  display: inline-block;
+  width: 4ch;
+  user-select: none;
+}
+.cx-source-mark .cx-note-mark {
+  margin-left: 0;
+}
 .cx-banner {
   padding: 10px 12px;
   border-radius: var(--radius-lg);

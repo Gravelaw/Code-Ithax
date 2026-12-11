@@ -8,6 +8,7 @@ import { disputedParam, type Filters, kindsParam, listNarrowed, showsSymbol } fr
 import { type Anchor, boxKey, classKey, collapse, layout, SIZE } from "./focus/layout.ts";
 import "../overview/overview.css";
 import "./focus/focus.css";
+import { type Mark, markWords, NoteMark, useNoteMarks } from "../notes/marks.tsx";
 
 type Focus = components["schemas"]["FocusGraphOut"];
 type Hops = "1" | "2" | "3";
@@ -135,6 +136,7 @@ export function FocusGraph({
   code?: { shown: boolean; onChange: (shown: boolean) => void };
 }) {
   const api = useApi();
+  const marks = useNoteMarks(ws);
   const [hops, setHops] = useState<Hops>("1"); // Screens.md: the focus graph opens at 1 step
   const [asTable, setAsTable] = useState(false);
   // Folded file boxes (VIEW-04, ADR-31), kept for the symbol in focus and dropped when another is, so
@@ -374,12 +376,15 @@ export function FocusGraph({
                   <button
                     type="button"
                     className={n.id === f?.root ? "cx-fnode cx-fnode-root" : "cx-fnode"}
-                    aria-label={`${n.kind} ${n.name} in ${n.path}${n.id === f?.root ? " (in focus)" : ""}`}
+                    aria-label={`${n.kind} ${n.name} in ${n.path}${n.id === f?.root ? " (in focus)" : ""}${
+                      marks.symbols.has(n.id) ? `, ${markWords(marks.symbols.get(n.id) as Mark)}` : ""
+                    }`}
                     aria-current={n.id === f?.root ? "true" : undefined}
                     title={n.id}
                     onClick={() => n.id !== f?.root && onSelect(n.id)}
                   >
                     <span className="cx-kind-tag">{n.kind}</span> <span className="cx-mono">{n.name}</span>
+                    <NoteMark mark={marks.symbols.get(n.id)} />
                   </button>
                 </foreignObject>
               ))}

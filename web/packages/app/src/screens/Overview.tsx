@@ -107,11 +107,20 @@ export function OverviewScreen() {
   const named = (graph.data?.nodes ?? []).filter((n) => n.name);
   const uses = new Map<string, number>();
   for (const n of named) uses.set(n.name as string, (uses.get(n.name as string) ?? 0) + 1);
+  const where = (n: (typeof named)[number]) => n.folder || "project root";
+  const pairs = new Map<string, number>();
+  for (const n of named) pairs.set(`${n.name}\n${where(n)}`, (pairs.get(`${n.name}\n${where(n)}`) ?? 0) + 1);
+  // Clusters that share their folder too are numbered, in the server's order (largest first).
+  const seen = new Map<string, number>();
   const names = new Map(
-    named.map((n) => [
-      n.id,
-      (uses.get(n.name as string) ?? 0) > 1 ? `${n.name} (${n.folder || "project root"})` : (n.name as string),
-    ]),
+    named.map((n) => {
+      if ((uses.get(n.name as string) ?? 0) < 2) return [n.id, n.name as string];
+      const pair = `${n.name}\n${where(n)}`;
+      const of = pairs.get(pair) ?? 1;
+      const k = (seen.get(pair) ?? 0) + 1;
+      seen.set(pair, k);
+      return [n.id, of > 1 ? `${n.name} (${where(n)}, ${k} of ${of})` : `${n.name} (${where(n)})`];
+    }),
   );
   const folderOf = new Map((graph.data?.nodes ?? []).map((n) => [n.id, n.folder ?? ""]));
   const label = (id: string) => names.get(id) ?? relative(id, prefix);
