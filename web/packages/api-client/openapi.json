@@ -3316,6 +3316,107 @@
         ],
         "type": "object"
       },
+      "SuspectOut": {
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "on_path": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/SuspectReasonOut"
+            },
+            "type": "array"
+          },
+          "score": {
+            "type": "number"
+          },
+          "symbol_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol_id",
+          "name",
+          "kind",
+          "path",
+          "line",
+          "on_path",
+          "score",
+          "reasons"
+        ],
+        "type": "object"
+      },
+      "SuspectReasonOut": {
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "signal": {
+            "type": "string"
+          },
+          "tests": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "value": {
+            "type": "number"
+          },
+          "weight": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "signal",
+          "value",
+          "weight",
+          "detail"
+        ],
+        "type": "object"
+      },
+      "SuspectsOut": {
+        "properties": {
+          "error_id": {
+            "type": "string"
+          },
+          "failing_tests": {
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SuspectOut"
+            },
+            "type": "array"
+          },
+          "weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "error_id",
+          "failing_tests",
+          "weights",
+          "items"
+        ],
+        "type": "object"
+      },
       "SymbolBlockOut": {
         "properties": {
           "end_line": {
@@ -4059,6 +4160,12 @@
           },
           "source": {
             "type": "string"
+          },
+          "suspects": {
+            "items": {
+              "$ref": "#/components/schemas/SuspectOut"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -4074,7 +4181,8 @@
           "count",
           "raw_trace",
           "frames",
-          "repeated"
+          "repeated",
+          "suspects"
         ],
         "type": "object"
       },
@@ -5254,6 +5362,62 @@
           }
         },
         "summary": "Get Error"
+      }
+    },
+    "/api/v1/ws/{ws}/errors/{error_id}/suspects": {
+      "get": {
+        "description": "The symbols likeliest to have caused an error, highest score first, each with the signals behind\nits score: pass and fail coverage, distance from the raising frame, recent change, data written\nand read at the raising line, no tests (TRACE-05, ADR-52). Computed when asked.",
+        "operationId": "error_suspects_api_v1_ws__ws__errors__error_id__suspects_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "error_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuspectsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Error Suspects"
       }
     },
     "/api/v1/ws/{ws}/files": {

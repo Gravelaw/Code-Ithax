@@ -77,15 +77,15 @@ The indexer turns source files into symbols and edges in eight steps. Steps 3 to
 
 ```python
 class LanguageAdapter(Protocol):
-    lang_id: str  # "py", "js", "ts", "cpp"
-    file_globs: list[str]  # ["*.py"], ["*.ts", "*.tsx"], ...
+    lang_id: str                      # "py", "js", "ts", "cpp"
+    file_globs: list[str]             # ["*.py"], ["*.ts", "*.tsx"], ...
 
     def detect_projects(self, root: Path) -> list[SubProject]: ...
     def extract(self, path: str, tree: Tree, src: bytes) -> FileFacts: ...
     def build_import_table(self, facts: FileFacts, project: SubProject) -> ImportTable: ...
     def resolve(self, ref: UnresolvedRef, ctx: ResolveContext) -> list[EdgeCandidate]: ...
     def symbol_id(self, path: str, qualname: str, extra: str | None) -> str: ...
-    def precise_indexers(self) -> list[PreciseIndexer]: ...  # Jedi, SCIP, LSP
+    def precise_indexers(self) -> list[PreciseIndexer]: ...   # Jedi, SCIP, LSP
 ```
 
 FileFacts holds definitions, unresolved references, imports, blocks and test markers for one file. It has no database code, so adapters are easy to test with fixture files.
@@ -288,17 +288,12 @@ The test subsystem discovers tests, runs them, and links them to code from two s
 
 ```python
 class TestAdapter(Protocol):
-    framework: str  # "pytest", "vitest", "gtest", ...
-
+    framework: str                                    # "pytest", "vitest", "gtest", ...
     def detect(self, project: SubProject) -> bool: ...
     def discover(self, project: SubProject) -> list[TestCase]: ...
     def run(self, project: SubProject, tests: list[TestCase], opts: RunOptions) -> Iterator[TestResult]: ...  # ADR-32
-    def run_with_coverage(
-        self, project: SubProject, test: TestCase, opts: RunOptions
-    ) -> CoverageData | None: ...  # {file: [lines]}
-    def batch_coverage(
-        self, project: SubProject, tests: list[TestCase], opts: RunOptions
-    ) -> dict[str, CoverageData] | None: ...
+    def run_with_coverage(self, project: SubProject, test: TestCase, opts: RunOptions) -> CoverageData | None: ...  # {file: [lines]}
+    def batch_coverage(self, project: SubProject, tests: list[TestCase], opts: RunOptions) -> dict[str, CoverageData] | None: ...
 ```
 
 Every framework Code-Ithax drives is in one registry (`services/testing.py`): pytest, in the Python environment found for the project, the JavaScript lane's Vitest, Jest and Mocha, and the C++ lane's GoogleTest, Catch2 and CTest (on a CMake sub-project of the workspace folder; each finds its build folder from `compile_commands.json`). A discovery job asks each one's `detect` and discovers with every framework the project uses; a framework it no longer uses has its stored tests removed. A full run runs every used framework in turn; a run of chosen tests gives each framework only its own (a stored id starts with its framework). A framework that cannot discover or run at all (no runner, a broken config) fails a discovery or a full run, naming it, after the others are stored or have run; its earlier discovery stays. pytest without a Python environment is the exception: it is left out (its tests kept) when another framework is used, and the job fails with cause `environment` when none is. In a run of chosen tests, the chosen tests of a framework that cannot run (pytest without an environment included) are stored as `error` with the reason and the others still run. A cancelled discovery stops after the framework it was in and stores nothing from it, so every framework keeps its tests. Adapters are made afresh per job; before a run of chosen tests a JavaScript adapter is given the stored discovery (`remember`), so broken files stay out of the run and a `test.each` template never takes a sibling's result. The job result lists the frameworks used with their counts. A pytest test found before the index had its symbol still counts for test status: its node id names the symbol. A chosen test reaches its adapter with its stored parameters (a C++ test's executable). A C++ test counts for status as the innermost symbol around its reported line, its `TEST` macro (ADR-33 addendum).
@@ -452,7 +447,8 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/stats?group\_by=&path=&rev= | Project statistics |
 | GET /ws/{ws}/stats/trend?limit= | Stats snapshots, one per commit, oldest first: `app` and `tests` totals, `symbols`, `test_counts`, `functions`, `tested`, `function_share`, `line_share` (STATS-08, ADR-42; MCP `get_stats_trend`) |
 | GET /ws/{ws}/stats/health?prefix=&limit= | Health counts under a folder or file: `cycles` (import cycles between files), `unused` (functions and methods nothing uses), `unreadable` (failed or parse errors), `notes_needing_review` (STATS-07, ADR-44; MCP `get_project_health`) |
-| POST /ws/{ws}/errors, GET /ws/{ws}/errors, GET, DELETE /ws/{ws}/errors/{id} | Submit a trace `{trace, source}` (201; 400 when it holds no traceback): its frames mapped to symbols (`state` mapped, unmapped or library; `edge_from_caller`), secrets redacted, a repeat of the same path counted on the stored error (`repeated`, `count`); list errors last seen first; read one with its frames; delete one (TRACE-02, -03, -10, -11; ADR-50; MCP `trace_error`; `error.traced` events). Suspects and hypotheses come later |
+| POST /ws/{ws}/errors, GET /ws/{ws}/errors, GET, DELETE /ws/{ws}/errors/{id} | Submit a trace `{trace, source}` (201; 400 when it holds no traceback): its frames mapped to symbols (`state` mapped, unmapped or library; `edge_from_caller`), secrets redacted, a repeat of the same path counted on the stored error (`repeated`, `count`); list errors last seen first; read one with its frames; delete one (TRACE-02, -03, -10, -11; ADR-50; MCP `trace_error`; `error.traced` events). POST also returns the top 5 `suspects` (TRACE-05, ADR-52). Hypotheses come later |
+| GET /ws/{ws}/errors/{id}/suspects | The error's suspects, highest score first (`limit` 1 to 50, default 20), each with its reasons: signal, value, weight, detail, and for coverage the failing tests that ran it (TRACE-05, ADR-52). `POST /errors` returns the first five as `suspects` |
 | POST /ws/{ws}/errors/{id}/explain, POST /ws/{ws}/errors/{id}/checks | LLM explanation on request; run a hypothesis check |
 | POST /ws/{ws}/summaries, GET /ws/{ws}/summaries/{id} | Start an LLM summary on request; read the draft for review |
 | GET /ws/{ws}/clusters, PATCH /ws/{ws}/clusters/{id}, GET /ws/{ws}/flows?kind=&prefix=&limit=&offset=, GET /ws/{ws}/flows/trace?entry=\|id=&depth=&min_confidence=&kinds=&limit= | Module clusters (ADR-43; MCP `list_clusters`), a user's rename or pin of one (ADR-47); entry points (main, cli, route, test) and execution flows from an entry point or through a symbol, with steps `covered` and calls `observed` (ADPT-02, ADR-51; MCP `list_entry_points`, `trace_flow`) |
@@ -491,9 +487,9 @@ Error tracing joins four things the index already holds: the stack trace (what h
 
 1. **Intake.** Failing tests and block runs send their errors automatically. Users paste traces in the Errors screen; agents send them with trace\_error.
 2. **Parse.** One parser per format, in `codeithax.errors` (facts only, like the adapters): Python tracebacks (including chained exceptions; and pytest failure reports, long and short; built, ADR-50), Node and V8 stacks (built without source maps, ADR-50 addendum; source maps for compiled TypeScript to come), C++ sanitizer reports and gdb or lldb backtraces (built, ADR-50 addendum 2; names as the tools print them, demangled; demangling a mangled name with llvm-cxxfilt to come).
-3. **Map frames.** Each frame's file and line map to the innermost symbol whose span contains them; when that symbol is not the function the frame names, the file's one symbol of that name (a trace from an older version of the file). Paths from containers and CI are normalised to the workspace: a path under the root, else the longest indexed path the frame's path ends with. Library frames (installed packages, the standard library, `<frozen ...>`) stay in the path, greyed out; a project file the index does not hold is unmapped. Notebook frames map through the cell line map. Built for Python (ADR-50).
+3. **Map frames.** Each frame's file and line map to the innermost symbol whose span contains them; when that symbol is not the function the frame names, the file's one symbol of that name (a trace from an older version of the file). Paths from containers and CI are normalised to the workspace: a path under the root, else the longest indexed path the frame's path ends with. A bare file name (lldb prints only that) maps to the one indexed file of that name. Library frames (installed packages, the standard library, `<frozen ...>`, C and C++ system files outside the workspace, ADR-50 addendum 2) stay in the path, greyed out; a project file the index does not hold is unmapped. Notebook frames map through the cell line map. Built for Python (ADR-50).
 4. **Build the path.** Consecutive project frames become path steps. A step that matches a call edge confirms it as runtime evidence; a step with no edge adds a new runtime edge.
-5. **Rank suspects.** Every symbol on the path, plus symbols that wrote data read at the failing line, gets a score with reasons (see below).
+5. **Rank suspects.** Every symbol on the path, plus symbols that wrote data read at the failing line, gets a score with reasons (see below). Built, ADR-52: computed when asked, from the index, the tests' last results and the history as they are then, so the `suspects` table is not written.
 6. **Explain, on request.** The LLM gets the redacted error message, the path, the code of the top suspects and their recent diffs. It returns hypotheses, each with a proposed check.
 7. **Confirm.** Each check runs as a block-runner case or a generated test through the job runner. A hypothesis is marked confirmed only when its check reproduces the error, and ruled out when it does not.
 
@@ -511,11 +507,11 @@ Error tracing joins four things the index already holds: the stack trace (what h
 \text{Ochiai}(s) = \frac{f(s)}{\sqrt{F \cdot \left(f(s) + p(s)\right)}}
 ```
 
-Here f(s) is the number of failing tests that ran symbol s, p(s) the number of passing tests that ran it, and F the total number of failing tests. Weights for each signal are configurable, and each suspect keeps the signals behind its score so the UI can show them as reasons.
+Here f(s) is the number of failing tests that ran symbol s, p(s) the number of passing tests that ran it, and F the total number of failing tests. Each suspect keeps the signals behind its score so the UI can show them as reasons. The weights are fixed for now (coverage 0.4, distance 0.25, recent change 0.15, data written 0.15, no tests 0.05; ADR-52); per-workspace weights come with the settings screen.
 
 ### Storage and display
 
-- Errors, frames, suspects and hypotheses live in four tables (see the schema). Repeated errors with the same path fingerprint are grouped.
+- Errors and frames live in their own tables (see the schema). Suspects are computed on request and not stored (ADR-52); the `suspects` table stays unwritten. Repeated errors with the same path fingerprint are grouped.
 - The focus graph draws the error path as a highlighted chain from the entry point to the raise point, with suspects ranked beside it.
 
 ## Features adopted from GitNexus and NumbatUI

@@ -27,7 +27,10 @@ _SAN_FRAME = re.compile(r"^\s*#\d+\s+(?:0x[0-9a-fA-F]+(?: in |\s+))?(?P<rest>.+)
 _GDB_FRAME = re.compile(r"^#\d+\s+(?P<addr>0x[0-9a-fA-F]+ in )?(?P<rest>.+)$")
 # "  * frame #5: 0x00005555 b`shop::Box<int>::get(this=0x7ff) const at b.cpp:4:78"
 _LLDB_FRAME = re.compile(r"^\s*(?:\*\s*)?frame #\d+: 0x[0-9a-fA-F]+ (?:(?P<module>[^`\s]+)`)?(?P<rest>.+)$")
-_SIGNAL = re.compile(r"^Program (?:received|terminated with) signal (?P<sig>\w+), (?P<msg>.+?)\.?$")  # gdb
+# gdb: "Program received signal ..." for one thread; "Thread 2 "worker" received signal ..." for several
+_SIGNAL = re.compile(
+    r'^(?:Program|Thread \d+(?: "[^"\n]{0,200}")?) (?:received|terminated with) signal (?P<sig>\w+), (?P<msg>.+?)\.?$'
+)
 _STOP = re.compile(r"stop reason = (?:signal )?(?P<sig>[\w.]+)(?: \((?P<msg>.*)\))?")  # lldb
 _THROW = re.compile(r"^terminate called after throwing an instance of '(?P<type>.+)'$")
 _WHAT = re.compile(r"^\s*what\(\):\s*(?P<msg>.*)$")
@@ -139,10 +142,19 @@ def _frame(rest: str, at: str, module: str | None = None) -> Frame:
     return Frame(lm["file"], int(lm["line"]), _name(text))
 
 
+def _source(file: str) -> bool:
+    """A file as debuggers print it: a path, or a name with an extension ("2024" is neither)."""
+    return "/" in file or "\\" in file or "." in file.lstrip(".")
+
+
 def _gdb_frame(m: re.Match[str]) -> bool:
-    """A gdb frame line has an address, a source location or a library: "#12 Fix the bug" is not one."""
+    """A gdb frame line has an address, a source location or a library: "#12 Fix the bug" and
+    "#1 Release at 2024:12" are not one."""
     rest = m["rest"].rstrip()
-    return bool(m["addr"]) or " from " in rest or bool(_LOC.match(rest.rpartition(" at ")[2]) and " at " in rest)
+    if m["addr"] or " from " in rest:
+        return True
+    head, sep, loc = rest.rpartition(" at ")
+    return bool(sep and head and (lm := _LOC.match(loc)) and _source(lm["file"]))
 
 
 def _runs(lines: list[str], start: int, pattern: re.Pattern[str], at: str) -> list[list[Frame]]:
@@ -178,8 +190,17 @@ def _sanitizer(lines: list[str]) -> ParsedError | None:
             below = i + 1 < len(lines) and len(lines[i + 1]) <= MAX_LINE and _SAN_FRAME.match(lines[i + 1])
             runs = _runs(lines, i + 1, _SAN_FRAME, " ") if below else []
             frames = runs[0] if runs else [Frame(m["file"], int(m["line"]), "")]
-            return ParsedError(f"UndefinedBehaviorSanitizer: {msg.split(':')[0]}", msg, frames)
+            return ParsedError(f"UndefinedBehaviorSanitizer: {_kind(msg)}", msg, frames)
     return None
+
+
+def _kind(msg: str) -> str:
+    """A UBSan message's kind without the values of one run, so repeats group (TRACE-10):
+    "load of misaligned address 0x55d4 for type 'int', ..." -> "load of misaligned address <addr> for
+    type 'int'"; "index 7 out of bounds ..." -> "index <n> out of bounds ..."."""
+    kind = msg.split(":")[0].split(", ")[0][:200]
+    kind = re.sub(r"0x[0-9a-fA-F]+", "<addr>", kind)
+    return re.sub(r"(?<![\w<])-?\d+(?![\w>])", "<n>", kind)
 
 
 def _cause(lines: list[str]) -> tuple[str, str]:
@@ -196,14 +217,32 @@ def _cause(lines: list[str]) -> tuple[str, str]:
     return "backtrace", ""
 
 
+def _crashed(lines: list[str], runs: list[list[Frame]], pattern: re.Pattern[str]) -> list[Frame]:
+    """The stack of the thread that stopped. Both debuggers print the frame they stopped in before the
+    backtrace: gdb on the line after "Program received signal ..." (or "Thread N "name" received signal ..."
+    when the program has several threads), lldb as a run of one frame under
+    "* thread #N, ... stop reason = ...". Of the runs whose innermost frame is that frame, the longest
+    (with "thread apply all bt" or "bt all" each thread is a run); else the longest of all; the last of
+    equals."""
+    stopped: Frame | None = None
+    if pattern is _GDB_FRAME:
+        at = next((i for i, s in enumerate(lines) if len(s) <= MAX_LINE and _SIGNAL.match(s)), None)
+        below = next((s for s in lines[at + 1 :] if s.strip()), "") if at is not None else ""
+        if not below.startswith("#") and len(below) <= MAX_LINE and (m := _GDB_FRAME.match("#0  " + below)):
+            stopped = _frame(m["rest"], " at ") if _gdb_frame(m) else None
+    elif runs and len(runs[0]) == 1 and len(runs) > 1:
+        stopped = runs[0][0]
+    pick = [r for r in runs if stopped is not None and r[-1] == stopped and len(r) > 1] or runs
+    return max(reversed(pick), key=len)
+
+
 def parse(text: str) -> ParsedError | None:
     """The error a pasted sanitizer report or gdb or lldb backtrace shows, or None when it holds none."""
     lines = text.replace("\r\n", "\n").split("\n")
     if (found := _sanitizer(lines)) is not None:
         return found if found.frames else None
     for pattern in (_LLDB_FRAME, _GDB_FRAME):
-        # lldb prints the stopped frame alone before `bt` prints them all: the longest run, the last of equals
         if runs := _runs(lines, 0, pattern, " at "):
             error_type, message = _cause(lines)
-            return ParsedError(error_type, message, max(reversed(runs), key=len))
+            return ParsedError(error_type, message, _crashed(lines, runs, pattern))
     return None
