@@ -1684,8 +1684,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
 - Decision:
   - When an error is traced, each pair of frames next to each other whose symbols are different, whose
     current spans hold the frames' lines and which the frames name (a `<genexpr>`-like frame counts for
-    the function around it as the caller only: as a callee the call went to the lambda), is stored in
-    `observed_calls`
+    the function around it as the caller only: as a callee the call went to the lambda; a `<module>`
+    frame only in module-level code), is stored in `observed_calls`
     under run `error:<id>`, against the files' indexed content hashes, and the runtime edges are synced
     at once. ADR-35's rules then apply: a `calls` edge, resolver `runtime`, confidence high, until either
     file changes. Deleting the error keeps its calls: the call happened, and a test run or another error
@@ -1697,6 +1697,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
   and `edge_from_caller` is true for it from then on. A pasted trace (by a person or an agent) is trusted
   as test runs are. A trace carries no file hashes, so the name and span checks are a heuristic: they
   set aside a trace whose functions have moved or been renamed, but a trace from an older commit in
-  which the function kept its name and lines counts against the current file until it changes. Rules out: evidence from frames
+  which the function kept its name and lines counts against the current file until it changes. Like a test run's calls, a trace's calls mark
+  the flows whose edges they cover as observed (ADR-51), so a pasted trace can confirm a flow. The calls
+  are checked and stored, and the edges synced, under the workspace's index lock, as an index pass is. Rules out: evidence from frames
   separated by library code (a callback through a framework) until the framework's call is known.
 

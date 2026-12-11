@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import traceback
 from collections.abc import Iterator
 from pathlib import Path
@@ -110,6 +111,8 @@ def test_the_path_runs_from_the_entry_to_the_raise_with_callers_data_and_tests(
     assert nodes[CHECKOUT]["line"] == 18  # the call it made
     steps = [(e["src"], e["dst"], e["indexed"], e["kind"]) for e in g["edges"] if e["on_path"]]
     assert steps == [(CHECKOUT, TOTAL, True, "calls"), (TOTAL, PRICE, True, "calls")]
+    # the trace proved both static calls: they are high now (TRACE-08)
+    assert [e["confidence"] for e in g["edges"] if e["on_path"]] == ["high", "high"]
     # around the path: the callers of checkout, RATE that price reads, the tests linked to total and price
     assert {s for s, n in nodes.items() if n["role"] == "caller"} == {REPORT, AUDIT}
     assert {s for s, n in nodes.items() if n["role"] == "data"} == {RATE}
@@ -187,6 +190,30 @@ def test_a_lambda_called_back_is_no_call_to_the_function_around_it(tmp_path: Pat
         assert runtime == {(g, apply), (g, boom)}
     finally:
         services.close()
+
+
+def test_traced_calls_wait_for_an_index_pass_and_module_frames_count_only_in_module_code(
+    proj: tuple[Services, str, Path],
+) -> None:
+    services, wid, calc = proj
+    here = str(calc)
+    ws = services.workspaces.get(wid)
+    # a "<module>" frame whose line now lies in a function is a trace of another version: no call
+    stale = services.trace_error(wid, _frames(calc, (here, 18, "<module>"), (here, 10, "price"), error="E3"))
+    assert _step(services, wid, stale["id"]) == (CHECKOUT, PRICE, False, "trace", None)
+    # the calls are checked and the edges synced under the index lock, never beside an index pass
+    done: list[str] = []
+    with ws.index_lock:
+        t = threading.Thread(
+            target=lambda: done.append(
+                services.trace_error(wid, _frames(calc, (here, 18, "checkout"), (here, 10, "price")))["id"]
+            )
+        )
+        t.start()
+        t.join(0.5)
+        assert t.is_alive() and not done
+    t.join(10)
+    assert _step(services, wid, done[0]) == (CHECKOUT, PRICE, True, "runtime", "high")
 
 
 def test_left_out_frames_break_the_path_instead_of_joining_it(proj: tuple[Services, str, Path]) -> None:

@@ -236,8 +236,9 @@ def trace(ws: Workspace, text: str, source: str = "paste") -> dict[str, Any]:
         "last_seen": now(),
     }
     error_id, repeated = ws.store.record_error(err, redact(text.replace("\r\n", "\n")), frames)
-    if _record_calls(ws, error_id, frames):
-        ws.store.relink_tests()  # the calls become runtime edges now, as after a coverage run
+    with ws.index_lock:  # check and store the calls against one index, and sync edges as a pass does
+        if _record_calls(ws, error_id, frames):
+            ws.store.relink_tests()  # the calls become runtime edges now, as after a coverage run
     return {**get(ws, error_id), "repeated": repeated}
 
 
@@ -250,10 +251,11 @@ def _record_calls(ws: Workspace, error_id: str, frames: list[dict[str, Any]]) ->
     """Keep each call the trace shows between two project symbols as runtime evidence (TRACE-08, ADR-53
     addendum): two frames next to each other, each mapped to a symbol whose current span holds the
     frame's line and that the frame names (a ``<genexpr>``-like frame counts for the function around it
-    as the caller only), which catches most traces of another version of the files (not one where the
-    function kept its name and lines); the callee a different symbol than the caller. Stored like a test
-    run's calls (ADR-35), against the files' indexed content, so an edit to either file retires it, and
-    kept when the error is deleted: the call still happened. Returns how many calls were kept."""
+    as the caller only; ``<module>`` only in module-level code), which catches most traces of another
+    version of the files (not one where the function kept its name and lines); the callee a different
+    symbol than the caller. Called under ``ws.index_lock``. Stored like a test run's calls (ADR-35),
+    against the files' indexed content, so an edit to either file retires it, and kept when the error is
+    deleted: the call still happened. Returns how many calls were kept."""
     syms = {sid: ws.store.get_symbol(sid) for sid in {f["symbol_id"] for f in frames if f["symbol_id"]}}
 
     def placed(f: dict[str, Any], callee: bool) -> Any:
@@ -265,7 +267,9 @@ def _record_calls(ws: Workspace, error_id: str, frames: list[dict[str, Any]]) ->
         # The frame names the function whose lines hold it. A "<lambda>"-like frame stands for the function
         # around it only as a caller: as a callee the call went to the lambda, not to that function.
         same = s.name in (name, last) or (s.name == "constructor" and bool(name))
-        return s if same or (not callee and name.startswith("<")) else None
+        if not callee and name.startswith("<"):  # a "<module>" frame must lie in the module's own code
+            same = s.kind == "module" if name == "<module>" else True
+        return s if same else None
 
     calls: list[tuple[str, int, str, int, str, int, str]] = []
     for a, b in pairwise(frames):
