@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import sys
 import threading
+from array import array
 from collections.abc import Collection, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -981,38 +983,66 @@ class Store:
         return resolved
 
     def _link_tests(self, c: sqlite3.Connection) -> None:
-        """Bring the ``tests`` edges in line with what the index implies now (``store.test_links``): only
-        the evidence that changed is written, so an unchanged link keeps its edge."""
-        want = wanted_links(c)
+        """Bring the ``tests`` edges in line with what the index implies now (``store.test_links``), and the
+        ``covers`` edges with the stored coverage (ADR-34): only the evidence that changed is written, so
+        an unchanged link keeps its edge."""
+        self._sync_edges(c, EdgeKind.TESTS, wanted_links(c))
+        self._sync_edges(c, EdgeKind.COVERS, self._wanted_covers(c))
+        self._refresh_edges(c)
+
+    def _sync_edges(self, c: sqlite3.Connection, kind: EdgeKind, want: set[tuple[int, int, int, int, int]]) -> None:
         have: dict[tuple[int, int, int, int, int], int] = {}
         for rowid, *key in c.execute(
             """SELECT ev.rowid, e.src, e.dst, ev.resolver, ev.confidence, ev.file_id FROM idx.edges e
                JOIN idx.edge_evidence ev ON ev.edge_id=e.id WHERE e.kind=?""",
-            (int(EdgeKind.TESTS),),
+            (int(kind),),
         ):
             have[(int(key[0]), int(key[1]), int(key[2]), int(key[3]), int(key[4] or 0))] = int(rowid)
         c.executemany("DELETE FROM idx.edge_evidence WHERE rowid=?", [(r,) for k, r in have.items() if k not in want])
         for src, dst, resolver, conf, file_id in want - have.keys():
-            self._add_evidence(
-                c, src, dst, EdgeKind.TESTS, Resolver(resolver), Confidence(conf), file_id, None, None, None
-            )
-        self._refresh_edges(c)
+            self._add_evidence(c, src, dst, kind, Resolver(resolver), Confidence(conf), file_id, None, None, None)
+
+    @staticmethod
+    def _wanted_covers(c: sqlite3.Connection) -> set[tuple[int, int, int, int, int]]:
+        """A ``covers`` link, high, from each discovered test to each symbol its coverage ran (ADR-34): from
+        the test's own symbol, or its file's module when it has none (JavaScript tests, a test stored
+        before the index had it). Rows of tests no longer discovered, or of symbols the index no longer
+        has, give nothing."""
+        rows = c.execute(
+            f"""SELECT COALESCE(ts.sid, tm.sid), cs.sid, tf.id
+                FROM coverage_links cl JOIN tests t ON t.id=cl.test_id
+                JOIN idx.strs cstr ON cstr.s=cl.symbol_id JOIN idx.symbols cs ON cs.sid=cstr.id
+                JOIN idx.strs fp ON fp.s=t.file JOIN idx.files tf ON tf.path_sid=fp.id
+                LEFT JOIN idx.strs tstr ON tstr.s=t.symbol_id LEFT JOIN idx.symbols ts ON ts.sid=tstr.id
+                LEFT JOIN idx.symbols tm ON tm.file_id=tf.id AND tm.kind={int(SymbolKind.MODULE)}"""
+        )
+        return {
+            (int(src), int(dst), int(Resolver.COVERAGE), int(Confidence.HIGH), int(fid))
+            for src, dst, fid in rows
+            if src is not None and src != dst
+        }
 
     def relink_tests(self) -> None:
         """Link tests to code again, after a precise indexer confirmed or disputed calls."""
         with self.tx() as c:
             self._link_tests(c)
 
-    def test_links(self, symbol_id: str | None = None) -> list[tuple[str, str, str, str]]:
-        """``tests`` edges as (test symbol, its file, code symbol, confidence), all or into one symbol."""
-        sql = """SELECT a.s, fp.s, b.s, e.confidence FROM idx.edges e JOIN idx.strs a ON a.id=e.src
-                   JOIN idx.strs b ON b.id=e.dst JOIN idx.symbols s ON s.sid=e.src
-                   JOIN idx.files f ON f.id=s.file_id JOIN idx.strs fp ON fp.id=f.path_sid WHERE e.kind=?"""
-        params: list[object] = [int(EdgeKind.TESTS)]
+    def test_links(self, symbol_id: str | None = None) -> list[tuple[str, str, str, str, str]]:
+        """``tests`` and ``covers`` edges as (test symbol, its file, code symbol, confidence, link type), all
+        or into one symbol. The link type is ``coverage`` for a ``covers`` edge, ``naming`` for a link
+        by name only, else ``static``."""
+        sql = """SELECT a.s, fp.s, b.s, e.confidence, e.kind, e.resolver FROM idx.edges e
+                   JOIN idx.strs a ON a.id=e.src JOIN idx.strs b ON b.id=e.dst JOIN idx.symbols s ON s.sid=e.src
+                   JOIN idx.files f ON f.id=s.file_id JOIN idx.strs fp ON fp.id=f.path_sid WHERE e.kind IN (?, ?)"""
+        params: list[object] = [int(EdgeKind.TESTS), int(EdgeKind.COVERS)]
         if symbol_id is not None:
             sql += " AND e.dst=(SELECT id FROM idx.strs WHERE s=?)"
             params.append(symbol_id)
-        return [(r[0], r[1], r[2], Confidence(r[3]).name.lower()) for r in self._read(sql, params)]
+        out = []
+        for r in self._read(sql, params):
+            how = "coverage" if r[4] == EdgeKind.COVERS else "naming" if r[5] == Resolver.NAMING else "static"
+            out.append((r[0], r[1], r[2], Confidence(r[3]).name.lower(), how))
+        return out
 
     def _settle_cpp(self, c: sqlite3.Connection) -> None:
         """What a C++ file cannot know alone, decided again on every pass from the index as it is, so an
@@ -1543,6 +1573,51 @@ class Store:
             )
 
     # The last result is the last one written: rowids only grow, and INSERT OR REPLACE gives a new one.
+    def symbol_spans(self, paths: Collection[str]) -> dict[str, list[tuple[str, int, int]]]:
+        """Every symbol of the given files, modules included, as (id, start line, end line), by path."""
+        rows = self._read(
+            """SELECT fp.s, si.s, sy.start_line, sy.end_line FROM idx.symbols sy
+               JOIN idx.strs si ON si.id=sy.sid JOIN idx.files f ON f.id=sy.file_id
+               JOIN idx.strs fp ON fp.id=f.path_sid WHERE fp.s IN (SELECT value FROM json_each(?))""",
+            (json.dumps(sorted(paths)),),
+        )
+        out: dict[str, list[tuple[str, int, int]]] = {}
+        for r in rows:
+            out.setdefault(r[0], []).append((r[1], r[2], r[3]))
+        return out
+
+    def replace_coverage(self, test_id: str, run_id: str, links: Sequence[tuple[str, list[int], float]]) -> None:
+        """Replace one test's coverage (TEST-03, ADR-34): the lines it ran in each symbol, and the share of
+        the symbol's lines that is."""
+        with self.tx() as c:
+            c.execute("DELETE FROM coverage_links WHERE test_id=?", (test_id,))
+            c.executemany(
+                "INSERT INTO coverage_links(test_id, symbol_id, lines, line_ratio, run_id) VALUES (?,?,?,?,?)",
+                [(test_id, sid, pack_lines(lines), ratio, run_id) for sid, lines, ratio in links],
+            )
+
+    def coverage_pairs(self, symbol_id: str | None = None, test_id: str | None = None) -> list[tuple[str, str]]:
+        """(test id, symbol id) for each stored coverage row of a discovered test and an indexed symbol,
+        all or for one symbol or one test: coverage is per test, never widened to its file."""
+        sql = """SELECT cl.test_id, cl.symbol_id FROM coverage_links cl JOIN tests t ON t.id=cl.test_id
+                 JOIN idx.strs s ON s.s=cl.symbol_id JOIN idx.symbols sy ON sy.sid=s.id WHERE 1=1"""
+        params: list[str] = []
+        if symbol_id is not None:
+            sql += " AND cl.symbol_id=?"
+            params.append(symbol_id)
+        if test_id is not None:
+            sql += " AND cl.test_id=?"
+            params.append(test_id)
+        return [(r[0], r[1]) for r in self._read(sql, params)]
+
+    def coverage_of(self, test_id: str) -> list[tuple[str, list[int], float, str]]:
+        """One test's coverage as (symbol id, lines, line ratio, run id), by symbol id."""
+        rows = self._read(
+            "SELECT symbol_id, lines, line_ratio, run_id FROM coverage_links WHERE test_id=? ORDER BY symbol_id",
+            (test_id,),
+        )
+        return [(r[0], unpack_lines(r[1]), float(r[2]), r[3]) for r in rows]
+
     _LAST_RUN = "(SELECT {col} FROM test_runs r WHERE r.test_id=t.id ORDER BY r.rowid DESC LIMIT 1)"
 
     def tests(
@@ -1605,3 +1680,19 @@ class Store:
                 "INSERT INTO settings(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                 (key, value),
             )
+
+
+def pack_lines(lines: Iterable[int]) -> bytes:
+    """Sorted line numbers as little-endian unsigned 32-bit integers (ADR-34)."""
+    a = array("I", sorted(set(lines)))
+    if sys.byteorder == "big":
+        a.byteswap()
+    return a.tobytes()
+
+
+def unpack_lines(blob: bytes) -> list[int]:
+    a = array("I")
+    a.frombytes(blob)
+    if sys.byteorder == "big":
+        a.byteswap()
+    return a.tolist()

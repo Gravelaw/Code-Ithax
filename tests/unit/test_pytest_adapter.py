@@ -306,3 +306,87 @@ def test_a_long_selection_runs_only_the_chosen_tests(tmp_path: Path, monkeypatch
     tests = [Case("test_calc.py::test_add", "pytest", ""), Case("test_calc.py::TestCalc::test_zero", "pytest", "")]
     got = {r.test_id: r.status for r in adapter.run(SubProject(root, ".", "python"), tests, RunOptions())}
     assert got == {"test_calc.py::test_add": "passed", "test_calc.py::TestCalc::test_zero": "passed"}
+
+
+SHAPES = """from calc import add
+
+
+def double(x):
+    return add(x, x)
+
+
+def unused():
+    return 0
+"""
+
+
+def test_per_test_coverage_from_one_run(tmp_path: Path) -> None:
+    root = make_project(tmp_path / "p")
+    (root / "shapes.py").write_text(SHAPES)
+    (root / "test_shapes.py").write_text(
+        "import pytest\nfrom shapes import double\n\n\n@pytest.fixture\ndef two():\n    return double(1)\n\n\n"
+        "def test_double(two):\n    assert two == 2\n\n\ndef test_three(three):\n    assert three == 3\n"
+    )
+    (root / "conftest.py").write_text("import pytest\n\n\n@pytest.fixture\ndef three():\n    return 3\n")
+    (root / "tests").mkdir()
+    (root / "tests" / "helpers.py").write_text("def one():\n    return 1\n")
+    (root / "test_helped.py").write_text(
+        "import sys\nsys.path.insert(0, 'tests')\nfrom helpers import one\n\n\ndef test_one():\n    assert one() == 1\n"
+    )
+    project = SubProject(root, ".", "python")
+    adapter = PytestAdapter(venv_python(root))
+    got = adapter.batch_coverage(project, [], RunOptions())
+    assert got is not None
+    assert got["test_calc.py::test_add"] == {"calc.py": [2]}  # `def add` ran at import time: no test's
+    assert got["test_calc.py::TestCalc::test_later"] == {}  # skipped: ran no project code
+    # A fixture's code counts for the test that used it; test files are never in the coverage.
+    assert got["test_shapes.py::test_double"] == {"calc.py": [2], "shapes.py": [5]}
+    assert got["test_shapes.py::test_three"] == {}  # a conftest fixture is test code
+    assert got["test_helped.py::test_one"] == {}  # so is a helper under tests/
+    assert "test_broken.py" not in got and not (root / ".coverage").exists()
+    double = Case("test_shapes.py::test_double", "pytest", "test_shapes.py")
+    assert adapter.run_with_coverage(project, double, RunOptions()) == {"calc.py": [2], "shapes.py": [5]}
+    nope = Case("test_calc.py::nope", "pytest", "test_calc.py")
+    assert adapter.run_with_coverage(project, nope, RunOptions()) is None
+    assert isinstance(adapter, Adapter)
+
+
+def test_coverage_needs_coverage_py_in_the_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = make_project(tmp_path / "p")
+    block = tmp_path / "block" / "coverage"
+    block.mkdir(parents=True)
+    (block / "__init__.py").write_text("raise ImportError('not here')\n")  # found first on PYTHONPATH
+    monkeypatch.setenv("PYTHONPATH", str(block.parent))
+    adapter = PytestAdapter(venv_python(root))
+    with pytest.raises(RuntimeError, match=r"coverage\.py is not installed"):
+        adapter.batch_coverage(SubProject(root, ".", "python"), [], RunOptions())
+    monkeypatch.delenv("PYTHONPATH")
+    (root / "conftest.py").write_text("import not_a_module_anywhere\n")  # pytest stops before the plugin starts
+    with pytest.raises(RuntimeError, match=r"(?s)wrote no coverage \(exit \d+\): .*not_a_module_anywhere"):
+        adapter.batch_coverage(SubProject(root, ".", "python"), [], RunOptions())
+
+
+def test_coverage_of_xdist_workers_is_merged(tmp_path: Path) -> None:
+    from codeithax.tests_sub.adapters.pytest_adapter import _coverage
+
+    (tmp_path / "coverage").write_text("")  # the controller ran no test
+    (tmp_path / "coverage.gw0").write_text('{"tests": {"t.py::a": {"m.py": [2, 3]}}}')
+    (tmp_path / "coverage.gw1").write_text('{"tests": {"t.py::b": {"m.py": [3]}, "t.py::a": {"m.py": [1]}}}')
+    assert _coverage(tmp_path) == {"t.py::a": {"m.py": [1, 2, 3]}, "t.py::b": {"m.py": [3]}}
+    (tmp_path / "coverage.gw1").write_text('{"error": "coverage.py is not installed"}')
+    with pytest.raises(RuntimeError, match="not installed"):
+        _coverage(tmp_path)
+    for f in tmp_path.glob("coverage*"):
+        f.write_text("")
+    with pytest.raises(RuntimeError, match="wrote no coverage"):
+        _coverage(tmp_path)
+
+
+def test_a_module_with_doctests_is_still_code_under_test(tmp_path: Path) -> None:
+    root = make_project(tmp_path / "p")
+    (root / "test_broken.py").unlink()
+    (root / "calc.py").write_text('def add(a, b):\n    """>>> add(1, 1)\n    2\n    """\n    return a + b\n')
+    (root / "pytest.ini").write_text("[pytest]\naddopts = --doctest-modules\n")
+    got = PytestAdapter(venv_python(root)).batch_coverage(SubProject(root, ".", "python"), [], RunOptions())
+    assert got is not None and got["test_calc.py::test_add"] == {"calc.py": [5]}
+    assert got["calc.py::calc.add"] == {"calc.py": [5]}  # the doctest ran add too

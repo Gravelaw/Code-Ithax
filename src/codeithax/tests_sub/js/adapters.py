@@ -250,10 +250,12 @@ class JsAdapter:
         except ValueError:
             return None
 
-    def run_with_coverage(self, test: TestCase) -> CoverageData:
-        raise NotImplementedError("use coverage(project, test, opts): the coverage linker passes the project")
+    def run_with_coverage(self, project: SubProject, test: TestCase, opts: RunOptions) -> CoverageData | None:
+        return self.coverage(project, test, opts)  # the TestAdapter name (ADR-32 amendment)
 
-    def batch_coverage(self, tests: list[TestCase]) -> dict[str, CoverageData] | None:
+    def batch_coverage(
+        self, project: SubProject, tests: list[TestCase], opts: RunOptions
+    ) -> dict[str, CoverageData] | None:
         return None  # one process per test (architecture, per-framework commands)
 
 

@@ -645,6 +645,20 @@ an async iterator, while jobs run on worker threads with no event loop.
   are made afresh per job, so before a run of chosen tests an adapter that has `remember(project,
   cases)` (the JavaScript ones) is given the stored discovery: it leaves broken files out and knows
   every test id. A runner program that cannot start (an `OSError`) counts as the framework failing.
+- Amendment 2 (coverage, 2026-12-11): the coverage methods take the project and run options, like
+  `run`: `run_with_coverage(project, test, opts) -> CoverageData | None` (None: no coverage that is
+  this test's alone) and `batch_coverage(project, tests, opts) -> dict[test id, CoverageData] | None`
+  (None: the framework cannot tell tests apart in one run, so the caller asks per test). CoverageData
+  is `{file: [lines]}` relative to the project folder, without test files. pytest measures a batch in
+  one run: our plugin starts the project's own coverage.py, when `CODEITHAX_PYTEST_COVERAGE` names an
+  output file, and switches its dynamic context to each test's node id from setup to teardown; lines
+  run at import time belong to no test, and test code (test files, conftest.py, test folders, by the
+  Python adapter's rule) is left out. The plugin sets `COVERAGE_CORE` to a line tracer (`ctrace`, else
+  `pytrace`): with sys.monitoring, the default on Python 3.14, a line is reported once, to the first
+  test that ran it. This replaces the architecture's `--cov --cov-context=test`
+  plus `coverage json` (two processes, and pytest-cov besides). The project needs coverage.py in its
+  environment; without it the coverage run fails with that reason. A project whose own `addopts`
+  starts pytest-cov runs two coverage tracers; that is not handled.
 - Discovery and runs need workspace trust (ADR-18): the service that calls an adapter checks it when a
   job is asked for and again when it starts; adapters never check it.
 
@@ -697,3 +711,42 @@ treated, how links stay right as files change, and how a status is worked out fr
 - Linking adds a whole-index query to every pass that changed a file. Rules out keeping links in
   state.db: they are derived facts, and the index is the one place that changes with the code.
 - `INDEX_SCHEMA_VERSION` 22 rebuilds older indexes, which have no links.
+
+## ADR-34 Per-test coverage is a job; lines are stored per test and symbol
+
+Status: accepted 2026-12-11 (TEST-03).
+
+**Problem.** Per-test coverage (ADR-32 amendment 2) gives each test's lines per file. Phase 2 has to
+keep that data so it can serve and use it. The data must survive index rebuilds, because measuring it
+reruns the tests. It must follow the code to symbols, and it must stay cheap to store. The
+architecture names Roaring bitmaps, which would add a dependency before any set operation needs it.
+
+**Decision.**
+- `POST /tests/coverage` (test ids, or none for every test) starts a `tests.coverage` job, for trusted
+  workspaces only (ADR-18).
+  - Each framework the project uses measures a batch in one run when it can (`batch_coverage`).
+    Otherwise each test runs alone (`run_with_coverage`).
+  - A framework that cannot run fails the job, naming it, after the others are stored.
+- Each covered line goes to the innermost indexed symbol around it. A module holds the lines
+  outside its functions and classes. Lines in files the index does not have are dropped.
+- A test's links replace its earlier ones in state.db `coverage_links` (test id, symbol id, lines,
+  line ratio, run id). The line ratio is covered lines over the symbol's line span.
+- Lines are stored as sorted little-endian unsigned 32-bit integers, which is lossless and needs no
+  dependency.
+- `GET /tests/coverage?test=` serves one test's lines per symbol. An unknown test gets the problem code
+  `unknown_test` (404), as `/tests/links` now does.
+
+**Consequences.**
+- Coverage is user data, measured at a cost, so it stays across index rebuilds. A symbol whose ID
+  changes loses its coverage until the test is measured again.
+- Coverage is not checked against file hashes yet. A test's coverage is from its last run, even if a
+  file has changed since then.
+- Addendum (covers edges, 2026-12-11): `covers` edges (high, resolver coverage) are derived from
+  these rows on every index pass, after discovery and after a coverage job, as ADR-33 does for `tests`
+  edges, writing only what changed. They run from the test's own symbol, or from its file's module when
+  it has none. Rows of tests no longer discovered give no edge. `/tests/for` and `/tests/links` give
+  each link's types (`static`, `naming`, `coverage`) beside its best confidence. Coverage counts for
+  test status like any other link, but always per test, from its own rows: a `covers` edge from a
+  module (JavaScript tests) is for the graph and is never widened to the other tests of the file.
+- Rules out Roaring bitmaps for now. They replace this encoding when suspect scoring needs set
+  operations, by a state.db migration.

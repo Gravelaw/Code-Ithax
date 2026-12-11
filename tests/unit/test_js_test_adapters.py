@@ -278,6 +278,10 @@ def test_coverage_of_one_test(fake: Callable[..., Fake], tmp_path: Path) -> None
     (tmp_path / "alone.json").write_text(json.dumps(data))
     fake(str(tmp_path / "alone.json"), coverage="coverage-vitest.json")
     assert a.coverage(PROJ, cases[0], RunOptions()) == {"src/geometry.js": [2, 13]}
+    # The TestAdapter name (ADR-32 amendment 2) gives the same; JS runs cannot batch tests.
+    fake(str(tmp_path / "alone.json"), coverage="coverage-vitest.json")
+    assert a.run_with_coverage(PROJ, cases[0], RunOptions()) == {"src/geometry.js": [2, 13]}
+    assert a.batch_coverage(PROJ, cases, RunOptions()) is None
     # Another test ran too: the coverage is not this test's alone.
     fake("vitest-run.json", coverage="coverage-vitest.json")
     assert a.coverage(PROJ, cases[0], RunOptions()) is None

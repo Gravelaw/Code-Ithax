@@ -45,8 +45,10 @@ combined graph and code view in the browser app (ADPT-06, #97).
 1. C++ and JS/TS follow-ups. Done (#96, #101): the #55 review minors in extraction and the name
    fallback; include folders from `compile_commands.json` (angle includes only through them; ADR-29
    addendum 2), self-includes, tsconfig references to configs with other names, the extended-config set
-   read off the watcher thread (IDX-03, IDX-06). In review: GoogleTest, Catch2 and CTest reports,
-   commands and coverage parsers (`tests_sub/cpp/formats.py`); next the C++ TestAdapters that run them.
+   read off the watcher thread (IDX-03, IDX-06); GoogleTest, Catch2 and CTest reports and parsers (#108).
+   In review: the C++ TestAdapters (`tests_sub/cpp/adapters.py`; the backend registry adds
+   `tests_sub.cpp.ADAPTERS` next). Then: a per-workspace build command run before C++ tests (WS-02),
+   Catch2 3.8 reports.
 2. C++ follow-ups after that: `using` declarations and directives; argument counts from an included
    header's declarations; C++ in the dogfood and benchmark scripts, and bounding the per-pass C++ store
    check (`Store._settle_cpp`) to the names a changed file touches once the benchmark measures it.
@@ -60,10 +62,12 @@ combined graph and code view in the browser app (ADPT-06, #97).
    with `/tests`, `/tests/discover`, `/tests/run` and `tests.result` events (#100). Static and
    naming links (`tests` edges, ADR-33) and test status per symbol (`/tests/status`, `/tests/for`,
    #103). A framework registry, so discovery and runs use every adapter the project uses (pytest and
-   the JS lane's Vitest, Jest and Mocha; ADR-32 addendum, #106). In review: `/tests/links` (the symbols
-   a test is linked to) and `test_states` on `/references` and MCP `find_references`, for the
-   frontend's test inspector and Tests filter over References. Next: per-test
-   coverage; call tracing during test runs as evidence that confirms calls; MCP test tools and test
+   the JS lane's Vitest, Jest and Mocha; ADR-32 addendum, #106). `/tests/links` (the symbols a test
+   is linked to) and `test_states` on `/references` and MCP `find_references` (#109). The coverage
+   methods of the TestAdapter interface take the project (ADR-32 amendment 2) and pytest measures
+   every test's coverage in one run (#111). The `tests.coverage` job storing each test's lines per
+   symbol, and `/tests/coverage` (ADR-34, #115). In review: `covers` edges and coverage as a link type
+   (ADR-34 addendum). Next: the C++ adapters in the framework registry; call tracing during test runs as evidence that confirms calls; MCP test tools and test
    stats. The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 
 **JS test lane** (Phase 2, parallel to the backend lane)
@@ -78,8 +82,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
    `error`; broken file names with glob characters are left out).
 4. In review: the #105 review minors (Mocha `after all` teardowns skip pending tests and later
    sibling suites; `--ignore` never leaves out a healthy neighbour file).
-5. Next: the coverage method in the TestAdapter interface (backend lane's coverage PR), so
-   `run_with_coverage` stops raising; registration in the backend's framework registry (that lane).
+5. Next: move the body of `coverage(...)` into `run_with_coverage(project, test, opts)`, which now
+   calls it (ADR-32 amendment 2, #111); the backend's framework registry already drives these
+   adapters (#106).
 
 **Frontend lane** (restarted by the owner)
 

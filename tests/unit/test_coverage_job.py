@@ -1,0 +1,230 @@
+"""Per-test coverage stored per symbol (TEST-03, ADR-34): the tests.coverage job, GET /tests/coverage."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+from typing import ClassVar
+
+import pytest
+
+from codeithax.core.errors import CodeIthaxError
+from codeithax.core.trust import set_trusted
+from codeithax.lang.base import RunOptions, SubProject
+from codeithax.lang.base import TestCase as Case
+from codeithax.services import testing
+from codeithax.services.core import Services
+from codeithax.store.repo import pack_lines, unpack_lines
+from conftest import make_venv
+
+CALC = "def add(a, b):\n    return a + b\n\n\nclass Box:\n    def size(self):\n        return add(1, 1)\n"
+TESTS = (
+    "from calc import Box, add\n\n\ndef test_add():\n    assert add(1, 2) == 3\n\n\n"
+    "def test_box():\n    assert Box().size() == 2\n"
+)
+JS = "export function twice(x) {\n  return x * 2;\n}\n"
+
+
+class FakeJest:
+    """No batch: one coverage run per test, as the JS adapters do."""
+
+    framework = "jest"
+    asked: ClassVar[list[str]] = []
+
+    def __init__(self, top: Path | None = None) -> None:
+        self.top = top
+
+    def detect(self, project: SubProject) -> bool:
+        return project.kind == "node" and (project.root / "package.json").is_file()
+
+    def discover(self, project: SubProject, opts: RunOptions | None = None) -> list[Case]:
+        return [
+            Case("t/a.test.js::twice", "jest", "t/a.test.js", 1, "twice"),
+            Case("t/a.test.js::none", "jest", "t/a.test.js", 5),
+        ]
+
+    def run(self, project: SubProject, tests: list[Case], opts: RunOptions) -> Iterator[object]:
+        return iter(())
+
+    def batch_coverage(self, project: SubProject, tests: list[Case], opts: RunOptions) -> None:
+        return None
+
+    def run_with_coverage(self, project: SubProject, test: Case, opts: RunOptions) -> dict[str, list[int]] | None:
+        FakeJest.asked.append(test.id)
+        return {"twice.js": [2], "elsewhere.js": [9]} if test.id.endswith("twice") else None
+
+
+@pytest.fixture
+def services() -> Iterator[Services]:
+    s = Services(workers=1)
+    yield s
+    s.close()
+
+
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(testing, "JS_ADAPTERS", (FakeJest,))
+    monkeypatch.setattr(FakeJest, "asked", [])
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "calc.py").write_text(CALC)
+    (root / "test_calc.py").write_text(TESTS)
+    (root / "twice.js").write_text(JS)
+    (root / "package.json").write_text("{}\n")
+    make_venv(root)
+    set_trusted(root, True)
+    return root
+
+
+def _done(services: Services, wid: str, job: str) -> dict[str, object]:
+    services.jobs.wait(job, timeout=120)
+    found = services.job_status(wid, job)
+    assert found["state"] == "done", found
+    result = found["result"]
+    assert isinstance(result, dict)
+    return result
+
+
+def test_lines_are_packed_losslessly() -> None:
+    assert unpack_lines(pack_lines([7, 3, 3, 70000])) == [3, 7, 70000]
+
+
+def test_coverage_is_stored_per_test_and_symbol(project: Path, services: Services) -> None:
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    got = _done(services, wid, services.start_test_coverage(wid)["job_id"])
+    assert got["frameworks"] == ["jest", "pytest"] and got["tests"] == 3  # jest's "none" gave no coverage
+    assert FakeJest.asked == ["t/a.test.js::twice", "t/a.test.js::none"]  # one run per test
+
+    add = services.test_coverage(wid, "pytest:test_calc.py::test_add")
+    assert add["run_id"] and [(i["symbol_id"], i["lines"], i["line_ratio"]) for i in add["items"]] == [
+        ("py:calc.py:add", [2], 0.5)  # `def add` ran at import time; line 2 of its two
+    ]
+    box = {i["symbol_id"]: i["lines"] for i in services.test_coverage(wid, "pytest:test_calc.py::test_box")["items"]}
+    assert box == {"py:calc.py:Box.size": [7], "py:calc.py:add": [2]}  # the innermost symbol takes a line
+    js = services.test_coverage(wid, "jest:t/a.test.js::twice")["items"]
+    assert [(i["symbol_id"], i["lines"]) for i in js] == [("js:twice.js:twice", [2])]  # unindexed file dropped
+    assert services.test_coverage(wid, "jest:t/a.test.js::none") == {
+        "test_id": "jest:t/a.test.js::none", "run_id": None, "items": []
+    }  # fmt: skip
+
+    (project / "calc.py").write_text(CALC.replace("return a + b", "return b + a"))  # a chosen test, again
+    one = _done(services, wid, services.start_test_coverage(wid, ["pytest:test_calc.py::test_add"])["job_id"])
+    assert one["frameworks"] == ["pytest"] and one["tests"] == 1
+    assert services.test_coverage(wid, "pytest:test_calc.py::test_add")["run_id"] != add["run_id"]
+
+    with pytest.raises(CodeIthaxError) as e:
+        services.test_coverage(wid, "pytest:nope")
+    assert e.value.code == "unknown_test"
+    with pytest.raises(CodeIthaxError) as e:
+        services.start_test_coverage(wid, ["pytest:nope"])
+    assert e.value.code == "not_found"
+
+
+def test_coverage_routes(project: Path, services: Services) -> None:
+    from fastapi.testclient import TestClient
+
+    from codeithax.api.app import create_app
+
+    port, token = 47128, "t" * 40
+    with TestClient(create_app(services, token, port), base_url=f"http://127.0.0.1:{port}") as c:
+        c.headers["Authorization"] = f"Bearer {token}"
+        wid = c.post("/api/v1/ws", json={"root": str(project)}).json()["id"]
+        r = c.get(f"/api/v1/ws/{wid}/tests/coverage", params={"test": "pytest:nope"})
+        assert r.status_code == 404 and r.json()["code"] == "unknown_test"
+        assert c.get(f"/api/v1/ws/{wid}/tests/links", params={"test": "pytest:nope"}).json()["code"] == "unknown_test"
+        job = c.post(f"/api/v1/ws/{wid}/tests/coverage").json()["job_id"]
+        services.jobs.wait(job, timeout=120)
+        assert services.job_status(wid, job)["state"] == "done"
+        assert "tests.coverage" in c.get("/api/v1/hello").json()["capabilities"]
+        set_trusted(project, False)
+        r = c.post(f"/api/v1/ws/{wid}/tests/coverage", json={"test_ids": None})
+        assert r.status_code == 403 and r.json()["code"] == "untrusted_workspace"
+
+
+def test_a_framework_that_cannot_measure_fails_the_job_after_the_others(
+    project: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+
+    def broken(self: FakeJest, project: SubProject, test: Case, opts: RunOptions) -> None:
+        raise RuntimeError("jest could not start")
+
+    monkeypatch.setattr(FakeJest, "run_with_coverage", broken)
+    job = services.start_test_coverage(wid)["job_id"]
+    services.jobs.wait(job, timeout=120)
+    failed = services.job_status(wid, job)
+    assert failed["state"] == "failed" and failed["result"]["error"] == "jest: jest could not start"
+    assert services.test_coverage(wid, "pytest:test_calc.py::test_add")["items"]  # pytest's was stored
+
+
+def test_coverage_links_tests_to_the_code_they_ran(project: Path, services: Services) -> None:
+    (project / "t").mkdir()
+    (project / "t" / "a.test.js").write_text("import { twice } from '../twice.js';\ntest('twice', () => twice(1));\n")
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    store = services.workspaces.get(wid).store
+    (project / "test_later.py").write_text("from calc import add\n\n\ndef test_later():\n    assert add(0, 0) == 0\n")
+    _done(services, wid, services.start_test_coverage(wid)["job_id"])
+    assert store.coverage_of("pytest:test_later.py::test_later") == []  # collected after discovery: not stored
+
+    def covers() -> set[tuple[str, str]]:
+        rows = store._read("SELECT src, dst FROM idx.v_edges WHERE kind='covers'")
+        return {(r[0], r[1]) for r in rows}
+
+    want = {
+        ("py:test_calc.py:test_add", "py:calc.py:add"),
+        ("py:test_calc.py:test_box", "py:calc.py:add"),
+        ("py:test_calc.py:test_box", "py:calc.py:Box.size"),
+        ("js:t/a.test.js:<module>", "js:twice.js:twice"),  # a JS test has no symbol: its file's module
+    }
+    assert covers() == want
+    box = {i["id"]: i for i in services.tests_for(wid, "py:calc.py:Box.size")["items"]}["pytest:test_calc.py::test_box"]
+    assert box["link_confidence"] == "high" and box["link_types"] == ["coverage", "static"]
+    linked = {i["id"]: i["link_types"] for i in services.test_links(wid, "pytest:test_calc.py::test_add")["items"]}
+    assert linked["py:calc.py:add"] == ["coverage", "static"]
+    assert services.test_status(wid)["symbols"]["py:calc.py:Box.size"] == "not_run"  # linked, never run
+
+    (project / "other.py").write_text("x = 1\n")  # an index pass keeps the covers edges
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    assert covers() == want
+    (project / "test_calc.py").write_text(TESTS.replace("def test_box", "def test_crate"))
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])  # discovery links again
+    # test_box is no longer discovered: its coverage gives nothing (not even from its file's module).
+    assert covers() == {
+        ("py:test_calc.py:test_add", "py:calc.py:add"),
+        ("js:t/a.test.js:<module>", "js:twice.js:twice"),
+    }
+
+
+def test_coverage_of_one_js_test_is_not_given_to_its_siblings(
+    project: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (project / "twice.js").write_text(JS + "export function half(x) {\n  return x / 2;\n}\n")
+    (project / "t").mkdir()
+    (project / "t" / "a.test.js").write_text("import { half, twice } from '../twice.js';\n")
+    cases = [Case("t/a.test.js::twice", "jest", "t/a.test.js", 1), Case("t/a.test.js::half", "jest", "t/a.test.js", 2)]
+    monkeypatch.setattr(FakeJest, "discover", lambda self, p, o=None: cases)
+    runs = {"t/a.test.js::twice": {"twice.js": [2]}, "t/a.test.js::half": {"twice.js": [5]}}
+    monkeypatch.setattr(FakeJest, "run_with_coverage", lambda self, p, test, o: runs[test.id])
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    _done(
+        services,
+        wid,
+        services.start_test_coverage(wid, ["jest:t/a.test.js::twice", "jest:t/a.test.js::half"])["job_id"],
+    )
+    # Both covers edges start at the file's module (JS tests have no symbol), yet each test keeps its own.
+    assert [t["id"] for t in services.tests_for(wid, "js:twice.js:twice")["items"]] == ["jest:t/a.test.js::twice"]
+    links = services.test_links(wid, "jest:t/a.test.js::half")["items"]
+    assert [(i["id"], i["link_types"]) for i in links] == [("js:twice.js:half", ["coverage"])]
+    store = services.workspaces.get(wid).store
+    store.record_test_result("r", "jest:t/a.test.js::half", "failed", 1, "no", None, "2026-12-11T00:00:01")
+    status = services.test_status(wid)["symbols"]
+    assert status["js:twice.js:half"] == "failing" and status["js:twice.js:twice"] == "not_run"
