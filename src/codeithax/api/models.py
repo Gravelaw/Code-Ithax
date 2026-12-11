@@ -670,9 +670,17 @@ class ImpactTestOut(BaseModel):
 class ImpactOut(BaseModel):
     changed: list[ChangedOut]
     unindexed: list[str]
+    unread: list[str]  # files of a combined (merge) diff, not read
+    removed: list[str]  # symbols the change removed that a test's coverage ran
     affected: list[AffectedOut]
     flows: list[ImpactFlowOut]
     tests: list[ImpactTestOut]
+    truncated: bool
+
+
+class QueryOut(BaseModel):
+    columns: list[str]
+    rows: list[list[Any]]
     truncated: bool
 
 

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from codeithax.core.models import CODE_TABLES
 
-INDEX_SCHEMA_VERSION = 27
+INDEX_SCHEMA_VERSION = 28
 # 2: imports table (Python import resolution); 3: files.mtime_ns, files.error;
 # 4: files.content_hash is the hash of the facts held, even for failed and skipped files; imports.id
 # 5: no table change. Since #16 the Python adapter extracts definitions and calls inside
@@ -69,6 +69,7 @@ INDEX_SCHEMA_VERSION = 27
 #     folder, members (JSON file paths) and input_key; it had held nothing.
 # 27: the entry_points table (ADPT-02, ADR-51) replaces the unused flows table: adapters extract entry
 #     points (routes, CLI commands, mains), so unchanged files must be extracted again.
+# 28: views v_files and v_entry_points for query_graph (ADR-51 addendum 2); views are made only with the file.
 STATE_SCHEMA_VERSION = 14  # 2: index on test_runs(test_id), for each test's last result
 # 3: index on coverage_links(symbol_id), for the tests that cover one symbol (/tests/for)
 # 4: observed_calls, the calls seen during test runs (ADR-35)

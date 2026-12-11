@@ -1825,6 +1825,12 @@
             },
             "type": "array"
           },
+          "removed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "tests": {
             "items": {
               "$ref": "#/components/schemas/ImpactTestOut"
@@ -1839,11 +1845,19 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "unread": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
           "changed",
           "unindexed",
+          "unread",
+          "removed",
           "affected",
           "flows",
           "tests",
@@ -2966,6 +2980,47 @@
           "symbol_kinds",
           "largest_files",
           "largest_functions"
+        ],
+        "type": "object"
+      },
+      "QueryIn": {
+        "properties": {
+          "limit": {
+            "default": 100,
+            "type": "integer"
+          },
+          "sql": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sql"
+        ],
+        "type": "object"
+      },
+      "QueryOut": {
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "items": {},
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "columns",
+          "rows",
+          "truncated"
         ],
         "type": "object"
       },
@@ -6669,6 +6724,55 @@
           }
         },
         "summary": "Precise"
+      }
+    },
+    "/api/v1/ws/{ws}/query": {
+      "post": {
+        "description": "One read-only SELECT over the documented views of the index (v_symbols, v_edges, v_files,\nv_entry_points), at most 1,000 rows and 2 seconds.",
+        "operationId": "query_graph_api_v1_ws__ws__query_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueryIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Query Graph"
       }
     },
     "/api/v1/ws/{ws}/references": {
