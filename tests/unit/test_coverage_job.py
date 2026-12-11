@@ -228,3 +228,37 @@ def test_coverage_of_one_js_test_is_not_given_to_its_siblings(
     store.record_test_result("r", "jest:t/a.test.js::half", "failed", 1, "no", None, "2026-12-11T00:00:01")
     status = services.test_status(wid)["symbols"]
     assert status["js:twice.js:half"] == "failing" and status["js:twice.js:twice"] == "not_run"
+
+
+def test_coverage_of_a_changed_file_is_stale_until_measured_again(project: Path, services: Services) -> None:
+    (project / "t").mkdir()
+    (project / "t" / "a.test.js").write_text("import { twice } from '../twice.js';\ntest('twice', () => twice(1));\n")
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    _done(services, wid, services.start_test_coverage(wid)["job_id"])
+    add, twice = "pytest:test_calc.py::test_add", "jest:t/a.test.js::twice"
+    store = services.workspaces.get(wid).store
+
+    def covers() -> set[str]:
+        return {r[0] for r in store._read("SELECT dst FROM idx.v_edges WHERE kind='covers'")}
+
+    def by_coverage(test_id: str) -> set[str]:
+        return {i["id"] for i in services.test_links(wid, test_id)["items"] if "coverage" in i["link_types"]}
+
+    assert [i["stale"] for i in services.test_coverage(wid, add)["items"]] == [False]
+    assert by_coverage(add) == {"py:calc.py:add"} and covers() >= {"py:calc.py:add", "js:twice.js:twice"}
+
+    # calc.py changes: its lines may have moved, so its coverage is served as stale and links nothing,
+    # while twice.js, unchanged, keeps its coverage.
+    (project / "calc.py").write_text("\n\n" + CALC)
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    assert [(i["lines"], i["stale"]) for i in services.test_coverage(wid, add)["items"]] == [([2], True)]
+    assert by_coverage(add) == set()
+    assert not any("coverage" in t["link_types"] for t in services.tests_for(wid, "py:calc.py:add")["items"])
+    assert covers() == {"js:twice.js:twice"}
+    assert [i["stale"] for i in services.test_coverage(wid, twice)["items"]] == [False]
+
+    _done(services, wid, services.start_test_coverage(wid, [add])["job_id"])  # measured again: fresh
+    assert [(i["lines"], i["stale"]) for i in services.test_coverage(wid, add)["items"]] == [([4], False)]
+    assert by_coverage(add) == {"py:calc.py:add"} and "py:calc.py:add" in covers()
