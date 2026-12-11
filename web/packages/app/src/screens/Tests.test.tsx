@@ -8,6 +8,7 @@ import { App } from "../App.tsx";
 import { applyEvent, useLive } from "../live.ts";
 import type { TestRow } from "../model.ts";
 import { groupTests, testName, testStatus } from "./Tests.tsx";
+import { lineRuns } from "./TestUnreached.tsx";
 
 // Ids as the server stores them: `pytest:<node id>`, and `pytest:<file>` for a file that failed to collect.
 const row = (id: string, more: Partial<TestRow> = {}): TestRow => ({
@@ -108,6 +109,33 @@ function setup(
           : test.includes("TestShape")
             ? { test_id: test, run_id: "c1", measured: true, items: [] }
             : { test_id: test, run_id: null, measured: false, items: [] };
+      }
+      if (url.pathname === "/api/v1/ws/w1/tests/unreached") {
+        const prefix = url.searchParams.get("prefix") ?? "";
+        const head = { path_prefix: prefix, offset: Number(url.searchParams.get("offset") ?? 0) };
+        if (prefix === "docs") return { ...head, files: 0, executable: 0, reached: 0, total: 0, items: [] };
+        if (prefix === "lib") return { ...head, files: 1, executable: 4, reached: 4, total: 0, items: [] };
+        if (prefix === "broken") return "404";
+        // Two files with lines left over two pages; area.py has module-level lines (1, 2) outside any function.
+        const area = {
+          path: "app/area.py",
+          executable: 12,
+          reached: 6,
+          missing: [1, 2, 5, 6, 7, 10],
+          symbols: [
+            { id: "py:app/area.py:total_area", name: "total_area", start_line: 4, end_line: 7, missing: [5, 6, 7] },
+            { id: "py:app/area.py:perimeter", name: "perimeter", start_line: 9, end_line: 11, missing: [10] },
+          ],
+        };
+        const shapes = { path: "app/shapes.py", executable: 6, reached: 5, missing: [3], symbols: [] };
+        return {
+          ...head,
+          files: 3,
+          executable: 22,
+          reached: 15,
+          total: 2,
+          items: head.offset === 0 ? [area] : [shapes],
+        };
       }
       if (url.pathname === "/api/v1/ws/w1/tests/gaps") {
         const prefix = url.searchParams.get("prefix") ?? "";
@@ -302,6 +330,55 @@ describe("Tests screen", () => {
     act(() => useLive.setState({ jobs: {} }));
     await user.click(screen.getByRole("button", { name: /\(collecting the file\).*Broken/ }));
     expect(measure().hasAttribute("disabled")).toBe(true);
+  });
+
+  it("lists the lines no test reaches, by file and function, under a folder, page by page", async () => {
+    const user = userEvent.setup();
+    const { seen, history } = setup();
+    await screen.findByRole("region", { name: "tests/test_area.py" });
+    await user.click(screen.getByRole("radio", { name: "Unreached lines" }));
+    const panel = await screen.findByRole("region", { name: "Unreached lines" });
+    expect(screen.queryByRole("region", { name: "tests/test_area.py" })).toBeNull();
+    expect(
+      await within(panel).findByText("15 of 22 lines reached in 3 measured files in the project · 2 with lines left"),
+    ).toBeTruthy();
+    const area = within(panel).getByRole("region", { name: "app/area.py" });
+    expect(within(area).getByText("6 of 12 lines reached")).toBeTruthy();
+    expect(within(area).getByRole("button", { name: /total_area.*lines 5-7/ })).toBeTruthy();
+    expect(within(area).getByRole("button", { name: /perimeter.*lines 10/ })).toBeTruthy();
+    expect(within(area).getByText("Outside any function: lines 1-2")).toBeTruthy();
+    await user.click(within(panel).getByRole("button", { name: "Show more (1 left)" }));
+    const shapes = await within(panel).findByRole("region", { name: "app/shapes.py" });
+    expect(within(shapes).getByText("Outside any function: lines 3")).toBeTruthy();
+    // A folder narrows the files once applied with Enter.
+    const field = within(panel).getByRole("searchbox", { name: "Folder or file" });
+    await user.type(field, "docs{Enter}");
+    expect(await within(panel).findByText("No measured files under docs.")).toBeTruthy();
+    expect(within(panel).getByText(/Measure coverage from a test/)).toBeTruthy();
+    expect(
+      seen
+        .filter((x) => x.url.pathname.endsWith("/tests/unreached"))
+        .at(-1)
+        ?.url.searchParams.get("prefix"),
+    ).toBe("docs");
+    await user.clear(field);
+    await user.type(field, "lib{Enter}");
+    expect(await within(panel).findByText("Every measured line under lib is reached by a test.")).toBeTruthy();
+    await user.clear(field);
+    await user.type(field, "broken{Enter}");
+    expect(await within(panel).findByText(/Could not load the unreached lines\./)).toBeTruthy();
+    // A function opens on the graph.
+    await user.click(field);
+    await user.keyboard("{Escape}");
+    await user.click(await within(panel).findByRole("button", { name: /total_area.*lines 5-7/ }));
+    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
+    expect(history.location.search).toContain("total_area");
+  });
+
+  it("words line numbers as runs", () => {
+    expect(lineRuns([9, 3, 4, 5, 5])).toBe("3-5, 9");
+    expect(lineRuns([])).toBe("");
+    expect(lineRuns([7])).toBe("7");
   });
 
   it("lists coverage gaps with the tested share, under a folder, page by page", async () => {
