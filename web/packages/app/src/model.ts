@@ -10,6 +10,7 @@ export type FileItem = Schemas["FileStatusItemOut"];
 export type FileStatus = FileItem["status"];
 export type Workspace = Schemas["WorkspaceOut"];
 export type Source = Schemas["SourceOut"];
+export type TestRow = Schemas["TestOut"];
 
 /** Search facets (NAV-01). Values are the API's `kind` names. */
 export const SEARCH_KINDS = ["function", "method", "class", "constant", "variable", "module"] as const;

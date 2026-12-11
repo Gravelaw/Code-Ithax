@@ -1,5 +1,5 @@
 import type { components } from "@codeithax/api-client";
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
   Button,
@@ -17,6 +17,7 @@ import { jobWords, useLiveJob, useWorkspaceLive, watchWords } from "../live.ts";
 import type { FileItem, FileStatus } from "../model.ts";
 import { useWorkspace } from "../workspace.ts";
 import { OpenInEditor } from "./explorer/OpenInEditor.tsx";
+import { useJobRun } from "./jobs.ts";
 import "./index-status.css";
 import { Panes } from "./Panes.tsx";
 
@@ -50,42 +51,6 @@ function StatusText({ file }: { file: FileItem }) {
       {warn && ` · ${file.parse_errors} parse error${file.parse_errors === 1 ? "" : "s"}`}
     </span>
   );
-}
-
-const ENDED = ["done", "failed", "cancelled"];
-type JobState = { state: string; progress?: number; detail?: string | null; result?: Record<string, unknown> | null };
-
-/** Starts a workspace job and follows it by polling, so it works without the event stream too. */
-function useJobRun(ws: string, start: () => Promise<unknown>, what: string) {
-  const api = useApi();
-  const client = useQueryClient();
-  // Each start gets its own run number, so a reused job id never reads an old cached state.
-  const [run, setRun] = useState<{ job: string; n: number }>();
-  const begin = useMutation({
-    mutationFn: start,
-    onSuccess: (data) => setRun((r) => ({ job: (data as { job_id: string }).job_id, n: (r?.n ?? 0) + 1 })),
-  });
-  const state = useQuery({
-    queryKey: ["job", ws, run?.job, run?.n],
-    enabled: Boolean(run),
-    refetchInterval: (q) => (q.state.status === "error" || ENDED.includes(String(q.state.data?.state)) ? false : 500),
-    queryFn: async () => {
-      const res = await api.GET("/api/v1/ws/{ws}/jobs/{job_id}", { params: { path: { ws, job_id: run?.job ?? "" } } });
-      const data = must(res.data) as JobState;
-      if (ENDED.includes(data.state)) await client.invalidateQueries({ queryKey: ["files"] });
-      return data;
-    },
-  });
-  const running = begin.isPending || (Boolean(run) && !state.isError && !ENDED.includes(String(state.data?.state)));
-  const failed = state.data?.state === "failed" ? state.data.result?.error : undefined;
-  const error = begin.isError
-    ? `Could not start the ${what}. ${begin.error.message}`
-    : state.isError
-      ? `Lost track of the ${what} job. ${state.error.message} Reload to see the latest status.`
-      : state.data?.state === "failed"
-        ? `The ${what} failed${failed ? `: ${String(failed)}` : ""}. See Jobs for its log.`
-        : undefined;
-  return { run: () => begin.mutate(), running, error, job: running ? undefined : state.data };
 }
 
 /** What a finished Jedi check did: calls and reads it confirmed, and calls it disputed (IDX-07). */
