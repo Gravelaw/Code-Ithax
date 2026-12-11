@@ -1262,6 +1262,11 @@ history is slow, so it cannot be redone on every request, and it must not run th
   peers on the next pass while its symbol is still there; until then it is placed by ID and
   fingerprint only. The likeness step reads the file once and skips a
   candidate whose quick bounds are under 0.8.
+- Addendum 2 (review of #159): peers are kept with their fingerprints then (`anchor_peers` holds ID ->
+  body hash). A peer counts as there all along only while its fingerprint is the same, since a duplicate
+  suffix can renumber (ADR-16: when the first of two `f` goes, `f~2` becomes `f`), and the note then
+  follows its symbol to the new ID. Peers stored as a plain list of IDs count by ID alone and are
+  refreshed with fingerprints on the next pass while the note's symbol is there.
 
 ## ADR-46 Notes are shared through git as one JSON file each, synced by content hash
 

@@ -70,7 +70,9 @@ class NoteAnchor:
     state: str  # attached | moved | needs_review
     found: bool  # the index holds the symbol
     body_now: bytes | None  # its body hash now
-    peers: frozenset[str] | None  # the file's other symbols when it was placed (None: not known)
+    # the file's other symbols when it was placed, each with its fingerprint then (b"" when it had none;
+    # None when not known: a stored list, from before the fingerprints were kept, gives None for each)
+    peers: dict[str, bytes | None] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -341,6 +343,13 @@ _UNSEEN_OVERLOAD = f"""EXISTS (
                AND EXISTS (SELECT 1 FROM idx.symbols m JOIN idx.strs ms ON ms.id=m.sid
                            WHERE m.qualname_sid=t.qualname_sid AND m.file_id=r.file_id AND m.body_hash IS NOT NULL
                              AND {_tag("ms")} IN ({_unmatched("t.qualname_sid", "IS NOT NULL")}))))"""
+
+
+def _peers(stored: Any) -> dict[str, bytes | None]:
+    """``anchor_peers`` as stored: a JSON object of ID -> fingerprint hex, or a list of IDs (state.db 9)."""
+    if isinstance(stored, dict):
+        return {str(k): bytes.fromhex(v) if isinstance(v, str) else None for k, v in stored.items()}
+    return dict.fromkeys(map(str, stored))
 
 
 class Store:
@@ -1699,6 +1708,15 @@ class Store:
         rows = self._read(self._SYMBOL_SELECT + " WHERE fp.s=? ORDER BY sy.start_line, si.s", (path,))
         return [self._symbol(r) for r in rows]
 
+    def body_hashes_in_file(self, path: str) -> dict[str, bytes | None]:
+        """Each symbol of one file -> its fingerprint (None when it has no body hash)."""
+        rows = self._read(
+            """SELECT si.s, sy.body_hash FROM idx.symbols sy JOIN idx.strs si ON si.id=sy.sid
+               JOIN idx.files f ON f.id=sy.file_id JOIN idx.strs fp ON fp.id=f.path_sid WHERE fp.s=?""",
+            (path,),
+        )
+        return {str(r[0]): bytes(r[1]) if r[1] is not None else None for r in rows}
+
     def body_hash(self, symbol_id: str) -> bytes | None:
         """A symbol's fingerprint: the hash of its text without whitespace and comments."""
         row = _first(
@@ -2500,7 +2518,7 @@ class Store:
                 str(r[4]),
                 bool(r[5]),
                 bytes(r[6]) if r[6] is not None else None,
-                frozenset(json.loads(r[7])) if r[7] is not None else None,
+                _peers(json.loads(r[7])) if r[7] is not None else None,
             )
             for r in rows
         ]

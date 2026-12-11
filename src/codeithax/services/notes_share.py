@@ -57,6 +57,13 @@ def encode(note: dict[str, Any]) -> bytes:
     return (json.dumps(doc, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode()
 
 
+def _peers_ok(peers: Any) -> bool:
+    """A note's peers: ID -> fingerprint hex ("" for none), or a list of IDs, or not known."""
+    if isinstance(peers, dict):
+        return all(isinstance(v, str) and re.fullmatch(r"(?:[0-9a-f]{2})*", v) for v in peers.values())
+    return peers is None or (isinstance(peers, list) and all(isinstance(p, str) for p in peers))
+
+
 def decode(data: bytes, name: str) -> dict[str, Any] | None:
     """The note a file holds, as state.db columns, or None when it is not a valid note file."""
     try:
@@ -75,10 +82,7 @@ def decode(data: bytes, name: str) -> dict[str, Any] | None:
             and isinstance(anchor["symbol"], str)
             and (anchor["text"] is None or isinstance(anchor["text"], str))
             and anchor["state"] in ("attached", "moved", "needs_review")
-            and (
-                anchor["peers"] is None
-                or (isinstance(anchor["peers"], list) and all(isinstance(p, str) for p in anchor["peers"]))
-            )
+            and _peers_ok(anchor["peers"])
         )
         if not ok:
             return None

@@ -206,7 +206,7 @@ CREATE TABLE notes (
   anchor_symbol TEXT, anchor_fingerprint TEXT, anchor_block_path TEXT,
   anchor_prefix TEXT, anchor_text TEXT, anchor_suffix TEXT,
   anchor_state TEXT,               -- attached|moved|needs_review
-  anchor_peers TEXT,               -- JSON: the file's other symbols when placed (ADR-45 addendum)
+  anchor_peers TEXT,               -- JSON: the file's other symbols when placed, ID -> body hash (ADR-45 addenda)
   synced_hash TEXT                 -- SHA-256 of its .codeithax/notes file as last written or read (ADR-46)
 );
 

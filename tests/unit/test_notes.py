@@ -269,6 +269,42 @@ def test_a_same_body_twin_that_was_there_all_along_is_not_a_move(tmp_path: Path,
     assert services.get_note(wid, note)["anchor_state"] == "needs_review"
 
 
+def test_a_note_follows_its_symbol_when_a_duplicate_suffix_renumbers(tmp_path: Path, services: Services) -> None:
+    root = tmp_path / "proj"
+    root.mkdir()
+    first = "    def f(x):\n        return x + 1\n"
+    second = "    def f(x):\n        return x * 2\n"
+    (root / "m.py").write_text(f"if X:\n{first}else:\n{second}")
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    note = services.add_note(wid, make_id("py", "m.py", "f~2"), "x")["id"]
+    (root / "m.py").write_text(f"if X:\n    pass\nelse:\n{second}")  # the second f is now plain f
+    _index(services, wid)
+    got = services.get_note(wid, note)
+    assert (got["anchor_symbol"], got["anchor_state"]) == (make_id("py", "m.py", "f"), "moved")
+
+
+def test_a_note_with_peers_stored_as_a_list_is_placed_and_refreshed(tmp_path: Path, services: Services) -> None:
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "m.py").write_text(
+        "class A:\n    def run(self):\n        return 1\n\n\nclass B:\n    def run(self):\n        return 1\n"
+    )
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    note = services.add_note(wid, make_id("py", "m.py", "A.run"), "x")["id"]
+    ws = services.workspaces.get(wid)
+    listed = sorted(ws.store.get_note(note)["anchor_peers"])
+    ws.store.update_note(note, {"anchor_peers": listed})  # as state.db 9 stored them: IDs only
+    (root / "m.py").write_text("class B:\n    def run(self):\n        return 1\n")
+    _index(services, wid)
+    assert services.get_note(wid, note)["anchor_state"] == "needs_review"  # a listed peer stays a twin
+    other = services.add_note(wid, make_id("py", "m.py", "B.run"), "y")["id"]
+    ws.store.update_note(other, {"anchor_peers": ["py:m.py:B"]})
+    _index(services, wid)
+    assert isinstance(ws.store.get_note(other)["anchor_peers"], dict)  # refreshed with fingerprints
+
+
 def test_a_note_stored_before_peers_gets_them_on_the_next_pass(tmp_path: Path, services: Services) -> None:
     root = _project(tmp_path)
     wid = str(services.open_workspace(root)["id"])
