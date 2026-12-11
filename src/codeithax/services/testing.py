@@ -126,6 +126,8 @@ def discover(ws: Workspace, ctx: JobContext) -> dict[str, Any]:
             found[name] = {"tests": len(rows) - broken, "broken": broken}
         if ctx.cancelled():
             break
+    with ws.index_lock:  # covers edges come only from tests that are still discovered (ADR-34)
+        ws.store.relink_tests()
     if errors and not ctx.cancelled():
         raise _failed(errors)
     return {
@@ -260,6 +262,8 @@ def coverage(ws: Workspace, ctx: JobContext, test_ids: list[str] | None) -> dict
                         batch[case.id] = one
                     ctx.progress(min((i + 1) / max(len(chosen or mine), 1), 0.99), f"{i + 1} tests measured")
             for tid, data in batch.items():
+                if f"{name}:{tid}" not in stored:  # collected since the last discovery: not a known test
+                    continue
                 found = _symbol_lines(ws, data)
                 ws.store.replace_coverage(f"{name}:{tid}", ctx.job_id, found)
                 measured, links = measured + 1, links + len(found)
@@ -267,6 +271,9 @@ def coverage(ws: Workspace, ctx: JobContext, test_ids: list[str] | None) -> dict
             errors[name] = str(e)
         if ctx.cancelled():
             break
+    if measured:
+        with ws.index_lock:  # covers edges follow the stored coverage (ADR-34), as an index pass would
+            ws.store.relink_tests()
     if errors and not ctx.cancelled():
         raise _failed(errors)
     return {"frameworks": sorted(plan), "python": python, "tests": measured, "links": links}
@@ -352,23 +359,28 @@ def status_map(ws: Workspace) -> dict[str, Any]:
     also when their links stand for no discovered test."""
     by_symbol, by_file = _tests_by_source(ws)
     linked: dict[str, list[TestInfo]] = {}
-    for src, path, dst, _ in ws.store.test_links():
+    for src, path, dst, _, _ in ws.store.test_links():
         linked.setdefault(dst, []).extend(_linked(src, path, by_symbol, by_file))
     return {"symbols": {dst: _status(ts) for dst, ts in sorted(linked.items()) if ts}}  # no test found: untested
 
 
+RANK = {"low": 1, "medium": 2, "high": 3}
+_NAMES = {v: k for k, v in RANK.items()}
+
+
 def tests_for(ws: Workspace, symbol_id: str) -> dict[str, Any]:
-    """The discovered tests linked to one symbol, each with the best confidence of its links."""
+    """The discovered tests linked to one symbol, each with the best confidence of its links and their
+    types (static, naming, coverage)."""
     by_symbol, by_file = _tests_by_source(ws)
     best: dict[str, tuple[int, TestInfo]] = {}
-    rank = {"low": 1, "medium": 2, "high": 3}
-    for src, path, _, conf in ws.store.test_links(symbol_id):
+    types: dict[str, set[str]] = {}
+    for src, path, _, conf, how in ws.store.test_links(symbol_id):
         for t in _linked(src, path, by_symbol, by_file):
-            if rank[conf] > best.get(t.id, (0, t))[0]:
-                best[t.id] = (rank[conf], t)
+            if RANK[conf] > best.get(t.id, (0, t))[0]:
+                best[t.id] = (RANK[conf], t)
+            types.setdefault(t.id, set()).add(how)
     items = sorted(best.values(), key=lambda b: (b[1].file or "", b[1].line or 0, b[1].id))
-    names = {v: k for k, v in rank.items()}
-    return {"items": [{**_item(t), "link_confidence": names[r]} for r, t in items]}
+    return {"items": [{**_item(t), "link_confidence": _NAMES[r], "link_types": sorted(types[t.id])} for r, t in items]}
 
 
 TEST_STATES = (*STATUS, "untested")
@@ -399,17 +411,17 @@ def links_of(ws: Workspace, test_id: str) -> dict[str, Any]:
         raise CodeIthaxError("unknown_test", f"no test {test_id}")
     t = found[0]
     sources = set(_stands_for(t))
-    rank = {"low": 1, "medium": 2, "high": 3}
     best: dict[str, int] = {}
-    for src, path, dst, conf in ws.store.test_links():
+    types: dict[str, set[str]] = {}
+    for src, path, dst, conf, how in ws.store.test_links():
         if src in sources or (src.endswith(":<module>") and t.file is not None and path == t.file):
-            best[dst] = max(best.get(dst, 0), rank[conf])
-    names = {v: k for k, v in rank.items()}
+            best[dst] = max(best.get(dst, 0), RANK[conf])
+            types.setdefault(dst, set()).add(how)
     items = []
     for dst, r in best.items():
         sym = ws.store.get_symbol(dst)
         if sym is not None:
-            items.append({**asdict(sym), "link_confidence": names[r]})
+            items.append({**asdict(sym), "link_confidence": _NAMES[r], "link_types": sorted(types[dst])})
     items.sort(key=lambda i: (i["path"], i["start_line"], i["id"]))
     return {"test_id": test_id, "items": items}
 

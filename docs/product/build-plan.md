@@ -63,8 +63,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
    the JS lane's Vitest, Jest and Mocha; ADR-32 addendum, #106). `/tests/links` (the symbols a test
    is linked to) and `test_states` on `/references` and MCP `find_references` (#109). The coverage
    methods of the TestAdapter interface take the project (ADR-32 amendment 2) and pytest measures
-   every test's coverage in one run (#111). In review: the `tests.coverage` job storing each test's
-   lines per symbol, and `/tests/coverage` (ADR-34). Next: `covers` edges and coverage as a link type; call tracing during test runs as evidence that confirms calls; MCP test tools and test
+   every test's coverage in one run (#111). The `tests.coverage` job storing each test's lines per
+   symbol, and `/tests/coverage` (ADR-34, #115). In review: `covers` edges and coverage as a link type
+   (ADR-34 addendum). Next: the C++ adapters in the framework registry; call tracing during test runs as evidence that confirms calls; MCP test tools and test
    stats. The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 
 **JS test lane** (Phase 2, parallel to the backend lane)

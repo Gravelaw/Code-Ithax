@@ -731,6 +731,17 @@
             ],
             "type": "string"
           },
+          "link_types": {
+            "items": {
+              "enum": [
+                "static",
+                "naming",
+                "coverage"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
           "name": {
             "type": "string"
           },
@@ -777,7 +788,8 @@
           "docstring",
           "parent_id",
           "is_test",
-          "link_confidence"
+          "link_confidence",
+          "link_types"
         ],
         "type": "object"
       },
@@ -873,6 +885,17 @@
             ],
             "type": "string"
           },
+          "link_types": {
+            "items": {
+              "enum": [
+                "static",
+                "naming",
+                "coverage"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
           "params": {
             "additionalProperties": {
               "type": "string"
@@ -911,7 +934,8 @@
           "last_duration_ms",
           "last_message",
           "last_run_at",
-          "link_confidence"
+          "link_confidence",
+          "link_types"
         ],
         "type": "object"
       },
