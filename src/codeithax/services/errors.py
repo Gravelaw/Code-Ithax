@@ -12,6 +12,7 @@ project frames are one entry with a count and the time last seen.
 from __future__ import annotations
 
 import hashlib
+from itertools import pairwise
 import re
 import uuid
 from pathlib import PurePosixPath, PureWindowsPath
@@ -235,7 +236,41 @@ def trace(ws: Workspace, text: str, source: str = "paste") -> dict[str, Any]:
         "last_seen": now(),
     }
     error_id, repeated = ws.store.record_error(err, redact(text.replace("\r\n", "\n")), frames)
+    if _record_calls(ws, error_id, frames):
+        ws.store.relink_tests()  # the calls become runtime edges now, as after a coverage run
     return {**get(ws, error_id), "repeated": repeated}
+
+
+def calls_run(error_id: str) -> str:
+    """The run ID under which a traced error's calls are kept in ``observed_calls``."""
+    return f"error:{error_id}"
+
+
+def _record_calls(ws: Workspace, error_id: str, frames: list[dict[str, Any]]) -> int:
+    """Keep each call the trace shows between two project symbols as runtime evidence (TRACE-08, ADR-53
+    addendum): two frames next to each other, both mapped to a function whose current span holds the
+    frame's line (a trace of this version of the files, not one mapped by name), the callee a different
+    symbol than the caller. Stored like a test run's calls (ADR-35), against the files' indexed content,
+    so an edit to either file retires it. Returns how many calls were kept."""
+    syms = {sid: ws.store.get_symbol(sid) for sid in {f["symbol_id"] for f in frames if f["symbol_id"]}}
+
+    def placed(f: dict[str, Any]) -> Any:
+        s = syms.get(f["symbol_id"]) if f["symbol_id"] else None
+        return s if s is not None and s.start_line <= f["line"] <= s.end_line else None
+
+    calls: list[tuple[str, int, str, int, str, int, str]] = []
+    for a, b in pairwise(frames):
+        caller, callee = placed(a), placed(b)
+        if caller is None or callee is None or caller.id == callee.id:
+            continue
+        calls.append(
+            (caller.path, caller.start_line, caller.name, a["line"], callee.path, callee.start_line, callee.name)
+        )
+    if not calls:
+        return 0
+    hashes = {p: h for p in {c[0] for c in calls} | {c[4] for c in calls} if (h := ws.store.file_hash(p))}
+    ws.store.record_calls(calls_run(error_id), calls, hashes)
+    return len(calls)
 
 
 def get(ws: Workspace, error_id: str) -> dict[str, Any]:
@@ -254,5 +289,8 @@ def listing(ws: Workspace, limit: int = 100, offset: int = 0) -> dict[str, Any]:
 
 
 def delete(ws: Workspace, error_id: str) -> None:
+    """Delete a traced error and the runtime evidence its calls gave (ADR-53 addendum)."""
     if not ws.store.delete_error(error_id):
         raise CodeIthaxError("not_found", f"no error {error_id}")
+    if ws.store.forget_calls(calls_run(error_id)):
+        ws.store.relink_tests()
