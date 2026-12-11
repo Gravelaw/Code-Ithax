@@ -77,12 +77,6 @@ export function isNarrowed(f: Filters): boolean {
   );
 }
 
-/** Whether a filter that narrows uses (References and Code) is on: every filter but Tests, which the
- * server cannot apply to uses yet, so an empty list may blame only these. */
-export function usesNarrowed(f: Filters): boolean {
-  return isNarrowed({ ...f, tests: ALL_TESTS });
-}
-
 /** Whether the Tests filter hides any state. */
 export function testsNarrowed(f: Filters): boolean {
   return f.tests.length < ALL_TESTS.length;
@@ -114,6 +108,11 @@ export const INDEX_SYMBOL_KINDS = [
   "type_alias",
   "namespace",
 ];
+
+/** The `test_states` query parameter of /references for the picked test states; none when all are picked. */
+export function testStatesParam(tests: TestState[]): string | undefined {
+  return tests.length < ALL_TESTS.length ? tests.join(",") : undefined;
+}
 
 /** The `symbol_kinds` query parameter of /references for the picked groups; none when all are picked. */
 export function symbolKindsParam(symbols: string[]): string | undefined {

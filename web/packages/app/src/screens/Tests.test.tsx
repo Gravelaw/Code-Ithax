@@ -65,24 +65,16 @@ function setup(
         return { job_id: "j1" };
       }
       if (url.pathname === "/api/v1/ws/w1/jobs/j1") return { state: opts.running ? "running" : "done", result: {} };
-      if (url.pathname === "/api/v1/ws/w1/symbol/edges")
-        return {
-          items: [
-            {
-              other_id: "py:app/area.py:total_area",
-              other_name: "total_area",
-              other_path: "app/area.py",
-              kind: "tests",
-              confidence: "high",
-              resolver: "treesitter",
-              line: 4,
-              args: null,
-              other_kind: "function",
-              other_parent: null,
-              disputed: false,
-            },
-          ],
-        };
+      if (url.pathname === "/api/v1/ws/w1/tests/links") {
+        const test = url.searchParams.get("test") ?? "";
+        // test_scale has no symbol of its own: its class TestShape links it to Shape (ADR-33).
+        const sym = test.endsWith("test_total")
+          ? { id: "py:app/area.py:total_area", name: "total_area", path: "app/area.py", link_confidence: "high" }
+          : test.includes("TestShape")
+            ? { id: "py:app/area.py:Shape", name: "Shape", path: "app/area.py", link_confidence: "medium" }
+            : undefined;
+        return sym ? { test_id: test, items: [sym] } : "404";
+      }
       if (url.pathname === "/api/v1/ws/w1/editor") {
         if (opts.noSymbol && url.searchParams.has("id")) return "404";
         if (opts.noFile && url.searchParams.has("path")) return "404";
@@ -187,13 +179,16 @@ describe("Tests screen", () => {
     expect(within(inspector).getByRole("button", { name: "Show on graph" })).toBeTruthy();
     // The symbols the test is linked to, each opening on the graph.
     const linked = await within(inspector).findByRole("region", { name: "Tests these" });
-    const edge = seen.filter((x) => x.url.pathname.endsWith("/symbol/edges")).at(-1)?.url.searchParams;
-    expect([edge?.get("id"), edge?.get("dir"), edge?.get("kinds")]).toEqual([
-      "py:tests/test_area.py:test_total",
-      "out",
-      "tests,covers",
-    ]);
+    const asked = seen.filter((x) => x.url.pathname.endsWith("/tests/links")).at(-1)?.url.searchParams;
+    expect(asked?.get("test")).toBe("pytest:tests/test_area.py::test_total");
     expect(within(linked).getByRole("button", { name: /total_area.*high confidence/ })).toBeTruthy();
+    // A test with no symbol of its own still lists what its class is linked to.
+    await user.click(screen.getByRole("button", { name: /test_scale\[2\]/ }));
+    const byClass = await within(inspector).findByRole("region", { name: "Tests these" });
+    expect(await within(byClass).findByRole("button", { name: /Shape.*medium confidence/ })).toBeTruthy();
+    // A test the server links to nothing (404) says so instead of failing.
+    await user.click(screen.getByRole("button", { name: /test_read/ }));
+    expect(await within(inspector).findByText("No symbol is linked to this test yet.")).toBeTruthy();
     // A file that failed to collect has no test name of its own.
     await user.click(screen.getByRole("button", { name: /\(collecting the file\).*Broken/ }));
     expect(within(inspector).getByRole("button", { name: "Run this test" }).hasAttribute("disabled")).toBe(true);
