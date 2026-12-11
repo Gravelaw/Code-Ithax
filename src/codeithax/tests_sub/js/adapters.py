@@ -2,9 +2,11 @@
 
 Each adapter runs its runner's commands (runners.py) through `run_limited`: an allowlisted
 environment with the project's own node_modules/.bin first on PATH, time and memory limits, and
-`opts.cancelled` to stop the whole process tree. The JSON reporters write their report when the
-run ends, so a run's results are yielded together at its end. An adapter returns facts and never
-touches the store; the caller checks workspace trust first (ADR-18).
+`opts.cancelled` to stop the whole process tree. A run streams its results (TEST-05): a small
+reporter per runner (live/) appends a line per finished test to a file the adapter reads as the
+run goes, and the runner's JSON report, written when the run ends, gives the results the lines
+could not (test.each rows, tests a hook stopped, files that failed to load). An adapter returns
+facts and never touches the store; the caller checks workspace trust first (ADR-18).
 """
 
 from __future__ import annotations
@@ -12,6 +14,8 @@ from __future__ import annotations
 import os
 import re
 import tempfile
+import threading
+import time
 from collections.abc import Collection, Iterator
 from pathlib import Path
 
@@ -113,19 +117,81 @@ class JsAdapter:
             cmd = self.runner.run_command(project, runnable if tests else [], Path(tmp))
             # Broken files stay out of every run: Mocha's rc `spec` would load them again.
             cmd = self._without(cmd, {c.file for c in [*broken, *self._known.get(project.root, [])] if c.error})
-            res, report = self._exec(project, cmd, opts)
+            given: set[str] = set()
+            ended: list[tuple[RunResult, bytes | None]] = []
+            for item in self._live(project, cmd, opts, {c.id for c in runnable}, Path(tmp) / "live.jsonl"):
+                if isinstance(item, TestResult):
+                    given.add(item.test_id)
+                    yield item
+                else:
+                    ended.append(item)
+        res, report = ended[0]
         try:
             results = self.runner.parse_results(report, project, runnable, known) if report is not None else None
         except ValueError:
             results = None
         if results is None:
-            if res.timed_out:
-                yield from (
-                    TestResult(c.id, "error", 0, "No result: the run was stopped or timed out.") for c in runnable
-                )
-                return
-            raise self._fail("run the tests", res)
-        yield from results
+            if not res.timed_out and not given:
+                raise self._fail("run the tests", res)
+            why = "the run was stopped or timed out" if res.timed_out else str(self._fail("write its report", res))
+            results = [TestResult(c.id, "error", 0, f"No result: {why}.") for c in runnable]
+        yield from (r for r in results if r.test_id not in given)
+
+    def _live(
+        self, project: SubProject, cmd: Command, opts: RunOptions, wanted: set[str], live: Path
+    ) -> Iterator[TestResult | tuple[RunResult, bytes | None]]:
+        """Run `cmd` on a thread and yield each result of `wanted` as its live line arrives, then
+        the run's end (its result and report). A result is held until the next line, which may
+        replace it (a Mocha `after` hook that failed); a caller that stops iterating stops the run."""
+        live.touch()
+        cmd = Command(cmd.argv, cmd.cwd, cmd.report, cmd.coverage_dir, {**cmd.env, "CODEITHAX_JS_LIVE": str(live)})
+        closed = threading.Event()
+        user_stop = opts.cancelled
+        run_opts = RunOptions(
+            opts.timeout_s, opts.with_coverage, lambda: closed.is_set() or bool(user_stop and user_stop())
+        )
+        ended: list[tuple[RunResult, bytes | None]] = []
+        failed: list[BaseException] = []
+
+        def work() -> None:
+            try:
+                ended.append(self._exec(project, cmd, run_opts))
+            except Exception as e:  # node is missing, say: raised below, after the lines so far
+                failed.append(e)
+
+        worker = threading.Thread(target=work, daemon=True)
+        worker.start()
+        held: TestResult | None = None
+        buf = b""
+        try:
+            with live.open("rb") as fh:
+                while True:
+                    finished = not worker.is_alive()
+                    *lines, buf = (buf + fh.read()).split(b"\n")  # the last piece may be half written
+                    for line in lines:
+                        try:
+                            rows = self.runner.live_results(line, project)
+                        except ValueError:
+                            continue
+                        for r in rows:
+                            if r.test_id not in wanted:  # a hook, a test.each row, another test
+                                continue
+                            if held is not None and r.test_id == held.test_id:
+                                r.duration_ms = r.duration_ms or held.duration_ms
+                            elif held is not None:
+                                yield held
+                            held = r
+                    if finished:
+                        break
+                    time.sleep(0.05)
+            if held is not None:
+                yield held
+        finally:
+            closed.set()  # a no-op once the run has ended
+            worker.join()
+        if failed:
+            raise failed[0]
+        yield ended[0]
 
     def coverage(
         self,

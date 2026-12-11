@@ -6,6 +6,7 @@ and c8 run over tests/fixtures/js_tests/project, with the project path replaced 
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import re
 from pathlib import Path, PureWindowsPath
@@ -25,6 +26,7 @@ from codeithax.tests_sub.js.common import (
     split_failure,
     uses,
 )
+from codeithax.tests_sub.js.runners import glob_literal
 
 REPORTS = Path(__file__).parent.parent / "fixtures" / "js_tests" / "reports"
 PROJ = SubProject(Path("/work/proj"), "proj", "node")
@@ -155,6 +157,8 @@ def test_crashed_runner_output_is_not_parsed_as_a_pass() -> None:
         # V8 through v8-to-istanbul: one statement per line of each range that ran.
         ("coverage-jest.json", [1, 2, 3, 4, 8, 12, 13]),
         ("coverage-c8.json", [1, 2, 3, 4, 8, 12, 13]),
+        # nyc 18 instruments the source: only the statements of "area" that ran.
+        ("coverage-nyc.json", [2, 13]),
     ],
 )
 def test_istanbul_coverage_gives_lines_that_ran(name: str, lines: list[int]) -> None:
@@ -269,6 +273,27 @@ def test_mocha_commands_and_c8() -> None:
     cov = m.coverage_command(PROJ, cases[1], SCRATCH)
     assert cov.argv[:4] == ["node", "/nm/c8.js", "--reporter=json", f"--report-dir={SCRATCH / 'coverage'}"]
     assert cov.argv[4:] == run.argv
+
+
+def test_mocha_coverage_uses_nyc_when_the_project_has_no_c8(monkeypatch: pytest.MonkeyPatch) -> None:
+    have = {"mocha", "nyc"}
+
+    def bin_argv(root: Path, package: str, top: Path | None = None) -> list[str]:
+        if package not in have:
+            raise RunnerMissing(package)
+        return ["node", f"/nm/{package}.js"]
+
+    monkeypatch.setattr(runners, "bin_argv", bin_argv)
+    m = Mocha()
+    case = m.parse_discovery(report("mocha-dry.json"), PROJ)[0]
+    cov = m.coverage_command(PROJ, case, SCRATCH)
+    tool = ["node", "/nm/nyc.js", "--reporter=json", f"--report-dir={SCRATCH / 'coverage'}"]
+    assert cov.argv[:5] == [*tool, f"--temp-dir={SCRATCH / 'nyc'}"]
+    assert cov.argv[5:] == m.run_command(PROJ, [case], SCRATCH).argv
+    assert cov.coverage_dir == SCRATCH / "coverage"
+    have.discard("nyc")
+    with pytest.raises(RunnerMissing, match="neither c8 nor nyc"):
+        m.coverage_command(PROJ, case, SCRATCH)
 
 
 @pytest.mark.usefixtures("installed")
@@ -424,3 +449,34 @@ def test_a_mocha_hook_failure_fails_the_tests_it_blocked_with_its_error() -> Non
     # A test outside the hook's suite that went unreported is still "did not report".
     other = Case(id=f"{f}::okay w", framework="mocha", file=f, name="okay w")
     assert m.parse_results(report("mocha-hook.json"), PROJ, [other])[0].message == "mocha did not report this test"
+
+
+def test_a_failing_mocha_teardown_turns_the_test_it_followed_into_an_error() -> None:
+    # Real Mocha 12 (project/mh/teardown.spec.js): afterEach throws after "h t", which Mocha
+    # still reports as passed, then skips "h u"; `after` throws after "k w" (the last test).
+    m = Mocha()
+    f = "mh/teardown.spec.js"
+    names = ("h t", "h u", "k v", "k w")
+    cases = [Case(id=f"{f}::{t}", framework="mocha", file=f, name=t) for t in names]
+    results = m.parse_results(report("mocha-teardown.json"), PROJ, cases)
+    assert [r.status for r in results] == ["error", "error", "passed", "error"]
+    assert results[0].message == 'h "after each" hook for "t": teardown broke'
+    assert results[1].message == results[0].message
+    assert results[3].message == 'k "after all" hook for "w": after all broke'
+
+
+def test_mocha_ignores_a_broken_file_by_a_glob_that_matches_only_its_name() -> None:
+    # Checked against Mocha 12: each of these names, given raw to --ignore, fails to match
+    # itself, so the broken file loaded again; the escaped form leaves it out.
+    m = Mocha()
+    assert m.exclude_args(["t/[id].spec.js", "t/p(q)*?.js", "t/{x,y}!.js"]) == [
+        "--ignore",
+        "t/[[]id[]].spec.js",
+        "--ignore",
+        "t/p[(]q[)][*][?].js",
+        "--ignore",
+        "t/?x,y??.js",
+    ]
+    pattern = glob_literal("t/[id].spec.js")
+    assert fnmatch.fnmatchcase("t/[id].spec.js", pattern)
+    assert not fnmatch.fnmatchcase("t/i.spec.js", pattern)
