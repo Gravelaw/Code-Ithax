@@ -77,3 +77,8 @@ def test_of_two_symbols_on_one_line_the_one_asked_for() -> None:
 
 def _blocks_at(lang: str, src: str, col: int, line: int = 1) -> list[tuple[str, int, int]]:
     return [(b.path, b.start_line, b.end_line) for b in blocks(lang, f"a.{lang}", src.encode(), line, line, col)]
+
+
+def test_an_anonymous_callback_after_a_nested_symbol_on_its_line_is_the_outer_symbols() -> None:
+    js = "function f(xs){\n const g = () => 1; xs.forEach(x => { if (x) {} })\n}\n"
+    assert _paths("js", "a.js", js, 1, 3, inner=((2, 1, 2),)) == [("if[1]", 2, 2)]

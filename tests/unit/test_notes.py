@@ -856,13 +856,17 @@ def test_notes_on_blocks_are_shared_as_format_2(tmp_path: Path, services: Servic
 
     for bad in (
         {"path": "for[1]/../x", "text": ""},
-        {"path": "for[1]", "text": "", "start": 3, "end": 5},  # lines are never in a file
+        {"path": "for[1]", "text": "", "colour": "red"},
         {"path": "for[1]", "text": 3},
         None,
     ):
         broken = dict(doc, anchor=dict(doc["anchor"], block=bad))
         assert notes_share.decode(json.dumps(broken).encode(), on_block) is None
     assert notes_share.decode(json.dumps(dict(doc, format_version=1)).encode(), on_block) is None  # a block needs 2
+
+    old = dict(doc, anchor=dict(doc["anchor"], block={"path": "for[1]", "text": "x", "start": 3, "end": 5}))
+    got = notes_share.decode(json.dumps(old).encode(), on_block)  # as #170 wrote it: lines read, not used
+    assert got is not None and (got["anchor_block"]["start"], got["anchor_block"]["text"]) == (None, "x")
 
     # another clone edits the block note: it comes back with its block
     doc["body"] = "Loop, edited"
@@ -899,3 +903,32 @@ def test_block_paths_skip_indexed_inner_symbols_but_not_callbacks(tmp_path: Path
     assert services.add_note(wid, f"{inner}/if[1]", "x")["block_lines"] == [3, 4]
     run = make_id("js", "pkg/cb.js", "run")
     assert services.add_note(wid, f"{run}/if[1]", "in the callback")["block_lines"] == [3, 3]
+
+
+def test_a_block_note_from_another_clone_gets_its_lines_on_the_next_pass(tmp_path: Path, services: Services) -> None:
+    import uuid
+
+    from codeithax.services import notes_share
+
+    root = tmp_path / "proj"
+    (root / "pkg").mkdir(parents=True)
+    (root / "pkg" / "calc.py").write_text(f"def sort(items, limit):\n    heavy = []\n{LOOP}    return heavy\n")
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    services.set_notes_sharing(wid, True)
+    sort = make_id("py", "pkg/calc.py", "sort")
+    theirs = services.add_note(wid, f"{sort}/for[1]", "From a teammate")["id"]
+    data = (root / ".codeithax" / "notes" / f"{theirs}.json").read_bytes()
+    services.delete_note(wid, theirs)  # as if this clone never had it
+    nid = uuid.uuid4().hex
+    (root / ".codeithax" / "notes" / f"{nid}.json").write_bytes(data.replace(theirs.encode(), nid.encode()))
+    ws = services.workspaces.get(wid)
+    with ws.notes_lock:
+        notes_share.sync(ws)  # read without re-anchoring: no lines yet
+    got = services.get_note(wid, nid)
+    assert (got["block_path"], got["block_lines"]) == ("for[1]", None)
+    start = services.bus.seq
+    _index(services, wid)
+    assert services.get_note(wid, nid)["block_lines"] == [3, 5]
+    changed = [n for e in services.bus.since(start) or [] if e.type == "note.anchor_changed" for n in e.data["notes"]]
+    assert changed == [nid]

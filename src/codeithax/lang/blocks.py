@@ -104,10 +104,12 @@ def blocks(
     if top is None:
         return []
     kinds, symbols = _KINDS[lang], _SYMBOLS[lang]
-    own = [((s - 1, c), e - 1) for s, c, e in inner]
+    # each nested symbol the index holds is the first symbol node from its definition on (decorators too)
+    # that ends on its last line, as for the symbol itself: a later anonymous function on that line is not it
+    own = {(n.start_byte, n.end_byte) for s, c, e in inner if (n := _symbol_node(top, lang, s, e, c)) is not None}
 
-    def indexed(n: Node) -> bool:  # a nested symbol the index holds, from its definition (decorators too) on
-        return any(e == n.end_point[0] and first <= tuple(n.start_point) for first, e in own)
+    def indexed(n: Node) -> bool:
+        return (n.start_byte, n.end_byte) in own
 
     found: list[Block] = []
     stack: list[tuple[Node, str]] = [(c, "") for c in reversed(top.children)]

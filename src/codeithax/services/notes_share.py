@@ -73,7 +73,7 @@ def _peers_ok(peers: Any) -> bool:
 def _block_ok(block: Any) -> bool:
     return (
         isinstance(block, dict)
-        and set(block) == {"path", "text"}
+        and {"path", "text"} <= set(block) <= {"path", "text", "start", "end"}  # #170 wrote lines; ignored
         and isinstance(block["path"], str)
         and all(re.fullmatch(r"[a-z_]+\[\d+\]", p) for p in block["path"].split("/"))
         and isinstance(block["text"], str)
@@ -114,7 +114,11 @@ def decode(data: bytes, name: str) -> dict[str, Any] | None:
             "anchor_text": str(anchor["text"] or ""),
             "anchor_peers": anchor["peers"],
             # lines not known until the next re-anchoring places it (sync keeps a note's own when the path holds)
-            "anchor_block": {**anchor["block"], "start": None, "end": None} if "block" in anchor else None,
+            "anchor_block": (
+                {"path": anchor["block"]["path"], "text": anchor["block"]["text"], "start": None, "end": None}
+                if "block" in anchor
+                else None
+            ),
         }
         # the hash of the file as this program writes it, so a file that git or an editor changed only in
         # form (line ends, key order, escapes) is the same note
