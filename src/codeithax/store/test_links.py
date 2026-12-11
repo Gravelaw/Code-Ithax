@@ -2,15 +2,17 @@
 it is at the end of every index pass, so an incremental index links as a full one does.
 
 A test is a symbol the adapter marked as a test (``test_*`` functions, ``Test*`` classes), or the module
-of a test file that has none (JavaScript and C++ tests are anonymous callbacks and macros, so their calls
-come from the module). Links are kept as evidence on ``tests`` edges, from the test's own file:
+of a JavaScript, TypeScript or C++ test file that has none (their tests are anonymous callbacks and
+macros, so their calls come from the module). A Python test module without tests is a conftest or a
+helper, not a test. Links are kept as evidence on ``tests`` edges, from the test's own file:
 
 - **static**: every non-test symbol the test reaches through active call and reference edges in one or
   two steps, at the lowest confidence on the way;
 - **naming**: ``test_foo`` to ``foo``, ``TestFoo``, ``FooTest`` and ``FooTests`` to ``Foo``, and a test
   file to the code file with its name (``test_geometry.py``, ``geometry_test.cpp`` and
-  ``geometry.test.ts`` to ``geometry``), when exactly one symbol or file in the language matches; a C++
-  header and source with one name count as one. Low confidence.
+  ``geometry.test.ts`` to ``geometry``; not ``__init__``, ``conftest`` or ``index``), when exactly one
+  symbol or file in the language matches; a C++ header and source with one name count as one. Low
+  confidence.
 """
 
 from __future__ import annotations
@@ -22,13 +24,14 @@ from collections import defaultdict
 from codeithax.core.models import Confidence, EdgeKind, Resolver, SymbolKind
 
 _FAMILY = {"js": "js", "ts": "js"}  # JavaScript and TypeScript import each other
+_NOT_NAMES = {"__init__", "__main__", "conftest", "index"}  # file names that name no unit
 _HEADERS = (".h", ".hh", ".hpp", ".hxx")
 _CODE = f"({int(SymbolKind.FUNCTION)}, {int(SymbolKind.METHOD)}, {int(SymbolKind.CLASS)}, {int(SymbolKind.STRUCT)})"
 _TESTS_SQL = f"""
     SELECT s.sid, s.file_id, s.kind, n.s, f.lang, p.s
     FROM idx.symbols s JOIN idx.files f ON f.id=s.file_id JOIN idx.strs n ON n.id=s.name_sid
     JOIN idx.strs p ON p.id=f.path_sid
-    WHERE f.is_test_file=1 AND (s.is_test=1 OR (s.kind={int(SymbolKind.MODULE)}
+    WHERE f.is_test_file=1 AND (s.is_test=1 OR (s.kind={int(SymbolKind.MODULE)} AND f.lang IN ('js', 'ts', 'cpp')
           AND NOT EXISTS (SELECT 1 FROM idx.symbols t WHERE t.file_id=s.file_id AND t.is_test=1)))"""
 _WALK = f"({int(EdgeKind.CALLS)}, {int(EdgeKind.REFERENCES)})"
 _STATIC_SQL = f"""
@@ -46,7 +49,9 @@ _STATIC_SQL = f"""
 
 
 def code_names(name: str, kind: int) -> list[str]:
-    """The code names a test's own name points at."""
+    """The code names a test's own name points at (a module's name is matched as a file, not here)."""
+    if kind == SymbolKind.MODULE:
+        return []
     if kind in (SymbolKind.CLASS, SymbolKind.STRUCT):
         for prefix, suffix in (("Test", ""), ("", "Tests"), ("", "Test")):
             if name.startswith(prefix) and name.endswith(suffix) and len(name) > len(prefix) + len(suffix):
@@ -95,7 +100,9 @@ def wanted_links(c: sqlite3.Connection) -> set[tuple[int, int, int, int, int]]:
         f"""SELECT s.sid, s.file_id, f.lang, p.s FROM idx.symbols s JOIN idx.files f ON f.id=s.file_id
             JOIN idx.strs p ON p.id=f.path_sid WHERE f.is_test_file=1 AND s.kind={int(SymbolKind.MODULE)}"""
     ):
-        stems[(_FAMILY.get(lang, lang), file_stem(path))].append(int(sid))
+        stem = file_stem(path)
+        if stem not in _NOT_NAMES:
+            stems[(_FAMILY.get(lang, lang), stem)].append(int(sid))
         file_of[int(sid)] = int(file_id)
     found: dict[tuple[str, str], list[tuple[int, str]]] = defaultdict(list)
     wanted = sorted({n for _, n in names})

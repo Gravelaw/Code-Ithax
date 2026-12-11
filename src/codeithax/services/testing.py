@@ -160,12 +160,13 @@ def _status(tests: list[TestInfo]) -> str:
 
 def status_map(ws: Workspace) -> dict[str, Any]:
     """Test status per linked code symbol (VIEW-05 Tests filter): failing when any linked test's last
-    result failed, passing when one passed and none failed, else not_run. Symbols left out are untested."""
+    result failed, passing when one passed and none failed, else not_run. Symbols left out are untested,
+    also when their links stand for no discovered test."""
     by_symbol, by_file = _tests_by_source(ws)
     linked: dict[str, list[TestInfo]] = {}
     for src, path, dst, _ in ws.store.test_links():
         linked.setdefault(dst, []).extend(_linked(src, path, by_symbol, by_file))
-    return {"symbols": {dst: _status(ts) for dst, ts in sorted(linked.items())}}
+    return {"symbols": {dst: _status(ts) for dst, ts in sorted(linked.items()) if ts}}  # no test found: untested
 
 
 def tests_for(ws: Workspace, symbol_id: str) -> dict[str, Any]:

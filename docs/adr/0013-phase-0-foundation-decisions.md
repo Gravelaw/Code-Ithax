@@ -619,13 +619,15 @@ treated, how links stay right as files change, and how a status is worked out fr
 
 **Decision.**
 - A test is a symbol the adapter marks as a test (`test_*` functions and methods, `Test*` classes), or
-  the module of a test file with none (JavaScript and C++ tests, whose calls come from the module).
+  the module of a JavaScript, TypeScript or C++ test file with none (their tests are anonymous, so their
+  calls come from the module). A Python test-folder module without tests (a conftest, a helper) is not
+  a test. Import edges are not followed: an import that is never called says little.
 - Static links: every non-test symbol a test reaches through active `calls` and `references` edges in
   one or two steps (through a helper in the test file, or through the code it calls), at the lowest
   confidence on the way. Disputed edges are not followed.
 - Naming links, low: `test_foo` to `foo`; `TestFoo`, `FooTest`, `FooTests` to the class `Foo`; a test
   file to the code file with its name (`test_geo.py`, `geo_test.cpp`, `geo.test.ts` to `geo`), module to
-  module. Only when exactly one non-test symbol or file in the language has the name; a C++ header and
+  module (not `__init__`, `__main__`, `conftest` or `index`). Only when exactly one non-test symbol or file in the language has the name; a C++ header and
   its source with one name count as one.
 - Links are evidence on `tests` edges in index.db, from the test's file. The store works them out again
   at the end of every index pass and after a precise job, and writes only what changed, so an
@@ -634,7 +636,7 @@ treated, how links stay right as files change, and how a status is worked out fr
 - A discovered test (state.db) stands for a linked test symbol when its symbol is that symbol or inside
   it (a test class), or, for a test module, when it is in that file. A code symbol's status is `failing`
   when any linked test's last result failed or errored, `passing` when one passed and none failed, else
-  `not_run`; a symbol with no link is untested. `GET /tests/status` lists the linked symbols;
+  `not_run`; a symbol with no link, or whose links stand for no discovered test, is untested. `GET /tests/status` lists the linked symbols;
   `GET /tests/for?id=` lists a symbol's discovered tests with each link's best confidence.
 
 **Consequences.**

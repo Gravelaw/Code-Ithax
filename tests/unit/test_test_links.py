@@ -12,7 +12,8 @@ from codeithax.core.models import EdgeKind
 from codeithax.index.indexer import index_workspace
 from codeithax.services import testing
 from codeithax.services.core import Services
-from codeithax.store.repo import Store, TestRow
+from codeithax.store.repo import Store
+from codeithax.store.repo import TestRow as Row
 from codeithax.store.test_links import code_names, file_stem
 from codeithax.tests_sub.adapters.pytest_adapter import PytestAdapter, _read
 
@@ -127,6 +128,28 @@ def test_a_disputed_call_links_nothing(project: Path, store: Store) -> None:
     assert got == [(f"{T}test_hyp", f"{G}hyp", "low", "naming")]  # the call through helper no longer counts
 
 
+def test_a_precise_job_links_tests_again(project: Path, store: Store) -> None:
+    import threading
+
+    from codeithax.index.upgrade import upgrade_calls
+
+    index_workspace(project, store)
+    upgrade_calls(project, store, threading.Lock())
+    got = links(store)
+    assert (f"{T}test_area", f"{G}area", "high", "jedi") in got  # Jedi confirmed the call: so is the link
+    assert (f"{T}test_hyp", f"{G}hyp", "high", "jedi") in got  # both steps confirmed
+
+
+def test_python_helpers_in_test_folders_are_not_tests(project: Path, store: Store) -> None:
+    (project / "tests" / "__init__.py").write_text("")
+    (project / "tests" / "conftest.py").write_text("from pkg.geometry import square\n\nSIDE = square(2)\n")
+    (project / "tests" / "test_unused.py").write_text("def check():\n    return 1\n")
+    index_workspace(project, store)
+    got = {(a, b) for a, b, *_ in links(store)}
+    assert not [a for a, _ in got if "conftest" in a or "__init__" in a or "test_unused" in a]
+    assert (f"{T}<module>", f"{G}<module>") in got  # a test file still names its code file
+
+
 def test_javascript_tests_link_from_their_module(store: Store) -> None:
     index_workspace(Path(__file__).parents[1] / "fixtures" / "js_tests" / "project", store)
     got = {(a, b, c) for a, b, c, _ in links(store) if a.startswith("js:test/")}
@@ -178,7 +201,7 @@ def test_status_per_symbol_and_tests_for_a_symbol(project: Path, services: Servi
     services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
     store = services.workspaces.get(wid).store
     rows = [
-        TestRow(f"pytest:tests/test_geometry.py::{n}", f"{T}{n.replace('::', '.')}", f"tests/test_geometry.py::{n}",
+        Row(f"pytest:tests/test_geometry.py::{n}", f"{T}{n.replace('::', '.')}", f"tests/test_geometry.py::{n}",
                 "tests/test_geometry.py", line, {}, "runnable")
         for n, line in (("test_area", 8), ("test_hyp", 12), ("TestShape::test_size", 17))
     ]  # fmt: skip
