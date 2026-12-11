@@ -190,6 +190,12 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         module), with each link's best confidence: the inverse of /tests/for."""
         return await call(services.test_links, ws, test)
 
+    @app.get("/api/v1/ws/{ws}/tests/gaps", response_model=m.CoverageGapsOut)
+    async def coverage_gaps(ws: str, prefix: str = "", limit: int = 100, offset: int = 0) -> dict[str, Any]:
+        """Coverage gaps: functions and methods under a folder or file that no discovered test is linked to
+        (statically, by name or by coverage), with how many functions there are and how many are tested."""
+        return await call(services.coverage_gaps, ws, prefix, limit, offset)
+
     @app.get("/api/v1/ws/{ws}/tests", response_model=m.TestsOut)
     async def list_tests(ws: str, last: str | None = None, limit: int = 100, offset: int = 0) -> dict[str, Any]:
         """Discovered tests with their last result; last=passed|failed|skipped|error|none filters on it."""

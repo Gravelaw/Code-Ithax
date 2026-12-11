@@ -834,6 +834,12 @@ class Services:
         with ws.store.snapshot():
             return testing.links_of(ws, test_id)
 
+    def coverage_gaps(self, wid: str, path_prefix: str = "", limit: int = 100, offset: int = 0) -> dict[str, Any]:
+        """Functions and methods no discovered test is linked to, under a folder or file (TEST-07)."""
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return testing.gaps(ws, path_prefix, limit, offset)
+
     def tests_for(self, wid: str, symbol_id: str) -> dict[str, Any]:
         """The discovered tests linked to a symbol, statically or by name (TEST-02)."""
         self._check_id(symbol_id)
