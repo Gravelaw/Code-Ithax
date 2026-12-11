@@ -77,15 +77,15 @@ The indexer turns source files into symbols and edges in eight steps. Steps 3 to
 
 ```python
 class LanguageAdapter(Protocol):
-    lang_id: str                      # "py", "js", "ts", "cpp"
-    file_globs: list[str]             # ["*.py"], ["*.ts", "*.tsx"], ...
+    lang_id: str  # "py", "js", "ts", "cpp"
+    file_globs: list[str]  # ["*.py"], ["*.ts", "*.tsx"], ...
 
     def detect_projects(self, root: Path) -> list[SubProject]: ...
     def extract(self, path: str, tree: Tree, src: bytes) -> FileFacts: ...
     def build_import_table(self, facts: FileFacts, project: SubProject) -> ImportTable: ...
     def resolve(self, ref: UnresolvedRef, ctx: ResolveContext) -> list[EdgeCandidate]: ...
     def symbol_id(self, path: str, qualname: str, extra: str | None) -> str: ...
-    def precise_indexers(self) -> list[PreciseIndexer]: ...   # Jedi, SCIP, LSP
+    def precise_indexers(self) -> list[PreciseIndexer]: ...  # Jedi, SCIP, LSP
 ```
 
 FileFacts holds definitions, unresolved references, imports, blocks and test markers for one file. It has no database code, so adapters are easy to test with fixture files.
@@ -288,12 +288,17 @@ The test subsystem discovers tests, runs them, and links them to code from two s
 
 ```python
 class TestAdapter(Protocol):
-    framework: str                                    # "pytest", "vitest", "gtest", ...
+    framework: str  # "pytest", "vitest", "gtest", ...
+
     def detect(self, project: SubProject) -> bool: ...
     def discover(self, project: SubProject) -> list[TestCase]: ...
     def run(self, project: SubProject, tests: list[TestCase], opts: RunOptions) -> Iterator[TestResult]: ...  # ADR-32
-    def run_with_coverage(self, project: SubProject, test: TestCase, opts: RunOptions) -> CoverageData | None: ...  # {file: [lines]}
-    def batch_coverage(self, project: SubProject, tests: list[TestCase], opts: RunOptions) -> dict[str, CoverageData] | None: ...
+    def run_with_coverage(
+        self, project: SubProject, test: TestCase, opts: RunOptions
+    ) -> CoverageData | None: ...  # {file: [lines]}
+    def batch_coverage(
+        self, project: SubProject, tests: list[TestCase], opts: RunOptions
+    ) -> dict[str, CoverageData] | None: ...
 ```
 
 Every framework Code-Ithax drives is in one registry (`services/testing.py`): pytest, in the Python environment found for the project, the JavaScript lane's Vitest, Jest and Mocha, and the C++ lane's GoogleTest, Catch2 and CTest (on a CMake sub-project of the workspace folder; each finds its build folder from `compile_commands.json`). A discovery job asks each one's `detect` and discovers with every framework the project uses; a framework it no longer uses has its stored tests removed. A full run runs every used framework in turn; a run of chosen tests gives each framework only its own (a stored id starts with its framework). A framework that cannot discover or run at all (no runner, a broken config) fails a discovery or a full run, naming it, after the others are stored or have run; its earlier discovery stays. pytest without a Python environment is the exception: it is left out (its tests kept) when another framework is used, and the job fails with cause `environment` when none is. In a run of chosen tests, the chosen tests of a framework that cannot run (pytest without an environment included) are stored as `error` with the reason and the others still run. A cancelled discovery stops after the framework it was in and stores nothing from it, so every framework keeps its tests. Adapters are made afresh per job; before a run of chosen tests a JavaScript adapter is given the stored discovery (`remember`), so broken files stay out of the run and a `test.each` template never takes a sibling's result. The job result lists the frameworks used with their counts. A pytest test found before the index had its symbol still counts for test status: its node id names the symbol. A chosen test reaches its adapter with its stored parameters (a C++ test's executable). A C++ test counts for status as the innermost symbol around its reported line, its `TEST` macro (ADR-33 addendum).
@@ -485,7 +490,7 @@ Error tracing joins four things the index already holds: the stack trace (what h
 ### Pipeline
 
 1. **Intake.** Failing tests and block runs send their errors automatically. Users paste traces in the Errors screen; agents send them with trace\_error.
-2. **Parse.** One parser per format, in `codeithax.errors` (facts only, like the adapters): Python tracebacks (including chained exceptions; and pytest failure reports, long and short; built, ADR-50), Node and V8 stacks (built without source maps, ADR-50 addendum; source maps for compiled TypeScript to come), C++ sanitizer reports and gdb or lldb backtraces. C++ names are demangled with llvm-cxxfilt.
+2. **Parse.** One parser per format, in `codeithax.errors` (facts only, like the adapters): Python tracebacks (including chained exceptions; and pytest failure reports, long and short; built, ADR-50), Node and V8 stacks (built without source maps, ADR-50 addendum; source maps for compiled TypeScript to come), C++ sanitizer reports and gdb or lldb backtraces (built, ADR-50 addendum 2; names as the tools print them, demangled; demangling a mangled name with llvm-cxxfilt to come).
 3. **Map frames.** Each frame's file and line map to the innermost symbol whose span contains them; when that symbol is not the function the frame names, the file's one symbol of that name (a trace from an older version of the file). Paths from containers and CI are normalised to the workspace: a path under the root, else the longest indexed path the frame's path ends with. Library frames (installed packages, the standard library, `<frozen ...>`) stay in the path, greyed out; a project file the index does not hold is unmapped. Notebook frames map through the cell line map. Built for Python (ADR-50).
 4. **Build the path.** Consecutive project frames become path steps. A step that matches a call edge confirms it as runtime evidence; a step with no edge adds a new runtime edge.
 5. **Rank suspects.** Every symbol on the path, plus symbols that wrote data read at the failing line, gets a score with reasons (see below).

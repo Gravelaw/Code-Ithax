@@ -569,3 +569,12 @@ def test_node_own_modules_are_library_frames_when_traced(tmp_path: Path, service
         "    at node:internal/main/run_main_module:36:49\n"
     )
     assert [f["state"] for f in services.trace_error(wid, text)["frames"]] == ["library", "library", "mapped"]
+
+
+def test_node_async_bare_frames_and_uncaught_heads() -> None:
+    got = node.parse(
+        "Uncaught TypeError: x is not a function\n    at f (/p/a.js:1:1)\n    at async file:///srv/p/main.mjs:3:1\n"
+    )
+    assert got is not None
+    assert (got.type, got.message) == ("TypeError", "x is not a function")
+    assert [(f.file, f.line, f.name) for f in got.frames] == [("/srv/p/main.mjs", 3, ""), ("/p/a.js", 1, "f")]
