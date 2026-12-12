@@ -8,14 +8,17 @@
 // the default export, or as a property of module.exports. A method is called on an instance built with
 // `new` and init_args, a static method on the class, and a getter is read. A promise is awaited. The
 // answer goes to RESULT, never to stdout. Only Node's own modules are used.
+//
+// The part between the SHARED markers is also written, as it is, into the scratch test that runs a
+// block in the project's own Vitest or Jest (ADR-64): it uses only `inspect` from node:util, and
+// reaches the code through the `load` function and the frames to leave out through `ours`.
 import { writeFileSync, readFileSync } from "node:fs";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 
+// SHARED START
 const MAX_REPR = 10_000;
 const MAX_JSON = 100_000;
-const SELF = fileURLToPath(import.meta.url);
-
 function typeName(v) {
   if (v === null) return "null";
   if (typeof v !== "object" && typeof v !== "function") return typeof v;
@@ -58,7 +61,7 @@ function value(v) {
   return out;
 }
 
-function error(e, phase) {
+function error(e, phase, ours) {
   let message, stack;
   try {
     message = e instanceof Error ? String(e.message) : shown(e);
@@ -71,12 +74,15 @@ function error(e, phase) {
     stack = "";
   }
   // Leave out the harness's own frames, which come after the project's.
-  const lines = stack.split("\n").filter((l) => !l.includes(SELF) && !l.includes(pathToFileURL(SELF).href));
+  const lines = stack.split("\n").filter((l) => !ours(l));
   let type = typeName(e);
   try {
     if (e instanceof Error && typeof e.name === "string" && e.name) type = e.name;
   } catch {}
-  return { phase, type, message: message.slice(0, MAX_REPR), traceback: lines.join("\n").slice(-50_000) };
+  // A transform's error (ts-jest's type errors) comes with colour codes of its own.
+  const plainText = (t) => t.replace(/\u001b\[[0-9;]*m/g, "");
+  message = plainText(message).slice(0, MAX_REPR);
+  return { phase, type, message, traceback: plainText(lines.join("\n")).slice(-50_000) };
 }
 
 function exported(ns, name) {
@@ -104,10 +110,10 @@ function cannotRun(cls, name) {
   return new ReferenceError(`${name} is no method or getter of ${cls.name}, so it cannot be run`);
 }
 
-async function call(req) {
+async function call(req, load, ours) {
   let phase = "import";
   try {
-    const ns = await import(pathToFileURL(req.file).href);
+    const ns = await load();
     const [top, ...rest] = req.qualname.split(".");
     let target = exported(ns, top);
     const last = rest.pop();
@@ -131,13 +137,17 @@ async function call(req) {
     if (got !== null && typeof got === "object" && typeof got.then === "function") got = await got;
     return { status: "returned", value: value(got) };
   } catch (e) {
-    return { status: "raised", error: error(e, phase) };
+    return { status: "raised", error: error(e, phase, ours) };
   }
 }
+// SHARED END
+
+const SELF = fileURLToPath(import.meta.url);
+const ours = (line) => line.includes(SELF) || line.includes(pathToFileURL(SELF).href);
 
 const req = JSON.parse(readFileSync(process.argv[2], "utf-8"));
 process.chdir(req.root);
-const out = await call(req);
+const out = await call(req, () => import(pathToFileURL(req.file).href), ours);
 writeFileSync(process.argv[3], JSON.stringify(out), "utf-8");
 // The answer is written: a timer or open handle the code left never holds the run open.
 process.exit(0);

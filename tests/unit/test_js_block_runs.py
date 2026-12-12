@@ -191,7 +191,7 @@ def test_js_errors_limits_and_refusals(project: Path, services: Services) -> Non
     assert private, services.search_symbols(wid, "secret")
     with pytest.raises(CodeIthaxError, match="private"):
         services.start_block_run(wid, private[0])
-    with pytest.raises(CodeIthaxError, match="needs a build"):
+    with pytest.raises(CodeIthaxError, match="Vitest or Jest, and this project has neither"):
         services.start_block_run(wid, "ts:src/view.tsx:View")
     case = services.add_block_case(wid, f"{cart}:twice", "two", {"args": [2]})
     with pytest.raises(CodeIthaxError, match="only a Python case"):

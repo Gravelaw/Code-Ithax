@@ -182,7 +182,10 @@ combined graph and code view in the browser app (ADPT-06, #97).
     argument with the parameter's type, and is built with the file's flags from the compilation
     database (only what the call reaches is linked); with the #223 minor (private `#methods`, setters).
     Next: linking a block that needs other files against the project's built target, sanitizer traces
-    for crashes, then the project's Vitest or Jest route for `.tsx`, DOM code and TypeScript transforms.
+    for crashes.
+16. In review: JavaScript and TypeScript blocks in the project's Vitest or Jest (RUN-01, ADR-64): a
+    scratch test beside the file, so `.tsx`, `.jsx`, TypeScript transforms, aliases and DOM code run;
+    with the #236 minors. Next: exporting a JavaScript case as a Vitest or Jest test.
 
 **Phase 5 and 6 lane** (parallel to the others; tasks that need neither Phase 4's block runner nor the ui-core views)
 
@@ -417,7 +420,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] Python block harness; saved input cases; export a case as a test (ADR-57 and its addendum)
 
-- [ ] *In progress.* JS and TS block runner. Done: plain Node for `.js`, `.mjs`, `.cjs` and type-stripped `.ts` (ADR-59). Open: a generated scratch test for the project's runner (Vitest or Jest) for `.tsx`, DOM code and TypeScript that needs a transform
+- [x] JS and TS block runner: plain Node for `.js`, `.mjs`, `.cjs` and type-stripped `.ts` (ADR-59); in a project with Vitest or Jest, a scratch test in that runner, for `.tsx`, `.jsx`, DOM code, aliases and TypeScript that needs a transform (ADR-64)
 
 - [ ] *In progress.* C++ block runner. Done: a generated stub built from the block's own file with its compilation-database flags (ADR-63). Open: linking against the project's built target for blocks that call other files; sanitizer reports for crashes
 

@@ -1,7 +1,8 @@
 """Run one block, a single function or method with given inputs, under limits (RUN-01, RUN-03, ADR-57).
 
 Python: ``py_block/codeithax_block.py`` runs in the project's interpreter. JavaScript and TypeScript
-(ADR-59): ``js_block/codeithax_block.mjs`` runs in Node. Each writes its answer to a file in the run's
+(ADR-59): ``js_block/codeithax_block.mjs`` runs in Node, or, in a project with Vitest or Jest, a scratch
+test with the same code runs in that runner (ADR-64). Each writes its answer to a file in the run's
 scratch folder. Every run has a time and a memory limit, and the environment is the
 filtered one of ``run_limited``; this is not a sandbox, so only trusted workspaces may call it.
 """
@@ -13,12 +14,13 @@ import os
 import shutil
 import subprocess
 import tempfile
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from codeithax.runner.limits import Limits, run_limited, safe_env
+from codeithax.runner.limits import Limits, RunResult, run_limited, safe_env
 
 HARNESS = Path(__file__).parent / "py_block" / "codeithax_block.py"
 JS_HARNESS = Path(__file__).parent / "js_block" / "codeithax_block.mjs"
@@ -120,6 +122,98 @@ def run_js_block(
     return _run(head, request, root, limits, {}, stop)
 
 
+#: The scratch test's suffix for a block's file: one the runners' default patterns take, of the same dialect.
+SCRATCH_SUFFIX = {
+    ".tsx": ".tsx", ".jsx": ".jsx", ".ts": ".ts", ".mts": ".mts", ".cts": ".cts",
+    ".js": ".js", ".mjs": ".mjs", ".cjs": ".cjs",
+}  # fmt: skip
+SCRATCH_MARK = ".codeithax-block-"  # in every scratch test's name: `cart.codeithax-block-<hex>.test.tsx`
+# Frames of the runner itself, which come after the project's in a stack trace.
+_RUNNER_FRAMES = r"[\\/]node_modules[\\/](?:vitest|@vitest|vite-node|tinypool|jest-[\w-]+|@jest|expect)[\\/]"
+
+
+def scratch_test(framework: str, block: PyBlock, result: Path, timeout_ms: int) -> str:
+    """The text of the scratch test that runs a block in the project's Vitest or Jest (ADR-64): the
+    Node harness's shared part, with the block's file loaded from its path relative to the test, which
+    sits beside it, so the runner's transforms, aliases and environment (jsdom or happy-dom) apply to it
+    as to the project's own tests. The answer goes to ``result``.
+
+    Vitest always reads a test as an ES module. Jest reads one as CommonJS unless the project runs it
+    with native ES modules, and with no transform it cannot parse ``import`` statements: so the Jest test
+    has none, and takes Node's modules and the block's file with ``require`` where there is one (a
+    transform makes the file loadable by it) and with ``import()`` where there is not."""
+    text = JS_HARNESS.read_text("utf-8")
+    shared = text[text.index("// SHARED START") : text.index("// SHARED END")]
+    spec = json.dumps("./" + block.file.name)  # with its suffix: never a sibling of the same stem (a built `.js`)
+    req = {"qualname": block.qualname, "method": block.method, "args": block.args, "init_args": block.init_args}
+    head = ["// @ts-nocheck", "/* eslint-disable */"]
+    head.append("// Written by Code-Ithax to run one block, and removed when the run ends (ADR-64).")
+    if framework == "vitest":
+        head += ['import { writeFileSync } from "node:fs";', 'import { inspect } from "node:util";']
+        head.append('import { test } from "vitest";')
+        body = [
+            f"  const out = await call({json.dumps(req)}, () => import({spec}), ours);",
+            f'  writeFileSync({json.dumps(str(result))}, JSON.stringify(out), "utf-8");',
+        ]
+    else:
+        head.append("let inspect;")
+        body = [
+            '  const load = (m) => (typeof require === "function" ? Promise.resolve(require(m)) : import(m));',
+            '  const { writeFileSync } = await load("node:fs");',
+            '  ({ inspect } = await load("node:util"));',
+            f"  const out = await call({json.dumps(req)}, () => load({spec}), ours);",
+            f'  writeFileSync({json.dumps(str(result))}, JSON.stringify(out), "utf-8");',
+        ]
+    lines = [
+        *head,
+        shared,
+        f"const ours = (l) => l.includes({json.dumps(SCRATCH_MARK)}) ||",
+        f"  new RegExp({json.dumps(_RUNNER_FRAMES)}).test(l);",
+        'test("codeithax block", async () => {',
+        *body,
+        f"}}, {timeout_ms});",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def run_js_block_in_runner(
+    head: list[str],
+    framework: str,
+    project: Path,
+    block: PyBlock,
+    limits: Limits,
+    env: dict[str, str],
+    stop: Callable[[], bool] | None = None,
+) -> dict[str, Any]:
+    """As ``run_js_block``, in the project's own Vitest or Jest (``head`` starts it: ``node <entry>``),
+    run in ``project``, the folder whose package.json names the runner. The scratch test is written
+    beside the block's file under a name no other file has, and removed when the run ends; the answer
+    goes to a file outside the project. No answer means the runner never ran the test: its output says
+    why (a file pattern that leaves the name out, a config that fails to load)."""
+    folder = Path(tempfile.mkdtemp(prefix="codeithax-block-"))
+    suffix = SCRATCH_SUFFIX[block.file.suffix]
+    stem = block.file.name.rsplit(".", 1)[0]
+    scratch = block.file.with_name(f"{stem}{SCRATCH_MARK}{uuid.uuid4().hex[:12]}.test{suffix}")
+    answer = folder / "result.json"
+    ms = max(1000, round((limits.timeout_s or 60) * 1000))
+    try:
+        with scratch.open("x", encoding="utf-8") as f:
+            f.write(scratch_test(framework, block, answer, ms))
+        rel = scratch.relative_to(project).as_posix()
+        if framework == "vitest":
+            argv = [*head, "run", rel, f"--testTimeout={ms}", "--coverage.enabled=false", "--reporter=dot"]
+        else:
+            argv = [*head, "--runTestsByPath", str(scratch), f"--testTimeout={ms}", "--ci", "--forceExit"]
+            argv += ["--coverage=false", "--watchman=false"]
+        env = {"CI": "true", "NO_COLOR": "1", "FORCE_COLOR": "0", **env}
+        res = run_limited(argv, project, limits, env=env, stop=stop)
+        return _answer(res, answer, stop)
+    finally:
+        scratch.unlink(missing_ok=True)
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def _run(
     head: list[str],
     request: dict[str, Any],
@@ -133,20 +227,25 @@ def _run(
         req, answer = folder / "request.json", folder / "result.json"
         req.write_text(json.dumps(request), "utf-8")
         res = run_limited([*head, str(req), str(answer)], root, limits, env=env, stop=stop)
-        out: dict[str, Any] = {
-            "stdout": _text(res.stdout),
-            "stderr": _text(res.stderr),
-            "duration_ms": round(res.duration_s * 1000),
-            "exit_code": res.returncode,
-        }
-        if res.killed_for_memory:
-            return {"status": "memory", **out}
-        if res.timed_out:
-            return {"status": "stopped" if stop is not None and stop() else "timeout", **out}
-        try:
-            got = json.loads(answer.read_text("utf-8"))
-        except (OSError, ValueError):
-            return {"status": "crashed", **out}
-        return {**got, **out}
+        return _answer(res, answer, stop)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+
+
+def _answer(res: RunResult, answer: Path, stop: Callable[[], bool] | None) -> dict[str, Any]:
+    """The run's answer from its file, with its output; or why there is none."""
+    out: dict[str, Any] = {
+        "stdout": _text(res.stdout),
+        "stderr": _text(res.stderr),
+        "duration_ms": round(res.duration_s * 1000),
+        "exit_code": res.returncode,
+    }
+    if res.killed_for_memory:
+        return {"status": "memory", **out}
+    if res.timed_out:
+        return {"status": "stopped" if stop is not None and stop() else "timeout", **out}
+    try:
+        got = json.loads(answer.read_text("utf-8"))
+    except (OSError, ValueError):
+        return {"status": "crashed", **out}
+    return {**got, **out}

@@ -1,0 +1,15 @@
+{
+  "name": "blocks-jest",
+  "private": true,
+  "devDependencies": {
+    "jest": "^30.5.2",
+    "jest-environment-jsdom": "^30.5.2",
+    "ts-jest": "^29.4.15",
+    "typescript": "^6.0.3"
+  },
+  "jest": {
+    "testEnvironment": "jsdom",
+    "transform": { "^.+\\.tsx?$": ["ts-jest", { "tsconfig": { "jsx": "react", "esModuleInterop": true } }] },
+    "moduleNameMapper": { "^@/(.*)$": "<rootDir>/src/$1" }
+  }
+}
