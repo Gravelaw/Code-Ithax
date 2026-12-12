@@ -234,7 +234,7 @@ describe("index status", () => {
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await user.click(await within(inspector).findByRole("button", { name: "Check Python calls with Jedi" }));
     expect((await within(inspector).findByRole("alert", {}, { timeout: 3000 })).textContent).toBe(
-      "The Jedi check failed: the workspace is no longer trusted. See Jobs for its log.",
+      "The Jedi check failed: the workspace is no longer trusted. See Jobs for its result.",
     );
     // Retry starts the failed job again and follows the new one.
     await user.click(within(inspector).getByRole("button", { name: "Retry the Jedi check" }));

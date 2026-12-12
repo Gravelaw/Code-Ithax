@@ -894,7 +894,7 @@ describe("explorer", () => {
     const panel = await within(inspector).findByRole("region", { name: "History" });
     await user.click(await within(panel).findByRole("button", { name: "Read the git history" }));
     expect(
-      await within(panel).findByText("The history read failed: not a git repository. See Jobs for its log."),
+      await within(panel).findByText("The history read failed: not a git repository. See Jobs for its result."),
     ).toBeTruthy();
     expect(within(panel).getByText(/The git history has not been read yet/)).toBeTruthy();
   });

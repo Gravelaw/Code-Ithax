@@ -258,6 +258,8 @@ export function applyEvent(
         "error-suspects",
         // The path's neighbours are ranked by test links and coverage (TRACE-04).
         "error-graph",
+        // The Jobs screen lists the job that ended (and reads again while others run).
+        "jobs",
       ])
         void client.invalidateQueries({ queryKey: [key] });
   }

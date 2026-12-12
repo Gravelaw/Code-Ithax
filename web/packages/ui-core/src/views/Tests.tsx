@@ -124,8 +124,9 @@ function TestActions({ ws, tests }: { ws: string; tests: TestRow[] }) {
   );
   const busy = Boolean(live) || discover.running || runAll.running || runFailed.running;
   // The run whose problem is shown, which Retry starts again.
-  // A cancelled job has no error to show but can still be retried.
-  const shown = [discover, runAll, runFailed].find((r) => r.error || r.retry);
+  // A run with a problem to show comes first; a cancelled one has none but can still be retried.
+  const runs = [discover, runAll, runFailed];
+  const shown = runs.find((r) => r.error) ?? runs.find((r) => r.retry);
   const error = shown?.error;
   return (
     <div className="cx-tests-actions">

@@ -35,6 +35,7 @@ export function CommandPalette({ isOpen, onOpenChange }: { isOpen: boolean; onOp
     { id: "go-bookmarks", label: "Go to Bookmarks", run: () => navigate({ to: "/bookmarks" }) },
     { id: "go-stats", label: "Go to Project stats", run: () => navigate({ to: "/stats" }) },
     { id: "go-index-status", label: "Go to Index status", run: () => navigate({ to: "/index-status" }) },
+    { id: "go-jobs", label: "Go to Jobs", run: () => navigate({ to: "/jobs" }) },
     theme("paper", "Use the Paper theme (light)"),
     theme("ink", "Use the Ink theme (dark)"),
     theme("system", "Follow the system theme"),
