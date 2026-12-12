@@ -23,9 +23,18 @@ from typing import IO, Protocol
 
 import pygit2
 
+from codeithax.lang.notebook import NOTEBOOK_MAX_BYTES
 from codeithax.runner.limits import safe_env
 
 MAX_BLOB = 2_000_000  # a larger file is not parsed (as the index skips large files)
+
+
+def blob_limit(path: str) -> int:
+    """The largest version of a file read: a notebook's outputs make it large, but only its code is parsed
+    (ADR-61, as the index reads it)."""
+    return NOTEBOOK_MAX_BYTES if path.endswith(".ipynb") else MAX_BLOB
+
+
 LAZY_FETCH_OFF = (2, 45)  # the first git that honours GIT_NO_LAZY_FETCH
 GIT_TIMEOUT_S = 600.0  # one `git` listing (rev-list, log, diff-tree)
 
@@ -68,8 +77,8 @@ class GitSource(Protocol):
         with renames paired."""
         ...
 
-    def blob(self, oid: str) -> bytes | None:
-        """A blob's bytes; None when it is over ``MAX_BLOB``, binary or missing."""
+    def blob(self, oid: str, limit: int = MAX_BLOB) -> bytes | None:
+        """A blob's bytes; None when it is over ``limit`` bytes, binary or missing."""
         ...
 
     def tree(self, rev: str) -> dict[str, str] | None:
@@ -201,9 +210,9 @@ class _Pygit2:
             )
         return out
 
-    def blob(self, oid: str) -> bytes | None:
+    def blob(self, oid: str, limit: int = MAX_BLOB) -> bytes | None:
         blob = self.repo.get(oid)
-        if not isinstance(blob, pygit2.Blob) or blob.size > MAX_BLOB or blob.is_binary:
+        if not isinstance(blob, pygit2.Blob) or blob.size > limit or blob.is_binary:
             return None
         return bytes(blob.data)
 
@@ -377,7 +386,7 @@ class _GitProgram:
                 out[path.decode("utf-8", "replace") + "/"] = ""
         return out
 
-    def blob(self, oid: str) -> bytes | None:
+    def blob(self, oid: str, limit: int = MAX_BLOB) -> bytes | None:
         with self._lock:
             proc = self._batch
             if proc is None or proc.poll() is not None:
@@ -396,7 +405,7 @@ class _GitProgram:
             if len(header) != 3 or header[1] != b"blob":
                 return None  # "<oid> missing"
             data = _read(proc.stdout, int(header[2]) + 1)[:-1]  # the content and its newline
-        if len(data) > MAX_BLOB or _binary(data):
+        if len(data) > limit or _binary(data):
             return None
         return data
 

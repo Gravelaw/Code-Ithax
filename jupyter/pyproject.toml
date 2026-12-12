@@ -1,0 +1,26 @@
+[project]
+name = "codeithax-jupyter"
+version = "0.0.1"
+description = "Code-Ithax in JupyterLab and Notebook 7: a Jupyter server extension that forwards /codeithax/* to the local Code-Ithax server."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+authors = [{ name = "Akshay Jain" }]
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "Framework :: Jupyter :: JupyterLab :: 4",
+  "Programming Language :: Python :: 3.12",
+]
+# No dependency on codeithax itself: the server it talks to may be installed elsewhere (pipx, another env).
+dependencies = ["jupyter_server>=2.14,<3", "tornado>=6.4"]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/codeithax_jupyter"]
+
+[tool.hatch.build.targets.wheel.shared-data]
+"jupyter-config/jupyter_server_config.d" = "etc/jupyter/jupyter_server_config.d"
