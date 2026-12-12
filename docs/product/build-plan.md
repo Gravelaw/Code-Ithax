@@ -156,7 +156,11 @@ combined graph and code view in the browser app (ADPT-06, #97).
    `GET /history/diff`, MCP `uncommitted_changes` and `diff_symbol`; with the #204 source-map minors.
 5. In review: hotspots (HIST-05; ADR-55): changes over a window of walked commits times lines now,
    `GET /history/hotspots`, MCP `hotspots`; with the #205 minor (submodule files left out of
-   uncommitted changes). Next: graph changes between commits (HIST-06).
+   uncommitted changes).
+6. In review: graph changes between two versions (HIST-06; ADR-56): edges added and removed, read
+   from the files that differ, `GET /history/graph`, MCP `graph_changes`; with the #206 minor (the
+   walked count read inside the caller's snapshot). Next: the Phase 3 history work is then done on
+   the server; what is left is the frontend's hotspot and graph-change views.
 
 **Frontend lane** (restarted by the owner)
 

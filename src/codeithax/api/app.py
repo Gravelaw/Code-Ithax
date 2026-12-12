@@ -289,6 +289,14 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         lines now (HIST-05, ADR-55)."""
         return await call(services.hotspots, ws, commits, prefix, limit)
 
+    @app.get("/api/v1/ws/{ws}/history/graph", response_model=m.GraphChangesOut)
+    async def graph_changes(
+        ws: str, from_rev: str = "HEAD~1", to_rev: str = "HEAD", prefix: str = "", limit: int = 1000
+    ) -> dict[str, Any]:
+        """Edges added and removed between two versions (HEAD, HEAD~N or a commit id; ``to_rev``
+        "working": the working folder) in files under ``prefix`` (HIST-06, ADR-56)."""
+        return await call(services.graph_changes, ws, from_rev, to_rev, prefix, limit)
+
     @app.get("/api/v1/ws/{ws}/history/uncommitted", response_model=m.UncommittedOut)
     async def uncommitted(ws: str, prefix: str = "", limit: int = 1000) -> dict[str, Any]:
         """What the working folder changed against HEAD, per symbol, under ``prefix`` (HIST-02, ADR-54)."""

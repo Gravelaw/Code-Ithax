@@ -88,6 +88,7 @@ class RemoteBackend:
         "diff_symbol": ("GET", "/api/v1/ws/{workspace}/history/diff"),
         "uncommitted_changes": ("GET", "/api/v1/ws/{workspace}/history/uncommitted"),
         "hotspots": ("GET", "/api/v1/ws/{workspace}/history/hotspots"),
+        "graph_changes": ("GET", "/api/v1/ws/{workspace}/history/graph"),
         "untested_lines": ("GET", "/api/v1/ws/{workspace}/tests/unreached"),
         "test_summary": ("GET", "/api/v1/ws/{workspace}/tests/summary"),
         "test_history": ("GET", "/api/v1/ws/{workspace}/tests/history"),
@@ -628,6 +629,20 @@ def build_mcp(backend: Backend) -> MCPServer:
     async def hotspots(workspace: str, commits: int = 500, path_prefix: str = "", limit: int = 50) -> Any:
         return await backend.call(
             "hotspots", workspace=workspace, commits=commits, path_prefix=path_prefix, limit=limit
+        )
+
+    @mcp.tool(
+        description="Graph changes: the edges (calls, imports, inherits, reads, writes, references) added and "
+        "removed between two versions, from_rev and to_rev each HEAD, HEAD~N or a commit id, or to_rev "
+        "'working' for the working folder; only files under path_prefix that differ are read. A target is an "
+        "ID when the file defines it or one indexed symbol has that name, else just the name used. A renamed "
+        "symbol keeps its edges. Reads git and the files only."
+    )
+    async def graph_changes(
+        workspace: str, from_rev: str = "HEAD~1", to_rev: str = "HEAD", path_prefix: str = "", limit: int = 1000
+    ) -> Any:
+        return await backend.call(
+            "graph_changes", workspace=workspace, from_rev=from_rev, to_rev=to_rev, path_prefix=path_prefix, limit=limit
         )
 
     @mcp.tool(

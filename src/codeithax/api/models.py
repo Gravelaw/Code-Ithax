@@ -179,6 +179,25 @@ class HotspotsOut(BaseModel):
     items: list[HotspotOut]
 
 
+class GraphChangeOut(BaseModel):
+    source: str  # the referring symbol's ID (as it is in to_rev)
+    kind: str  # imports|calls|references|reads|writes|inherits
+    target: str | None  # the target's ID: defined in the file, or the one indexed symbol of that name
+    name: str  # the name the code uses (an import: module.name)
+    line: int  # where, in the version that has the edge
+    resolved: str | None  # file|name; None: the target is known only by its name
+
+
+class GraphChangesOut(BaseModel):
+    from_rev: str
+    to_rev: str | None  # None: the working folder
+    files: int  # changed files read
+    total: int  # edges added and removed
+    truncated: bool  # past the limit, or more than 500 changed files
+    added: list[GraphChangeOut]
+    removed: list[GraphChangeOut]
+
+
 class UncommittedChangeOut(BaseModel):
     symbol_id: str  # its ID in the working folder (in HEAD, for a deletion)
     path: str

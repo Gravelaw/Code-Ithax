@@ -16,6 +16,7 @@ from typing import Any
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.ids import SymbolId, SymbolIdError
+from codeithax.history.graph import FileEdge, edges_of
 from codeithax.history.source import MAX_BLOB, GitSource, HistoryError, blob_id, open_source
 from codeithax.history.walker import Commit, compare, first_parents, folder_prefix, symbols_of, walk
 from codeithax.index.ignore import IgnoreRules
@@ -338,3 +339,123 @@ def hotspots(ws: Workspace, commits: int = 500, path_prefix: str = "", limit: in
         key=lambda i: (-i["score"], -i["changes"], i["symbol_id"]),
     )
     return {"walked": ws.store.walked_count(), "commits": commits, "total": len(items), "items": items[:limit]}
+
+
+MAX_GRAPH_FILES = 500  # changed files one graph comparison reads at most
+
+
+def graph_changes(
+    ws: Workspace, from_rev: str = "HEAD~1", to_rev: str | None = "HEAD", path_prefix: str = "", limit: int = 1000
+) -> dict[str, Any]:
+    """Edges added and removed between two versions (HIST-06, ADR-56): ``from_rev`` and ``to_rev`` are
+    HEAD, HEAD~N or a commit id (``to_rev`` None: the working folder). Only files that differ are read,
+    both versions parsed with the index's adapters; an edge is its source symbol, kind and target, the
+    target named by its ID when the file defines it or the index holds one symbol of that name, else by
+    the name used. A symbol renamed or moved between the versions keeps its edges (its old ID is read
+    as its new one), so only what its code changed shows."""
+    if not 1 <= limit <= MAX_CHANGES:
+        raise CodeIthaxError("bad_request", f"limit must be 1 to {MAX_CHANGES}")
+    if to_rev == "working":
+        to_rev = None
+    adapters = default_adapters()
+    rules = IgnoreRules(ws.root)
+    try:
+        source = open_source(ws.root)
+    except HistoryError as e:
+        raise CodeIthaxError("bad_request", str(e)) from e
+    try:
+        prefix = folder_prefix(ws.root, source)
+
+        def files(rev: str | None) -> dict[str, str | None]:
+            if rev is None:  # the working folder: what HEAD and the index know of
+                head = source.tree("HEAD") or {}
+                known = {p[len(prefix) :] for p, oid in head.items() if p.startswith(prefix) and oid}
+                return {p: None for p in known | ws.store.indexed_paths()}
+            tree = source.tree(rev)
+            if tree is None:
+                raise CodeIthaxError("bad_request", f"no commit {rev}")
+            return {p[len(prefix) :]: oid for p, oid in tree.items() if p.startswith(prefix) and oid}
+
+        old, new = files(from_rev), files(to_rev)
+        modules = tuple(p for p, oid in (source.tree("HEAD") or {}).items() if not oid)
+
+        def read(rel: str, oid: str | None, working: bool) -> bytes | None:
+            if working:
+                return _on_disk(ws.root, rel)[1]
+            return source.blob(oid) if oid else None
+
+        paths = sorted(
+            p
+            for p in set(old) | set(new)
+            if p.startswith(path_prefix)
+            and not p.startswith(modules)
+            and not rules.ignored(p)
+            and adapter_for(Path(p).name, adapters)
+        )
+        changed: list[tuple[str, bytes | None, bytes | None]] = []
+        for rel in paths:
+            a = read(rel, old.get(rel), False) if rel in old else None
+            b = read(rel, new.get(rel), to_rev is None) if rel in new else None
+            if to_rev is not None and old.get(rel) == new.get(rel):
+                continue
+            if (a is None and b is None) or (a is not None and b is not None and _same(a, b)):
+                continue
+            changed.append((rel, a, b))
+        truncated_files = len(changed) > MAX_GRAPH_FILES
+        changed = changed[:MAX_GRAPH_FILES]
+        before_syms: dict[str, Any] = {}
+        after_syms: dict[str, Any] = {}
+        before: list[FileEdge] = []
+        after: list[FileEdge] = []
+        for rel, a, b in changed:
+            ad = adapter_for(Path(rel).name, adapters)
+            assert ad is not None
+            ea = edges_of(rel, a, ad) if a is not None else []
+            eb = edges_of(rel, b, ad) if b is not None else []
+            sa = symbols_of(rel, a, ad) if a is not None else {}
+            sb = symbols_of(rel, b, ad) if b is not None else {}
+            if ea is None or eb is None or sa is None or sb is None:
+                continue  # one side cannot be parsed: left out, not taken for every edge gone
+            before += ea
+            after += eb
+            before_syms.update(sa)
+            after_syms.update(sb)
+    except HistoryError as e:
+        raise CodeIthaxError("bad_request", str(e)) from e
+    finally:
+        source.close()
+    renamed = {c.old_symbol_id: c.symbol_id for c in compare(before_syms, after_syms) if c.old_symbol_id}
+    names = {e.name.rsplit(".", 1)[-1] for e in (*before, *after) if e.target is None}
+    unique = {n: ids[0] for n, ids in ws.store.ids_named(names).items() if len(ids) == 1}
+
+    def key(e: FileEdge, side_renamed: dict[str, str]) -> tuple[str, str, str]:
+        target = e.target or (unique.get(e.name.rsplit(".", 1)[-1]) if e.kind != "imports" else None)
+        source_id = side_renamed.get(e.source, e.source)
+        target_key = side_renamed.get(target, target) if target else f"?{e.name}"
+        return source_id, e.kind, target_key
+
+    def side(edges: list[FileEdge], side_renamed: dict[str, str]) -> dict[tuple[str, str, str], FileEdge]:
+        out: dict[tuple[str, str, str], FileEdge] = {}
+        for e in edges:
+            out.setdefault(key(e, side_renamed), e)
+        return out
+
+    was, now_ = side(before, renamed), side(after, {})
+
+    def row(k: tuple[str, str, str], e: FileEdge) -> dict[str, Any]:
+        target = None if k[2].startswith("?") else k[2]
+        how = "file" if e.target else ("name" if target else None)
+        return {"source": k[0], "kind": k[1], "target": target, "name": e.name, "line": e.line, "resolved": how}
+
+    added = [row(k, now_[k]) for k in sorted(now_.keys() - was.keys())]
+    removed = [row(k, was[k]) for k in sorted(was.keys() - now_.keys())]
+    total = len(added) + len(removed)
+    return {
+        "from_rev": from_rev,
+        "to_rev": to_rev,
+        "files": len(changed),
+        "total": total,
+        "truncated": truncated_files or total > limit,
+        "added": added[:limit],
+        "removed": removed[: max(limit - len(added), 0)],
+    }

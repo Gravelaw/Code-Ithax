@@ -1857,6 +1857,99 @@
         ],
         "type": "object"
       },
+      "GraphChangeOut": {
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "resolved": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "type": "string"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "kind",
+          "target",
+          "name",
+          "line",
+          "resolved"
+        ],
+        "type": "object"
+      },
+      "GraphChangesOut": {
+        "properties": {
+          "added": {
+            "items": {
+              "$ref": "#/components/schemas/GraphChangeOut"
+            },
+            "type": "array"
+          },
+          "files": {
+            "type": "integer"
+          },
+          "from_rev": {
+            "type": "string"
+          },
+          "removed": {
+            "items": {
+              "$ref": "#/components/schemas/GraphChangeOut"
+            },
+            "type": "array"
+          },
+          "to_rev": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total": {
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "from_rev",
+          "to_rev",
+          "files",
+          "total",
+          "truncated",
+          "added",
+          "removed"
+        ],
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -6540,6 +6633,81 @@
           }
         },
         "summary": "Symbol Diff"
+      }
+    },
+    "/api/v1/ws/{ws}/history/graph": {
+      "get": {
+        "description": "Edges added and removed between two versions (HEAD, HEAD~N or a commit id; ``to_rev``\n\"working\": the working folder) in files under ``prefix`` (HIST-06, ADR-56).",
+        "operationId": "graph_changes_api_v1_ws__ws__history_graph_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from_rev",
+            "required": false,
+            "schema": {
+              "default": "HEAD~1",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to_rev",
+            "required": false,
+            "schema": {
+              "default": "HEAD",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prefix",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 1000,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphChangesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Graph Changes"
       }
     },
     "/api/v1/ws/{ws}/history/hotspots": {

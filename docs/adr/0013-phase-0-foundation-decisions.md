@@ -1802,3 +1802,30 @@ history is slow, so it cannot be redone on every request, and it must not run th
   at each change. Rules out for now: complexity (branch count) as the multiplier, which needs a new index
   fact and a schema bump; windows by date; uncommitted edits counted as changes.
 
+## ADR-56 Graph changes between two versions are computed on request from the files that differ
+
+- Status: accepted (2026-12-12). Builds on ADR-38 and ADR-54 (HIST-06; Phase 3).
+- Problem: HIST-06 asks for the edges added or removed between two commits. The index holds one
+  version, the current one, with edges resolved across files; indexing each commit again would cost a
+  full index per version, and running a project's build or git hooks to get there is not allowed.
+- Decision:
+  - Computed on request, nothing stored, no trust needed. `from_rev` and `to_rev` are revisions as
+    ADR-54 allows (HEAD, HEAD~N, a commit id), or `to_rev` "working" for the working folder.
+  - Only files under the prefix that differ between the two versions are read (by blob id, line endings
+    ignored for the working folder), at most 500 (`truncated` past that); submodule folders, ignored
+    files and files no adapter reads are left out. Both versions are parsed with the index's adapters,
+    and a version an adapter fails on leaves its file out.
+  - An edge is (source symbol, kind, target) for each reference (calls, references, reads, writes,
+    inherits) and each import of the module. The target is the ID of a definition in the same file
+    version, else the ID of the one symbol in the index now with that name, else just the name used
+    (`resolved` file, name or null). Imports name the module and name imported.
+  - Symbols renamed or moved between the versions (paired as the walker pairs them) are read under
+    their new ID on the old side, so a renamed function's unchanged calls do not show as removed and
+    added.
+  - Served as `GET /history/graph?from_rev=&to_rev=&prefix=&limit=` (1 to 5000 edges) and MCP
+    `graph_changes`.
+- Consequences: resolution by name uses today's index, so a target that was renamed since, or whose
+  name is shared, shows by name only; calls resolved through imports in the index (medium confidence)
+  are not reproduced here. Rules out: storing per-commit graphs, a graph diff over the whole repository
+  in one request, and contains and test edges (structure and tests have their own views).
+
