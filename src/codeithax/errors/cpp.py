@@ -7,13 +7,14 @@ print them innermost first). A sanitizer's other stacks ("allocated by thread T0
 freed by ...") are left out. A frame with no source line (code built without debug information, a
 system library) keeps its function name, and its file is the module in angle brackets, such as
 ``<libc.so.6>``. Names are read as printed: sanitizers and debuggers print them demangled; a mangled
-name (``_Z...``) is kept as it is.
+name (``_Z...``) is read for its function name (``errors.demangle``), or kept as it is when that fails.
 """
 
 from __future__ import annotations
 
 import re
 
+from codeithax.errors.demangle import function_name
 from codeithax.errors.python import MAX_LINE, Frame, ParsedError
 
 # "==12==ERROR: AddressSanitizer: heap-buffer-overflow on address ...", "WARNING: ThreadSanitizer: data race"
@@ -91,6 +92,8 @@ def _name(raw: str) -> str:
     head, sep, offset = name.rpartition(" + ")  # lldb: "_start + 37"
     if sep and offset.isdigit():
         name = head.rstrip()
+    if name.startswith("_Z") and (plain := function_name(name)) is not None:
+        return plain  # a mangled name, when no symbolizer ran (ADR-50 addendum 5)
     name = _strip_qualifiers(name)
     for _ in range(3):  # parameters, then template arguments: "f<int>(int)"; a name has no more groups
         if not name.endswith((")", ">")) or re.search(r"operator\s*(?:\(\)|<|>|<<|>>|<=|>=|->)$", name[-40:]):
