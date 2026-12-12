@@ -38,7 +38,7 @@ export function useFiles(ws: string | undefined) {
 }
 
 export function ExplorerScreen() {
-  const { symbol } = route.useSearch();
+  const { symbol, tab } = route.useSearch();
   const navigate = useNavigate();
   const { workspace, isSuccess: loaded, isError: failed } = useWorkspace();
   const files = useFiles(workspace?.id);
@@ -79,7 +79,9 @@ export function ExplorerScreen() {
     <Panes
       title="Explorer"
       meta={files.data ? `${files.data.length} files indexed · ${paletteKey} for commands` : undefined}
-      inspector={ws ? <SymbolInspector ws={ws} id={symbol} filters={applied} langs={langs} onSelect={select} /> : null}
+      inspector={
+        ws ? <SymbolInspector ws={ws} id={symbol} tab={tab} filters={applied} langs={langs} onSelect={select} /> : null
+      }
       rail={
         ws && files.data ? (
           <FileTree

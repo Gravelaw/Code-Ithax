@@ -202,6 +202,17 @@ describe("agent requests", () => {
     await waitFor(() => expect(posts.at(-1)?.searchParams.get("decision")).toBe("allow"));
   });
 
+  it("says when a number in a block's inputs is too large to show exactly", async () => {
+    // As the server sends it: JSON text, which the browser reads with 2^53 + 1 rounded.
+    const ask = JSON.parse(
+      `{"id": "a9", "client": "claude-code", "tool": "run_block", "state": "pending", "created_at": "2026-12-12T08:00:00Z",
+        "arguments": {"symbol_id": "py:m:f", "inputs": {"args": [9007199254740993]}, "timeout_s": 10, "max_rss_mb": 512}}`,
+    );
+    setup({ pending: [{ ...REQUEST, ...ask }], answer: 200 });
+    const panel = await screen.findByRole("region", { name: "Agent requests" });
+    expect(within(panel).getByText(/A whole number here is too large to show exactly/)).toBeTruthy();
+  });
+
   it("words what an agent asks", () => {
     expect(requestWords({ ...REQUEST, tool: "run_block", arguments: {} })).toBe("claude-code asks to run a block.");
     expect(blockRunOf({ symbol_id: "py:m:f", inputs: {} })).toEqual({

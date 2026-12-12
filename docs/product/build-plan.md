@@ -228,7 +228,8 @@ combined graph and code view in the browser app (ADPT-06, #97).
    renames and moves, and a Hotspots block on Project stats (HIST-05 web) ranks symbols by changes times lines; the edges added and
    removed between two versions (HIST-06 web) are listed there too. The symbol inspector's Run tab runs a
    Python function or method with JSON inputs, limits and saved cases, and exports a case as a test
-   (RUN-01, -02, -03 web), JavaScript and TypeScript ones too (ADR-59). Jobs the app follows offer
+   (RUN-01, -02, -03 web), JavaScript, TypeScript and C++ ones too (ADR-59, ADR-63); `?tab=` opens an
+   inspector tab from a link. Jobs the app follows offer
    Retry when they failed or were cancelled (ADR-62). The Agent requests prompt shows the symbol, inputs and limits of an agent's
    `run_block` (ADR-58). Next: what the backend serves next.
 
