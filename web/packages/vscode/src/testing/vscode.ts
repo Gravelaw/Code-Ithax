@@ -24,10 +24,30 @@ export class Position {
 }
 export class Range {
   readonly start: Position;
+  readonly end: Position;
   constructor(line: number, character: number, endLine: number, endCharacter: number) {
     this.start = new Position(line, character);
-    void endLine;
-    void endCharacter;
+    this.end = new Position(endLine, endCharacter);
+  }
+}
+export const CommentMode = { Editing: 0, Preview: 1 };
+export const CommentThreadState = { Unresolved: 0, Resolved: 1 };
+export const CommentThreadCollapsibleState = { Collapsed: 0, Expanded: 1 };
+/** A comment thread the extension made: where, its comments, and what it was set to. */
+export class FakeThread {
+  canReply = true;
+  label?: string;
+  contextValue?: string;
+  state?: number;
+  collapsibleState?: number;
+  disposed = false;
+  constructor(
+    readonly uri: Uri,
+    readonly range: Range,
+    public comments: { body: MarkdownString | string; mode: number; author: { name: string }; noteId?: string }[],
+  ) {}
+  dispose(): void {
+    this.disposed = true;
   }
 }
 export class Location {
@@ -139,6 +159,12 @@ export const fake = {
     runHandler?: (request: { include?: FakeTestItem[]; exclude?: FakeTestItem[] }, token: unknown) => Promise<void>;
     reported: Reported[];
   },
+  notes: null as null | {
+    threads: FakeThread[];
+    commentingRangeProvider?: { provideCommentingRanges: (document: unknown) => Promise<Range[]> };
+  },
+  /** The button picked in a modal warning (a confirmation), if any. */
+  answer: undefined as string | undefined,
   mcpProvider: null as null | { provideMcpServerDefinitions: () => McpStdioServerDefinition[] },
   status: { text: "", tooltip: "" as string | undefined },
   save: null as null | (() => void),
@@ -158,6 +184,8 @@ export const fake = {
     this.decorationTypes = 0;
     this.testController = null;
     this.mcpProvider = null;
+    this.notes = null;
+    this.answer = undefined;
     this.save = null;
     this.configChanged = null;
     EventEmitter.all = [];
@@ -185,6 +213,21 @@ export const tests = {
       dispose() {},
     } as NonNullable<typeof fake.testController> & Record<string, unknown>;
     fake.testController = c;
+    return c;
+  },
+};
+export const comments = {
+  createCommentController: (_id: string, _label: string) => {
+    const c = {
+      threads: [] as FakeThread[],
+      createCommentThread: (uri: Uri, range: Range, list: FakeThread["comments"]) => {
+        const t = new FakeThread(uri, range, list);
+        c.threads.push(t);
+        return t;
+      },
+      dispose() {},
+    };
+    fake.notes = c;
     return c;
   },
 };
@@ -238,8 +281,9 @@ export const window = {
     fake.infos.push(message);
   },
   createStatusBarItem: () => Object.assign(fake.status, { show() {}, dispose() {}, command: "" }),
-  showWarningMessage: async (message: string) => {
+  showWarningMessage: async (message: string, options?: { modal?: boolean }) => {
     fake.warnings.push(message);
+    return options?.modal ? fake.answer : undefined;
   },
 };
 export const languages = {

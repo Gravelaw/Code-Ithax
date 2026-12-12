@@ -53,6 +53,7 @@ describe("dotIcon and symbolPage", () => {
     expect(svg).toContain('fill="#e5484d"');
     expect(symbolPage("graph", "py:a/b.py:f")).toBe("/explorer?symbol=py%3Aa%2Fb.py%3Af");
     expect(symbolPage("changes", "s")).toBe("/changes?symbol=s");
+    expect(symbolPage("history", "py:a.py:f")).toBe("/explorer?symbol=py%3Aa.py%3Af&tab=history");
     expect(symbolPage("impact", "s")).toBe("/impact?symbol=s");
   });
 });

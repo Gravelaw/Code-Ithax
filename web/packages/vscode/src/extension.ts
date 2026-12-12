@@ -5,9 +5,11 @@ import { ApiError, type components } from "@codeithax/api-client";
 import * as vscode from "vscode";
 import { ConnectError, Connection, type Server } from "./connection.ts";
 import { discoveryPath } from "./discovery.ts";
-import { dotIcon, gutterMarks, symbolPage } from "./gutter.ts";
+import { dotIcon, gutterMarks, type Page, symbolPage } from "./gutter.ts";
 import { hoverMarkdown } from "./hover.ts";
 import { LANGUAGES, type LensInfo, lensSymbols, type Place, symbolLenses } from "./lenses.ts";
+import { listen } from "./live.ts";
+import { flatten, LIVE_EVENTS, noteAuthor, noteLabel, noteLine, symbolAt } from "./notes.ts";
 import { makeStarter, serverEnv } from "./starter.ts";
 import { outcome, type Test, testLabel, testsByFile } from "./testing.ts";
 
@@ -55,6 +57,14 @@ export function activate(context: vscode.ExtensionContext): void {
     } catch (e) {
       // Not indexed (yet), not a symbol, or a line the index does not have yet: nothing to show.
       if (e instanceof ApiError && (e.problem.status === 404 || e.problem.status === 400)) return null;
+      // A folder that is not trusted, or a tool its policy denies: said once, the connection kept.
+      if (e instanceof ApiError && (e.problem.code === "untrusted_workspace" || e.problem.code === "policy_denied")) {
+        if (e.message !== shownError) {
+          shownError = e.message;
+          void vscode.window.showWarningMessage(`Code-Ithax: ${e.message}`);
+        }
+        return null;
+      }
       // The server went away, or another one took its port with a new token: find it again next time.
       const refused = e instanceof ApiError && (e.problem.status === 401 || e.problem.status === 403);
       if (refused || !(e instanceof ApiError || e instanceof ConnectError)) connection.reset();
@@ -226,8 +236,176 @@ export function activate(context: vscode.ExtensionContext): void {
   function refreshAll(): void {
     details.clear();
     changed.fire();
-    for (const editor of vscode.window.visibleTextEditors) void paint(editor);
+    for (const editor of vscode.window.visibleTextEditors) {
+      void paint(editor);
+      void syncNotes(editor.document.uri);
+    }
   }
+
+  // Notes as comment threads (VSC-05): each note of a file on its block's or symbol's first line, read
+  // again when the file is shown, after an index pass or save, and when the server says notes changed.
+  type NoteComment = vscode.Comment & { noteId: string; ws: string; saved: string; thread?: vscode.CommentThread };
+  function noteOf(thread: vscode.CommentThread): NoteComment | undefined {
+    return thread.comments[0] as NoteComment | undefined;
+  }
+  const notesController = vscode.comments.createCommentController("codeithax-notes", "Code-Ithax notes");
+  const threads = new Map<string, vscode.CommentThread[]>();
+  async function readOutline(uri: vscode.Uri) {
+    const w = where(uri);
+    return w
+      ? ask(async (client) => {
+          const ws = await connection.workspace(w.folder.uri.fsPath);
+          const outline = await client.GET("/api/v1/ws/{ws}/outline", {
+            params: { path: { ws }, query: { path: w.path } },
+          });
+          return { ws, path: w.path, symbols: flatten(outline.data?.items ?? []) };
+        })
+      : null;
+  }
+  notesController.commentingRangeProvider = {
+    provideCommentingRanges: async (document) =>
+      ((await readOutline(document.uri))?.symbols ?? []).map(
+        (s) => new vscode.Range(s.start_line - 1, 0, s.end_line - 1, 0),
+      ),
+  };
+  async function syncNotes(uri: vscode.Uri): Promise<void> {
+    const file = await readOutline(uri);
+    const notes =
+      file &&
+      (await ask(
+        async (client) =>
+          (
+            await client.GET("/api/v1/ws/{ws}/notes", {
+              params: { path: { ws: file.ws }, query: { prefix: file.path } },
+            })
+          ).data?.items,
+      ));
+    if (!file || !notes) return; // the server is away: the threads shown stay
+    // A note being edited keeps its thread, and the text typed so far, until it is saved or cancelled.
+    const editing = new Map<string, vscode.CommentThread>();
+    const here = new Set(notes.filter((n) => noteLine(n, file.symbols) !== null).map((n) => n.id));
+    for (const t of threads.get(uri.toString()) ?? []) {
+      const n = noteOf(t);
+      if (n && n.mode === vscode.CommentMode.Editing && here.has(n.noteId)) editing.set(n.noteId, t);
+      else {
+        if (n && n.mode === vscode.CommentMode.Editing)
+          void vscode.window.showInformationMessage("Code-Ithax: a note you were editing was deleted or moved.");
+        t.dispose();
+      }
+    }
+    const made: vscode.CommentThread[] = [...editing.values()];
+    for (const note of notes) {
+      if (editing.has(note.id)) continue;
+      const line = noteLine(note, file.symbols);
+      if (line === null) continue;
+      const comment: NoteComment = {
+        body: new vscode.MarkdownString(note.body),
+        mode: vscode.CommentMode.Preview,
+        author: { name: noteAuthor(note) },
+        contextValue: "note",
+        noteId: note.id,
+        ws: file.ws,
+        saved: note.body,
+      };
+      const thread = notesController.createCommentThread(uri, new vscode.Range(line - 1, 0, line - 1, 0), [comment]);
+      comment.thread = thread;
+      thread.canReply = false;
+      thread.label = noteLabel(note) || undefined;
+      thread.contextValue = note.status; // open or resolved: picks the Resolve or Reopen button
+      thread.state =
+        note.status === "resolved" ? vscode.CommentThreadState.Resolved : vscode.CommentThreadState.Unresolved;
+      thread.collapsibleState = vscode.CommentThreadCollapsibleState.Collapsed;
+      made.push(thread);
+    }
+    threads.set(uri.toString(), made);
+  }
+  /** Runs a change to a note, then reads the file's notes, marks and lenses again; true when it was made. */
+  async function changeNote(
+    uri: vscode.Uri,
+    work: (client: Server["client"]) => Promise<unknown>,
+    made?: () => void,
+  ): Promise<boolean> {
+    const done = (await ask(work)) !== null;
+    if (done) made?.();
+    refreshAll();
+    await syncNotes(uri);
+    return done;
+  }
+  const setMode = (comment: NoteComment, mode: vscode.CommentMode) => {
+    comment.mode = mode;
+    if (comment.thread) comment.thread.comments = [...comment.thread.comments];
+  };
+  const noteCommands = {
+    add: async (reply: vscode.CommentReply) => {
+      const line = (reply.thread.range?.start.line ?? 0) + 1;
+      const file = await readOutline(reply.thread.uri);
+      const symbol = file && symbolAt(file.symbols, line);
+      if (!file || !symbol) {
+        void vscode.window.showInformationMessage("Code-Ithax: a note goes on an indexed symbol; put it inside one.");
+        return;
+      }
+      const added = await changeNote(reply.thread.uri, (client) =>
+        client.POST("/api/v1/ws/{ws}/notes", {
+          params: { path: { ws: file.ws } },
+          body: { symbol_id: symbol.id, body: reply.text, author: "", tags: [] },
+        }),
+      );
+      if (added) reply.thread.dispose();
+      else void vscode.window.showInformationMessage("Code-Ithax: the note was not added; its draft is kept.");
+    },
+    edit: (comment: NoteComment) => setMode(comment, vscode.CommentMode.Editing),
+    cancel: (comment: NoteComment) => {
+      comment.body = new vscode.MarkdownString(comment.saved);
+      setMode(comment, vscode.CommentMode.Preview);
+    },
+    save: async (comment: NoteComment) => {
+      const body = typeof comment.body === "string" ? comment.body : comment.body.value;
+      const uri = comment.thread?.uri;
+      if (!uri) return;
+      await changeNote(
+        uri,
+        (client) =>
+          client.PATCH("/api/v1/ws/{ws}/notes/{note_id}", {
+            params: { path: { ws: comment.ws, note_id: comment.noteId } },
+            body: { body },
+          }),
+        () => setMode(comment, vscode.CommentMode.Preview), // saved: the read that follows shows the server's
+      );
+    },
+    status: (status: "open" | "resolved") => async (thread: vscode.CommentThread) => {
+      const note = noteOf(thread);
+      if (!note) return;
+      await changeNote(thread.uri, (client) =>
+        client.PATCH("/api/v1/ws/{ws}/notes/{note_id}", {
+          params: { path: { ws: note.ws, note_id: note.noteId } },
+          body: { status },
+        }),
+      );
+    },
+    remove: async (thread: vscode.CommentThread) => {
+      const note = noteOf(thread);
+      const sure = await vscode.window.showWarningMessage("Delete this note?", { modal: true }, "Delete");
+      if (!note || sure !== "Delete") return;
+      await changeNote(thread.uri, (client) =>
+        client.DELETE("/api/v1/ws/{ws}/notes/{note_id}", {
+          params: { path: { ws: note.ws, note_id: note.noteId } },
+        }),
+      );
+    },
+  };
+  // The server's events keep notes, marks and lenses current, once for a burst of events.
+  let liveTimer: ReturnType<typeof setTimeout> | undefined;
+  const live = listen(
+    async () => {
+      const server = connection.connected();
+      return server ? (await server).openEvents() : null;
+    },
+    (type) => {
+      if (type !== "hello" && type !== "resync" && !LIVE_EVENTS.has(type)) return;
+      clearTimeout(liveTimer);
+      liveTimer = setTimeout(refreshAll, 300);
+    },
+  );
 
   /** The indexed symbol at the cursor: the name there, or else the symbol around it. */
   async function symbolAtCursor(client: Server["client"]) {
@@ -246,7 +424,7 @@ export function activate(context: vscode.ExtensionContext): void {
   }
 
   /** Opens the browser app's page for the symbol at the cursor (until panels come, VSC-06). */
-  async function openPage(view: "graph" | "changes" | "impact"): Promise<void> {
+  async function openPage(view: Page): Promise<void> {
     const outcome = await ask(async (client, server) => {
       const found = await symbolAtCursor(client);
       if (!found) return { say: "put the cursor in an indexed symbol first." };
@@ -295,12 +473,16 @@ export function activate(context: vscode.ExtensionContext): void {
   async function loadTests(discover: boolean): Promise<void> {
     const folders = vscode.workspace.workspaceFolders ?? [];
     for (const folder of folders) {
-      await ask(async (client) => {
-        const ws = await connection.workspace(folder.uri.fsPath);
-        if (discover) {
+      // Discovery runs project code, so the server refuses it for an untrusted folder: the tests it
+      // already knows are listed all the same.
+      if (discover)
+        await ask(async (client) => {
+          const ws = await connection.workspace(folder.uri.fsPath);
           const job = (await client.POST("/api/v1/ws/{ws}/tests/discover", { params: { path: { ws } } })).data?.job_id;
           if (typeof job === "string") await connection.waitForJob(client, ws, job);
-        }
+        });
+      await ask(async (client) => {
+        const ws = await connection.workspace(folder.uri.fsPath);
         const tests: Test[] = [];
         for (let total = 1; tests.length < total; ) {
           const page = (
@@ -367,17 +549,24 @@ export function activate(context: vscode.ExtensionContext): void {
       run.started(item);
       byWs.set(k.ws, [...(byWs.get(k.ws) ?? []), k.test.id]);
     }
-    // How each folder's run ended: only a finished job has results of its own to report.
+    // How each folder's run ended: only a finished job has results of its own to report, and only for
+    // tests whose stored run changed (a test the job did not run keeps an older run's result).
     const ended = new Map<string, string>();
+    const before = new Map([...known].map(([id, k]) => [id, k.test.last_run_at]));
     for (const [ws, ids] of byWs) {
+      if (token.isCancellationRequested) {
+        ended.set(ws, "cancelled");
+        continue;
+      }
       const state = await ask(async (client) => {
         const job = (
           await client.POST("/api/v1/ws/{ws}/tests/run", { params: { path: { ws } }, body: { test_ids: ids } })
         ).data?.job_id;
         if (typeof job !== "string") return "failed";
-        const stop = token.onCancellationRequested(() => {
+        const cancel = () =>
           void client.POST("/api/v1/ws/{ws}/jobs/{job_id}/cancel", { params: { path: { ws, job_id: job } } });
-        });
+        if (token.isCancellationRequested) cancel(); // stopped while the job was being started
+        const stop = token.onCancellationRequested(cancel);
         try {
           return await connection.waitForJob(client, ws, job);
         } finally {
@@ -395,6 +584,10 @@ export function activate(context: vscode.ExtensionContext): void {
         if (state !== "done") {
           const why = state === "cancelled" ? "The run was cancelled." : "The run failed; see Index status.";
           run.errored(k.item, new vscode.TestMessage(why));
+          continue;
+        }
+        if (k.test.last_run_at === before.get(k.item.id) && !k.test.collect_error) {
+          run.errored(k.item, new vscode.TestMessage("The run gave no result."));
           continue;
         }
         const message = new vscode.TestMessage(k.test.collect_error ?? k.test.last_message ?? "");
@@ -430,6 +623,16 @@ export function activate(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(
     controller,
+    notesController,
+    live,
+    { dispose: () => clearTimeout(liveTimer) },
+    vscode.commands.registerCommand("codeithax.notes.add", noteCommands.add),
+    vscode.commands.registerCommand("codeithax.notes.edit", noteCommands.edit),
+    vscode.commands.registerCommand("codeithax.notes.cancel", noteCommands.cancel),
+    vscode.commands.registerCommand("codeithax.notes.save", noteCommands.save),
+    vscode.commands.registerCommand("codeithax.notes.resolve", noteCommands.status("resolved")),
+    vscode.commands.registerCommand("codeithax.notes.reopen", noteCommands.status("open")),
+    vscode.commands.registerCommand("codeithax.notes.delete", noteCommands.remove),
     mcp,
     mcpChanged,
     status,
@@ -441,11 +644,15 @@ export function activate(context: vscode.ExtensionContext): void {
       shownError = "";
       refreshAll();
     }),
-    ...(["graph", "changes", "impact"] as const).map((view) =>
+    ...(["graph", "history", "changes", "impact"] as const).map((view) =>
       vscode.commands.registerCommand(`codeithax.show.${view}`, () => openPage(view)),
     ),
     vscode.commands.registerCommand("codeithax.runTests", runTests),
-    vscode.window.onDidChangeActiveTextEditor((editor) => editor && void paint(editor)),
+    vscode.window.onDidChangeActiveTextEditor((editor) => {
+      if (!editor) return;
+      void paint(editor);
+      void syncNotes(editor.document.uri);
+    }),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("codeithax.gutter") || e.affectsConfiguration("codeithax.codeLens")) refreshAll();
       if (e.affectsConfiguration("codeithax.mcp") || e.affectsConfiguration("codeithax.server")) mcpChanged.fire();
@@ -459,7 +666,10 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     { dispose: () => clearTimeout(refresh) },
   );
-  for (const editor of vscode.window.visibleTextEditors) void paint(editor);
+  for (const editor of vscode.window.visibleTextEditors) {
+    void paint(editor);
+    void syncNotes(editor.document.uri);
+  }
 }
 
 export function deactivate(): void {}

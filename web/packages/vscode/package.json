@@ -41,6 +41,11 @@
         "category": "Code-Ithax"
       },
       {
+        "command": "codeithax.show.history",
+        "title": "Show history",
+        "category": "Code-Ithax"
+      },
+      {
         "command": "codeithax.show.changes",
         "title": "Show changes since the last commit",
         "category": "Code-Ithax"
@@ -54,6 +59,46 @@
         "command": "codeithax.runTests",
         "title": "Run tests for symbol",
         "category": "Code-Ithax"
+      },
+      {
+        "command": "codeithax.notes.add",
+        "title": "Add note",
+        "category": "Code-Ithax",
+        "icon": "$(comment)"
+      },
+      {
+        "command": "codeithax.notes.edit",
+        "title": "Edit note",
+        "category": "Code-Ithax",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "codeithax.notes.save",
+        "title": "Save note",
+        "category": "Code-Ithax"
+      },
+      {
+        "command": "codeithax.notes.cancel",
+        "title": "Cancel",
+        "category": "Code-Ithax"
+      },
+      {
+        "command": "codeithax.notes.resolve",
+        "title": "Resolve note",
+        "category": "Code-Ithax",
+        "icon": "$(check)"
+      },
+      {
+        "command": "codeithax.notes.reopen",
+        "title": "Reopen note",
+        "category": "Code-Ithax",
+        "icon": "$(issue-reopened)"
+      },
+      {
+        "command": "codeithax.notes.delete",
+        "title": "Delete note",
+        "category": "Code-Ithax",
+        "icon": "$(trash)"
       }
     ],
     "configuration": {
@@ -104,12 +149,89 @@
           "group": "codeithax@1"
         },
         {
-          "command": "codeithax.show.changes",
+          "command": "codeithax.show.history",
           "group": "codeithax@2"
         },
         {
-          "command": "codeithax.show.impact",
+          "command": "codeithax.show.changes",
           "group": "codeithax@3"
+        },
+        {
+          "command": "codeithax.show.impact",
+          "group": "codeithax@4"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "codeithax.notes.add",
+          "when": "false"
+        },
+        {
+          "command": "codeithax.notes.edit",
+          "when": "false"
+        },
+        {
+          "command": "codeithax.notes.save",
+          "when": "false"
+        },
+        {
+          "command": "codeithax.notes.cancel",
+          "when": "false"
+        },
+        {
+          "command": "codeithax.notes.resolve",
+          "when": "false"
+        },
+        {
+          "command": "codeithax.notes.reopen",
+          "when": "false"
+        },
+        {
+          "command": "codeithax.notes.delete",
+          "when": "false"
+        }
+      ],
+      "comments/commentThread/context": [
+        {
+          "command": "codeithax.notes.add",
+          "group": "inline",
+          "when": "commentController == codeithax-notes && commentThreadIsEmpty"
+        }
+      ],
+      "comments/commentThread/title": [
+        {
+          "command": "codeithax.notes.resolve",
+          "group": "inline@1",
+          "when": "commentController == codeithax-notes && commentThread == open"
+        },
+        {
+          "command": "codeithax.notes.reopen",
+          "group": "inline@1",
+          "when": "commentController == codeithax-notes && commentThread == resolved"
+        },
+        {
+          "command": "codeithax.notes.delete",
+          "group": "inline@2",
+          "when": "commentController == codeithax-notes && !commentThreadIsEmpty"
+        }
+      ],
+      "comments/comment/title": [
+        {
+          "command": "codeithax.notes.edit",
+          "group": "inline",
+          "when": "commentController == codeithax-notes && comment == note"
+        }
+      ],
+      "comments/comment/context": [
+        {
+          "command": "codeithax.notes.cancel",
+          "group": "inline@1",
+          "when": "commentController == codeithax-notes && comment == note"
+        },
+        {
+          "command": "codeithax.notes.save",
+          "group": "inline@2",
+          "when": "commentController == codeithax-notes && comment == note"
         }
       ]
     },

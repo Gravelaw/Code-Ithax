@@ -2111,6 +2111,30 @@ history is slow, so it cannot be redone on every request, and it must not run th
   write notes stay behind the server's agent policy (ADR-37). Rules out: discovery started by opening
   the view, an MCP server reached with the editor's whole environment or started in the project, and
   one folder's results shown on another folder's tests.
+- Addendum 3 (notes as comment threads, live events): VSC-05 shows each note of an open file as a
+  comment thread on its inner block's first line (`block_lines`), else its symbol's, with the author
+  (an agent's marked), tags, a moved or needs-review anchor, and its open or resolved state; a note
+  whose symbol is in another file is shown there. A symbol's lines take a new note, anchored to the
+  innermost symbol holding the line (`POST /notes`); a note can be edited, resolved, reopened and
+  deleted (after a modal confirmation) through the notes API, with no replies, since a note is one
+  text. Threads are read again when the file is shown or saved, after an index pass, after each change
+  the extension makes, and on the server's `note.*`, `index.updated` and `tests.result` events, which
+  also repaint marks and lenses (once for a burst). So that others' changes arrive, the server now
+  publishes `note.updated` for each note added (by REST or an agent), edited or resolved or reopened,
+  and `note.deleted` for each note deleted, besides the existing move, re-anchoring and sharing
+  events. A note being edited keeps its thread and the text typed across a read (until it is saved,
+  cancelled, or the server deleted or moved it, which is said), and a new note the server refuses
+  keeps its draft. Show history opens the Explorer's History tab
+  (`/explorer?symbol=…&tab=history`). Events come over `/api/v1/events` (ADR-19), opened
+  only to a server the extension is already connected to (never starting one), signed in with the
+  token in an `Authorization` header (Node's WebSocket takes headers; no Origin is sent, as for other
+  local clients), and opened again 5 s after it closes; a `hello` after a reconnect reads everything
+  again, since events may have been missed. Also: a refusal for an untrusted folder or by the agent
+  policy (`untrusted_workspace`, `policy_denied`) is shown once and keeps the connection; Refresh on
+  such a folder still lists the tests it knows; stopping a run skips the folders not started yet and
+  cancels a job whose id came back after the stop; a test whose stored run did not change is reported
+  as having no result. Rules out: notes polled on a timer, a socket that starts a server, and an old
+  run's result shown as this run's.
 
 ## ADR-62 A failed or cancelled job is retried as a new job through the start it came from
 
@@ -2198,3 +2222,14 @@ history is slow, so it cannot be redone on every request, and it must not run th
   project's defines and include folders. Rules out, for now: blocks whose call needs code in other
   files (they report the link error), stack traces for a raise or a crash (no sanitizer build yet), and
   MSVC. Export as a test file stays Python only. Same limits as ADR-57: not a sandbox.
+- Addendum (#225 review minors): a name counts as overloaded when the index holds more than one
+  parameter list for it anywhere (by exact name, a header's declaration included; `const`, `volatile`
+  and `&`/`&&` after the parameters make another overload, and the method is called on the object
+  cast to those qualifiers, so the overload asked for is the one that runs). An overloaded method is static when its
+  own signature or a declaration with the same parameters says `static`. For a method defined once the
+  compiler decides whether it is static (`std::is_member_function_pointer_v` in a branch that is only
+  compiled when taken), so an out-of-line static method is called on the class and needs no
+  `init_args`. A function template is refused (`bad_request`: its definition starts at `template`),
+  since it has no address until its arguments are chosen. A returned null C string reads as `null`.
+  The stub is built with `-Wno-error=return-type`, so a renamed `main` with no `return` still builds
+  under `-Werror`. A string argument that is not valid Unicode (a lone surrogate) is refused.
