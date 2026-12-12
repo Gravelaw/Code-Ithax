@@ -1,7 +1,8 @@
 """Agent policy per workspace folder (ADR-37).
 
 What an agent over MCP may do in a folder: ``allow`` (run at once), ``ask`` (the user approves each call
-in the UI) or ``deny``. The default is ``ask``. Only the command line sets it, in the user's own
+in the UI) or ``deny``. The default is ``ask``, except for ``run_block``, which is off (``deny``) until the
+user turns it on for a folder (ADR-58). Only the command line sets it, in the user's own
 ``~/.codeithax/policy.json``, so no REST or MCP caller can change it. A setting on a folder covers the
 folders inside it; the nearest one wins.
 """
@@ -17,9 +18,11 @@ from codeithax.core.errors import CodeIthaxError
 from codeithax.core.paths import home
 
 #: Tools that run code or write data, and so follow the policy.
-GATED_TOOLS = ("run_tests", "add_note")
+GATED_TOOLS = ("run_tests", "add_note", "run_block")
 CHOICES = ("allow", "ask", "deny")
 DEFAULT = "ask"
+#: Tools with another default: calling any function with any arguments is off until the user turns it on.
+DEFAULTS = {"run_block": "deny"}
 
 _lock = threading.Lock()
 
@@ -47,14 +50,14 @@ def _key(root: Path) -> str:
 
 
 def policy_for(root: Path, tool: str) -> str:
-    """The choice for ``tool`` in ``root``: from the nearest folder that sets one, else ``ask``."""
+    """The choice for ``tool`` in ``root``: from the nearest folder that sets one, else the tool's default."""
     data = _load()
     resolved = root.resolve()
     for folder in [resolved, *resolved.parents]:
         choice = data.get(_key(folder), {}).get(tool)
         if choice:
             return choice
-    return DEFAULT
+    return DEFAULTS.get(tool, DEFAULT)
 
 
 def set_policy(root: Path, tool: str, choice: str | None) -> None:

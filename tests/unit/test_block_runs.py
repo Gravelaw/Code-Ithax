@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.trust import set_trusted
@@ -16,6 +17,7 @@ from codeithax.services.core import Services
 from conftest import make_venv
 
 CART = """import asyncio
+import functools
 import os
 import sys
 import time
@@ -58,6 +60,16 @@ class Cart:
     class Line:
         def size(self):
             return {"n": 1}
+
+    @functools.cached_property
+    def cached(self):
+        return 4
+
+    @(
+        staticmethod
+    )
+    def odd():
+        return 5
 
 
 def broken(x):
@@ -137,6 +149,15 @@ class Mute(Exception):
 
 def mute():
     raise Mute()
+
+
+def secret():
+    return {"key": "sk-abcdefghijklmnopqrstuvwx"}
+
+
+def password():
+    print({"password": "hunter2xyz"})
+    return {"password": "hunter2xyz", "api_key": "abcdef123456"}
 """
 
 
@@ -454,3 +475,156 @@ def test_exports_only_check_values_json_keeps_and_always_compile(project: Path, 
     assert "pair(**{'class': 1})" in text
     with pytest.raises(CodeIthaxError, match="no NaN"):
         services.start_block_run(wid, "py:src/shop/cart.py:total", inputs={"args": [float("nan")]})
+
+
+def test_review_minors_of_217(project: Path, services: Services) -> None:
+    """#217 review: a returned secret is redacted and never exported; decorators are read from the parsed
+    file (a parenthesized or dotted one too); a module with a standard library name, a case stored with
+    NaN, a run that is no block run and a path through a link out of the workspace are refused; a case
+    name of any letters gives an ASCII test name."""
+    set_trusted(project, True)
+    wid = _open(services, project)
+    secret = _run(services, wid, "secret")
+    assert "sk-abcdefghijklmnop" not in json.dumps(secret)
+    assert "json" not in secret["value"] and secret["value"]["redacted"] is True
+    assert "[redacted]" in secret["value"]["repr"]
+    pw = _run(services, wid, "password")  # #220 review: Python's repr form of a secret is redacted too
+    assert "hunter2xyz" not in json.dumps(pw) and "abcdef123456" not in json.dumps(pw)
+    assert "json" not in pw["value"] and "[redacted]" in pw["value"]["repr"] and "[redacted]" in pw["stdout"]
+    case = services.add_block_case(wid, "py:src/shop/cart.py:secret", "s", {})
+    job = services.start_block_run(wid, case["symbol_id"], case_id=case["id"])["job_id"]
+    services.jobs.wait(job, timeout=60)
+    with pytest.raises(CodeIthaxError, match="returned JSON"):
+        services.export_block_case(wid, case["id"], job)
+
+    odd = services.add_block_case(wid, "py:src/shop/cart.py:Cart.odd", "x²", {})
+    out = services.export_block_case(wid, odd["id"])
+    assert "    Cart.odd()\n" in out["text"] and out["path"] == "tests/test_cart_odd_x.py"
+    compile(out["text"], "test_x.py", "exec")
+    cached = services.add_block_case(wid, "py:src/shop/cart.py:Cart.cached", "c", {"init_args": [1]})
+    assert "    Cart(1).cached\n" in services.export_block_case(wid, cached["id"])["text"]
+
+    dumps = services.add_block_case(wid, "py:scripts/json.py:dumps", "d", {"args": [1]})
+    with pytest.raises(CodeIthaxError, match="standard library name"):
+        services.export_block_case(wid, dumps["id"])
+    ws = services.workspaces.get(wid)
+    ws.store.add_block_case("nan", "py:src/shop/cart.py:total", "nan", {"args": [float("nan")]}, "2026-12-12")
+    with pytest.raises(CodeIthaxError, match="no NaN"):
+        services.export_block_case(wid, "nan")
+    index_job = services.start_index(wid)["job_id"]
+    services.jobs.wait(index_job, timeout=60)
+    with pytest.raises(CodeIthaxError, match="no finished block run"):
+        services.export_block_case(wid, odd["id"], index_job)
+    outside = project.parent / "outside"
+    outside.mkdir()
+    try:
+        (project / "linked").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("no symlinks here")
+    with pytest.raises(CodeIthaxError, match="leaves the workspace"):
+        services.export_block_case(wid, odd["id"], path="linked/test_x.py", write=True)
+    assert not list(outside.iterdir())
+
+
+async def test_agent_block_runs_are_off_until_the_folder_allows_them(project: Path, services: Services) -> None:
+    """MCP run_block (ADR-58): refused by default; under ask the user allows the exact call (a case's
+    inputs filled in, the limits) and it runs once, as the agent's; under allow it runs at once; trust
+    still holds; a start that fails for a reason a retry can fix gives the approval back."""
+    import httpx
+
+    from codeithax.api.app import create_app
+    from codeithax.core.policy import set_policy
+    from codeithax.mcp.server import LocalBackend, RemoteBackend, build_mcp
+
+    wid = _open(services, project)
+    mcp = build_mcp(LocalBackend(services))
+    total = "py:src/shop/cart.py:total"
+
+    async def run(**args: object) -> dict[str, Any]:
+        res = await mcp.call_tool("run_block", {"workspace": wid, **args})
+        sc = getattr(res, "structuredContent", None)
+        out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+        assert isinstance(out, dict), res
+        return out
+
+    with pytest.raises(CodeIthaxError) as e:
+        services.agent_run_block(wid, total, {"args": [[1]]})
+    assert e.value.code == "policy_denied"  # off by default, before trust or arguments are looked at
+    set_policy(project, "run_block", "ask")
+    with pytest.raises(CodeIthaxError) as e:
+        services.agent_run_block(wid, total, {"args": [[1]]})
+    assert e.value.code == "untrusted_workspace"
+    set_trusted(project, True)
+
+    case = services.add_block_case(wid, total, "two", {"args": [[1, 3]]})
+    seq = services.bus.seq
+    asked = await run(symbol_id=total, case_id=case["id"])
+    assert asked["state"] == "pending"
+    aid = str(asked["approval_id"])
+    events = [e for e in services.bus.since(seq) or [] if e.type == "approval.requested"]
+    assert [e.data["arguments"] for e in events] == [
+        {"symbol_id": total, "inputs": {"args": [[1, 3]]}, "timeout_s": 10.0, "max_rss_mb": 512}
+    ]
+    assert (await run(symbol_id=total, inputs={"args": [[1, 3]]}))["approval_id"] == aid  # the same call
+    with pytest.raises(CodeIthaxError) as e:
+        services.agent_run_block(wid, total, {"args": [[9]]}, approval_id=aid)
+    assert e.value.code == "bad_request"  # an approval is for the call the user saw
+    with pytest.raises(CodeIthaxError) as e:
+        services.agent_run_block(wid, total, {"args": [[1, 3]]}, timeout_s=600, approval_id=aid)
+    assert e.value.code == "bad_request"  # limits included
+    services.decide_approval(wid, aid, "allow")
+
+    real = services.start_block_run
+
+    def busy(*a: Any, **k: Any) -> dict[str, Any]:
+        raise CodeIthaxError("busy", "try later")
+
+    services.start_block_run = busy  # type: ignore[method-assign]
+    try:
+        with pytest.raises(CodeIthaxError, match="try later"):
+            services.agent_run_block(wid, total, case_id=case["id"], approval_id=aid)
+    finally:
+        services.start_block_run = real  # type: ignore[method-assign]
+    started = await run(symbol_id=total, case_id=case["id"], approval_id=aid)  # the yes was given back
+    assert started["state"] == "started"
+    job = str(started["job_id"])
+    services.jobs.wait(job, timeout=60)
+    got = services.job_status(wid, job)
+    assert got["started_by"] == "agent" and got["result"]["value"]["json"] == 6.0
+    with pytest.raises(CodeIthaxError) as e:
+        services.agent_run_block(wid, total, case_id=case["id"], approval_id=aid)
+    assert e.value.code == "not_approved"  # used once
+    store = services.workspaces.get(wid).store
+    outcomes = [r[0] for r in store._read("SELECT outcome FROM agent_activity WHERE tool = 'run_block'")]
+    assert "denied by policy" in outcomes and f"job {job} with approval {aid}" in outcomes
+    assert "not started: busy" in outcomes
+
+    gone = str(services.agent_run_block(wid, "py:src/shop/cart.py:big", {"args": [2]})["approval_id"])
+    services.decide_approval(wid, gone, "allow")
+    (project / "src" / "shop" / "cart.py").write_text("def other():\n    return 1\n")
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    with pytest.raises(CodeIthaxError) as e:  # the allowed block is gone: no retry can start it
+        services.agent_run_block(wid, "py:src/shop/cart.py:big", {"args": [2]}, approval_id=gone)
+    assert e.value.code == "not_found"
+
+    set_policy(project.parent, "run_block", "allow")
+    set_policy(project, "run_block", None)  # the nearest folder that sets one wins: the parent's allow
+    port, token = 47132, "t" * 40
+    remote = RemoteBackend(f"http://127.0.0.1:{port}", token)
+    await remote.client.aclose()
+    remote.client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(services, token, port)),
+        base_url=f"http://127.0.0.1:{port}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    try:
+        got = await remote.call("agent_run_block", workspace=wid, symbol_id="py:src/shop/cart.py:other")
+        assert got["state"] == "started" and set(got) == {"state", "job_id"}
+        services.jobs.wait(str(got["job_id"]), timeout=60)
+        assert services.job_status(wid, str(got["job_id"]))["result"]["value"]["json"] == 1
+        set_policy(project, "run_block", "deny")
+        with pytest.raises(ToolError, match="policy_denied"):
+            await remote.call("agent_run_block", workspace=wid, symbol_id="py:src/shop/cart.py:other")
+    finally:
+        await remote.client.aclose()
+        set_policy(project.parent, "run_block", None)
