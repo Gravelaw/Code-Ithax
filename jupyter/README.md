@@ -6,7 +6,7 @@ when none answers), checks its API version, and forwards `/codeithax/api/v1/*` r
 origin to it with the server's token, which never reaches the page. The JupyterLab frontend comes later.
 
 ```bash
-pip install codeithax-jupyter    # enables itself in jupyter_server_config.d
+pip install codeithax-jupyter    # once on PyPI; until then, from the repository root: pip install ./jupyter
 jupyter lab
 ```
 
