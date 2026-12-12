@@ -377,13 +377,8 @@ def graph_changes(
             return {p[len(prefix) :]: oid for p, oid in tree.items() if p.startswith(prefix) and oid}
 
         old, new = files(from_rev), files(to_rev)
-        modules = tuple(p for p, oid in (source.tree("HEAD") or {}).items() if not oid)
-
-        def read(rel: str, oid: str | None, working: bool) -> bytes | None:
-            if working:
-                return _on_disk(ws.root, rel)[1]
-            return source.blob(oid) if oid else None
-
+        head = source.tree("HEAD") or {}
+        modules = tuple(p[len(prefix) :] for p, oid in head.items() if not oid and p.startswith(prefix))  # "dir/"
         paths = sorted(
             p
             for p in set(old) | set(new)
@@ -394,10 +389,30 @@ def graph_changes(
         )
         changed: list[tuple[str, bytes | None, bytes | None]] = []
         for rel in paths:
-            a = read(rel, old.get(rel), False) if rel in old else None
-            b = read(rel, new.get(rel), to_rev is None) if rel in new else None
-            if to_rev is not None and old.get(rel) == new.get(rel):
-                continue
+            # Absent on a side is an empty side; there but not read (too large, binary, a link) leaves the
+            # file out, so its edges are not taken for added or removed. A file with the same blob id on both
+            # sides is not read at all.
+            oa = old.get(rel)
+            b: bytes | None = None
+            if to_rev is None:
+                there, b = _on_disk(ws.root, rel)
+                if there and b is None:
+                    continue
+                if oa and b is not None and blob_id(b, oa) == oa:
+                    continue
+            else:
+                ob = new.get(rel)
+                if oa == ob:
+                    continue
+                if ob:
+                    b = source.blob(ob)
+                    if b is None:
+                        continue
+            a: bytes | None = None
+            if oa:
+                a = source.blob(oa)
+                if a is None:
+                    continue
             if (a is None and b is None) or (a is not None and b is not None and _same(a, b)):
                 continue
             changed.append((rel, a, b))
@@ -407,6 +422,7 @@ def graph_changes(
         after_syms: dict[str, Any] = {}
         before: list[FileEdge] = []
         after: list[FileEdge] = []
+        compared = 0
         for rel, a, b in changed:
             ad = adapter_for(Path(rel).name, adapters)
             assert ad is not None
@@ -416,6 +432,7 @@ def graph_changes(
             sb = symbols_of(rel, b, ad) if b is not None else {}
             if ea is None or eb is None or sa is None or sb is None:
                 continue  # one side cannot be parsed: left out, not taken for every edge gone
+            compared += 1
             before += ea
             after += eb
             before_syms.update(sa)
@@ -425,11 +442,21 @@ def graph_changes(
     finally:
         source.close()
     renamed = {c.old_symbol_id: c.symbol_id for c in compare(before_syms, after_syms) if c.old_symbol_id}
-    names = {e.name.rsplit(".", 1)[-1] for e in (*before, *after) if e.target is None}
+
+    def bare(e: FileEdge) -> str | None:
+        """The name to look up in the index: unqualified, or on self, cls or this; a name on any other
+        qualifier (a module outside the project, another object) is never resolved by name alone."""
+        if e.kind == "imports" or e.target is not None:
+            return None
+        qual, _, name = e.name.rpartition(".")
+        return name if qual in ("", "self", "cls", "this") else None
+
+    names = {n for e in (*before, *after) if (n := bare(e))}
     unique = {n: ids[0] for n, ids in ws.store.ids_named(names).items() if len(ids) == 1}
 
     def key(e: FileEdge, side_renamed: dict[str, str]) -> tuple[str, str, str]:
-        target = e.target or (unique.get(e.name.rsplit(".", 1)[-1]) if e.kind != "imports" else None)
+        name = bare(e)
+        target = e.target or (unique.get(name) if name else None)
         source_id = side_renamed.get(e.source, e.source)
         target_key = side_renamed.get(target, target) if target else f"?{e.name}"
         return source_id, e.kind, target_key
@@ -453,7 +480,7 @@ def graph_changes(
     return {
         "from_rev": from_rev,
         "to_rev": to_rev,
-        "files": len(changed),
+        "files": compared,
         "total": total,
         "truncated": truncated_files or total > limit,
         "added": added[:limit],

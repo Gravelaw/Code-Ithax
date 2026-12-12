@@ -191,7 +191,7 @@ class GraphChangeOut(BaseModel):
 class GraphChangesOut(BaseModel):
     from_rev: str
     to_rev: str | None  # None: the working folder
-    files: int  # changed files read
+    files: int  # changed files compared (a file an adapter fails on is left out)
     total: int  # edges added and removed
     truncated: bool  # past the limit, or more than 500 changed files
     added: list[GraphChangeOut]

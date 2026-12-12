@@ -1813,12 +1813,15 @@ history is slow, so it cannot be redone on every request, and it must not run th
     ADR-54 allows (HEAD, HEAD~N, a commit id), or `to_rev` "working" for the working folder.
   - Only files under the prefix that differ between the two versions are read (by blob id, line endings
     ignored for the working folder), at most 500 (`truncated` past that); submodule folders, ignored
-    files and files no adapter reads are left out. Both versions are parsed with the index's adapters,
-    and a version an adapter fails on leaves its file out.
+    files and files no adapter reads are left out. A file with the same blob id on both sides is not
+    read. A file there on a side but not read (over 2 MB, binary, a link, unreadable) is left out, not
+    taken for deleted. Both versions are parsed with the index's adapters, and a version an adapter fails
+    on leaves its file out (`files` counts the files compared).
   - An edge is (source symbol, kind, target) for each reference (calls, references, reads, writes,
     inherits) and each import of the module. The target is the ID of a definition in the same file
-    version, else the ID of the one symbol in the index now with that name, else just the name used
-    (`resolved` file, name or null). Imports name the module and name imported.
+    version, else, for a name used bare or on self, cls or this, the ID of the one symbol in the index
+    now with that name, else just the name used (`resolved` file, name or null): a name on any other
+    qualifier (`json.dumps`, `x.append`) is never resolved by name alone. Imports name the module and name imported.
   - Symbols renamed or moved between the versions (paired as the walker pairs them) are read under
     their new ID on the old side, so a renamed function's unchanged calls do not show as removed and
     added.

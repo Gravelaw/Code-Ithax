@@ -152,3 +152,96 @@ def test_walked_count_agrees_with_the_snapshot_it_is_read_in(tmp_path: Path, ser
         t.join()
         assert store.walked_count() == before  # #206 review: it read the writer's newer count
     assert store.walked_count() == before + 1
+
+
+def test_unread_files_are_left_out_and_unchanged_files_are_not_read(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r = Repo(tmp_path)
+    r.commit("first", {"lib.py": HELP, "calc.py": CALC, "big.py": CALC.replace("total", "big")})
+    r.commit("second", {"big.py": CALC.replace("total", "big") + "#" * (source.MAX_BLOB + 1)})
+    wid = _index(services, tmp_path)
+    # #208 review: a blob too large on one side took all its edges for removed
+    assert services.graph_changes(wid)["total"] == 0
+    (tmp_path / "calc.py").write_text(CALC + "#" * (source.MAX_BLOB + 1))  # too large on disk
+    (tmp_path / "lib.py").write_bytes(HELP.replace("\n", "\r\n").encode())  # line endings only
+    reads: list[str] = []
+    real = history.open_source
+
+    def counting(root: Path) -> source.GitSource:
+        src = real(root)
+        blob = src.blob
+
+        def read(oid: str) -> bytes | None:
+            reads.append(oid)
+            return blob(oid)
+
+        src.blob = read  # type: ignore[method-assign]
+        return src
+
+    monkeypatch.setattr(history, "open_source", counting)
+    got = services.graph_changes(wid, "HEAD", "working")
+    assert got["files"] == 0 and got["total"] == 0
+    assert len(reads) == 1  # lib.py's HEAD blob, to see the change is line endings only; calc.py, big.py unread
+
+
+def test_moves_ignored_files_submodules_failures_and_the_file_cap(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import pygit2
+
+    r = Repo(tmp_path)
+    app = tmp_path / "app"
+    r.commit(
+        "first",
+        {"app/.codeithaxignore": "skip/\n", "app/lib.py": HELP, "app/calc.py": CALC, "app/skip/x.py": CALC},
+    )
+    # total moves to another file and keeps its call; an ignored file changes; a submodule under the workspace
+    moved = CALC.replace("def total(a, b):\n    return helper(a) + b\n\n\n", "")
+    r.commit(
+        "second",
+        {
+            "app/calc.py": moved.replace("def other", "from mover import total\n\n\ndef other"),
+            "app/mover.py": "from lib import helper\n\n\ndef total(a, b):\n    return helper(a) + b\n",
+            "app/skip/x.py": "def z():\n    return 1\n",
+        },
+    )
+    index = r.repo.index
+    index.read()
+    index.add(pygit2.IndexEntry("app/vendor", pygit2.Oid(hex="1" * 40), pygit2.enums.FileMode.COMMIT))
+    index.write()
+    who = pygit2.Signature("Dev", "dev@example.invalid", 1_800_000_000, 0)
+    r.repo.create_commit("HEAD", who, who, "submodule", index.write_tree(), [r.repo.head.target])
+    (app / "vendor").mkdir()
+    (app / "vendor" / ".git").write_text("gitdir: ../../.git/modules/vendor\n")
+    (app / "vendor" / "v.py").write_text("def v():\n    return helper(1)\n")
+    wid = _index(services, app)
+    got = services.graph_changes(wid, "HEAD~2", "HEAD")
+    assert _edges(got["added"]) == [
+        ("py:calc.py:<module>", "imports", None, "mover.total", None),
+        ("py:mover.py:<module>", "imports", None, "lib.helper", None),
+    ]  # total's call to helper is not removed and added again
+    assert _edges(got["removed"]) == []  # calc.py still imports helper
+    working = services.graph_changes(wid, "HEAD", "working")
+    assert working["total"] == 0  # vendor/v.py is the submodule's
+    # one version an adapter fails on leaves its file out; past the file cap, truncated
+    real = history.edges_of
+    monkeypatch.setattr(history, "edges_of", lambda rel, src, ad: None if rel == "mover.py" else real(rel, src, ad))
+    failed = services.graph_changes(wid, "HEAD~2", "HEAD")
+    assert failed["files"] == 1 and not any(e["source"].startswith("py:mover.py") for e in failed["added"])
+    monkeypatch.setattr(history, "MAX_GRAPH_FILES", 1)
+    capped = services.graph_changes(wid, "HEAD~2", "HEAD")
+    assert capped["files"] == 1 and capped["truncated"]
+
+
+def test_qualified_names_are_not_resolved_by_name_alone(tmp_path: Path, services: Services) -> None:
+    r = Repo(tmp_path)
+    r.commit(
+        "first", {"util.py": "def dumps(x):\n    return x\n", "a.py": "import json\n\n\ndef f(o):\n    return 1\n"}
+    )
+    r.commit("second", {"a.py": "import json\n\n\ndef f(o):\n    return json.dumps(o) + self_dumps(o)\n"})
+    wid = _index(services, tmp_path)
+    assert _edges(services.graph_changes(wid)["added"]) == [
+        ("py:a.py:f", "calls", None, "json.dumps", None),  # #208 review: it took util.dumps
+        ("py:a.py:f", "calls", None, "self_dumps", None),
+    ]
