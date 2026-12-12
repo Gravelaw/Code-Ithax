@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
+import { GraphExport } from "../GraphExport.tsx";
 import { CONFIDENCE_MARK, ConfidenceLegend, Evidence, RESOLVER_WORDS } from "./Evidence.tsx";
 import { disputedParam, type Filters, kindsParam, listNarrowed, showsSymbol } from "./FocusFilters.tsx";
 import { type Anchor, boxKey, classKey, collapse, layout, SIZE } from "./focus/layout.ts";
@@ -206,6 +207,17 @@ export function FocusGraph({
         <ToggleButton isSelected={asTable} onChange={setAsTable} className="cx-button">
           {asTable ? "Show as graph" : "Show as table"}
         </ToggleButton>
+        <GraphExport
+          ws={ws}
+          query={{
+            view: "focus",
+            id,
+            hops: Number(hops),
+            min_confidence: filters.minConfidence,
+            ...(kinds ? { kinds } : {}),
+            ...disputedParam(filters),
+          }}
+        />
         {code && (
           <ToggleButton isSelected={code.shown} onChange={code.onChange} className="cx-button">
             {code.shown ? "Hide code" : "Show code"}

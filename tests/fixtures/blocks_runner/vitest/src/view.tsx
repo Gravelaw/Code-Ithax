@@ -37,3 +37,9 @@ export class Counter {
 export function boom(): never {
   throw new TypeError("no badge");
 }
+
+export function chatty(n: number): number {
+  console.log("made", n);
+  console.error("careful");
+  return n;
+}

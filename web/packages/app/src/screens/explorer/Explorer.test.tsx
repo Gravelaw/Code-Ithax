@@ -250,6 +250,16 @@ function setup(path = "/explorer", opts: Options = {}) {
                 : []),
             ],
           };
+        case "/api/v1/ws/w1/graph/export":
+          return {
+            format: url.searchParams.get("format"),
+            media_type: "text/vnd.mermaid",
+            filename: "total_area.mmd",
+            nodes: 4,
+            edges: 3,
+            truncated: false,
+            text: "flowchart LR",
+          };
         case "/api/v1/ws/w1/graph/focus": {
           const root = url.searchParams.get("id") ?? "";
           const node = (id: string, name: string, path: string, hop: number, kind = "function") => ({
@@ -1689,6 +1699,30 @@ describe("focus graph", () => {
     await user.click(within(inspector).getByRole("tab", { name: "References" }));
     await waitFor(() => expect(asked("/references").at(-1)?.searchParams.get("min_confidence")).toBe("medium"));
     expect(asked("/references").at(-1)?.searchParams.has("include_disputed")).toBe(false);
+  });
+
+  it("exports the focus graph with its steps, edge kinds, confidence and disputed calls (ADR-67)", async () => {
+    const user = userEvent.setup();
+    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    await screen.findByRole("figure", { name: /Focus graph/ });
+    await user.click(screen.getByRole("radio", { name: "2 steps" }));
+    await user.click(screen.getByRole("button", { name: /^Confidence/ }));
+    await user.click(screen.getByRole("checkbox", { name: /Show disputed calls/ }));
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Export" }));
+    const box = screen.getByRole("group", { name: "Export the graph" });
+    await user.click(within(box).getByRole("button", { name: "Copy" }));
+    expect(await within(box).findByText("Copied 4 nodes and 3 edges as Mermaid.")).toBeTruthy();
+    expect(await navigator.clipboard.readText()).toBe("flowchart LR");
+    const asked = requests.filter((u) => u.pathname.endsWith("/graph/export")).at(-1);
+    expect(Object.fromEntries(asked?.searchParams ?? [])).toEqual({
+      view: "focus",
+      format: "mermaid",
+      id: "py:app/area.py:total_area",
+      hops: "2",
+      min_confidence: "low",
+      include_disputed: "true",
+    });
   });
 
   it("opens every box again when another symbol is focused and then the first one again", async () => {

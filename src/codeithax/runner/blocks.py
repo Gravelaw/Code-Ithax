@@ -26,6 +26,7 @@ HARNESS = Path(__file__).parent / "py_block" / "codeithax_block.py"
 JS_HARNESS = Path(__file__).parent / "js_block" / "codeithax_block.mjs"
 TS_SUFFIXES = (".ts", ".mts", ".cts")
 MAX_OUTPUT = 64_000  # bytes of stdout and of stderr kept with a result
+MAX_ANSWER = 4_000_000  # bytes of an answer file: the harnesses cap what they write well below it
 
 
 @dataclass
@@ -149,21 +150,57 @@ def scratch_test(framework: str, block: PyBlock, result: Path, timeout_ms: int) 
     head = ["// @ts-nocheck", "/* eslint-disable */"]
     head.append("// Written by Code-Ithax to run one block, and removed when the run ends (ADR-64).")
     if framework == "vitest":
-        head += ['import { writeFileSync } from "node:fs";', 'import { inspect } from "node:util";']
+        head += ['import { writeFileSync } from "node:fs";', 'import { format, inspect } from "node:util";']
+        head.append('import { Buffer } from "node:buffer";')  # a DOM environment may have no global Buffer
         head.append('import { test } from "vitest";')
-        body = [
-            f"  const out = await call({json.dumps(req)}, () => import({spec}), ours);",
-            f'  writeFileSync({json.dumps(str(result))}, JSON.stringify(out), "utf-8");',
-        ]
+        body = ["  const load = (m) => import(m);", "  const asImported = (ns) => ns;"]
     else:
         head.append("let inspect;")
         body = [
             '  const load = (m) => (typeof require === "function" ? Promise.resolve(require(m)) : import(m));',
+            # What require() gives, as import() would give it: a transformed ES module (`__esModule`) is
+            # its namespace already; a CommonJS module.exports is the default export (#241 review).
+            "  const asImported = (m) =>",
+            '    typeof require !== "function" || (m && m.__esModule) ? m : { default: m };',
             '  const { writeFileSync } = await load("node:fs");',
+            '  const { format } = await load("node:util");',
+            '  const { Buffer } = await load("node:buffer");',
             '  ({ inspect } = await load("node:util"));',
-            f"  const out = await call({json.dumps(req)}, () => load({spec}), ours);",
-            f'  writeFileSync({json.dumps(str(result))}, JSON.stringify(out), "utf-8");',
         ]
+    # The block's own output, kept apart from the runner's reporter (#239 review): console calls and
+    # writes to process.stdout and process.stderr while the call runs.
+    body += [
+        '  const said = { stdout: "", stderr: "" };',
+        "  const kept = [];",
+        "  const put = (o, k, v) => { kept.push([o, k, o[k]]); o[k] = v; };",
+        f"  const add = (k, t) => {{ said[k] = (said[k] + t).slice(0, {MAX_OUTPUT}); }};  // kept as Node's is",
+        '  const to = (k) => (...a) => add(k, format(...a) + "\\n");',
+        '  for (const m of ["log", "info", "debug", "dir", "dirxml", "table"]) put(console, m, to("stdout"));',
+        '  for (const m of ["warn", "error"]) put(console, m, to("stderr"));',
+        '  put(console, "trace", (...a) => {',
+        '    add("stderr", `Trace: ${format(...a)}\\n${new Error().stack.split("\\n").slice(2).join("\\n")}\\n`);',
+        "  });",
+        '  put(console, "assert", (ok, ...a) => {',
+        '    if (!ok) add("stderr", `Assertion failed${a.length ? ": " + format(...a) : ""}\\n`);',
+        "  });",
+        # a stream's write: Buffers decoded, and a callback given last called as the stream would (#241 review)
+        "  const writer = (k) => (c, ...rest) => {",
+        '    const enc = typeof rest[0] === "string" ? rest[0] : "utf8";',
+        '    add(k, typeof c === "string" ? c : Buffer.from(c.buffer ?? c, c.byteOffset, c.byteLength).toString(enc));',
+        '    const done = rest.find((r) => typeof r === "function");',
+        "    if (done) queueMicrotask(() => done());",
+        "    return true;",
+        "  };",
+        '  put(process.stdout, "write", writer("stdout"));',
+        '  put(process.stderr, "write", writer("stderr"));',
+        "  let out;",
+        "  try {",
+        f"    out = await call({json.dumps(req)}, () => load({spec}).then(asImported), ours);",
+        "  } finally {",
+        "    for (const [o, k, v] of kept.reverse()) o[k] = v;",
+        "  }",
+        f'  writeFileSync({json.dumps(str(result))}, JSON.stringify({{ ...out, ...said }}), "utf-8");',
+    ]
     lines = [
         *head,
         shared,
@@ -245,7 +282,12 @@ def _answer(res: RunResult, answer: Path, stop: Callable[[], bool] | None) -> di
     if res.timed_out:
         return {"status": "stopped" if stop is not None and stop() else "timeout", **out}
     try:
+        if answer.stat().st_size > MAX_ANSWER:  # never load what no harness writes (#241 review)
+            return {"status": "crashed", **out}
         got = json.loads(answer.read_text("utf-8"))
     except (OSError, ValueError):
         return {"status": "crashed", **out}
+    for key in ("stdout", "stderr"):  # the block's own, from a scratch test (ADR-64), not the runner's
+        if isinstance(got.get(key), str):
+            out[key] = _text(got.pop(key).encode("utf-8"))
     return {**got, **out}
