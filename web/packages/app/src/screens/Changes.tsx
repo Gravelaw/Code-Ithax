@@ -33,18 +33,21 @@ export const qualName = (id: string, path: string) => {
 };
 
 /** A diff's lines, each marked: `+` added, `-` removed, `@` a hunk header, ` ` context. Headers of the
- * whole diff (`---`, `+++`) are left out: the panel names both sides. */
+ * whole diff (`---`, `+++` before the first hunk) are left out: the panel names both sides. */
 export function diffLines(diff: string): { at: number; sign: "+" | "-" | "@" | " "; text: string }[] {
-  return diff
-    .split("\n")
-    .filter((l, i, all) => !(l === "" && i === all.length - 1))
-    .filter((l) => !l.startsWith("--- ") && !l.startsWith("+++ "))
-    .map((l, at) => {
-      const c = l[0];
-      if (c === "+" || c === "-") return { at, sign: c, text: l.slice(1) };
-      if (c === "@") return { at, sign: "@" as const, text: l };
-      return { at, sign: " " as const, text: l.slice(1) };
-    });
+  const all = diff.split("\n");
+  if (all.at(-1) === "") all.pop();
+  // Only the headers before the first hunk: a removed "-- comment" reads "--- comment" inside one.
+  const firstHunk = all.findIndex((x) => x.startsWith("@@"));
+  const body = all.filter(
+    (l, i) => !(i < (firstHunk < 0 ? all.length : firstHunk) && (l.startsWith("--- ") || l.startsWith("+++ "))),
+  );
+  return body.map((l, at) => {
+    const c = l[0];
+    if (c === "+" || c === "-") return { at, sign: c, text: l.slice(1) };
+    if (c === "@") return { at, sign: "@" as const, text: l };
+    return { at, sign: " " as const, text: l.slice(1) };
+  });
 }
 
 /** One symbol's diff (HIST-03, DiffBlock): removed lines on `fail-soft`, added on `add-soft`, each with its
@@ -92,6 +95,7 @@ function SymbolChange(props: { ws: string; id: string; change?: Change }) {
       ),
   });
   const d = diff.data;
+  const moved = change?.old_symbol_id != null && (change.change === "renamed" || change.change === "moved");
   const where = (side: SymbolDiff["old"]) => `${side.path}:${side.start_line}`;
   return (
     <section aria-label="Symbol change">
@@ -113,7 +117,14 @@ function SymbolChange(props: { ws: string; id: string; change?: Change }) {
       </form>
       <p className="cx-faint">HEAD, HEAD~N or a commit id, against the working folder.</p>
       {diff.isError && <p className="cx-empty">Could not compare. {diff.error.message}</p>}
-      {d && (
+      {d && moved && d.old.text === null && (
+        // The server follows renames only through the walked history, so an uncommitted rename or move is
+        // not found at the revision: say what it was rather than call it new.
+        <p className="cx-empty">
+          {`${change?.change === "moved" ? "Moved" : "Renamed"} since HEAD from ${change?.old_symbol_id}: the diff across an uncommitted ${change?.change === "moved" ? "move" : "rename"} is not shown yet.`}
+        </p>
+      )}
+      {d && !(moved && d.old.text === null) && (
         <>
           <p className="cx-faint">
             {d.old.text === null ? `Not in ${from}: the symbol is new.` : `In ${from} at ${where(d.old)}`}

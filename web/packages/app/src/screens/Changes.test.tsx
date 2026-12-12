@@ -123,6 +123,13 @@ describe("changes", () => {
       { at: 2, sign: "-", text: "    return w * h" },
       { at: 3, sign: "+", text: "    return abs(w * h)" },
     ]);
+    // A removed "-- comment" line inside a hunk is kept, though it reads like a file header.
+    expect(diffLines("--- a/q.sql\n+++ b/q.sql\n@@ -1,2 +1,1 @@\n--- old note\n+++ new note\n select 1\n")).toEqual([
+      { at: 0, sign: "@", text: "@@ -1,2 +1,1 @@" },
+      { at: 1, sign: "-", text: "-- old note" },
+      { at: 2, sign: "+", text: "++ new note" },
+      { at: 3, sign: " ", text: "select 1" },
+    ]);
   });
 
   it("lists the symbols changed since HEAD and shows the selected one's diff (HIST-02, -03)", async () => {
@@ -222,5 +229,29 @@ describe("changes", () => {
     cleanup();
     app("/changes", { changes: 500 });
     expect(await screen.findByText("Could not read the changes. git busy")).toBeTruthy();
+  });
+
+  it("says what a symbol was renamed or moved from rather than call it new", async () => {
+    const user = userEvent.setup();
+    const asNew: SymbolDiff = {
+      ...AREA_DIFF,
+      symbol_id: "py:app/geo.py:helpers",
+      old: { rev: null, symbol_id: null, path: null, start_line: null, text: null },
+      new: { ...AREA_DIFF.new, symbol_id: "py:app/geo.py:helpers", path: "app/geo.py" },
+      diff: "@@ -0,0 +1,2 @@\n+def helpers():\n+    pass\n",
+      lines_added: 2,
+      lines_removed: 0,
+    };
+    app("/changes", { diffs: { "py:app/geo.py:helpers@HEAD": asNew } });
+    const list = await screen.findByRole("list", { name: "Changed symbols" });
+    await user.click(await within(list).findByRole("button", { name: /^moved helpers/ }));
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    expect(
+      await within(inspector).findByText(
+        "Moved since HEAD from py:app/util.py:helpers: the diff across an uncommitted move is not shown yet.",
+      ),
+    ).toBeTruthy();
+    expect(within(inspector).queryByText(/the symbol is new/)).toBeNull();
+    expect(within(inspector).queryByLabelText("Diff")).toBeNull();
   });
 });
