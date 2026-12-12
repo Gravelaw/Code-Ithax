@@ -151,6 +151,7 @@ _PATTERNS = frozenset(
     {"pattern_list", "tuple_pattern", "list_pattern", "tuple", "list", "list_splat_pattern", "parenthesized_expression"}
 )
 # Walked elsewhere (definitions) or binding names only (global and nonlocal lists, `*rest` captures).
+_IMPORTED = "\0imported"  # _enclosing: a function around imports the name (with a fallback): the import tier decides
 _HIDDEN = "\0hidden"  # _enclosing: a local binding hides the name; nothing outside is the target
 _NOT_WALKED = frozenset(
     {
@@ -669,6 +670,8 @@ class _Extractor:
                     return hit
                 if name in self._scopes[scope][1]:
                     return None  # declared global: the module's name
+                if name in self._any_import.get(scope, ()):
+                    return _IMPORTED
                 if name in self._own[scope]:
                     return _HIDDEN
             scope = scope.rpartition(".")[0]
@@ -694,9 +697,9 @@ class _Extractor:
                 own = r.kind != EdgeKind.INHERITS and r.src_qualname in self._scopes
                 if own and r.name in self._imported_in.get(r.src_qualname, ()):
                     continue  # the owner's own import binds the name: the import tier decides
-                if r.name in self._any_import.get(r.src_qualname, ()):
-                    continue  # imported here, with a fallback assignment too: the import tier decides
                 found = self._enclosing(r.src_qualname, r.name)
+                if found is _IMPORTED:
+                    continue  # imported, with a fallback assignment too: the import tier decides
                 r.hidden = found is _HIDDEN
                 r.local_target = None if r.hidden else found or self._module_names.get(r.name)
             if r.local_target == r.src_qualname and r.kind == EdgeKind.CALLS:
