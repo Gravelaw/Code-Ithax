@@ -45,6 +45,24 @@ def test_a_call_binds_to_the_function_its_own_or_an_enclosing_function_defines()
     assert ("outer", "key", "outer.key") in calls
     assert ("outer.sibling", "key", "outer.key") in calls
     assert ("outer.K.m", "key", "outer.key") in calls
-    assert not any(c[0] == "outer.shadow" and c[2] == "outer.key" for c in calls)
+    assert ("outer.shadow", "key", None) in calls  # neither outer's key nor the module's
     assert ("other", "key", "key") in calls
     assert ("outer", "sibling", "outer.sibling") in calls
+
+
+def test_a_class_body_is_no_enclosing_scope() -> None:
+    """A bare call in a method is the module's (or a builtin), never a method of the same name."""
+    src = (
+        "def load():\n    return 0\n\n\n"
+        "class Cache:\n    def load(self):\n        return load()\n\n    def other(self):\n        return load()\n\n\n"
+        "def outer():\n"
+        "    def load():\n        return 1\n"
+        "    class K:\n        def load(self):\n            return load()\n"  # outer's load, not K.load
+        "        def open(self):\n            return open('f')\n"  # the builtin: no local target
+        "    return K\n"
+    )
+    defined, calls = facts(src)
+    assert {"Cache.load", "outer.load", "outer.K.load"} <= defined
+    assert ("Cache.load", "load", "load") in calls and ("Cache.other", "load", "load") in calls
+    assert ("outer.K.load", "load", "outer.load") in calls
+    assert ("outer.K.open", "open", None) in calls

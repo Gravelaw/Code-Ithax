@@ -151,6 +151,7 @@ _PATTERNS = frozenset(
     {"pattern_list", "tuple_pattern", "list_pattern", "tuple", "list", "list_splat_pattern", "parenthesized_expression"}
 )
 # Walked elsewhere (definitions) or binding names only (global and nonlocal lists, `*rest` captures).
+_HIDDEN = "\0hidden"  # _enclosing: a local binding hides the name; nothing outside is the target
 _NOT_WALKED = frozenset(
     {
         "function_definition",
@@ -382,7 +383,7 @@ class _Extractor:
         )
         if parent_q is None:
             self._module_names.setdefault(name, qual)
-        elif parent_q in self._scopes:
+        elif parent_q in self._own:  # a function's own definition; a class body is no enclosing scope
             self._nested.setdefault(parent_q, {}).setdefault(name, qual)
         if class_q is not None:
             self._class_members.setdefault(class_q, {}).setdefault(name, qual)
@@ -441,7 +442,7 @@ class _Extractor:
         )
         if parent_q is None:
             self._module_names.setdefault(name, qual)
-        elif parent_q in self._scopes:
+        elif parent_q in self._own:  # a function's own definition; a class body is no enclosing scope
             self._nested.setdefault(parent_q, {}).setdefault(name, qual)
         if bases is not None:
             for b in bases.named_children:
@@ -658,12 +659,14 @@ class _Extractor:
         (assigns, takes as a parameter) hides the outer definitions."""
         scope = owner
         while scope:
-            if scope in self._scopes:
+            if scope in self._own:  # functions only: a class body's names are not seen from its methods
                 hit = self._nested.get(scope, {}).get(name)
                 if hit is not None:
                     return hit
-                if name in self._own.get(scope, ()) or name in self._scopes[scope][1]:
-                    return None
+                if name in self._scopes[scope][1]:
+                    return None  # declared global: the module's name
+                if name in self._own[scope]:
+                    return _HIDDEN
             scope = scope.rpartition(".")[0]
         return None
 
@@ -687,7 +690,8 @@ class _Extractor:
                 own = r.kind != EdgeKind.INHERITS and r.src_qualname in self._scopes
                 if own and r.name in self._imported_in.get(r.src_qualname, ()):
                     continue  # the owner's own import binds the name: the import tier decides
-                r.local_target = self._enclosing(r.src_qualname, r.name) or self._module_names.get(r.name)
+                found = self._enclosing(r.src_qualname, r.name)
+                r.local_target = None if found is _HIDDEN else found or self._module_names.get(r.name)
             if r.local_target == r.src_qualname and r.kind == EdgeKind.CALLS:
                 pass  # recursion is a real edge; keep it
 
