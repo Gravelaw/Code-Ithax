@@ -255,3 +255,83 @@ def test_paths_that_could_leave_the_api_are_not_forwarded() -> None:
         "/api/v1/./ws", "/api/v2/ws", "/api/v1/ws?x", "/api/v1/ws#x", "/api/v1/ws/a b",
     ):  # fmt: skip
         assert not forwardable(path), path
+
+
+class Stub:
+    """A stand-in server that answers /hello, records each request line, and per path answers
+    problem+json (`/api/v1/echo`) or drops the connection unanswered (anything else)."""
+
+    def __init__(self, runtime: Path) -> None:
+        self.lines: list[str] = []
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen()
+        self.port = int(self.sock.getsockname()[1])
+        threading.Thread(target=self._serve, daemon=True).start()
+        (runtime / "codeithax").mkdir(parents=True, exist_ok=True)
+        info = {"pid": os.getpid(), "port": self.port, "token": TOKEN, "version": "9"}
+        (runtime / "codeithax" / "server.json").write_text(json.dumps(info))
+
+    def _serve(self) -> None:
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            with conn:
+                data = b""
+                while b"\r\n\r\n" not in data:
+                    chunk = conn.recv(65536)
+                    if not chunk:
+                        break
+                    data += chunk
+                line = data.split(b"\r\n", 1)[0].decode()
+                if " /api/v1/hello " in line:
+                    body = json.dumps({"version": "9", "api_version": "1.0"}).encode()
+                    kind = b"application/json"
+                else:
+                    self.lines.append(line)
+                    if " /api/v1/echo" not in line:
+                        continue  # dropped unanswered
+                    body, kind = json.dumps({"line": line}).encode(), b"application/problem+json"
+                head = b"HTTP/1.1 400 Bad Request\r\n" if kind != b"application/json" else b"HTTP/1.1 200 OK\r\n"
+                conn.sendall(
+                    head
+                    + b"Content-Type: "
+                    + kind
+                    + b"\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % len(body)
+                    + body
+                )
+
+    def close(self) -> None:
+        self.sock.close()
+
+
+@pytest.fixture
+def stub(runtime: Path) -> Iterator[Stub]:
+    s = Stub(runtime)
+    yield s
+    s.close()
+
+
+@on_jupyter_loop
+async def test_the_answer_keeps_its_content_type_and_jupyter_sign_in_stays_out(
+    http_server_client: Any, jp_serverapp: Any, jp_base_url: str, jp_auth_header: dict[str, str], stub: Stub
+) -> None:
+    jupyter_token = jp_auth_header["Authorization"].split()[-1]  # the page signs in with ?token= this time
+    url = f"{jp_base_url}codeithax/api/v1/echo?q=a+b&token={jupyter_token}&n=1"
+    r = await http_server_client.fetch(url, raise_error=False)
+    assert (r.code, r.headers["Content-Type"]) == (400, "application/problem+json")
+    assert stub.lines == ["GET /api/v1/echo?q=a+b&n=1 HTTP/1.1"]
+
+
+@on_jupyter_loop
+async def test_a_lost_answer_is_asked_again_only_for_a_read(
+    http_server_client: Any, jp_serverapp: Any, jp_base_url: str, jp_auth_header: dict[str, str], stub: Stub
+) -> None:
+    for method, body, sent in (("GET", None, 2), ("POST", b"{}", 1)):
+        stub.lines.clear()
+        url = f"{jp_base_url}codeithax/api/v1/ws"
+        r = await http_server_client.fetch(url, method=method, body=body, headers=jp_auth_header, raise_error=False)
+        assert (r.code, json.loads(r.body)["code"]) == (502, "unreachable")
+        assert len(stub.lines) == sent, method  # a write that may have been made is not sent twice

@@ -2311,11 +2311,13 @@ history is slow, so it cannot be redone on every request, and it must not run th
     `GET /codeithax/hello` (connected, version, api_version, or 503 with `not_running`, `start_failed` or
     `incompatible`), `POST /codeithax/workspace` (opens Jupyter's root folder, `POST /api/v1/ws`), and
     `/codeithax/api/v1/<path>` for GET, POST, PUT, PATCH and DELETE, forwarded to
-    `http://127.0.0.1:<port>/api/v1/<path>` with the query, body (at most 10 MB) and content type only,
-    and the server's token. A path is forwarded as the page encoded it, and only when every segment is
-    non-empty and not `.` or `..` in any encoding. The answer comes back with its status, content type
-    and body only. A server that stops answering, or answers 401 (another took the port), is looked up
-    again once.
+    `http://127.0.0.1:<port>/api/v1/<path>` with the query (without Jupyter's own `token` and `_xsrf`),
+    body (at most 10 MB) and content type only, and the server's token. A path is forwarded as the page
+    encoded it, and only when every segment is non-empty and not `.` or `..` in any encoding. The answer
+    comes back with its status, content type and body only. A refused connection, or a 401 (another
+    server took the port), looks the server up again and sends the request once more; a request sent but
+    not answered (a timeout, a dropped connection) is sent again only when it is a GET, since a write may
+    have been made; otherwise the page gets 502 `unreachable`.
 - Consequences: the page calls the API on its own origin with Jupyter's login, and the token stays in
   the Jupyter server process. Rules out: the page calling the server directly, another origin allowed on
   the server, forwarding anything outside `/api/v1/`, forwarding the page's cookies or headers, and for

@@ -12,11 +12,12 @@ from __future__ import annotations
 import json
 import re
 from typing import Any
+from urllib.parse import parse_qsl, urlencode
 
 from jupyter_server.base.handlers import APIHandler
 from jupyter_server.utils import url_path_join
 from tornado import web
-from tornado.httpclient import AsyncHTTPClient, HTTPRequest, HTTPResponse
+from tornado.httpclient import AsyncHTTPClient, HTTPClientError, HTTPRequest, HTTPResponse
 from traitlets import List, Unicode
 from traitlets.config import Configurable
 
@@ -26,6 +27,7 @@ MAX_BODY = 10_000_000  # the largest request body forwarded
 TIMEOUT_S = 60.0
 # A forwarded path: percent-encoded segments as the page sent them (workspace IDs may hold %2F).
 _PATH = re.compile(r"[A-Za-z0-9._~%:@!$&'()*+,;=-]+(/[A-Za-z0-9._~%:@!$&'()*+,;=-]+)*")
+_JUPYTER_PARAMS = frozenset({"token", "_xsrf"})
 _DOT = re.compile(r"^(\.|%2e){1,2}$", re.IGNORECASE)
 
 
@@ -67,19 +69,27 @@ class _Base(APIHandler):
                 self.refuse(e)
                 return None
             response = await _fetch(server, method, path, body, content_type)
-            # No answer (stopped, or restarted on another port), or 401: another server took the port.
-            if response is not None and (response.code != 401 or attempt == 2):
+            if isinstance(response, HTTPResponse) and (response.code != 401 or attempt == 2):
                 return response
+            # Refused (stopped, or restarted on another port), or 401 (another server took the port): look
+            # again. Lost mid-request (a timeout, a dropped connection): only a read is sent again, since a
+            # write may have been made.
             self.connection.forget()
+            if response == LOST and method != "GET":
+                break
         self.set_status(502)
         self.finish({"code": "unreachable", "detail": "Code-Ithax did not answer."})
         return None
 
 
+REFUSED, LOST = "refused", "lost"
+
+
 async def _fetch(
     server: Server, method: str, path: str, body: bytes | None, content_type: str | None
-) -> HTTPResponse | None:
-    """The server's answer, whatever its status; None when it did not answer at all."""
+) -> HTTPResponse | str:
+    """The server's answer, whatever its status; ``REFUSED`` when nothing took the request, ``LOST`` when
+    it was sent but no answer came (a timeout or a dropped connection)."""
     headers = {"Authorization": f"Bearer {server.token}", "Accept": "application/json"}
     if content_type:
         headers["Content-Type"] = content_type
@@ -94,9 +104,11 @@ async def _fetch(
     )
     try:
         response: HTTPResponse = await AsyncHTTPClient().fetch(request, raise_error=False)
-    except OSError:  # refused or reset: nothing listens on that port any more
-        return None
-    return None if response.code == 599 else response
+    except ConnectionRefusedError:  # nothing listens on that port any more
+        return REFUSED
+    except (OSError, HTTPClientError):  # sent, but timed out or the connection dropped (tornado's 599)
+        return LOST
+    return LOST if response.code == 599 else response
 
 
 class HelloHandler(_Base):
@@ -124,8 +136,8 @@ class WorkspaceHandler(_Base):
 
     def answer(self, response: HTTPResponse) -> None:
         self.set_status(response.code)
-        self.set_header("Content-Type", response.headers.get("Content-Type", "application/json"))
-        self.finish(response.body or b"")
+        # APIHandler.finish sets its own content type unless told which: the server's, as it sent it.
+        self.finish(response.body or b"", set_content_type=response.headers.get("Content-Type", "application/json"))
 
 
 class ForwardHandler(WorkspaceHandler):
@@ -138,7 +150,9 @@ class ForwardHandler(WorkspaceHandler):
             raise web.HTTPError(404)
         if len(self.request.body) > MAX_BODY:
             raise web.HTTPError(413)
-        query = f"?{self.request.query}" if self.request.query else ""
+        # Jupyter's own sign-in parameters stay in Jupyter (a page may sign in with ?token=).
+        kept = [(k, v) for k, v in parse_qsl(self.request.query, keep_blank_values=True) if k not in _JUPYTER_PARAMS]
+        query = f"?{urlencode(kept)}" if kept else ""
         response = await self.call(method, path + query, self.request.body, self.request.headers.get("Content-Type"))
         if response is not None:
             self.answer(response)
