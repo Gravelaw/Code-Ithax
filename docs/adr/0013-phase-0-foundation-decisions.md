@@ -1788,8 +1788,9 @@ history is slow, so it cannot be redone on every request, and it must not run th
     rebase); commits not yet walked between them are skipped, not counted.
   - A symbol's changes are its rows in the window (added, modified, renamed, moved), read newest first:
     rows under an ID it had before a rename or move count toward the ID it has now; rows under an ID
-    before that ID was deleted, or before it was added, belong to another symbol and are not counted,
-    unless an older rename or move takes that ID back to the symbol it then named.
+    before that ID was deleted, added, or entered by a rename or move, belong to another symbol and are
+    not counted, unless an older rename or move takes that ID back to the symbol it then named. The rows
+    of one commit all see the IDs as they were after it.
   - Only symbols in the index now are listed (the kinds the walker tracks). Score = changes x lines now
     (end line - start line + 1); ties go to more changes, then the ID. Each item also has its churn
     (lines added and removed in those changes) and the newest change's time.

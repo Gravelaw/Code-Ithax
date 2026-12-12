@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import difflib
 from collections.abc import Sequence
+from itertools import groupby
 from pathlib import Path
 from typing import Any
 
@@ -294,28 +295,30 @@ def hotspots(ws: Workspace, commits: int = 500, path_prefix: str = "", limit: in
         raise CodeIthaxError("bad_request", f"commits must be 1 to {MAX_WINDOW}")
     if not 1 <= limit <= 1000:
         raise CodeIthaxError("bad_request", "limit must be 1 to 1000")
-    rows = ws.store.recent_changes(commits)
-    now: dict[str, str] = {}  # an earlier ID -> the ID the symbol has now (newest rows come first)
+    # Walk back commit by commit, keeping which symbol, by the ID it has now, each ID belonged to at that
+    # point ("" for a symbol deleted later). An ID first met belongs to itself. Going back past a commit:
+    # an added ID, or one a rename or move entered, belonged to no symbol of this lineage before it ("");
+    # a deleted ID belonged to a symbol that is gone (""); a rename's old ID belonged to the renamed
+    # symbol. All rows of one commit see the ownership as it was after that commit (a swap is two renames).
+    owner: dict[str, str] = {}
     counts: dict[str, list[Any]] = {}  # ID now -> [changes, churn, last change time]
-    ended: set[str] = set()  # IDs whose symbol was deleted later: older rows under them are not counted
-    for sid, change, old, when, churn in rows:
-        if sid in ended:
-            if change in ("renamed", "moved") and old and old not in now:
-                ended.add(old)  # the deleted symbol's earlier ID: its older rows are not another's
-            continue
-        name = now.get(sid, sid)
-        if change == "deleted":
-            ended.add(sid)
-            continue
-        c = counts.setdefault(name, [0, 0, when])
-        c[0] += 1
-        c[1] += churn
-        if change in ("renamed", "moved") and old:
-            now[old] = name
-            ended.discard(old)  # rows under the old ID before this rename are this symbol's, even if a newer
-            # symbol was later added under that ID
-        if change == "added":
-            ended.add(sid)  # older rows under this ID were another symbol's
+    for _, group in groupby(ws.store.recent_changes(commits), key=lambda r: r[0]):
+        rows = list(group)
+        before: dict[str, str] = {}
+        for _, sid, change, old, when, churn in rows:
+            name = owner.get(sid, sid)
+            if change == "deleted":
+                before[sid] = ""
+                continue
+            if name:
+                c = counts.setdefault(name, [0, 0, when])
+                c[0] += 1
+                c[1] += churn
+            if change in ("added", "renamed", "moved"):
+                before.setdefault(sid, "")  # the ID was another symbol's before it came in
+            if change in ("renamed", "moved") and old:
+                before[old] = name
+        owner.update(before)
     found = [s for s in ws.store.symbols_by_id(counts) if s.path.startswith(path_prefix)]
     items = sorted(
         (

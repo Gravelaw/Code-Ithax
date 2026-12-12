@@ -1399,19 +1399,19 @@ class Store:
             c.execute("DELETE FROM history_line")
             return len(gone)
 
-    def recent_changes(self, commits: int) -> list[tuple[str, str, str | None, str, int]]:
+    def recent_changes(self, commits: int) -> list[tuple[int, str, str, str | None, str, int]]:
         """Every symbol change of the newest ``commits`` walked commits on HEAD's first-parent line, newest
-        first: (symbol ID, change, old symbol ID, commit time, lines added and removed) (HIST-05)."""
+        first: (commit seq, symbol ID, change, old symbol ID, commit time, lines added and removed) (HIST-05)."""
         with self.snapshot():
             rows = self._reader.execute(
-                """SELECT h.symbol_id, h.change, h.old_symbol_id, h.rev_time,
+                """SELECT k.seq, h.symbol_id, h.change, h.old_symbol_id, h.rev_time,
                           COALESCE(h.lines_added, 0) + COALESCE(h.lines_removed, 0)
                    FROM symbol_history h
                    JOIN (SELECT rev, seq FROM history_commits ORDER BY seq DESC LIMIT ?) k ON k.rev = h.rev
                    ORDER BY k.seq DESC, h.symbol_id""",
                 (commits,),
             ).fetchall()
-        return [(r[0], r[1], r[2], r[3], int(r[4])) for r in rows]
+        return [(int(r[0]), r[1], r[2], r[3], r[4], int(r[5])) for r in rows]
 
     def symbols_by_id(self, ids: Collection[str]) -> list[SymbolRow]:
         """The indexed symbols among ``ids``; IDs no longer in the index are left out."""

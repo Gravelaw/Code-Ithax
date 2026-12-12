@@ -168,3 +168,24 @@ def test_a_deleted_symbols_earlier_id_does_not_count_for_a_later_one(tmp_path: P
     services.jobs.wait(services.start_history_walk(wid)["job_id"], timeout=60)
     # add now is the old sub: added, renamed (#206 review: it got add's old changes too, 4)
     assert [(i["symbol_id"], i["changes"]) for i in services.hotspots(wid)["items"]] == [("py:calc.py:add", 2)]
+
+
+def test_a_rename_into_a_reused_id_does_not_take_the_deleted_symbols_changes(
+    tmp_path: Path, services: Services
+) -> None:
+    def f(name: str, body: str) -> str:
+        return f"def {name}(a, b):\n    v = {body}\n    return v\n"
+
+    r = Repo(tmp_path)
+    r.commit("c1", {"m.py": f("old", "a + b") + "\n\n" + f("q", "a * b")})
+    r.commit("c2", {"m.py": f("old", "b + a") + "\n\n" + f("q", "a * b")})
+    r.commit("c3", {"m.py": f("r", "b + a") + "\n\n" + f("q", "a * b")})
+    r.commit("c4", {"m.py": f("q", "a * b")})
+    r.commit("c5", {"m.py": f("old", "a * b")})
+    r.commit("c6", {"m.py": f("a", "a * b")})
+    wid = _index(services, tmp_path)
+    services.jobs.wait(services.start_history_walk(wid)["job_id"], timeout=60)
+    timeline = [h["change"] for h in services.get_history(wid, "py:m.py:a")["items"]]
+    assert timeline == ["renamed", "renamed", "added"]
+    # #206 review: a counted c1 and c2, the deleted old's changes, too (5)
+    assert [(i["symbol_id"], i["changes"]) for i in services.hotspots(wid)["items"]] == [("py:m.py:a", 3)]
