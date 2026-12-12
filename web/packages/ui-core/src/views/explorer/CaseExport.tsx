@@ -4,6 +4,8 @@ import { useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 
+const RUNNER: Record<string, string> = { vitest: "Vitest", jest: "Jest" };
+
 /** A saved case as a pytest file, or for JavaScript and TypeScript a Vitest or Jest test beside the block
  * (RUN-02, ADR-57 addendum, ADR-64 addendum; Screens.md "Run tab"): Preview shows the file and where it
  * would go (`POST /blocks/cases/{id}/export`); Write the file puts it in the project, never
@@ -88,7 +90,8 @@ export function CaseExport(props: {
       {out && (
         <>
           <p className={out.written ? undefined : "cx-faint"}>
-            {out.written ? `Written to ${out.path}.` : `Would be written to ${out.path}.`}
+            {out.written ? `Written to ${out.path}` : `Would be written to ${out.path}`}
+            {out.runner ? `, a test for the project's ${RUNNER[out.runner] ?? out.runner}.` : "."}
           </p>
           <figure className="cx-run-figure" aria-label="Exported test">
             <pre className="cx-run-out cx-mono">{out.text}</pre>

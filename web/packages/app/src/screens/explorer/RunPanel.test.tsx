@@ -123,10 +123,13 @@ function app(id: string, kind: string, results: Answer[] = [], lang = "py", sear
           detail:
             "a JavaScript or TypeScript case turns into a test for the project's Vitest or Jest; this block runs in Node, so there is none to write",
         });
+      if (body.path === "app/taken.test.mjs" && body.write)
+        return json(409, { status: 409, detail: "app/taken.test.mjs exists" });
       return json(200, {
         path: body.path ?? "app/area.Shape.area-five.test.mjs",
-        text: "import { test } from 'vitest';\n",
+        text: `import { test } from 'vitest'; // checks ${body.job_id ?? "that it runs"}\n`,
         written: Boolean(body.write),
+        runner: "vitest",
       });
     }
     if (exp) {
@@ -448,7 +451,10 @@ describe("block runs", () => {
     const { seen } = app(
       "js:app/area.mjs:Shape.area",
       "method",
-      [{ ...RETURNED, value: { type: "number", repr: "12", json: 12 }, runner: "node" }],
+      [
+        { ...RETURNED, value: { type: "number", repr: "12", json: 12 }, runner: "node" },
+        { ...RETURNED, value: { type: "number", repr: "12", json: 12 }, runner: "vitest" },
+      ],
       "js",
     );
     const { user, panel } = await runTab();
@@ -484,11 +490,37 @@ describe("block runs", () => {
     await user.click(within(four).getByRole("button", { name: "Close" }));
     await user.type(within(cases).getByRole("textbox", { name: "Case name" }), "five");
     await user.click(within(cases).getByRole("button", { name: "Save these inputs" }));
-    await user.click(await within(list).findByRole("button", { name: "Export five as a test" }));
+    // Run first, so the test checks what that run returned.
+    await user.click(await within(list).findByRole("button", { name: "Run five" }));
+    expect(await within(panel).findByText("Ran in the project's Vitest.")).toBeTruthy();
+    await user.click(within(list).getByRole("button", { name: "Export five as a test" }));
     const five = within(list).getByRole("region", { name: "Export five" });
+    expect(
+      (
+        within(five).getByRole("checkbox", {
+          name: /Check what the last run of this case returned/,
+        }) as HTMLInputElement
+      ).checked,
+    ).toBe(true);
     await user.click(within(five).getByRole("button", { name: "Preview" }));
-    expect(await within(five).findByText("Would be written to app/area.Shape.area-five.test.mjs.")).toBeTruthy();
-    expect(within(five).getByLabelText("Exported test").textContent).toContain("from 'vitest'");
+    expect(
+      await within(five).findByText(
+        "Would be written to app/area.Shape.area-five.test.mjs, a test for the project's Vitest.",
+      ),
+    ).toBeTruthy();
+    expect(within(five).getByLabelText("Exported test").textContent).toContain("// checks job2");
+    // A file already there is never written over; another path is.
+    const file = within(five).getByRole("textbox", { name: "Test file" });
+    await user.type(file, "app/taken.test.mjs");
+    await user.click(within(five).getByRole("button", { name: "Write the file" }));
+    expect(await within(five).findByText("A file is already there: choose another test file.")).toBeTruthy();
+    await user.clear(file);
+    await user.click(within(five).getByRole("button", { name: "Write the file" }));
+    expect(
+      await within(five).findByText("Written to app/area.Shape.area-five.test.mjs, a test for the project's Vitest."),
+    ).toBeTruthy();
+    const sent = seen.filter((x) => x.url.pathname.endsWith("/c2/export")).map((x) => x.body);
+    expect(sent.at(-1)).toEqual({ write: true, job_id: "job2" });
   });
 
   it("retries a failed run once, following the new job (POST /jobs/{id}/retry)", async () => {
@@ -533,7 +565,12 @@ describe("block runs", () => {
       duration_ms: 0,
       exit_code: null,
     };
-    const { seen } = app("cpp:src/geo.cpp:Shape::area", "method", [FAILED], "cpp");
+    const { seen } = app(
+      "cpp:src/geo.cpp:Shape::area",
+      "method",
+      [FAILED, { ...RETURNED, linked: 3 }, RETURNED],
+      "cpp",
+    );
     const { user, panel } = await runTab();
     expect(within(panel).getByText(/project's C\+\+ compiler/)).toBeTruthy();
     expect(within(panel).queryByRole("textbox", { name: "Keyword arguments" })).toBeNull();
@@ -549,6 +586,15 @@ describe("block runs", () => {
     const list = within(cases).getByRole("list", { name: "Saved cases" });
     await within(list).findByRole("button", { name: "Run two" });
     expect(within(list).queryByRole("button", { name: "Export two as a test" })).toBeNull();
+    // A call that needed other files' code was linked against the project's build (ADR-66).
+    await user.click(within(panel).getByRole("button", { name: "Run" }));
+    expect(
+      await within(panel).findByText(
+        "Its call needed other files' code, so it was built again against the project's build: 3 object files and libraries linked.",
+      ),
+    ).toBeTruthy();
+    await user.click(within(panel).getByRole("button", { name: "Run" }));
+    await waitFor(() => expect(within(panel).queryByText(/built again against the project's build/)).toBeNull());
   });
 
   it("retries a run that was stopped", async () => {
