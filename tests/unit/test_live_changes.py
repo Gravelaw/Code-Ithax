@@ -171,3 +171,56 @@ def test_diff_counts_lines_that_start_with_signs_and_stays_in_the_workspace(
     with pytest.raises(CodeIthaxError, match="no commit"):
         services.diff_symbol(wid, "js:step.js:step", name)
     assert services.diff_symbol(wid, "js:step.js:step", head[:8])["old"]["text"] is not None
+
+
+async def test_a_rename_not_yet_committed_is_diffed_with_old_ids(tmp_path: Path, services: Services) -> None:
+    import httpx
+
+    from codeithax.api.app import create_app
+    from codeithax.mcp.server import RemoteBackend, build_mcp
+
+    Repo(tmp_path).commit("first", {"calc.py": ADD})
+    (tmp_path / "calc.py").unlink()
+    (tmp_path / "math2.py").write_text(ADD.replace("a + b", "b + a"))  # moved, and edited
+    wid = _index(services, tmp_path)
+    [moved] = services.uncommitted_changes(wid)["items"]
+    assert (moved["symbol_id"], moved["old_symbol_id"]) == ("py:math2.py:add", "py:calc.py:add")
+    assert services.diff_symbol(wid, "py:math2.py:add")["old"]["symbol_id"] is None  # no walk: not found
+    d = services.diff_symbol(wid, "py:math2.py:add", old_ids=["py:calc.py:add"])
+    assert (d["old"]["symbol_id"], d["old"]["path"], d["new"]["path"]) == ("py:calc.py:add", "calc.py", "math2.py")
+    assert (d["lines_added"], d["lines_removed"]) == (1, 1)
+    with pytest.raises(CodeIthaxError):
+        services.diff_symbol(wid, "py:math2.py:add", old_ids=["not an id"])
+    with pytest.raises(CodeIthaxError, match="at most 20"):
+        services.diff_symbol(wid, "py:math2.py:add", old_ids=[f"py:x.py:f{n}" for n in range(21)])
+    assert (
+        services.diff_symbol(wid, "py:math2.py:add", old_ids=[f"py:x.py:f{n}" for n in range(19)] + ["py:calc.py:add"])[
+            "old"
+        ]["path"]
+        == "calc.py"
+    )
+
+    port, token = 47130, "t" * 40
+    remote = RemoteBackend(f"http://127.0.0.1:{port}", token)
+    await remote.client.aclose()
+    remote.client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(services, token, port)),
+        base_url=f"http://127.0.0.1:{port}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    rest = await remote.client.get(
+        f"/api/v1/ws/{wid}/history/diff", params={"id": "py:math2.py:add", "old_id": ["py:x.py:y", "py:calc.py:add"]}
+    )
+    assert rest.status_code == 200 and rest.json()["old"]["symbol_id"] == "py:calc.py:add"
+    many = await remote.client.get(
+        f"/api/v1/ws/{wid}/history/diff",
+        params={"id": "py:math2.py:add", "old_id": [f"py:x.py:f{n}" for n in range(21)]},
+    )
+    assert many.status_code == 400
+    res = await build_mcp(remote).call_tool(
+        "diff_symbol", {"workspace": wid, "symbol_id": "py:math2.py:add", "old_ids": ["py:calc.py:add"]}
+    )
+    sc = getattr(res, "structuredContent", None)
+    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    assert out["old"]["path"] == "calc.py"
+    await remote.client.aclose()

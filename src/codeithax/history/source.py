@@ -73,8 +73,8 @@ class GitSource(Protocol):
         ...
 
     def tree(self, rev: str) -> dict[str, str] | None:
-        """Every file of a commit's tree, path -> blob id (submodules left out); None when ``rev`` names
-        no commit. ``rev`` is checked with ``check_rev`` first."""
+        """Every file of a commit's tree, path -> blob id, and each submodule as its folder (``path/``) ->
+        ""; None when ``rev`` names no commit. ``rev`` is checked with ``check_rev`` first."""
         ...
 
     def close(self) -> None: ...
@@ -218,6 +218,8 @@ class _Pygit2:
                     todo.append((f"{base}{entry.name}/", sub))
                 elif entry.type_str == "blob":
                     out[f"{base}{entry.name}"] = str(entry.id)
+                elif entry.type_str == "commit":  # a submodule: its folder, marked by an empty id
+                    out[f"{base}{entry.name}/"] = ""
         return out
 
     def close(self) -> None:
@@ -361,6 +363,8 @@ class _GitProgram:
             parts = meta.split()
             if tab and len(parts) == 3 and parts[1] == b"blob":
                 out[path.decode("utf-8", "replace")] = parts[2].decode()
+            elif tab and len(parts) == 3 and parts[1] == b"commit":  # a submodule: its folder, marked by ""
+                out[path.decode("utf-8", "replace") + "/"] = ""
         return out
 
     def blob(self, oid: str) -> bytes | None:

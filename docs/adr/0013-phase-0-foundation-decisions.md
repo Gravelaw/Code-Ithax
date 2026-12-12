@@ -1763,8 +1763,9 @@ history is slow, so it cannot be redone on every request, and it must not run th
     `HEAD`, `HEAD~N`/`HEAD^N` or a commit id of 4 to 64 hex characters; anything else (branch names,
     `rev:path`, options) is refused, so no revision text reaches git as an option; a hex id that git
     reads as a branch or tag of that name is refused unless the commit it reaches starts with it. At each side the symbol
-    is looked up in its file by its ID, then by the IDs its stored timeline says it had (renames and
-    moves), read only inside the workspace (links resolved); a side where it is not found is empty. The answer has both texts with their ID, path and
+    is looked up in its file by its ID, then by up to 20 IDs the caller adds (`old_id`, such as the
+    `old_symbol_id` of a rename or move not yet committed, which no walk has stored; addendum of
+    2026-12-12), then by the IDs its stored timeline says it had (renames and moves), read only inside the workspace (links resolved); a side where it is not found is empty. The answer has both texts with their ID, path and
     first line, and a unified line diff of the symbol's own lines (3 lines of context). Served as
     `GET /history/diff?id=&from_rev=&to_rev=` and MCP `diff_symbol`.
 - Consequences: the diff is symbol-scoped and line-based: changes outside the symbol do not show, and a
@@ -1773,3 +1774,31 @@ history is slow, so it cannot be redone on every request, and it must not run th
   (a process per request, and a binary to ship; it can be added as an optional view later), branch and
   tag names as revisions, the git index (staged versus unstaged: both count as uncommitted), and
   submodules.
+
+## ADR-55 Hotspots score a symbol's changes in a window of walked commits times its size now
+
+- Status: accepted (2026-12-12). Builds on ADR-38 (HIST-05; Phase 3).
+- Problem: HIST-05 asks for hotspots, change frequency multiplied by size or complexity, so a lead can
+  see where risk gathers. The walked history (ADR-38) knows which commits changed each symbol; the index
+  knows each symbol's size now. The index keeps no complexity measure.
+- Decision:
+  - Computed on request from state.db's `symbol_history` and the index; nothing new is stored.
+  - The window is the newest `commits` walked commits on HEAD's first-parent line (1 to 10,000, default
+    500), ordered by their place on the line, not by date (commit times tie or go backwards after a
+    rebase); commits not yet walked between them are skipped, not counted.
+  - A symbol's changes are its rows in the window (added, modified, renamed, moved), read newest first:
+    rows under an ID it had before a rename or move count toward the ID it has now; rows under an ID
+    before that ID was deleted, added, or entered by a rename or move, belong to another symbol and are
+    not counted, unless an older rename or move takes that ID back to the symbol it then named. The rows
+    of one commit all see the IDs as they were after it.
+  - Only symbols in the index now are listed (the kinds the walker tracks). Score = changes x lines now
+    (end line - start line + 1); ties go to more changes, then the ID. Each item also has its churn
+    (lines added and removed in those changes) and the newest change's time.
+  - Served as `GET /history/hotspots?commits=&prefix=&limit=` (1 to 1000) and MCP `hotspots`, with
+    `walked` so a caller can tell an unwalked history (0) from a quiet one.
+  - Submodule folders (gitlinks in HEAD) are left out of uncommitted changes (ADR-54): their files belong
+    to another repository.
+- Consequences: hotspots are only as fresh as the last history walk, and size is today's, not the size
+  at each change. Rules out for now: complexity (branch count) as the multiplier, which needs a new index
+  fact and a schema bump; windows by date; uncommitted edits counted as changes.
+

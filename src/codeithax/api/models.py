@@ -160,6 +160,25 @@ class HistoryOut(BaseModel):
     items: list[HistoryChangeOut]
 
 
+class HotspotOut(BaseModel):
+    symbol_id: str
+    kind: str
+    path: str
+    start_line: int
+    lines: int  # its lines in the index now
+    changes: int  # commits in the window that changed it, renames and moves included
+    churn: int  # lines added and removed by those changes
+    last_changed: str | None  # the newest of those commits' time
+    score: int  # changes x lines
+
+
+class HotspotsOut(BaseModel):
+    walked: int  # commits read so far; 0 means the history was never walked
+    commits: int  # the window: the newest this many walked commits
+    total: int
+    items: list[HotspotOut]
+
+
 class UncommittedChangeOut(BaseModel):
     symbol_id: str  # its ID in the working folder (in HEAD, for a deletion)
     path: str

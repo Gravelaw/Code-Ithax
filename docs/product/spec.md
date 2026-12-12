@@ -367,7 +367,7 @@ The same views appear in three places: the browser app, VS Code panels and Jupyt
 
 ## MCP server
 
-The MCP server gives agents the same index the UI uses, through 29 tools, 4 resources and 3 prompts. It runs over stdio for local agent clients and over Streamable HTTP inside the main app. Tool names follow the style agents already know from [Sourcegraph's MCP server](https://sourcegraph.com/docs/api/mcp).
+The MCP server gives agents the same index the UI uses, through 30 tools, 4 resources and 3 prompts. It runs over stdio for local agent clients and over Streamable HTTP inside the main app. Tool names follow the style agents already know from [Sourcegraph's MCP server](https://sourcegraph.com/docs/api/mcp).
 
 ### Tools
 
@@ -389,7 +389,8 @@ The MCP server gives agents the same index the UI uses, through 29 tools, 4 reso
 | coverage\_gaps | path\_prefix?, limit, offset | Functions and methods with no test link, with how many there are and how many are tested | None |
 | untested\_lines | path\_prefix?, limit, offset | Per measured file, the statement lines no test reaches, under the function around them, with statement and reached counts (ADR-39) | None |
 | get\_history | symbol\_id, limit | Commits and live edits for the symbol | None |
-| diff\_symbol | symbol\_id, from\_rev (default HEAD), to\_rev (default the working folder) | The symbol's text at both versions (found by its ID or the IDs its timeline had before) and a unified line diff of just its lines (ADR-54) | None |
+| diff\_symbol | symbol\_id, from\_rev (default HEAD), to\_rev (default the working folder), old\_ids? | The symbol's text at both versions (found by its ID or the IDs its timeline had before) and a unified line diff of just its lines (ADR-54) | None |
+| hotspots | commits (window), path\_prefix?, limit | Symbols scored by their changes in the window (renames and moves included) times their lines now, with churn and last change (ADR-55) | None |
 | uncommitted\_changes | path\_prefix?, limit | Symbols the working folder added, modified, deleted, renamed or moved since HEAD, with lines added and removed (ADR-54) | None |
 | list\_notes | symbol\_id? or tag? | Notes with anchor state | None |
 | add\_note | symbol\_id, body, tags?, approval\_id? | state `added` with the note, or `pending` with an approval ID | Writes a note under the folder's agent policy (allow, ask, deny; ADR-37 addendum). block\_path not yet |

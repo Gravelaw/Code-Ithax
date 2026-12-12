@@ -1082,16 +1082,28 @@ class Services:
         with ws.store.snapshot():
             return history.timeline(ws, symbol_id, limit)
 
+    def hotspots(self, wid: str, commits: int = 500, path_prefix: str = "", limit: int = 50) -> dict[str, Any]:
+        """Symbols that change often and are large, from the walked history (HIST-05, ADR-55)."""
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return history.hotspots(ws, commits, path_prefix, limit)
+
     def uncommitted_changes(self, wid: str, path_prefix: str = "", limit: int = 1000) -> dict[str, Any]:
         """What the working folder changed against HEAD, per symbol (HIST-02, ADR-54)."""
         return history.uncommitted(self.workspaces.get(wid), path_prefix, limit)
 
     def diff_symbol(
-        self, wid: str, symbol_id: str, from_rev: str = "HEAD", to_rev: str | None = None
+        self,
+        wid: str,
+        symbol_id: str,
+        from_rev: str = "HEAD",
+        to_rev: str | None = None,
+        old_ids: list[str] | None = None,
     ) -> dict[str, Any]:
-        """A symbol's text at two versions and the diff between them (HIST-03, ADR-54)."""
+        """A symbol's text at two versions and the diff between them (HIST-03, ADR-54); ``old_ids`` are
+        more IDs to look for, after its own and before those its timeline had."""
         ws = self.workspaces.get(wid)
-        return history.diff(ws, symbol_id, from_rev, to_rev)
+        return history.diff(ws, symbol_id, from_rev, to_rev, old_ids or [])
 
     def _for_tests(self, wid: str, started_by: str, action: str) -> Workspace:
         if started_by not in {"user", "agent"}:

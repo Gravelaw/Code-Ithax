@@ -1961,6 +1961,82 @@
         ],
         "type": "object"
       },
+      "HotspotOut": {
+        "properties": {
+          "changes": {
+            "type": "integer"
+          },
+          "churn": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "last_changed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lines": {
+            "type": "integer"
+          },
+          "path": {
+            "type": "string"
+          },
+          "score": {
+            "type": "integer"
+          },
+          "start_line": {
+            "type": "integer"
+          },
+          "symbol_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol_id",
+          "kind",
+          "path",
+          "start_line",
+          "lines",
+          "changes",
+          "churn",
+          "last_changed",
+          "score"
+        ],
+        "type": "object"
+      },
+      "HotspotsOut": {
+        "properties": {
+          "commits": {
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HotspotOut"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "walked": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "walked",
+          "commits",
+          "total",
+          "items"
+        ],
+        "type": "object"
+      },
       "ImpactFlowOut": {
         "properties": {
           "depth": {
@@ -6379,7 +6455,7 @@
     },
     "/api/v1/ws/{ws}/history/diff": {
       "get": {
-        "description": "A symbol's text at two versions (HEAD, HEAD~N or a commit id; ``to_rev`` left out: the working\nfolder) and the line diff between them (HIST-03, ADR-54).",
+        "description": "A symbol's text at two versions (HEAD, HEAD~N or a commit id; ``to_rev`` left out: the working\nfolder) and the line diff between them (HIST-03, ADR-54). ``old_id`` (repeatable) adds IDs to look\nfor: a rename or move not yet committed, as ``/history/uncommitted`` gives it.",
         "operationId": "symbol_diff_api_v1_ws__ws__history_diff_get",
         "parameters": [
           {
@@ -6421,6 +6497,24 @@
                 }
               ]
             }
+          },
+          {
+            "in": "query",
+            "name": "old_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
           }
         ],
         "responses": {
@@ -6446,6 +6540,72 @@
           }
         },
         "summary": "Symbol Diff"
+      }
+    },
+    "/api/v1/ws/{ws}/history/hotspots": {
+      "get": {
+        "description": "Symbols under ``prefix`` scored by changes over the newest ``commits`` walked commits times their\nlines now (HIST-05, ADR-55).",
+        "operationId": "hotspots_api_v1_ws__ws__history_hotspots_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "commits",
+            "required": false,
+            "schema": {
+              "default": 500,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prefix",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HotspotsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Hotspots"
       }
     },
     "/api/v1/ws/{ws}/history/uncommitted": {
