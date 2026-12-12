@@ -367,6 +367,20 @@ class Stub:
                     if not chunk:
                         break
                     data += chunk
+                head_part, _, rest = data.partition(b"\r\n\r\n")
+                length = next(
+                    (
+                        int(h.split(b":", 1)[1])
+                        for h in head_part.split(b"\r\n")
+                        if h.lower().startswith(b"content-length:")
+                    ),
+                    0,
+                )
+                while len(rest) < length:  # read the whole body: closing with unread data resets on Windows
+                    chunk = conn.recv(65536)
+                    if not chunk:
+                        break
+                    rest += chunk
                 line = data.split(b"\r\n", 1)[0].decode()
                 if " /api/v1/hello " in line:
                     body = json.dumps({"version": "9", "api_version": "1.0"}).encode()
