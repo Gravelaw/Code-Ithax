@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { useLiveJob } from "../../live.ts";
+import { JobRetry } from "../JobRetry.tsx";
 import { useJobRun } from "../jobs.ts";
 
 type Change = components["schemas"]["HistoryChangeOut"];
@@ -92,6 +93,7 @@ export function History({ ws, id }: { ws: string; id: string }) {
       )}
       {read(walked === 0 ? "Read the git history" : "Read more of the git history")}
       {walk.error && <p className="cx-empty">{walk.error}</p>}
+      <JobRetry run={walk} />
       {walked > 0 && lastRead === 0 && <p className="cx-faint">No commits left to read: the whole history is read.</p>}
       {items.length > 0 && (
         <ol className="cx-rel-list" aria-label="Changes">

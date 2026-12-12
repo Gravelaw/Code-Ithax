@@ -197,6 +197,7 @@ describe("agent requests", () => {
       .map((d) => d.textContent);
     expect(values).toEqual(['[3,"cm"]', '{"exact":true}', "[2]"]);
     expect(within(panel).getByText("Limits: 5 s, 256 MB.")).toBeTruthy();
+    expect(within(panel).queryByText(/too large to show exactly/)).toBeNull();
     await user.click(within(panel).getByRole("button", { name: "Allow once" }));
     await waitFor(() => expect(posts.at(-1)?.searchParams.get("decision")).toBe("allow"));
   });
@@ -208,12 +209,17 @@ describe("agent requests", () => {
       inputs: [],
       timeout: undefined,
       memory: undefined,
+      inexact: false,
     });
+    // 2^53 + 1 is read as 2^53: the prompt says so rather than show a number that will not run.
+    expect(blockRunOf(JSON.parse('{"inputs": {"kwargs": {"n": [9007199254740993]}}}')).inexact).toBe(true);
+    expect(blockRunOf({ inputs: { args: [9007199254740991, 0.1, 1e300 / 1e300] } }).inexact).toBe(false);
     expect(blockRunOf({ symbol_id: 1, inputs: "x", timeout_s: "5" })).toEqual({
       symbol: "",
       inputs: [],
       timeout: undefined,
       memory: undefined,
+      inexact: false,
     });
     expect(requestWords({ ...REQUEST, arguments: { test_ids: null, with_coverage: false } })).toBe(
       "claude-code asks to run every test.",

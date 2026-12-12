@@ -69,6 +69,9 @@ function setup(
             ? { state: "failed", result: { error: "the workspace is no longer trusted" } }
             : { state: "done", result: { files: 3, calls: 40, confirmed: 31 } }
           : { state: "running", progress: 0.5 };
+      if (url.pathname === "/api/v1/ws/w1/jobs/p1/retry") return { job_id: "p2", retry_of: "p1" };
+      if (url.pathname === "/api/v1/ws/w1/jobs/p2")
+        return { state: "done", result: { files: 3, calls: 40, confirmed: 31 } };
       if (url.pathname === "/api/v1/ws/w1/editor") {
         const path = url.searchParams.get("path") ?? "";
         const full = `/src/shapes/${path}`;
@@ -233,6 +236,11 @@ describe("index status", () => {
     expect((await within(inspector).findByRole("alert", {}, { timeout: 3000 })).textContent).toBe(
       "The Jedi check failed: the workspace is no longer trusted. See Jobs for its log.",
     );
+    // Retry starts the failed job again and follows the new one.
+    await user.click(within(inspector).getByRole("button", { name: "Retry the Jedi check" }));
+    expect(await within(inspector).findByText(/31 of 40 calls/, {}, { timeout: 3000 })).toBeTruthy();
+    expect(within(inspector).queryByRole("alert")).toBeNull();
+    expect(within(inspector).queryByRole("button", { name: "Retry the Jedi check" })).toBeNull();
   });
 });
 
