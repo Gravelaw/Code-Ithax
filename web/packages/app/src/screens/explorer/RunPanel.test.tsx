@@ -1,5 +1,5 @@
 import { createApiClient } from "@codeithax/api-client";
-import { type BlockResult, parseInputs } from "@codeithax/ui-core/views/explorer/RunPanel.tsx";
+import { type BlockResult, parseInputs, runnable } from "@codeithax/ui-core/views/explorer/RunPanel.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -7,11 +7,12 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../../App.tsx";
 
-const symbol = (name: string, kind: string, lang = "py", path = "app/area.py") => ({
-  id: `${lang}:${path}:${name}`,
+// A C++ qualname ("Shape::area") names its symbol by the last part.
+const symbol = (qualname: string, kind: string, lang = "py", path = "app/area.py") => ({
+  id: `${lang}:${path}:${qualname}`,
   kind,
-  name,
-  qualname: name,
+  name: qualname.split("::").at(-1) ?? qualname,
+  qualname,
   path,
   lang,
   start_line: 3,
@@ -43,7 +44,7 @@ let letGo: () => void = () => {};
 
 type Answer = BlockResult | "untrusted" | "hold" | "slow" | "failed";
 
-function app(id: string, kind: string, results: Answer[] = [], lang = "py") {
+function app(id: string, kind: string, results: Answer[] = [], lang = "py", search = "") {
   const seen: Seen[] = [];
   let cases: { id: string; symbol_id: string; name: string; inputs: unknown; created_at: string }[] = [];
   let runs = 0;
@@ -63,7 +64,7 @@ function app(id: string, kind: string, results: Answer[] = [], lang = "py") {
     if (p === "/api/v1/hello") return json(200, { version: "0.1.0" });
     if (p === "/api/v1/ws") return json(200, [{ id: "w1", name: "shapes", root: "/s", watch: "off" }]);
     if (p === "/api/v1/ws/w1/symbol")
-      return json(200, symbol(id.split(":").at(-1) ?? "", kind, lang, id.split(":")[1]));
+      return json(200, symbol(id.split(":").slice(2).join(":"), kind, lang, id.split(":")[1]));
     if (p === "/api/v1/ws/w1/blocks/run") {
       const r = results[runs++];
       if (r === "slow") await new Promise<void>((go) => (letGo = go));
@@ -123,7 +124,7 @@ function app(id: string, kind: string, results: Answer[] = [], lang = "py") {
     }
     return json(404, { status: 404, detail: "not here" });
   }) as unknown as typeof globalThis.fetch;
-  const history = createMemoryHistory({ initialEntries: [`/explorer?symbol=${encodeURIComponent(id)}`] });
+  const history = createMemoryHistory({ initialEntries: [`/explorer?symbol=${encodeURIComponent(id)}${search}`] });
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <App api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })} history={history} />
@@ -446,5 +447,69 @@ describe("block runs", () => {
       "/api/v1/ws/w1/jobs/job1/retry",
       "/api/v1/ws/w1/jobs/job2/retry",
     ]);
+  });
+  it("runs C++ the server can build and call, and says when it did not build (ADR-63)", async () => {
+    const at = (qualname: string, kind = "method", lang = "cpp", path = "src/geo.cpp") => ({
+      lang,
+      kind,
+      path,
+      qualname,
+      name: qualname.split("::").at(-1) ?? qualname,
+    });
+    expect(runnable(at("geo::Shape::area"))).toBe(true);
+    expect(runnable(at("area", "function"))).toBe(true);
+    expect(runnable(at("area", "function", "cpp", "src/geo.h"))).toBe(false);
+    expect(runnable(at("main", "function"))).toBe(false);
+    expect(runnable(at("geo::main", "function"))).toBe(true);
+    expect(runnable(at("Shape::Shape"))).toBe(false);
+    expect(runnable(at("Shape::~Shape"))).toBe(false);
+    expect(runnable({ ...at("Shape.#secret", "method", "js", "a.js"), name: "#secret" })).toBe(false);
+    const FAILED: BlockResult = {
+      status: "build_failed",
+      build: "geo.cpp:3: error: no match for call",
+      stdout: "",
+      stderr: "",
+      duration_ms: 0,
+      exit_code: null,
+    };
+    const { seen } = app("cpp:src/geo.cpp:Shape::area", "method", [FAILED], "cpp");
+    const { user, panel } = await runTab();
+    expect(within(panel).getByText(/project's C\+\+ compiler/)).toBeTruthy();
+    expect(within(panel).queryByRole("textbox", { name: "Keyword arguments" })).toBeNull();
+    expect(within(panel).queryByRole("textbox", { name: "Constructor keyword arguments" })).toBeNull();
+    await user.type(within(panel).getByRole("textbox", { name: "Arguments" }), "[[2]");
+    await user.click(within(panel).getByRole("button", { name: "Run" }));
+    expect(await within(panel).findByText("It did not build, so nothing ran. The compiler said:")).toBeTruthy();
+    expect(within(panel).getByLabelText("Build output").textContent).toBe("geo.cpp:3: error: no match for call");
+    expect(seen.find((x) => x.url.pathname.endsWith("/blocks/run"))?.body).toMatchObject({ inputs: { args: [2] } });
+    const cases = within(panel).getByRole("region", { name: "Cases" });
+    await user.type(within(cases).getByRole("textbox", { name: "Case name" }), "two");
+    await user.click(within(cases).getByRole("button", { name: "Save these inputs" }));
+    const list = within(cases).getByRole("list", { name: "Saved cases" });
+    await within(list).findByRole("button", { name: "Run two" });
+    expect(within(list).queryByRole("button", { name: "Export two as a test" })).toBeNull();
+  });
+
+  it("retries a run that was stopped", async () => {
+    const { seen } = app("py:app/area.py:area", "function", ["hold", RETURNED]);
+    const { user, panel } = await runTab();
+    await user.click(within(panel).getByRole("button", { name: "Run" }));
+    await user.click(await within(panel).findByRole("button", { name: "Stop" }));
+    expect(await within(panel).findByText("Stopped before it finished.")).toBeTruthy();
+    await user.click(await within(panel).findByRole("button", { name: "Retry the block run" }));
+    expect(await within(panel).findByText("Returned int in 41 ms.")).toBeTruthy();
+    expect(seen.some((x) => x.url.pathname === "/api/v1/ws/w1/jobs/job1/retry")).toBe(true);
+    expect(within(panel).queryByRole("button", { name: "Retry the block run" })).toBeNull();
+  });
+
+  it("opens the tab a link asks for (?tab=history), and Code for one the symbol has not", async () => {
+    app("py:app/area.py:area", "function", [], "py", "&tab=history");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const history = await within(inspector).findByRole("tab", { name: "History" });
+    expect(history.getAttribute("aria-selected")).toBe("true");
+    cleanup();
+    app("py:app/area.py:Shape", "class", [], "py", "&tab=run");
+    const again = await screen.findByRole("complementary", { name: "Inspector" });
+    expect((await within(again).findByRole("tab", { name: "Code" })).getAttribute("aria-selected")).toBe("true");
   });
 });

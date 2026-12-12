@@ -9,7 +9,9 @@ import { CaseExport } from "./CaseExport.tsx";
 
 /** What a block run gives back (ADR-57), as the `blocks.run` job's result. */
 export type BlockResult = {
-  status: "returned" | "raised" | "timeout" | "memory" | "stopped" | "crashed";
+  status: "returned" | "raised" | "timeout" | "memory" | "stopped" | "crashed" | "build_failed";
+  // The compiler's output (redacted) when a C++ block did not build (ADR-63).
+  build?: string | null;
   // `json` is left out when the value has no JSON form, or when it held a secret (`redacted`).
   value?: { type: string; repr: string; json?: unknown; redacted?: boolean | null } | null;
   error?: {
@@ -36,17 +38,27 @@ type Fields = { args: string; kwargs: string; init_args: string; init_kwargs: st
 
 const PHASE = { import: "importing its module", init: "making the instance", call: "the call" } as const;
 
-/** The source files a block can run from, by language (ADR-57, ADR-59): Node runs JavaScript and
- * TypeScript, but not JSX or TSX files. */
+/** The source files a block can run from, by language (ADR-57, ADR-59, ADR-63): Node runs JavaScript and
+ * TypeScript, but not JSX or TSX files; C++ runs from source files, not headers. */
 const SUFFIXES: Record<string, string[]> = {
   py: [".py"],
   js: [".js", ".mjs", ".cjs"],
   ts: [".ts", ".mts", ".cts"],
+  cpp: [".cpp", ".cc", ".cxx", ".c++"],
 };
 
-/** Whether a symbol can be run on its own: a function or method in a file of a language blocks run. */
-export function runnable(s: { lang: string; kind: string; path: string }): boolean {
-  return (s.kind === "function" || s.kind === "method") && (SUFFIXES[s.lang] ?? []).some((x) => s.path.endsWith(x));
+/** Whether a symbol can be run on its own, as the server decides: a function or method in a file of a
+ * language blocks run, but not a JavaScript `#private` method, a C++ `main`, constructor or destructor. */
+export function runnable(s: { lang: string; kind: string; path: string; name: string; qualname: string }): boolean {
+  if (s.kind !== "function" && s.kind !== "method") return false;
+  if (!(SUFFIXES[s.lang] ?? []).some((x) => s.path.endsWith(x))) return false;
+  if ((s.lang === "js" || s.lang === "ts") && s.name.startsWith("#")) return false;
+  if (s.lang === "cpp") {
+    const parts = (s.qualname.split("#")[0] ?? "").split("::");
+    if (parts.length === 1 && parts[0] === "main") return false;
+    if (s.kind === "method" && parts.length > 1 && s.name.replace(/^~/, "") === parts[parts.length - 2]) return false;
+  }
+  return true;
 }
 
 /** The input fields a run takes: keyword arguments only in Python, a constructor's only for a method. */
@@ -110,7 +122,9 @@ export function RunResult({ r, timeout, memory }: { r: BlockResult; timeout: num
         {r.status === "memory" && `Stopped: it used more than the memory limit of ${memory} MB.`}
         {r.status === "stopped" && "Stopped before it finished."}
         {r.status === "crashed" && `The run's process ended without an answer (exit code ${r.exit_code ?? "unknown"}).`}
+        {r.status === "build_failed" && "It did not build, so nothing ran. The compiler said:"}
       </p>
+      {r.build && <Out label="Build output" text={r.build} />}
       {r.value && <Out label="Value" text={r.value.repr} />}
       {r.value?.redacted && (
         <p className="cx-faint">The value held a secret, so it is hidden here and an exported test cannot check it.</p>
@@ -130,12 +144,16 @@ export function RunResult({ r, timeout, memory }: { r: BlockResult; timeout: num
   );
 }
 
-/** Run a Python, JavaScript or TypeScript function or method with JSON inputs (RUN-01..03, ADR-57, ADR-59;
+/** Run a Python, JavaScript, TypeScript or C++ function or method with JSON inputs (RUN-01..03, ADR-57, ADR-59, ADR-63;
  * Screens.md "Run"): arguments, keyword arguments in Python and, for a method, the constructor's; a time
  * and a memory limit; the result as it comes back; named cases to keep inputs and run them again, and,
  * in Python, to export as a test. Runs only in a trusted workspace. */
 export function RunPanel({ ws, id, method, lang = "py" }: { ws: string; id: string; method: boolean; lang?: string }) {
   const python = lang === "py";
+  const where =
+    lang === "cpp"
+      ? "Builds a small program with the project's C++ compiler and calls it"
+      : `Calls it in the project's ${python ? "Python" : "Node"}`;
   const api = useApi();
   const client = useQueryClient();
   const [fields, setFields] = useState<Fields>({ args: "", kwargs: "", init_args: "", init_kwargs: "" });
@@ -230,8 +248,7 @@ export function RunPanel({ ws, id, method, lang = "py" }: { ws: string; id: stri
   return (
     <section aria-label="Run" className="cx-run">
       <p className="cx-faint">
-        Calls it in the project's {python ? "Python" : "Node"} with these inputs, as JSON. This runs the project's code:
-        only in a trusted workspace.
+        {where} with these inputs, as JSON. This runs the project's code: only in a trusted workspace.
       </p>
       <form
         className="cx-note-form"
