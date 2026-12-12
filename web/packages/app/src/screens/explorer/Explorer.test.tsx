@@ -167,6 +167,7 @@ function setup(path = "/explorer", opts: Options = {}) {
                   last_run_at: null,
                 },
                 link_confidence: "high",
+                link_types: ["naming"],
               },
             ],
           };
@@ -624,6 +625,8 @@ function setup(path = "/explorer", opts: Options = {}) {
           return opts.git?.walkFails
             ? { id: "h1", type: "history.walk", state: "failed", result: { error: "not a git repository" } }
             : { id: "h1", type: "history.walk", state: "done", result: { commits: opts.git?.reads ?? 40 } };
+        case "/api/v1/ws/w1/tests/unreached":
+          return { path_prefix: "", files: 0, executable: 0, reached: 0, total: 0, offset: 0, items: [] };
         default:
           return { status: 404 };
       }
@@ -746,7 +749,7 @@ describe("explorer", () => {
     await waitFor(() => expect(screen.getByTestId("results").getAttribute("aria-busy")).toBe("false"));
     await user.click(within(screen.getByRole("listbox", { name: "Search results" })).getByRole("option"));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
-    expect(await within(inspector).findByText("total_area")).toBeTruthy();
+    expect(await within(inspector).findByRole("heading", { name: "total_area" })).toBeTruthy();
     expect((await within(inspector).findByLabelText(/app\/area\.py, lines 3/)).textContent).toContain("total_area");
   });
 
@@ -1712,6 +1715,9 @@ describe("focus graph", () => {
     expect(screen.queryByRole("region", { name: "Where it is used" })).toBeNull();
     await user.click(screen.getByRole("radio", { name: "Split" }));
     const code = await screen.findByRole("region", { name: "Where it is used" });
+    // Above the uses, the symbol's own code: its linked test measured no coverage, so no line is marked.
+    const own = screen.getByRole("region", { name: "Its code" });
+    expect(await within(own).findByText("No linked test has measured coverage yet.")).toBeTruthy();
     expect(screen.getByRole("figure", { name: /Focus graph/ })).toBeTruthy();
     // Uses on lines 4 and 9 of main.py are two lines apart at the edges, so they share one snippet.
     const fig = await within(code).findByRole("figure", { name: "main.py, lines 4, 9" });

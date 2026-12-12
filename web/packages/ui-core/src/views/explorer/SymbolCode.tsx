@@ -1,0 +1,46 @@
+import { useQuery } from "@tanstack/react-query";
+import { must, useApi } from "../../api.tsx";
+import { MarkedLines, MarksLegend, useLineMarks } from "../MarkedCode.tsx";
+import { disputedParam, type Filters } from "./FocusFilters.tsx";
+
+/** The Explorer's Code view of the open symbol: its lines with a coverage mark beside each, as Reading
+ * mode shows them; the symbol detail is the inspector's, under the same key. */
+export function SymbolCode({ ws, id, filters }: { ws: string; id: string; filters: Filters }) {
+  const api = useApi();
+  const disputed = disputedParam(filters);
+  const detail = useQuery({
+    queryKey: ["symbol", ws, id, disputed],
+    queryFn: async () =>
+      must((await api.GET("/api/v1/ws/{ws}/symbol", { params: { path: { ws }, query: { id, ...disputed } } })).data),
+  });
+  const s = detail.data?.id === id ? detail.data : undefined;
+  const source = useQuery({
+    queryKey: ["source", ws, s?.path, s?.start_line, s?.end_line],
+    enabled: Boolean(s),
+    queryFn: async () => {
+      const query = { path: s?.path ?? "", start: s?.start_line, end: s?.end_line };
+      return must((await api.GET("/api/v1/ws/{ws}/source", { params: { path: { ws }, query } })).data);
+    },
+  });
+  const { tests, measured, marks } = useLineMarks(ws, id, s);
+  if (detail.isError) return <p className="cx-empty">Could not load this symbol. {detail.error.message}</p>;
+  if (!s) return <p className="cx-faint">Loading.</p>;
+  return (
+    <section className="cx-symbol-code" aria-label="Its code">
+      <p className="cx-faint">
+        <strong className="cx-mono">{s.qualname}</strong> · {s.path}:{s.start_line} · coverage marks beside each line
+      </p>
+      {source.isError && <p className="cx-empty">Could not load the source. {source.error.message}</p>}
+      {source.data && (
+        <MarkedLines
+          label={`${s.path}, lines ${s.start_line} to ${s.end_line}`}
+          start={source.data.start_line}
+          lines={source.data.lines}
+          marks={marks}
+        />
+      )}
+      {source.data?.stale && <p className="cx-faint">The file changed since it was indexed: lines may be off.</p>}
+      <MarksLegend tests={tests.data} measured={measured.length} />
+    </section>
+  );
+}

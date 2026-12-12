@@ -1,0 +1,145 @@
+import { useQueries, useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
+import { must, useApi } from "../api.tsx";
+import type { SymbolDetail } from "../model.ts";
+import "./reading.css";
+
+/** Linked tests whose coverage is read for the marks; a symbol with more shows the first ones. */
+export const COVERAGE_TESTS = 20;
+
+export type Mark = "failing" | "covered" | "missed";
+const MARK_WORDS: Record<Mark, string> = {
+  failing: "a failing test runs here",
+  covered: "covered",
+  missed: "not covered",
+};
+
+/** Each line's mark: a line a failing test ran is failing, else covered when any linked test ran it, else
+ * not covered when the coverage tool counts it as a statement no test reached; other lines get none. */
+export function lineMarks(covered: Set<number>, failing: Set<number>, missed: Set<number>): Map<number, Mark> {
+  const out = new Map<number, Mark>();
+  for (const l of missed) out.set(l, "missed");
+  for (const l of covered) out.set(l, "covered");
+  for (const l of failing) out.set(l, "failing");
+  return out;
+}
+
+/** A symbol's linked tests and the coverage mark of each of its lines (Reading mode, the Explorer's Code
+ * view): fresh coverage of up to COVERAGE_TESTS linked tests (`GET /tests/coverage`, stale rows left
+ * out) and the statements no test reaches (`GET /tests/unreached`). */
+export function useLineMarks(ws: string, id: string, s: SymbolDetail | undefined) {
+  const api = useApi();
+  const tests = useQuery({
+    queryKey: ["tests-for", ws, id],
+    enabled: Boolean(ws && id),
+    queryFn: async () =>
+      must((await api.GET("/api/v1/ws/{ws}/tests/for", { params: { path: { ws }, query: { id } } })).data).items,
+  });
+  const measured = (tests.data ?? []).filter((t) => t.link_types.includes("coverage")).slice(0, COVERAGE_TESTS);
+  const coverage = useQueries({
+    queries: measured.map((t) => ({
+      queryKey: ["test-coverage", ws, t.id],
+      queryFn: async () =>
+        must(
+          (await api.GET("/api/v1/ws/{ws}/tests/coverage", { params: { path: { ws }, query: { test: t.id } } })).data,
+        ),
+    })),
+  });
+  const unreached = useQuery({
+    queryKey: ["test-unreached", ws, s?.path, "reading"],
+    enabled: Boolean(s),
+    queryFn: async () =>
+      must(
+        (
+          await api.GET("/api/v1/ws/{ws}/tests/unreached", {
+            params: { path: { ws }, query: { prefix: s?.path ?? "" } },
+          })
+        ).data,
+      ),
+  });
+  const covered = new Set<number>();
+  const failing = new Set<number>();
+  coverage.forEach((c, i) => {
+    const t = measured[i];
+    for (const item of c.data?.items ?? []) {
+      if (item.symbol_id !== id || item.stale) continue;
+      for (const l of item.lines) {
+        covered.add(l);
+        if (t?.last_status === "failed" || t?.last_status === "error") failing.add(l);
+      }
+    }
+  });
+  const file = s ? unreached.data?.items.find((f) => f.path === s.path) : undefined;
+  const missed = new Set((file?.missing ?? []).filter((l) => s && l >= s.start_line && l <= s.end_line));
+  return { tests, measured, marks: lineMarks(covered, failing, missed) };
+}
+
+/** Numbered source lines with a coverage mark beside each, and whatever `aside` puts after a line. */
+export function MarkedLines({
+  label,
+  start,
+  lines,
+  marks,
+  aside,
+}: {
+  label: string;
+  start: number;
+  lines: string[];
+  marks: Map<number, Mark>;
+  aside?: (line: number) => ReactNode;
+}) {
+  return (
+    <ol className="cx-reading-code" aria-label={label}>
+      {lines.map((text, i) => {
+        const line = start + i;
+        const mark = marks.get(line);
+        return (
+          <li key={line} className="cx-reading-line" value={line}>
+            {mark ? (
+              <span
+                className={`cx-reading-mark cx-reading-${mark}`}
+                role="img"
+                title={MARK_WORDS[mark]}
+                aria-label={MARK_WORDS[mark]}
+              />
+            ) : (
+              <span className="cx-reading-mark" />
+            )}
+            <span className="cx-reading-no" aria-hidden="true">
+              {line}
+            </span>
+            <code className="cx-reading-text">{text || " "}</code>
+            {aside?.(line)}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** What the marks mean, and a note when no linked test has measured coverage. */
+export function MarksLegend({
+  tests,
+  measured,
+  children,
+}: {
+  tests: unknown[] | undefined;
+  measured: number;
+  children?: ReactNode;
+}) {
+  return (
+    <p className="cx-reading-legend cx-faint">
+      <span>
+        <span className="cx-reading-mark cx-reading-covered" /> covered
+      </span>
+      <span>
+        <span className="cx-reading-mark cx-reading-failing" /> failing test runs here
+      </span>
+      <span>
+        <span className="cx-reading-mark cx-reading-missed" /> not covered
+      </span>
+      {measured === 0 && tests && <span>No linked test has measured coverage yet.</span>}
+      {children}
+    </p>
+  );
+}

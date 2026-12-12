@@ -13,6 +13,7 @@ import { type Filters, FocusFilters, isNarrowed, NO_FILTERS, testsNarrowed } fro
 import { FocusGraph } from "./explorer/FocusGraph.tsx";
 import { type Place, PlaceSummary } from "./explorer/PlaceSummary.tsx";
 import { ProjectLevel } from "./explorer/ProjectLevel.tsx";
+import { SymbolCode } from "./explorer/SymbolCode.tsx";
 import { SymbolInspector } from "./explorer/SymbolInspector.tsx";
 import { SymbolSearch } from "./explorer/SymbolSearch.tsx";
 import { pathOf } from "./notes/marks.tsx";
@@ -60,7 +61,8 @@ export function ExplorerScreen() {
     asked: askedZoom,
     zoom: askedZoom ?? "function",
   });
-  if (askedZoom && zoomAt.asked !== askedZoom) setZoomAt({ asked: askedZoom, zoom: askedZoom });
+  // A link without ?zoom= keeps the level and forgets the last ask, so the same ask later applies again.
+  if (zoomAt.asked !== askedZoom) setZoomAt({ asked: askedZoom, zoom: askedZoom ?? zoomAt.zoom });
   const zoom = zoomAt.zoom;
   const setZoom = (z: Zoom) => setZoomAt((at) => ({ ...at, zoom: z }));
   const [legend, setLegend] = useState(false);
@@ -184,14 +186,17 @@ export function ExplorerScreen() {
               <div className={mode === "split" ? "cx-graph-code" : undefined}>
                 {mode !== "code" &&
                   (zoom === "function" ? (
-                    <CallCards ws={ws} id={symbol} filters={applied} onSelect={select} />
+                    <CallCards key={symbol} ws={ws} id={symbol} filters={applied} onSelect={select} />
                   ) : zoom === "file" || symbolPath === undefined ? (
                     <FocusGraph ws={ws} id={symbol} filters={applied} onSelect={select} />
                   ) : (
                     <ProjectLevel ws={ws} path={symbolPath} onOpen={openFile} />
                   ))}
                 {mode !== "graph" && (
-                  <CodeSnippets ws={ws} id={symbol} filters={applied} langs={langs} onSelect={select} />
+                  <div className="cx-code-pane">
+                    <SymbolCode ws={ws} id={symbol} filters={applied} />
+                    <CodeSnippets ws={ws} id={symbol} filters={applied} langs={langs} onSelect={select} />
+                  </div>
                 )}
               </div>
             </>

@@ -9,7 +9,7 @@ import { useTrail } from "../../trail.ts";
 import { BookmarkButton } from "../bookmarks/BookmarkParts.tsx";
 import { SymbolFlows } from "../Flows.tsx";
 import { type Mark, NoteMark, useNoteMarks } from "../notes/marks.tsx";
-import { SymbolNotes } from "../notes/NoteParts.tsx";
+import { SymbolNotes, useNotes } from "../notes/NoteParts.tsx";
 import { StyleLabel, StylePanel, useNodeStyles } from "../styles/NodeStyles.tsx";
 import { StatusDot, testName } from "../Tests.tsx";
 import { CallTree } from "./CallTree.tsx";
@@ -64,6 +64,14 @@ function Relations({
     ...callees.filter((e) => !known.has(e.kind)).map((e) => ({ ...e, kind: `${e.kind} (out)` })),
   ];
   const groups = [...grouped, { label: "Other", edges: other }].filter((g) => g.edges.length > 0);
+  // Each group folds to its heading and count (Screens.md "Explorer": Sections); all start open.
+  const [closed, setClosed] = useState(new Set<string>());
+  const flip = (label: string) =>
+    setClosed((c) => {
+      const next = new Set(c);
+      if (!next.delete(label)) next.add(label);
+      return next;
+    });
   if (groups.length === 0)
     return (
       <p className="cx-empty">
@@ -77,18 +85,28 @@ function Relations({
       {groups.map((g) => (
         <section key={g.label} className="cx-rel" aria-label={g.label}>
           <h3 className="cx-rel-head">
-            {g.label} <span className="cx-faint">{g.edges.length}</span>
+            <button
+              type="button"
+              className="cx-rel-fold"
+              aria-expanded={!closed.has(g.label)}
+              onClick={() => flip(g.label)}
+            >
+              <span aria-hidden="true">{closed.has(g.label) ? "▸" : "▾"}</span> {g.label}{" "}
+              <span className="cx-faint cx-rel-count">{g.edges.length}</span>
+            </button>
           </h3>
-          <ul className="cx-rel-list">
-            {g.edges.map((e) => (
-              <EdgeRow
-                key={`${e.kind}:${e.other_id}:${e.line ?? ""}`}
-                edge={e}
-                showKind={g.label === "Other"}
-                onSelect={onSelect}
-              />
-            ))}
-          </ul>
+          {!closed.has(g.label) && (
+            <ul className="cx-rel-list">
+              {g.edges.map((e) => (
+                <EdgeRow
+                  key={`${e.kind}:${e.other_id}:${e.line ?? ""}`}
+                  edge={e}
+                  showKind={g.label === "Other"}
+                  onSelect={onSelect}
+                />
+              ))}
+            </ul>
+          )}
         </section>
       ))}
       <ConfidenceLegend items={groups.flatMap((g) => g.edges)} />
@@ -286,6 +304,7 @@ function useLinkedTests(ws: string, id: string) {
   const api = useApi();
   return useQuery({
     queryKey: ["tests-for", ws, id],
+    enabled: Boolean(id),
     queryFn: async () =>
       must((await api.GET("/api/v1/ws/{ws}/tests/for", { params: { path: { ws }, query: { id } } })).data).items,
   });
@@ -316,6 +335,16 @@ function LinkedTests({ ws, id }: { ws: string; id: string }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** A count after a tab's name, left out of its accessible name (the tab's list says it again). */
+function TabCount({ n }: { n: number | undefined }) {
+  if (!n) return null;
+  return (
+    <span className="cx-tab-count" aria-hidden="true">
+      {n}
+    </span>
   );
 }
 
@@ -356,6 +385,9 @@ export function SymbolInspector({
           .data,
       ),
   });
+  // Counts on the Relations, Tests and Notes tabs, from the lists those tabs read.
+  const linked = useLinkedTests(ws, id ?? "");
+  const notes = useNotes(ws, { id: id ?? "" }, Boolean(id));
   const visit = useTrail((t) => t.visit);
   const show = useTrail((t) => t.show);
   // Each symbol opened here is a step of the trail the shell shows (Recent symbols, the status line), and
@@ -434,6 +466,7 @@ export function SymbolInspector({
           </Tab>
           <Tab id="relations" className="cx-tab">
             Relations
+            <TabCount n={[...s.callers, ...s.callees].filter((e) => e.kind !== "contains").length} />
           </Tab>
           <Tab id="references" className="cx-tab">
             References
@@ -443,6 +476,7 @@ export function SymbolInspector({
           </Tab>
           <Tab id="tests" className="cx-tab">
             Tests
+            <TabCount n={linked.data?.length} />
           </Tab>
           <Tab id="flows" className="cx-tab">
             Flows
@@ -457,6 +491,7 @@ export function SymbolInspector({
           </Tab>
           <Tab id="notes" className="cx-tab">
             Notes
+            <TabCount n={notes.data?.total} />
           </Tab>
           <Tab id="style" className="cx-tab">
             Style
