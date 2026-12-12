@@ -12,9 +12,22 @@ from codeithax.lang.notebook import source_text
 from codeithax.services import notes
 from codeithax.services.workspaces import Workspace
 
-# Names a framework or the language calls without a call the index can see: special methods and `main`.
+# Names a framework or the language calls without a call the index can see: special methods, `main`,
+# JS/TS class constructors (run by `new`), a VS Code extension's `activate`/`deactivate`, and Jupyter's
+# server-extension hooks. Hooks by prefix: pytest calls a plugin's or conftest's `pytest_*` functions.
 # Decorated Python definitions are left out too (``health``).
-_ENTRY = frozenset({"main"})
+_ENTRY = frozenset(
+    {
+        "main",
+        "constructor",
+        "activate",
+        "deactivate",
+        "_jupyter_server_extension_points",
+        "_load_jupyter_server_extension",
+        "_jupyter_labextension_paths",
+    }
+)
+_HOOK_PREFIXES = ("pytest_",)
 _DECLARATIONS = (".d.ts", ".d.mts", ".d.cts")  # TypeScript declaration files describe code found elsewhere
 
 
@@ -99,6 +112,7 @@ def health(ws: Workspace, path_prefix: str, limit: int) -> dict[str, Any]:
         s
         for s in store.unused_functions(prefix)
         if s.name not in _ENTRY
+        and not s.name.startswith(_HOOK_PREFIXES)
         and not s.path.endswith(_DECLARATIONS)
         and not (s.name.startswith("__") and s.name.endswith("__"))
         and not (s.lang == "py" and decorated(s.path, s.start_line))

@@ -151,6 +151,7 @@ _PATTERNS = frozenset(
     {"pattern_list", "tuple_pattern", "list_pattern", "tuple", "list", "list_splat_pattern", "parenthesized_expression"}
 )
 # Walked elsewhere (definitions) or binding names only (global and nonlocal lists, `*rest` captures).
+_HIDDEN = "\0hidden"  # _enclosing: a local binding hides the name; nothing outside is the target
 _NOT_WALKED = frozenset(
     {
         "function_definition",
@@ -287,6 +288,9 @@ class _Extractor:
         self._closure_imports: dict[str, set[str]] = {}  # what nested functions see, as _closures
         # owner qualname -> names of enclosing functions that its nested functions and classes see
         self._closures: dict[str, set[str]] = {}
+        # function qualname -> name -> qualname of the functions and classes defined directly in it
+        self._nested: dict[str, dict[str, str]] = {}
+        self._own: dict[str, set[str]] = {}  # function qualname -> names it binds itself (not its closure's)
 
     def _unique(self, qualname: str) -> str:
         """Second and later definitions with the same qualname get ~N (ADR-16)."""
@@ -379,11 +383,14 @@ class _Extractor:
         )
         if parent_q is None:
             self._module_names.setdefault(name, qual)
+        elif parent_q in self._own:  # a function's own definition; a class body is no enclosing scope
+            self._nested.setdefault(parent_q, {}).setdefault(name, qual)
         if class_q is not None:
             self._class_members.setdefault(class_q, {}).setdefault(name, qual)
         if body is not None:
             local, glob, imported = _bound_names(body)
             local |= _parameters(node.child_by_field_name("parameters"))
+            self._own[qual] = local - glob
             # A closure sees its enclosing functions' names, even through a class between them.
             local = (local | self._closures.get(parent_q or "", set())) - glob
             self._scopes[qual] = (local, glob)
@@ -403,6 +410,14 @@ class _Extractor:
                 self._function(target, child, owner_q, None)
             elif target.type == "class_definition":
                 self._class(target, child, owner_q)
+            elif child.type in _COMPOUND:
+                # A function defined under an `if`, loop, `try` or `with` is still the function's own
+                # nested definition; walked whole, the definition would be skipped with all its calls.
+                blocks, heads = _split_compound(child)
+                for block in blocks:
+                    self._scan_function_body(block, owner_q, class_q)
+                for head in heads:
+                    self._calls(head, owner_q, class_q)
             else:
                 self._calls(child, owner_q, class_q)
 
@@ -427,6 +442,8 @@ class _Extractor:
         )
         if parent_q is None:
             self._module_names.setdefault(name, qual)
+        elif parent_q in self._own:  # a function's own definition; a class body is no enclosing scope
+            self._nested.setdefault(parent_q, {}).setdefault(name, qual)
         if bases is not None:
             for b in bases.named_children:
                 if b.type in {"identifier", "attribute"}:
@@ -636,6 +653,23 @@ class _Extractor:
                 hidden = hidden | names
             stack.extend((c, hidden) for c in reversed(kids))
 
+    def _enclosing(self, owner: str, name: str) -> str | None:
+        """The function or class named ``name`` that ``owner`` or a function around it defines, as Python
+        finds it: inner scopes first, class bodies skipped; a name an inner function binds otherwise
+        (assigns, takes as a parameter) hides the outer definitions."""
+        scope = owner
+        while scope:
+            if scope in self._own:  # functions only: a class body's names are not seen from its methods
+                hit = self._nested.get(scope, {}).get(name)
+                if hit is not None:
+                    return hit
+                if name in self._scopes[scope][1]:
+                    return None  # declared global: the module's name
+                if name in self._own[scope]:
+                    return _HIDDEN
+            scope = scope.rpartition(".")[0]
+        return None
+
     def _resolve_locals(self) -> None:
         aliases = {i.alias for i in self.facts.imports}
 
@@ -656,7 +690,8 @@ class _Extractor:
                 own = r.kind != EdgeKind.INHERITS and r.src_qualname in self._scopes
                 if own and r.name in self._imported_in.get(r.src_qualname, ()):
                     continue  # the owner's own import binds the name: the import tier decides
-                r.local_target = self._module_names.get(r.name)
+                found = self._enclosing(r.src_qualname, r.name)
+                r.local_target = None if found is _HIDDEN else found or self._module_names.get(r.name)
             if r.local_target == r.src_qualname and r.kind == EdgeKind.CALLS:
                 pass  # recursion is a real edge; keep it
 

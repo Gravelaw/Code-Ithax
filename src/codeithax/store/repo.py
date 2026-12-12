@@ -1206,6 +1206,7 @@ class Store:
         """Bind unresolved refs to a unique symbol with the same name (low confidence).
 
         Phase 1 adds import-table resolution before this; the name fallback stays as the last tier.
+        A generated file's refs are not guessed: a bundle's own helpers would match project names.
         ``changed`` names the files written since the last pass (None: any file may have changed), so
         the C++ checks look only at what those files can affect.
         """
@@ -1216,7 +1217,7 @@ class Store:
                           (SELECT MIN(s.sid) {_SAME_LANGUAGE}) AS target,
                           (SELECT COUNT(*) {_SAME_LANGUAGE}) AS n
                    FROM idx.refs r JOIN idx.files f ON f.id=r.file_id
-                   WHERE r.dst IS NULL AND r.how IS NULL AND r.kind<>?""",
+                   WHERE r.dst IS NULL AND r.how IS NULL AND r.kind<>? AND f.is_generated = 0""",
                 (int(EdgeKind.IMPORTS),),
             ).fetchall()
             for ref_id, file_id, src, kind, line, args, fhash, target, n in rows:
@@ -2106,9 +2107,10 @@ class Store:
     def unused_functions(self, prefix: str) -> list[SymbolRow]:
         """The functions and methods of application code under ``prefix`` (as ``code_functions``) that
         nothing in the project uses: no active edge other than ``contains`` reaches them, they override
-        nothing, no unresolved reference has their name (``x.run()`` on a value of unknown type may be
-        theirs), and for C++ no other symbol of the same qualified name (its declaration) is reached
-        either (STATS-07, ADR-44). By path and line."""
+        nothing (an ``overrides`` edge, or a member of the same name in a class theirs inherits from, at
+        any depth: a call through the base may run them), no unresolved reference has their name
+        (``x.run()`` on a value of unknown type may be theirs), and for C++ no other symbol of the same
+        qualified name (its declaration) is reached either (STATS-07, ADR-44). By path and line."""
         rows = self._read(
             self._SYMBOL_SELECT
             + f""" WHERE sy.kind IN {_CALLABLE} AND sy.is_test = 0 AND f.is_test_file = 0 AND f.is_generated = 0
@@ -2118,6 +2120,15 @@ class Store:
                                    WHERE e.dst = sy.sid AND e.kind <> {int(EdgeKind.CONTAINS)} AND e.state = 0)
                    AND NOT EXISTS (SELECT 1 FROM idx.edges e
                                    WHERE e.src = sy.sid AND e.kind = {int(EdgeKind.OVERRIDES)})
+                   AND NOT (sy.parent_sid IS NOT NULL AND EXISTS (
+                       WITH RECURSIVE base(sid) AS (
+                           SELECT e.dst FROM idx.edges e
+                           WHERE e.src = sy.parent_sid AND e.kind = {int(EdgeKind.INHERITS)} AND e.state = 0
+                           UNION
+                           SELECT e.dst FROM idx.edges e JOIN base ON e.src = base.sid
+                           WHERE e.kind = {int(EdgeKind.INHERITS)} AND e.state = 0)
+                       SELECT 1 FROM base JOIN idx.symbols m ON m.parent_sid = base.sid
+                       WHERE m.name_sid = sy.name_sid))
                    AND NOT EXISTS (SELECT 1 FROM idx.refs r WHERE r.name_sid = sy.name_sid AND r.dst IS NULL)
                    AND NOT (f.lang = 'cpp' AND EXISTS (
                        SELECT 1 FROM idx.symbols o JOIN idx.edges e ON e.dst = o.sid
@@ -2935,21 +2946,29 @@ class Store:
 
     def entry_points(
         self, kind: str = "", prefix: str = "", limit: int = 100, offset: int = 0
-    ) -> tuple[list[dict[str, Any]], int]:
+    ) -> tuple[list[dict[str, Any]], dict[str, int]]:
         """Entry points of one kind (main, cli, route, test; empty for all) whose symbol is in a file under
-        ``prefix``, mains first, then CLI commands, routes and tests, by path and line; and how many there
-        are. An entry whose handler reference is not bound to a symbol is left out."""
+        ``prefix``, mains first, then CLI commands, routes and tests, each kind's test fixtures (files under
+        a ``fixtures`` folder: sample projects the tests index) after the rest, by path and line; and how
+        many there are of each kind. An entry whose handler reference is not bound to a symbol is left
+        out."""
         where = """ WHERE (? = '' OR e.entry_kind = ?)
                       AND (? = '' OR fp.s = ? OR substr(fp.s, 1, length(?) + 1) = ? || '/')"""
         params = (kind, kind, prefix, prefix, prefix, prefix)
-        total = int(self._read("SELECT COUNT(*) " + self._ENTRY_FROM + where, params)[0][0])
+        counts = {
+            str(k): int(n)
+            for k, n in self._read(
+                "SELECT e.entry_kind, COUNT(*) " + self._ENTRY_FROM + where + " GROUP BY e.entry_kind", params
+            )
+        }
         rows = self._read(
             f"""{self._ENTRY_COLUMNS} {self._ENTRY_FROM} {where}
                 ORDER BY CASE e.entry_kind WHEN 'main' THEN 0 WHEN 'cli' THEN 1 WHEN 'route' THEN 2 ELSE 3 END,
+                         (fp.s LIKE 'fixtures/%' OR fp.s LIKE '%/fixtures/%'),
                          fp.s, sy.start_line, si.s, dp.s, e.decl_line LIMIT ? OFFSET ?""",
             (*params, limit, offset),
         )
-        return [self._entry(r) for r in rows], total
+        return [self._entry(r) for r in rows], counts
 
     def entries_of(self, symbol_ids: Collection[str]) -> dict[str, list[dict[str, Any]]]:
         """Symbol ID -> the entry points it is, for those of ``symbol_ids`` that are any."""

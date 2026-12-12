@@ -336,3 +336,27 @@ def test_an_express_handler_in_another_file_is_the_route(tmp_path: Path) -> None
         )
     finally:
         services.close()
+
+
+def test_test_fixtures_come_after_the_project_entry_points_and_kinds_are_counted(tmp_path: Path) -> None:
+    root = tmp_path / "p"
+    files = {
+        "a/fixtures/demo.py": "def run():\n    return 1\n\nif __name__ == '__main__':\n    run()\n",
+        "b/tool.py": "def go():\n    return 2\n\nif __name__ == '__main__':\n    go()\n",
+        "tests/test_x.py": "def test_x():\n    assert True\n",
+    }
+    for rel, text in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    services = Services(workers=1)
+    try:
+        wid = str(services.open_workspace(root)["id"])
+        ws = services.workspaces.get(wid)
+        index_workspace(ws.root, ws.store)
+        out = services.entry_points(wid)
+        # a/fixtures/ sorts before b/ by path, but a fixture is a sample project the tests index.
+        assert [e["path"] for e in out["entries"]] == ["b/tool.py", "a/fixtures/demo.py", "tests/test_x.py"]
+        assert out["by_kind"] == {"main": 2, "test": 1} and out["total"] == 3
+        assert services.entry_points(wid, kind="test")["by_kind"] == {"test": 1}
+    finally:
+        services.close()

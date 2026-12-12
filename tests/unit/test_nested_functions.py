@@ -1,0 +1,68 @@
+"""Functions defined inside functions, under any block, are symbols whose calls are kept, and a call to
+one binds to it in the file rather than by name across the project (IDX-02, IDX-03)."""
+
+from __future__ import annotations
+
+from codeithax.core.models import EdgeKind
+from codeithax.lang.python.adapter import PythonAdapter
+
+
+def facts(src: str) -> tuple[set[str], set[tuple[str, str, str | None]]]:
+    """The qualnames defined, and (owner, called name, local target) of every call."""
+    f = PythonAdapter().extract("m.py", src.encode())
+    calls = {(r.src_qualname, r.name, r.local_target) for r in f.references if r.kind == EdgeKind.CALLS}
+    return {d.qualname for d in f.definitions}, calls
+
+
+def test_a_function_defined_under_an_if_loop_try_or_with_keeps_its_calls() -> None:
+    src = (
+        "def helper():\n    return 1\n\n\n"
+        "def outer(flag, items, cm):\n"
+        "    if flag:\n        def a():\n            return helper()\n"
+        "    else:\n        def b():\n            return helper()\n"
+        "    for _ in items:\n        def c():\n            return helper()\n"
+        "    try:\n        pass\n    except ValueError:\n        def d():\n            return helper()\n"
+        "    with cm:\n        def e():\n            return helper()\n"
+        "    return a, b, c, d, e\n"
+    )
+    defined, calls = facts(src)
+    assert {"outer.a", "outer.b", "outer.c", "outer.d", "outer.e"} <= defined
+    assert {(f"outer.{n}", "helper", "helper") for n in "abcde"} <= calls
+
+
+def test_a_call_binds_to_the_function_its_own_or_an_enclosing_function_defines() -> None:
+    src = (
+        "def key():\n    return 0\n\n\n"
+        "def outer(flag):\n"
+        "    if flag:\n        def key(x):\n            return x\n"
+        "    def sibling():\n        return key(1)\n"  # sees outer's key, not the module's
+        "    class K:\n        def m(self):\n            return key(2)\n"  # through a class body
+        "    def shadow(key):\n        return key(3)\n"  # a parameter hides outer's key
+        "    return key(flag) + sibling()\n\n\n"
+        "def other():\n    return key()\n"  # the module's key
+    )
+    _, calls = facts(src)
+    assert ("outer", "key", "outer.key") in calls
+    assert ("outer.sibling", "key", "outer.key") in calls
+    assert ("outer.K.m", "key", "outer.key") in calls
+    assert ("outer.shadow", "key", None) in calls  # neither outer's key nor the module's
+    assert ("other", "key", "key") in calls
+    assert ("outer", "sibling", "outer.sibling") in calls
+
+
+def test_a_class_body_is_no_enclosing_scope() -> None:
+    """A bare call in a method is the module's (or a builtin), never a method of the same name."""
+    src = (
+        "def load():\n    return 0\n\n\n"
+        "class Cache:\n    def load(self):\n        return load()\n\n    def other(self):\n        return load()\n\n\n"
+        "def outer():\n"
+        "    def load():\n        return 1\n"
+        "    class K:\n        def load(self):\n            return load()\n"  # outer's load, not K.load
+        "        def open(self):\n            return open('f')\n"  # the builtin: no local target
+        "    return K\n"
+    )
+    defined, calls = facts(src)
+    assert {"Cache.load", "outer.load", "outer.K.load"} <= defined
+    assert ("Cache.load", "load", "load") in calls and ("Cache.other", "load", "load") in calls
+    assert ("outer.K.load", "load", "outer.load") in calls
+    assert ("outer.K.open", "open", None) in calls

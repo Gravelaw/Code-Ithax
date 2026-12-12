@@ -1230,6 +1230,18 @@ history is slow, so it cannot be redone on every request, and it must not run th
 - Rules out: storing health counts in stats snapshots (a later decision may add them), cycles through
   calls or inheritance, and treating any public or exported function as used.
 
+**Addendum (2026-12-12, the first run on Code-Ithax itself).** "It overrides nothing" had no facts
+behind it: no adapter writes `overrides` edges, so every overriding method of a subclass whose base is
+called through `self` was listed. A method now also counts as overriding when a class its class inherits
+from, at any depth through active `inherits` edges, has a member of the same name. JS/TS `constructor`
+(run by `new`), VS Code's `activate` and `deactivate`, Jupyter's server-extension hooks
+(`_jupyter_server_extension_points`, `_load_jupyter_server_extension`, `_jupyter_labextension_paths`)
+and functions named `pytest_*` (pytest calls a plugin's or conftest's hooks) join the names left out.
+These are names, not exports: an exported function is still listed when nothing uses it. Still listed,
+and still to be checked by a person: a method passed as a value (`Thread(target=self._run)`), a
+function stored in a dict or passed to a helper through an attribute of a parameter, and the methods of
+an object handed to a framework (a test reporter's `onTestResult`).
+
 ## ADR-45 Notes on symbols are kept on them by ID, fingerprint and text likeness after every pass
 
 - Status: accepted (2026-12-11).
@@ -1667,6 +1679,11 @@ history is slow, so it cannot be redone on every request, and it must not run th
   is refused. Consequences: the views are the contract, so a table can change under them without
   breaking agents' queries, and a view change needs an index schema bump. Rules out: writes of any
   kind, `ATTACH`, `PRAGMA`, reading base tables directly, Cypher or another graph language.
+- Addendum 3 (2026-12-12, test fixtures): a repository's test fixtures are sample projects its tests
+  index, and their mains and tests are entry points of those samples, so they stay in the list. Within
+  each kind they come after the rest (a file under a folder named `fixtures`), and `GET /flows` answers
+  `by_kind`, the count of each kind for the whole query, so a list of 990 says it is mostly tests.
+  Rules out hiding fixtures: a project whose real code lives under a `fixtures` folder keeps its entries.
 
 ## ADR-52 Suspects of an error are ranked on request from coverage, distance, changes, writes and tests
 

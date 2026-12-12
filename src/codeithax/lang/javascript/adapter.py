@@ -28,6 +28,8 @@ _JS = Language(tree_sitter_javascript.language())
 _TS = Language(tree_sitter_typescript.language_typescript())
 _TSX = Language(tree_sitter_typescript.language_tsx())
 _TEXT = {lang: Query(lang, "(comment) @comment (template_string) @string") for lang in (_JS, _TS, _TSX)}
+# A file a bundler or design tool wrote, under its usual name: built, not written by hand.
+_BUNDLES = frozenset({"bundle.js", "bundle.mjs", "bundle.cjs"})
 _EXTENSIONS = (".d.ts", ".d.mts", ".d.cts", ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")
 _MEMBER = re.compile(r"#?[\w$][\w$-]*")  # a member name safe in a symbol ID: no '.', '~', ':', '/' or space
 
@@ -246,6 +248,8 @@ class _Extractor:
         self.facts.is_generated = (
             minified
             or self.path.endswith((".min.js", ".min.mjs", ".min.cjs"))
+            or self.path.rsplit("/", 1)[-1] in _BUNDLES
+            or self.path.endswith((".bundle.js", ".bundle.mjs", ".bundle.cjs"))
             or any(
                 c.start_byte < 1024 and GENERATED_MARK.search(c.text or b"")
                 for c in QueryCursor(_TEXT[self.lang]).captures(root).get("comment", [])
