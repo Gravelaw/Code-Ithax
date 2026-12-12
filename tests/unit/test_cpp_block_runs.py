@@ -628,6 +628,10 @@ def test_sanitizer_reports_lose_the_stub_frames_and_a_failed_sanitized_build_kee
         monkeypatch.setattr(blocks_service, "run_cpp_block", lambda *a, again=again, **k: again)
         got = blocks_service._sanitized(ws, ctx, None, None, crash)  # type: ignore[arg-type]
         assert got == {**crash, "sanitized": False}, got
+    # #249 review: a stop while it runs sanitized is the job's stop
+    stopped = {"status": "stopped", "stdout": "", "stderr": "", "duration_ms": 0, "exit_code": None}
+    monkeypatch.setattr(blocks_service, "run_cpp_block", lambda *a, **k: stopped)
+    assert blocks_service._sanitized(ws, ctx, None, None, crash) == stopped  # type: ignore[arg-type]
 
 
 def test_a_stopped_crash_is_not_run_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -2469,7 +2469,7 @@ history is slow, so it cannot be redone on every request, and it must not run th
   time from the build folder (an rpath in the target's flags is kept, others are not), a needed member
   that also defines `main` (a duplicate `main` link error), a symbol that neither the block's target nor
   its libraries define and two other targets do (the first in the compilation database is taken),
-  external libraries of a block in a static library target (they are named only where it is used), MSVC, and sanitizer traces. Same limits as
+  external libraries of a block in a static library target (they are named only where it is used), MSVC, and sanitizer traces (lifted by ADR-68). Same limits as
   ADR-57: not a sandbox, and the build is the project's own code, run only in a trusted workspace.
   The project's build runs under the build's own limits (ADR-36: an hour, 16,384 MB), not the run's
   `timeout_s` and `max_rss_mb`, which bound only the block's call; a run can be stopped while it builds
@@ -2506,7 +2506,7 @@ history is slow, so it cannot be redone on every request, and it must not run th
 ## ADR-68 A C++ block that crashes is run again built with the sanitizers, and their report is its error
 
 - Status: accepted (2026-12-12). Extends ADR-63 (RUN-04, RUN-03; Phase 4) and uses ADR-50's sanitizer
-  parser (TRACE-02, TRACE-03). Lifts ADR-63's "no stack trace for a crash" limit.
+  parser (TRACE-02, TRACE-03). Lifts the "no stack trace for a crash" limit of ADR-63 and ADR-66.
 - Problem: a C++ block that crashes (a null dereference, a bad cast, an out-of-bounds write that hits
   unmapped memory) answers `crashed` with an exit code and nothing more, so the user cannot see where
   it went wrong, and the crash is not traced to a symbol as a Python or JavaScript raise is.
@@ -2523,7 +2523,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
     load of null pointer of type 'int'`, the message, and the report as `traceback`), `stderr` is the
     sanitized run's, and `sanitized` is true; the error is traced (stored, frames mapped to symbols,
     `error_id`) as a raise is. When the sanitized build fails (no sanitizer runtime for the compiler) or
-    its run shows no report, the first answer stands with `sanitized` false.
+    its run shows no report, the first answer stands with `sanitized` false; a stop during the
+    sanitized build or run answers `stopped`.
 - Consequences: a crash points at the line and symbol of the block's code that caused it, and joins the
   project's traced errors. It costs one more build and run, for crashes only, and the block's code runs
   twice: what it did before the crash (files written, requests sent) is done again by the sanitized

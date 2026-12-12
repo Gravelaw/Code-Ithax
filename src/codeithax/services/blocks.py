@@ -531,6 +531,8 @@ def _sanitized(ws: Workspace, ctx: JobContext, cpp: CppBlock, lim: Limits, crash
     sanitized build fails (no sanitizer runtime) or its run shows no report."""
     code = project_code(ws.root, cpp.file) if "linked" in crashed else None
     again = run_cpp_block(ws.root, cpp, lim, stop=ctx.cancelled, code=code, sanitize=True)
+    if again["status"] == "stopped":  # stopped while it ran sanitized: the job was stopped (#249 review)
+        return again
     report = again.get("stderr", "")
     found = cpp_errors.parse(report) if again["status"] != "build_failed" else None
     if found is None:
