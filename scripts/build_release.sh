@@ -5,6 +5,7 @@
 # which has no web app (src/codeithax/webui is gitignored), so the wheel would ship without one.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+scripts/release_prereqs.sh
 rm -rf dist
 scripts/check_web.sh build
 uv build --sdist --wheel -o dist

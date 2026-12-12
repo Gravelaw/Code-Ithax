@@ -9,14 +9,26 @@ programmers.
 the web app, tests and coverage, history, error tracing, the MCP server and the VS Code and Jupyter
 extensions work; the build plan in [docs/product](docs/product/build-plan.md) tracks what is left.
 
+## Install
+
+Code-Ithax is not on PyPI yet, so `uv tool install codeithax` and `pipx install codeithax` come later.
+Today, build it from a clone. You need [uv](https://docs.astral.sh/uv/), git 2.42 or newer (the
+repository uses SHA-256 object IDs), Node.js 22.22.2 or newer and pnpm (`corepack enable pnpm`):
+
 ```bash
-uv sync
-uv run codeithax doctor
-uv run codeithax index path/to/project       # one-shot, prints counts
-uv run codeithax serve --open path/to/project
+git clone https://github.com/Gravelaw/Code-Ithax.git
+cd Code-Ithax
+scripts/build_release.sh                     # web app, then the wheel in dist/
+uv tool install dist/codeithax-*.whl
+codeithax doctor
+codeithax serve --open path/to/project
 ```
 
-Start with the [first-run guide](docs/guides/first-run.md). To use it from a coding agent (Claude Code,
+`uv tool install git+https://…` does not work, because uv's git fetch cannot read a SHA-256 repository.
+Once a [GitHub release](https://github.com/Gravelaw/Code-Ithax/releases) is published, installing its
+wheel needs only uv. To work on Code-Ithax itself, run `uv sync` and put `uv run` in front of each command.
+
+Start with the [first-run guide](docs/guides/first-run.md), which has the details. To use it from a coding agent (Claude Code,
 VS Code, Cursor, Codex, …), see [MCP setup](docs/guides/mcp-setup.md); from a checkout:
 
 ```json
