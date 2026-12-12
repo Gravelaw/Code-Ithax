@@ -566,14 +566,17 @@ describe("block runs", () => {
       exit_code: null,
     };
     const CRASHED: BlockResult = { ...RETURNED, status: "crashed", value: null, stdout: "", exit_code: -11 };
+    const REPORT = "==1==ERROR: AddressSanitizer: SEGV on unknown address\n    #0 in Shape::area() geo.cpp:7\n";
     const SANITIZED: BlockResult = {
       ...CRASHED,
+      // The server sends the report as the run's error output too.
+      stderr: REPORT,
       sanitized: true,
       error: {
         phase: "call",
         type: "AddressSanitizer: SEGV",
         message: "SEGV on unknown address 0x000000000000",
-        traceback: "==1==ERROR: AddressSanitizer: SEGV on unknown address\n    #0 in Shape::area() geo.cpp:7\n",
+        traceback: REPORT,
         error_id: "e4",
         repeated: false,
       },
@@ -581,7 +584,14 @@ describe("block runs", () => {
     const { seen } = app(
       "cpp:src/geo.cpp:Shape::area",
       "method",
-      [FAILED, { ...RETURNED, linked: 3 }, RETURNED, SANITIZED, { ...CRASHED, sanitized: false }],
+      [
+        FAILED,
+        { ...RETURNED, linked: 3 },
+        RETURNED,
+        SANITIZED,
+        { ...CRASHED, sanitized: false },
+        { ...CRASHED, sanitized: false, sanitize_note: "the sanitized run went over the time limit" },
+      ],
       "cpp",
     );
     const { user, panel } = await runTab();
@@ -615,12 +625,21 @@ describe("block runs", () => {
     ).toBeTruthy();
     expect(within(panel).getByLabelText("Sanitizer report").textContent).toContain("geo.cpp:7");
     expect(within(panel).queryByLabelText("Traceback")).toBeNull();
+    // Its error output is that report: shown once.
+    expect(within(panel).queryByLabelText("Error output")).toBeNull();
     expect(within(panel).getByRole("link", { name: "open it on Errors" }).getAttribute("href")).toContain("error=e4");
     // One the sanitizers found nothing in says so, with its exit code.
     await user.click(within(panel).getByRole("button", { name: "Run" }));
     expect(await within(panel).findByText("The run's process ended without an answer (exit code -11).")).toBeTruthy();
     expect(within(panel).getByText("It was run again with the sanitizers, which gave no report.")).toBeTruthy();
     expect(within(panel).queryByLabelText("Sanitizer report")).toBeNull();
+    // With the server's reason, when it gives one (ADR-68).
+    await user.click(within(panel).getByRole("button", { name: "Run" }));
+    expect(
+      await within(panel).findByText(
+        "It was run again with the sanitizers, which gave no report: the sanitized run went over the time limit.",
+      ),
+    ).toBeTruthy();
   });
 
   it("retries a run that was stopped", async () => {
