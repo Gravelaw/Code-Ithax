@@ -35,8 +35,8 @@ def entries(store: Store, kind: str = "", prefix: str = "", limit: int = 100, of
         raise CodeIthaxError("bad_request", "kind takes one entry kind")
     limit, offset = max(1, min(limit, 1000)), max(0, offset)
     with store.snapshot():
-        rows, total = store.entry_points(kind, prefix.strip("/"), limit, offset)
-    return {"entries": rows, "total": total, "limit": limit, "offset": offset}
+        rows, counts = store.entry_points(kind, prefix.strip("/"), limit, offset)
+    return {"entries": rows, "total": sum(counts.values()), "by_kind": counts, "limit": limit, "offset": offset}
 
 
 def _node(sym: SymbolRow | EdgeRow, depth: int) -> dict[str, Any]:

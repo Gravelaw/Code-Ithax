@@ -761,6 +761,7 @@ class EntryOut(BaseModel):
 class EntriesOut(BaseModel):
     entries: list[EntryOut]
     total: int
+    by_kind: dict[str, int] = {}  # entry kind -> how many match, for the whole query (not this page)
     limit: int
     offset: int
 

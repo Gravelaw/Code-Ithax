@@ -1210,6 +1210,13 @@
       },
       "EntriesOut": {
         "properties": {
+          "by_kind": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "default": {},
+            "type": "object"
+          },
           "entries": {
             "items": {
               "$ref": "#/components/schemas/EntryOut"
