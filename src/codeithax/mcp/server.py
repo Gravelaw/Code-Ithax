@@ -75,6 +75,7 @@ class RemoteBackend:
         "impact": ("POST", "/api/v1/ws/{workspace}/impact"),
         "query_graph": ("POST", "/api/v1/ws/{workspace}/query"),
         "focus_graph": ("GET", "/api/v1/ws/{workspace}/graph/focus"),
+        "export_graph": ("GET", "/api/v1/ws/{workspace}/graph/export"),
         "file_status": ("GET", "/api/v1/ws/{workspace}/files"),
         "start_index": ("POST", "/api/v1/ws/{workspace}/index"),
         "job_status": ("GET", "/api/v1/ws/{workspace}/jobs/{job_id}"),
@@ -114,6 +115,7 @@ class RemoteBackend:
         "path_prefix": "prefix",
         "test_id": "test",
         "old_ids": "old_id",
+        "fmt": "format",
     }
     REPEATED: ClassVar[frozenset[str]] = frozenset({"old_id"})  # list parameters sent repeated, not joined
 
@@ -392,6 +394,42 @@ def build_mcp(backend: Backend) -> MCPServer:
             workspace=workspace,
             path_prefix=path_prefix,
             level=level,
+            min_confidence=min_confidence,
+            limit=limit,
+            include_disputed=include_disputed,
+        )
+
+    @mcp.tool(
+        description="The focus graph of a symbol (view 'focus', symbol_id, hops, kinds) or the module graph "
+        "(view 'modules', path_prefix, level, cluster) as a file's text: format 'mermaid' (to show in "
+        "Markdown), 'dot' (Graphviz), 'graphml' (Gephi, yEd) or 'json'. Returns text, a suggested filename "
+        "and media_type, node and edge counts, and truncated when the limit cut the graph short."
+    )
+    async def export_graph(
+        workspace: str,
+        view: str = "focus",
+        format: str = "mermaid",
+        symbol_id: str = "",
+        hops: int = 2,
+        kinds: str = "",
+        path_prefix: str = "",
+        level: str = "folder",
+        cluster: str | None = None,
+        min_confidence: str = "low",
+        limit: int | None = None,
+        include_disputed: bool = False,
+    ) -> Any:
+        return await backend.call(
+            "export_graph",
+            workspace=workspace,
+            view=view,
+            fmt=format,
+            symbol_id=symbol_id,
+            hops=hops,
+            kinds=kinds,
+            path_prefix=path_prefix,
+            level=level,
+            cluster=cluster,
             min_confidence=min_confidence,
             limit=limit,
             include_disputed=include_disputed,

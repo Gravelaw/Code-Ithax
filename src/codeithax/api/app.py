@@ -744,6 +744,39 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         ``cluster`` keeps the files of one cluster."""
         return await call(services.module_graph, ws, prefix, level, min_confidence, limit, include_disputed, cluster)
 
+    @app.get("/api/v1/ws/{ws}/graph/export", response_model=m.GraphExportOut)
+    async def export_graph(
+        ws: str,
+        view: str = "focus",
+        format: str = "json",
+        id: str = "",
+        hops: int = 2,
+        kinds: str = "",
+        prefix: str = "",
+        level: str = "folder",
+        cluster: str | None = None,
+        min_confidence: str = "low",
+        limit: int | None = None,
+        include_disputed: bool = False,
+    ) -> dict[str, Any]:
+        """The focus graph (``id``) or the module graph (``prefix``) as JSON, GraphML, DOT or Mermaid text
+        (WS-03, ADR-67), with the file name and media type to save it under."""
+        return await call(
+            services.export_graph,
+            ws,
+            view,
+            format,
+            id,
+            hops,
+            kinds,
+            prefix,
+            level,
+            cluster,
+            min_confidence,
+            limit,
+            include_disputed,
+        )
+
     @app.get("/api/v1/ws/{ws}/clusters", response_model=m.ClustersOut)
     async def clusters(ws: str, prefix: str = "") -> dict[str, Any]:
         """Module clusters (ADPT-01) with a file under a path prefix, largest first, with their files."""
