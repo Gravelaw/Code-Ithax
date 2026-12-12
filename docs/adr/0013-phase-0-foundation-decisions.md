@@ -1846,4 +1846,12 @@ history is slow, so it cannot be redone on every request, and it must not run th
   Symbolic links in a commit (mode 120000) are no files: `tree()` leaves them out and the walker's
   `changes()` counts a side that is a link as absent, so a file turned into a link reads as deleted
   and a link's target path is never parsed as code. Timelines walked before this keep their rows.
+- Addendum 2 (2026-12-12, #210 minors): an import binding is matched by the index's own module rule
+  (`ModuleIndex`, read on the read connection): Python files are named from their package root (the
+  nearest folder above them without `__init__.py`) as well as from the workspace root, so
+  `backend/myapp/models.py` in a package is `myapp.models`, and a file outside any package gets a bare
+  name only under a source root; a JavaScript or TypeScript module is its whole path. Only files in the
+  referring file's module space count (Python with Python; JavaScript with TypeScript), so a binding
+  never resolves across languages. This replaces the first addendum's path matching. Bare specifiers
+  that tsconfig paths or workspace packages map to project files are not followed here.
 

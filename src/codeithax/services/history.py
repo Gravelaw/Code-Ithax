@@ -21,7 +21,7 @@ from codeithax.history.source import MAX_BLOB, GitSource, HistoryError, blob_id,
 from codeithax.history.walker import Commit, compare, first_parents, folder_prefix, symbols_from, symbols_of, walk
 from codeithax.index.ignore import IgnoreRules
 from codeithax.index.indexer import adapter_for, default_adapters
-from codeithax.index.resolver import SOURCE_ROOTS
+from codeithax.index.resolver import MODULE_NAMERS, MODULE_SPACES, ModuleIndex
 from codeithax.runner.jobs import JobContext, JobFailed
 from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import now
@@ -458,14 +458,14 @@ def graph_changes(
 
     edges = (*before, *after)
     names = {n for e in edges if (n := bare(e))}
-    vias = {e.via for e in edges if e.via and e.kind != "imports" and e.target is None}
-    found = ws.store.ids_named(names | {v.rpartition(".")[2] for v in vias})
+    vias = {(_lang(e.source), e.via) for e in edges if e.via and e.kind != "imports" and e.target is None}
+    found = ws.store.ids_named(names | {v.rpartition(".")[2] for _, v in vias})
     unique = {n: ids[0] for n, ids in found.items() if n in names and len(ids) == 1}
-    through = {v: t for v in vias if (t := _through_import(v, found.get(v.rpartition(".")[2], [])))}
+    through = _through_imports(ws, vias, found)
 
     def key(e: FileEdge, side_renamed: dict[str, str]) -> tuple[str, str, str]:
         name = bare(e)
-        target = e.target or (through.get(e.via) if e.via else unique.get(name) if name else None)
+        target = e.target or (through.get((_lang(e.source), e.via)) if e.via else unique.get(name) if name else None)
         source_id = side_renamed.get(e.source, e.source)
         target_key = side_renamed.get(target, target) if target else f"?{e.name}"
         return source_id, e.kind, target_key
@@ -497,38 +497,41 @@ def graph_changes(
     }
 
 
-def _dotted(path: str) -> str:
-    """A file's module path as imports write it: no extension, folders joined by dots, no __init__/index."""
-    stem = path.rsplit(".", 1)[0] if "." in Path(path).name else path
-    parts = [p for p in stem.split("/") if p]
-    if parts and parts[-1] in ("__init__", "index"):
-        parts.pop()
-    return ".".join(parts)
+def _lang(sid: str) -> str:
+    return sid.split(":", 1)[0]
 
 
-def _through_import(via: str, candidates: list[str]) -> str | None:
-    """The one indexed symbol an import binding names (module.name): a top-level symbol of that name in
-    the file whose module path is the module. A JavaScript relative import arrives anchored at the
-    workspace root (``/web/src/util``) and must match the whole path; any other JavaScript specifier
-    (a package) must too, so it matches no project file below a ``src`` folder. A Python module (a
-    relative one arrives as its dotted path from the root, ``pkg.util``) may also match below a
-    source-root folder, as the index's Python rule does (``src/pkg/util.py`` for ``pkg.util``,
-    SOURCE_ROOTS). A module outside the project matches none, so it is never an edge, even when a project
-    folder holds a module of the same name further down (``pkg/json.py`` is not ``json``)."""
-    module, _, name = via.rpartition(".")
-    anchored = module.startswith("/")
-    module = module.lstrip("./").replace("/", ".")
-    hits = []
-    for sid in candidates:
-        try:
-            parsed = SymbolId.parse(sid)
-        except SymbolIdError:
+def _through_imports(
+    ws: Workspace, vias: set[tuple[str, str]], found: dict[str, list[str]]
+) -> dict[tuple[str, str], str]:
+    """For each (language of the referring file, import binding module.name): the one indexed symbol it
+    names, found the way the index finds modules (``ModuleIndex``: Python package roots and source roots;
+    a JavaScript module by its whole path; only files of the referring language's module space), then the
+    top-level symbol of that name in that file. A module outside the project, or two files with its name,
+    give none, so a library's name is never an edge (ADR-56 addendum 2)."""
+    out: dict[tuple[str, str], str] = {}
+    indexes: dict[tuple[str, ...], ModuleIndex] = {}
+    for lang, via in vias:
+        space, namer = MODULE_SPACES.get(lang), MODULE_NAMERS.get(lang)
+        if space is None or namer is None:
             continue
-        if parsed.qualname != name or not module:
+        modules = indexes.get(space)
+        if modules is None:
+            entries = [e for one in space for e in ws.store.module_files(one)]
+            modules = indexes[space] = ModuleIndex(entries, namer, python=space == ("py",))
+        module, _, name = via.rpartition(".")
+        msid = modules.find(module) if module else None
+        if msid is None:
             continue
-        parts = _dotted(parsed.path).split(".")
-        below_root = (".".join(parts[i + 1 :]) for i, p in enumerate(parts) if p in SOURCE_ROOTS)
-        python = parsed.lang == "py" and not anchored
-        if ".".join(parts) == module or (python and module in below_root):
-            hits.append(sid)
-    return hits[0] if len(hits) == 1 else None
+        path = modules.path_of[modules.file_of[msid]]
+        hits = []
+        for sid in found.get(name, []):
+            try:
+                parsed = SymbolId.parse(sid)
+            except SymbolIdError:
+                continue
+            if parsed.path == path and parsed.qualname == name:
+                hits.append(sid)
+        if len(hits) == 1:
+            out[(lang, via)] = hits[0]
+    return out
