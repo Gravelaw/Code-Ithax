@@ -1,0 +1,114 @@
+name: release
+
+# A release: push a tag vX.Y.Z that matches pyproject's version. The wheel (with the built web app) and
+# the sdist are built once, installed and started on Linux, macOS and Windows, then attached to a GitHub
+# release. workflow_dispatch builds and checks a branch without publishing anything.
+# Publishing to PyPI comes with the extensions' pre-release builds (build plan, Phase 5).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # This repository uses SHA-256 object IDs. actions/checkout creates a SHA-1 repository and then
+      # cannot fetch a 64-character commit ID ("couldn't find remote ref"), so check out by hand.
+      - name: Checkout (SHA-256 repository)
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch -q --no-tags --depth=1 origin "$GITHUB_REF"
+          git checkout -q --detach FETCH_HEAD
+          git log --oneline -1
+      # Only a reviewed commit is released: the tagged commit must be on main.
+      - name: The tagged commit is on main
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch -q --no-tags origin main
+          if ! git merge-base --is-ancestor HEAD FETCH_HEAD; then
+            echo "::error::tag $GITHUB_REF_NAME points to a commit that is not on main"; exit 1
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22" # latest 22.x; web/package.json needs 22.22.2 or later
+      # pnpm comes from the packageManager field in web/package.json.
+      - run: corepack enable
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - run: uv sync --locked
+      - name: Build and check the wheel and sdist
+        shell: bash
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: scripts/build_release.sh $TAG
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  # The wheel as a user gets it: installed into a fresh environment, nothing from the checkout.
+  install:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Install the wheel and run it
+        shell: bash
+        run: |
+          uv venv -q venv
+          if [[ -d venv/Scripts ]]; then bin=venv/Scripts; else bin=venv/bin; fi
+          uv pip install -q --python "$bin/python" dist/*.whl
+          "$bin/codeithax" doctor
+          mkdir -p sample/pkg
+          printf 'def add(a, b):\n    return a + b\n\n\ndef twice(a):\n    return add(a, a)\n' > sample/pkg/calc.py
+          "$bin/codeithax" index sample
+          "$bin/python" -I -c "import codeithax, pathlib; ui = pathlib.Path(codeithax.__file__).parent / 'webui'; assert (ui / 'index.html').is_file(), ui"
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: install
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release and attach the files
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        # 0.x versions are pre-releases until 1.0 (build plan: 1.0 release).
+        run: |
+          pre=$([[ "$TAG" == v0.* ]] && echo --prerelease || true)
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$TAG" $pre
