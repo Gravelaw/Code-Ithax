@@ -5,13 +5,17 @@ import { must, useApi } from "../api.tsx";
 import type { FileItem } from "../model.ts";
 import { useWorkspace } from "../workspace.ts";
 import { paletteKey } from "./chrome.ts";
+import { CallCards } from "./explorer/CallCards.tsx";
 import { CodeSnippets } from "./explorer/CodeSnippets.tsx";
+import { EdgeLegend, ExplorerToolbar, type ViewMode, type Zoom, zoomed } from "./explorer/ExplorerToolbar.tsx";
 import { FileTree } from "./explorer/FileTree.tsx";
 import { type Filters, FocusFilters, isNarrowed, NO_FILTERS, testsNarrowed } from "./explorer/FocusFilters.tsx";
 import { FocusGraph } from "./explorer/FocusGraph.tsx";
 import { type Place, PlaceSummary } from "./explorer/PlaceSummary.tsx";
+import { ProjectLevel } from "./explorer/ProjectLevel.tsx";
 import { SymbolInspector } from "./explorer/SymbolInspector.tsx";
 import { SymbolSearch } from "./explorer/SymbolSearch.tsx";
+import { pathOf } from "./notes/marks.tsx";
 import "./explorer/explorer.css";
 import { Panes } from "./Panes.tsx";
 
@@ -39,7 +43,7 @@ export function useFiles(ws: string | undefined) {
 }
 
 export function ExplorerScreen() {
-  const { symbol, tab } = route.useSearch();
+  const { symbol, tab, zoom: askedZoom } = route.useSearch();
   const navigate = useNavigate();
   const { workspace, isSuccess: loaded, isError: failed } = useWorkspace();
   const files = useFiles(workspace?.id);
@@ -48,8 +52,18 @@ export function ExplorerScreen() {
   const [place, setPlace] = useState<Place>();
   // One set of filters for the focus graph, the file tree and the inspector lists (Screens.md "Filter bar").
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
-  // The code of each use sits beside the graph (ADPT-06) until the person hides it.
-  const [codeShown, setCodeShown] = useState(true);
+  // Graph, Code (the code of each use, ADPT-06) or both side by side; kept while other symbols are opened.
+  const [mode, setMode] = useState<ViewMode>("graph");
+  // The zoom level (spec: Zoom levels and edges): the asked one (`?zoom=`) until the person picks another,
+  // else Function, the one symbol and its call cards.
+  const [zoomAt, setZoomAt] = useState<{ asked?: Zoom; zoom: Zoom }>({
+    asked: askedZoom,
+    zoom: askedZoom ?? "function",
+  });
+  if (askedZoom && zoomAt.asked !== askedZoom) setZoomAt({ asked: askedZoom, zoom: askedZoom });
+  const zoom = zoomAt.zoom;
+  const setZoom = (z: Zoom) => setZoomAt((at) => ({ ...at, zoom: z }));
+  const [legend, setLegend] = useState(false);
   // The Tests filter reads each symbol's test state; loaded only while that filter is on.
   const api = useApi();
   const status = useQuery({
@@ -82,17 +96,27 @@ export function ExplorerScreen() {
   }, [ws]);
   const langs = [...new Set((files.data ?? []).map((f) => f.lang))].sort();
   const langCounts: [string, number][] = langs.map((l) => [l, (files.data ?? []).filter((f) => f.lang === l).length]);
-  // F moves to the filter bar (Screens.md "Filter bar"), unless the person is typing somewhere.
+  // Read by the key handler, which outlives a render.
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  // F moves to the filter bar (Screens.md "Filter bar"); R reads the open symbol in Reading mode; + and −
+  // zoom the graph of the open symbol in and out (spec: Core shortcuts). None while the person is typing.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.key !== "f" && e.key !== "r") || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+      if (!["f", "r", "+", "=", "-", "−"].includes(e.key)) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.closest("input, textarea, select, [contenteditable='true']") || t.isContentEditable)) return;
-      // R reads the open symbol in Reading mode (spec: Core shortcuts).
       if (e.key === "r") {
         if (!symbolRef.current) return;
         e.preventDefault();
         navigate({ to: "/read", search: { symbol: symbolRef.current } });
+        return;
+      }
+      if (e.key !== "f") {
+        if (!symbolRef.current || modeRef.current === "code") return;
+        e.preventDefault();
+        setZoomAt((at) => ({ ...at, zoom: zoomed(at.zoom, e.key === "+" || e.key === "=" ? 1 : -1) }));
         return;
       }
       const first = document.querySelector<HTMLElement>(".cx-filterbar button");
@@ -103,6 +127,13 @@ export function ExplorerScreen() {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [navigate]);
+  const symbolPath = symbol ? pathOf(symbol) : undefined;
+  // At the Project level a click on the symbol's own file goes back in; another file opens its summary.
+  const openFile = (path: string) => {
+    if (path === symbolPath) return setZoom("file");
+    navigate({ to: "/explorer", search: {} });
+    pick({ path, folder: false });
+  };
   return (
     <Panes
       title="Explorer"
@@ -128,7 +159,7 @@ export function ExplorerScreen() {
     >
       {ws ? (
         <>
-          <SymbolSearch ws={ws} langs={langs} selected={symbol} onSelect={select} />
+          {!symbol && <SymbolSearch ws={ws} langs={langs} selected={symbol} onSelect={select} />}
           {/* The bar stays while a filter is on, so the tree it narrows can always be cleared. */}
           {(symbol || isNarrowed(filters)) && <FocusFilters value={filters} langs={langCounts} onChange={setFilters} />}
           {status.isError && testsNarrowed(filters) && (
@@ -140,16 +171,30 @@ export function ExplorerScreen() {
             <PlaceSummary ws={ws} place={place} files={files.data} onPick={pick} onSelect={select} />
           )}
           {symbol && (
-            <div className={codeShown ? "cx-graph-code" : undefined}>
-              <FocusGraph
-                ws={ws}
-                id={symbol}
-                filters={applied}
-                onSelect={select}
-                code={{ shown: codeShown, onChange: setCodeShown }}
+            <>
+              <ExplorerToolbar
+                mode={mode}
+                onMode={setMode}
+                zoom={zoom}
+                onZoom={setZoom}
+                legend={legend}
+                onLegend={setLegend}
               />
-              {codeShown && <CodeSnippets ws={ws} id={symbol} filters={applied} langs={langs} onSelect={select} />}
-            </div>
+              {legend && <EdgeLegend />}
+              <div className={mode === "split" ? "cx-graph-code" : undefined}>
+                {mode !== "code" &&
+                  (zoom === "function" ? (
+                    <CallCards ws={ws} id={symbol} filters={applied} onSelect={select} />
+                  ) : zoom === "file" || symbolPath === undefined ? (
+                    <FocusGraph ws={ws} id={symbol} filters={applied} onSelect={select} />
+                  ) : (
+                    <ProjectLevel ws={ws} path={symbolPath} onOpen={openFile} />
+                  ))}
+                {mode !== "graph" && (
+                  <CodeSnippets ws={ws} id={symbol} filters={applied} langs={langs} onSelect={select} />
+                )}
+              </div>
+            </>
           )}
         </>
       ) : failed ? (

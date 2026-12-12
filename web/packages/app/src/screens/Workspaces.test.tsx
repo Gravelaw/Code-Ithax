@@ -1,7 +1,7 @@
 import { createApiClient } from "@codeithax/api-client";
 import { useTheme } from "@codeithax/ui-core/theme.ts";
 import { buildWords, skipLines } from "@codeithax/ui-core/views/Settings.tsx";
-import { ago, bytes, modeWords } from "@codeithax/ui-core/views/Workspaces.tsx";
+import { ago, bytes, modeWords, pollsAgain, REINDEX_POLLS } from "@codeithax/ui-core/views/Workspaces.tsx";
 import { useChosenWorkspace } from "@codeithax/ui-core/workspace.ts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -215,6 +215,18 @@ describe("Workspaces screen", () => {
     await within(inspector).findByText("2,418");
     await user.click(within(inspector).getByRole("button", { name: "Re-index" }));
     expect(await within(inspector).findByText("2,500", {}, { timeout: 4000 })).toBeTruthy();
+  });
+
+  it("counts each Re-index's reads from that Re-index, and stops after REINDEX_POLLS of them", () => {
+    const at = "2026-12-12T00:00:00Z";
+    expect(pollsAgain(at, 5, undefined)).toBe(false); // no re-index waited for
+    expect(pollsAgain(at, 5, { from: at, reads: 5 })).toBe(true);
+    expect(pollsAgain("2026-12-12T00:01:00Z", 6, { from: at, reads: 5 })).toBe(false); // moved on
+    expect(pollsAgain(at, 5 + REINDEX_POLLS - 1, { from: at, reads: 5 })).toBe(true);
+    expect(pollsAgain(at, 5 + REINDEX_POLLS, { from: at, reads: 5 })).toBe(false); // the cap
+    // A later Re-index, after many reads (live refreshes, an earlier wait), gets its own full count.
+    expect(pollsAgain(at, 400, { from: at, reads: 400 })).toBe(true);
+    expect(pollsAgain(null, 1, { from: null, reads: 1 })).toBe(true); // never indexed before
   });
 
   it("adds a folder even when its index pass does not start, and says so", async () => {

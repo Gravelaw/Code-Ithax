@@ -1,0 +1,148 @@
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { must, useApi } from "../../api.tsx";
+import { type Edge, KIND_TAG } from "../../model.ts";
+import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
+import { disputedParam, type Filters, passes, showsSymbol } from "./FocusFilters.tsx";
+
+/** Cards shown in each list before "Show N more". */
+export const CARDS_SHOWN = 8;
+
+/** The edges of one list, once each: a symbol called on two lines gets a card per line, a test once. */
+export function cardsOf(edges: Edge[], kinds: string[], filters: Filters, once = false): Edge[] {
+  const seen = new Set<string>();
+  return edges.filter((e) => {
+    if (!kinds.includes(e.kind) || !passes(filters, e.kind, e.confidence)) return false;
+    if (!showsSymbol(filters, e.other_kind, e.other_id)) return false;
+    const key = once ? e.other_id : `${e.other_id}:${e.line ?? ""}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function Card({ edge: e, onSelect }: { edge: Edge; onSelect: (id: string) => void }) {
+  const tag = KIND_TAG[e.other_kind] ?? e.other_kind;
+  return (
+    <li>
+      <button
+        type="button"
+        className="cx-callcard"
+        aria-label={`${e.other_kind} ${e.other_name} in ${e.other_path}${e.line ? `, line ${e.line}` : ""}${e.args ? `, passing ${e.args}` : ""}`}
+        onClick={() => onSelect(e.other_id)}
+      >
+        <span className="cx-callcard-name">
+          <span className="cx-kind-tag">{tag}</span> <span className="cx-mono">{e.other_name}</span>
+        </span>
+        <span className="cx-faint cx-callcard-path">{e.other_path}</span>
+        {e.line != null && (
+          <span className="cx-faint cx-mono cx-callcard-call" title={e.args ?? undefined}>
+            line {e.line}
+            {e.args ? ` · ${e.args}` : ""}
+          </span>
+        )}
+        <Evidence confidence={e.confidence} resolver={e.resolver} disputed={e.disputed} />
+      </button>
+    </li>
+  );
+}
+
+function CardList({
+  label,
+  note,
+  edges,
+  empty,
+  onSelect,
+}: {
+  label: string;
+  note?: string;
+  edges: Edge[];
+  empty: string;
+  onSelect: (id: string) => void;
+}) {
+  const [all, setAll] = useState(false);
+  const shown = all ? edges : edges.slice(0, CARDS_SHOWN);
+  return (
+    <section className="cx-cardlist" aria-label={`${label} · ${edges.length}`}>
+      <h3 className="cx-rel-head">
+        {label} <span className="cx-faint">· {edges.length}</span>
+        {note && <span className="cx-faint"> · {note}</span>}
+      </h3>
+      {edges.length === 0 ? (
+        <p className="cx-faint">{empty}</p>
+      ) : (
+        <ul className="cx-cardlist-items">
+          {shown.map((e) => (
+            <Card key={`${e.kind}:${e.other_id}:${e.line ?? ""}`} edge={e} onSelect={onSelect} />
+          ))}
+        </ul>
+      )}
+      {edges.length > shown.length && (
+        <button type="button" className="cx-link" onClick={() => setAll(true)}>
+          Show {edges.length - shown.length} more
+        </button>
+      )}
+    </section>
+  );
+}
+
+/** The Explorer's Function zoom level (spec: Zoom levels and edges): one symbol with what calls it on the
+ * left, what it calls on the right, and the values it reads and the tests that cover it below it. Every
+ * card names its file; call cards show the line of the call and the arguments it passes. A card click
+ * focuses that symbol. The lists read the same symbol detail as the inspector, under the same filters. */
+export function CallCards({
+  ws,
+  id,
+  filters,
+  onSelect,
+}: {
+  ws: string;
+  id: string;
+  filters: Filters;
+  onSelect: (id: string) => void;
+}) {
+  const api = useApi();
+  const disputed = disputedParam(filters);
+  const detail = useQuery({
+    queryKey: ["symbol", ws, id, disputed],
+    placeholderData: (previous, query) => (query?.queryKey[2] === id ? previous : undefined),
+    queryFn: async () =>
+      must((await api.GET("/api/v1/ws/{ws}/symbol", { params: { path: { ws }, query: { id, ...disputed } } })).data),
+  });
+  if (detail.isError) return <p className="cx-empty">Could not load this symbol. {detail.error.message}</p>;
+  const s = detail.data;
+  if (!s) return <p className="cx-faint">Loading.</p>;
+  const callers = cardsOf(s.callers, ["calls"], filters);
+  const callees = cardsOf(s.callees, ["calls"], filters);
+  const reads = cardsOf(s.callees, ["reads", "writes"], filters, true);
+  const tests = cardsOf(s.callers, ["tests", "covers"], filters, true);
+  return (
+    <section className="cx-level" aria-label="Function level">
+      <div className="cx-callcards">
+        <CardList label="Called by" edges={callers} empty="Nothing calls it." onSelect={onSelect} />
+        <div className="cx-callcards-mid">
+          <div className="cx-callcard cx-callcard-root" aria-current="true">
+            <span className="cx-callcard-name">
+              <span className="cx-kind-tag">{KIND_TAG[s.kind] ?? s.kind}</span>{" "}
+              <strong className="cx-mono">{s.qualname}</strong>
+            </span>
+            <span className="cx-faint cx-callcard-path">
+              {s.path}:{s.start_line}
+            </span>
+            {s.signature && <span className="cx-mono cx-callcard-call">{s.signature}</span>}
+          </div>
+          <CardList label="Reads" edges={reads} empty="It reads no constant or variable." onSelect={onSelect} />
+          <CardList label="Covered by" edges={tests} empty="No test is linked to it." onSelect={onSelect} />
+        </div>
+        <CardList
+          label="Calls"
+          note="the line and the arguments it passes"
+          edges={callees}
+          empty="It calls nothing in the project."
+          onSelect={onSelect}
+        />
+      </div>
+      <ConfidenceLegend items={[...callers, ...callees, ...reads, ...tests]} />
+    </section>
+  );
+}

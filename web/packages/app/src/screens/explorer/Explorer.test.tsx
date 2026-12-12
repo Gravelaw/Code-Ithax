@@ -1042,7 +1042,7 @@ describe("explorer", () => {
 
   it("marks open notes on tree rows, graph nodes and code lines (NOTE-05)", async () => {
     const user = userEvent.setup();
-    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { notes: true });
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file", { notes: true });
     const tree = await screen.findByRole("treegrid", { name: "Files" });
     const row = (name: string) => within(tree).getByText(name).closest('[role="row"]') as HTMLElement;
     // A folder and a file count the open notes on the symbols in them; resolved notes are left out.
@@ -1073,7 +1073,7 @@ describe("explorer", () => {
 
   it("marks bookmarked symbols on tree rows and graph nodes (ADPT-08)", async () => {
     const user = userEvent.setup();
-    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", {
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file", {
       bookmarks: [
         { id: "b1", anchor_symbol: "py:main.py:run", category: "Docs" },
         { id: "b2", anchor_symbol: "py:app/area.py:total_area", anchor_state: "needs_review" },
@@ -1202,7 +1202,7 @@ describe("explorer", () => {
       },
       writes: [],
     };
-    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { styles });
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file", { styles });
     // A graph node: its label read out and shown, its colour as an accent, its tooltip on hover.
     const run = await screen.findByRole("button", { name: "function run in main.py, labelled Entry" });
     expect(run.getAttribute("title")).toBe("Starts the app");
@@ -1271,7 +1271,7 @@ describe("explorer", () => {
       held: { "py:app/area.py:total_area": { label: "Old", color: null, tooltip: null } },
       writes: [],
     };
-    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { styles, styleDeleteFails: true });
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file", { styles, styleDeleteFails: true });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await user.click(await within(inspector).findByRole("tab", { name: "Style" }));
     const form = await within(inspector).findByRole("form", { name: "Label and colour" });
@@ -1555,7 +1555,7 @@ describe("filter bar: symbols and language over the inspector lists", () => {
 describe("filter bar: symbols, language and the F key", () => {
   it("hides symbols by the state of their tests, and the inspector lists a symbol's tests", async () => {
     const user = userEvent.setup();
-    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file");
     const graph = await screen.findByRole("figure", { name: /Focus graph/ });
     expect(within(graph).getByRole("button", { name: /test_total/ })).toBeTruthy();
     // Nothing asks for test states until the Tests filter is on.
@@ -1594,7 +1594,7 @@ describe("filter bar: symbols, language and the F key", () => {
 
   it("says when the test states fail to load, since the Tests filter then hides nothing", async () => {
     const user = userEvent.setup();
-    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { testStatus: 500 });
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file", { testStatus: 500 });
     await screen.findByRole("figure", { name: /Focus graph/ });
     await user.click(screen.getByRole("button", { name: /^Tests/ }));
     await user.click(screen.getByRole("checkbox", { name: "Passing" }));
@@ -1604,7 +1604,7 @@ describe("filter bar: symbols, language and the F key", () => {
 
   it("hides symbols by kind and by language in the graph, says how many, and F moves to the bar", async () => {
     const user = userEvent.setup();
-    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file");
     const graph = await screen.findByRole("figure", { name: /Focus graph/ });
     expect(within(graph).getByRole("button", { name: /test_total/ })).toBeTruthy();
     // F, typed outside a field, focuses the first filter.
@@ -1648,7 +1648,7 @@ describe("filter bar: symbols, language and the F key", () => {
 describe("focus graph", () => {
   it("folds a file box to its header and opens it again; the focus's own box does not fold", async () => {
     const user = userEvent.setup();
-    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file");
     const graph = await screen.findByRole("figure", { name: /Focus graph/ });
     expect(within(graph).getByRole("button", { name: /run in main.py/ })).toBeTruthy();
     expect(within(graph).queryByRole("button", { name: /Collapse app\/area.py \(1 symbol\)/ })).toBeTruthy();
@@ -1664,7 +1664,7 @@ describe("focus graph", () => {
 
   it("merges the lines of a folded box with the weakest confidence in words, and the legend follows the lines", async () => {
     const user = userEvent.setup();
-    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { foldCase: true });
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file", { foldCase: true });
     const graph = await screen.findByRole("figure", { name: /Focus graph/ });
     const legend = /\? low: matched by name only/;
     // cli -> run is the only low link, so it brings the legend while main.py is open.
@@ -1685,7 +1685,7 @@ describe("focus graph", () => {
 
   it("draws a class's members in a box under its name, which folds to its name", async () => {
     const user = userEvent.setup();
-    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { classCase: true });
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file", { classCase: true });
     const graph = await screen.findByRole("figure", { name: /Focus graph/ });
     expect(within(graph).getAllByText("Cli").length).toBeGreaterThan(0); // the class box's name
     expect(within(graph).getByRole("button", { name: "method start in main.py" })).toBeTruthy();
@@ -1704,10 +1704,15 @@ describe("focus graph", () => {
     expect(within(graph).getByRole("button", { name: "method stop in main.py" })).toBeTruthy();
   });
 
-  it("shows each use as code beside the graph, loads more on request, and can hide it", async () => {
+  it("shows each use as code in Split and Code views, loads more on request, and hides it in Graph", async () => {
     const user = userEvent.setup();
-    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file");
+    await screen.findByRole("figure", { name: /Focus graph/ });
+    // The Graph view shows no code; Split shows the code of each use beside the graph.
+    expect(screen.queryByRole("region", { name: "Where it is used" })).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Split" }));
     const code = await screen.findByRole("region", { name: "Where it is used" });
+    expect(screen.getByRole("figure", { name: /Focus graph/ })).toBeTruthy();
     // Uses on lines 4 and 9 of main.py are two lines apart at the edges, so they share one snippet.
     const fig = await within(code).findByRole("figure", { name: "main.py, lines 4, 9" });
     expect(within(code).getByText("2 of 3 uses loaded")).toBeTruthy();
@@ -1730,15 +1735,20 @@ describe("focus graph", () => {
           ?.searchParams.get("id"),
       ).toBe("py:main.py:setup"),
     );
-    await user.click(screen.getByRole("button", { name: "Hide code" }));
-    expect(screen.queryByRole("region", { name: "Where it is used" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Show code" }));
+    // Code shows the code alone, with no zoom control; Graph hides it again.
+    await user.click(screen.getByRole("radio", { name: "Code" }));
     expect(await screen.findByRole("region", { name: "Where it is used" })).toBeTruthy();
+    expect(screen.queryByRole("figure", { name: /Focus graph/ })).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "Zoom level" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Zoom in" }).hasAttribute("disabled")).toBe(true);
+    await user.click(screen.getByRole("radio", { name: "Graph" }));
+    expect(screen.queryByRole("region", { name: "Where it is used" })).toBeNull();
+    expect(await screen.findByRole("figure", { name: /Focus graph/ })).toBeTruthy();
   });
 
   it("shows disputed calls dashed, and says so, only when asked and while low confidence is shown", async () => {
     const user = userEvent.setup();
-    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file");
     const graph = await screen.findByRole("figure", { name: /Focus graph/ });
     const asked = (path: string) => requests.filter((u) => u.pathname.endsWith(path));
     expect(asked("/graph/focus").every((u) => !u.searchParams.has("include_disputed"))).toBe(true);
@@ -1788,7 +1798,7 @@ describe("focus graph", () => {
 
   it("exports the focus graph with its steps, edge kinds, confidence and disputed calls (ADR-67)", async () => {
     const user = userEvent.setup();
-    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file");
     await screen.findByRole("figure", { name: /Focus graph/ });
     await user.click(screen.getByRole("radio", { name: "2 steps" }));
     await user.click(screen.getByRole("button", { name: /^Confidence/ }));
@@ -1812,13 +1822,13 @@ describe("focus graph", () => {
 
   it("opens every box again when another symbol is focused and then the first one again", async () => {
     const user = userEvent.setup();
-    const first = "/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area";
+    const first = "/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file";
     const history = createMemoryHistory({ initialEntries: [first] });
     setup(first, { history });
     const graph = await screen.findByRole("figure", { name: /Focus graph/ });
     await user.click(within(graph).getByRole("button", { name: "Collapse main.py (1 symbol)" }));
     expect(within(graph).getByRole("button", { name: "Expand main.py (1 symbol)" })).toBeTruthy();
-    act(() => history.push("/explorer?symbol=py%3Aapp%2Farea.py%3Aperimeter"));
+    act(() => history.push("/explorer?symbol=py%3Aapp%2Farea.py%3Aperimeter&zoom=file"));
     await screen.findByRole("button", { name: /perimeter in app\/area.py \(in focus\)/ });
     act(() => history.back());
     const again = await screen.findByRole("button", { name: /total_area in app\/area.py \(in focus\)/ });
@@ -1829,7 +1839,7 @@ describe("focus graph", () => {
 
   it("draws callers left and callees right, in file boxes, with a table view, and refocuses on click", async () => {
     const user = userEvent.setup();
-    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file");
     const graph = await screen.findByRole("figure", { name: /Focus graph/ });
     const root = within(graph).getByRole("button", { name: "function total_area in app/area.py (in focus)" });
     const caller = within(graph).getByRole("button", { name: "function run in main.py" });
@@ -1896,7 +1906,7 @@ describe("focus graph", () => {
 describe("file tree under the Symbols filter", () => {
   it("hides outline rows by kind and lifts shown members of a hidden class to the file", async () => {
     const user = userEvent.setup();
-    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file");
     await screen.findByRole("figure", { name: /Focus graph/ });
     await user.click(screen.getByRole("button", { name: /^Symbols/ }));
     await user.click(screen.getByRole("checkbox", { name: "Classes and types" }));

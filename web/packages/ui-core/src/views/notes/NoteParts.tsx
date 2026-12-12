@@ -43,10 +43,11 @@ export function symbolName(id: string): string {
 }
 
 /** Notes, newest first, narrowed by symbol, status, anchor state, author, tag and folder (`GET /notes`). */
-export function useNotes(ws: string, f: NoteFilters) {
+export function useNotes(ws: string, f: NoteFilters, enabled = true) {
   const api = useApi();
   return useQuery({
     queryKey: ["notes", ws, f],
+    enabled,
     queryFn: async () =>
       must((await api.GET("/api/v1/ws/{ws}/notes", { params: { path: { ws }, query: { ...f } } })).data),
   });
