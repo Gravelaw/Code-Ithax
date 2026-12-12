@@ -81,6 +81,10 @@ def hungry():
 
 def gone():
     os._exit(3)
+
+
+def crlf():
+    print("one", end="\\r\\n")
 """
 
 
@@ -129,6 +133,7 @@ def test_blocks_run_functions_and_methods_with_json_inputs(project: Path, servic
     out = _run(services, wid, "total", inputs={"args": [[1, 2]], "kwargs": {"tax": 0.5}})
     assert out["status"] == "returned" and out["value"]["json"] == 6.0 and out["value"]["type"] == "builtins.float"
     assert out["stdout"] == "adding 2\n" and out["symbol_id"] == "py:src/shop/cart.py:total"
+    assert _run(services, wid, "crlf")["stdout"] == "one\n"  # Windows line ends read as \\n
     greet = _run(services, wid, "Cart.greet", inputs={"args": ["hi"], "init_kwargs": {"owner": "ann"}})
     assert greet["value"]["json"] == "hi, ann"
     assert _run(services, wid, "Cart.zero")["value"]["json"] == 0  # static: no instance, so no owner needed

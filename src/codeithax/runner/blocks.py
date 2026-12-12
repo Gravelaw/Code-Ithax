@@ -33,7 +33,8 @@ class PyBlock:
 
 
 def _text(data: bytes) -> str:
-    return data[:MAX_OUTPUT].decode("utf-8", "replace")
+    """Output as text, with Windows line ends read as ``\\n``."""
+    return data[:MAX_OUTPUT].decode("utf-8", "replace").replace("\r\n", "\n")
 
 
 def run_python_block(
