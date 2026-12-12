@@ -434,7 +434,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [ ] On-demand LSP lookup (clangd, pyright, tsserver) for single symbols
 
-- [ ] MCP: run_block (off by default; done, ADR-58), resources and prompts
+- [x] MCP: run_block (off by default; ADR-58), resources and prompts (ADR-69)
 
 - [ ] LLM summaries on request: provider settings (subscription through MCP sampling or VS Code, own API key, or local model), context builder, README and module drafts with review, get_summary_context and save_summary MCP tools
 

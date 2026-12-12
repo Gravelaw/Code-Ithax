@@ -9,13 +9,16 @@ Every tool takes ``workspace``: a workspace id, or an absolute folder path to op
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any, ClassVar, Protocol
 
 import anyio
 import httpx
 from mcp.server import MCPServer
-from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ResourceError, ToolError
+from mcp.shared.exceptions import MCPError
+from mcp.types import INVALID_PARAMS
 
 from codeithax import __version__
 from codeithax.core.errors import CodeIthaxError
@@ -59,6 +62,7 @@ class RemoteBackend:
 
     ROUTES: ClassVar[dict[str, tuple[str, str]]] = {
         "list_workspaces": ("GET", "/api/v1/ws"),
+        "workspace": ("GET", "/api/v1/ws/{workspace}"),
         "search_symbols": ("GET", "/api/v1/ws/{workspace}/symbols"),
         "get_symbol": ("GET", "/api/v1/ws/{workspace}/symbol"),
         "symbol_edges": ("GET", "/api/v1/ws/{workspace}/symbol/edges"),
@@ -807,4 +811,114 @@ def build_mcp(backend: Backend) -> MCPServer:
     async def job_status(workspace: str, job_id: str) -> Any:
         return await backend.call("job_status", workspace=workspace, job_id=job_id)
 
+    _resources(mcp, backend)
+    _prompts(mcp, backend)
     return mcp
+
+
+def _resources(mcp: MCPServer, backend: Backend) -> None:
+    """Resources (ADR-69): read-only JSON an agent client can attach without a tool call. The
+    workspace is its id from list_workspaces; a folder path does not fit in a URI segment."""
+
+    async def call(method: str, **params: Any) -> Any:
+        try:
+            return await backend.call(method, **params)
+        except ToolError as e:  # e.g. "not_found: ...": kept as the read's error, not "Error reading resource"
+            raise ResourceError(str(e)) from e
+
+    @mcp.resource(
+        "codeithax://schema",
+        name="schema",
+        description="Symbol ID format and the names of symbol kinds, edge kinds, confidences and resolvers.",
+        mime_type="application/json",
+    )
+    def schema() -> str:
+        return json.dumps(Services.graph_schema())
+
+    @mcp.resource(
+        "codeithax://workspace/{workspace}/summary",
+        name="workspace summary",
+        description="A workspace's root, trust, index counts and its code by language (files, lines, symbols).",
+        mime_type="application/json",
+    )
+    async def summary(workspace: str) -> str:
+        info = await call("workspace", workspace=workspace)
+        stats = await call("project_stats", workspace=workspace, group_by="language")
+        return json.dumps({"workspace": info, "stats": stats})
+
+    @mcp.resource(
+        "codeithax://workspace/{workspace}/modules",
+        name="modules",
+        description="The workspace's folders and the dependencies between them (as module_graph at folder level).",
+        mime_type="application/json",
+    )
+    async def modules(workspace: str) -> str:
+        return json.dumps(await call("module_graph", workspace=workspace, path_prefix="", level="folder"))
+
+    @mcp.resource(
+        "codeithax://workspace/{workspace}/index-status",
+        name="index status",
+        description="How many files are fresh, stale, failed or skipped, and the failed ones with their errors.",
+        mime_type="application/json",
+    )
+    async def index_status(workspace: str) -> str:
+        failed = await call("file_status", workspace=workspace, status="failed", limit=100)
+        return json.dumps({"counts": failed["counts"], "failed": failed["items"]})
+
+
+def _context(title: str, data: Any) -> str:
+    return f"{title}:\n```json\n{json.dumps(data, indent=1)}\n```"
+
+
+def _prompts(mcp: MCPServer, backend: Backend) -> None:
+    """Prompts (ADR-69): a user message with the index's facts already fetched, and which tools
+    to call for more. ``workspace`` is an id or an absolute folder path, as for tools."""
+
+    async def call(method: str, **params: Any) -> Any:
+        try:
+            return await backend.call(method, **params)
+        except ToolError as e:  # kept as the prompt's error, not "Error rendering prompt"
+            raise MCPError(INVALID_PARAMS, str(e)) from e
+
+    async def symbol(workspace: str, symbol_id: str) -> dict[str, Any]:
+        """get_symbol with the symbol's own lines of source (``source``), as file_source gives them."""
+        sym = await call("get_symbol", workspace=workspace, symbol_id=symbol_id)
+        src = await call(
+            "file_source", workspace=workspace, path=sym["path"], start=sym["start_line"], end=sym["end_line"]
+        )
+        return {**sym, "source": src}
+
+    @mcp.prompt(description="Explain what a symbol does, how it is used and what it depends on.")
+    async def explain_symbol(workspace: str, symbol_id: str) -> str:
+        sym = await symbol(workspace, symbol_id)
+        return "\n\n".join([
+            f"Explain `{symbol_id}`: what it does, its inputs and outputs, side effects, and how the rest "
+            "of the code uses it. Ground each claim in the source and the call edges below; say when an "
+            "edge has low confidence. For more, call get_callers, get_callees, find_references or "
+            f"get_tests_for with workspace `{workspace}`.",
+            _context("The symbol, from the Code-Ithax index", sym),
+        ])  # fmt: skip
+
+    @mcp.prompt(description="Review the working folder's uncommitted changes, symbol by symbol, with their impact.")
+    async def review_change(workspace: str, path_prefix: str = "") -> str:
+        changes = await call("uncommitted_changes", workspace=workspace, path_prefix=path_prefix)
+        return "\n\n".join([
+            "Review these uncommitted changes as a careful reviewer: correctness bugs first, then missing "
+            "tests and risky callers. For each changed symbol, call impact (with its symbol_id) to see what "
+            "depends on it, diff_symbol for its text before and after, and get_tests_for for the tests to "
+            f"run. Use workspace `{workspace}`. Report findings with file and line.",
+            _context("Changed symbols, from the Code-Ithax index", changes),
+        ])  # fmt: skip
+
+    @mcp.prompt(description="Write tests for a symbol, in the project's own test framework and style.")
+    async def write_tests_for(workspace: str, symbol_id: str) -> str:
+        sym = await symbol(workspace, symbol_id)
+        tests = await call("tests_for", workspace=workspace, symbol_id=symbol_id)
+        return "\n\n".join([
+            f"Write tests for `{symbol_id}`. Follow the framework, folder and style of the project's "
+            "existing tests (get_code_for_test shows one). Cover its normal results, edge cases and errors, "
+            "and the behaviour its callers rely on. Do not repeat what the tests below already cover; "
+            f"untested_lines shows lines no test reaches. Use workspace `{workspace}`.",
+            _context("The symbol, from the Code-Ithax index", sym),
+            _context("Tests linked to it now", tests),
+        ])  # fmt: skip
