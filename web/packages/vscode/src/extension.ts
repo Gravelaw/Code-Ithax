@@ -290,8 +290,11 @@ export function activate(context: vscode.ExtensionContext): void {
   // Testing view (VSC-04): the server's discovered tests per workspace folder, run through the server.
   const controller = vscode.tests.createTestController("codeithax", "Code-Ithax");
   const known = new Map<string, { ws: string; test: Test; item: vscode.TestItem }>();
+  // A folder's tree as last loaded: kept when the server cannot be reached, dropped with the folder.
+  const roots = new Map<string, vscode.TestItem>();
   async function loadTests(discover: boolean): Promise<void> {
-    for (const folder of vscode.workspace.workspaceFolders ?? []) {
+    const folders = vscode.workspace.workspaceFolders ?? [];
+    for (const folder of folders) {
       await ask(async (client) => {
         const ws = await connection.workspace(folder.uri.fsPath);
         if (discover) {
@@ -309,6 +312,7 @@ export function activate(context: vscode.ExtensionContext): void {
           tests.push(...page.items);
           total = page.total;
         }
+        for (const id of [...known.keys()]) if (id.startsWith(`${ws}\u0000`)) known.delete(id);
         const files = testsByFile(tests).map(([file, list]) => {
           const uri = file ? vscode.Uri.joinPath(folder.uri, file) : undefined;
           const parent = controller.createTestItem(`${ws}\u0000file:${file}`, file || "(no file)", uri);
@@ -324,9 +328,17 @@ export function activate(context: vscode.ExtensionContext): void {
         });
         const root = controller.createTestItem(`${ws}\u0000`, folder.name, folder.uri);
         root.children.replace(files);
-        controller.items.add(root);
+        roots.set(folder.uri.fsPath, root);
       });
     }
+    const open = new Set(folders.map((f) => f.uri.fsPath));
+    for (const [path, root] of roots) {
+      if (open.has(path)) continue;
+      roots.delete(path);
+      const ws = root.id.slice(0, -1);
+      for (const id of [...known.keys()]) if (id.startsWith(`${ws}\u0000`)) known.delete(id);
+    }
+    controller.items.replace([...roots.values()]);
   }
   controller.resolveHandler = async (item) => {
     if (!item) await loadTests(false);
@@ -355,24 +367,36 @@ export function activate(context: vscode.ExtensionContext): void {
       run.started(item);
       byWs.set(k.ws, [...(byWs.get(k.ws) ?? []), k.test.id]);
     }
+    // How each folder's run ended: only a finished job has results of its own to report.
+    const ended = new Map<string, string>();
     for (const [ws, ids] of byWs) {
-      await ask(async (client) => {
+      const state = await ask(async (client) => {
         const job = (
           await client.POST("/api/v1/ws/{ws}/tests/run", { params: { path: { ws } }, body: { test_ids: ids } })
         ).data?.job_id;
-        if (typeof job !== "string") return;
+        if (typeof job !== "string") return "failed";
         const stop = token.onCancellationRequested(() => {
           void client.POST("/api/v1/ws/{ws}/jobs/{job_id}/cancel", { params: { path: { ws, job_id: job } } });
         });
-        await connection.waitForJob(client, ws, job);
-        stop.dispose();
+        try {
+          return await connection.waitForJob(client, ws, job);
+        } finally {
+          stop.dispose();
+        }
       });
+      ended.set(ws, state ?? "failed");
     }
     await loadTests(false);
-    for (const ids of byWs.values()) {
+    for (const [ws, ids] of byWs) {
+      const state = ended.get(ws);
       for (const id of ids) {
-        const k = [...known.values()].find((v) => v.test.id === id);
+        const k = known.get(`${ws}\u0000${id}`);
         if (!k) continue;
+        if (state !== "done") {
+          const why = state === "cancelled" ? "The run was cancelled." : "The run failed; see Index status.";
+          run.errored(k.item, new vscode.TestMessage(why));
+          continue;
+        }
         const message = new vscode.TestMessage(k.test.collect_error ?? k.test.last_message ?? "");
         const took = k.test.last_duration_ms ?? undefined;
         const result = outcome(k.test);
@@ -398,7 +422,9 @@ export function activate(context: vscode.ExtensionContext): void {
       ];
       const kept = serverEnv(process.env);
       const env = Object.fromEntries(Object.keys(process.env).map((k) => [k, kept[k] ?? null]));
-      return [new vscode.McpStdioServerDefinition("Code-Ithax", program, [...first, "mcp"], env)];
+      const def = new vscode.McpStdioServerDefinition("Code-Ithax", program, [...first, "mcp"], env);
+      def.cwd = vscode.Uri.file(homedir()); // never the project's folder (ADR-18), as when starting the server
+      return [def];
     },
   });
 

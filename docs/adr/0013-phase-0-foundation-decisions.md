@@ -2080,7 +2080,10 @@ history is slow, so it cannot be redone on every request, and it must not run th
   that was read (else it is put back, never over a newer lock, and the taker waits). The starter gives
   the lock up when its wait ends, whether a server answered or not. A window that cannot take the
   lock waits for the discovery file and never starts a server itself; if the starter fails, the next
-  request tries again. Gutter marks (VSC-03), per open editor, on opening and after every index pass,
+  request tries again. One race is left: while a taker has a fresh lock aside, a third window can
+  create its own lock, and the fresh lock's starter then loses it while still starting; that needs
+  three windows within milliseconds, and the cost is one extra server that finds the port taken.
+  Gutter marks (VSC-03), per open editor, on opening and after every index pass,
   save or change of the setting: a coloured dot at each function, method and class's first line from
   `GET /tests/status` (failing, passing, not run), its open notes counted at the end of that line, and
   a warning bar on each statement line no test reaches (`GET /tests/unreached?prefix=<file>`, from the
@@ -2099,12 +2102,15 @@ history is slow, so it cannot be redone on every request, and it must not run th
   code, and the view's Refresh asks the server to discover again (`POST /tests/discover`, which needs
   the folder trusted). A run sends the chosen tests to `POST /tests/run`, cancels the job when the user
   stops it, and reports each test's stored result (passed, failed with its message, skipped, errored
-  for a broken file or no result). VS Code's agents get the MCP server (VSC-09) through
+  for a broken file or no result), looked up in the test's own folder; when a folder's run job did not
+  finish (refused, failed or cancelled) its tests are reported errored rather than with an older
+  run's result. A folder that leaves the workspace leaves the view. VS Code's agents get the MCP server (VSC-09) through
   `mcpServerDefinitionProviders`: `codeithax mcp` over stdio, the program from the user's own
-  `codeithax.server.command`, with every editor variable but those `serverEnv` keeps set to null, so
-  the editor's tokens do not reach it; `codeithax.mcp.enabled` withdraws it. Tools that run code or
+  `codeithax.server.command`, started in the user's home folder (never the project's, ADR-18), with
+  every editor variable but those `serverEnv` keeps set to null, so the editor's tokens do not reach it; `codeithax.mcp.enabled` withdraws it. Tools that run code or
   write notes stay behind the server's agent policy (ADR-37). Rules out: discovery started by opening
-  the view, and an MCP server reached with the editor's whole environment.
+  the view, an MCP server reached with the editor's whole environment or started in the project, and
+  one folder's results shown on another folder's tests.
 
 ## ADR-62 A failed or cancelled job is retried as a new job through the start it came from
 

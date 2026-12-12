@@ -115,6 +115,7 @@ export class McpStdioServerDefinition {
     readonly args: string[],
     readonly env: Record<string, string | null>,
   ) {}
+  cwd?: Uri;
 }
 
 /** What the extension registered and showed, for tests to drive and read. */
