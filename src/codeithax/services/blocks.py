@@ -525,6 +525,13 @@ def export_case(ws: Workspace, case_id: str, job_id: str | None, path: str | Non
     return out
 
 
+_SANITIZE_NOTES = {
+    "build_failed": "the sanitized build failed (no sanitizer runtime for this compiler?)",
+    "memory": "the sanitized run went over the memory limit (the sanitizers use more memory)",
+    "timeout": "the sanitized run went over the time limit",
+}
+
+
 def _sanitized(ws: Workspace, ctx: JobContext, cpp: CppBlock, lim: Limits, crashed: dict[str, Any]) -> dict[str, Any]:
     """A crash run again built with the sanitizers (ADR-68): their report is the error, with the stack
     traced as a pasted report is (ADR-50). The first answer stands, with ``sanitized`` false, when the
@@ -535,8 +542,9 @@ def _sanitized(ws: Workspace, ctx: JobContext, cpp: CppBlock, lim: Limits, crash
         return again
     report = again.get("stderr", "")
     found = cpp_errors.parse(report) if again["status"] != "build_failed" else None
-    if found is None:
-        return {**crashed, "sanitized": False}
+    if found is None:  # why there is no report, so a false is not read as "the sanitizers saw nothing" (#249 review)
+        note = _SANITIZE_NOTES.get(again["status"], "the sanitized run printed no sanitizer report")
+        return {**crashed, "sanitized": False, "sanitize_note": note}
     error = {"phase": "call", "type": found.type, "message": found.message, "traceback": report}
     return {**crashed, "stderr": report, "error": error, "sanitized": True}
 
