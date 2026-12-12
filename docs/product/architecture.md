@@ -359,6 +359,7 @@ If no step matches with confidence, the note's state becomes needs\_review. It i
 - **Live edits.** On request, each file under a prefix that HEAD holds or the index reads is compared with HEAD's blob by git blob id (no `git status`, which can run filters); a changed file's two versions are parsed and compared as the walker compares a commit, giving per-symbol uncommitted changes. Nothing is stored (ADR-54).
 - **Diffs.** A symbol diff takes the symbol's text at two revisions (HEAD, HEAD~N or a commit id; or the working folder), found by its ID or the IDs its timeline had before, and diffs just those lines (difflib, unified). difftastic is not used for now (ADR-54).
 - **Hotspots.** On request, a symbol's changes over the newest N walked commits (renames and moves counted toward its current ID) multiplied by its lines now give a hotspot score; branch count is not used yet (ADR-55).
+- **Graph changes.** On request, only files that differ between two versions are parsed on both sides; their references and imports, keyed by source symbol, kind and target (resolved in the file or by a unique name in today's index), are compared, renamed symbols read under their new ID (ADR-56).
 - **Impact.** For a diff, map changed lines to symbols, then walk callers (depth limit) and collect linked tests.
 
 ### Block runner
@@ -441,6 +442,7 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/symbol/blocks?id= | A symbol's inner blocks in source order, each with its block path (`if[2]/for[1]`), kind and first and last line, read from the file now: what a note on a block can be put on (ADR-49 addendum) |
 | GET, PUT /ws/{ws}/notes/sharing, POST /ws/{ws}/notes/sync | Git sharing of notes as `.codeithax/notes/<id>.json`: read or set the setting (`enabled`; turning it on syncs at once), and read a pull now, deleting notes whose files it removed (counts `read`, `written`, `deleted`, `skipped`, `missing`; `note.deleted` event; notes read from files publish `note.updated`) (NOTE-04, ADR-46) |
 | POST /ws/{ws}/history/walk?limit=, GET /ws/{ws}/history?id=&limit= | Read commits not read before into per-symbol changes, as a `history.walk` job (no trust needed); one symbol's timeline, newest first, followed back past renames and moves, with `walked` (commits read so far) (ADR-38; MCP `walk_history`, `get_history`) |
+| GET /ws/{ws}/history/graph?from_rev=&to_rev=&prefix=&limit= | Edges added and removed between two versions (`to_rev` "working": the working folder), with `files`, `total`, `truncated` (ADR-56; MCP `graph_changes`) |
 | GET /ws/{ws}/history/hotspots?commits=&prefix=&limit= | Symbols scored by changes in the window times lines now, with churn and last change, and `walked` (ADR-55; MCP `hotspots`) |
 | GET /ws/{ws}/history/uncommitted?prefix=&limit=, GET /ws/{ws}/history/diff?id=&from_rev=&to_rev= | Per-symbol changes in the working folder since HEAD (`head`, `files`, `total`, `truncated`, items); a symbol's text at two versions and their line diff (ADR-54; MCP `uncommitted_changes`, `diff_symbol`) |
 | POST /ws/{ws}/impact | Impact for a symbol or a diff |

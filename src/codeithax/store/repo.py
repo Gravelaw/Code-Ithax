@@ -1350,8 +1350,9 @@ class Store:
             return {r[0] for r in c.execute("SELECT rev FROM history_commits")}
 
     def walked_count(self) -> int:
-        with self.tx() as c:
-            return int(c.execute("SELECT COUNT(*) FROM history_commits").fetchone()[0])
+        """Commits the history walker has read; on the read connection, inside the caller's snapshot if
+        there is one, so it agrees with the history rows read in it (#206 review)."""
+        return int(self._read("SELECT COUNT(*) FROM history_commits")[0][0])
 
     def record_history(
         self,
@@ -1412,6 +1413,19 @@ class Store:
                 (commits,),
             ).fetchall()
         return [(int(r[0]), r[1], r[2], r[3], r[4], int(r[5])) for r in rows]
+
+    def ids_named(self, names: Collection[str]) -> dict[str, list[str]]:
+        """The IDs of indexed symbols with each of ``names`` as their name (imports left out), by name."""
+        rows = self._read(
+            """SELECT n.s, si.s FROM idx.symbols sy JOIN idx.strs n ON n.id=sy.name_sid
+               JOIN idx.strs si ON si.id=sy.sid
+               WHERE n.s IN (SELECT value FROM json_each(?)) AND sy.kind != ?""",
+            (json.dumps(sorted(names)), int(SymbolKind.IMPORT)),
+        )
+        out: dict[str, list[str]] = {}
+        for name, sid in rows:
+            out.setdefault(name, []).append(sid)
+        return out
 
     def symbols_by_id(self, ids: Collection[str]) -> list[SymbolRow]:
         """The indexed symbols among ``ids``; IDs no longer in the index are left out."""

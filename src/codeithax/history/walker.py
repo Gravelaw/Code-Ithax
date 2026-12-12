@@ -19,7 +19,7 @@ from pathlib import Path
 
 from codeithax.core.ids import SymbolIdError, make_id
 from codeithax.core.logging import get_logger
-from codeithax.core.models import Definition, SymbolKind
+from codeithax.core.models import Definition, FileFacts, SymbolKind
 from codeithax.history.source import CommitInfo, GitSource, HistoryError, open_source
 from codeithax.index.ignore import IgnoreRules
 from codeithax.index.indexer import adapter_for
@@ -187,6 +187,11 @@ def symbols_of(rel: str, src: bytes, ad: LanguageAdapter) -> dict[str, _Sym] | N
     except Exception:  # adapters must not raise; one bad file never stops the walk
         log.exception("history: %s failed on a version of %s", type(ad).__name__, rel)
         return None
+    return symbols_from(facts, rel, src)
+
+
+def symbols_from(facts: FileFacts, rel: str, src: bytes) -> dict[str, _Sym]:
+    """The tracked symbols of one version of a file, from the facts an adapter extracted from it."""
     lines = src.decode("utf-8", "replace").splitlines()
     out: dict[str, _Sym] = {}
     for d in facts.definitions:

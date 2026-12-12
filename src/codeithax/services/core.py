@@ -1088,6 +1088,14 @@ class Services:
         with ws.store.snapshot():
             return history.hotspots(ws, commits, path_prefix, limit)
 
+    def graph_changes(
+        self, wid: str, from_rev: str = "HEAD~1", to_rev: str = "HEAD", path_prefix: str = "", limit: int = 1000
+    ) -> dict[str, Any]:
+        """Edges added and removed between two versions (HIST-06, ADR-56); ``to_rev`` "working" is the
+        working folder."""
+        # no snapshot around it: the git reads and parsing would hold the store's read lock (#208 review)
+        return history.graph_changes(self.workspaces.get(wid), from_rev, to_rev, path_prefix, limit)
+
     def uncommitted_changes(self, wid: str, path_prefix: str = "", limit: int = 1000) -> dict[str, Any]:
         """What the working folder changed against HEAD, per symbol (HIST-02, ADR-54)."""
         return history.uncommitted(self.workspaces.get(wid), path_prefix, limit)
