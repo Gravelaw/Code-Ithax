@@ -69,8 +69,10 @@ CALC = """export function add(a, b) {
   return a + b;
 }
 
-export function chat(n) {
+export async function chat(n) {
   console.log("n is", n);
+  process.stdout.write(Buffer.from("buf\\n"));
+  await new Promise((done) => process.stdout.write("", done));  // #241 review: the callback is called
   process.stderr.write("raw\\n");
   console.trace("here");
   return n;
@@ -116,7 +118,12 @@ export class Box {
 }
 """
 # The same in CommonJS, as a Jest project with no transform has it.
-CALC_CJS = CALC.replace("export function", "function").replace("export class", "class").replace("export const", "const")
+CALC_CJS = (
+    CALC.replace("export async function", "async function")
+    .replace("export function", "function")
+    .replace("export class", "class")
+    .replace("export const", "const")
+)
 CALC_CJS += "\nmodule.exports = { add, chat, loud, tools, odd, fail, Box };\n"
 
 
@@ -191,7 +198,7 @@ def test_blocks_run_in_the_projects_runner(
     bins = [p for p in seen_run["path"].split(os.pathsep) if p.endswith(".bin")]  # nearest first (TEST-08)
     assert bins == [str(root / "web" / "node_modules" / ".bin"), str(root / "node_modules" / ".bin")], bins
     chat = _run(services, wid, "js:web/src/calc.js:chat", inputs={"args": [7]})
-    assert (chat["stdout"], chat["value"]["json"]) == ("n is 7\n", 7), chat
+    assert (chat["stdout"], chat["value"]["json"]) == ("n is 7\nbuf\n", 7), chat
     assert chat["stderr"].startswith("raw\nTrace: here\n    at "), chat  # #241 review: as Node's console has it
     loud = _run(services, wid, "js:web/src/calc.js:loud")  # #241 review: the block's output is capped
     assert loud["value"]["json"] == 1 and len(loud["stdout"]) == runner_blocks.MAX_OUTPUT, len(loud["stdout"])
@@ -408,7 +415,33 @@ def test_cases_export_as_tests_for_the_runner(
     custom = services.export_block_case(wid, case_ids[0], job_id=jobs[0], path="web/test/sum.test.js", write=True)
     assert ('"../src/calc.js"' in custom["text"]) and custom["written"]
     paths.append(custom["path"])
+    if package == "jest":  # #241 review: module.exports that is the class or the function itself
+        (root / "web" / "src" / "solo.js").write_text(
+            "class Solo {\n  constructor(n) {\n    this.n = n;\n  }\n  twice() {\n    return this.n * 2;\n  }\n}\n"
+            "module.exports = Solo;\n"
+        )
+        (root / "web" / "src" / "one.js").write_text("module.exports = function one(n) {\n  return n + 1;\n};\n")
+        for rel, qualname, method, given, want in [
+            ("web/src/solo.js", "Solo.twice", True, {"init_args": [4]}, 8),
+            ("web/src/one.js", "one", False, {"args": [1]}, 2),
+        ]:
+            text = js_export.test_text(
+                package, rel, rel[:-3] + ".x.test.js", qualname, method, given, {"returns": want}, "c", "x"
+            )
+            (root / (rel[:-3] + ".x.test.js")).write_text(text)
+            paths.append(rel[:-3] + ".x.test.js")
     entry = root / "node_modules" / package / "bin" / "run.mjs"
+    # #241 review: a raise test fails when the block is gone, though the lookup would raise the same type
+    gone = js_export.test_text(
+        package, "web/src/calc.js", "web/src/gone.test.js", "gone", False, {}, {"raises": "TypeError"}, "g", "x"
+    )
+    (root / "web" / "src" / "gone.test.js").write_text(gone)
+    argv = (
+        ["run", "src/gone.test.js"] if package == "vitest" else ["--runTestsByPath", str(root / "web/src/gone.test.js")]
+    )
+    env = {**os.environ, "SEEN_ARGS": str(tmp_path / "seen.json")}
+    res = subprocess.run([NODE or "node", str(entry), *argv], cwd=root / "web", env=env, capture_output=True, text=True)
+    assert res.returncode != 0 and "gone is not exported" in res.stderr, res.stdout + res.stderr
     for rel in paths:
         argv = ["run", rel[len("web/") :]] if package == "vitest" else ["--runTestsByPath", str(root / rel)]
         env = {**os.environ, "SEEN_ARGS": str(tmp_path / "seen.json")}

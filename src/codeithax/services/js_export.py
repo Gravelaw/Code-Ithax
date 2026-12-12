@@ -22,22 +22,26 @@ TEST_SUFFIX = {
 }  # fmt: skip
 JS_TEST_NAME = re.compile(r".+\.(test|spec)\.(c|m)?[jt]sx?$")
 
-_PICK = (
-    "const pick = (m, n) =>\n"
-    '  Object.hasOwn(m, n) && n !== "default" ? m[n] : m.default?.name === n ? m.default : m.default[n];'
-)
+# The harness's `exported` (ADR-59): a named export, the default export by its function's name, or a
+# property of the default export (module.exports); else the harness's ReferenceError (#241 review).
+_EXPORTED = """const exported = (ns, name) => {
+  if (Object.hasOwn(ns, name) && name !== "default") return ns[name];
+  const d = ns.default;
+  if (typeof d === "function" && d.name === name) return d;
+  if (d !== null && (typeof d === "object" || typeof d === "function") && Object.hasOwn(d, name)) return d[name];
+  throw new ReferenceError(`${name} is not exported by this file, so it cannot be reached to run`);
+};"""
 # What the harness calls a raised value's type (#241 review): an Error's name, else its constructor's.
 _TYPE = (
     "const typeOf = (v) =>\n"
     '  v instanceof Error && v.name ? v.name : v === null ? "null" : typeof v !== "object" && typeof v !== "function"\n'
     '    ? typeof v : v.constructor?.name || (typeof v === "function" ? "Function" : "Object");'
 )
-# How the harness reaches a method's member: a getter is read, a method called, an own field called only
-# when it is a function; a static member is the class's own (#241 review).
-_MEMBER = """const member = (Owner, name, init, args) => {
-  if (Object.hasOwn(Owner, name)) {
-    return typeof Owner[name] === "function" ? Owner[name](...args) : Owner[name];
-  }
+# How the harness reaches a member, before the call (its import and init phases): a static member on the
+# class; on an instance, a getter is read, a method called, an own field called only when it is a function.
+# `prepare` builds the instance; `run` is the call phase, the only part a raise test checks (#241 review).
+_MEMBER = """const prepare = (Owner, name, init, method) => {
+  if (!method || typeof Owner !== "function" || Object.hasOwn(Owner, name)) return { on: Owner, how: "own" };
   let how = "field";
   for (let p = Owner.prototype; p && p !== Object.prototype; p = Object.getPrototypeOf(p)) {
     const d = Object.getOwnPropertyDescriptor(p, name);
@@ -46,11 +50,14 @@ _MEMBER = """const member = (Owner, name, init, args) => {
     break;
   }
   if (how === "none") throw new ReferenceError(`${name} is no method or getter of ${Owner.name}, so it cannot be run`);
-  const on = new Owner(...init);
+  return { on: new Owner(...init), how };
+};
+const run = ({ on, how }, name, args) => {
+  if (how === "get") return on[name];
   if (how === "field" && typeof on[name] !== "function") {
-    throw new ReferenceError(`${name} is no method or getter of ${Owner.name}, so it cannot be run`);
+    throw new ReferenceError(`${name} is no method or getter of ${on.constructor.name}, so it cannot be run`);
   }
-  return how === "get" ? on[name] : on[name](...args);
+  return typeof on[name] === "function" ? on[name](...args) : on[name];
 };"""
 
 
@@ -89,22 +96,18 @@ def test_text(
     ]
     if framework == "vitest":
         lines.append('import { expect, test } from "vitest";')
-    lines.append(f"const mod = require({spec});" if cjs else f"import * as mod from {spec};")
-    lines += [_PICK, *([_TYPE] if "raises" in expect else []), ""]
-    owner = f"pick(mod, {json.dumps(top)})"
-    for part in rest[:-1]:
-        owner += f"[{json.dumps(part)}]"
+    # A required CommonJS file is its module.exports, which an import() would give as the default export.
+    lines.append(f"const ns = {{ default: require({spec}) }};" if cjs else f"import * as ns from {spec};")
+    lines += [_EXPORTED, *([_TYPE] if "raises" in expect else []), *([_MEMBER] if rest else []), ""]
+    reach = [f"  const top = exported(ns, {json.dumps(top)});"]
     if not rest:
-        call = f"{owner}({args})"
+        call = f"top({args})"
     else:
-        last = json.dumps(rest[-1])
-        if method:
-            lines += [_MEMBER, ""]
-            call = f"member({owner}, {last}, [{init}], [{args}])"
-        else:  # a function reached through an object: called on it, or read when it is no function
-            lines += [f"const Owner = {owner};", ""]
-            call = f'(typeof Owner[{last}] === "function" ? Owner[{last}]({args}) : Owner[{last}])'
+        owner = "top" + "".join(f"[{json.dumps(part)}]" for part in rest[:-1])
+        reach.append(f"  const at = prepare({owner}, {json.dumps(rest[-1])}, [{init}], {json.dumps(method)});")
+        call = f"run(at, {json.dumps(rest[-1])}, [{args}])"
     lines.append(f"test({json.dumps(case_name)}, async () => {{")
+    lines += reach
     if "raises" in expect:
         lines += [
             "  let raised;",

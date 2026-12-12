@@ -151,6 +151,7 @@ def scratch_test(framework: str, block: PyBlock, result: Path, timeout_ms: int) 
     head.append("// Written by Code-Ithax to run one block, and removed when the run ends (ADR-64).")
     if framework == "vitest":
         head += ['import { writeFileSync } from "node:fs";', 'import { format, inspect } from "node:util";']
+        head.append('import { Buffer } from "node:buffer";')  # a DOM environment may have no global Buffer
         head.append('import { test } from "vitest";')
         body = ["  const load = (m) => import(m);"]
     else:
@@ -159,6 +160,7 @@ def scratch_test(framework: str, block: PyBlock, result: Path, timeout_ms: int) 
             '  const load = (m) => (typeof require === "function" ? Promise.resolve(require(m)) : import(m));',
             '  const { writeFileSync } = await load("node:fs");',
             '  const { format } = await load("node:util");',
+            '  const { Buffer } = await load("node:buffer");',
             '  ({ inspect } = await load("node:util"));',
         ]
     # The block's own output, kept apart from the runner's reporter (#239 review): console calls and
@@ -177,8 +179,16 @@ def scratch_test(framework: str, block: PyBlock, result: Path, timeout_ms: int) 
         '  put(console, "assert", (ok, ...a) => {',
         '    if (!ok) add("stderr", `Assertion failed${a.length ? ": " + format(...a) : ""}\\n`);',
         "  });",
-        '  put(process.stdout, "write", (c) => { add("stdout", String(c)); return true; });',
-        '  put(process.stderr, "write", (c) => { add("stderr", String(c)); return true; });',
+        # a stream's write: Buffers decoded, and a callback given last called as the stream would (#241 review)
+        "  const writer = (k) => (c, ...rest) => {",
+        '    const enc = typeof rest[0] === "string" ? rest[0] : "utf8";',
+        '    add(k, typeof c === "string" ? c : Buffer.from(c.buffer ?? c, c.byteOffset, c.byteLength).toString(enc));',
+        '    const done = rest.find((r) => typeof r === "function");',
+        "    if (done) queueMicrotask(() => done());",
+        "    return true;",
+        "  };",
+        '  put(process.stdout, "write", writer("stdout"));',
+        '  put(process.stderr, "write", writer("stderr"));',
         "  let out;",
         "  try {",
         f"    out = await call({json.dumps(req)}, () => load({spec}), ours);",
