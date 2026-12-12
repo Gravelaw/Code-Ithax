@@ -140,11 +140,11 @@ describe("Jobs screen", () => {
     expect(await within(inspector).findByText(/retried already, or a job of its kind is running/)).toBeTruthy();
   });
 
-  it("says when the asked job is not among the last 50, and links the running job from the status line", async () => {
+  it("says when the asked job is not among the 50 newest jobs, and links the running job from the status line", async () => {
     const user = userEvent.setup();
     const { history, sockets } = setup("/jobs?job=gone");
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    expect(await within(inspector).findByText("This job is not among the last 50.")).toBeTruthy();
+    expect(await within(inspector).findByText("This job is not among the 50 newest jobs.")).toBeTruthy();
     await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
     sockets[0]?.emit({
       seq: 1,
