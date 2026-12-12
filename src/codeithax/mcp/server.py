@@ -97,13 +97,14 @@ class RemoteBackend:
         "list_notes": ("GET", "/api/v1/ws/{workspace}/notes"),
         "agent_run_tests": ("POST", "/api/v1/ws/{workspace}/tests/agent-run"),
         "agent_add_note": ("POST", "/api/v1/ws/{workspace}/notes/agent-add"),
+        "agent_run_block": ("POST", "/api/v1/ws/{workspace}/blocks/agent-run"),
         "trace_error": ("POST", "/api/v1/ws/{workspace}/errors"),
         "error_suspects": ("GET", "/api/v1/ws/{workspace}/errors/{error_id}/suspects"),
         "error_graph": ("GET", "/api/v1/ws/{workspace}/errors/{error_id}/graph"),
     }
     # Methods whose arguments go in a JSON body (test ids may hold commas).
     BODY: ClassVar[frozenset[str]] = frozenset(
-        {"agent_run_tests", "agent_add_note", "trace_error", "impact", "query_graph"}
+        {"agent_run_tests", "agent_add_note", "agent_run_block", "trace_error", "impact", "query_graph"}
     )
     QUERY_NAMES: ClassVar[dict[str, str]] = {
         "query": "q",
@@ -681,6 +682,36 @@ def build_mcp(backend: Backend) -> MCPServer:
     ) -> Any:
         return await backend.call(
             "agent_add_note", workspace=workspace, symbol_id=symbol_id, body=body, tags=tags, approval_id=approval_id
+        )
+
+    @mcp.tool(
+        description="Run one Python function or method with JSON inputs (args, kwargs, and init_args, "
+        "init_kwargs to build a method's instance), or a saved case's (case_id), in the project's own "
+        "interpreter under a time and memory limit (timeout_s, default 10; max_rss_mb, default 512). It "
+        "runs any project code, so it is off unless the user turns it on for the folder; when off the "
+        "answer is policy_denied. By default once on, the user must allow each call in Code-Ithax: the "
+        "answer is state 'pending' with an approval_id; tell the user, and once they allow it call "
+        "run_block again with the same arguments and that approval_id. 'started' gives a job_id: poll "
+        "job_status for the value returned, stdout, stderr and any traceback."
+    )
+    async def run_block(
+        workspace: str,
+        symbol_id: str,
+        inputs: dict[str, Any] | None = None,
+        case_id: str | None = None,
+        timeout_s: float | None = None,
+        max_rss_mb: int | None = None,
+        approval_id: str | None = None,
+    ) -> Any:
+        return await backend.call(
+            "agent_run_block",
+            workspace=workspace,
+            symbol_id=symbol_id,
+            inputs=inputs,
+            case_id=case_id,
+            timeout_s=timeout_s,
+            max_rss_mb=max_rss_mb,
+            approval_id=approval_id,
         )
 
     @mcp.tool(

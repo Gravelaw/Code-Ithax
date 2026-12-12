@@ -19,7 +19,7 @@ _SECRET_PATTERNS = [
     # Error text and logs (TRACE-11): bearer tokens first, so "Authorization: Bearer x" loses both words.
     re.compile(r"(?i)(?<=\bbearer )[A-Za-z0-9._~+/-]{8,}=*"),
     re.compile(
-        r"(?i)(api[_-]?key|token|secret|passw(?:or)?d|authorization)(\s*[=:]\s*[\"']?|\"\s*:\s*\")([^\s\"',;]{6,})"
+        r"(?i)(api[_-]?key|token|secret|passw(?:or)?d|authorization)(\s*[=:]\s*[\"']?|[\"']\s*:\s*[\"'])([^\s\"',;]{6,})"
     ),
     re.compile(r"\b(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16})\b"),
     # JWTs, Slack tokens, a URL's user:password, private keys.

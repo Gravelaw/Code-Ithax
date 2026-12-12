@@ -36,6 +36,8 @@ def test_event_bus_since() -> None:
 def test_redaction() -> None:
     assert "abc123secret" not in redact("api_key=abc123secret")
     assert "sk-" not in redact("token sk-ABCDEFGHIJKLMNOPQRSTUV")
+    assert redact("{'password': 'hunter2xyz'}") == "{'password': '[redacted]'}"  # a Python dict's repr
+    assert redact('{"token": "abcdefgh1"}') == '{"token": "[redacted]"}'
 
 
 def test_logs_are_json_and_redacted(tmp_path: Path) -> None:

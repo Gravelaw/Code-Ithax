@@ -1100,6 +1100,60 @@ class Services:
         ws.store.log_agent_activity(client, "add_note", json.dumps(args, sort_keys=True), f"note {note['id']}{how}")
         return {"state": "added", "note": note}
 
+    def agent_run_block(
+        self,
+        wid: str,
+        symbol_id: str,
+        inputs: dict[str, Any] | None = None,
+        case_id: str | None = None,
+        timeout_s: float | None = None,
+        max_rss_mb: int | None = None,
+        approval_id: str | None = None,
+        client: str = "mcp",
+    ) -> dict[str, Any]:
+        """An agent's block run (MCP run_block) under the folder's agent policy (ADR-58): off (``deny``)
+        until the user sets ``ask`` or ``allow`` for the folder. Under ``ask`` the user allows the exact
+        call (symbol, inputs with a case's filled in, limits) in the UI; the agent calls again with the
+        ``approval_id``. Starts a ``blocks.run`` job tagged ``started_by=agent``."""
+        ws = self.workspaces.get(wid)
+        approvals.refuse_if_denied(
+            ws, client, "run_block", {"symbol_id": symbol_id, "inputs": inputs, "case_id": case_id}
+        )
+        ws.require_trust("Running a block")
+        self._check_id(symbol_id)
+        if case_id is not None:
+            case = blocks.get_case(ws, case_id)
+            if inputs is not None or case["symbol_id"] != symbol_id:
+                raise CodeIthaxError("bad_request", "give inputs or the case of this symbol, not both")
+            inputs = case["inputs"]
+        given, lim = blocks.inputs(inputs), blocks.limits(timeout_s, max_rss_mb)
+        blocks.target(ws, symbol_id)
+        request = {
+            "symbol_id": symbol_id, "inputs": given, "timeout_s": lim.timeout_s, "max_rss_mb": lim.max_rss_mb,
+        }  # fmt: skip
+        go = approvals.gate(ws, self.bus, client, "run_block", request, lambda: request, approval_id)
+        if not isinstance(go, approvals.Go):
+            return {"state": "pending", "approval_id": go["id"], "detail": "waiting for the user to allow it"}
+        args = go.arguments
+        try:
+            job_id = str(
+                self.start_block_run(
+                    wid, args["symbol_id"], args["inputs"], None, args["timeout_s"], args["max_rss_mb"], "agent"
+                )["job_id"]
+            )
+        except Exception as e:
+            stale = isinstance(e, CodeIthaxError) and e.code in {"not_found", "bad_request"}
+            if not stale:  # a retry may start it: the user's yes is given back
+                approvals.restore(ws, go)
+            elif go.approval_id and isinstance(e, CodeIthaxError):  # the allowed block is gone
+                e.detail = f"{e.detail}; ask again without approval_id"
+            why = e.code if isinstance(e, CodeIthaxError) else type(e).__name__
+            ws.store.log_agent_activity(client, "run_block", json.dumps(args, sort_keys=True), f"not started: {why}")
+            raise
+        how = f" with approval {go.approval_id}" if go.approval_id else ""
+        ws.store.log_agent_activity(client, "run_block", json.dumps(args, sort_keys=True), f"job {job_id}{how}")
+        return {"state": "started", "job_id": job_id}
+
     def list_approvals(self, wid: str, state: str | None = None, limit: int = 100) -> dict[str, Any]:
         """Agent requests waiting for, or given, the user's answer (ADR-37), newest first."""
         return approvals.listing(self.workspaces.get(wid), state, limit)

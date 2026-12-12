@@ -30,6 +30,16 @@ def test_policy_defaults_to_ask_and_the_nearest_folder_wins(tmp_path: Path) -> N
         set_policy(inner, "run_tests", "always")
 
 
+def test_run_block_is_off_until_the_user_turns_it_on(tmp_path: Path) -> None:
+    """ADR-58: calling any function is off by default; a folder's setting turns it on, and removing the
+    setting turns it off again."""
+    assert policy_for(tmp_path, "run_block") == "deny"
+    set_policy(tmp_path, "run_block", "ask")
+    assert policy_for(tmp_path / "inner", "run_block") == "ask" and policy_for(tmp_path, "run_tests") == "ask"
+    set_policy(tmp_path, "run_block", None)
+    assert policy_for(tmp_path, "run_block") == "deny"
+
+
 def test_policy_file_with_bad_entries_falls_back_to_ask(tmp_path: Path) -> None:
     from codeithax.core.paths import home
 
@@ -48,6 +58,7 @@ def test_policy_command_sets_and_shows(tmp_path: Path, capsys: pytest.CaptureFix
         "folder": str(tmp_path.resolve()),
         "run_tests": "allow",
         "add_note": "ask",
+        "run_block": "deny",
     }
     assert main(["policy", str(tmp_path), "allow", "--tool", "add_note"]) == 0
     assert json.loads(capsys.readouterr().out)["add_note"] == "allow"
