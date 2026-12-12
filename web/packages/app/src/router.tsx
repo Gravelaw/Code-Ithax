@@ -5,6 +5,7 @@ import { ExplorerScreen } from "@codeithax/ui-core/views/Explorer.tsx";
 import { FlowsScreen } from "@codeithax/ui-core/views/Flows.tsx";
 import { ImpactScreen } from "@codeithax/ui-core/views/Impact.tsx";
 import { IndexStatusScreen } from "@codeithax/ui-core/views/IndexStatus.tsx";
+import { JobsScreen } from "@codeithax/ui-core/views/Jobs.tsx";
 import { NotesScreen } from "@codeithax/ui-core/views/Notes.tsx";
 import { OverviewScreen } from "@codeithax/ui-core/views/Overview.tsx";
 import { StatsScreen } from "@codeithax/ui-core/views/Stats.tsx";
@@ -90,6 +91,13 @@ const errors = createRoute({
     typeof s.error === "string" ? { error: s.error } : {},
 });
 const indexStatus = createRoute({ getParentRoute: () => root, path: "/index-status", component: IndexStatusScreen });
+const jobs = createRoute({
+  getParentRoute: () => root,
+  path: "/jobs",
+  component: JobsScreen,
+  // ?job=<id> is the job shown in the inspector.
+  validateSearch: (s: Record<string, unknown>): { job?: string } => (typeof s.job === "string" ? { job: s.job } : {}),
+});
 
 export const routeTree = root.addChildren([
   home,
@@ -104,6 +112,7 @@ export const routeTree = root.addChildren([
   notes,
   bookmarks,
   indexStatus,
+  jobs,
 ]);
 
 export function makeRouter(history?: RouterHistory) {
