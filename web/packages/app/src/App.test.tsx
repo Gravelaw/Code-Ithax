@@ -36,7 +36,7 @@ const SERVER: Routes = {
 afterEach(() => {
   cleanup();
   useTheme.getState().setChoice("system");
-  useTrail.setState({ trails: {} });
+  useTrail.setState({ trails: {}, shown: {} });
   localStorage.clear();
 });
 
@@ -263,10 +263,23 @@ describe("shell chrome", () => {
     expect((await within(nav).findByTitle("412 tests found")).textContent).toBe("412");
     expect((await within(nav).findByTitle("18 open notes")).textContent).toBe("18");
     const notes = asked.filter((u) => u.pathname === "/api/v1/ws/w1/notes");
-    expect(notes.map((u) => u.searchParams.get("status"))).toContain("open");
+    // Only the total: limit=0 sends no notes.
+    expect(notes.map((u) => `${u.searchParams.get("status")} ${u.searchParams.get("limit")}`)).toContain("open 0");
     expect(within(nav).getByRole("link", { name: "Overview" }).textContent).toBe("Overview");
     const marks = within(nav).getByRole("region", { name: "Bookmarks" });
     expect(within(marks).getByRole("link", { name: "TAX_RATES" })).toBeTruthy();
+  });
+
+  it("names no symbol in the location when the inspector finds it gone", async () => {
+    useTrail.setState({
+      trails: { w1: [{ id: "py:billing/old.py:gone", name: "gone", path: "billing/old.py" }] },
+    });
+    renderApp(
+      { ...CHROME, "/api/v1/ws/w1/symbol": [404, { title: "Not found", status: 404 }] },
+      "/explorer?symbol=py%3Abilling%2Fold.py%3Agone",
+    );
+    expect(await screen.findByText("This symbol is not in the index any more. Search again.")).toBeTruthy();
+    expect(screen.getByRole("navigation", { name: "Location" }).textContent).toBe("billing/Explorer");
   });
 
   it("leaves a zero count out", async () => {
@@ -293,12 +306,15 @@ describe("shell chrome", () => {
         .getAllByRole("link")
         .map((l) => l.textContent),
     ).toEqual(["compute_total", "checkout_view"]);
+    // A deep link has nothing of the app's to go back to.
+    expect((screen.getByRole("button", { name: "Back" }) as HTMLButtonElement).disabled).toBe(true);
     const status = screen.getByRole("contentinfo");
     expect(within(status).getByText("Filters")).toBeTruthy();
     await user.click(screen.getByRole("link", { name: /^Tests/ }));
     await waitFor(() => expect(location.textContent).toBe("billing/Tests"));
     // F moves to the filter bar on the Explorer only, so the hint goes elsewhere.
     expect(within(status).queryByText("Filters")).toBeNull();
+    expect((screen.getByRole("button", { name: "Back" }) as HTMLButtonElement).disabled).toBe(false);
     await user.click(screen.getByRole("button", { name: "Back" }));
     await waitFor(() => expect(location.textContent).toBe("billing/billing/invoice.py/compute_total"));
     await user.click(screen.getByRole("button", { name: "Forward" }));

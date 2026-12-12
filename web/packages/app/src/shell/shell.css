@@ -51,7 +51,11 @@
   font: inherit;
   cursor: pointer;
 }
-.cx-icon-button:hover {
+.cx-icon-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.cx-icon-button:hover:not(:disabled) {
   background: var(--hover);
   color: var(--text);
 }
@@ -549,4 +553,12 @@
 .cx-status-link:focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
+}
+.cx-crumb-ws {
+  color: var(--text-muted);
+  text-decoration: none;
+}
+.cx-crumb-ws:hover {
+  color: var(--text);
+  text-decoration: underline;
 }

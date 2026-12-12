@@ -26,6 +26,8 @@ const NAV = [
   { to: "/stats", label: "Project stats" },
   { to: "/index-status", label: "Index status" },
   { to: "/jobs", label: "Jobs" },
+  { to: "/workspaces", label: "Workspaces" },
+  { to: "/settings", label: "Settings" },
 ] as const;
 
 /** Rail lists: this many recent symbols and bookmarks; the status line's trail shows the last steps. */
@@ -53,7 +55,9 @@ function useCount(ws: string | undefined, what: Counted): number | undefined {
         return must((await api.GET("/api/v1/ws/{ws}/errors", { params: { path, query: { limit: 1 } } })).data).total;
       if (what === "tests")
         return must((await api.GET("/api/v1/ws/{ws}/tests", { params: { path, query: { limit: 1 } } })).data).total;
-      return must((await api.GET("/api/v1/ws/{ws}/notes", { params: { path, query: { status: "open" } } })).data).total;
+      return must(
+        (await api.GET("/api/v1/ws/{ws}/notes", { params: { path, query: { status: "open", limit: 0 } } })).data,
+      ).total;
     },
   });
   return q.data;
@@ -63,12 +67,13 @@ const visitLink = (v: Visit) => ({ to: "/explorer" as const, search: { symbol: v
 
 /** Where the person is: the workspace, then the open symbol's folders, file and name on the Explorer, or
  * the screen's name elsewhere. */
-function Location({ ws, trail }: { ws?: string; trail: Visit[] }) {
+function Location({ ws, wsId, trail }: { ws?: string; wsId: string; trail: Visit[] }) {
   const location = useRouterState({ select: (s) => s.location });
   const symbol = (location.search as { symbol?: unknown }).symbol;
   const screen = NAV.find((n) => location.pathname.startsWith(n.to))?.label;
+  const loaded = useTrail((t) => t.shown[wsId]);
   const shown =
-    typeof symbol === "string" && location.pathname === "/explorer"
+    typeof symbol === "string" && location.pathname === "/explorer" && loaded === symbol
       ? trail.findLast((v) => v.id === symbol)
       : undefined;
   const parts: ReactNode[] = [];
@@ -88,7 +93,11 @@ function Location({ ws, trail }: { ws?: string; trail: Visit[] }) {
   if (!ws && parts.length === 0) return null;
   return (
     <nav className="cx-crumbs" aria-label="Location">
-      {ws && <span className="cx-crumb-ws">{ws}</span>}
+      {ws && (
+        <Link to="/workspaces" className="cx-crumb-ws" title="Workspaces">
+          {ws}
+        </Link>
+      )}
       {parts.flatMap((p, i) => [
         // biome-ignore lint/suspicious/noArrayIndexKey: separators follow the fixed order of the parts
         <span key={`sep:${i}`} className="cx-crumb-sep" aria-hidden="true">
@@ -153,6 +162,9 @@ export function Shell() {
   const live = useWorkspaceLive(ws);
   const router = useRouter();
   const onExplorer = useRouterState({ select: (s) => s.location.pathname === "/explorer" });
+  // Read on every navigation (the location key changes), so Back turns on once there is a step to undo.
+  useRouterState({ select: (s) => s.location.state.key });
+  const canGoBack = router.history.canGoBack();
   const trail = useTrail((t) => (ws ? t.trails[ws.id] : undefined)) ?? [];
   const counts: Record<Counted, number | undefined> = {
     errors: useCount(ws?.id, "errors"),
@@ -202,6 +214,8 @@ export function Shell() {
             className="cx-icon-button"
             aria-label="Back"
             title="Back"
+            // Only within the app: on a fresh tab or a deep link there is nothing of ours to go back to.
+            disabled={!canGoBack}
             onClick={() => router.history.back()}
           >
             ←
@@ -218,7 +232,7 @@ export function Shell() {
         </span>
         <span className="cx-ws" title={ws?.root}>
           {ws ? (
-            <Location ws={ws.name} trail={trail} />
+            <Location ws={ws.name} wsId={ws.id} trail={trail} />
           ) : workspacesFailed ? (
             "Could not load the workspace list. Reload to try again."
           ) : workspacesLoaded ? (
