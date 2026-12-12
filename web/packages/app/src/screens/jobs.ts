@@ -6,14 +6,24 @@ const ENDED = ["done", "failed", "cancelled"];
 type JobState = { state: string; progress?: number; detail?: string | null; result?: Record<string, unknown> | null };
 
 /** Starts a workspace job and follows it by polling, so it works without the event stream too. */
-export function useJobRun(ws: string, start: () => Promise<unknown>, what: string, refresh: string[] = ["files"]) {
+export function useJobRun(
+  ws: string,
+  start: () => Promise<unknown>,
+  what: string,
+  refresh: string[] = ["files"],
+  onStarted?: (job: string) => void,
+) {
   const api = useApi();
   const client = useQueryClient();
   // Each start gets its own run number, so a reused job id never reads an old cached state.
   const [run, setRun] = useState<{ job: string; n: number }>();
   const begin = useMutation({
     mutationFn: start,
-    onSuccess: (data) => setRun((r) => ({ job: (data as { job_id: string }).job_id, n: (r?.n ?? 0) + 1 })),
+    onSuccess: (data) => {
+      const job = (data as { job_id: string }).job_id;
+      setRun((r) => ({ job, n: (r?.n ?? 0) + 1 }));
+      onStarted?.(job);
+    },
   });
   const state = useQuery({
     queryKey: ["job", ws, run?.job, run?.n],
