@@ -1,0 +1,27 @@
+/* Changes (HIST-02, -03). DiffBlock: removed lines on fail-soft, added on add-soft, each with its sign. */
+.cx-diff-figure {
+  margin: 0;
+}
+.cx-diff {
+  margin: 0;
+  padding: var(--space-2) 0;
+  overflow: auto;
+  border: 1px solid var(--soft);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  font-size: var(--type-meta-size);
+}
+.cx-diff > span {
+  display: block;
+  padding: 0 var(--space-2);
+  white-space: pre;
+}
+.cx-diff-add {
+  background: var(--add-soft);
+}
+.cx-diff-del {
+  background: var(--fail-soft);
+}
+.cx-diff-hunk {
+  color: var(--text-faint);
+}
