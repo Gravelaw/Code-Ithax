@@ -449,7 +449,7 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/history/hotspots?commits=&prefix=&limit= | Symbols scored by changes in the window times lines now, with churn and last change, and `walked` (ADR-55; MCP `hotspots`) |
 | GET /ws/{ws}/history/uncommitted?prefix=&limit=, GET /ws/{ws}/history/diff?id=&from_rev=&to_rev= | Per-symbol changes in the working folder since HEAD (`head`, `files`, `total`, `truncated`, items); a symbol's text at two versions and their line diff (ADR-54; MCP `uncommitted_changes`, `diff_symbol`) |
 | POST /ws/{ws}/impact | Impact for a symbol or a diff |
-| GET /jobs/{id} | Job status |
+| GET /ws/{ws}/jobs, GET /ws/{ws}/jobs/{id}, POST /ws/{ws}/jobs/{id}/cancel, POST /ws/{ws}/jobs/{id}/retry | Jobs, newest first; one job's status (`state`, `progress`, `result`, `attempt`); cancel a running job; start a failed or cancelled job again with what it was started with, as a new job whose `attempt` is one higher (`job_id`, `retry_of`; 409 `conflict` in any other state; NFR-06, ADR-62) |
 | GET /ws/{ws}/stats?group\_by=&path=&rev= | Project statistics |
 | GET /ws/{ws}/stats/trend?limit= | Stats snapshots, one per commit, oldest first: `app` and `tests` totals, `symbols`, `test_counts`, `functions`, `tested`, `function_share`, `line_share` (STATS-08, ADR-42; MCP `get_stats_trend`) |
 | GET /ws/{ws}/stats/health?prefix=&limit= | Health counts under a folder or file: `cycles` (import cycles between files), `unused` (functions and methods nothing uses), `unreadable` (failed or parse errors), `notes_needing_review` (STATS-07, ADR-44; MCP `get_project_health`) |

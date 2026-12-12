@@ -301,7 +301,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] Full SQLite schema (all tables, including notes and history) with a strings table, integer keys and compact encodings, migrations, store repository layer
 
-- [ ] *In progress.* Job runner: queue, progress events, cancel, retry, subprocess sandbox with time and memory limits. Open: retrying a failed job
+- [x] Job runner: queue, progress events, cancel, retry (ADR-62), subprocess sandbox with time and memory limits
 
 - [x] Event bus and WebSocket channel
 

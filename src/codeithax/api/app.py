@@ -584,6 +584,12 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
     async def cancel(ws: str, job_id: str) -> dict[str, Any]:
         return await call(services.cancel_job, ws, job_id)
 
+    @app.post("/api/v1/ws/{ws}/jobs/{job_id}/retry", response_model=m.JobRetryOut)
+    async def retry(ws: str, job_id: str) -> dict[str, Any]:
+        """Start a failed or cancelled job again with what it was started with: a new job whose attempt is
+        one higher (409 for a job in any other state; ADR-62)."""
+        return await call(services.retry_job, ws, job_id)
+
     @app.get("/api/v1/ws/{ws}/symbols", response_model=m.SymbolSearchOut)
     async def search(
         ws: str,
