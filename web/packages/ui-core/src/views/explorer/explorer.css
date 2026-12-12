@@ -98,19 +98,59 @@
   white-space: nowrap;
 }
 /* The symbol's name with Open in editor beside it (Screens.md: inspector header). */
-.cx-symbol-head {
+.cx-symbol-header {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  flex-direction: column;
   gap: var(--space-2);
+  margin-bottom: var(--space-4);
+  min-width: 0;
+}
+.cx-symbol-header > p {
+  margin: 0;
 }
 .cx-symbol-name {
-  margin: var(--space-1) 0 var(--space-4);
+  margin: 0;
   font-family: var(--font-mono);
   font-size: var(--type-symbol-size);
   line-height: var(--type-symbol-line);
   font-weight: var(--type-symbol-weight);
-  overflow-wrap: anywhere;
+  /* Breaks after a dot (<wbr>); a word breaks only when it is wider than the inspector on its own. */
+  overflow-wrap: break-word;
+}
+.cx-symbol-sig {
+  font-family: var(--font-mono);
+  font-size: var(--type-meta-size);
+  color: var(--text-muted);
+  overflow-wrap: break-word;
+}
+.cx-symbol-summary {
+  color: var(--text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.cx-attention {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--fail-soft);
+  color: var(--text);
+  border-left: 3px solid var(--fail);
+}
+.cx-attention .cx-button {
+  margin: 0;
+}
+.cx-symbol-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.cx-symbol-actions .cx-button {
+  margin: 0;
 }
 .cx-tablist {
   display: flex;

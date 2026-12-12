@@ -91,7 +91,7 @@ export function Shell() {
                 : ""}
         </span>
         <button type="button" className="cx-search" onClick={() => setPaletteOpen(true)}>
-          <span>Search symbols or run a command</span>
+          <span>Go to symbol, file or command</span>
           <kbd className="cx-kbd">{paletteKey}</kbd>
         </button>
       </header>
