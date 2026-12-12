@@ -165,6 +165,14 @@ def upgrade_with_scip(
                 return None
 
         defs = Definitions(docs, read_file)
+        if before and docs and not any(doc.path in before for doc in docs):
+            # Paths relative to another folder, say: nothing would be upgraded, and that is worth saying.
+            report.errors[lang] = (
+                f"{INDEXERS[lang]} wrote an index whose {len(docs)} documents match no indexed file "
+                f"(first: {docs[0].path!r})"
+            )
+            report.langs.remove(lang)
+            continue
         for doc in docs:
             if doc.path not in before:
                 continue

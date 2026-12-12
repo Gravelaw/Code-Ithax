@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
+from codeithax.core.errors import CodeIthaxError
 from codeithax.core.ids import make_id
 from codeithax.core.models import Confidence, EdgeKind, FileFacts, Resolver, SymbolKind
 from codeithax.store.db import open_reader, open_workspace_db
@@ -378,6 +379,7 @@ class Store:
 
     def __init__(self, data_dir: Path) -> None:
         self.data_dir = data_dir
+        self._closed = False
         self._conn = open_workspace_db(data_dir)
         self._lock = threading.RLock()
         self._in_tx = False
@@ -392,9 +394,16 @@ class Store:
 
     def close(self) -> None:
         with self._rlock:
+            self._closed = True
             self._reader.close()
         with self._lock:
             self._conn.close()
+
+    def _check_open(self) -> None:
+        """A request that found its workspace before it was forgotten (DELETE /ws/{ws}, ADR-71) gets the
+        same answer as one after: no such workspace, never an error from a closed connection."""
+        if self._closed:
+            raise CodeIthaxError("not_found", "this workspace was closed")
 
     @contextmanager
     def snapshot(self) -> Iterator[None]:
@@ -406,6 +415,7 @@ class Store:
         never take the writer lock inside one or a snapshot inside a write: the two locks are only
         ever taken one at a time."""
         with self._rlock:
+            self._check_open()
             outer = self._rdepth == 0
             if outer:
                 self._reader.execute("BEGIN")
@@ -425,6 +435,7 @@ class Store:
     def _own(self, sql: str, params: Sequence[object] = ()) -> list[sqlite3.Row]:
         """Rows from the writer connection: the indexer's own view, between its transactions."""
         with self._lock:
+            self._check_open()
             return self._conn.execute(sql, params).fetchall()
 
     @contextmanager
@@ -436,6 +447,7 @@ class Store:
             if self._in_tx:
                 yield self._conn
                 return
+            self._check_open()
             self._conn.execute("BEGIN IMMEDIATE")
             self._in_tx = True
             try:
@@ -2084,9 +2096,14 @@ class Store:
 
     def has_evidence(self, resolver: Resolver) -> bool:
         """Whether any edge holds evidence from this resolver (a SCIP index was applied, ADR-70)."""
-        return (
-            _first(self._read("SELECT 1 FROM idx.edge_evidence WHERE resolver=? LIMIT 1", (int(resolver),))) is not None
+        # Asked per file through edge_evidence_file (file_id, resolver), a lookup per file and never a scan
+        # of every piece of evidence: precise evidence always names the file it was read in.
+        found = self._read(
+            """SELECT 1 FROM idx.files f WHERE EXISTS (
+                 SELECT 1 FROM idx.edge_evidence e WHERE e.file_id=f.id AND e.resolver=?) LIMIT 1""",
+            (int(resolver),),
         )
+        return _first(found) is not None
 
     def last_job(self, job_type: str, state: str = "done") -> JobRow | None:
         rows = self._read(

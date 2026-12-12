@@ -112,6 +112,7 @@ class Workspace:
 class WorkspaceRegistry:
     _by_id: dict[str, Workspace] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
+    _closing: set[str] = field(default_factory=set)  # detached and not yet done: not opened again meanwhile
 
     def open(self, root: Path) -> Workspace:
         root = root.resolve()
@@ -119,6 +120,8 @@ class WorkspaceRegistry:
             raise CodeIthaxError("not_found", f"no folder at {root}")
         wid = workspace_key(root)
         with self._lock:
+            if wid in self._closing:
+                raise CodeIthaxError("conflict", "this workspace is being closed; open it again in a moment")
             if wid in self._by_id:
                 return self._by_id[wid]
             data = workspace_data_dir(root)
@@ -144,13 +147,21 @@ class WorkspaceRegistry:
         """Take a workspace out of the registry, so no new request finds it; the caller closes it."""
         with self._lock:
             ws = self._by_id.pop(wid, None)
+            if ws is not None:
+                self._closing.add(wid)
         if ws is None:
             raise CodeIthaxError("not_found", f"no open workspace {wid!r}")
         return ws
 
+    def closed(self, wid: str) -> None:
+        """A workspace ``detach`` took out is closed and its files deleted: it may be opened again."""
+        with self._lock:
+            self._closing.discard(wid)
+
     def attach(self, ws: Workspace) -> None:
         """Put back a workspace that ``detach`` took out and that is still open."""
         with self._lock:
+            self._closing.discard(ws.id)
             self._by_id.setdefault(ws.id, ws)
 
     def all(self) -> list[Workspace]:
