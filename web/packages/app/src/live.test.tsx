@@ -1,10 +1,10 @@
 import { createApiClient, type SocketLike } from "@codeithax/api-client";
+import { applyEvent, useLive } from "@codeithax/ui-core/live.ts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "./App.tsx";
-import { applyEvent, useLive } from "./live.ts";
 
 class FakeSocket implements SocketLike {
   sent: string[] = [];

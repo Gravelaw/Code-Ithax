@@ -1,10 +1,10 @@
 import { ApiError, type components } from "@codeithax/api-client";
+import { must, useApi } from "@codeithax/ui-core/api.tsx";
+import type { Workspace } from "@codeithax/ui-core/model.ts";
+import { symbolName } from "@codeithax/ui-core/views/notes/NoteParts.tsx";
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Button } from "react-aria-components";
-import { must, useApi } from "../api.tsx";
-import type { Workspace } from "../model.ts";
-import { symbolName } from "../screens/notes/NoteParts.tsx";
 
 type Approval = components["schemas"]["ApprovalOut"];
 

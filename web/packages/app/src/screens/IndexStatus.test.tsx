@@ -1,11 +1,11 @@
 import { createApiClient } from "@codeithax/api-client";
+import { jediWords } from "@codeithax/ui-core/views/IndexStatus.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
-import { jediWords } from "./IndexStatus.tsx";
 
 const FILES = [
   { path: "app/ok.py", lang: "py", status: "fresh", parse_errors: 0, error: null, indexed_at: "2026-12-10" },

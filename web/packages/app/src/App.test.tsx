@@ -1,11 +1,11 @@
 import { createApiClient } from "@codeithax/api-client";
+import { applyTheme, useTheme } from "@codeithax/ui-core/theme.ts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "./App.tsx";
-import { applyTheme, useTheme } from "./theme.ts";
 
 type Routes = Record<string, [number, unknown]>;
 

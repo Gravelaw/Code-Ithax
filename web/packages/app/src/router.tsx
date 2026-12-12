@@ -1,15 +1,15 @@
+import { BookmarksScreen } from "@codeithax/ui-core/views/Bookmarks.tsx";
+import { ChangesScreen } from "@codeithax/ui-core/views/Changes.tsx";
+import { ErrorsScreen } from "@codeithax/ui-core/views/Errors.tsx";
+import { ExplorerScreen } from "@codeithax/ui-core/views/Explorer.tsx";
+import { FlowsScreen } from "@codeithax/ui-core/views/Flows.tsx";
+import { ImpactScreen } from "@codeithax/ui-core/views/Impact.tsx";
+import { IndexStatusScreen } from "@codeithax/ui-core/views/IndexStatus.tsx";
+import { NotesScreen } from "@codeithax/ui-core/views/Notes.tsx";
+import { OverviewScreen } from "@codeithax/ui-core/views/Overview.tsx";
+import { StatsScreen } from "@codeithax/ui-core/views/Stats.tsx";
+import { TestsScreen } from "@codeithax/ui-core/views/Tests.tsx";
 import { createRootRoute, createRoute, createRouter, type RouterHistory, redirect } from "@tanstack/react-router";
-import { BookmarksScreen } from "./screens/Bookmarks.tsx";
-import { ChangesScreen } from "./screens/Changes.tsx";
-import { ErrorsScreen } from "./screens/Errors.tsx";
-import { ExplorerScreen } from "./screens/Explorer.tsx";
-import { FlowsScreen } from "./screens/Flows.tsx";
-import { ImpactScreen } from "./screens/Impact.tsx";
-import { IndexStatusScreen } from "./screens/IndexStatus.tsx";
-import { NotesScreen } from "./screens/Notes.tsx";
-import { OverviewScreen } from "./screens/Overview.tsx";
-import { StatsScreen } from "./screens/Stats.tsx";
-import { TestsScreen } from "./screens/Tests.tsx";
 import { Shell } from "./shell/Shell.tsx";
 
 const root = createRootRoute({ component: Shell });

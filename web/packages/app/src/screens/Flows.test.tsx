@@ -1,11 +1,11 @@
 import { createApiClient } from "@codeithax/api-client";
+import type { Entry } from "@codeithax/ui-core/views/Flows.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
-import type { Entry } from "./Flows.tsx";
 
 const entry = (id: string, over: Partial<Entry> = {}): Entry => ({
   id,
