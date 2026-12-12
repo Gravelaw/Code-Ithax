@@ -257,6 +257,13 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         """Upgrade Python call edges with Jedi (high confidence) as a background job."""
         return await call(services.start_precise, ws, started_by)
 
+    @app.post("/api/v1/ws/{ws}/precise/scip")
+    async def precise_scip(ws: str, langs: str | None = None, started_by: str = "user") -> dict[str, Any]:
+        """Run the SCIP indexers (py, ts; comma-separated, default all) and upgrade or dispute edges with
+        their answers, as a ``scip`` job (ADR-70; trusted workspaces only)."""
+        chosen = [x for x in (langs or "").split(",") if x] or None
+        return await call(services.start_scip, ws, chosen, started_by)
+
     @app.post("/api/v1/ws/{ws}/tests/discover")
     async def discover_tests(ws: str, started_by: str = "user") -> dict[str, Any]:
         """Find the project's tests with its own interpreter, as a job (trusted workspaces only)."""

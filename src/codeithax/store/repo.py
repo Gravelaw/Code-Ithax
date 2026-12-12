@@ -1142,6 +1142,7 @@ class Store:
         content_hash: bytes,
         targets: list[tuple[int, str, int, str]],
         checked: Collection[int] = (),
+        resolver: Resolver = Resolver.JEDI,
     ) -> tuple[list[int], int]:
         """Record a precise indexer's answers for calls and reads in one file: (ref id, target path, target line,
         target name), the target being the innermost symbol with that name around that line.
@@ -1151,6 +1152,10 @@ class Store:
         rules"). A call in ``checked`` (refs the indexer looked at) that it did not confirm leaves its
         low-confidence edge disputed, which edge reads leave out. Nothing is written if the file's facts no
         longer match ``content_hash``. Returns the refs it confirmed and the edges it disputed.
+
+        ``resolver`` is the tier answering (Jedi, or SCIP, ADR-70). A ref whose evidence already comes
+        from a higher tier keeps it: a lower tier never replaces a higher one's answer (it still counts
+        as confirmed when it names the same target).
         """
         done: list[int] = []
         with self.tx() as c:
@@ -1174,12 +1179,20 @@ class Store:
                 if hit is None or ref is None:
                     continue
                 target = int(hit[0])
+                above = c.execute(
+                    "SELECT 1 FROM idx.edge_evidence WHERE ref_id=? AND resolver>? AND resolver<=? LIMIT 1",
+                    (ref_id, int(resolver), int(Resolver.LSP)),
+                ).fetchone()
+                if above is not None:  # a higher static tier answered this site: it stands (ADR-70)
+                    if ref[1] == target:
+                        done.append(ref_id)
+                    continue
                 # The answer replaces what the ref had (lower-tier or earlier Jedi evidence), so a
                 # confirmed call is still one site: references list one row per evidence row.
                 self._unresolve(c, "id=?", (ref_id,))
                 c.execute("UPDATE idx.refs SET dst=?, how='precise' WHERE id=?", (target, ref_id))
                 self._add_evidence(
-                    c, ref[0], target, EdgeKind(ref[2]), Resolver.JEDI, Confidence.HIGH, f[0], ref[3], ref[4],
+                    c, ref[0], target, EdgeKind(ref[2]), resolver, Confidence.HIGH, f[0], ref[3], ref[4],
                     content_hash, ref_id=ref_id,
                 )  # fmt: skip
                 done.append(ref_id)

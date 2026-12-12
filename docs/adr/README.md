@@ -64,3 +64,4 @@ checks in AGENTS.md "Code Review Rules" (ADR-26).
 | 67 | The focus and module graphs are exported as JSON, GraphML, DOT and Mermaid text | [0013](0013-phase-0-foundation-decisions.md#adr-67-the-focus-and-module-graphs-are-exported-as-json-graphml-dot-and-mermaid-text) |
 | 68 | A C++ block that crashes is run again built with the sanitizers, and their report is its error | [0013](0013-phase-0-foundation-decisions.md#adr-68-a-c-block-that-crashes-is-run-again-built-with-the-sanitizers-and-their-report-is-its-error) |
 | 69 | MCP resources and prompts carry the workspace id in the URI and fetch their facts first | [0013](0013-phase-0-foundation-decisions.md#adr-69-mcp-resources-and-prompts-carry-the-workspace-id-in-the-uri-and-fetch-their-facts-first) |
+| 70 | SCIP indexers upgrade and dispute edges as a job, read with our own decoder | [0013](0013-phase-0-foundation-decisions.md#adr-70-scip-indexers-upgrade-and-dispute-edges-as-a-job-read-with-our-own-decoder) |
