@@ -1,10 +1,11 @@
 import { ApiError } from "@codeithax/api-client";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { type Edge, KIND_TAG, RELATIONS, type SymbolDetail } from "../../model.ts";
+import { useTrail } from "../../trail.ts";
 import { BookmarkButton } from "../bookmarks/BookmarkParts.tsx";
 import { SymbolFlows } from "../Flows.tsx";
 import { type Mark, NoteMark, useNoteMarks } from "../notes/marks.tsx";
@@ -243,15 +244,20 @@ function SourceView({ ws, symbol, onSelect }: { ws: string; symbol: SymbolDetail
 
 /** A qualified name that may break after each dot, never inside a word (the header is 360 px wide). */
 export function breakable(qualname: string): ReactNode[] {
-  const [first = "", ...rest] = qualname.split(".");
-  const out: ReactNode[] = [first];
-  let at = first.length;
-  for (const part of rest) {
-    out.push(<wbr key={at} />, `.${part}`);
+  const parts = qualname.split(".");
+  const out: ReactNode[] = [];
+  let at = 0;
+  parts.forEach((part, i) => {
+    const last = i === parts.length - 1;
+    out.push(last ? part : `${part}.`);
     at += part.length + 1;
-  }
+    if (!last) out.push(<wbr key={at} />);
+  });
   return out;
 }
+
+/** A summary longer than this may be cut by the header's three lines, so the Code tab shows the whole docstring. */
+export const SUMMARY_SHOWN = 160;
 
 /** A docstring's first paragraph, shown under the name, and the rest, shown above the code. */
 export function splitDocstring(doc: string | null | undefined): [string, string] {
@@ -350,6 +356,11 @@ export function SymbolInspector({
           .data,
       ),
   });
+  const visit = useTrail((t) => t.visit);
+  // Each symbol opened here is a step of the trail the shell shows (Recent symbols, the status line).
+  useEffect(() => {
+    if (detail.data) visit(ws, { id: detail.data.id, name: detail.data.qualname, path: detail.data.path });
+  }, [detail.data, ws, visit]);
   if (!id) return <p className="cx-empty">Select a symbol to see its code and relations.</p>;
   if (detail.isError) {
     const gone = detail.error instanceof ApiError && detail.error.problem.status === 404;
@@ -390,7 +401,11 @@ export function SymbolInspector({
           <StyleLabel style={styles.get(s.id)} />
         </h2>
         {s.signature && <p className="cx-symbol-sig">{s.signature}</p>}
-        {summary && <p className="cx-symbol-summary">{summary}</p>}
+        {summary && (
+          <p className="cx-symbol-summary" title={summary}>
+            {summary}
+          </p>
+        )}
         <FailingBanner ws={ws} id={s.id} onOpen={() => setPicked({ asked: tab, key: "tests" })} />
         <div className="cx-symbol-actions">
           <BookmarkButton key={s.id} ws={ws} id={s.id} />
@@ -444,7 +459,9 @@ export function SymbolInspector({
           </Tab>
         </TabList>
         <TabPanel id="code">
-          {more && <p className="cx-reading">{more}</p>}
+          {(summary.length > SUMMARY_SHOWN ? s.docstring : more) && (
+            <p className="cx-reading">{summary.length > SUMMARY_SHOWN ? s.docstring : more}</p>
+          )}
           <SourceView key={s.id} ws={ws} symbol={s} onSelect={onSelect} />
         </TabPanel>
         <TabPanel id="references">

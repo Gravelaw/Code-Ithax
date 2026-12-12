@@ -1,7 +1,7 @@
 import { must, useApi } from "@codeithax/ui-core/api.tsx";
 import { type ThemeChoice, useTheme } from "@codeithax/ui-core/theme.ts";
 import { useWorkspace } from "@codeithax/ui-core/workspace.ts";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import {
@@ -56,7 +56,6 @@ export function CommandPalette({ isOpen, onOpenChange }: { isOpen: boolean; onOp
   const found = useQuery({
     queryKey: ["search", ws, text, "palette"],
     enabled: isOpen && Boolean(ws) && text.length > 0,
-    placeholderData: keepPreviousData,
     queryFn: async () =>
       must(
         (
@@ -91,8 +90,8 @@ export function CommandPalette({ isOpen, onOpenChange }: { isOpen: boolean; onOp
   ];
 
   const open = (id: string) => () => navigate({ to: "/explorer", search: { symbol: id } });
-  // Results of an older query stay until the new ones arrive, but only while they still answer it.
-  const hits = asked.symbols && asked.text.length > 0 && text.length > 0 ? (found.data ?? []) : [];
+  // Only results of the query as typed, for this workspace: never an older query's while the new one runs.
+  const hits = asked.symbols && text.length > 0 && text === asked.text ? (found.data ?? []) : [];
   const symbols: Item[] = hits
     .filter((h) => h.kind !== "module")
     .slice(0, PALETTE_HITS)

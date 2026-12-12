@@ -8,7 +8,7 @@ import { NO_FILTERS } from "@codeithax/ui-core/views/explorer/FocusFilters.tsx";
 import { changeWords, HISTORY_LIMIT, localDate } from "@codeithax/ui-core/views/explorer/History.tsx";
 import { showCommand } from "@codeithax/ui-core/views/explorer/OpenInEditor.tsx";
 import { References } from "@codeithax/ui-core/views/explorer/References.tsx";
-import { breakable, IDENT, splitDocstring } from "@codeithax/ui-core/views/explorer/SymbolInspector.tsx";
+import { breakable, IDENT, SUMMARY_SHOWN, splitDocstring } from "@codeithax/ui-core/views/explorer/SymbolInspector.tsx";
 import { countMarks } from "@codeithax/ui-core/views/notes/marks.tsx";
 import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -36,6 +36,7 @@ type Options = {
   client?: QueryClient;
   workspaces?: { id: string; name: string; root: string }[];
   definition?: Record<string, unknown>;
+  docstring?: string; // the symbol's docstring, in place of sym()'s one line
   stale?: boolean;
   symbolStatus?: number;
   extraEdge?: boolean;
@@ -193,6 +194,7 @@ function setup(path = "/explorer", opts: Options = {}) {
         case "/api/v1/ws/w1/symbol":
           return {
             ...sym(url.searchParams.get("id")?.split(":").pop() ?? "total_area"),
+            ...(opts.docstring ? { docstring: opts.docstring } : {}),
             children: [],
             callers: [
               ...(withDisputed
@@ -2108,7 +2110,7 @@ describe("buildCallTree", () => {
 describe("inspector header helpers", () => {
   it("breaks a qualified name only after its dots", () => {
     const { container } = render(<h2>{breakable("billing.Invoice.apply")}</h2>);
-    expect(container.innerHTML).toBe("<h2>billing<wbr>.Invoice<wbr>.apply</h2>");
+    expect(container.innerHTML).toBe("<h2>billing.<wbr>Invoice.<wbr>apply</h2>");
     cleanup();
   });
 
@@ -2119,5 +2121,15 @@ describe("inspector header helpers", () => {
     ]);
     expect(splitDocstring(null)).toEqual(["", ""]);
     expect(splitDocstring("One line.")).toEqual(["One line.", ""]);
+  });
+
+  it("shows a summary the header may cut in full above the code, and in its tooltip", async () => {
+    const long = `${"Sums every line item. ".repeat(10).trim()}\n\nArgs: none.`;
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { docstring: long });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const summary = await within(inspector).findByTitle(/^Sums every line item/);
+    expect(summary.className).toBe("cx-symbol-summary");
+    expect(summary.textContent?.length).toBeGreaterThan(SUMMARY_SHOWN);
+    expect(inspector.querySelector(".cx-reading")?.textContent).toBe(long);
   });
 });

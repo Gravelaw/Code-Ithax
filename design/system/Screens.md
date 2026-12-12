@@ -6,11 +6,11 @@ How the components come together in each screen. Every web screen uses the same 
 
 | Area | Size | Built from |
 | --- | --- | --- |
-| Top bar | `topbar-height` 48, `ground`, `soft` divider below | Product name and workspace, `LocationBar`, `SearchTrigger` (340 wide), Reading mode hint (`Kbd`), avatar |
-| Navigation rail | `sidebar-width` 240, `sidebar` ground | `NavItem` list (Explorer, Errors, Tests, Changes, Notes, Stats), then Pinned, then a screen-specific list (`TreeItem` files on Explorer, recent symbols elsewhere) |
+| Top bar | `topbar-height` 48, `ground`, `soft` divider below | Product name and workspace, `LocationBar`, `SearchTrigger` (340 wide), Reading mode hint (`Kbd`), avatar. Built: Back and Forward (the browser history), then the location: the workspace name, then on the Explorer the open symbol's folders, file and qualified name, elsewhere the screen's name; "Go to symbol, file or command" opens the palette. Not yet: the Reading mode hint (with Reading mode); no avatar, since Code-Ithax is single-user and local |
+| Navigation rail | `sidebar-width` 240, `sidebar` ground | `NavItem` list (Explorer, Errors, Tests, Changes, Notes, Stats), then Pinned, then a screen-specific list (`TreeItem` files on Explorer, recent symbols elsewhere). Built: counts after Errors (traced errors, `GET /errors?limit=1` total), Tests (tests found) and Notes (open notes), none when zero, each refreshed with its screen; then Bookmarks (the 5 newest, standing in for Pinned) and Recent symbols (the 5 latest opened, each once; kept per workspace in the browser), each opening on the Explorer; then the screen's own list (the Explorer's file tree) |
 | Main pane | flexible, `ground`, padding `space-6`–`space-7` | Screen title (`title-lg`) with one meta line and at most one `primary` `Button`, then `SegmentedControl` filters, then content |
 | Inspector | `inspector-width` 360, `soft` divider on the left; on screens 900 px and wider, wider by dragging its left edge or by the arrow keys on it (360 up to three quarters of the window; Home or a double-click goes back to 360) and by Widen / Narrow in its corner (60% of the window), kept in this browser between visits | Name (`symbol`), one-paragraph summary (`reading-sm`), one `Banner` if something needs attention, then `Section`s |
-| Status line | `statusline-height` 30 | `StatusLine`: trail on the left; index state, jobs and key hints on the right |
+| Status line | `statusline-height` 30 | `StatusLine`: trail on the left; index state, jobs and key hints on the right. Built: server, watch state and the running job (opens Jobs) on the left; the trail ("Trail: a › b › c", the last 3 symbols opened, each a link, once there are two) and key hints (⌘K Commands, F Filters) on the right |
 
 ## Screens
 
