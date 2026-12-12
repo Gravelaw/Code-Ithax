@@ -448,9 +448,10 @@ def test_project_code_reads_outputs_and_link_txt(tmp_path: Path) -> None:
     other = build / "CMakeFiles" / "fake.dir" / "c.cpp.o"
     other.parent.mkdir(parents=True)
     other.write_bytes(b"")
+    libz = (tmp_path / "x" / "libz.so").as_posix()  # absolute on every system, with no backslash to unquote
     (build / "CMakeFiles" / "app.dir" / "link.txt").write_text(
         "/usr/bin/c++ -g CMakeFiles/app.dir/src/a.cpp.o CMakeFiles/app.dir/src/b.cpp.o -o app "
-        "libcore.a /opt/x/libz.so -lm -pthread -Wl,-rpath,/opt/x -framework Foundation\n"
+        f"libcore.a {libz} -lm -pthread -Wl,-rpath,/opt/x -framework Foundation\n"
     )
     (tmp_path / "src").mkdir()
     for n in ("a", "b", "c"):
@@ -468,7 +469,7 @@ def test_project_code_reads_outputs_and_link_txt(tmp_path: Path) -> None:
     code = cpp_blocks.project_code(tmp_path, tmp_path / "src" / "b.cpp")
     assert code is not None and code.own == [t / "a.cpp.o"] and code.objects == [other]  # b's own left out
     assert code.libraries == [
-        str(build / "libcore.a"), "/opt/x/libz.so", "-lm", "-pthread", "-Wl,-rpath,/opt/x", "-framework", "Foundation"
+        str(build / "libcore.a"), libz, "-lm", "-pthread", "-Wl,-rpath,/opt/x", "-framework", "Foundation"
     ]  # fmt: skip
     # #247 review: a shared library target's own output is not a library it links
     (build / "CMakeFiles" / "app.dir" / "link.txt").write_text(
