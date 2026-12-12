@@ -4,6 +4,8 @@ it holds ``owner.lock`` in the data folder for as long as it runs."""
 from __future__ import annotations
 
 import os
+import shlex
+import subprocess
 import sys
 import threading
 from dataclasses import dataclass, field
@@ -50,6 +52,11 @@ class OwnerLock:
             self._fh = None
 
 
+def trust_arg(root: Path) -> str:
+    """The folder as one shell argument, safe to paste whatever it holds (quotes, ``$``, spaces)."""
+    return subprocess.list2cmdline([str(root)]) if sys.platform == "win32" else shlex.quote(str(root))
+
+
 @dataclass
 class Workspace:
     id: str
@@ -81,7 +88,7 @@ class Workspace:
     def require_trust(self, action: str) -> None:
         if not self.trusted:
             # Only the CLI grants trust (ADR-18): the message names the command for this folder.
-            command = f'codeithax trust "{self.root}"'
+            command = f"codeithax trust {trust_arg(self.root)}"
             raise CodeIthaxError(
                 "untrusted_workspace",
                 f"{action} runs project code; trust this workspace first with: {command}",

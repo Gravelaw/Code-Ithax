@@ -32,7 +32,14 @@ const explorer = createRoute({
     ...(typeof s.tab === "string" ? { tab: s.tab } : {}),
   }),
 });
-const overview = createRoute({ getParentRoute: () => root, path: "/overview", component: OverviewScreen });
+const overview = createRoute({
+  getParentRoute: () => root,
+  path: "/overview",
+  component: OverviewScreen,
+  // ?path=<folder> opens that folder's files (Explorer's "Show in Overview").
+  validateSearch: (s: Record<string, unknown>): { path?: string } =>
+    typeof s.path === "string" ? { path: s.path } : {},
+});
 const stats = createRoute({ getParentRoute: () => root, path: "/stats", component: StatsScreen });
 const tests = createRoute({
   getParentRoute: () => root,

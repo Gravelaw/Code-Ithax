@@ -6,7 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
 
-function setup(opts: { clustersFail?: boolean; marks?: boolean } = {}) {
+function setup(opts: { clustersFail?: boolean; marks?: boolean; busy?: boolean; at?: string } = {}) {
   const requests: URL[] = [];
   const patches: unknown[] = [];
   const c1 = {
@@ -106,6 +106,15 @@ function setup(opts: { clustersFail?: boolean; marks?: boolean } = {}) {
       if (url.pathname === "/api/v1/ws/w1/clusters")
         return opts.clustersFail ? "500" : { path_prefix: "", clusters: [c1] };
       if (url.pathname === "/api/v1/ws/w1/graph/modules" && url.searchParams.get("cluster") === "gone") return "404";
+      // A busy project: 46 folders, 45 dependencies, all into hub.
+      if (url.pathname === "/api/v1/ws/w1/graph/modules" && opts.busy && url.searchParams.get("level") === "folder")
+        return {
+          path_prefix: "",
+          level: "folder",
+          nodes: [n("hub"), ...Array.from({ length: 45 }, (_, i) => n(`f${i}`))],
+          edges: Array.from({ length: 45 }, (_, i) => ({ src: `f${i}`, dst: "hub", kind: "calls", count: 64 })),
+          truncated: false,
+        };
       if (url.pathname === "/api/v1/ws/w1/graph/modules" && url.searchParams.get("cluster"))
         return {
           path_prefix: url.searchParams.get("prefix") ?? "",
@@ -182,7 +191,7 @@ function setup(opts: { clustersFail?: boolean; marks?: boolean } = {}) {
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <App
         api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })}
-        history={createMemoryHistory({ initialEntries: ["/overview"] })}
+        history={createMemoryHistory({ initialEntries: [opts.at ?? "/overview"] })}
       />
     </QueryClientProvider>,
   );
@@ -192,6 +201,67 @@ function setup(opts: { clustersFail?: boolean; marks?: boolean } = {}) {
 afterEach(cleanup);
 
 describe("overview", () => {
+  it("draws a busy graph faint, small-headed, and a box's own dependencies on top while it is pointed at", async () => {
+    const user = userEvent.setup();
+    setup({ busy: true });
+    const hub = await screen.findByRole("button", { name: "hub: 2 files, 9 symbols" });
+    expect(screen.getByText(/45 dependencies are drawn faint/)).toBeTruthy();
+    const figure = screen.getByRole("figure", { name: "Dependencies between folders" });
+    // The arrow head is sized in user units, so the widest edge (6) keeps an 8-unit head.
+    expect(figure.querySelector("marker")?.getAttribute("markerUnits")).toBe("userSpaceOnUse");
+    const edges = () => [...figure.querySelectorAll("path.cx-mod-edge")];
+    expect(edges()).toHaveLength(45);
+    expect(edges().every((e) => e.classList.contains("cx-mod-edge-faint"))).toBe(true);
+    await user.hover(screen.getByRole("button", { name: "f3: 2 files, 9 symbols" }));
+    const hot = edges().filter((e) => e.classList.contains("cx-mod-edge-sel"));
+    expect(hot).toHaveLength(1);
+    expect(hot[0]?.classList.contains("cx-mod-edge-faint")).toBe(false);
+    expect(edges().at(-1)).toBe(hot[0]); // drawn last, on top
+    expect(screen.queryByText(/drawn faint/)).toBeNull();
+    // Pointing at the hub lights every edge.
+    await user.hover(hub);
+    expect(edges().filter((e) => e.classList.contains("cx-mod-edge-sel"))).toHaveLength(45);
+    await user.unhover(hub);
+    await waitFor(() => expect(edges().every((e) => e.classList.contains("cx-mod-edge-faint"))).toBe(true));
+  });
+
+  it("makes the inspector wider by keys or Widen, keeps the width, and goes back to the default", async () => {
+    const user = userEvent.setup();
+    setup();
+    const edge = await screen.findByRole("separator", { name: "Inspector width" });
+    const width = () => document.documentElement.style.getPropertyValue("--inspector-width");
+    try {
+      edge.focus();
+      await user.keyboard("{ArrowLeft}{ArrowLeft}");
+      expect(width()).toBe("440px");
+      expect(edge.getAttribute("aria-valuenow")).toBe("440");
+      expect(localStorage.getItem("codeithax.inspectorWidth")).toBe("440");
+      await user.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}"); // never narrower than the default
+      expect(width()).toBe("");
+      const widen = screen.getByRole("button", { name: "Widen" });
+      await user.click(widen);
+      expect(width()).toBe(`${Math.round(window.innerWidth * 0.6)}px`);
+      await user.click(screen.getByRole("button", { name: "Narrow" }));
+      expect(width()).toBe("");
+      expect(localStorage.getItem("codeithax.inspectorWidth")).toBeNull();
+    } finally {
+      localStorage.removeItem("codeithax.inspectorWidth");
+      document.documentElement.style.removeProperty("--inspector-width");
+    }
+  });
+
+  it("opens the files of the folder a link names (?path=, Explorer's Show in Overview)", async () => {
+    const requests = setup({ at: "/overview?path=app/api" });
+    expect(await screen.findByRole("button", { name: "app/api/routes.py: 2 files, 9 symbols" })).toBeTruthy();
+    const last = requests.filter((u) => u.pathname.endsWith("/modules")).at(-1);
+    expect([
+      last?.searchParams.get("prefix"),
+      last?.searchParams.get("level"),
+      last?.searchParams.get("limit"),
+    ]).toEqual(["app/api", "file", "2000"]);
+    expect(within(screen.getByRole("navigation", { name: "Path" })).getByRole("button", { name: "api" })).toBeTruthy();
+  });
+
   it("exports the graph the view asked for: copies it as Mermaid, downloads DOT, and says when it fails (ADR-67)", async () => {
     const user = userEvent.setup();
     const requests = setup();

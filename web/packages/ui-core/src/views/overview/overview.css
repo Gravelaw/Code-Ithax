@@ -40,8 +40,14 @@
 .cx-overview-controls .cx-button {
   margin: 0;
 }
+.cx-intro {
+  max-width: 48rem;
+  margin: 0 0 var(--space-3);
+  color: var(--text-faint);
+}
 .cx-overview-canvas {
   margin: 0;
+  max-height: 70vh; /* both scroll bars stay on screen in a wide or tall graph */
   overflow: auto;
   border: 1px solid var(--soft);
   border-radius: var(--radius-xl);
@@ -93,6 +99,9 @@
 }
 .cx-mod-edge-sel {
   stroke: var(--accent);
+}
+.cx-mod-edge-faint {
+  opacity: 0.2;
 }
 .cx-mk {
   fill: var(--edge);

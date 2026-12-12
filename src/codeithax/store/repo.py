@@ -784,7 +784,7 @@ class Store:
                         r.col,
                         r.args,
                         target,
-                        "local" if target is not None else None,
+                        "local" if target is not None else "hidden" if r.hidden else None,
                         r.lookup,
                         r.nargs,
                     ),

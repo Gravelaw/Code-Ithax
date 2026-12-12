@@ -661,6 +661,52 @@ function setup(path = "/explorer", opts: Options = {}) {
 afterEach(cleanup);
 
 describe("explorer", () => {
+  it("shows the search filters only while searching, and says what the screen is for", async () => {
+    const user = userEvent.setup();
+    setup();
+    expect(await screen.findByText(/Type a function, class or other name/)).toBeTruthy();
+    expect(screen.queryByText("Narrow the results")).toBeNull();
+    expect(screen.queryByRole("button", { name: "method" })).toBeNull();
+    await user.type(screen.getByLabelText("Find a symbol"), "area");
+    expect(screen.getByRole("group", { name: "Narrow the results" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "method" })).toBeTruthy();
+    expect(screen.queryByText(/Type a function, class or other name/)).toBeNull();
+  });
+
+  it("summarises a folder or file picked in the tree, with its files and symbols, until a symbol is picked", async () => {
+    const user = userEvent.setup();
+    const history = createMemoryHistory({ initialEntries: ["/explorer"] });
+    setup("/explorer", { history });
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    const row = (name: string) => within(tree).getByText(name).closest('[role="row"]') as HTMLElement;
+    await waitFor(() => expect(row("web/")).toBeTruthy());
+    await user.click(row("web/"));
+    const folder = await screen.findByRole("region", { name: "Folder web" });
+    expect(within(folder).getByText("2 files in all: 2 ts")).toBeTruthy();
+    // Its own files, each opening the same way.
+    await user.click(within(folder).getByRole("button", { name: "area.ts" }));
+    const file = await screen.findByRole("region", { name: "File web/area.ts" });
+    expect(within(file).getByText(/^ts · 3 symbols/)).toBeTruthy();
+    expect(within(tree).getByText("area.ts").closest('[role="row"]')?.getAttribute("aria-selected")).toBe("true");
+    // Show in Overview opens the file's folder there.
+    await user.click(within(file).getByRole("button", { name: "Show in Overview" }));
+    await waitFor(() => expect(history.location.pathname).toBe("/overview"));
+    expect(history.location.search).toContain("path=web");
+    history.back();
+    // A symbol of the file opens its graph and inspector in place of the summary.
+    await user.click(await within(await screen.findByRole("treegrid", { name: "Files" })).findByText("web/"));
+    await user.click(
+      within(await screen.findByRole("region", { name: "Folder web" })).getByRole("button", { name: "area.ts" }),
+    );
+    await user.click(
+      within(await screen.findByRole("region", { name: "File web/area.ts" })).getByRole("button", {
+        name: "total_area",
+      }),
+    );
+    await waitFor(() => expect(history.location.search).toContain("symbol="));
+    expect(screen.queryByRole("region", { name: /^File / })).toBeNull();
+  });
+
   it("searches with kind and language facets and selects a result", async () => {
     const user = userEvent.setup();
     const requests = setup();
@@ -1622,7 +1668,7 @@ describe("focus graph", () => {
   it("shows each use as code beside the graph, loads more on request, and can hide it", async () => {
     const user = userEvent.setup();
     const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
-    const code = await screen.findByRole("region", { name: "Code" });
+    const code = await screen.findByRole("region", { name: "Where it is used" });
     // Uses on lines 4 and 9 of main.py are two lines apart at the edges, so they share one snippet.
     const fig = await within(code).findByRole("figure", { name: "main.py, lines 4, 9" });
     expect(within(code).getByText("2 of 3 uses loaded")).toBeTruthy();
@@ -1646,9 +1692,9 @@ describe("focus graph", () => {
       ).toBe("py:main.py:setup"),
     );
     await user.click(screen.getByRole("button", { name: "Hide code" }));
-    expect(screen.queryByRole("region", { name: "Code" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Where it is used" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Show code" }));
-    expect(await screen.findByRole("region", { name: "Code" })).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "Where it is used" })).toBeTruthy();
   });
 
   it("shows disputed calls dashed, and says so, only when asked and while low confidence is shown", async () => {

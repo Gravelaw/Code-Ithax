@@ -14,7 +14,7 @@ from pathlib import Path
 
 from codeithax.core.models import CODE_TABLES
 
-INDEX_SCHEMA_VERSION = 31
+INDEX_SCHEMA_VERSION = 32
 # 2: imports table (Python import resolution); 3: files.mtime_ns, files.error;
 # 4: files.content_hash is the hash of the facts held, even for failed and skipped files; imports.id
 # 5: no table change. Since #16 the Python adapter extracts definitions and calls inside
@@ -75,6 +75,8 @@ INDEX_SCHEMA_VERSION = 31
 # 31: no table change. The Python adapter extracts functions defined under an if, loop, try or with inside
 #     a function, with their calls, and binds a call to a function its own or an enclosing function
 #     defines; the JS adapter marks bundle.js and *.bundle.js files generated.
+# 32: no table change. A Python call to a name a local binding hides is stored with refs.how 'hidden',
+#     which the name tier never binds.
 STATE_SCHEMA_VERSION = 15  # 2: index on test_runs(test_id), for each test's last result
 # 3: index on coverage_links(symbol_id), for the tests that cover one symbol (/tests/for)
 # 4: observed_calls, the calls seen during test runs (ADR-35)

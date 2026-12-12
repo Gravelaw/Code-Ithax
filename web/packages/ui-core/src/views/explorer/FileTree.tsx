@@ -227,6 +227,9 @@ export function FileTree(props: {
   onExpandedChange: (keys: Set<string>) => void;
   selected?: string;
   onSelectSymbol: (id: string) => void;
+  /** The folder or file row picked, when no symbol is: the Explorer shows a summary of it. */
+  selectedPath?: { path: string; folder: boolean };
+  onSelectPath?: (path: string, folder: boolean) => void;
 }) {
   const filters = props.filters ?? NO_FILTERS;
   const marks = useNoteMarks(props.ws, filters.hideLangs);
@@ -254,12 +257,21 @@ export function FileTree(props: {
             aria-label="Files"
             className="cx-tree"
             selectionMode="single"
-            selectedKeys={props.selected ? [props.selected] : []}
+            selectedKeys={
+              props.selected
+                ? [props.selected]
+                : props.selectedPath
+                  ? [`${props.selectedPath.folder ? "#dir:" : "#file:"}${props.selectedPath.path}`]
+                  : []
+            }
             expandedKeys={props.expanded}
             onExpandedChange={(keys) => props.onExpandedChange(new Set([...keys].map(String)))}
             onSelectionChange={(keys) => {
               const id = [...(keys as Set<string>)][0];
-              if (id && !id.startsWith("#")) props.onSelectSymbol(id); // # marks folder, file and status rows
+              if (id && !id.startsWith("#"))
+                props.onSelectSymbol(id); // # marks folder, file and status rows
+              else if (id?.startsWith("#dir:")) props.onSelectPath?.(id.slice(5), true);
+              else if (id?.startsWith("#file:")) props.onSelectPath?.(id.slice(6), false);
             }}
             renderEmptyState={() => (
               <p className="cx-empty">

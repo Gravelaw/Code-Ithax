@@ -691,7 +691,8 @@ class _Extractor:
                 if own and r.name in self._imported_in.get(r.src_qualname, ()):
                     continue  # the owner's own import binds the name: the import tier decides
                 found = self._enclosing(r.src_qualname, r.name)
-                r.local_target = None if found is _HIDDEN else found or self._module_names.get(r.name)
+                r.hidden = found is _HIDDEN
+                r.local_target = None if r.hidden else found or self._module_names.get(r.name)
             if r.local_target == r.src_qualname and r.kind == EdgeKind.CALLS:
                 pass  # recursion is a real edge; keep it
 

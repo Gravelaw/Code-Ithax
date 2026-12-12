@@ -9,6 +9,7 @@ import { CodeSnippets } from "./explorer/CodeSnippets.tsx";
 import { FileTree } from "./explorer/FileTree.tsx";
 import { type Filters, FocusFilters, isNarrowed, NO_FILTERS, testsNarrowed } from "./explorer/FocusFilters.tsx";
 import { FocusGraph } from "./explorer/FocusGraph.tsx";
+import { type Place, PlaceSummary } from "./explorer/PlaceSummary.tsx";
 import { SymbolInspector } from "./explorer/SymbolInspector.tsx";
 import { SymbolSearch } from "./explorer/SymbolSearch.tsx";
 import "./explorer/explorer.css";
@@ -43,6 +44,8 @@ export function ExplorerScreen() {
   const { workspace, isSuccess: loaded, isError: failed } = useWorkspace();
   const files = useFiles(workspace?.id);
   const [expanded, setExpanded] = useState(new Set<string>());
+  // The folder or file row last picked: shown in the main pane while no symbol is selected.
+  const [place, setPlace] = useState<Place>();
   // One set of filters for the focus graph, the file tree and the inspector lists (Screens.md "Filter bar").
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   // The code of each use sits beside the graph (ADPT-06) until the person hides it.
@@ -58,6 +61,15 @@ export function ExplorerScreen() {
   });
   const applied: Filters = status.data ? { ...filters, status: status.data } : filters;
   const select = (id: string) => navigate({ to: "/explorer", search: { symbol: id } });
+  // A folder or file row's summary shows while no symbol is selected; a picked symbol keeps its graph,
+  // so opening folders to reach another symbol does not lose it. Picked from a summary, the tree opens
+  // down to it.
+  const pick = (p: Place) => {
+    setPlace(p);
+    const parts = p.path.split("/");
+    const open = parts.slice(0, p.folder ? parts.length : -1).map((_, i) => `#dir:${parts.slice(0, i + 1).join("/")}`);
+    setExpanded((e) => new Set([...e, ...open, ...(p.folder ? [] : [`#file:${p.path}`])]));
+  };
   const ws = workspace?.id;
   const langs = [...new Set((files.data ?? []).map((f) => f.lang))].sort();
   const langCounts: [string, number][] = langs.map((l) => [l, (files.data ?? []).filter((f) => f.lang === l).length]);
@@ -92,6 +104,8 @@ export function ExplorerScreen() {
             onExpandedChange={setExpanded}
             selected={symbol}
             onSelectSymbol={select}
+            selectedPath={place}
+            onSelectPath={(path, folder) => setPlace({ path, folder })} // the row itself opens or closes
           />
         ) : null
       }
@@ -105,6 +119,9 @@ export function ExplorerScreen() {
             <p className="cx-empty" role="alert">
               Could not load the test states, so the Tests filter hides nothing. {status.error.message}
             </p>
+          )}
+          {!symbol && place && files.data && (
+            <PlaceSummary ws={ws} place={place} files={files.data} onPick={pick} onSelect={select} />
           )}
           {symbol && (
             <div className={codeShown ? "cx-graph-code" : undefined}>
