@@ -2144,7 +2144,9 @@ history is slow, so it cannot be redone on every request, and it must not run th
     folders. A standard older than C++17 gets `-std=c++17` added. MSVC-style compilers (`cl`,
     `clang-cl`) are refused for now. The stub is built with `-g -O0`, keeping only the sections the call
     reaches (`--gc-sections`, `-dead_strip` on macOS), so other functions of the file that need other
-    files do not stop the build. The build has its own limits (180 s, 4,096 MB) and runs through
+    files do not stop the build. On Windows (MinGW) the PE linker resolves every reference before it
+    drops unused code, so there a file with any call into another file reports the link error for
+    each of its blocks. The build has its own limits (180 s, 4,096 MB) and runs through
     `run_limited` like the run.
   - Answers: `returned` with the value's demangled type, a repr (numbers, strings, booleans, `void`,
     containers as lists, pairs as tuples, anything else as `<type>`) and `json` when it is JSON (no

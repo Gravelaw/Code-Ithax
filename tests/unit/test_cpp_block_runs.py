@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -74,8 +75,6 @@ void spin() {
   for (volatile int i = 0;; i = i + 1) {
   }
 }
-int other();
-int linked() { return other(); }
 
 int main() { return 0; }
 """
@@ -113,6 +112,10 @@ def project(tmp_path: Path) -> Path:
     token = "ghp_" + "abcdefghijklmnopqrstuvwxyz0123"
     (root / "src" / "bad.cpp").write_text(f'int broken() {{ return undefined_name + sizeof("{token}"); }}\n')
     (root / "src" / "msvc.cpp").write_text("int m() { return 1; }\n")
+    # A call into another file, and a function beside it that needs nothing else
+    (root / "src" / "link.cpp").write_text(
+        "int other();\nint linked() { return other(); }\nint alone() { return 1; }\n"
+    )
     msvc = {"directory": str(root), "file": "src/msvc.cpp", "command": "cl.exe /c src/msvc.cpp"}
     (root / "build" / "compile_commands.json").write_text(json.dumps([entry, msvc]))
     set_trusted(root, True)
@@ -192,6 +195,11 @@ def test_cpp_raises_crashes_limits_and_refusals(project: Path, services: Service
     assert _run(services, wid, _id(services, wid, "spin"), timeout_s=1)["status"] == "timeout"
     linked = _run(services, wid, _id(services, wid, "linked"))
     assert linked["status"] == "build_failed" and "other()" in linked["build"]
+    alone = _run(services, wid, _id(services, wid, "alone"))
+    if sys.platform == "win32":  # PE linkers resolve every reference before dropping unused code (ADR-63)
+        assert alone["status"] == "build_failed" and "other()" in alone["build"]
+    else:
+        assert alone["status"] == "returned" and alone["value"]["json"] == 1
 
     bad = _run(services, wid, _id(services, wid, "broken"))  # #225 review: compiler output is redacted
     assert bad["status"] == "build_failed" and "undefined_name" in bad["build"]
