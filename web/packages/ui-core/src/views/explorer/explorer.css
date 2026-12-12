@@ -556,3 +556,34 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Code and Split views: the symbol's own code with coverage marks, then where it is used. */
+.cx-code-pane {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.cx-symbol-code .cx-reading-code {
+  margin-top: var(--space-2);
+}
+/* Inspector relation groups fold to their heading and count. */
+.cx-rel-fold {
+  display: flex;
+  width: 100%;
+  gap: var(--space-2);
+  align-items: baseline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cx-rel-count {
+  margin-left: auto;
+}
+.cx-tab-count {
+  margin-left: var(--space-1);
+  color: var(--text-faint);
+  font-size: var(--type-meta-size);
+}

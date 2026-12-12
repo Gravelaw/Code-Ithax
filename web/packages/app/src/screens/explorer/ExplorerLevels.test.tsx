@@ -99,6 +99,75 @@ function setup(path: string) {
               truncated: false,
             },
           ];
+        case "/api/v1/ws/w1/source":
+          return [
+            200,
+            {
+              path: "billing/invoice.py",
+              lang: "py",
+              start_line: 118,
+              end_line: 120,
+              total_lines: 200,
+              lines: ["def compute_total(invoice, *, region):", "    sub = 1", "    return sub"],
+              stale: false,
+            },
+          ];
+        case "/api/v1/ws/w1/tests/for":
+          return [
+            200,
+            {
+              items: [
+                {
+                  id: "t1",
+                  symbol_id: null,
+                  framework: "pytest",
+                  file: "tests/test_invoice.py",
+                  line: 3,
+                  params: {},
+                  state: "runnable",
+                  collect_error: null,
+                  last_status: "passed",
+                  last_duration_ms: 1,
+                  last_message: null,
+                  last_run_at: null,
+                  link_confidence: "high",
+                  link_types: ["coverage"],
+                },
+              ],
+            },
+          ];
+        case "/api/v1/ws/w1/tests/coverage":
+          return [
+            200,
+            {
+              test_id: "t1",
+              run_id: "r",
+              measured: true,
+              items: [
+                {
+                  symbol_id: url.searchParams.get("test") === "t1" ? ID : "",
+                  lines: [118, 119],
+                  line_ratio: 1,
+                  stale: false,
+                },
+              ],
+            },
+          ];
+        case "/api/v1/ws/w1/tests/unreached":
+          return [
+            200,
+            {
+              path_prefix: "billing/invoice.py",
+              files: 1,
+              executable: 3,
+              reached: 2,
+              total: 1,
+              offset: 0,
+              items: [{ path: "billing/invoice.py", executable: 3, reached: 2, missing: [120], symbols: [] }],
+            },
+          ];
+        case "/api/v1/ws/w1/notes":
+          return [200, { items: [], total: 2, limit: 0, offset: 0 }];
         case "/api/v1/ws/w1/files":
           return [
             200,
@@ -213,6 +282,81 @@ describe("Explorer zoom levels", () => {
     const legend = screen.getByRole("complementary", { name: "Legend" });
     expect(within(legend).getByText("calls · arrow points to the function being called")).toBeTruthy();
     expect(within(legend).getByText(/medium and low confidence/)).toBeTruthy();
+  });
+});
+
+describe("Explorer code view and inspector sections", () => {
+  it("shows the symbol's code with a coverage mark beside each line in the Code view", async () => {
+    const user = userEvent.setup();
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}`);
+    await screen.findByRole("region", { name: "Function level" });
+    expect(screen.queryByRole("region", { name: "Its code" })).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Code" }));
+    const own = await screen.findByRole("region", { name: "Its code" });
+    const code = await within(own).findByRole("list", { name: "billing/invoice.py, lines 118 to 128" });
+    await waitFor(() => expect(within(code).getAllByRole("img")).toHaveLength(3));
+    expect(
+      within(code)
+        .getAllByRole("img")
+        .map((m) => m.getAttribute("aria-label")),
+    ).toEqual(["covered", "covered", "not covered"]);
+    expect(screen.queryByRole("region", { name: "Function level" })).toBeNull();
+  });
+
+  it("offers the symbol search only while no symbol is open (the palette and tree find others)", async () => {
+    setup("/explorer");
+    expect(await screen.findByRole("region", { name: "Symbol search" })).toBeTruthy();
+    cleanup();
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}`);
+    await screen.findByRole("region", { name: "Function level" });
+    expect(screen.queryByRole("region", { name: "Symbol search" })).toBeNull();
+  });
+
+  it("applies a repeated ?zoom= link after the person changed level", async () => {
+    const user = userEvent.setup();
+    const { history } = setup(`/explorer?symbol=${encodeURIComponent(ID)}&zoom=file`);
+    await screen.findByRole("region", { name: "Focus" });
+    await user.click(screen.getByRole("button", { name: "Zoom out" }));
+    await screen.findByRole("region", { name: "Project level" });
+    history.push(`/explorer?symbol=${encodeURIComponent("py:billing/tax.py:tax_for")}`);
+    await waitFor(() => expect(history.location.search).toContain("tax_for"));
+    expect(screen.getByRole("region", { name: "Project level" })).toBeTruthy(); // no ask: the level stays
+    history.push(`/explorer?symbol=${encodeURIComponent(ID)}&zoom=file`);
+    expect(await screen.findByRole("region", { name: "Focus" })).toBeTruthy();
+  });
+
+  it("starts each symbol's card lists short again", async () => {
+    const user = userEvent.setup();
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}`);
+    const level = await screen.findByRole("region", { name: "Function level" });
+    const callers = within(level).getByRole("region", { name: "Called by · 10" });
+    await user.click(within(callers).getByRole("button", { name: "Show 2 more" }));
+    await user.click(within(callers).getByRole("button", { name: /job_8/ }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("region", { name: "Called by · 10" })).getByRole("button", { name: "Show 2 more" }),
+      ).toBeTruthy(),
+    );
+  });
+
+  it("folds each relation group to its heading and count, and counts relations, tests and notes on the tabs", async () => {
+    const user = userEvent.setup();
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}&tab=relations`);
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const fold = await within(inspector).findByRole("button", { name: /Called by/ });
+    expect(fold.getAttribute("aria-expanded")).toBe("true");
+    const group = within(inspector).getByRole("region", { name: "Called by" });
+    expect(within(group).getByRole("button", { name: /checkout_view/ })).toBeTruthy();
+    await user.click(fold);
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    expect(within(group).queryByRole("button", { name: /checkout_view/ })).toBeNull();
+    expect(fold.textContent).toContain("10");
+    // Counts sit after the tab names, outside their accessible names.
+    const tab = (name: string) => within(inspector).getByRole("tab", { name });
+    expect(tab("Relations").textContent).toBe("Relations16");
+    await waitFor(() => expect(tab("Tests").textContent).toBe("Tests1"));
+    await waitFor(() => expect(tab("Notes").textContent).toBe("Notes2"));
+    expect(tab("History").textContent).toBe("History");
   });
 });
 
