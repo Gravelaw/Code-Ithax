@@ -38,7 +38,10 @@ const RETURNED: BlockResult = {
 type Seen = { method: string; url: URL; body: unknown };
 
 /** A workspace whose symbol `id` the inspector shows; `results` answers each run in turn. */
-function app(id: string, kind: string, results: (BlockResult | "untrusted" | "hold")[] = [], lang = "py") {
+/** Holds the next "slow" start's POST until it is let go. */
+let letGo: () => void = () => {};
+
+function app(id: string, kind: string, results: (BlockResult | "untrusted" | "hold" | "slow")[] = [], lang = "py") {
   const seen: Seen[] = [];
   let cases: { id: string; symbol_id: string; name: string; inputs: unknown; created_at: string }[] = [];
   let runs = 0;
@@ -59,9 +62,10 @@ function app(id: string, kind: string, results: (BlockResult | "untrusted" | "ho
     if (p === "/api/v1/ws/w1/symbol") return json(200, symbol(id.split(":").at(-1) ?? "", kind, lang));
     if (p === "/api/v1/ws/w1/blocks/run") {
       const r = results[runs++];
+      if (r === "slow") await new Promise<void>((go) => (letGo = go));
       if (r === "untrusted") return json(403, { status: 403, detail: "this workspace is not trusted to run its code" });
       const job = `job${runs}`;
-      jobs[job] = r as BlockResult | "hold";
+      jobs[job] = r === "slow" ? RETURNED : (r as BlockResult | "hold");
       return json(202, { job_id: job });
     }
     const jobPath = p.match(/^\/api\/v1\/ws\/w1\/jobs\/([^/]+)(\/cancel)?$/);
@@ -88,6 +92,16 @@ function app(id: string, kind: string, results: (BlockResult | "untrusted" | "ho
         return json(201, c);
       }
       return json(200, { items: cases });
+    }
+    const exp = p.match(/^\/api\/v1\/ws\/w1\/blocks\/cases\/([^/]+)\/export$/);
+    if (exp) {
+      if (body.path === "tests/test_taken.py" && body.write)
+        return json(409, { status: 409, detail: "tests/test_taken.py exists" });
+      return json(200, {
+        path: body.path ?? "tests/test_area_area_small.py",
+        text: `# checks ${body.job_id ?? "that it runs"}\ndef test_small(): ...\n`,
+        written: Boolean(body.write),
+      });
     }
     const del = p.match(/^\/api\/v1\/ws\/w1\/blocks\/cases\/([^/]+)$/);
     if (del && req.method === "DELETE") {
@@ -171,7 +185,7 @@ describe("block runs", () => {
         repeated: false,
       },
     };
-    const { history } = app("py:app/area.py:Shape.area", "method", [
+    const { history, seen } = app("py:app/area.py:Shape.area", "method", [
       raised,
       { ...RETURNED, status: "timeout", value: null, stdout: "" },
       { ...RETURNED, status: "memory", value: null, stdout: "" },
@@ -187,6 +201,10 @@ describe("block runs", () => {
     ).toBeTruthy();
     expect(within(panel).getByLabelText("Traceback").textContent).toContain("line 5");
     expect(within(panel).getByLabelText("Error output").textContent).toBe("warning: slow\n");
+    expect(seen.find((x) => x.url.pathname.endsWith("/blocks/run"))?.body).toMatchObject({
+      symbol_id: "py:app/area.py:Shape.area",
+      inputs: { init_args: [-1] },
+    });
     await user.click(within(panel).getByRole("button", { name: "Run" }));
     expect(await within(panel).findByText("Stopped at the time limit of 10 s.")).toBeTruthy();
     await user.click(within(panel).getByRole("button", { name: "Run" }));
@@ -256,13 +274,62 @@ describe("block runs", () => {
     expect((within(panel).getByRole("textbox", { name: "Arguments" }) as HTMLInputElement).value).toBe("[2,6]");
     await user.click(within(list).getByRole("button", { name: "Run small" }));
     expect(await within(panel).findByText("Returned int in 41 ms.")).toBeTruthy();
-    expect(seen.find((x) => x.url.pathname.endsWith("/blocks/run"))?.body).toMatchObject({ case_id: "c1" });
+    expect(seen.find((x) => x.url.pathname.endsWith("/blocks/run"))?.body).toEqual({
+      symbol_id: "py:app/area.py:area",
+      case_id: "c1",
+      timeout_s: 10,
+      max_rss_mb: 512,
+    });
+    // Export: the finished run of this case is what the test checks, unless left out.
+    await user.click(within(list).getByRole("button", { name: "Export small as a test" }));
+    const exp = within(list).getByRole("region", { name: "Export small" });
+    expect((within(exp).getByRole("checkbox") as HTMLInputElement).checked).toBe(true);
+    await user.click(within(exp).getByRole("button", { name: "Preview" }));
+    expect(await within(exp).findByText("Would be written to tests/test_area_area_small.py.")).toBeTruthy();
+    expect(within(exp).getByLabelText("Exported test").textContent).toContain("# checks job1");
+    await user.click(within(exp).getByRole("checkbox"));
+    await user.click(within(exp).getByRole("button", { name: "Preview" }));
+    await waitFor(() => expect(within(exp).getByLabelText("Exported test").textContent).toContain("that it runs"));
+    await user.type(within(exp).getByRole("textbox", { name: "Test file" }), "tests/test_taken.py");
+    await user.click(within(exp).getByRole("button", { name: "Write the file" }));
+    expect(await within(exp).findByText("A file is already there: choose another test file.")).toBeTruthy();
+    await user.clear(within(exp).getByRole("textbox", { name: "Test file" }));
+    await user.type(within(exp).getByRole("textbox", { name: "Test file" }), "tests/test_ok.py");
+    await user.click(within(exp).getByRole("button", { name: "Write the file" }));
+    expect(await within(exp).findByText("Written to tests/test_ok.py.")).toBeTruthy();
+    expect(within(exp).getByRole("button", { name: "Write the file" }).hasAttribute("disabled")).toBe(true);
+    const exports = seen.filter((x) => x.url.pathname.endsWith("/export")).map((x) => x.body);
+    expect(exports.at(-1)).toEqual({ write: true, path: "tests/test_ok.py" });
+    await user.click(within(exp).getByRole("button", { name: "Close" }));
+    expect(within(list).queryByRole("region", { name: "Export small" })).toBeNull();
     await user.click(within(list).getByRole("button", { name: "Delete small" }));
     await user.click(within(list).getByRole("button", { name: "Keep it" }));
     await user.click(within(list).getByRole("button", { name: "Delete small" }));
     await user.click(within(list).getByRole("button", { name: "Delete this case" }));
     expect(await within(cases).findByText(/No cases yet/)).toBeTruthy();
     expect(seen.filter((x) => x.method === "DELETE").length).toBe(1);
+  });
+
+  it("offers Stop only once a new run has its job, and exports a case not yet run", async () => {
+    const { seen } = app("py:app/area.py:area", "function", [RETURNED, "slow"]);
+    const { user, panel } = await runTab();
+    await user.click(within(panel).getByRole("button", { name: "Run" }));
+    await within(panel).findByText("Returned int in 41 ms.");
+    await user.click(within(panel).getByRole("button", { name: "Run" }));
+    await waitFor(() => expect(within(panel).getByRole("button", { name: "Running" })).toBeTruthy());
+    // The first run's job is over: Stop waits for the new one.
+    expect(within(panel).queryByRole("button", { name: "Stop" })).toBeNull();
+    letGo();
+    await within(panel).findByText("Returned int in 41 ms.");
+    expect(seen.some((x) => x.url.pathname.endsWith("/cancel"))).toBe(false);
+    const cases = within(panel).getByRole("region", { name: "Cases" });
+    await user.type(within(cases).getByRole("textbox", { name: "Case name" }), "plain");
+    await user.click(within(cases).getByRole("button", { name: "Save these inputs" }));
+    const list = within(cases).getByRole("list", { name: "Saved cases" });
+    await user.click(await within(list).findByRole("button", { name: "Export plain as a test" }));
+    const exp = within(list).getByRole("region", { name: "Export plain" });
+    expect(within(exp).queryByRole("checkbox")).toBeNull();
+    expect(within(exp).getByText(/Run this case first/)).toBeTruthy();
   });
 
   it("offers Run only for a Python function or method", async () => {
