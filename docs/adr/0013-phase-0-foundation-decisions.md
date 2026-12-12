@@ -2291,7 +2291,7 @@ history is slow, so it cannot be redone on every request, and it must not run th
   The stub is built with `-Wno-error=return-type`, so a renamed `main` with no `return` still builds
   under `-Werror`. A string argument that is not valid Unicode (a lone surrogate) is refused.
 
-## ADR-64 The Jupyter server extension forwards the page's API calls to the local server
+## ADR-65 The Jupyter server extension forwards the page's API calls to the local server
 
 - Status: accepted (2026-12-12). NB-04 (its server part), NFR-08; Phase 5. Builds on ADR-60 (discovery
   file, headless start, API version check) and the architecture's "Jupyter extension" section.

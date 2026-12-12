@@ -590,7 +590,7 @@ Published to the VS Code Marketplace and to Open VSX, which serves Cursor, VSCod
 ### Jupyter extension
 
 - **One pip package (codeithax-jupyter) with two parts:** a Jupyter server extension (Python) and a JupyterLab frontend extension (TypeScript). The same frontend works in JupyterLab 4 and Notebook 7.
-- The server extension (`jupyter/`, ADR-64) forwards `/codeithax/api/v1/*` requests, behind Jupyter's own login, from the Jupyter server to the Code-Ithax server, with the request's query, body and content type only. The browser stays on Jupyter's own origin, and the token never reaches page code. It finds the server through the discovery file, starts `codeithax serve --headless --quiet` (`c.CodeIthax.command`) when none answers, and refuses a server of another API major version; `/codeithax/hello` says which, and `/codeithax/workspace` opens Jupyter's root folder.
+- The server extension (`jupyter/`, ADR-65) forwards `/codeithax/api/v1/*` requests, behind Jupyter's own login, from the Jupyter server to the Code-Ithax server, with the request's query, body and content type only. The browser stays on Jupyter's own origin, and the token never reaches page code. It finds the server through the discovery file, starts `codeithax serve --headless --quiet` (`c.CodeIthax.command`) when none answers, and refuses a server of another API major version; `/codeithax/hello` says which, and `/codeithax/workspace` opens Jupyter's root folder.
 - The frontend adds a side panel (relations, tests, notes), a cell toolbar button, note markers on cells, and ui-core panels for the graph and stats.
 - If a notebook is outside every indexed workspace, the extension offers to index its folder.
 

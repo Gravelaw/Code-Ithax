@@ -1,4 +1,4 @@
-"""The ``/codeithax/*`` routes of the Jupyter server (ADR-64).
+"""The ``/codeithax/*`` routes of the Jupyter server (ADR-65).
 
 The page stays on Jupyter's origin and signs in with Jupyter's own login (and its XSRF check on writes);
 these handlers call the Code-Ithax server with its token, which never reaches the page. Only

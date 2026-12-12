@@ -1,4 +1,4 @@
-"""Code-Ithax's Jupyter server extension (NB-04's server part, ADR-64)."""
+"""Code-Ithax's Jupyter server extension (NB-04's server part, ADR-65)."""
 
 from __future__ import annotations
 

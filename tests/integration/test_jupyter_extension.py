@@ -1,4 +1,4 @@
-"""The Jupyter server extension (codeithax-jupyter, ADR-64): /codeithax/* forwarded to a real server."""
+"""The Jupyter server extension (codeithax-jupyter, ADR-65): /codeithax/* forwarded to a real server."""
 
 from __future__ import annotations
 
@@ -255,6 +255,21 @@ async def test_jupyters_authorizer_decides_who_may_write(
         assert r.code == 403, parts
 
 
+@pytest.mark.parametrize("how", ["no such program", "exits without starting"])
+@on_jupyter_loop
+async def test_a_server_that_does_not_start_is_reported(
+    jp_fetch: Fetch, jp_serverapp: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    connection = jp_serverapp.web_app.settings["codeithax_connection"]
+    if how == "no such program":
+        monkeypatch.setattr(connection, "command", [str(tmp_path / "no-codeithax")])
+    else:
+        monkeypatch.setattr(connection, "command", [sys.executable, "-c", "pass"])
+        monkeypatch.setattr("codeithax_jupyter.discovery.START_WAIT_S", 0.5)
+    code, out = await _json(jp_fetch, "codeithax", "hello")
+    assert (code, out["code"]) == (503, "start_failed")
+
+
 @pytest.fixture
 def starter(tmp_path: Path) -> list[str]:
     """A stand-in for `codeithax`: records how it was run, then publishes a staged discovery file."""
@@ -421,3 +436,21 @@ async def test_a_401_looks_the_server_up_again_and_resends_once(
     # Another server on the port (here the same stub, found again) still refuses: its answer comes back.
     assert (r.code, json.loads(r.body)["code"]) == (401, "unauthorized")
     assert stub.lines == ["POST /api/v1/denied HTTP/1.1"] * 2
+
+
+@on_jupyter_loop
+async def test_a_body_over_the_limit_is_not_sent(
+    http_server_client: Any,
+    jp_serverapp: Any,
+    jp_base_url: str,
+    jp_auth_header: dict[str, str],
+    stub: Stub,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("codeithax_jupyter.handlers.MAX_BODY", 10)
+    url = f"{jp_base_url}codeithax/api/v1/echo"
+    for body, code in ((b"x" * 11, 413), (b"x" * 10, 400)):
+        stub.lines.clear()
+        r = await http_server_client.fetch(url, method="POST", body=body, headers=jp_auth_header, raise_error=False)
+        assert r.code == code
+        assert len(stub.lines) == (code == 400)

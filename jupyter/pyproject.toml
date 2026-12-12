@@ -4,6 +4,7 @@ version = "0.0.1"
 description = "Code-Ithax in JupyterLab and Notebook 7: a Jupyter server extension that forwards /codeithax/* to the local Code-Ithax server."
 readme = "README.md"
 license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 authors = [{ name = "Akshay Jain" }]
 classifiers = [

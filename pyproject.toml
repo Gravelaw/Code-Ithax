@@ -53,7 +53,7 @@ dev = [
 ]
 
 [tool.uv.sources]
-# The Jupyter server extension (jupyter/, its own package) is tested with the rest (ADR-64).
+# The Jupyter server extension (jupyter/, its own package) is tested with the rest (ADR-65).
 codeithax-jupyter = { path = "jupyter", editable = true }
 
 [build-system]
