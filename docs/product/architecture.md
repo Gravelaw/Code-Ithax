@@ -560,7 +560,7 @@ The VS Code and Jupyter extensions are thin clients. They hold no index and run 
 
 ### Shared pieces
 
-- **Server discovery.** On start, the server writes a discovery file (port, token, workspace root, API version, process ID) to the user's runtime folder, e.g. `~/.codeithax/run/<workspace hash>.json`, readable only by the user. Extensions read it. If it is missing or stale, they start `codeithax serve --headless` for the workspace.
+- **Server discovery.** One server serves every workspace of a user. On start it writes `server.json` (port, token, version, process ID) to the user's runtime folder (`$XDG_RUNTIME_DIR/codeithax`, else `~/.codeithax/run`), readable only by the user. Extensions read it and check the API version that `/hello` gives (`api_version`, the same major version, ADR-60). If it is missing or stale (no answer with its token), they start `codeithax serve --headless --quiet`, the program named in the user's own settings, and open their folders on it.
 - **Generated API client.** One TypeScript client, generated from the OpenAPI schema, used by every front end.
 - **Shared UI library (ui-core).** Graph views, inspector tabs, test map and stats charts are React components with no app shell. The browser app, VS Code webviews and JupyterLab panels all mount them.
 - **Selection sync.** Editors send the cursor position (file and line). The server maps it to a symbol ID, and open panels follow it.
@@ -569,8 +569,8 @@ The VS Code and Jupyter extensions are thin clients. They hold no index and run 
 
 | Part | Built with | Role |
 | --- | --- | --- |
-| Connection | Extension host (Node), discovery file, generated client | Talks to the server, holds the token, forwards events |
-| CodeLens, gutter, hovers | CodeLens, decoration and hover providers | Counts of callers, tests and notes; coverage and test marks |
+| Connection | Extension host (Node), discovery file, generated client (`web/packages/vscode`, ADR-60) | Finds or starts the server, checks its API version, holds the token, opens the workspace folders |
+| CodeLens, gutter, hovers | CodeLens, decoration and hover providers | Callers, callees, tests and open notes over each function, method and class, each peeking its places; hovers saying how a name was resolved; coverage and test marks (planned) |
 | Tests | Testing API (TestController) | Shows Code-Ithax tests; runs go through the server's test subsystem |
 | Notes | Comments API | Notes as comment threads; edits sync both ways |
 | Panels | Webviews hosting ui-core | Graph, call tree, test map, stats; data passed by message from the extension host, never by direct HTTP |

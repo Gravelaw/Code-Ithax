@@ -18,3 +18,4 @@ pnpm typecheck
 pnpm test
 (cd .. && uv run python scripts/check_licenses.py --web)
 pnpm --filter @codeithax/app build
+pnpm --filter @codeithax/vscode build
