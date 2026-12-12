@@ -59,13 +59,14 @@ class SourceMap:
     # looked up only in the section that holds it, relative to that section's offset.
     sections: list[tuple[int, int, SourceMap]] = field(default_factory=list)
     bases: list[int] = field(default_factory=list)  # where each section's sources start in ``sources``
+    starts: list[tuple[int, int]] = field(default_factory=list)  # each section's offset, for bisect
 
     def find(self, line: int, column: int) -> tuple[str, int, int] | None:
         """The original (source, line, column), all 1-based, of a 1-based generated line and column;
         column 0 (unknown) takes the line's first segment."""
         if self.sections:
             at = (line - 1, max(column - 1, 0))
-            i = bisect_right([(sl, sc) for sl, sc, _ in self.sections], at) - 1
+            i = bisect_right(self.starts, at) - 1
             if i < 0:
                 return None
             sl, sc, part = self.sections[i]
@@ -133,6 +134,7 @@ def _index_map(sections: Any) -> SourceMap:
         out.bases.append(len(out.sources))
         out.sources += part.sources
         out.sections.append((line, column, part))
+        out.starts.append((line, column))
     return out
 
 

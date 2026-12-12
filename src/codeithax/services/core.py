@@ -24,6 +24,7 @@ from codeithax.precise.jedi_upgrade import close_helper, safe_for
 from codeithax.runner.jobs import JobContext, JobFailed, JobManager
 from codeithax.services import (
     approvals,
+    blocks,
     bookmarks,
     clusters,
     editor,
@@ -66,6 +67,7 @@ CAPABILITIES = [
     "nav.editor",
     "tests.run",
     "tests.coverage",
+    "blocks.run",
     "history",
     "notes",
 ]
@@ -939,6 +941,49 @@ class Services:
 
         params = {"test_ids": test_ids} if test_ids is not None else {}
         return {"job_id": self.jobs.submit(ws.id, ws.store, "tests.run", run, params, started_by)}
+
+    # -- blocks (RUN-01 to RUN-03; ADR-57) ---------------------------------------------------------
+    def start_block_run(
+        self,
+        wid: str,
+        symbol_id: str,
+        inputs: dict[str, Any] | None = None,
+        case_id: str | None = None,
+        timeout_s: float | None = None,
+        max_rss_mb: int | None = None,
+        started_by: str = "user",
+    ) -> dict[str, Any]:
+        """Call one Python function or method with JSON inputs, or a saved case's, as a ``blocks.run`` job
+        under a time and memory limit; its result has the return value, output and any traceback."""
+        ws = self._for_tests(wid, started_by, "Running a block")
+        self._check_id(symbol_id)
+        if case_id is not None:
+            case = blocks.get_case(ws, case_id)
+            if inputs is not None or case["symbol_id"] != symbol_id:
+                raise CodeIthaxError("bad_request", "give inputs or the case of this symbol, not both")
+            inputs = case["inputs"]
+        given, lim = blocks.inputs(inputs), blocks.limits(timeout_s, max_rss_mb)
+        blocks.target(ws, symbol_id)
+
+        def run(ctx: JobContext) -> dict[str, Any]:
+            out = blocks.run(ws, ctx, symbol_id, given, lim)
+            if (error := out.get("error") or {}).get("error_id"):
+                self.bus.publish("error.traced", ws.id, error=error["error_id"], repeated=error["repeated"])
+            return out
+
+        params = {"symbol_id": symbol_id, "inputs": given, "case_id": case_id}
+        return {"job_id": self.jobs.submit(ws.id, ws.store, "blocks.run", run, params, started_by, exclusive=False)}
+
+    def list_block_cases(self, wid: str, symbol_id: str) -> dict[str, Any]:
+        """A block's saved input cases, oldest first (RUN-02)."""
+        return blocks.listing(self.workspaces.get(wid), symbol_id)
+
+    def add_block_case(self, wid: str, symbol_id: str, name: str, inputs: dict[str, Any] | None) -> dict[str, Any]:
+        self._check_id(symbol_id)
+        return blocks.add_case(self.workspaces.get(wid), symbol_id, name, inputs)
+
+    def delete_block_case(self, wid: str, case_id: str) -> None:
+        blocks.delete_case(self.workspaces.get(wid), case_id)
 
     def start_test_coverage(
         self, wid: str, test_ids: list[str] | None = None, started_by: str = "user"

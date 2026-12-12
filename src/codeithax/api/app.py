@@ -51,6 +51,20 @@ class RunTests(BaseModel):
     test_ids: list[str] | None = None
 
 
+class BlockRun(BaseModel):
+    symbol_id: str
+    inputs: dict[str, Any] | None = None  # args, kwargs, init_args, init_kwargs
+    case_id: str | None = None
+    timeout_s: float | None = None
+    max_rss_mb: int | None = None
+
+
+class BlockCaseIn(BaseModel):
+    symbol_id: str
+    name: str
+    inputs: dict[str, Any] = {}
+
+
 class NoteIn(BaseModel):
     symbol_id: str
     body: str
@@ -234,6 +248,29 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
     async def run_tests(ws: str, body: RunTests | None = None, started_by: str = "user") -> dict[str, Any]:
         """Run tests by id, or every test without ids, as a job; results stream as tests.result events."""
         return await call(services.start_test_run, ws, body.test_ids if body else None, started_by)
+
+    @app.post("/api/v1/ws/{ws}/blocks/run")
+    async def run_block(ws: str, body: BlockRun, started_by: str = "user") -> dict[str, Any]:
+        """Call one Python function or method with JSON inputs, or a saved case's, as a blocks.run job
+        (trusted workspaces only, RUN-01, RUN-03); the job's result has the value, output and traceback."""
+        return await call(
+            services.start_block_run, ws, body.symbol_id, body.inputs, body.case_id, body.timeout_s,
+            body.max_rss_mb, started_by,
+        )  # fmt: skip
+
+    @app.get("/api/v1/ws/{ws}/blocks/cases", response_model=m.BlockCasesOut)
+    async def list_block_cases(ws: str, id: str) -> dict[str, Any]:
+        """A block's saved input cases, oldest first (RUN-02)."""
+        return await call(services.list_block_cases, ws, id)
+
+    @app.post("/api/v1/ws/{ws}/blocks/cases", response_model=m.BlockCaseOut, status_code=201)
+    async def add_block_case(ws: str, body: BlockCaseIn) -> dict[str, Any]:
+        return await call(services.add_block_case, ws, body.symbol_id, body.name, body.inputs)
+
+    @app.delete("/api/v1/ws/{ws}/blocks/cases/{case_id}", status_code=204)
+    async def delete_block_case(ws: str, case_id: str) -> Response:
+        await call(services.delete_block_case, ws, case_id)
+        return Response(status_code=204)
 
     @app.post("/api/v1/ws/{ws}/tests/agent-run", response_model=m.AgentRunOut, response_model_exclude_none=True)
     async def agent_run_tests(ws: str, body: AgentRunTests) -> dict[str, Any]:
