@@ -28,10 +28,11 @@ from codeithax.runner.cpp_blocks import literal as cpp_literal
 from codeithax.runner.jobs import JobContext, JobFailed
 from codeithax.runner.limits import Limits, safe_env
 from codeithax.services import errors as errors_service
+from codeithax.services import js_export
 from codeithax.services.testing import NO_PYTHON, _check_trust
 from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import SymbolRow, now
-from codeithax.tests_sub.js.common import RunnerMissing, bin_argv, uses
+from codeithax.tests_sub.js.common import RunnerMissing, bin_argv, package_json, uses
 from codeithax.tests_sub.js.runners import Jest, Vitest
 from codeithax.tests_sub.python_env import find_python
 
@@ -85,6 +86,24 @@ def target(ws: Workspace, symbol_id: str) -> tuple[SymbolRow, bool]:
 #: Suffixes that run in Node even in a Jest project (ADR-64): Jest's default file patterns leave out
 #: their scratch tests, and it loads ES modules only behind a Node flag.
 JEST_IN_NODE = (".mjs", ".cjs", ".mts", ".cts")
+
+
+def _jest_in_node(file: Path, project: Path) -> bool:
+    """Whether a block in a Jest project runs in Node instead (ADR-64): an `.mjs`, `.cjs`, `.mts` or
+    `.cts` file, whose scratch test Jest's default patterns never take; or, in a package whose nearest
+    package.json says `"type": "module"`, any file but `.jsx` and `.tsx`, since Jest runs ES modules only
+    behind a Node flag that Code-Ithax does not pass (#239 review)."""
+    if file.suffix in JEST_IN_NODE:
+        return True
+    if file.suffix in {".jsx", ".tsx"}:
+        return False
+    for d in [file.parent, *file.parent.parents]:
+        pkg = package_json(d) if (d / "package.json").is_file() else None
+        if pkg is not None:
+            return pkg.get("type") == "module"
+        if d == project:
+            break
+    return False
 
 
 def js_runner(ws: Workspace, file: Path) -> tuple[str, Path] | None:
@@ -303,8 +322,8 @@ def run(ws: Workspace, ctx: JobContext, symbol_id: str, given: dict[str, Any], l
         if node is None:
             raise JobFailed(NO_NODE, "environment")
         found = js_runner(ws, block.file)
-        if found and found[0] == "jest" and block.file.suffix in JEST_IN_NODE:
-            found = None  # Jest's default patterns never take a `.test.mjs` scratch test, nor load one
+        if found and found[0] == "jest" and _jest_in_node(block.file, found[1]):
+            found = None
         runtime = {"node": node, "runner": found[0] if found else "node"}
         try:
             if found:
@@ -453,8 +472,10 @@ def export_case(ws: Workspace, case_id: str, job_id: str | None, path: str | Non
     that the call returns. Written into the project when ``write``, never over a file."""
     case = get_case(ws, case_id)
     sym, method = target(ws, case["symbol_id"])
+    if sym.lang in {"js", "ts"}:
+        return _export_js(ws, case, sym, method, job_id, path, write)
     if sym.lang != "py":
-        raise CodeIthaxError("bad_request", "only a Python case turns into a test file so far (pytest)")
+        raise CodeIthaxError("bad_request", "only a Python, JavaScript or TypeScript case turns into a test file")
     module, _ = module_of(ws.root / sym.path)
     if module.split(".")[0] in sys.stdlib_module_names:  # the test's import would get the standard module
         raise CodeIthaxError("bad_request", f"module {module} has a standard library name; a test cannot import it")
@@ -495,9 +516,38 @@ def export_case(ws: Workspace, case_id: str, job_id: str | None, path: str | Non
     return out
 
 
-def _write(ws: Workspace, rel: str, text: str) -> None:
+def _export_js(
+    ws: Workspace, case: dict[str, Any], sym: SymbolRow, method: bool, job_id: str | None, path: str | None, write: bool
+) -> dict[str, Any]:
+    """A JavaScript or TypeScript case as a test for the project's Vitest or Jest, the runner its block
+    runs in (ADR-64 addendum); refused where the block runs in Node, which has no test to write."""
+    file = ws.root / sym.path
+    found = js_runner(ws, file)
+    if found is None or (found[0] == "jest" and _jest_in_node(file, found[1])):
+        raise CodeIthaxError(
+            "bad_request", "a JavaScript or TypeScript case turns into a test for the project's Vitest or Jest; "
+            "this block runs in Node, so there is none to write"
+        )  # fmt: skip
+    expect = _expected(ws, case, job_id) if job_id else {}
+    slug = re.sub(r"[^a-z0-9]+", "_", case["name"].lower()).strip("_") or "case"
+    rel = path or js_export.default_path(sym.path, sym.name, slug)
+    text = js_export.test_text(
+        found[0], sym.path, rel, sym.qualname, method, case["inputs"], expect, case["name"], sym.id
+    )  # fmt: skip
+    out = {"path": rel, "text": text, "written": False, "runner": found[0]}
+    if write:
+        _write(ws, rel, text, js=True)
+        out["written"] = True
+    return out
+
+
+def _write(ws: Workspace, rel: str, text: str, js: bool = False) -> None:
     p = PurePosixPath(rel)
-    if p.is_absolute() or ".." in p.parts or p.suffix != ".py" or not p.name.startswith("test_"):
+    if p.is_absolute() or ".." in p.parts:
+        raise CodeIthaxError("bad_request", "path is a test file inside the workspace, relative to its root")
+    if js and not js_export.JS_TEST_NAME.fullmatch(p.name):
+        raise CodeIthaxError("bad_request", "path is a *.test.* or *.spec.* JavaScript or TypeScript file")
+    if not js and (p.suffix != ".py" or not p.name.startswith("test_")):
         raise CodeIthaxError("bad_request", "path is a test_*.py file inside the workspace, relative to its root")
     dest = ws.root / Path(*p.parts)
     if not dest.parent.resolve().is_relative_to(ws.root.resolve()):

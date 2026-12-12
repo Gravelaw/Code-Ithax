@@ -9,7 +9,10 @@ runs real Vitest and Jest on `.tsx` files with jsdom.
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import subprocess
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -36,12 +39,17 @@ import { resolve } from "node:path";
 import { createRequire } from "node:module";
 import { readFileSync, writeFileSync } from "node:fs";
 const args = process.argv.slice(2);
-writeFileSync(process.env.SEEN_ARGS, JSON.stringify(args));
+writeFileSync(process.env.SEEN_ARGS, JSON.stringify({ args, path: process.env.PATH }));
+if (process.env.HANG) await new Promise((r) => setTimeout(r, 60_000));
 if (process.env.NO_MATCH) { console.error("No test files found, exiting with code 1"); process.exit(1); }
 const at = args.indexOf("--runTestsByPath");
 const file = at >= 0 ? args[at + 1] : resolve(args[1]);
 const tests = [];
 globalThis.test = (name, fn) => tests.push(fn);
+globalThis.expect = (got) => ({
+  toEqual: (want) => { if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`${got} != ${want}`); },
+  toBe: (want) => { if (got !== want) throw new Error(`${got} !== ${want}`); },
+});
 if (at >= 0) {
   if (/^\\s*(import|export)\\s/m.test(readFileSync(file, "utf-8"))) {
     console.error("Jest encountered an unexpected token");
@@ -58,6 +66,12 @@ process.exit(0);
 
 CALC = """export function add(a, b) {
   return a + b;
+}
+
+export function chat(n) {
+  console.log("n is", n);
+  process.stderr.write("raw\\n");
+  return n;
 }
 
 export function fail() {
@@ -79,7 +93,7 @@ export class Box {
 """
 # The same in CommonJS, as a Jest project with no transform has it.
 CALC_CJS = CALC.replace("export function", "function").replace("export class", "class")
-CALC_CJS += "\nmodule.exports = { add, fail, Box };\n"
+CALC_CJS += "\nmodule.exports = { add, chat, fail, Box };\n"
 
 
 def _install(root: Path, package: str) -> None:
@@ -89,7 +103,9 @@ def _install(root: Path, package: str) -> None:
     (pkg / "bin" / "run.mjs").write_text(FAKE_RUNNER)
     meta: dict[str, Any] = {"name": package, "version": "0.0.0", "type": "module", "bin": {package: "bin/run.mjs"}}
     if package == "vitest":
-        (pkg / "index.mjs").write_text("export const test = (...a) => globalThis.test(...a);\n")
+        (pkg / "index.mjs").write_text(
+            "export const test = (...a) => globalThis.test(...a);\nexport const expect = (v) => globalThis.expect(v);\n"
+        )
         meta["exports"] = {".": "./index.mjs"}
     (pkg / "package.json").write_text(json.dumps(meta))
 
@@ -108,6 +124,8 @@ def _project(tmp_path: Path, package: str) -> Path:
     kind = {"type": "module"} if package == "vitest" else {}  # Jest with no transform: CommonJS
     (root / "web" / "package.json").write_text(json.dumps({"name": "web", **kind, "devDependencies": {package: "*"}}))
     _install(root, package)  # hoisted to the workspace root, as npm and pnpm workspaces put it
+    (root / "node_modules" / ".bin").mkdir()
+    (root / "web" / "node_modules" / ".bin").mkdir(parents=True)
     (root / "web" / "src" / "calc.js").write_text(CALC if package == "vitest" else CALC_CJS)
     (root / "web" / "src" / "esm.mjs").write_text("export function mul(a, b) {\n  return a * b;\n}\n")
     view = "function View() {\n  return 1;\n}\n"
@@ -143,8 +161,13 @@ def test_blocks_run_in_the_projects_runner(
 
     got = _run(services, wid, "js:web/src/calc.js:add", inputs={"args": [2, 3]})
     assert got["status"] == "returned" and got["value"]["json"] == 5, json.dumps(got)
-    assert got["runner"] == package and "1 passed" in got["stdout"]
-    args = json.loads(seen.read_text())
+    assert got["runner"] == package and got["stdout"] == ""  # #239 review: the runner's report is not the block's
+    seen_run = json.loads(seen.read_text())
+    args = seen_run["args"]
+    bins = [p for p in seen_run["path"].split(os.pathsep) if p.endswith(".bin")]  # nearest first (TEST-08)
+    assert bins == [str(root / "web" / "node_modules" / ".bin"), str(root / "node_modules" / ".bin")], bins
+    chat = _run(services, wid, "js:web/src/calc.js:chat", inputs={"args": [7]})
+    assert (chat["stdout"], chat["stderr"], chat["value"]["json"]) == ("n is 7\n", "raw\n", 7), chat
     if package == "vitest":  # run from web/, the folder whose package.json names the runner
         assert args[0] == "run" and args[1].startswith("src/calc.codeithax-block-") and args[1].endswith(".test.js")
         assert "--coverage.enabled=false" in args
@@ -235,7 +258,12 @@ def test_scratch_test_text(tmp_path: Path) -> None:
     result = tmp_path / "r.json"
     tsx = scratch_test("vitest", PyBlock(tmp_path / "view.tsx", "View", False, args=[1]), result, 5000)
     assert tsx.startswith("// @ts-nocheck") and 'import { test } from "vitest";' in tsx
-    assert 'import("./view.tsx")' in tsx and f"{json.dumps(str(result))}" in tsx and "}, 5000);" in tsx
+    assert (
+        'load("./view.tsx")' in tsx
+        and "(m) => import(m)" in tsx
+        and f"{json.dumps(str(result))}" in tsx
+        and "}, 5000);" in tsx
+    )
     assert "function plain(" in tsx and "SHARED END" not in tsx and "import.meta" not in tsx
     mjs = scratch_test("jest", PyBlock(tmp_path / "lib.mjs", "Cart.greet", True, init_args=["a"]), result, 5000)
     assert "import " not in mjs.replace("import(", "") and "export " not in mjs  # #239: CommonJS Jest parses it
@@ -248,3 +276,95 @@ def test_scratch_tests_are_never_indexed(tmp_path: Path) -> None:
     rules = IgnoreRules(tmp_path)
     assert rules.ignored("web/src/view.codeithax-block-0123456789ab.test.tsx")
     assert not rules.ignored("web/src/view.test.tsx")
+
+
+def test_a_run_past_its_limit_leaves_no_scratch_test(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#239 review: the scratch test goes however the run ends, a timeout and a stop included."""
+    root = _project(tmp_path, "jest")
+    extra = {"SEEN_ARGS": str(tmp_path / "args.json"), "HANG": "1"}
+    monkeypatch.setattr(runner_blocks, "run_limited", _passing(runner_blocks.run_limited, extra))
+    wid = _open(services, root)
+    got = _run(services, wid, "js:web/src/calc.js:add", inputs={"args": [1, 1]}, timeout_s=1)
+    assert got["status"] == "timeout", got
+    job = services.start_block_run(wid, "js:web/src/calc.js:add", inputs={"args": [1, 1]}, timeout_s=60)["job_id"]
+    for _ in range(100):  # cancel once the runner has started
+        if list((root / "web" / "src").glob("*codeithax-block*")):
+            break
+        time.sleep(0.05)
+    services.cancel_job(wid, job)
+    services.jobs.wait(job, timeout=60)
+    assert services.job_status(wid, job)["state"] == "cancelled"
+    assert sorted(p.name for p in (root / "web" / "src").iterdir()) == ["calc.js", "esm.mjs", "view.jsx"]
+
+
+def test_an_es_module_jest_project_runs_js_in_node(tmp_path: Path, services: Services) -> None:
+    """#239 review: Jest runs ES modules only behind a Node flag, so in a `"type": "module"` package a
+    `.js` or `.ts` block runs in Node; `.jsx` and `.tsx` still go to Jest."""
+    from codeithax.services.blocks import _jest_in_node
+
+    root = _project(tmp_path, "jest")
+    web = root / "web"
+    (web / "package.json").write_text(json.dumps({"type": "module", "devDependencies": {"jest": "*"}}))
+    (web / "src" / "calc.js").write_text(CALC)
+    wid = _open(services, root)
+    got = _run(services, wid, "js:web/src/calc.js:add", inputs={"args": [2, 2]})
+    assert got["value"]["json"] == 4 and got["runner"] == "node", got
+    assert _jest_in_node(web / "src" / "a.ts", web) and not _jest_in_node(web / "src" / "v.tsx", web)
+    (web / "src" / "package.json").write_text("{}")  # a nearer package.json without "type" is CommonJS
+    assert not _jest_in_node(web / "src" / "a.js", web) and _jest_in_node(web / "src" / "a.cjs", web)
+
+
+@pytest.mark.parametrize("package", ["vitest", "jest"])
+def test_cases_export_as_tests_for_the_runner(
+    package: str, tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RUN-02 (ADR-64 addendum): a JavaScript case turns into a test beside its block, for the runner the
+    block runs in, checking the run's JSON value or the name of what it raised; the stand-in runner
+    passes each. Jest gets `require` for a plain .js file (CommonJS with no transform), Vitest `import`."""
+    root = _project(tmp_path, package)
+    extra = {"SEEN_ARGS": str(tmp_path / "seen.json")}
+    monkeypatch.setattr(runner_blocks, "run_limited", _passing(runner_blocks.run_limited, extra))
+    wid = _open(services, root)
+    paths = []
+    for symbol, inputs, name in [
+        ("js:web/src/calc.js:add", {"args": [2, 3]}, "Two and three"),
+        ("js:web/src/calc.js:fail", {}, "fails"),
+        ("js:web/src/calc.js:Box.twice", {"init_args": [4]}, "twice"),
+    ]:
+        case = services.add_block_case(wid, symbol, name, inputs)
+        job = services.start_block_run(wid, symbol, case_id=case["id"])["job_id"]
+        services.jobs.wait(job, timeout=60)
+        out = services.export_block_case(wid, case["id"], job_id=job, write=True)
+        assert out["written"] and out["runner"] == package, out
+        paths.append(out["path"])
+        no_run = services.export_block_case(wid, case["id"])  # without a run: only that the call returns
+        assert "expect(" not in no_run["text"] and no_run["path"] == out["path"]
+    assert paths[0] == "web/src/calc.add-two-and-three.test.js"
+    text = (root / paths[0]).read_text()
+    assert ('require("./calc.js")' in text) == (package == "jest") and "toEqual(5)" in text
+    assert 'toBe("RangeError")' in (root / paths[1]).read_text()
+    entry = root / "node_modules" / package / "bin" / "run.mjs"
+    for rel in paths:
+        argv = ["run", rel[len("web/") :]] if package == "vitest" else ["--runTestsByPath", str(root / rel)]
+        env = {**os.environ, "SEEN_ARGS": str(tmp_path / "seen.json")}
+        res = subprocess.run(
+            [NODE or "node", str(entry), *argv], cwd=root / "web", env=env, capture_output=True, text=True
+        )
+        assert res.returncode == 0, res.stdout + res.stderr
+    with pytest.raises(CodeIthaxError, match="exists"):
+        services.export_block_case(wid, case["id"], path=paths[2], write=True)
+    with pytest.raises(CodeIthaxError, match="test"):
+        services.export_block_case(wid, case["id"], path="web/src/notatest.js", write=True)
+
+
+def test_a_case_of_a_block_that_runs_in_node_has_no_test_to_export(tmp_path: Path, services: Services) -> None:
+    root = tmp_path / "plain"
+    (root / "src").mkdir(parents=True)
+    (root / "src" / "calc.js").write_text(CALC)
+    set_trusted(root, True)
+    wid = _open(services, root)
+    case = services.add_block_case(wid, "js:src/calc.js:add", "x", {"args": [1, 2]})
+    with pytest.raises(CodeIthaxError, match="runs in Node"):
+        services.export_block_case(wid, case["id"])

@@ -194,7 +194,7 @@ def test_js_errors_limits_and_refusals(project: Path, services: Services) -> Non
     with pytest.raises(CodeIthaxError, match="Vitest or Jest, and this project has neither"):
         services.start_block_run(wid, "ts:src/view.tsx:View")
     case = services.add_block_case(wid, f"{cart}:twice", "two", {"args": [2]})
-    with pytest.raises(CodeIthaxError, match="only a Python case"):
+    with pytest.raises(CodeIthaxError, match="this block runs in Node"):
         services.export_block_case(wid, case["id"])
     with pytest.raises(CodeIthaxError, match="function or method can run as a block"):
         services.start_block_run(wid, f"{cart}:Cart")

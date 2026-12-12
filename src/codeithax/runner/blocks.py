@@ -149,21 +149,36 @@ def scratch_test(framework: str, block: PyBlock, result: Path, timeout_ms: int) 
     head = ["// @ts-nocheck", "/* eslint-disable */"]
     head.append("// Written by Code-Ithax to run one block, and removed when the run ends (ADR-64).")
     if framework == "vitest":
-        head += ['import { writeFileSync } from "node:fs";', 'import { inspect } from "node:util";']
+        head += ['import { writeFileSync } from "node:fs";', 'import { format, inspect } from "node:util";']
         head.append('import { test } from "vitest";')
-        body = [
-            f"  const out = await call({json.dumps(req)}, () => import({spec}), ours);",
-            f'  writeFileSync({json.dumps(str(result))}, JSON.stringify(out), "utf-8");',
-        ]
+        body = ["  const load = (m) => import(m);"]
     else:
         head.append("let inspect;")
         body = [
             '  const load = (m) => (typeof require === "function" ? Promise.resolve(require(m)) : import(m));',
             '  const { writeFileSync } = await load("node:fs");',
+            '  const { format } = await load("node:util");',
             '  ({ inspect } = await load("node:util"));',
-            f"  const out = await call({json.dumps(req)}, () => load({spec}), ours);",
-            f'  writeFileSync({json.dumps(str(result))}, JSON.stringify(out), "utf-8");',
         ]
+    # The block's own output, kept apart from the runner's reporter (#239 review): console calls and
+    # writes to process.stdout and process.stderr while the call runs.
+    body += [
+        '  const said = { stdout: "", stderr: "" };',
+        "  const kept = [];",
+        "  const put = (o, k, v) => { kept.push([o, k, o[k]]); o[k] = v; };",
+        '  const to = (k) => (...a) => { said[k] += format(...a) + "\\n"; };',
+        '  for (const m of ["log", "info", "debug", "trace"]) put(console, m, to("stdout"));',
+        '  for (const m of ["warn", "error"]) put(console, m, to("stderr"));',
+        '  put(process.stdout, "write", (c) => { said.stdout += String(c); return true; });',
+        '  put(process.stderr, "write", (c) => { said.stderr += String(c); return true; });',
+        "  let out;",
+        "  try {",
+        f"    out = await call({json.dumps(req)}, () => load({spec}), ours);",
+        "  } finally {",
+        "    for (const [o, k, v] of kept.reverse()) o[k] = v;",
+        "  }",
+        f'  writeFileSync({json.dumps(str(result))}, JSON.stringify({{ ...out, ...said }}), "utf-8");',
+    ]
     lines = [
         *head,
         shared,
@@ -248,4 +263,7 @@ def _answer(res: RunResult, answer: Path, stop: Callable[[], bool] | None) -> di
         got = json.loads(answer.read_text("utf-8"))
     except (OSError, ValueError):
         return {"status": "crashed", **out}
+    for key in ("stdout", "stderr"):  # the block's own, from a scratch test (ADR-64), not the runner's
+        if isinstance(got.get(key), str):
+            out[key] = _text(got.pop(key).encode("utf-8"))
     return {**got, **out}
