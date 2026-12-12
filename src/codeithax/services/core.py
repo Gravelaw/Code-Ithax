@@ -218,6 +218,7 @@ class Services:
             left: list[str] = []
             shutil.rmtree(ws.data_dir, onexc=lambda _f, path, _e: left.append(path))
             if left:
+                self.bus.publish("workspace.closed", wid, purged=False)
                 raise CodeIthaxError(
                     "conflict",
                     "the workspace was closed but some of its data could not be deleted",

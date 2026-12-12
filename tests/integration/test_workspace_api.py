@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from codeithax.api.app import create_app
 from codeithax.core.build_config import save_command
+from codeithax.core.models import Resolver
 from codeithax.core.paths import workspace_data_dir
 from codeithax.index.ignore import IgnoreRules
 from codeithax.runner.jobs import JobContext
@@ -215,3 +216,27 @@ def test_a_skip_change_reaches_the_watcher(services: Services, root: Path) -> No
     (root / "b.py").write_text("def b():\n    return 5\n")
     assert not watcher._wanted(watchfiles.Change.added, str(root / "gen" / "h.py"))
     assert watcher._wanted(watchfiles.Change.added, str(root / "b.py"))
+
+
+def test_scip_at_is_the_last_scip_job_while_its_evidence_is_in_the_index(services: Services, root: Path) -> None:
+    wid = str(services.open_workspace(root)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+    store = services.workspaces.get(wid).store
+    for job_id, finished in (("old", "2026-12-01T00:00:00Z"), ("new", "2026-12-02T00:00:00Z")):
+        store.create_job(job_id, "scip", {}, "user", 1)
+        store.update_job(job_id, state="done", finished_at=finished)
+    store.create_job("failed", "scip", {}, "user", 1)
+    store.update_job("failed", state="failed", finished_at="2026-12-03T00:00:00Z")
+    assert services.workspace(wid)["precise"]["scip_at"] is None  # no SCIP evidence in the index
+
+    with store.tx() as c:
+        edge = c.execute("SELECT id FROM idx.edges LIMIT 1").fetchone()[0]
+        c.execute(
+            "INSERT INTO idx.edge_evidence(edge_id, resolver, confidence, recorded_at) VALUES (?,?,?,?)",
+            (edge, int(Resolver.SCIP), 2, "2026-12-02T00:00:00Z"),
+        )
+    assert services.workspace(wid)["precise"]["scip_at"] == "2026-12-02T00:00:00Z"  # the newest done job
+
+    with store.tx() as c:
+        c.execute("DELETE FROM idx.edge_evidence WHERE resolver=?", (int(Resolver.SCIP),))
+    assert services.workspace(wid)["precise"]["scip_at"] is None  # the index lost it (a re-index)

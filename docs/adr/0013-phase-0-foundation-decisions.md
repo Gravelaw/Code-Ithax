@@ -2661,7 +2661,7 @@ an object handed to a framework (a test reporter's `onTestResult`).
     repository: `skip`, gitignore-style lines that `IgnoreRules` reads after the root `.codeithaxignore`
     (so the index, the watcher and the history walker all leave those paths out; a change re-reads the
     watcher's rules and starts a full index pass, which drops newly skipped files and reads unskipped
-    ones; a line that is no gitignore pattern, such as a lone `!`, is refused, and one in a file edited by hand is dropped); and `test_run_timeout_s` (30 s to 24 h, default 3600 s), the limit each framework's test or
+    ones; a `!` line takes a path back in, which serves as an include path; a line that is no gitignore pattern, such as a lone `!`, is refused, and one in a file edited by hand is dropped); and `test_run_timeout_s` (30 s to 24 h, default 3600 s), the limit each framework's test or
     coverage run gets. Both values are checked before either is written. The body refuses any other
     field (422). The build command is shown read only with the CLI command that sets it
     (`codeithax build set`); interpreters come from environment detection (TEST-08) and test commands
