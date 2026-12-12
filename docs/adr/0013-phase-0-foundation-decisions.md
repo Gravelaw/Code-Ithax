@@ -2536,3 +2536,40 @@ history is slow, so it cannot be redone on every request, and it must not run th
   memory errors that do not crash an unsanitized run (they are only found if they crash; running every
   block sanitized doubles each build), sanitizers on Windows and MSVC, MemorySanitizer and
   ThreadSanitizer, and stack traces for exceptions that are raised (`raised` keeps type and `what()`).
+  The small free quarantine (16 MB, not ASan's 256 MB) keeps the sanitized run's memory near the
+  first run's, at a cost: freed memory is reused sooner, so a use after free with much allocation
+  between the free and the use can go unreported (the crash then stands with `sanitize_note`; #252
+  review).
+
+## ADR-69 MCP resources and prompts carry the workspace id in the URI and fetch their facts first
+
+- Status: accepted (2026-12-12). Implements the spec's MCP resources and prompts (G6; Phase 4) on
+  ADR-15's one-backend tool definitions.
+- Problem: the spec names four resources (`codeithax://workspace/summary`, `codeithax://schema`,
+  `codeithax://modules`, `codeithax://index-status`) and three prompts (`explain_symbol`,
+  `review_change`, `write_tests_for`), but a server holds many workspaces, a resource URI has no
+  arguments but its own parts, and a prompt is only text an agent client shows to its model.
+- Decision:
+  - `codeithax://schema` is one static resource: the symbol ID format with examples and its escaping,
+    the languages, and the names of symbol kinds, edge kinds, confidences (lowest first) and resolvers
+    (weakest first), read from the code's enums (`Services.graph_schema`), so it cannot drift from them.
+  - The workspace resources are URI templates with the workspace id (from `list_workspaces`):
+    `codeithax://workspace/{workspace}/summary` (the workspace's root, trust, watch state and index
+    counts, and `get_project_stats` by language), `codeithax://workspace/{workspace}/modules`
+    (`module_graph` at folder level for the whole workspace) and
+    `codeithax://workspace/{workspace}/index-status` (counts of fresh, stale, failed and skipped files, and
+    the failed ones, at most 100, with their errors). A folder path is not accepted: it does not fit in
+    one URI segment. All are JSON (`application/json`), read through the same backend as the tools, so
+    stdio and HTTP give the same answer; a backend error (e.g. `not_found`) is the read's error.
+  - Each prompt takes `workspace` (an id or an absolute folder path, as tools do) and fetches the facts
+    it is about before it answers, so the model starts from them: `explain_symbol(symbol_id)` and
+    `write_tests_for(symbol_id)` give the symbol (`get_symbol` with its own lines of source;
+    `write_tests_for` also the tests linked to it), `review_change(path_prefix?)` the working folder's
+    uncommitted changes per symbol. The text says which tools to call next (`impact`, `diff_symbol`,
+    `get_tests_for`, `untested_lines` and others). A backend error is the prompt's error (invalid
+    params), not a rendering failure.
+- Consequences: an agent client can attach a workspace's shape without a tool call, and a prompt
+  works without the model first discovering which tools to call. Prompts only read; nothing in them
+  runs code or writes, so they need no approval (ADR-37). Ruled out, for now: resource subscriptions
+  (change notices when the index updates; the tools give freshness), a resource per symbol or file
+  (the tools page and filter better), and prompts that embed whole files.

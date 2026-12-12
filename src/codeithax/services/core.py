@@ -15,9 +15,9 @@ from codeithax import API_VERSION, __version__
 from codeithax.core import editor_config
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.events import EventBus
-from codeithax.core.ids import SymbolId, SymbolIdError
+from codeithax.core.ids import LANGS, SymbolId, SymbolIdError
 from codeithax.core.logging import get_logger
-from codeithax.core.models import Confidence, EdgeKind, SymbolKind
+from codeithax.core.models import Confidence, EdgeKind, Resolver, SymbolKind
 from codeithax.graph import export as graph_export
 from codeithax.index.indexer import IndexReport, default_adapters, index_workspace
 from codeithax.index.upgrade import UpgradeReport, upgrade_calls
@@ -413,6 +413,28 @@ class Services:
             raise CodeIthaxError("bad_symbol_id", str(e)) from e
 
     SYMBOL_KINDS = tuple(k.name.lower() for k in SymbolKind)
+
+    @staticmethod
+    def graph_schema() -> dict[str, Any]:
+        """What the index's answers are made of (MCP resource codeithax://schema, ADR-69): the symbol ID
+        format and the names of symbol kinds, edge kinds, confidences and resolvers, from the code."""
+        return {
+            "symbol_id": {
+                "format": "<lang>:<relative path>:<qualified name>[#<overload tag>][/<block>...]",
+                "langs": sorted(LANGS),
+                "examples": [
+                    "py:src/shop/orders.py:OrderService.submit",
+                    "cpp:lib/geo/vec.hpp:geo::Vec3::dot#a1f3",
+                    "py:src/shop/orders.py:OrderService.submit/if[2]/for[1]",
+                ],
+                "escaping": "in the path %, : and # are percent-encoded; in the qualified name %, # and /",
+            },
+            "symbol_kinds": [k.name.lower() for k in SymbolKind],
+            "edge_kinds": [k.name.lower() for k in EdgeKind],
+            "confidences": [c.name.lower() for c in Confidence],  # lowest first: a higher one always wins
+            "resolvers": [r.name.lower() for r in Resolver],  # evidence tiers, weakest first
+        }
+
     LANG_ALIASES: ClassVar[dict[str, str]] = {"python": "py", "javascript": "js", "typescript": "ts", "c++": "cpp"}
 
     @staticmethod
