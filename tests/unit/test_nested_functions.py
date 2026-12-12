@@ -92,7 +92,10 @@ def test_an_optional_import_with_a_fallback_keeps_its_import_edge(tmp_path: Path
     (tmp_path / "a.py").write_text("def key():\n    return 0\n")
     (tmp_path / "b.py").write_text(
         "def fb():\n    try:\n        from a import key as k\n"
-        "    except ImportError:\n        k = None\n    return k()\n"
+        "    except ImportError:\n        k = None\n    return k()\n\n\n"
+        "def key():\n    return 1\n\n\n"  # a same-file key: the import still decides
+        "def fb2():\n    try:\n        from a import key\n"
+        "    except ImportError:\n        key = None\n    return key()\n"
     )
     s = Services(workers=1)
     try:
@@ -102,4 +105,4 @@ def test_an_optional_import_with_a_fallback_keeps_its_import_edge(tmp_path: Path
         items = s.find_references(wid, "py:a.py:key", kinds="calls")["items"]
     finally:
         s.close()
-    assert {i["user_id"] for i in items} == {"py:b.py:fb"}
+    assert {i["user_id"] for i in items} == {"py:b.py:fb", "py:b.py:fb2"}

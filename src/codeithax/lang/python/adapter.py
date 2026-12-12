@@ -286,6 +286,8 @@ class _Extractor:
         self._scopes: dict[str, tuple[set[str], set[str]]] = {}
         # owner -> names its own imports bind, or its enclosing functions' imports bind (read through them)
         self._imported_in: dict[str, set[str]] = {}
+        # Every name a function's own imports bind, also when an assignment binds it too.
+        self._any_import: dict[str, set[str]] = {}
         self._closure_imports: dict[str, set[str]] = {}  # what nested functions see, as _closures
         # owner qualname -> names of enclosing functions that its nested functions and classes see
         self._closures: dict[str, set[str]] = {}
@@ -391,8 +393,8 @@ class _Extractor:
         if body is not None:
             local, glob, imported, any_import = _bound_names(body)
             local |= _parameters(node.child_by_field_name("parameters"))
-            # A name the function also imports is left to the import tier, not hidden (``_enclosing``).
-            self._own[qual] = local - glob - any_import
+            self._own[qual] = local - glob
+            self._any_import[qual] = any_import
             # A closure sees its enclosing functions' names, even through a class between them.
             local = (local | self._closures.get(parent_q or "", set())) - glob
             self._scopes[qual] = (local, glob)
@@ -692,6 +694,8 @@ class _Extractor:
                 own = r.kind != EdgeKind.INHERITS and r.src_qualname in self._scopes
                 if own and r.name in self._imported_in.get(r.src_qualname, ()):
                     continue  # the owner's own import binds the name: the import tier decides
+                if r.name in self._any_import.get(r.src_qualname, ()):
+                    continue  # imported here, with a fallback assignment too: the import tier decides
                 found = self._enclosing(r.src_qualname, r.name)
                 r.hidden = found is _HIDDEN
                 r.local_target = None if r.hidden else found or self._module_names.get(r.name)
