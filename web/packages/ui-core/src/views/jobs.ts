@@ -59,7 +59,7 @@ export function useJobRun(
       : state.isError
         ? `Lost track of the ${what} job. ${state.error.message} Reload to see the latest status.`
         : state.data?.state === "failed"
-          ? `The ${what} failed${failed ? `: ${String(failed)}` : ""}. See Jobs for its log.`
+          ? `The ${what} failed${failed ? `: ${String(failed)}` : ""}. See Jobs for its result.`
           : undefined;
   // A failed or cancelled job of the current start can be tried again, once (the server refuses a second).
   const retryable =

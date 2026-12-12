@@ -21,6 +21,7 @@ const NAV = [
   { to: "/bookmarks", label: "Bookmarks" },
   { to: "/stats", label: "Project stats" },
   { to: "/index-status", label: "Index status" },
+  { to: "/jobs", label: "Jobs" },
 ] as const;
 
 /** The app shell: top bar, navigation rail, the screen's panes and the status line. */
@@ -113,7 +114,14 @@ export function Shell() {
             {watchWords(watch.state, watch.reason)}
           </span>
         )}
-        {job && <span role="status">{jobWords(job)}</span>}
+        {/* The running job opens Jobs (Screens.md "Links between screens"). */}
+        {job && (
+          <span role="status">
+            <Link to="/jobs" search={{ job: job.id }} className="cx-status-link">
+              {jobWords(job)}
+            </Link>
+          </span>
+        )}
         <span className="cx-spacer" />
         <span>
           <kbd className="cx-kbd">{paletteKey}</kbd> Commands
