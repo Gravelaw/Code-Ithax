@@ -54,7 +54,7 @@ def test_maps_decode_relative_fields_and_find_the_segment_at_a_column() -> None:
     assert m.find(1, 1) is None and m.find(9, 1) is None
     for bad in (
         '{"version": 2}',
-        '{"version": 3, "sections": []}',
+        '{"version": 3, "sections": {}}',
         "nope",
         '{"version": 3, "sources": [], "mappings": "!"}',
     ):
@@ -64,6 +64,31 @@ def test_maps_decode_relative_fields_and_find_the_segment_at_a_column() -> None:
     data = base64.b64encode(b'{"version":3}').decode()
     assert sourcemap.inline(f"data:application/json;charset=utf-8;base64,{data}") == '{"version":3}'
     assert sourcemap.inline("calc.js.map") is None
+
+
+def test_index_maps_place_each_section_at_its_offset() -> None:
+    first = json.loads(_map(["a.ts"], [[(0, 0, 0, 0)], [(0, 0, 1, 0)]], sourceRoot="src"))
+    second = json.loads(_map(["b.ts"], [[(0, 0, 0, 0)], [(0, 0, 2, 0)]]))
+    index = {
+        "version": 3,
+        "sections": [
+            {"offset": {"line": 0, "column": 0}, "map": first},
+            {"offset": {"line": 1, "column": 10}, "map": second},  # starts on the first section's last line
+        ],
+    }
+    m = sourcemap.read(json.dumps(index))
+    assert m.sources == ["src/a.ts", "b.ts"]
+    assert m.find(1, 1) == ("src/a.ts", 1, 1)
+    assert m.find(2, 5) == ("src/a.ts", 2, 1)  # before the second section's column
+    assert m.find(2, 11) == ("b.ts", 1, 1)  # its first line is shifted by the offset's column
+    assert m.find(3, 1) == ("b.ts", 3, 1)  # its later lines are not
+    assert sourcemap.read('{"version": 3, "sections": []}').find(1, 1) is None
+    url = {"offset": {"line": 0, "column": 0}, "url": "a.js.map"}
+    nested = {"offset": {"line": 0, "column": 0}, "map": index}
+    backwards = [index["sections"][1], index["sections"][0]]
+    for bad in ([url], [nested], backwards, [{"offset": {"line": -1, "column": 0}, "map": first}]):
+        with pytest.raises(sourcemap.MapError):
+            sourcemap.read(json.dumps({"version": 3, "sections": bad}))
 
 
 CALC_TS = """\
