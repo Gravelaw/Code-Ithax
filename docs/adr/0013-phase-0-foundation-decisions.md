@@ -2122,8 +2122,9 @@ history is slow, so it cannot be redone on every request, and it must not run th
   also repaint marks and lenses (once for a burst). So that others' changes arrive, the server now
   publishes `note.updated` for each note added (by REST or an agent), edited or resolved or reopened,
   and `note.deleted` for each note deleted, besides the existing move, re-anchoring and sharing
-  events. A note being edited keeps its thread and the text typed across a read, and a new note the
-  server refuses keeps its draft. Show history opens the Explorer's History tab
+  events. A note being edited keeps its thread and the text typed across a read (until it is saved,
+  cancelled, or the server deleted or moved it, which is said), and a new note the server refuses
+  keeps its draft. Show history opens the Explorer's History tab
   (`/explorer?symbol=…&tab=history`). Events come over `/api/v1/events` (ADR-19), opened
   only to a server the extension is already connected to (never starting one), signed in with the
   token in an `Authorization` header (Node's WebSocket takes headers; no Origin is sent, as for other

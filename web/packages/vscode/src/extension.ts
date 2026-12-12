@@ -283,10 +283,15 @@ export function activate(context: vscode.ExtensionContext): void {
     if (!file || !notes) return; // the server is away: the threads shown stay
     // A note being edited keeps its thread, and the text typed so far, until it is saved or cancelled.
     const editing = new Map<string, vscode.CommentThread>();
+    const here = new Set(notes.filter((n) => noteLine(n, file.symbols) !== null).map((n) => n.id));
     for (const t of threads.get(uri.toString()) ?? []) {
       const n = noteOf(t);
-      if (n && n.mode === vscode.CommentMode.Editing) editing.set(n.noteId, t);
-      else t.dispose();
+      if (n && n.mode === vscode.CommentMode.Editing && here.has(n.noteId)) editing.set(n.noteId, t);
+      else {
+        if (n && n.mode === vscode.CommentMode.Editing)
+          void vscode.window.showInformationMessage("Code-Ithax: a note you were editing was deleted or moved.");
+        t.dispose();
+      }
     }
     const made: vscode.CommentThread[] = [...editing.values()];
     for (const note of notes) {
@@ -315,8 +320,13 @@ export function activate(context: vscode.ExtensionContext): void {
     threads.set(uri.toString(), made);
   }
   /** Runs a change to a note, then reads the file's notes, marks and lenses again; true when it was made. */
-  async function changeNote(uri: vscode.Uri, work: (client: Server["client"]) => Promise<unknown>): Promise<boolean> {
+  async function changeNote(
+    uri: vscode.Uri,
+    work: (client: Server["client"]) => Promise<unknown>,
+    made?: () => void,
+  ): Promise<boolean> {
     const done = (await ask(work)) !== null;
+    if (done) made?.();
     refreshAll();
     await syncNotes(uri);
     return done;
@@ -352,11 +362,14 @@ export function activate(context: vscode.ExtensionContext): void {
       const body = typeof comment.body === "string" ? comment.body : comment.body.value;
       const uri = comment.thread?.uri;
       if (!uri) return;
-      await changeNote(uri, (client) =>
-        client.PATCH("/api/v1/ws/{ws}/notes/{note_id}", {
-          params: { path: { ws: comment.ws, note_id: comment.noteId } },
-          body: { body },
-        }),
+      await changeNote(
+        uri,
+        (client) =>
+          client.PATCH("/api/v1/ws/{ws}/notes/{note_id}", {
+            params: { path: { ws: comment.ws, note_id: comment.noteId } },
+            body: { body },
+          }),
+        () => setMode(comment, vscode.CommentMode.Preview), // saved: the read that follows shows the server's
       );
     },
     status: (status: "open" | "resolved") => async (thread: vscode.CommentThread) => {

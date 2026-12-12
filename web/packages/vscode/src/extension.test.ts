@@ -633,6 +633,28 @@ describe("the extension", () => {
     expect(thread.disposed).toBe(false);
     expect(comment.body).toBe("half typed");
     expect(live().map((t) => t.comments[0]?.noteId)).toEqual(["n1", "n2"]);
+    // Saving from the editor sends the text, and the thread comes back from the server in Preview.
+    comment.body = new MarkdownString("typed in full");
+    await run("codeithax.notes.save", comment);
+    expect(noteCalls.at(-1)).toEqual(["PATCH", "n1", { body: "typed in full" }]);
+    expect(thread.disposed).toBe(true);
+    expect(live().map((t) => [t.comments[0]?.noteId, t.comments[0]?.mode])).toEqual([
+      ["n1", 1],
+      ["n2", 1],
+    ]);
+  });
+
+  it("drops a note being edited when the server deleted it, and says so", async () => {
+    await serverRuns();
+    fake.editors = [new FakeEditor(doc("/proj/pkg/m.py"), { active: new Position(0, 0) })];
+    activate({ subscriptions: [] } as never);
+    await vi.waitFor(() => expect(live()).toHaveLength(1));
+    const thread = live()[0] as FakeThread;
+    (fake.commands.get("codeithax.notes.edit") as unknown as (a: unknown) => void)(thread.comments[0]);
+    notes = [];
+    fake.save?.(); // a read follows a save
+    await vi.waitFor(() => expect(thread.disposed).toBe(true), { timeout: 3000 });
+    expect(fake.infos).toEqual(["Code-Ithax: a note you were editing was deleted or moved."]);
   });
 
   it("reads notes, marks and lenses again when the server says notes changed", async () => {
