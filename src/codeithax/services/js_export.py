@@ -96,8 +96,12 @@ def test_text(
     ]
     if framework == "vitest":
         lines.append('import { expect, test } from "vitest";')
-    # A required CommonJS file is its module.exports, which an import() would give as the default export.
-    lines.append(f"const ns = {{ default: require({spec}) }};" if cjs else f"import * as ns from {spec};")
+    # A required CommonJS file is its module.exports, which an import() would give as the default export;
+    # a Babel-transformed ES module, marked `__esModule`, is its namespace already (#241 review).
+    if cjs:
+        lines += [f"const m = require({spec});", "const ns = m && m.__esModule ? m : { default: m };"]
+    else:
+        lines.append(f"import * as ns from {spec};")
     lines += [_EXPORTED, *([_TYPE] if "raises" in expect else []), *([_MEMBER] if rest else []), ""]
     reach = [f"  const top = exported(ns, {json.dumps(top)});"]
     if not rest:

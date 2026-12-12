@@ -153,11 +153,15 @@ def scratch_test(framework: str, block: PyBlock, result: Path, timeout_ms: int) 
         head += ['import { writeFileSync } from "node:fs";', 'import { format, inspect } from "node:util";']
         head.append('import { Buffer } from "node:buffer";')  # a DOM environment may have no global Buffer
         head.append('import { test } from "vitest";')
-        body = ["  const load = (m) => import(m);"]
+        body = ["  const load = (m) => import(m);", "  const asImported = (ns) => ns;"]
     else:
         head.append("let inspect;")
         body = [
             '  const load = (m) => (typeof require === "function" ? Promise.resolve(require(m)) : import(m));',
+            # What require() gives, as import() would give it: a transformed ES module (`__esModule`) is
+            # its namespace already; a CommonJS module.exports is the default export (#241 review).
+            "  const asImported = (m) =>",
+            '    typeof require !== "function" || (m && m.__esModule) ? m : { default: m };',
             '  const { writeFileSync } = await load("node:fs");',
             '  const { format } = await load("node:util");',
             '  const { Buffer } = await load("node:buffer");',
@@ -191,7 +195,7 @@ def scratch_test(framework: str, block: PyBlock, result: Path, timeout_ms: int) 
         '  put(process.stderr, "write", writer("stderr"));',
         "  let out;",
         "  try {",
-        f"    out = await call({json.dumps(req)}, () => load({spec}), ours);",
+        f"    out = await call({json.dumps(req)}, () => load({spec}).then(asImported), ours);",
         "  } finally {",
         "    for (const [o, k, v] of kept.reverse()) o[k] = v;",
         "  }",

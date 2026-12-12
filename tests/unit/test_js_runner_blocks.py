@@ -127,6 +127,17 @@ CALC_CJS = (
 CALC_CJS += "\nmodule.exports = { add, chat, loud, tools, odd, fail, Box };\n"
 
 
+SOLO = (
+    "class Solo {\n  constructor(n) {\n    this.n = n;\n  }\n  twice() {\n    return this.n * 2;\n  }\n}\n"
+    "module.exports = Solo;\n"
+)
+# what Babel makes of `export default function App(n) { return n + 1; }`
+BABEL_APP = (
+    '"use strict";\nObject.defineProperty(exports, "__esModule", { value: true });\n'
+    "exports.default = App;\nfunction App(n) {\n  return n + 1;\n}\n"
+)
+
+
 def _install(root: Path, package: str) -> None:
     """A stand-in for `package` in root/node_modules: its bin, and for Vitest the `test` export."""
     pkg = root / "node_modules" / package
@@ -188,7 +199,17 @@ def test_blocks_run_in_the_projects_runner(
     seen = tmp_path / "args.json"
     monkeypatch.setenv("SEEN_ARGS", str(seen))  # run_limited's filtered environment drops it otherwise
     monkeypatch.setattr(runner_blocks, "run_limited", _passing(runner_blocks.run_limited, {"SEEN_ARGS": str(seen)}))
+    if package == "jest":  # #241 review: require() as import() has it (module.exports, a Babel ES module)
+        (root / "web" / "src" / "solo.js").write_text(SOLO)
+        (root / "web" / "src" / "app.js").write_text(BABEL_APP)
     wid = _open(services, root)
+    if package == "jest":
+        solo = _run(services, wid, "js:web/src/solo.js:Solo.twice", inputs={"init_args": [4]})
+        assert solo["status"] == "returned" and solo["value"]["json"] == 8, solo
+        app = _run(services, wid, "js:web/src/app.js:App", inputs={"args": [2]})
+        assert app["status"] == "returned" and app["value"]["json"] == 3, app
+        for name in ("solo.js", "app.js"):
+            (root / "web" / "src" / name).unlink()
 
     got = _run(services, wid, "js:web/src/calc.js:add", inputs={"args": [2, 3]})
     assert got["status"] == "returned" and got["value"]["json"] == 5, json.dumps(got)
@@ -416,14 +437,13 @@ def test_cases_export_as_tests_for_the_runner(
     assert ('"../src/calc.js"' in custom["text"]) and custom["written"]
     paths.append(custom["path"])
     if package == "jest":  # #241 review: module.exports that is the class or the function itself
-        (root / "web" / "src" / "solo.js").write_text(
-            "class Solo {\n  constructor(n) {\n    this.n = n;\n  }\n  twice() {\n    return this.n * 2;\n  }\n}\n"
-            "module.exports = Solo;\n"
-        )
+        (root / "web" / "src" / "solo.js").write_text(SOLO)
+        (root / "web" / "src" / "app.js").write_text(BABEL_APP)  # a Babel ES module's default export
         (root / "web" / "src" / "one.js").write_text("module.exports = function one(n) {\n  return n + 1;\n};\n")
         for rel, qualname, method, given, want in [
             ("web/src/solo.js", "Solo.twice", True, {"init_args": [4]}, 8),
             ("web/src/one.js", "one", False, {"args": [1]}, 2),
+            ("web/src/app.js", "App", False, {"args": [2]}, 3),
         ]:
             text = js_export.test_text(
                 package, rel, rel[:-3] + ".x.test.js", qualname, method, given, {"returns": want}, "c", "x"
