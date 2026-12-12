@@ -147,7 +147,8 @@ def _run(services: Services, wid: str, symbol: str, **kw: Any) -> dict[str, Any]
 def test_cpp_functions_and_methods_build_and_run(project: Path, services: Services) -> None:
     wid = _open(services, project)
     add_int = _run(services, wid, _id(services, wid, "shop::add", "int add"), inputs={"args": [1, 2]})
-    assert add_int["status"] == "returned" and add_int["value"] == {"type": "int", "repr": "3", "json": 3}
+    assert add_int["status"] == "returned", add_int.get("build")
+    assert add_int["value"] == {"type": "int", "repr": "3", "json": 3}
     assert add_int["stdout"] == "adding\n"
     add_double = _run(services, wid, _id(services, wid, "shop::add", "double add"), inputs={"args": [1, 2]})
     assert add_double["value"]["json"] == 3.5  # the overload asked for, by its parameter types
@@ -180,7 +181,7 @@ def test_cpp_functions_and_methods_build_and_run(project: Path, services: Servic
 def test_cpp_raises_crashes_limits_and_refusals(project: Path, services: Services) -> None:
     wid = _open(services, project)
     checked = _run(services, wid, _id(services, wid, "checked"), inputs={"args": [-1]})
-    assert checked["status"] == "raised"
+    assert checked["status"] == "raised", checked.get("build")
     assert checked["error"] == {
         "phase": "call",
         "type": "std::invalid_argument",
