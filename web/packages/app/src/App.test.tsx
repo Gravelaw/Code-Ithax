@@ -10,8 +10,13 @@ import { App } from "./App.tsx";
 
 type Routes = Record<string, [number, unknown]>;
 
+/** Every URL the app asked for in the current test. */
+const asked: URL[] = [];
+
 function renderApp(routes: Routes, path = "/") {
+  asked.length = 0;
   const fetch = (async (req: Request) => {
+    asked.push(new URL(req.url));
     const [status, body] = routes[new URL(req.url).pathname] ?? [404, { status: 404 }];
     return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   }) as unknown as typeof globalThis.fetch;
@@ -210,7 +215,7 @@ describe("shell chrome", () => {
     ...SERVER,
     "/api/v1/ws/w1/errors": [200, { items: [], total: 3 }],
     "/api/v1/ws/w1/tests": [200, { items: [], total: 412, offset: 0 }],
-    "/api/v1/ws/w1/notes": [200, { items: [], total: 0 }],
+    "/api/v1/ws/w1/notes": [200, { items: [], total: 18 }],
     "/api/v1/ws/w1/bookmarks": [
       200,
       {
@@ -256,9 +261,20 @@ describe("shell chrome", () => {
     const nav = await screen.findByRole("navigation", { name: "Screens" });
     expect((await within(nav).findByTitle("3 traced errors")).textContent).toBe("3");
     expect((await within(nav).findByTitle("412 tests found")).textContent).toBe("412");
-    expect(within(nav).getByRole("link", { name: "Notes" }).textContent).toBe("Notes");
+    expect((await within(nav).findByTitle("18 open notes")).textContent).toBe("18");
+    const notes = asked.filter((u) => u.pathname === "/api/v1/ws/w1/notes");
+    expect(notes.map((u) => u.searchParams.get("status"))).toContain("open");
+    expect(within(nav).getByRole("link", { name: "Overview" }).textContent).toBe("Overview");
     const marks = within(nav).getByRole("region", { name: "Bookmarks" });
     expect(within(marks).getByRole("link", { name: "TAX_RATES" })).toBeTruthy();
+  });
+
+  it("leaves a zero count out", async () => {
+    renderApp({ ...CHROME, "/api/v1/ws/w1/notes": [200, { items: [], total: 0 }] });
+    const nav = await screen.findByRole("navigation", { name: "Screens" });
+    await within(nav).findByTitle("3 traced errors");
+    await waitFor(() => expect(asked.some((u) => u.pathname === "/api/v1/ws/w1/notes")).toBe(true));
+    expect(within(nav).getByRole("link", { name: "Notes" }).textContent).toBe("Notes");
   });
 
   it("shows where the open symbol is, its trail and recent symbols, and goes back and forward", async () => {
@@ -277,8 +293,12 @@ describe("shell chrome", () => {
         .getAllByRole("link")
         .map((l) => l.textContent),
     ).toEqual(["compute_total", "checkout_view"]);
+    const status = screen.getByRole("contentinfo");
+    expect(within(status).getByText("Filters")).toBeTruthy();
     await user.click(screen.getByRole("link", { name: /^Tests/ }));
     await waitFor(() => expect(location.textContent).toBe("billing/Tests"));
+    // F moves to the filter bar on the Explorer only, so the hint goes elsewhere.
+    expect(within(status).queryByText("Filters")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Back" }));
     await waitFor(() => expect(location.textContent).toBe("billing/billing/invoice.py/compute_total"));
     await user.click(screen.getByRole("button", { name: "Forward" }));
