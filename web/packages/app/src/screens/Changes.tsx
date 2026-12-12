@@ -80,8 +80,10 @@ function DiffBlock({ diff }: { diff: string }) {
 
 /** The selected symbol's change: both sides named, its diff from a revision to the working folder, and
  * where to go next. */
-function SymbolChange(props: { ws: string; id: string; change?: Change }) {
-  const { ws, id, change } = props;
+function SymbolChange(props: { ws: string; id: string; change?: Change; listed: boolean }) {
+  // `listed`: the changes list has answered, so a missing `change` means the symbol is not in it (another
+  // folder, past the cut) rather than not read yet.
+  const { ws, id, change, listed } = props;
   const api = useApi();
   const navigate = useNavigate();
   const [draft, setDraft] = useState("HEAD");
@@ -117,17 +119,22 @@ function SymbolChange(props: { ws: string; id: string; change?: Change }) {
       </form>
       <p className="cx-faint">HEAD, HEAD~N or a commit id, against the working folder.</p>
       {diff.isError && <p className="cx-empty">Could not compare. {diff.error.message}</p>}
-      {d && moved && d.old.text === null && (
+      {d && !listed && <p className="cx-empty">Loading.</p>}
+      {d && listed && moved && d.old.text === null && (
         // The server follows renames only through the walked history, so an uncommitted rename or move is
         // not found at the revision: say what it was rather than call it new.
         <p className="cx-empty">
           {`${change?.change === "moved" ? "Moved" : "Renamed"} since HEAD from ${change?.old_symbol_id}: the diff across an uncommitted ${change?.change === "moved" ? "move" : "rename"} is not shown yet.`}
         </p>
       )}
-      {d && !(moved && d.old.text === null) && (
+      {d && listed && !(moved && d.old.text === null) && (
         <>
           <p className="cx-faint">
-            {d.old.text === null ? `Not in ${from}: the symbol is new.` : `In ${from} at ${where(d.old)}`}
+            {d.old.text === null
+              ? change
+                ? `Not in ${from}: the symbol is new.`
+                : `Not in ${from} under this ID: new, or renamed or moved since then.`
+              : `In ${from} at ${where(d.old)}`}
             {" · "}
             {d.new.text === null ? "Not in the working folder: it was deleted." : `now at ${where(d.new)}`}
             {` · +${d.lines_added} −${d.lines_removed}`}
@@ -135,7 +142,8 @@ function SymbolChange(props: { ws: string; id: string; change?: Change }) {
           {d.diff ? <DiffBlock diff={d.diff} /> : <p className="cx-empty">{`No change since ${from}.`}</p>}
         </>
       )}
-      {change?.change !== "deleted" && (
+      {/* Nothing to open for a deleted symbol, whether the list or the diff says so. */}
+      {d && change?.change !== "deleted" && d.new.text !== null && (
         <div className="cx-note-fields">
           <Button className="cx-button" onPress={() => navigate({ to: "/explorer", search: { symbol: id } })}>
             Open on Explorer
@@ -192,7 +200,13 @@ export function ChangesScreen() {
       }
       inspector={
         ws && selected ? (
-          <SymbolChange key={`${ws}:${selected}`} ws={ws} id={selected} change={chosen} />
+          <SymbolChange
+            key={`${ws}:${selected}`}
+            ws={ws}
+            id={selected}
+            change={chosen}
+            listed={Boolean(c) || changes.isError}
+          />
         ) : (
           <p className="cx-empty">Select a changed symbol to see its diff.</p>
         )
@@ -220,7 +234,11 @@ export function ChangesScreen() {
         <Button
           className="cx-button"
           isDisabled={!ws || changes.isFetching}
-          onPress={() => void client.invalidateQueries({ queryKey: ["uncommitted", ws] })}
+          onPress={() => {
+            // Both read the files on disk: an edit not yet indexed changes the list and the open diff alike.
+            void client.invalidateQueries({ queryKey: ["uncommitted", ws] });
+            void client.invalidateQueries({ queryKey: ["symbol-diff", ws] });
+          }}
         >
           Refresh
         </Button>

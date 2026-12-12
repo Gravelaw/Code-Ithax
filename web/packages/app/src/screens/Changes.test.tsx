@@ -254,4 +254,58 @@ describe("changes", () => {
     expect(within(inspector).queryByText(/the symbol is new/)).toBeNull();
     expect(within(inspector).queryByLabelText("Diff")).toBeNull();
   });
+
+  it("reads the list and the open diff again on Refresh, as both come from the files on disk", async () => {
+    const user = userEvent.setup();
+    const changes: Uncommitted = structuredClone(CHANGES);
+    const diffs: Record<string, SymbolDiff | 400> = { "py:app/area.py:area@HEAD": AREA_DIFF };
+    app("/changes?symbol=py%3Aapp%2Farea.py%3Aarea", { changes, diffs });
+    const list = await screen.findByRole("list", { name: "Changed symbols" });
+    await within(list).findByRole("button", { name: /^modified area app\/area.py · \+1 −1/ });
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    await within(inspector).findByText(/· \+1 −1$/);
+    // An edit not yet indexed: one more line added.
+    (changes.items[0] as (typeof changes.items)[number]).lines_added = 2;
+    diffs["py:app/area.py:area@HEAD"] = {
+      ...AREA_DIFF,
+      diff: `${AREA_DIFF.diff}+    # checked\n`,
+      lines_added: 2,
+    };
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    await within(list).findByRole("button", { name: /^modified area app\/area.py · \+2 −1/ });
+    expect(await within(inspector).findByText(/· \+2 −1$/)).toBeTruthy();
+    expect(within(inspector).getByText("+     # checked", { normalizer: (t) => t })).toBeTruthy();
+  });
+
+  it("does not call a symbol new or open a deleted one when the list does not hold it", async () => {
+    const user = userEvent.setup();
+    const asNew: SymbolDiff = {
+      ...AREA_DIFF,
+      symbol_id: "py:app/geo.py:helpers",
+      old: { rev: null, symbol_id: null, path: null, start_line: null, text: null },
+      diff: "@@ -0,0 +1,1 @@\n+def helpers(): pass\n",
+    };
+    const gone: SymbolDiff = {
+      ...AREA_DIFF,
+      symbol_id: "py:app/area.py:perimeter",
+      new: { rev: null, symbol_id: null, path: null, start_line: null, text: null },
+      diff: "@@ -1,1 +0,0 @@\n-def perimeter(): pass\n",
+    };
+    const diffs = { "py:app/geo.py:helpers@HEAD": asNew, "py:app/area.py:perimeter@HEAD": gone };
+    app("/changes?symbol=py%3Aapp%2Fgeo.py%3Ahelpers", { diffs });
+    await user.type(await screen.findByRole("textbox", { name: "Folder or file" }), "app/area.py");
+    await user.click(screen.getByRole("button", { name: "Show" }));
+    const list = screen.getByRole("list", { name: "Changed symbols" });
+    await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(3));
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    expect(
+      await within(inspector).findByText(/^Not in HEAD under this ID: new, or renamed or moved since then\./),
+    ).toBeTruthy();
+    cleanup();
+    app("/changes?symbol=py%3Aapp%2Farea.py%3Aperimeter", { diffs, changes: { ...CHANGES, items: [] } });
+    const again = await screen.findByRole("complementary", { name: "Inspector" });
+    expect(await within(again).findByText(/Not in the working folder: it was deleted\./)).toBeTruthy();
+    expect(within(again).queryByRole("button", { name: "Open on Explorer" })).toBeNull();
+    expect(within(again).queryByRole("button", { name: "Impact" })).toBeNull();
+  });
 });
