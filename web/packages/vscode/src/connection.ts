@@ -1,3 +1,5 @@
+import { mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { type ApiClient, createApiClient } from "@codeithax/api-client";
 import { type Discovery, readDiscovery } from "./discovery.ts";
 import { checkApiVersion } from "./version.ts";
@@ -20,7 +22,14 @@ export type ConnectionOptions = {
   onIndexed?: (root: string) => void;
 };
 
-export type Server = { port: number; version: string; apiVersion: string; client: ApiClient };
+export type Server = {
+  port: number;
+  version: string;
+  apiVersion: string;
+  client: ApiClient;
+  /** The URL that opens a page of the browser app, signed in (`/launch`, which drops the token). */
+  pageUrl: (next: string) => string;
+};
 
 /** A failure to reach a usable server, with a message for the user. */
 export class ConnectError extends Error {
@@ -28,6 +37,37 @@ export class ConnectError extends Error {
 }
 
 const HEADLESS = ["serve", "--headless", "--quiet"];
+
+/**
+ * Takes the start lock: true when this caller made the file, or the one there is older than
+ * `staleMs` (its starter died), or the folder cannot hold one (then starting goes on, unlocked).
+ */
+async function takeLock(path: string, staleMs: number): Promise<boolean> {
+  for (let tries = 0; tries < 2; tries++) {
+    try {
+      await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+      await writeFile(path, String(process.pid), { flag: "wx", mode: 0o600 });
+      return true;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") return true;
+      const age = await stat(path).then(
+        (st) => Date.now() - st.mtimeMs,
+        () => Number.POSITIVE_INFINITY,
+      );
+      if (age < staleMs) return false;
+      // Take the stale lock over by moving it aside under a name of our own: of two windows that saw
+      // it stale, only one rename succeeds, so the other cannot remove a lock just taken.
+      const aside = `${path}.${process.pid}.${Date.now()}.stale`;
+      try {
+        await rename(path, aside);
+      } catch {
+        return false;
+      }
+      await rm(aside, { force: true });
+    }
+  }
+  return false;
+}
 
 function isAlive(pid: number): boolean {
   try {
@@ -88,18 +128,22 @@ export class Connection {
     return id;
   }
 
-  /** Waits for a job to end (polling once a second), then tells `onIndexed`. */
-  private async whenDone(client: ApiClient, ws: string, jobId: string, root: string): Promise<void> {
+  /** Waits for a job to end, polling once a second; its final state (`done`, `failed`, `cancelled`). */
+  async waitForJob(client: ApiClient, ws: string, jobId: string): Promise<string> {
     for (;;) {
-      let state: unknown;
-      try {
-        const job = await client.GET("/api/v1/ws/{ws}/jobs/{job_id}", { params: { path: { ws, job_id: jobId } } });
-        state = job.data?.state;
-      } catch {
-        return; // the server went away: the next request reconnects and indexes again
-      }
-      if (state !== "queued" && state !== "running") break;
+      const job = await client.GET("/api/v1/ws/{ws}/jobs/{job_id}", { params: { path: { ws, job_id: jobId } } });
+      const state = job.data?.state;
+      if (state !== "queued" && state !== "running") return String(state);
       await this.sleep(1000);
+    }
+  }
+
+  /** Tells `onIndexed` when a folder's index pass has ended. */
+  private async whenDone(client: ApiClient, ws: string, jobId: string, root: string): Promise<void> {
+    try {
+      await this.waitForJob(client, ws, jobId);
+    } catch {
+      return; // the server went away: the next request reconnects and indexes again
     }
     this.opts.onIndexed?.(root);
   }
@@ -119,21 +163,32 @@ export class Connection {
       throw new ConnectError("No Code-Ithax server is running. Start one with: codeithax serve");
     }
     const [program, ...first] = command as [string, ...string[]];
+    const timeout = this.opts.startTimeoutMs ?? 20_000;
+    // Windows restored together each find no server: only the one that takes the lock starts one,
+    // and the others wait for its discovery file.
+    const lock = join(dirname(this.opts.discoveryFile), "server.start.lock");
+    const mine = await takeLock(lock, timeout + 5000);
     try {
-      await this.opts.start(program, [...first, ...HEADLESS]);
-    } catch (e) {
-      throw new ConnectError(
-        `Could not start the Code-Ithax server with ${program} (${(e as Error).message}). ` +
-          "Install codeithax, or set codeithax.server.command in your user settings.",
-      );
+      if (mine) {
+        try {
+          await this.opts.start(program, [...first, ...HEADLESS]);
+        } catch (e) {
+          throw new ConnectError(
+            `Could not start the Code-Ithax server with ${program} (${(e as Error).message}). ` +
+              "Install codeithax, or set codeithax.server.command in your user settings.",
+          );
+        }
+      }
+      const deadline = Date.now() + timeout;
+      while (Date.now() < deadline) {
+        await this.sleep(250);
+        const started = await this.probe(2000);
+        if (started) return started;
+      }
+      throw new ConnectError("The Code-Ithax server did not start in time (see ~/.codeithax/logs).");
+    } finally {
+      if (mine) await rm(lock, { force: true });
     }
-    const deadline = Date.now() + (this.opts.startTimeoutMs ?? 20_000);
-    while (Date.now() < deadline) {
-      await this.sleep(250);
-      const started = await this.probe(2000);
-      if (started) return started;
-    }
-    throw new ConnectError("The Code-Ithax server did not start in time (see ~/.codeithax/logs).");
   }
 
   /** The server the discovery file names when it answers with its token; its API version checked. */
@@ -155,6 +210,8 @@ export class Connection {
       version: String(hello.version ?? info.version),
       apiVersion: String(hello.api_version),
       client,
+      pageUrl: (next) =>
+        `http://127.0.0.1:${info.port}/launch?${new URLSearchParams({ token: info.token, next }).toString()}`,
     };
   }
 

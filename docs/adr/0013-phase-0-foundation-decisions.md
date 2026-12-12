@@ -2073,6 +2073,21 @@ history is slow, so it cannot be redone on every request, and it must not run th
   Rules out: a server per workspace, a start program taken from workspace settings, and parsing in
   the extension. Gutter marks, commands, the Testing view, notes as comment threads and MCP
   registration come next on this connection (build plan); panels wait for the views in ui-core.
+- Addendum (gutter marks, commands, start lock): VS Code windows restored together each find no
+  server, so starting takes a lock first (`server.start.lock` beside `server.json`, created exclusively,
+  taken over when older than the start timeout by renaming it aside, so of two windows only one takes it over, and removed once a server answers); a window that
+  cannot take it waits for the discovery file. Gutter marks (VSC-03), per open editor, on opening and
+  after every index pass or save: a coloured dot at each function, method and class's first line from
+  `GET /tests/status` (failing, passing, not run), its open notes counted at the end of that line, and
+  a warning bar on each statement line no test reaches (`GET /tests/unreached?prefix=<file>`, from the
+  last coverage run); `codeithax.gutter.enabled` turns them off. Commands (VSC-07) act on the symbol at
+  the cursor (`/definition`, the name there or the symbol around it): Run tests for symbol runs its
+  linked tests (`POST /tests/run`) and repaints; Show in graph, Show history and Show impact open the
+  browser app's Explorer, Changes and Impact pages through `/launch?token=…&next=<page>`, which now
+  redirects to `next` when it is a path on this server (starts with one `/`, no backslash, printable)
+  and to `/` otherwise, so the redirect never leaves the server. The app opens its first workspace, so
+  for another folder the command says so instead of opening a wrong page; pages for other folders,
+  and Run block, come with the panels (VSC-06). A run that failed or was cancelled is reported so.
 
 - Addendum (#217 minors, export): the decorators that decide how an export calls a block (async,
   static or class method, property) are read from the file parsed with `ast`, at the def within the

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { activate } from "./extension.ts";
-import { type CodeLens, EventEmitter, fake, type Hover, Uri } from "./testing/vscode.ts";
+import { type CodeLens, EventEmitter, FakeEditor, fake, type Hover, Position, Uri } from "./testing/vscode.ts";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -44,6 +44,7 @@ function server(url: URL, request: Request): Response | Promise<Response> {
     case "/api/v1/hello":
       return json({ version: "0.9", api_version: "1.0" });
     case "/api/v1/ws":
+      if (request.method === "GET") return json([{ id: firstWs, name: firstWs === "w1" ? "proj" : "other" }]);
       if (refuseOpen)
         return json({ status: 409, code: "conflict", detail: "another Code-Ithax server owns this workspace" }, 409);
       return json({ id: "w1", name: "proj", root: "/proj", trusted: false, watch: "on", counts: {} });
@@ -67,7 +68,20 @@ function server(url: URL, request: Request): Response | Promise<Response> {
       return json({ ...sym(id, id === "C" ? "class" : "function", 3), callers, callees: [], children: [] });
     }
     case "/api/v1/ws/w1/tests/for":
-      return json({ items: [] });
+      return json({
+        items: q.get("id") === "f" ? [{ id: "tests/test_m.py::test_f", file: "tests/test_m.py", line: 2 }] : [],
+      });
+    case "/api/v1/ws/w1/tests/status":
+      return json({ symbols: { f: "failing", area: "passing" } });
+    case "/api/v1/ws/w1/tests/unreached":
+      return json({ items: [{ path: q.get("prefix"), missing: [4, 5] }] });
+    case "/api/v1/ws/w1/tests/run":
+      return request.json().then((body) => {
+        ran.push(...(body as { test_ids: string[] }).test_ids);
+        return json({ job_id: "j2" });
+      });
+    case "/api/v1/ws/w1/jobs/j2":
+      return json({ state: runState });
     case "/api/v1/ws/w1/definition":
       expect([q.get("path"), q.get("line"), q.get("column")]).toEqual(["pkg/a.py", "9", "6"]);
       return json({
@@ -87,10 +101,16 @@ function server(url: URL, request: Request): Response | Promise<Response> {
 
 let runtime: string;
 let refuseOpen = false;
+let ran: string[] = [];
+let firstWs = "w1";
+let runState = "done";
 let indexed = 0;
 let token = "tok";
 beforeEach(async () => {
   refuseOpen = false;
+  ran = [];
+  firstWs = "w1";
+  runState = "done";
   indexed = 0;
   token = "tok";
   fake.reset();
@@ -131,7 +151,7 @@ describe("the extension", () => {
     expect(resolved.map((l) => l.command?.title)).toEqual([
       "1 caller",
       "0 callees",
-      "no tests",
+      "1 test, not run",
       ...["0 callers", "0 callees", "no tests"],
       ...["0 callers", "0 callees", "no tests", "1 note"],
     ]);
@@ -197,7 +217,7 @@ describe("the extension", () => {
       character: 6,
     })) as Hover;
     expect(hover.contents.value).toBe(
-      "**Code-Ithax** function `pkg.m.f`\n\nResolved by import, high confidence.\n\n1 caller, 0 callees, no tests.",
+      "**Code-Ithax** function `pkg.m.f`\n\nResolved by import, high confidence.\n\n1 caller, 0 callees, 1 test, not run.",
     );
   });
 
@@ -238,6 +258,78 @@ describe("the extension", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("marks test status, open notes and unreached lines in the gutter", async () => {
+    await serverRuns();
+    const editor = new FakeEditor(doc("/proj/pkg/m.py"), { active: new Position(0, 0) });
+    fake.editors = [editor];
+    activate({ subscriptions: [] } as never);
+    await vi.waitFor(() => expect(editor.marks.get("unreached")).toHaveLength(2));
+    const lines = (name: string) => (editor.marks.get(name) as { start: Position }[]).map((r) => r.start.line);
+    expect([lines("failing"), lines("passing"), lines("notRun"), lines("unreached")]).toEqual([[2], [8], [], [3, 4]]);
+    const notes = editor.marks.get("notes") as {
+      range: { start: Position };
+      renderOptions: { after: { contentText: string } };
+    }[];
+    expect(notes.map((n) => [n.range.start.line, n.renderOptions.after.contentText])).toEqual([[8, "1 note"]]);
+  });
+
+  it("clears the gutter as soon as it is turned off", async () => {
+    await serverRuns();
+    const editor = new FakeEditor(doc("/proj/pkg/m.py"), { active: new Position(0, 0) });
+    fake.editors = [editor];
+    activate({ subscriptions: [] } as never);
+    await vi.waitFor(() => expect(editor.marks.get("failing")).toHaveLength(1));
+    fake.settings["gutter.enabled"] = false;
+    fake.configChanged?.("codeithax.gutter.enabled");
+    await vi.waitFor(() => expect(editor.marks.get("failing")).toEqual([]));
+  });
+
+  it("opens the symbol at the cursor in the browser app, signed in", async () => {
+    await serverRuns();
+    fake.active = new FakeEditor(doc("/proj/pkg/a.py", "😀 = f()"), { active: new Position(8, 6) });
+    activate({ subscriptions: [] } as never);
+    await fake.commands.get("codeithax.show.graph")?.();
+    const url = new URL(fake.opened[0] ?? "");
+    expect([url.host, url.pathname, url.searchParams.get("token"), url.searchParams.get("next")]).toEqual([
+      "127.0.0.1:5123",
+      "/launch",
+      "tok",
+      "/explorer?symbol=f",
+    ]);
+    fake.active = undefined;
+    await fake.commands.get("codeithax.show.impact")?.();
+    expect(fake.opened).toHaveLength(1);
+    expect(fake.infos).toEqual(["Code-Ithax: put the cursor in an indexed symbol first."]);
+  });
+
+  it("does not open another project's page in the browser app", async () => {
+    await serverRuns();
+    firstWs = "w0";
+    fake.active = new FakeEditor(doc("/proj/pkg/a.py", "😀 = f()"), { active: new Position(8, 6) });
+    activate({ subscriptions: [] } as never);
+    await fake.commands.get("codeithax.show.graph")?.();
+    expect(fake.opened).toEqual([]);
+    expect(fake.infos[0]).toMatch(/^Code-Ithax: the browser app shows other, not this folder\./);
+  });
+
+  it("says when a test run failed", async () => {
+    await serverRuns();
+    runState = "failed";
+    fake.active = new FakeEditor(doc("/proj/pkg/a.py", "😀 = f()"), { active: new Position(8, 6) });
+    activate({ subscriptions: [] } as never);
+    await fake.commands.get("codeithax.runTests")?.();
+    expect(fake.infos[0]).toMatch(/^Code-Ithax: The run of 1 test for f failed;/);
+  });
+
+  it("runs the tests linked to the symbol at the cursor and waits for them", async () => {
+    await serverRuns();
+    fake.active = new FakeEditor(doc("/proj/pkg/a.py", "😀 = f()"), { active: new Position(8, 6) });
+    activate({ subscriptions: [] } as never);
+    await fake.commands.get("codeithax.runTests")?.();
+    expect(ran).toEqual(["tests/test_m.py::test_f"]);
+    expect(fake.infos).toEqual(["Code-Ithax: Ran 1 test for f."]);
   });
 
   it("never starts a server when starting is turned off", async () => {
