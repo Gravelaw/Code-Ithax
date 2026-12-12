@@ -183,7 +183,8 @@ combined graph and code view in the browser app (ADPT-06, #97).
    repeats counted, C++ included) with ranked suspects (TRACE-05 web) and the error's path on the graph
    (TRACE-04 web: entry to raise, callers, data and tests beside each step, calls only the trace shows
    dash-dotted, suspects marked). A break marks frames left out between two steps (`gaps`, TRACE-08), and an error
-   from a failing test names the test and run (TRACE-01 web). Next: what the backend serves next.
+   from a failing test names the test and run (TRACE-01 web). The Changes screen (HIST-02, -03 web) lists
+   the symbols changed since HEAD and shows a symbol's diff. Next: what the backend serves next.
 
 ## Repository layout
 

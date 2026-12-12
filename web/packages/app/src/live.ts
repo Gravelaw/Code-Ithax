@@ -156,6 +156,9 @@ export function applyEvent(
       "flows",
       "flow-trace",
       "impact",
+      // Uncommitted changes and diffs are read from the files again (ADR-54).
+      "uncommitted",
+      "symbol-diff",
       "error-suspects",
       "error-graph",
     ])

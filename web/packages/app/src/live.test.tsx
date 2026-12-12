@@ -282,6 +282,9 @@ describe("index pass", () => {
       ["symbol-blocks", "w1", "py:a.py:f"],
       // What a change affects is worked out from the index (ADPT-03).
       ["impact", "w1", { diff: "x" }, 3],
+      // Uncommitted changes and symbol diffs are read from the files again (ADR-54).
+      ["uncommitted", "w1", ""],
+      ["symbol-diff", "w1", "py:a.py:f", "HEAD"],
       // Suspects are ranked from the index (TRACE-05).
       ["error-suspects", "w1", "e1", 20],
       ["error-graph", "w1", "e1"],

@@ -1,5 +1,6 @@
 import { createRootRoute, createRoute, createRouter, type RouterHistory, redirect } from "@tanstack/react-router";
 import { BookmarksScreen } from "./screens/Bookmarks.tsx";
+import { ChangesScreen } from "./screens/Changes.tsx";
 import { ErrorsScreen } from "./screens/Errors.tsx";
 import { ExplorerScreen } from "./screens/Explorer.tsx";
 import { FlowsScreen } from "./screens/Flows.tsx";
@@ -69,6 +70,14 @@ const impact = createRoute({
   validateSearch: (s: Record<string, unknown>): { symbol?: string } =>
     typeof s.symbol === "string" ? { symbol: s.symbol } : {},
 });
+const changes = createRoute({
+  getParentRoute: () => root,
+  path: "/changes",
+  component: ChangesScreen,
+  // ?symbol=<id> is the changed symbol whose diff is shown.
+  validateSearch: (s: Record<string, unknown>): { symbol?: string } =>
+    typeof s.symbol === "string" ? { symbol: s.symbol } : {},
+});
 const errors = createRoute({
   getParentRoute: () => root,
   path: "/errors",
@@ -88,6 +97,7 @@ export const routeTree = root.addChildren([
   tests,
   flows,
   impact,
+  changes,
   notes,
   bookmarks,
   indexStatus,

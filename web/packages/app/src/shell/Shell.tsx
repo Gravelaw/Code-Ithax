@@ -15,6 +15,7 @@ const NAV = [
   { to: "/tests", label: "Tests" },
   { to: "/flows", label: "Flows" },
   { to: "/impact", label: "Impact" },
+  { to: "/changes", label: "Changes" },
   { to: "/notes", label: "Notes" },
   { to: "/bookmarks", label: "Bookmarks" },
   { to: "/stats", label: "Project stats" },

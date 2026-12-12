@@ -1,0 +1,226 @@
+import { createApiClient } from "@codeithax/api-client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it } from "vitest";
+import { App } from "../App.tsx";
+import { diffLines, qualName, type SymbolDiff, type Uncommitted } from "./Changes.tsx";
+
+/** area was edited, Shape.scale added, perimeter deleted, and helpers moved from util.py to geo.py. */
+const CHANGES: Uncommitted = {
+  head: "c0ffee0123456789abcdef",
+  files: 2,
+  total: 4,
+  truncated: false,
+  items: [
+    {
+      symbol_id: "py:app/area.py:area",
+      path: "app/area.py",
+      change: "modified",
+      old_symbol_id: null,
+      lines_added: 1,
+      lines_removed: 1,
+    },
+    {
+      symbol_id: "py:app/area.py:Shape.scale",
+      path: "app/area.py",
+      change: "added",
+      old_symbol_id: null,
+      lines_added: 3,
+      lines_removed: 0,
+    },
+    {
+      symbol_id: "py:app/area.py:perimeter",
+      path: "app/area.py",
+      change: "deleted",
+      old_symbol_id: null,
+      lines_added: 0,
+      lines_removed: 2,
+    },
+    {
+      symbol_id: "py:app/geo.py:helpers",
+      path: "app/geo.py",
+      change: "moved",
+      old_symbol_id: "py:app/util.py:helpers",
+      lines_added: 0,
+      lines_removed: 0,
+    },
+  ],
+};
+
+const AREA_DIFF: SymbolDiff = {
+  symbol_id: "py:app/area.py:area",
+  old: {
+    rev: "c0ffee01",
+    symbol_id: "py:app/area.py:area",
+    path: "app/area.py",
+    start_line: 1,
+    text: "def area(w, h):\n    return w * h\n",
+  },
+  new: {
+    rev: null,
+    symbol_id: "py:app/area.py:area",
+    path: "app/area.py",
+    start_line: 2,
+    text: "def area(w, h):\n    return abs(w * h)\n",
+  },
+  diff: "--- a/app/area.py\n+++ b/app/area.py\n@@ -1,2 +1,2 @@\n def area(w, h):\n-    return w * h\n+    return abs(w * h)\n",
+  lines_added: 1,
+  lines_removed: 1,
+};
+
+type Seen = { url: URL };
+
+function app(path: string, opts: { changes?: Uncommitted | 500; diffs?: Record<string, SymbolDiff | 400> } = {}) {
+  const seen: Seen[] = [];
+  const workspaces = [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
+  const fetch = (async (req: Request) => {
+    const url = new URL(req.url);
+    seen.push({ url });
+    const json = (status: number, b: unknown) =>
+      new Response(JSON.stringify(b), {
+        status,
+        headers: { "content-type": status >= 400 ? "application/problem+json" : "application/json" },
+      });
+    const p = url.pathname;
+    if (p === "/api/v1/hello") return json(200, { version: "0.1.0" });
+    if (p === "/api/v1/ws") return json(200, workspaces);
+    if (p === "/api/v1/ws/w1/history/uncommitted") {
+      if (opts.changes === 500) return json(500, { status: 500, detail: "git busy" });
+      const all = opts.changes ?? CHANGES;
+      const prefix = url.searchParams.get("prefix") ?? "";
+      const items = all.items.filter((x) => x.path.startsWith(prefix));
+      return json(200, { ...all, items, total: all.truncated ? all.total : items.length });
+    }
+    if (p === "/api/v1/ws/w1/history/diff") {
+      const from = url.searchParams.get("from_rev") ?? "HEAD";
+      const d = opts.diffs?.[`${url.searchParams.get("id")}@${from}`];
+      if (d === 400) return json(400, { status: 400, detail: `bad revision ${from}` });
+      return d ? json(200, d) : json(404, { status: 404, detail: "no symbol" });
+    }
+    return json(404, { status: 404 });
+  }) as unknown as typeof globalThis.fetch;
+  const history = createMemoryHistory({ initialEntries: [path] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <App api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })} history={history} />
+    </QueryClientProvider>,
+  );
+  return { seen, history, client };
+}
+
+afterEach(cleanup);
+
+describe("changes", () => {
+  it("names symbols by their qualified name and splits a diff into marked lines", () => {
+    expect(qualName("py:app/area.py:Shape.scale", "app/area.py")).toBe("Shape.scale");
+    expect(qualName("cpp:src/a.cpp:ns::f(int)", "src/a.cpp")).toBe("ns::f(int)");
+    expect(diffLines(AREA_DIFF.diff)).toEqual([
+      { at: 0, sign: "@", text: "@@ -1,2 +1,2 @@" },
+      { at: 1, sign: " ", text: "def area(w, h):" },
+      { at: 2, sign: "-", text: "    return w * h" },
+      { at: 3, sign: "+", text: "    return abs(w * h)" },
+    ]);
+  });
+
+  it("lists the symbols changed since HEAD and shows the selected one's diff (HIST-02, -03)", async () => {
+    const user = userEvent.setup();
+    const { seen, history } = app("/changes", { diffs: { "py:app/area.py:area@HEAD": AREA_DIFF } });
+    const list = await screen.findByRole("list", { name: "Changed symbols" });
+    await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(4));
+    expect(
+      within(list)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual([
+      "modified area app/area.py · +1 −1",
+      "added Shape.scale app/area.py · +3 −0",
+      "deleted perimeter app/area.py · +0 −2",
+      "moved helpers app/geo.py · +0 −0 · was py:app/util.py:helpers",
+    ]);
+    expect(screen.getByText("Changed since HEAD (c0ffee01), staged or not.")).toBeTruthy();
+    expect(screen.getByText("4 symbols in 2 files")).toBeTruthy();
+    expect(seen.find((x) => x.url.pathname.endsWith("/uncommitted"))?.url.searchParams.get("limit")).toBe("1000");
+    await user.click(within(list).getByRole("button", { name: /^modified area/ }));
+    await waitFor(() => expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:app/area.py:area"));
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    const block = await within(inspector).findByLabelText("Diff");
+    expect([...(block.querySelector("pre")?.children ?? [])].map((l) => [l.textContent, l.className])).toEqual([
+      ["@@ -1,2 +1,2 @@", "cx-diff-hunk"],
+      ["  def area(w, h):", ""],
+      ["−     return w * h", "cx-diff-del"],
+      ["+     return abs(w * h)", "cx-diff-add"],
+    ]);
+    expect(within(inspector).getByText("In HEAD at app/area.py:1 · now at app/area.py:2 · +1 −1")).toBeTruthy();
+    await user.click(within(inspector).getByRole("button", { name: "Impact" }));
+    await waitFor(() => expect(history.location.pathname).toBe("/impact"));
+    expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:app/area.py:area");
+  });
+
+  it("compares with another revision, says when a side is missing, and refuses a bad revision", async () => {
+    const user = userEvent.setup();
+    const added: SymbolDiff = {
+      ...AREA_DIFF,
+      symbol_id: "py:app/area.py:Shape.scale",
+      old: { rev: null, symbol_id: null, path: null, start_line: null, text: null },
+      new: { ...AREA_DIFF.new, symbol_id: "py:app/area.py:Shape.scale", start_line: 9 },
+      diff: "@@ -0,0 +1,1 @@\n+def scale(self): ...\n",
+      lines_added: 1,
+      lines_removed: 0,
+    };
+    const same: SymbolDiff = { ...added, old: added.new, diff: "", lines_added: 0 };
+    app("/changes?symbol=py%3Aapp%2Farea.py%3AShape.scale", {
+      diffs: {
+        "py:app/area.py:Shape.scale@HEAD": added,
+        "py:app/area.py:Shape.scale@HEAD~2": same,
+        "py:app/area.py:Shape.scale@main": 400,
+      },
+    });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    expect(await within(inspector).findByText(/^Not in HEAD: the symbol is new\./)).toBeTruthy();
+    const field = within(inspector).getByRole("textbox", { name: "Compare with" });
+    await user.clear(field);
+    await user.type(field, "HEAD~2");
+    await user.click(within(inspector).getByRole("button", { name: "Compare" }));
+    expect(await within(inspector).findByText("No change since HEAD~2.")).toBeTruthy();
+    await user.clear(field);
+    await user.type(field, "main");
+    await user.click(within(inspector).getByRole("button", { name: "Compare" }));
+    expect(await within(inspector).findByText("Could not compare. bad revision main")).toBeTruthy();
+  });
+
+  it("narrows to a folder, says when nothing changed or there is no commit, and reports a failure", async () => {
+    const user = userEvent.setup();
+    const { seen } = app("/changes");
+    const list = await screen.findByRole("list", { name: "Changed symbols" });
+    await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(4));
+    await user.type(screen.getByRole("textbox", { name: "Folder or file" }), "app/geo.py");
+    await user.click(screen.getByRole("button", { name: "Show" }));
+    await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(1));
+    expect(seen.at(-1)?.url.searchParams.get("prefix")).toBe("app/geo.py");
+    // A deleted symbol has no place in the index to open.
+    cleanup();
+    app("/changes?symbol=py%3Aapp%2Farea.py%3Aperimeter");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await within(await screen.findByRole("list", { name: "Changed symbols" })).findAllByRole("button");
+    expect(within(inspector).queryByRole("button", { name: "Open on Explorer" })).toBeNull();
+    cleanup();
+    app("/changes", { changes: { ...CHANGES, items: [], total: 0, files: 0 } });
+    expect(await screen.findByText("No uncommitted changes since HEAD (c0ffee01).")).toBeTruthy();
+    cleanup();
+    app("/changes", { changes: { ...CHANGES, head: null, items: [], total: 0, files: 0 } });
+    expect(await screen.findByText(/No commit to compare with/)).toBeTruthy();
+    cleanup();
+    app("/changes", { changes: { ...CHANGES, truncated: true, total: 1500 } });
+    expect(
+      await screen.findByText(
+        "Changed since HEAD (c0ffee01), staged or not. Only the first 4 of 1500 are listed: choose a folder to see the rest.",
+      ),
+    ).toBeTruthy();
+    cleanup();
+    app("/changes", { changes: 500 });
+    expect(await screen.findByText("Could not read the changes. git busy")).toBeTruthy();
+  });
+});
