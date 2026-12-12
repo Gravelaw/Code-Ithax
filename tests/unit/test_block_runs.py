@@ -16,6 +16,7 @@ from conftest import make_venv
 
 CART = """import asyncio
 import os
+import sys
 import time
 
 from shop.money import rate
@@ -96,7 +97,8 @@ def mark():
 
 
 def crlf():
-    print("one", end="\\r\\n")
+    sys.stdout.buffer.write(b"one\\r\\n")  # these bytes on every platform, as Windows prints a line
+    sys.stdout.buffer.flush()
 """
 
 
