@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextvars
 import threading
 import traceback
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -15,6 +17,10 @@ from codeithax.core.events import EventBus
 from codeithax.store.repo import Store, now
 
 log = clog.get_logger("jobs")
+
+# The attempt a job created in this context is (ADR-62): 1, or more inside ``JobManager.attempt``, which a
+# retry sets around the service call that starts the job again.
+_attempt: contextvars.ContextVar[int] = contextvars.ContextVar("codeithax_job_attempt", default=1)
 
 
 @dataclass
@@ -68,7 +74,7 @@ class JobManager:
             if exclusive and key in self._exclusive:
                 return self._exclusive[key]
             job_id = uuid.uuid4().hex[:12]
-            store.create_job(job_id, job_type, params or {}, started_by)
+            store.create_job(job_id, job_type, params or {}, started_by, _attempt.get())
             ctx = JobContext(job_id, workspace, store, self._bus)
             if exclusive:
                 self._exclusive[key] = job_id
@@ -106,6 +112,17 @@ class JobManager:
                 self._running.pop(ctx.job_id, None)
                 if key is not None and self._exclusive.get(key) == ctx.job_id:
                     del self._exclusive[key]
+
+    @staticmethod
+    @contextmanager
+    def attempt(n: int) -> Iterator[None]:
+        """Jobs created inside this block, in this context, are attempt ``n`` (a retry, ADR-62). A job that
+        ``submit`` hands back because one of its type is already running keeps its own attempt."""
+        token = _attempt.set(n)
+        try:
+            yield
+        finally:
+            _attempt.reset(token)
 
     def cancel(self, job_id: str) -> bool:
         with self._lock:

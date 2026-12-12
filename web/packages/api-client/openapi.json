@@ -2529,6 +2529,21 @@
         ],
         "type": "object"
       },
+      "JobRetryOut": {
+        "properties": {
+          "job_id": {
+            "type": "string"
+          },
+          "retry_of": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "retry_of"
+        ],
+        "type": "object"
+      },
       "LanguageShareOut": {
         "properties": {
           "code": {
@@ -7655,6 +7670,53 @@
           }
         },
         "summary": "Cancel"
+      }
+    },
+    "/api/v1/ws/{ws}/jobs/{job_id}/retry": {
+      "post": {
+        "description": "Start a failed or cancelled job again with what it was started with: a new job whose attempt is\none higher (409 for a job in any other state; ADR-62).",
+        "operationId": "retry_api_v1_ws__ws__jobs__job_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRetryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry"
       }
     },
     "/api/v1/ws/{ws}/node-styles": {
