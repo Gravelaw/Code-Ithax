@@ -1,0 +1,76 @@
+{
+  "name": "@codeithax/vscode",
+  "displayName": "Code-Ithax",
+  "description": "Callers, callees, tests and notes from the local Code-Ithax server, beside your code.",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "publisher": "codeithax",
+  "main": "./dist/extension.js",
+  "engines": {
+    "vscode": "^1.125.0"
+  },
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [
+    "onLanguage:python",
+    "onLanguage:javascript",
+    "onLanguage:typescript",
+    "onLanguage:cpp"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true,
+      "description": "Code-Ithax only reads the index here. Running tests or blocks asks the server, which needs the folder trusted with codeithax trust."
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "codeithax.reconnect",
+        "title": "Reconnect to the server",
+        "category": "Code-Ithax"
+      }
+    ],
+    "configuration": {
+      "title": "Code-Ithax",
+      "properties": {
+        "codeithax.server.command": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "codeithax"
+          ],
+          "scope": "machine",
+          "markdownDescription": "The program (and its first arguments) that starts the server when none is running; `serve --headless --quiet` is added. Set only in user settings: a folder's settings cannot change it."
+        },
+        "codeithax.server.start": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "description": "Start the server when none is running."
+        },
+        "codeithax.codeLens.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show callers, callees, tests and notes above functions and classes."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node22 --external:vscode --outfile=dist/extension.js",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@codeithax/api-client": "workspace:*",
+    "@types/node": "26.6.11",
+    "@types/vscode": "1.125.0",
+    "esbuild": "0.28.2",
+    "vitest": "5.1.2"
+  }
+}

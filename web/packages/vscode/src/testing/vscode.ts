@@ -1,0 +1,112 @@
+// A fake of the parts of the `vscode` API the extension uses, for tests (aliased in vitest.config.ts).
+import { join } from "node:path";
+
+export class Uri {
+  private constructor(
+    readonly scheme: string,
+    readonly fsPath: string,
+  ) {}
+  static file(path: string): Uri {
+    return new Uri("file", path);
+  }
+  static joinPath(base: Uri, ...parts: string[]): Uri {
+    return new Uri(base.scheme, join(base.fsPath, ...parts));
+  }
+}
+export class Position {
+  constructor(
+    readonly line: number,
+    readonly character: number,
+  ) {}
+}
+export class Range {
+  readonly start: Position;
+  constructor(line: number, character: number, endLine: number, endCharacter: number) {
+    this.start = new Position(line, character);
+    void endLine;
+    void endCharacter;
+  }
+}
+export class Location {
+  constructor(
+    readonly uri: Uri,
+    readonly range: Position,
+  ) {}
+}
+export class CodeLens {
+  command?: { title: string; command: string; arguments?: unknown[] };
+  constructor(readonly range: Range) {}
+}
+export class MarkdownString {
+  constructor(readonly value: string) {}
+}
+export class Hover {
+  constructor(readonly contents: MarkdownString) {}
+}
+export class EventEmitter<T> {
+  fired = 0;
+  readonly event = (_listener: (e: T) => void) => ({ dispose() {} });
+  fire(_e?: T): void {
+    this.fired++;
+  }
+  dispose(): void {}
+}
+export const StatusBarAlignment = { Left: 1, Right: 2 };
+
+export type WorkspaceFolder = { uri: Uri; name: string; index: number };
+
+/** What the extension registered and showed, for tests to drive and read. */
+export const fake = {
+  folders: [] as WorkspaceFolder[],
+  settings: {} as Record<string, unknown>,
+  userSettings: {} as Record<string, unknown>,
+  lensProvider: null as null | Record<string, (...a: unknown[]) => unknown>,
+  hoverProvider: null as null | Record<string, (...a: unknown[]) => unknown>,
+  commands: new Map<string, () => void>(),
+  warnings: [] as string[],
+  status: { text: "", tooltip: "" as string | undefined },
+  reset(): void {
+    this.folders = [];
+    this.settings = {};
+    this.userSettings = {};
+    this.lensProvider = null;
+    this.hoverProvider = null;
+    this.commands.clear();
+    this.warnings = [];
+  },
+};
+
+export const workspace = {
+  getWorkspaceFolder(uri: Uri): WorkspaceFolder | undefined {
+    return fake.folders.find((f) => uri.fsPath.startsWith(`${f.uri.fsPath}/`));
+  },
+  getConfiguration(_section: string) {
+    return {
+      get: <T>(key: string, fallback: T): T => (key in fake.settings ? (fake.settings[key] as T) : fallback),
+      inspect: <T>(key: string) => ({ globalValue: fake.userSettings[key] as T | undefined }),
+    };
+  },
+  onDidSaveTextDocument: (_listener: unknown) => ({ dispose() {} }),
+};
+export const window = {
+  createStatusBarItem: () => Object.assign(fake.status, { show() {}, dispose() {}, command: "" }),
+  showWarningMessage: async (message: string) => {
+    fake.warnings.push(message);
+  },
+};
+export const languages = {
+  registerCodeLensProvider: (_selector: unknown, provider: Record<string, (...a: unknown[]) => unknown>) => {
+    fake.lensProvider = provider;
+    return { dispose() {} };
+  },
+  registerHoverProvider: (_selector: unknown, provider: Record<string, (...a: unknown[]) => unknown>) => {
+    fake.hoverProvider = provider;
+    return { dispose() {} };
+  },
+};
+export const commands = {
+  registerCommand: (name: string, run: () => void) => {
+    fake.commands.set(name, run);
+    return { dispose() {} };
+  },
+};

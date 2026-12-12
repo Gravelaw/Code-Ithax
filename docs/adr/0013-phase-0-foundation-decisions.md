@@ -1980,3 +1980,47 @@ history is slow, so it cannot be redone on every request, and it must not run th
   export refuses a module whose top name is a standard library module's (the test would import the
   standard one) and a stored case with NaN or Infinity; test names from a case's name keep ASCII letters
   and digits only.
+
+## ADR-60 The VS Code extension is a thin client in the web workspace that finds or starts one server
+
+- Status: accepted (2026-12-12). Builds on ADR-18 (token, Host and Origin checks, workspace trust) and
+  ADR-23 (the generated API client) (VSC-01, VSC-02; build plan Phase 5).
+- Problem: the extension must reach the user's one Code-Ithax server from VS Code's extension host,
+  start it when it is not running, refuse a server whose API it does not speak, and draw lenses and
+  hovers without parsing anything in the editor (NFR-13). The architecture's sketch of a discovery file
+  per workspace with the API version in it is not what the server writes.
+- Decision:
+  - The extension lives in `web/packages/vscode` (`@codeithax/vscode`), a package of the pnpm workspace,
+    so CI's web job lints, type-checks and tests it, and it uses the generated client of ADR-23 typed
+    from `openapi.json`. esbuild bundles it into one CommonJS file, `vscode` left external. Its
+    `extensionKind` is `workspace`: in SSH, WSL, containers and Codespaces it runs where the code is,
+    and starts the server there (VSC-10).
+  - Connection: the discovery file is the server's own (`server.json` in `runtime_dir()`: under
+    `$XDG_RUNTIME_DIR/codeithax`, else `run` under `$CODEITHAX_HOME` or `~/.codeithax`), one per user. A
+    file whose server does not answer `/hello` with its token within 2 s is stale. With no server, the
+    extension starts `codeithax serve --headless --quiet` detached, in the user's home folder (never the
+    project's, ADR-18), and waits up to 20 s for a server to answer. The program is the setting
+    `codeithax.server.command`, read only from the user's own settings (scope `machine`; the extension
+    reads its user value), so a folder's `.vscode/settings.json` cannot make the editor run a program;
+    `codeithax.server.start` turns starting off. Each workspace folder is opened on the server once
+    (`POST /ws`), which indexes it; indexing runs no project code, so this happens in untrusted VS Code
+    workspaces too, and running tests or blocks stays behind the server's own trust.
+  - Version check: `/hello` gives `api_version` (`MAJOR.MINOR`). The extension speaks major 1 and
+    accepts any minor (a minor only adds); another major, or none, is refused with a message that says
+    whether to update the server or the extension. A server that goes away is found or started again
+    on the next request; the status bar item shows the state and reconnects on a click.
+  - CodeLens (VSC-02): over every function, method, class, struct and test of the file's outline,
+    which now nests to any depth within the file (`GET /outline`: a class's methods under the class
+    under the module). Callers, callees and tests are fetched when VS Code resolves a lens (only lenses
+    on screen are), one `GET /symbol` and one `GET /tests/for` per symbol; open notes come from one
+    `GET /notes?prefix=<file>` per file and get a lens only when there are some. A click on callers
+    peeks each call site, on callees each call the symbol makes, on tests each linked test.
+  - Hovers: `GET /definition` at the cursor (columns counted in characters, as the server counts
+    them, not in VS Code's UTF-16 units); over a reference or a definition of an indexed symbol the
+    hover names it, says how a reference was resolved and how sure that is, and counts callers,
+    callees and tests. Signatures and docs are left to the language's own hover.
+- Consequences: one server serves every editor window and the browser app, and the extension never
+  holds an index (NFR-13). Lenses cost two requests per symbol on screen against a local server.
+  Rules out: a server per workspace, a start program taken from workspace settings, and parsing in
+  the extension. Gutter marks, commands, the Testing view, notes as comment threads and MCP
+  registration come next on this connection (build plan); panels wait for the views in ui-core.

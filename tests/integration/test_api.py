@@ -92,6 +92,25 @@ def test_search_symbol_and_edges(client: TestClient, services: Services, py_smal
     assert [i["name"] for i in outline["items"]] == ["geometry"]
 
 
+def test_the_outline_nests_every_symbol_of_the_file(client: TestClient, services: Services, py_small: Path) -> None:
+    """An editor draws a lens over methods too (VSC-02), so classes carry their methods."""
+    wid = _open_and_index(client, services, py_small)
+    outline = client.get(f"/api/v1/ws/{wid}/outline", params={"path": "pkg/geometry.py"}).json()
+
+    def names(items: list[dict[str, Any]], depth: int = 0) -> list[tuple[int, str]]:
+        return [x for i in items for x in [(depth, i["name"]), *names(i["children"], depth + 1)]]
+
+    assert names(outline["items"])[:7] == [
+        (0, "geometry"),
+        (1, "PI"),
+        (1, "square"),
+        (1, "Circle"),
+        (2, "__init__"),
+        (2, "area"),
+        (2, "describe"),
+    ]
+
+
 def test_source_and_typed_schema(client: TestClient, services: Services, py_small: Path) -> None:
     wid = _open_and_index(client, services, py_small)
     out = client.get(f"/api/v1/ws/{wid}/source", params={"path": "pkg/geometry.py", "start": 1, "end": 1}).json()
