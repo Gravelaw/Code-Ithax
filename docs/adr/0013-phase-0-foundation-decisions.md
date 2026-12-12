@@ -2116,3 +2116,7 @@ history is slow, so it cannot be redone on every request, and it must not run th
   which needs the user's act each time), retrying a job that is running or finished, and a retry over
   MCP for now: an agent starts the work again through its own gated tool, so the policy still asks. The
   web app's Retry button on the job list is the frontend's.
+- Addendum (#222 review minors): a retry counts only a job its own start created. When the start hands
+  back a job already running (a type that runs one at a time, with other test IDs or another limit, or the
+  failed job itself in the moment it ends), the retry is `conflict` naming that job, and the failed job
+  stays retryable: `retried_by` is never set to work that is not its own.

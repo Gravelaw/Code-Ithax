@@ -189,3 +189,33 @@ def test_test_jobs_and_precise_retry_with_what_they_were_given(tmp_path: Path, s
     every = services.retry_job(wid, _left(services, wid, "tests.run", {}, "cancelled"))  # no ids: every test
     services.jobs.wait(every["job_id"], timeout=120)
     assert store.job_params(every["job_id"]) == {}
+
+
+def test_a_running_job_of_the_type_is_not_the_retry(py_small: Path, services: Services) -> None:
+    """#222 reviews: a start that hands back a running job (other ids or limit, or the failed job itself
+    while it ends) is refused, and the failed job stays retryable."""
+    wid = services.open_workspace(py_small)["id"]
+    store = services.workspaces.get(wid).store
+    started, release = threading.Event(), threading.Event()
+
+    def blocker(ctx: JobContext) -> None:
+        started.set()
+        release.wait(10)
+
+    running = services.jobs.submit(wid, store, "history.walk", blocker, {"limit": 1})
+    assert started.wait(5)
+    old = _left(services, wid, "history.walk", {"limit": 7})
+    with pytest.raises(CodeIthaxError, match=f"job {running}") as e:
+        services.retry_job(wid, old)
+    assert e.value.code == "conflict"
+    assert "retried_by" not in (store.get_job(old).result or {})  # type: ignore[union-attr]
+    # the failed job itself, still held as its type's running job while it ends
+    store.update_job(running, state="failed")
+    with pytest.raises(CodeIthaxError, match=f"job {running}"):
+        services.retry_job(wid, running)
+    assert "retried_by" not in (store.get_job(running).result or {})  # type: ignore[union-attr]
+    release.set()
+    services.jobs.wait(running, timeout=10)
+    got = services.retry_job(wid, old)
+    services.jobs.wait(got["job_id"], timeout=60)
+    assert store.job_params(got["job_id"]) == {"limit": 7}

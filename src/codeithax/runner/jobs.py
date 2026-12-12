@@ -21,6 +21,8 @@ log = clog.get_logger("jobs")
 # The attempt a job created in this context is (ADR-62): 1, or more inside ``JobManager.attempt``, which a
 # retry sets around the service call that starts the job again.
 _attempt: contextvars.ContextVar[int] = contextvars.ContextVar("codeithax_job_attempt", default=1)
+# The jobs ``submit`` created inside ``JobManager.attempt``, so a retry can tell its own job from one handed back.
+_created: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("codeithax_jobs_created", default=None)
 
 
 @dataclass
@@ -75,6 +77,8 @@ class JobManager:
                 return self._exclusive[key]
             job_id = uuid.uuid4().hex[:12]
             store.create_job(job_id, job_type, params or {}, started_by, _attempt.get())
+            if (created := _created.get()) is not None:
+                created.append(job_id)
             ctx = JobContext(job_id, workspace, store, self._bus)
             if exclusive:
                 self._exclusive[key] = job_id
@@ -115,13 +119,16 @@ class JobManager:
 
     @staticmethod
     @contextmanager
-    def attempt(n: int) -> Iterator[None]:
-        """Jobs created inside this block, in this context, are attempt ``n`` (a retry, ADR-62). A job that
-        ``submit`` hands back because one of its type is already running keeps its own attempt."""
-        token = _attempt.set(n)
+    def attempt(n: int) -> Iterator[list[str]]:
+        """Jobs created inside this block, in this context, are attempt ``n`` (a retry, ADR-62); it yields the
+        list of their ids. A job that ``submit`` hands back because one of its type is already running keeps
+        its own attempt and is not in the list."""
+        ids: list[str] = []
+        token, listed = _attempt.set(n), _created.set(ids)
         try:
-            yield
+            yield ids
         finally:
+            _created.reset(listed)
             _attempt.reset(token)
 
     def cancel(self, job_id: str) -> bool:
