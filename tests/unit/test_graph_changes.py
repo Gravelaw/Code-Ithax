@@ -362,3 +362,28 @@ def test_committed_symbolic_links_are_no_files(tmp_path: Path, services: Service
         "py:calc.py:total",
         "py:calc.py:other",
     }
+
+
+def test_javascript_imports_match_the_whole_path_never_below_a_source_root(tmp_path: Path, services: Services) -> None:
+    r = Repo(tmp_path)
+    lib = "export function helper(x) { return x; }\nexport function format(x) { return x; }\n"
+    near = "export function near(x) { return x; }\n"
+    r.commit(
+        "first", {"src/pkg/util.ts": lib, "src/util.ts": lib, "web/near.ts": near, "a.ts": "export const k = 1;\n"}
+    )
+    a = (
+        'import { helper } from "./pkg/util";\nimport { format } from "util";\nimport { near } from "./web/near";\n\n'
+        "export function f(o: number) { return helper(o) + format(o) + near(o); }\n"
+    )
+    r.commit("second", {"a.ts": a})
+    wid = _index(services, tmp_path)
+    calls = sorted(
+        (e["name"], e["target"], e["resolved"]) for e in services.graph_changes(wid)["added"] if e["kind"] == "calls"
+    )
+    # source roots are Python's rule: below src/, pkg/util.ts is pkg.util and util.ts is util, yet neither
+    # a relative ./pkg/util (the missing pkg/util.ts) nor the package util is that file
+    assert calls == [
+        ("format", None, None),  # #210 review
+        ("helper", None, None),  # #210 review
+        ("near", "ts:web/near.ts:near", "import"),  # ./web/near is web/near.ts, the whole path
+    ]
