@@ -28,9 +28,12 @@ export type BlockResult = {
   exit_code: number | null;
   // Where a JavaScript or TypeScript block ran (ADR-64): the project's Vitest or Jest, or plain Node.
   runner?: "vitest" | "jest" | "node" | null;
-  // How many of the project's built object files and libraries a C++ block was linked against, when
-  // its call needed other files' code (ADR-66).
+  // How many object files of the project's build a C++ block was linked against, when its call needed
+  // other files' code (ADR-66); the target's libraries are linked too but not counted.
   linked?: number | null;
+  // A C++ crash run again with the sanitizers (ADR-68): when true, `error` holds the sanitizer's type,
+  // message and report (as `traceback`), traced like a raise.
+  sanitized?: boolean | null;
 };
 
 type Inputs = {
@@ -135,22 +138,30 @@ export function RunResult({ r, timeout, memory }: { r: BlockResult; timeout: num
         {r.status === "timeout" && `Stopped at the time limit of ${timeout} s.`}
         {r.status === "memory" && `Stopped: it used more than the memory limit of ${memory} MB.`}
         {r.status === "stopped" && "Stopped before it finished."}
-        {r.status === "crashed" && `The run's process ended without an answer (exit code ${r.exit_code ?? "unknown"}).`}
+        {r.status === "crashed" &&
+          (r.error
+            ? `Crashed: ${r.error.type}: ${r.error.message}`
+            : `The run's process ended without an answer (exit code ${r.exit_code ?? "unknown"}).`)}
         {r.status === "build_failed" && "It did not build, so nothing ran. The compiler said:"}
       </p>
       {r.runner && <p className="cx-faint">Ran in {RUNNER[r.runner] ?? r.runner}.</p>}
       {r.linked != null && (
         <p className="cx-faint">
           Its call needed other files' code, so it was built again against the project's build: {r.linked}{" "}
-          {r.linked === 1 ? "object file or library" : "object files and libraries"} linked.
+          {r.linked === 1 ? "object file" : "object files"} from the project's build linked.
         </p>
+      )}
+      {r.status === "crashed" && r.sanitized === false && (
+        <p className="cx-faint">It was run again with the sanitizers, which gave no report.</p>
       )}
       {r.build && <Out label="Build output" text={r.build} />}
       {r.value && <Out label="Value" text={r.value.repr} />}
       {r.value?.redacted && (
         <p className="cx-faint">The value held a secret, so it is hidden here and an exported test cannot check it.</p>
       )}
-      {r.error?.traceback && <Out label="Traceback" text={r.error.traceback} />}
+      {r.error?.traceback && (
+        <Out label={r.status === "crashed" ? "Sanitizer report" : "Traceback"} text={r.error.traceback} />
+      )}
       {r.error?.error_id && (
         <p className="cx-faint">
           {r.error.repeated ? "Seen before: " : "Traced as an error: "}

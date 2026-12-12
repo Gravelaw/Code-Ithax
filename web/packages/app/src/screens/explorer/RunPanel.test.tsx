@@ -565,10 +565,23 @@ describe("block runs", () => {
       duration_ms: 0,
       exit_code: null,
     };
+    const CRASHED: BlockResult = { ...RETURNED, status: "crashed", value: null, stdout: "", exit_code: -11 };
+    const SANITIZED: BlockResult = {
+      ...CRASHED,
+      sanitized: true,
+      error: {
+        phase: "call",
+        type: "AddressSanitizer: SEGV",
+        message: "SEGV on unknown address 0x000000000000",
+        traceback: "==1==ERROR: AddressSanitizer: SEGV on unknown address\n    #0 in Shape::area() geo.cpp:7\n",
+        error_id: "e4",
+        repeated: false,
+      },
+    };
     const { seen } = app(
       "cpp:src/geo.cpp:Shape::area",
       "method",
-      [FAILED, { ...RETURNED, linked: 3 }, RETURNED],
+      [FAILED, { ...RETURNED, linked: 3 }, RETURNED, SANITIZED, { ...CRASHED, sanitized: false }],
       "cpp",
     );
     const { user, panel } = await runTab();
@@ -590,11 +603,24 @@ describe("block runs", () => {
     await user.click(within(panel).getByRole("button", { name: "Run" }));
     expect(
       await within(panel).findByText(
-        "Its call needed other files' code, so it was built again against the project's build: 3 object files and libraries linked.",
+        "Its call needed other files' code, so it was built again against the project's build: 3 object files from the project's build linked.",
       ),
     ).toBeTruthy();
     await user.click(within(panel).getByRole("button", { name: "Run" }));
     await waitFor(() => expect(within(panel).queryByText(/built again against the project's build/)).toBeNull());
+    // A crash run again with the sanitizers shows their report, traced like a raise (ADR-68).
+    await user.click(within(panel).getByRole("button", { name: "Run" }));
+    expect(
+      await within(panel).findByText("Crashed: AddressSanitizer: SEGV: SEGV on unknown address 0x000000000000"),
+    ).toBeTruthy();
+    expect(within(panel).getByLabelText("Sanitizer report").textContent).toContain("geo.cpp:7");
+    expect(within(panel).queryByLabelText("Traceback")).toBeNull();
+    expect(within(panel).getByRole("link", { name: "open it on Errors" }).getAttribute("href")).toContain("error=e4");
+    // One the sanitizers found nothing in says so, with its exit code.
+    await user.click(within(panel).getByRole("button", { name: "Run" }));
+    expect(await within(panel).findByText("The run's process ended without an answer (exit code -11).")).toBeTruthy();
+    expect(within(panel).getByText("It was run again with the sanitizers, which gave no report.")).toBeTruthy();
+    expect(within(panel).queryByLabelText("Sanitizer report")).toBeNull();
   });
 
   it("retries a run that was stopped", async () => {
