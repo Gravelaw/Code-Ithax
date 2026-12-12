@@ -9,6 +9,7 @@ commit read once is never read again: each walk goes on from where the last one 
 from __future__ import annotations
 
 import difflib
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -234,7 +235,9 @@ def _side(version: dict[str, Any] | None, rev: str | None) -> dict[str, Any]:
     return {"rev": rev, **keep, "text": "\n".join(version["lines"])}
 
 
-def diff(ws: Workspace, symbol_id: str, from_rev: str = "HEAD", to_rev: str | None = None) -> dict[str, Any]:
+def diff(
+    ws: Workspace, symbol_id: str, from_rev: str = "HEAD", to_rev: str | None = None, old_ids: Sequence[str] = ()
+) -> dict[str, Any]:
     """A symbol's text at two versions and the line diff between them (HIST-03, ADR-54): ``from_rev`` and
     ``to_rev`` are HEAD, HEAD~N or a commit id; ``to_rev`` None is the working folder. At each version
     the symbol is looked up by its ID, then by the IDs its timeline says it had before (renames and
@@ -243,7 +246,14 @@ def diff(ws: Workspace, symbol_id: str, from_rev: str = "HEAD", to_rev: str | No
         SymbolId.parse(symbol_id)
     except SymbolIdError as e:
         raise CodeIthaxError("bad_request", str(e)) from e
-    ids = [symbol_id]
+    if len(old_ids) > 20:
+        raise CodeIthaxError("bad_request", "at most 20 old IDs")
+    for given in old_ids:
+        try:
+            SymbolId.parse(given)
+        except SymbolIdError as e:
+            raise CodeIthaxError("bad_request", str(e)) from e
+    ids = [symbol_id, *(s for s in dict.fromkeys(old_ids) if s != symbol_id)]
     for row in ws.store.symbol_history(symbol_id, 200):
         for sid in (row.symbol_id, row.old_symbol_id):
             if sid and sid not in ids:
@@ -300,6 +310,8 @@ def hotspots(ws: Workspace, commits: int = 500, path_prefix: str = "", limit: in
         c[1] += churn
         if change in ("renamed", "moved") and old:
             now[old] = name
+            ended.discard(old)  # rows under the old ID before this rename are this symbol's, even if a newer
+            # symbol was later added under that ID
         if change == "added":
             ended.add(sid)  # older rows under this ID were another symbol's
     found = [s for s in ws.store.symbols_by_id(counts) if s.path.startswith(path_prefix)]

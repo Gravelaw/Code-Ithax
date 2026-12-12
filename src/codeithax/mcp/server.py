@@ -111,7 +111,9 @@ class RemoteBackend:
         "direction": "dir",
         "path_prefix": "prefix",
         "test_id": "test",
+        "old_ids": "old_id",
     }
+    REPEATED: ClassVar[frozenset[str]] = frozenset({"old_id"})  # list parameters sent repeated, not joined
 
     def __init__(self, base_url: str, token: str) -> None:
         self.client = httpx.AsyncClient(base_url=base_url, headers={"Authorization": f"Bearer {token}"}, timeout=60.0)
@@ -152,7 +154,7 @@ class RemoteBackend:
             if k not in {"workspace", "job_id", "error_id"} and v is not None
         }
         for k, v in query.items():
-            if isinstance(v, list):
+            if isinstance(v, list) and k not in self.REPEATED:
                 query[k] = ",".join(v)
         r = await self.client.request(verb, path, params=query)
         self._raise(r)
@@ -591,11 +593,23 @@ def build_mcp(backend: Backend) -> MCPServer:
         description="A symbol's code at two versions and the line diff between them: from_rev and to_rev are "
         "HEAD, HEAD~N or a commit id; leave to_rev out for the working folder (uncommitted edits). The symbol "
         "is found by its ID, then by the IDs its history says it had (renames, moves); a version where it is "
-        "not found has symbol_id null. Reads git and the files only."
+        "not found has symbol_id null. old_ids adds IDs to look for too, such as uncommitted_changes' "
+        "old_symbol_id for a rename or move not yet committed. Reads git and the files only."
     )
-    async def diff_symbol(workspace: str, symbol_id: str, from_rev: str = "HEAD", to_rev: str | None = None) -> Any:
+    async def diff_symbol(
+        workspace: str,
+        symbol_id: str,
+        from_rev: str = "HEAD",
+        to_rev: str | None = None,
+        old_ids: list[str] | None = None,
+    ) -> Any:
         return await backend.call(
-            "diff_symbol", workspace=workspace, symbol_id=symbol_id, from_rev=from_rev, to_rev=to_rev
+            "diff_symbol",
+            workspace=workspace,
+            symbol_id=symbol_id,
+            from_rev=from_rev,
+            to_rev=to_rev,
+            old_ids=old_ids or None,
         )
 
     @mcp.tool(

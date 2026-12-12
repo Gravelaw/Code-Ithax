@@ -1093,11 +1093,17 @@ class Services:
         return history.uncommitted(self.workspaces.get(wid), path_prefix, limit)
 
     def diff_symbol(
-        self, wid: str, symbol_id: str, from_rev: str = "HEAD", to_rev: str | None = None
+        self,
+        wid: str,
+        symbol_id: str,
+        from_rev: str = "HEAD",
+        to_rev: str | None = None,
+        old_ids: list[str] | None = None,
     ) -> dict[str, Any]:
-        """A symbol's text at two versions and the diff between them (HIST-03, ADR-54)."""
+        """A symbol's text at two versions and the diff between them (HIST-03, ADR-54); ``old_ids`` are
+        more IDs to look for, after its own and before those its timeline had."""
         ws = self.workspaces.get(wid)
-        return history.diff(ws, symbol_id, from_rev, to_rev)
+        return history.diff(ws, symbol_id, from_rev, to_rev, old_ids or [])
 
     def _for_tests(self, wid: str, started_by: str, action: str) -> Workspace:
         if started_by not in {"user", "agent"}:

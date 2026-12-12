@@ -124,3 +124,31 @@ async def test_hotspots_over_rest_and_mcp(tmp_path: Path, services: Services) ->
     bad = await remote.client.get(f"/api/v1/ws/{wid}/history/hotspots", params={"commits": 0})
     assert bad.status_code == 400
     await remote.client.aclose()
+
+
+def test_a_renamed_symbol_keeps_its_changes_when_its_old_name_comes_back(tmp_path: Path, services: Services) -> None:
+    r = Repo(tmp_path)
+    r.commit("first", {"calc.py": ADD})
+    r.commit("edit", {"calc.py": ADD.replace("a + b", "b + a")})
+    plus = ADD.replace("a + b", "b + a").replace("def add", "def plus")
+    r.commit("rename", {"calc.py": plus})
+    r.commit("a new add", {"calc.py": plus + "\n\ndef add(x):\n    return x\n"})
+    wid = _index(services, tmp_path)
+    services.jobs.wait(services.start_history_walk(wid)["job_id"], timeout=60)
+    got = {i["symbol_id"]: i["changes"] for i in services.hotspots(wid)["items"]}
+    assert got == {"py:calc.py:plus": 3, "py:calc.py:add": 1}  # #206 review: plus was 1
+
+
+def test_the_window_is_the_newest_walked_commits_even_with_a_gap(tmp_path: Path, services: Services) -> None:
+    r = Repo(tmp_path)
+    r.commit("first", {"calc.py": ADD})
+    r.commit("edit", {"calc.py": ADD.replace("a + b", "b + a")})
+    wid = _index(services, tmp_path)
+    services.jobs.wait(services.start_history_walk(wid)["job_id"], timeout=60)
+    for n in range(3):  # three commits on top, of which a limited walk reads only the newest
+        r.commit(f"more {n}", {"calc.py": ADD.replace("a + b", f"b + a + {n}")})
+    services.jobs.wait(services.start_history_walk(wid, 1)["job_id"], timeout=60)
+    # the newest two walked commits are the last one and "edit", though two unread commits lie between
+    assert [(i["symbol_id"], i["changes"]) for i in services.hotspots(wid, commits=2)["items"]] == [
+        ("py:calc.py:add", 2)
+    ]

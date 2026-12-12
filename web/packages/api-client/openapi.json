@@ -6455,7 +6455,7 @@
     },
     "/api/v1/ws/{ws}/history/diff": {
       "get": {
-        "description": "A symbol's text at two versions (HEAD, HEAD~N or a commit id; ``to_rev`` left out: the working\nfolder) and the line diff between them (HIST-03, ADR-54).",
+        "description": "A symbol's text at two versions (HEAD, HEAD~N or a commit id; ``to_rev`` left out: the working\nfolder) and the line diff between them (HIST-03, ADR-54). ``old_id`` (repeatable) adds IDs to look\nfor: a rename or move not yet committed, as ``/history/uncommitted`` gives it.",
         "operationId": "symbol_diff_api_v1_ws__ws__history_diff_get",
         "parameters": [
           {
@@ -6491,6 +6491,24 @@
               "anyOf": [
                 {
                   "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "old_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"

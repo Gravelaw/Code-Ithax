@@ -1406,8 +1406,8 @@ class Store:
             rows = self._reader.execute(
                 """SELECT h.symbol_id, h.change, h.old_symbol_id, h.rev_time,
                           COALESCE(h.lines_added, 0) + COALESCE(h.lines_removed, 0)
-                   FROM symbol_history h JOIN history_commits k ON k.rev = h.rev
-                   WHERE k.seq > (SELECT COALESCE(MAX(seq), 0) FROM history_commits) - ?
+                   FROM symbol_history h
+                   JOIN (SELECT rev, seq FROM history_commits ORDER BY seq DESC LIMIT ?) k ON k.rev = h.rev
                    ORDER BY k.seq DESC, h.symbol_id""",
                 (commits,),
             ).fetchall()

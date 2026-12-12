@@ -295,10 +295,17 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         return await call(services.uncommitted_changes, ws, prefix, limit)
 
     @app.get("/api/v1/ws/{ws}/history/diff", response_model=m.SymbolDiffOut)
-    async def symbol_diff(ws: str, id: str, from_rev: str = "HEAD", to_rev: str | None = None) -> dict[str, Any]:
+    async def symbol_diff(
+        ws: str,
+        id: str,
+        from_rev: str = "HEAD",
+        to_rev: str | None = None,
+        old_id: Annotated[list[str] | None, Query()] = None,
+    ) -> dict[str, Any]:
         """A symbol's text at two versions (HEAD, HEAD~N or a commit id; ``to_rev`` left out: the working
-        folder) and the line diff between them (HIST-03, ADR-54)."""
-        return await call(services.diff_symbol, ws, id, from_rev, to_rev)
+        folder) and the line diff between them (HIST-03, ADR-54). ``old_id`` (repeatable) adds IDs to look
+        for: a rename or move not yet committed, as ``/history/uncommitted`` gives it."""
+        return await call(services.diff_symbol, ws, id, from_rev, to_rev, old_id or [])
 
     @app.get("/api/v1/ws/{ws}/tests/status", response_model=m.TestStatusOut)
     async def test_status(ws: str) -> dict[str, Any]:
