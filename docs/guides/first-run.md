@@ -6,17 +6,68 @@ an LLM provider and ask for a summary.
 
 ## 1. Install
 
-You need Python 3.12 or newer with SQLite 3.43 or newer. `uv`'s own Pythons have both.
+Code-Ithax is not on PyPI yet, so `uv tool install codeithax` and `pipx install codeithax` do not work
+yet. Until it is published there, build it from a clone, or install a wheel from a GitHub release once
+one exists.
 
-Install Code-Ithax as a tool, apart from your projects:
+### What you need
+
+- **uv** ([install guide](https://docs.astral.sh/uv/getting-started/installation/)). It brings Python
+  3.12 or newer with SQLite 3.43 or newer. Another Python works if it has both; `codeithax doctor` checks.
+- **git 2.42 or newer.** The repository uses SHA-256 object IDs, which older git cannot clone. Check with
+  `git --version`.
+- **Node.js 22.22.2 or newer**, to build the web app, for example with
+  [nvm](https://github.com/nvm-sh/nvm): `nvm install 22`.
+- **pnpm**, which comes with Node: run `corepack enable pnpm` once.
+- On Windows, a bash shell for the build script (Git Bash or WSL).
+
+### Build from a clone (works today)
 
 ```bash
-uv tool install codeithax        # or: pipx install codeithax
+git clone https://github.com/Gravelaw/Code-Ithax.git
+cd Code-Ithax
+scripts/build_release.sh                   # web app, then the wheel and sdist in dist/
+uv tool install dist/codeithax-*.whl
 ```
 
-Until Code-Ithax is on PyPI, install the wheel from a GitHub release
-(`uv tool install ./codeithax-<version>-py3-none-any.whl`), or work from a checkout with `uv sync` and
-put `uv run` in front of every command below.
+`build_release.sh` stops at once and says what to install if uv, Node or pnpm is missing or too old.
+`uv tool install` puts `codeithax` on your PATH, apart from your projects; if the shell does not find
+it, run `uv tool update-shell` and open a new terminal.
+
+`uv tool install git+https://github.com/Gravelaw/Code-Ithax` does not work: uv's git fetch speaks SHA-1
+only and fails with "mismatched algorithms". Clone with git instead.
+
+To update, pull and build again, then reinstall:
+
+```bash
+git pull
+scripts/build_release.sh
+uv tool install --reinstall dist/codeithax-*.whl
+```
+
+### From a GitHub release (once one is published)
+
+Each release attaches the wheel, with the web app built in, to its
+[GitHub release](https://github.com/Gravelaw/Code-Ithax/releases). No release is published yet. Once
+there is one, download the `.whl` and you need only uv, not git, Node or pnpm:
+
+```bash
+uv tool install ./codeithax-<version>-py3-none-any.whl
+```
+
+### From PyPI (later)
+
+Publishing to PyPI comes with the pre-release builds of the editor extensions. Then this will be all it
+takes:
+
+```bash
+uv tool install codeithax                  # or: pipx install codeithax
+```
+
+### Working on Code-Ithax itself
+
+In a clone, `uv sync` sets up a development environment. Put `uv run` in front of every command below.
+The server then serves the web app only after `scripts/check_web.sh build` has built it.
 
 Check the machine:
 
@@ -87,7 +138,7 @@ codeithax editor set -- code -g {path}:{line}:{column}
 - **VS Code:** the extension finds the running server, or starts one, and adds CodeLens, hovers, gutter
   marks, the Testing view and notes as comment threads.
 - **JupyterLab and Notebook 7:** install the `codeithax-jupyter` server extension into Jupyter's own
-  environment. Until it is on PyPI, install it from a checkout with `pip install ./jupyter`. Notebooks are
+  environment. Until it is on PyPI, install it from the clone with `pip install ./jupyter`. Notebooks are
   indexed cell by cell.
 - **Coding agents:** see [MCP setup](mcp-setup.md).
 
