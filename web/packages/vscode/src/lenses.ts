@@ -22,7 +22,7 @@ export function lensSymbols(items: readonly OutlineItem[]): { id: string; line: 
   const walk = (list: readonly OutlineItem[]) => {
     for (const item of list) {
       if (LENS_KINDS.has(item.kind)) out.push({ id: item.id, line: item.start_line });
-      walk(item.children as OutlineItem[]);
+      walk(item.children);
     }
   };
   walk(items);

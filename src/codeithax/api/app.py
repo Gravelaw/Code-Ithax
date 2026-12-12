@@ -221,11 +221,14 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         return await anyio.to_thread.run_sync(lambda: fn(*args, **kwargs))
 
     @app.get("/launch")
-    async def launch(token_param: str = Query(alias="token")) -> Response:
-        """The UI is opened with ?token=…; move it into a cookie and drop it from the URL."""
+    async def launch(token_param: str = Query(alias="token"), next_page: str = Query("/", alias="next")) -> Response:
+        """The UI is opened with ?token=…; move it into a cookie and drop it from the URL. ``next`` is
+        the app's page to open (an editor's "Show in graph", ADR-60 addendum): a path on this server
+        only, so the redirect can never leave it."""
         if not token_ok(token_param):
             return JSONResponse(CodeIthaxError("unauthorized").problem(), 401)
-        resp = RedirectResponse("/", status_code=303)
+        local = next_page.startswith("/") and not next_page.startswith("//") and "\\" not in next_page
+        resp = RedirectResponse(next_page if local and next_page.isprintable() else "/", status_code=303)
         resp.set_cookie(COOKIE, token, httponly=True, samesite="strict", secure=False, path="/")
         return resp
 

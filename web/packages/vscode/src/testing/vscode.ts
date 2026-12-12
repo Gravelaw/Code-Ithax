@@ -2,6 +2,9 @@
 import { join } from "node:path";
 
 export class Uri {
+  static parse(value: string, _strict?: boolean): Uri {
+    return new Uri(value.split(":")[0] ?? "", value);
+  }
   private constructor(
     readonly scheme: string,
     readonly fsPath: string,
@@ -56,6 +59,21 @@ export class EventEmitter<T> {
   dispose(): void {}
 }
 export const StatusBarAlignment = { Left: 1, Right: 2 };
+export class ThemeColor {
+  constructor(readonly id: string) {}
+}
+
+/** An open editor: its file, cursor, and the decorations set on it by type name. */
+export class FakeEditor {
+  readonly marks = new Map<string, unknown[]>();
+  constructor(
+    readonly document: { uri: Uri; lineAt: (line: number) => { text: string } },
+    readonly selection: { active: Position },
+  ) {}
+  setDecorations(type: { name: string }, ranges: unknown[]): void {
+    this.marks.set(type.name, ranges);
+  }
+}
 
 export type WorkspaceFolder = { uri: Uri; name: string; index: number };
 
@@ -68,8 +86,14 @@ export const fake = {
   hoverProvider: null as null | Record<string, (...a: unknown[]) => unknown>,
   commands: new Map<string, () => void>(),
   warnings: [] as string[],
+  infos: [] as string[],
+  opened: [] as string[],
+  editors: [] as FakeEditor[],
+  active: undefined as FakeEditor | undefined,
+  decorationTypes: 0,
   status: { text: "", tooltip: "" as string | undefined },
   save: null as null | (() => void),
+  configChanged: null as null | ((section: string) => void),
   reset(): void {
     this.folders = [];
     this.settings = {};
@@ -78,7 +102,13 @@ export const fake = {
     this.hoverProvider = null;
     this.commands.clear();
     this.warnings = [];
+    this.infos = [];
+    this.opened = [];
+    this.editors = [];
+    this.active = undefined;
+    this.decorationTypes = 0;
     this.save = null;
+    this.configChanged = null;
     EventEmitter.all = [];
   },
 };
@@ -93,12 +123,36 @@ export const workspace = {
       inspect: <T>(key: string) => ({ globalValue: fake.userSettings[key] as T | undefined }),
     };
   },
+  onDidChangeConfiguration: (listener: (e: { affectsConfiguration: (section: string) => boolean }) => void) => {
+    fake.configChanged = (section: string) => listener({ affectsConfiguration: (s) => section.startsWith(s) });
+    return { dispose() {} };
+  },
   onDidSaveTextDocument: (listener: () => void) => {
     fake.save = listener;
     return { dispose() {} };
   },
 };
+export const env = {
+  openExternal: async (uri: Uri) => {
+    fake.opened.push(uri.fsPath);
+    return true;
+  },
+};
 export const window = {
+  get visibleTextEditors() {
+    return fake.editors;
+  },
+  get activeTextEditor() {
+    return fake.active;
+  },
+  onDidChangeActiveTextEditor: (_listener: unknown) => ({ dispose() {} }),
+  createTextEditorDecorationType: (_options: unknown) => ({
+    name: ["failing", "passing", "notRun", "notes", "unreached"][fake.decorationTypes++] ?? "other",
+    dispose() {},
+  }),
+  showInformationMessage: async (message: string) => {
+    fake.infos.push(message);
+  },
   createStatusBarItem: () => Object.assign(fake.status, { show() {}, dispose() {}, command: "" }),
   showWarningMessage: async (message: string) => {
     fake.warnings.push(message);
