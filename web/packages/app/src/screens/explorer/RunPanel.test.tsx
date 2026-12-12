@@ -7,12 +7,12 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../../App.tsx";
 
-const symbol = (name: string, kind: string, lang = "py") => ({
-  id: `${lang}:app/area.py:${name}`,
+const symbol = (name: string, kind: string, lang = "py", path = "app/area.py") => ({
+  id: `${lang}:${path}:${name}`,
   kind,
   name,
   qualname: name,
-  path: "app/area.py",
+  path,
   lang,
   start_line: 3,
   end_line: 9,
@@ -41,11 +41,14 @@ type Seen = { method: string; url: URL; body: unknown };
 /** Holds the next "slow" start's POST until it is let go. */
 let letGo: () => void = () => {};
 
-function app(id: string, kind: string, results: (BlockResult | "untrusted" | "hold" | "slow")[] = [], lang = "py") {
+type Answer = BlockResult | "untrusted" | "hold" | "slow" | "failed";
+
+function app(id: string, kind: string, results: Answer[] = [], lang = "py") {
   const seen: Seen[] = [];
   let cases: { id: string; symbol_id: string; name: string; inputs: unknown; created_at: string }[] = [];
   let runs = 0;
-  const jobs: Record<string, BlockResult | "hold" | "cancelled"> = {};
+  const jobs: Record<string, BlockResult | "hold" | "cancelled" | "failed"> = {};
+  const retried = new Set<string>();
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
     const text = req.method === "GET" ? "" : await req.text();
@@ -59,24 +62,34 @@ function app(id: string, kind: string, results: (BlockResult | "untrusted" | "ho
     const p = url.pathname;
     if (p === "/api/v1/hello") return json(200, { version: "0.1.0" });
     if (p === "/api/v1/ws") return json(200, [{ id: "w1", name: "shapes", root: "/s", watch: "off" }]);
-    if (p === "/api/v1/ws/w1/symbol") return json(200, symbol(id.split(":").at(-1) ?? "", kind, lang));
+    if (p === "/api/v1/ws/w1/symbol")
+      return json(200, symbol(id.split(":").at(-1) ?? "", kind, lang, id.split(":")[1]));
     if (p === "/api/v1/ws/w1/blocks/run") {
       const r = results[runs++];
       if (r === "slow") await new Promise<void>((go) => (letGo = go));
       if (r === "untrusted") return json(403, { status: 403, detail: "this workspace is not trusted to run its code" });
       const job = `job${runs}`;
-      jobs[job] = r === "slow" ? RETURNED : (r as BlockResult | "hold");
+      jobs[job] = r === "slow" ? RETURNED : (r as BlockResult | "hold" | "failed");
       return json(202, { job_id: job });
     }
-    const jobPath = p.match(/^\/api\/v1\/ws\/w1\/jobs\/([^/]+)(\/cancel)?$/);
+    const jobPath = p.match(/^\/api\/v1\/ws\/w1\/jobs\/([^/]+)(\/cancel|\/retry)?$/);
     if (jobPath) {
       const job = jobPath[1] as string;
+      if (jobPath[2] === "/retry") {
+        // A job retried already, or (here) one with no answer left, is refused.
+        if (retried.has(job) || runs >= results.length) return json(409, { status: 409, detail: "already retried" });
+        retried.add(job);
+        const next = `job${++runs}`;
+        jobs[next] = results[runs - 1] as BlockResult | "failed";
+        return json(200, { job_id: next, retry_of: job });
+      }
       if (jobPath[2]) {
         jobs[job] = "cancelled";
         return json(200, { id: job, state: "cancelling" });
       }
       const r = jobs[job];
       if (r === "hold") return json(200, { id: job, state: "running" });
+      if (r === "failed") return json(200, { id: job, state: "failed", result: { error: "node was not found" } });
       if (r === "cancelled")
         return json(200, {
           id: job,
@@ -369,15 +382,69 @@ describe("block runs", () => {
     expect(await exportOf("a")).toBeNull();
   });
 
-  it("offers Run only for a Python function or method", async () => {
-    app("py:app/area.py:Shape", "class");
-    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await within(inspector).findByRole("tab", { name: "History" });
-    expect(within(inspector).queryByRole("tab", { name: "Run" })).toBeNull();
-    cleanup();
-    app("ts:app/area.py:area", "function", [], "ts");
-    const again = await screen.findByRole("complementary", { name: "Inspector" });
-    await within(again).findByRole("tab", { name: "History" });
-    expect(within(again).queryByRole("tab", { name: "Run" })).toBeNull();
+  it("offers Run only for a function or method in a Python, JavaScript or TypeScript file", async () => {
+    const noRun = async (id: string, kind: string, lang: string) => {
+      app(id, kind, [], lang);
+      const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+      await within(inspector).findByRole("tab", { name: "History" });
+      expect(within(inspector).queryByRole("tab", { name: "Run" })).toBeNull();
+      cleanup();
+    };
+    await noRun("py:app/area.py:Shape", "class", "py");
+    // Node runs no JSX or TSX file.
+    await noRun("ts:app/view.tsx:area", "function", "ts");
+    await noRun("js:app/view.jsx:area", "function", "js");
+    app("ts:app/area.mts:area", "function", [], "ts");
+    expect(await runTab()).toBeTruthy();
+  });
+
+  it("runs a JavaScript method with arguments only, in Node, and keeps no export for its cases (ADR-59)", async () => {
+    const { seen } = app(
+      "js:app/area.mjs:Shape.area",
+      "method",
+      [{ ...RETURNED, value: { type: "number", repr: "12", json: 12 } }],
+      "js",
+    );
+    const { user, panel } = await runTab();
+    expect(within(panel).getByText(/project's Node/)).toBeTruthy();
+    const boxes = within(panel)
+      .getAllByRole("textbox")
+      .map((b) => b.getAttribute("aria-label") ?? b.closest("label")?.textContent?.split("[")[0]?.split("{")[0]);
+    expect(boxes.filter((b) => b !== "Case name")).toEqual(["Constructor arguments", "Arguments"]);
+    await user.type(within(panel).getByRole("textbox", { name: "Constructor arguments" }), "[[3]");
+    await user.type(within(panel).getByRole("textbox", { name: "Arguments" }), "[[4]");
+    await user.click(within(panel).getByRole("button", { name: "Run" }));
+    expect(await within(panel).findByText("Returned number in 41 ms.")).toBeTruthy();
+    expect(seen.find((x) => x.url.pathname.endsWith("/blocks/run"))?.body).toEqual({
+      symbol_id: "js:app/area.mjs:Shape.area",
+      inputs: { init_args: [3], args: [4] },
+      timeout_s: 10,
+      max_rss_mb: 512,
+    });
+    const cases = within(panel).getByRole("region", { name: "Cases" });
+    await user.type(within(cases).getByRole("textbox", { name: "Case name" }), "four");
+    await user.click(within(cases).getByRole("button", { name: "Save these inputs" }));
+    const list = within(cases).getByRole("list", { name: "Saved cases" });
+    await within(list).findByRole("button", { name: "Run four" });
+    expect(within(list).queryByRole("button", { name: "Export four as a test" })).toBeNull();
+  });
+
+  it("retries a failed run once, following the new job (POST /jobs/{id}/retry)", async () => {
+    const { seen } = app("py:app/area.py:area", "function", ["failed", "failed"]);
+    const { user, panel } = await runTab();
+    await user.click(within(panel).getByRole("button", { name: "Run" }));
+    expect(await within(panel).findByText(/The block run failed: node was not found/)).toBeTruthy();
+    await user.click(within(panel).getByRole("button", { name: "Retry the block run" }));
+    await waitFor(() => expect(seen.some((x) => x.url.pathname === "/api/v1/ws/w1/jobs/job1/retry")).toBe(true));
+    // The retry failed too: its own job is offered for a retry, the first is not asked again.
+    await waitFor(() => expect(seen.some((x) => x.url.pathname === "/api/v1/ws/w1/jobs/job2")).toBe(true));
+    await user.click(await within(panel).findByRole("button", { name: "Retry the block run" }));
+    await waitFor(() => expect(seen.some((x) => x.url.pathname === "/api/v1/ws/w1/jobs/job2/retry")).toBe(true));
+    expect(await within(panel).findByText("This block run was retried already or has not ended.")).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: "Retry the block run" })).toBeNull();
+    expect(seen.filter((x) => x.url.pathname.endsWith("/retry")).map((x) => x.url.pathname)).toEqual([
+      "/api/v1/ws/w1/jobs/job1/retry",
+      "/api/v1/ws/w1/jobs/job2/retry",
+    ]);
   });
 });

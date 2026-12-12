@@ -8,6 +8,7 @@ import { jobWords, useLiveJob } from "../live.ts";
 import type { TestRow } from "../model.ts";
 import { useWorkspace } from "../workspace.ts";
 import { OpenInEditor } from "./explorer/OpenInEditor.tsx";
+import { JobRetry } from "./JobRetry.tsx";
 import { useJobRun } from "./jobs.ts";
 import { Panes } from "./Panes.tsx";
 import { TestGaps } from "./TestGaps.tsx";
@@ -122,7 +123,9 @@ function TestActions({ ws, tests }: { ws: string; tests: TestRow[] }) {
     Boolean,
   );
   const busy = Boolean(live) || discover.running || runAll.running || runFailed.running;
-  const error = discover.error ?? runAll.error ?? runFailed.error;
+  // The run whose problem is shown, which Retry starts again.
+  const shown = [discover, runAll, runFailed].find((r) => r.error);
+  const error = shown?.error;
   return (
     <div className="cx-tests-actions">
       <Button className="cx-button" onPress={discover.run} isDisabled={busy}>
@@ -151,6 +154,7 @@ function TestActions({ ws, tests }: { ws: string; tests: TestRow[] }) {
           {error}
         </p>
       )}
+      {shown && !busy && <JobRetry run={shown} />}
     </div>
   );
 }
@@ -346,11 +350,13 @@ function TestDetails({ ws, test }: { ws: string; test: TestRow }) {
       </div>
       <TestRuns ws={ws} id={test.id} />
       <LinkedSymbols ws={ws} id={test.id} />
-      {[again.error, measure.error].filter(Boolean).map((e) => (
-        <p key={e} className="cx-empty" role="alert">
-          {e}
-        </p>
-      ))}
+      {[again, measure]
+        .filter((r) => r.error)
+        .map((r) => (
+          <p key={r.what} className="cx-empty" role="alert">
+            {r.error} <JobRetry run={r} />
+          </p>
+        ))}
     </>
   );
 }

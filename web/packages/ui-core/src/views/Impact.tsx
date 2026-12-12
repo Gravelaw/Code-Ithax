@@ -6,6 +6,7 @@ import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useLiveJob } from "../live.ts";
 import { useWorkspace } from "../workspace.ts";
+import { JobRetry } from "./JobRetry.tsx";
 import { useJobRun } from "./jobs.ts";
 import "./notes/notes.css";
 import { entryKey } from "./Flows.tsx";
@@ -153,6 +154,7 @@ export function ImpactScreen() {
                   {r.tests.length > MAX_IDS ? `Run the first ${MAX_IDS}` : `Run these ${r.tests.length}`}
                 </Button>
                 {run.error && <p className="cx-empty">{run.error}</p>}
+                <JobRetry run={run} />
                 <ul className="cx-rel-list">
                   {r.tests.map((t: TestToRun) => (
                     <li key={t.id}>
