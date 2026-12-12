@@ -109,15 +109,20 @@ def timeline(ws: Workspace, symbol_id: str, limit: int) -> dict[str, Any]:
 MAX_CHANGES = 5000  # uncommitted symbol changes one answer lists
 
 
-def _on_disk(root: Path, rel: str) -> bytes | None:
-    """A workspace file as it is now; None when it is gone, not a regular file, or too large to parse."""
+def _on_disk(root: Path, rel: str) -> tuple[bool, bytes | None]:
+    """Whether a workspace file is there now, and its bytes: None when it is gone, or there but not read
+    (a link, a link on the way out of the workspace, not a regular file, too large to parse, unreadable)."""
     path = root / rel
     try:
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_BLOB:
-            return None
-        return path.read_bytes()
+        if not path.exists() and not path.is_symlink():
+            return False, None
+        if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
+            return True, None
+        if not path.is_file() or path.stat().st_size > MAX_BLOB:
+            return True, None
+        return True, path.read_bytes()
     except OSError:
-        return None
+        return True, None
 
 
 def _same(a: bytes, b: bytes) -> bool:
@@ -148,11 +153,13 @@ def uncommitted(ws: Workspace, path_prefix: str = "", limit: int = 1000) -> dict
             for p in set(committed) | ws.store.indexed_paths()
             if p.startswith(path_prefix) and not rules.ignored(p) and adapter_for(Path(p).name, adapters)
         )
-        items: list[dict[str, Any]] = []
-        files = 0
+        before: dict[str, Any] = {}
+        after: dict[str, Any] = {}
         for rel in paths:
-            now_ = _on_disk(ws.root, rel)
+            there, now_ = _on_disk(ws.root, rel)
             oid = committed.get(rel)
+            if there and now_ is None:
+                continue  # on disk but not read (too large, a link, unreadable): not taken for deleted
             if oid is not None and now_ is not None and blob_id(now_, oid) == oid:
                 continue  # unchanged: no git object read, nothing parsed
             then = source.blob(oid) if oid is not None else b""
@@ -160,23 +167,28 @@ def uncommitted(ws: Workspace, path_prefix: str = "", limit: int = 1000) -> dict
                 continue  # HEAD's side cannot be read (too large, binary), or only line endings differ
             ad = adapter_for(Path(rel).name, adapters)
             assert ad is not None
-            before = symbols_of(rel, then, ad) if oid is not None else {}
-            after = symbols_of(rel, now_, ad) if now_ is not None else {}
-            if before is None or after is None:
+            old_syms = symbols_of(rel, then, ad) if oid is not None else {}
+            new_syms = symbols_of(rel, now_, ad) if now_ is not None else {}
+            if old_syms is None or new_syms is None:
                 continue
-            changes = compare(before, after)
-            files += bool(changes)
-            items += [
-                {
-                    "symbol_id": c.symbol_id,
-                    "path": rel,
-                    "change": c.change,
-                    "old_symbol_id": c.old_symbol_id,
-                    "lines_added": c.lines_added,
-                    "lines_removed": c.lines_removed,
-                }
-                for c in changes
-            ]
+            before.update(old_syms)
+            after.update(new_syms)
+        # all changed files at once, as the walker compares a commit: a symbol moved to another file pairs
+        changes = compare(before, after)
+        where = {sid: s.path for sid, s in (before | after).items()}
+        items = [
+            {
+                "symbol_id": c.symbol_id,
+                "path": where[c.symbol_id],
+                "change": c.change,
+                "old_symbol_id": c.old_symbol_id,
+                "lines_added": c.lines_added,
+                "lines_removed": c.lines_removed,
+            }
+            for c in changes
+        ]
+        items.sort(key=lambda i: (i["path"], i["symbol_id"]))
+        files = len({i["path"] for i in items} | {where[i["old_symbol_id"]] for i in items if i["old_symbol_id"]})
     except HistoryError as e:
         raise CodeIthaxError("bad_request", str(e)) from e
     finally:
@@ -200,7 +212,7 @@ def _version(ws: Workspace, source: GitSource, prefix: str, rev: str | None, ids
         if ad is None:
             continue
         if tree is None:
-            data = _on_disk(ws.root, path)
+            data = _on_disk(ws.root, path)[1]
         else:
             oid = tree.get(prefix + path)
             data = source.blob(oid) if oid is not None else None
@@ -251,6 +263,6 @@ def diff(ws: Workspace, symbol_id: str, from_rev: str = "HEAD", to_rev: str | No
         "old": _side(old, from_rev),
         "new": _side(new, to_rev),
         "diff": "\n".join(text),
-        "lines_added": sum(1 for x in text if x.startswith("+") and not x.startswith("+++")),
-        "lines_removed": sum(1 for x in text if x.startswith("-") and not x.startswith("---")),
+        "lines_added": sum(1 for x in text[2:] if x.startswith("+")),  # after the two header lines
+        "lines_removed": sum(1 for x in text[2:] if x.startswith("-")),
     }

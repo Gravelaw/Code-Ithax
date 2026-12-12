@@ -1754,14 +1754,17 @@ history is slow, so it cannot be redone on every request, and it must not run th
     HEAD's is unchanged and nothing is parsed; so is a file that differs only in line endings. Otherwise
     both versions are parsed with the index's adapters and compared exactly as the walker compares a
     commit (`modified`, `added`, `deleted`, and `renamed`/`moved` pairs), with lines added and removed.
-    A file over 2 MB, a symbolic link or a binary blob is skipped. Served as
+    All changed files are compared at once, so a symbol moved to another file, or a renamed file, pairs.
+    A file over 2 MB (on disk or in HEAD), a symbolic link, a path through a link out of the workspace, an
+    unreadable file or a binary blob is skipped, never taken for deleted. Served as
     `GET /history/uncommitted?prefix=&limit=` (1 to 5000 items, `total` and `truncated` beside them) and
     MCP `uncommitted_changes`.
   - A symbol diff takes `from_rev` (default HEAD) and `to_rev` (default the working folder). A revision is
     `HEAD`, `HEAD~N`/`HEAD^N` or a commit id of 4 to 64 hex characters; anything else (branch names,
-    `rev:path`, options) is refused, so no revision text reaches git as an option. At each side the symbol
+    `rev:path`, options) is refused, so no revision text reaches git as an option; a hex id that git
+    reads as a branch or tag of that name is refused unless the commit it reaches starts with it. At each side the symbol
     is looked up in its file by its ID, then by the IDs its stored timeline says it had (renames and
-    moves); a side where it is not found is empty. The answer has both texts with their ID, path and
+    moves), read only inside the workspace (links resolved); a side where it is not found is empty. The answer has both texts with their ID, path and
     first line, and a unified line diff of the symbol's own lines (3 lines of context). Served as
     `GET /history/diff?id=&from_rev=&to_rev=` and MCP `diff_symbol`.
 - Consequences: the diff is symbol-scoped and line-based: changes outside the symbol do not show, and a

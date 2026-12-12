@@ -80,15 +80,21 @@ class GitSource(Protocol):
     def close(self) -> None: ...
 
 
-_REV = re.compile(r"^(?:HEAD(?:[~^][0-9]{0,6})*|[0-9a-f]{4,64})$")
+_REV = re.compile(r"HEAD(?:[~^][0-9]{0,6})*|[0-9a-f]{4,64}")
 
 
 def check_rev(rev: str) -> str:
     """A revision this reads: ``HEAD`` with ``~N``/``^N`` steps, or a commit id (abbreviated or whole).
     Anything else is refused, so a revision is never read as a git option or a path."""
-    if not _REV.match(rev):
+    if not _REV.fullmatch(rev):
         raise HistoryError(f"not a revision this reads: {rev!r} (HEAD, HEAD~N or a commit id)")
     return rev
+
+
+def _is(rev: str, commit: str) -> bool:
+    """Whether the commit ``rev`` resolved to is the one it names: a hex ``rev`` that git read as a branch
+    or tag of that name (which it prefers) names another commit, and is refused."""
+    return rev.startswith("HEAD") or commit.startswith(rev)
 
 
 def blob_id(data: bytes, like: str) -> str:
@@ -198,6 +204,8 @@ class _Pygit2:
         try:
             commit = self.repo.revparse_single(check_rev(rev)).peel(pygit2.Commit)
         except (KeyError, ValueError, pygit2.GitError, pygit2.InvalidSpecError):
+            return None
+        if not _is(rev, str(commit.id)):
             return None
         out: dict[str, str] = {}
         todo: list[tuple[str, pygit2.Tree]] = [("", commit.tree)]
@@ -345,7 +353,7 @@ class _GitProgram:
 
     def tree(self, rev: str) -> dict[str, str] | None:
         commit = self._run(["rev-parse", "--verify", "--quiet", f"{check_rev(rev)}^{{commit}}"], check=False)
-        if not commit or not commit.strip():
+        if not commit or not commit.strip() or not _is(rev, commit.decode().strip()):
             return None
         out: dict[str, str] = {}
         for rec in (self._run(["ls-tree", "-r", "-z", "--full-tree", commit.decode().strip()]) or b"").split(b"\0"):

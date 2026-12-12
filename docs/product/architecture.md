@@ -442,7 +442,6 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET, PUT /ws/{ws}/notes/sharing, POST /ws/{ws}/notes/sync | Git sharing of notes as `.codeithax/notes/<id>.json`: read or set the setting (`enabled`; turning it on syncs at once), and read a pull now, deleting notes whose files it removed (counts `read`, `written`, `deleted`, `skipped`, `missing`; `note.deleted` event; notes read from files publish `note.updated`) (NOTE-04, ADR-46) |
 | POST /ws/{ws}/history/walk?limit=, GET /ws/{ws}/history?id=&limit= | Read commits not read before into per-symbol changes, as a `history.walk` job (no trust needed); one symbol's timeline, newest first, followed back past renames and moves, with `walked` (commits read so far) (ADR-38; MCP `walk_history`, `get_history`) |
 | GET /ws/{ws}/history/uncommitted?prefix=&limit=, GET /ws/{ws}/history/diff?id=&from_rev=&to_rev= | Per-symbol changes in the working folder since HEAD (`head`, `files`, `total`, `truncated`, items); a symbol's text at two versions and their line diff (ADR-54; MCP `uncommitted_changes`, `diff_symbol`) |
-| GET /ws/{ws}/diff/{id}?from=&to= | Symbol diff |
 | POST /ws/{ws}/impact | Impact for a symbol or a diff |
 | GET /jobs/{id} | Job status |
 | GET /ws/{ws}/stats?group\_by=&path=&rev= | Project statistics |

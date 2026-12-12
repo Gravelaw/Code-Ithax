@@ -121,3 +121,53 @@ async def test_rest_and_mcp_for_changes_and_diffs(tmp_path: Path, services: Serv
     r = await remote.client.get(f"/api/v1/ws/{wid}/history/diff", params={"id": "py:calc.py:add", "from_rev": "-x"})
     assert r.status_code == 400
     await remote.client.aclose()
+
+
+def test_moves_across_files_pair_and_unread_files_are_not_deleted(tmp_path: Path, services: Services, via: str) -> None:
+    big = "def keep():\n    return 1\n"
+    r = Repo(tmp_path)
+    r.commit("first", {"a.py": ADD, "old.py": SUB + "\n\ndef other():\n    return 2\n", "big.py": big})
+    # #205 review: add moved to another file, old.py renamed (as git mv), big.py grown past what is parsed
+    (tmp_path / "a.py").unlink()
+    (tmp_path / "b.py").write_text(ADD)
+    (tmp_path / "old.py").rename(tmp_path / "new.py")
+    (tmp_path / "big.py").write_text(big + "#" * (source.MAX_BLOB + 1))
+    wid = _index(services, tmp_path)
+    got = services.uncommitted_changes(wid)
+    assert sorted((i["symbol_id"], i["change"], i["old_symbol_id"], i["path"]) for i in got["items"]) == [
+        ("py:b.py:add", "moved", "py:a.py:add", "b.py"),
+        ("py:new.py:other", "moved", "py:old.py:other", "new.py"),
+        ("py:new.py:sub", "moved", "py:old.py:sub", "new.py"),
+    ]
+    assert got["files"] == 4  # a.py, b.py, old.py, new.py
+
+
+def test_diff_counts_lines_that_start_with_signs_and_stays_in_the_workspace(
+    tmp_path: Path, services: Services, via: str
+) -> None:
+    root = tmp_path / "proj"
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.py").write_text("def f():\n    return 'secret'\n")
+    r = Repo(root)
+    js = "function step(i) {\n  i++;\n  return i;\n}\n"
+    r.commit("first", {"step.js": js})
+    (root / "step.js").write_text(js.replace("  i++;\n", "  --i;\n  ++i;\n"))
+    try:
+        (root / "link").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("symbolic links are not available here")
+    wid = _index(services, root)
+    d = services.diff_symbol(wid, "js:step.js:step")
+    assert "+  --i;" in d["diff"] and "+  ++i;" in d["diff"] and (d["lines_added"], d["lines_removed"]) == (2, 1)
+    leak = services.diff_symbol(wid, "py:link/secret.py:f")  # a folder link out of the workspace is not read
+    assert leak["new"]["text"] is None and "secret" not in leak["diff"]
+    with pytest.raises(CodeIthaxError, match="revision"):
+        services.diff_symbol(wid, "js:step.js:step", "HEAD\n")
+    # a hex name that git would read as a branch, pointing at another commit, is not taken for a commit id
+    head = str(r.repo.head.target)
+    name = next(c for c in ("cafe", "beef", "face") if not head.startswith(c))
+    r.repo.create_branch(name, r.repo.head.peel())
+    with pytest.raises(CodeIthaxError, match="no commit"):
+        services.diff_symbol(wid, "js:step.js:step", name)
+    assert services.diff_symbol(wid, "js:step.js:step", head[:8])["old"]["text"] is not None
