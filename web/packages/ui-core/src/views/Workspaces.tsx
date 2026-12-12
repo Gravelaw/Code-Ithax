@@ -72,7 +72,12 @@ export function WorkspacesScreen() {
   const [root, setRoot] = useState("");
   const [removed, setRemoved] = useState<{ name: string; left: string[] }>();
   const add = useMutation({
-    mutationFn: async (path: string) => must((await api.POST("/api/v1/ws", { body: { root: path } })).data),
+    mutationFn: async (path: string) => {
+      const w = must((await api.POST("/api/v1/ws", { body: { root: path } })).data);
+      // Opening a folder starts no index pass (the CLI starts one after it), so start it here.
+      await api.POST("/api/v1/ws/{ws}/index", { params: { path: { ws: w.id } } });
+      return w;
+    },
     onSuccess: async (w) => {
       setRoot("");
       await client.invalidateQueries({ queryKey: ["workspaces"] });

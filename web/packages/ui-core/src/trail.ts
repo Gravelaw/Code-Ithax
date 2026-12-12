@@ -9,7 +9,10 @@ export const TRAIL_KEPT = 50;
 
 type TrailState = {
   trails: Record<string, Visit[]>;
+  /** The symbol the Explorer's inspector has loaded now, per workspace (none while loading or gone). */
+  shown: Record<string, string | undefined>;
   visit: (ws: string, v: Visit) => void;
+  show: (ws: string, id: string | undefined) => void;
 };
 
 /** The symbols opened on the Explorer, per workspace, kept in the browser between visits. */
@@ -17,6 +20,8 @@ export const useTrail = create<TrailState>()(
   persist(
     (set) => ({
       trails: {},
+      shown: {},
+      show: (ws, id) => set((s) => (s.shown[ws] === id ? s : { shown: { ...s.shown, [ws]: id } })),
       visit: (ws, v) =>
         set((s) => {
           const trail = s.trails[ws] ?? [];
@@ -26,7 +31,8 @@ export const useTrail = create<TrailState>()(
           return { trails: { ...s.trails, [ws]: [...trail, v].slice(-TRAIL_KEPT) } };
         }),
     }),
-    { name: "codeithax.trail" },
+    // What is shown now is not kept between visits.
+    { name: "codeithax.trail", partialize: (s) => ({ trails: s.trails }) },
   ),
 );
 

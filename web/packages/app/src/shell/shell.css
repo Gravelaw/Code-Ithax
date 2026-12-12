@@ -51,7 +51,11 @@
   font: inherit;
   cursor: pointer;
 }
-.cx-icon-button:hover {
+.cx-icon-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.cx-icon-button:hover:not(:disabled) {
   background: var(--hover);
   color: var(--text);
 }

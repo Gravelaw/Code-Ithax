@@ -357,10 +357,14 @@ export function SymbolInspector({
       ),
   });
   const visit = useTrail((t) => t.visit);
-  // Each symbol opened here is a step of the trail the shell shows (Recent symbols, the status line).
+  const show = useTrail((t) => t.show);
+  // Each symbol opened here is a step of the trail the shell shows (Recent symbols, the status line), and
+  // the location bar names it only while it is loaded here (not one that is gone from the index).
   useEffect(() => {
     if (detail.data) visit(ws, { id: detail.data.id, name: detail.data.qualname, path: detail.data.path });
-  }, [detail.data, ws, visit]);
+    show(ws, detail.data?.id);
+  }, [detail.data, ws, visit, show]);
+  useEffect(() => () => show(ws, undefined), [ws, show]);
   if (!id) return <p className="cx-empty">Select a symbol to see its code and relations.</p>;
   if (detail.isError) {
     const gone = detail.error instanceof ApiError && detail.error.problem.status === 404;

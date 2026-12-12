@@ -138,6 +138,26 @@ describe("Workspaces screen", () => {
     expect(within(inspector).getByRole("button", { name: "Open now" }).hasAttribute("disabled")).toBe(true);
   });
 
+  it("shows the first workspace when the chosen one is closed, and says when ?ws= names a closed one", async () => {
+    useChosenWorkspace.setState({ chosen: "gone" });
+    setup("/workspaces?ws=gone");
+    const table = await screen.findByRole("table", { name: "Workspaces" });
+    expect(within(table).getAllByRole("row")[1]?.textContent).toMatch(/Open now$/);
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    expect(within(inspector).getByText("This workspace is not open on the server any more.")).toBeTruthy();
+  });
+
+  it("forgets the choice when the workspace this window shows is removed", async () => {
+    const user = userEvent.setup();
+    useChosenWorkspace.setState({ chosen: "w1" });
+    setup("/workspaces?ws=w1");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("button", { name: "Remove" }));
+    await user.click(within(inspector).getAllByRole("button", { name: "Remove" }).at(-1) as HTMLElement);
+    await screen.findByText("Removed payments.");
+    expect(useChosenWorkspace.getState().chosen).toBeUndefined();
+  });
+
   it("opens another workspace in this window", async () => {
     const user = userEvent.setup();
     setup("/workspaces?ws=w2");
@@ -162,6 +182,8 @@ describe("Workspaces screen", () => {
     expect(seen.find((s) => s.method === "POST" && s.url.pathname === "/api/v1/ws")?.body).toEqual({
       root: "~/code/new",
     });
+    // The new folder is indexed at once, as the screen says.
+    expect(seen.some((s) => s.method === "POST" && s.url.pathname === "/api/v1/ws/w3/index")).toBe(true);
   });
 
   it("removes a workspace after asking, purging only when asked", async () => {
