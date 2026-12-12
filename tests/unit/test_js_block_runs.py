@@ -77,6 +77,16 @@ export function quit() {
   process.exit(3);
 }
 
+export class Picky {
+  constructor(n) {
+    if (!n) throw new RangeError("need n");
+    this.n = n;
+  }
+  get double() {
+    return this.n * 2;
+  }
+}
+
 export function leaky() {
   console.log("key sk-abcdefghijklmnopqrstuvwx");
   return { password: "hunter2xyz" };
@@ -208,3 +218,29 @@ def test_typescript_on_an_old_node_fails_the_job_with_the_reason(
     services.jobs.wait(job, timeout=60)
     got = services.job_status(wid, job)
     assert got["state"] == "failed" and "Node 22.6 or later" in json.dumps(got)
+
+
+def test_no_node_and_a_failed_constructor(
+    project: Path, services: Services, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """#223 review: a constructor that throws is phase init; no Node on PATH fails the job with the
+    reason; a failed version read is never kept, a good one is kept per file time."""
+    from codeithax.services import blocks as service_blocks
+
+    wid = _open(services, project)
+    picky = _run(services, wid, "js:src/cart.mjs:Picky.double", inputs={"init_args": [0]})
+    assert picky["error"]["phase"] == "init" and picky["error"]["type"] == "RangeError"
+    assert _run(services, wid, "js:src/cart.mjs:Picky.double", inputs={"init_args": [2]})["value"]["json"] == 4
+
+    fake = tmp_path / "node"
+    fake.write_text("")
+    assert runner_blocks.node_version(str(fake)) == ()  # not a program: read fails, nothing kept
+    assert not [k for k in runner_blocks._versions if k[0] == str(fake)]
+    assert NODE is not None and runner_blocks.node_version(NODE) == runner_blocks.node_version(NODE) != ()
+    assert [k for k in runner_blocks._versions if k[0] == NODE]
+
+    monkeypatch.setattr(service_blocks.shutil, "which", lambda *a, **k: None)
+    job = services.start_block_run(wid, "js:src/cart.mjs:twice", inputs={"args": [1]})["job_id"]
+    services.jobs.wait(job, timeout=60)
+    got = services.job_status(wid, job)
+    assert got["state"] == "failed" and "no Node.js found" in json.dumps(got)

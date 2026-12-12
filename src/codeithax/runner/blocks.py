@@ -9,12 +9,12 @@ filtered one of ``run_limited``; this is not a sandbox, so only trusted workspac
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -83,17 +83,28 @@ def node_flags(node: str, file: Path) -> list[str]:
     return [] if on else ["--experimental-strip-types"]
 
 
-@cache
+_versions: dict[tuple[str, int], tuple[int, ...]] = {}
+
+
 def node_version(node: str) -> tuple[int, ...]:
-    """The version of this Node as numbers, or ``()`` when it cannot be read."""
+    """The version of this Node as numbers, or ``()`` when it cannot be read. A version read is kept per
+    path and file time, so a Node upgraded in place is read again; a failed read is never kept."""
+    try:
+        key = (node, os.stat(node).st_mtime_ns)
+    except OSError:
+        return ()
+    if key in _versions:
+        return _versions[key]
     try:
         got = subprocess.run(
             [node, "-p", "process.versions.node"],
             capture_output=True, text=True, timeout=30, env=safe_env(), check=False,
         )  # fmt: skip
-        return tuple(int(x) for x in got.stdout.strip().split("."))
+        version = tuple(int(x) for x in got.stdout.strip().split("."))
     except (OSError, subprocess.SubprocessError, ValueError):
         return ()
+    _versions[key] = version
+    return version
 
 
 def run_js_block(
