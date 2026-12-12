@@ -148,10 +148,14 @@ def uncommitted(ws: Workspace, path_prefix: str = "", limit: int = 1000) -> dict
         prefix = folder_prefix(ws.root, source)
         tree = (source.tree("HEAD") or {}) if head else {}
         committed = {p[len(prefix) :]: oid for p, oid in tree.items() if p.startswith(prefix)}
+        modules = tuple(p for p, oid in committed.items() if not oid)  # submodule folders: their files are theirs
         paths = sorted(
             p
             for p in set(committed) | ws.store.indexed_paths()
-            if p.startswith(path_prefix) and not rules.ignored(p) and adapter_for(Path(p).name, adapters)
+            if p.startswith(path_prefix)
+            and not p.startswith(modules)
+            and not rules.ignored(p)
+            and adapter_for(Path(p).name, adapters)
         )
         before: dict[str, Any] = {}
         after: dict[str, Any] = {}
@@ -266,3 +270,54 @@ def diff(ws: Workspace, symbol_id: str, from_rev: str = "HEAD", to_rev: str | No
         "lines_added": sum(1 for x in text[2:] if x.startswith("+")),  # after the two header lines
         "lines_removed": sum(1 for x in text[2:] if x.startswith("-")),
     }
+
+
+MAX_WINDOW = 10_000  # commits a hotspot window spans at most
+
+
+def hotspots(ws: Workspace, commits: int = 500, path_prefix: str = "", limit: int = 50) -> dict[str, Any]:
+    """Symbols that change often and are large (HIST-05, ADR-55): over the newest ``commits`` walked
+    commits, each indexed symbol the walker tracks (ADR-38) scores its number of changes (renames and
+    moves counted toward the symbol as it is named now) times its lines in the index now. Reads the
+    stored history only: a history walk must have run."""
+    if not 1 <= commits <= MAX_WINDOW:
+        raise CodeIthaxError("bad_request", f"commits must be 1 to {MAX_WINDOW}")
+    if not 1 <= limit <= 1000:
+        raise CodeIthaxError("bad_request", "limit must be 1 to 1000")
+    rows = ws.store.recent_changes(commits)
+    now: dict[str, str] = {}  # an earlier ID -> the ID the symbol has now (newest rows come first)
+    counts: dict[str, list[Any]] = {}  # ID now -> [changes, churn, last change time]
+    ended: set[str] = set()  # IDs whose symbol was deleted later: older rows under them are not counted
+    for sid, change, old, when, churn in rows:
+        if sid in ended:
+            continue
+        name = now.get(sid, sid)
+        if change == "deleted":
+            ended.add(sid)
+            continue
+        c = counts.setdefault(name, [0, 0, when])
+        c[0] += 1
+        c[1] += churn
+        if change in ("renamed", "moved") and old:
+            now[old] = name
+        if change == "added":
+            ended.add(sid)  # older rows under this ID were another symbol's
+    found = [s for s in ws.store.symbols_by_id(counts) if s.path.startswith(path_prefix)]
+    items = sorted(
+        (
+            {
+                "symbol_id": s.id,
+                "kind": s.kind,
+                "path": s.path,
+                "start_line": s.start_line,
+                "lines": s.end_line - s.start_line + 1,
+                "changes": counts[s.id][0],
+                "churn": counts[s.id][1],
+                "last_changed": counts[s.id][2],
+                "score": counts[s.id][0] * (s.end_line - s.start_line + 1),
+            }
+            for s in found
+        ),
+        key=lambda i: (-i["score"], -i["changes"], i["symbol_id"]),
+    )
+    return {"walked": ws.store.walked_count(), "commits": commits, "total": len(items), "items": items[:limit]}

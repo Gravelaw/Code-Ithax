@@ -1082,6 +1082,12 @@ class Services:
         with ws.store.snapshot():
             return history.timeline(ws, symbol_id, limit)
 
+    def hotspots(self, wid: str, commits: int = 500, path_prefix: str = "", limit: int = 50) -> dict[str, Any]:
+        """Symbols that change often and are large, from the walked history (HIST-05, ADR-55)."""
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return history.hotspots(ws, commits, path_prefix, limit)
+
     def uncommitted_changes(self, wid: str, path_prefix: str = "", limit: int = 1000) -> dict[str, Any]:
         """What the working folder changed against HEAD, per symbol (HIST-02, ADR-54)."""
         return history.uncommitted(self.workspaces.get(wid), path_prefix, limit)

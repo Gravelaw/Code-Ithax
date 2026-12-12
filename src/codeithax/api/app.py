@@ -283,6 +283,12 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         """One symbol's changes, newest first, followed back past renames and moves."""
         return await call(services.get_history, ws, id, limit)
 
+    @app.get("/api/v1/ws/{ws}/history/hotspots", response_model=m.HotspotsOut)
+    async def hotspots(ws: str, commits: int = 500, prefix: str = "", limit: int = 50) -> dict[str, Any]:
+        """Symbols under ``prefix`` scored by changes over the newest ``commits`` walked commits times their
+        lines now (HIST-05, ADR-55)."""
+        return await call(services.hotspots, ws, commits, prefix, limit)
+
     @app.get("/api/v1/ws/{ws}/history/uncommitted", response_model=m.UncommittedOut)
     async def uncommitted(ws: str, prefix: str = "", limit: int = 1000) -> dict[str, Any]:
         """What the working folder changed against HEAD, per symbol, under ``prefix`` (HIST-02, ADR-54)."""

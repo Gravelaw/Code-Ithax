@@ -154,7 +154,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
 4. In review: uncommitted changes per symbol (HIST-02) and symbol diffs between two versions (HIST-03),
    computed on request from git objects and the files (ADR-54): `GET /history/uncommitted`,
    `GET /history/diff`, MCP `uncommitted_changes` and `diff_symbol`; with the #204 source-map minors.
-   Next: hotspots (HIST-05), graph changes between commits (HIST-06).
+5. In review: hotspots (HIST-05; ADR-55): changes over a window of walked commits times lines now,
+   `GET /history/hotspots`, MCP `hotspots`; with the #205 minor (submodule files left out of
+   uncommitted changes). Next: graph changes between commits (HIST-06).
 
 **Frontend lane** (restarted by the owner)
 
@@ -351,7 +353,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] Live uncommitted changes per symbol; symbol diff between versions (ADR-54: `/history/uncommitted`, `/history/diff`, MCP `uncommitted_changes`; a line diff of the symbol's own lines, difftastic left out for now)
 
-- [ ] *In progress.* Changes screen, impact analysis, hotspots (impact: `POST /impact` and the Impact screen, ADR-51 addendum). Open: the Changes screen (its data: `/history/uncommitted`, `/history/diff`), hotspots
+- [ ] *In progress.* Changes screen, impact analysis, hotspots (impact: `POST /impact` and the Impact screen, ADR-51 addendum). Open: the Changes screen (its data: `/history/uncommitted`, `/history/diff`) and the hotspot view (its data: `/history/hotspots`)
 
 - [x] MCP tools: list_notes, add_note, get_history, diff_symbol, impact (diff_symbol: ADR-54)
 

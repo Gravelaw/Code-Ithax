@@ -87,6 +87,7 @@ class RemoteBackend:
         "get_history": ("GET", "/api/v1/ws/{workspace}/history"),
         "diff_symbol": ("GET", "/api/v1/ws/{workspace}/history/diff"),
         "uncommitted_changes": ("GET", "/api/v1/ws/{workspace}/history/uncommitted"),
+        "hotspots": ("GET", "/api/v1/ws/{workspace}/history/hotspots"),
         "untested_lines": ("GET", "/api/v1/ws/{workspace}/tests/unreached"),
         "test_summary": ("GET", "/api/v1/ws/{workspace}/tests/summary"),
         "test_history": ("GET", "/api/v1/ws/{workspace}/tests/history"),
@@ -604,6 +605,16 @@ def build_mcp(backend: Backend) -> MCPServer:
     )
     async def uncommitted_changes(workspace: str, path_prefix: str = "", limit: int = 1000) -> Any:
         return await backend.call("uncommitted_changes", workspace=workspace, path_prefix=path_prefix, limit=limit)
+
+    @mcp.tool(
+        description="Hotspots: symbols that change often and are large. Over the newest `commits` walked "
+        "commits, each symbol under path_prefix scores its number of changes (renames and moves included) times "
+        "its lines now, highest first. Needs a history walk (walk_history) first; walked 0 means none ran."
+    )
+    async def hotspots(workspace: str, commits: int = 500, path_prefix: str = "", limit: int = 50) -> Any:
+        return await backend.call(
+            "hotspots", workspace=workspace, commits=commits, path_prefix=path_prefix, limit=limit
+        )
 
     @mcp.tool(
         description="Run tests: by id (test_ids), the tests linked to a symbol (symbol_id), or every test "

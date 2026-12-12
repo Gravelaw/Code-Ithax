@@ -1773,3 +1773,29 @@ history is slow, so it cannot be redone on every request, and it must not run th
   (a process per request, and a binary to ship; it can be added as an optional view later), branch and
   tag names as revisions, the git index (staged versus unstaged: both count as uncommitted), and
   submodules.
+
+## ADR-55 Hotspots score a symbol's changes in a window of walked commits times its size now
+
+- Status: accepted (2026-12-12). Builds on ADR-38 (HIST-05; Phase 3).
+- Problem: HIST-05 asks for hotspots, change frequency multiplied by size or complexity, so a lead can
+  see where risk gathers. The walked history (ADR-38) knows which commits changed each symbol; the index
+  knows each symbol's size now. The index keeps no complexity measure.
+- Decision:
+  - Computed on request from state.db's `symbol_history` and the index; nothing new is stored.
+  - The window is the newest `commits` walked commits on HEAD's first-parent line (1 to 10,000, default
+    500), counted by their place on the line, not by date (commit times tie or go backwards after a
+    rebase).
+  - A symbol's changes are its rows in the window (added, modified, renamed, moved), read newest first:
+    rows under an ID it had before a rename or move count toward the ID it has now; rows under an ID
+    before that ID was deleted, or before it was added, belong to another symbol and are not counted.
+  - Only symbols in the index now are listed (the kinds the walker tracks). Score = changes x lines now
+    (end line - start line + 1); ties go to more changes, then the ID. Each item also has its churn
+    (lines added and removed in those changes) and the newest change's time.
+  - Served as `GET /history/hotspots?commits=&prefix=&limit=` (1 to 1000) and MCP `hotspots`, with
+    `walked` so a caller can tell an unwalked history (0) from a quiet one.
+  - Submodule folders (gitlinks in HEAD) are left out of uncommitted changes (ADR-54): their files belong
+    to another repository.
+- Consequences: hotspots are only as fresh as the last history walk, and size is today's, not the size
+  at each change. Rules out for now: complexity (branch count) as the multiplier, which needs a new index
+  fact and a schema bump; windows by date; uncommitted edits counted as changes.
+
