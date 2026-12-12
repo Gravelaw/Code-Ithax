@@ -14,6 +14,7 @@ from codeithax.core.errors import CodeIthaxError
 from codeithax.core.trust import set_trusted
 from codeithax.runner import cpp_blocks
 from codeithax.runner.limits import Limits, RunResult
+from codeithax.services.blocks import _overload_key
 from codeithax.services.core import Services
 
 CXX = cpp_blocks.default_compiler()
@@ -121,14 +122,16 @@ def project(tmp_path: Path) -> Path:
     (root / "src" / "msvc.cpp").write_text("int m() { return 1; }\n")
     # #225 review: a static method defined out of line (no `static` there) and a class with no default
     (root / "src" / "k.hpp").write_text(
-        "struct K {\n  explicit K(int n) : n_(n) {}\n  static int mk(int n);\n  int get() const;\n"
+        "#include <string>\nstruct K {\n  explicit K(int n) : n_(n) {}\n  static int mk(int n);\n  int get() const;\n"
         "  int put(int v);\n  int put(const char* s);\n  static int dbl(int n);\n  static int dbl(double d);\n"
+        "  static int sp(std::string const& s);\n"
         "  int n_;\n};\n"
     )
     (root / "src" / "k.cpp").write_text(
         '#include "k.hpp"\nint K::mk(int n) { return n * 2; }\nint K::get() const { return n_; }\n'
         "int K::put(int v) { return v + n_; }\n"
         "int K::dbl(int n) { return n * 2; }\n"
+        "int K::sp(const std::string& s) { return static_cast<int>(s.size()); }\n"
     )  # put(const char*) is declared in the header only
     # #225 review: a main with no return statement, in a file built with -Werror
     (root / "src" / "strict.cpp").write_text("int one() { return 1; }\nint main() {}\n")
@@ -224,6 +227,9 @@ def test_cpp_functions_and_methods_build_and_run(project: Path, services: Servic
     assert moved["value"]["json"] == 7, moved.get("build")  # an &&-qualified method gets an rvalue
     dbl = _run(services, wid, _id(services, wid, "K::dbl", path=".cpp"), inputs={"args": [3]})
     assert dbl["value"]["json"] == 6, dbl.get("build")
+    # #231 review: `T const&` in the header and `const T&` in the definition are one function
+    sp = _run(services, wid, _id(services, wid, "K::sp", path=".cpp"), inputs={"args": ["abc"]})
+    assert sp["value"]["json"] == 3, sp.get("build")
     one = _run(services, wid, _id(services, wid, "one"))
     assert one["status"] == "returned", one.get("build")
 
@@ -306,6 +312,11 @@ def test_stub_parts() -> None:
         "ns::T<int>",
         "Bar*",
     ]
+    key = _overload_key  # #231 review: one function, two spellings
+    assert key("int f(const int n)", "f") == key("int f(int n)", "f")
+    assert key("int f(char const* s)", "f") == key("int f(const char* s)", "f") != key("int f(char* s)", "f")
+    assert key("int p()", "p") != key("int p() const", "p")
+    assert key("int v(int, ...)", "v", "cpp:a.hpp:v#92cf") == key("int v(int n, ...)", "v", "cpp:a.cpp:v#92cf")
     lit = cpp_blocks.literal
     assert lit([1, "a", True, None, 2.5]) == '{1, "a", true, nullptr, 2.5}'
     assert lit('q"\\?\n😀') == '"q\\"\\\\\\?\\012😀"'

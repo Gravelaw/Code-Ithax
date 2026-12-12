@@ -8,6 +8,7 @@ from typing import Any
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.models import Confidence, EdgeKind
+from codeithax.lang.notebook import source_text
 from codeithax.services import notes
 from codeithax.services.workspaces import Workspace
 
@@ -87,7 +88,8 @@ def health(ws: Workspace, path_prefix: str, limit: int) -> dict[str, Any]:
         """A Python definition starts at its first decorator, which a framework may call it through."""
         if path not in lines:
             try:
-                lines[path] = (ws.root / path).read_text(encoding="utf-8", errors="replace").splitlines()
+                data = source_text(path, (ws.root / path).read_bytes())
+                lines[path] = data.decode("utf-8", errors="replace").splitlines()
             except OSError:
                 lines[path] = []
         text = lines[path]

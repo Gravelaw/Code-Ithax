@@ -83,23 +83,35 @@ def _overloads(ws: Workspace, sym: SymbolRow, qualname: str) -> tuple[bool, bool
     the block's parameters says `static`, which an out-of-line definition does not repeat."""
     keys: set[object] = set()
     static = False
-    mine = _overload_key(sym.signature or "", sym.name)
+    mine = _overload_key(sym.signature or "", sym.name, sym.id)
     for s in ws.store.symbols_named(sym.name, "cpp"):
         if s.qualname.split("#")[0] == qualname and s.kind in {"function", "method"}:
-            key = _overload_key(s.signature or "", sym.name)
+            key = _overload_key(s.signature or "", sym.name, s.id)
             keys.add(key)
             static = static or (key == mine and re.match(r"\s*static\b", s.signature or "") is not None)
     return len(keys) > 1, static
 
 
-def _overload_key(signature: str, name: str) -> object:
-    """Parameter types and the qualifiers after them (`const`, `volatile`, `&`, `&&`), spaces dropped."""
+def _overload_key(signature: str, name: str, symbol_id: str = "") -> object:
+    """Parameter types and the qualifiers after them (`const`, `volatile`, `&`, `&&`), each type in one
+    spelling (`T const&` as `const T&`; a by-value parameter's own `const` dropped, as C++ ignores it).
+    A list that cannot be read (variadic, function pointers, a cut signature) is keyed by the overload
+    tag of the symbol ID, which the C++ adapter computes from the parameters alike in every file."""
     types = parameters(signature, name)
     if types is None:
-        return signature
+        return symbol_id.rpartition("#")[2] if "#" in symbol_id else signature
     close = _closing_paren(signature, name)
     tail = re.findall(r"\bconst\b|\bvolatile\b|&&|&", signature[close + 1 :].split("{")[0].split("->")[0])
-    return (tuple(t.replace(" ", "") for t in types), tuple(tail))
+    return (tuple(_one_spelling(t) for t in types), tuple(tail))
+
+
+def _one_spelling(t: str) -> str:
+    words = re.findall(r"&&|[&*]|[\w:]+(?:<[^&*]*>)?", t)
+    cv = sorted(w for w in words if w in {"const", "volatile"})
+    rest = [w for w in words if w not in {"const", "volatile"}]
+    if not any(w in {"&", "&&", "*"} for w in rest):
+        cv = []  # top-level const of a by-value parameter is not part of the function's type
+    return " ".join([*cv, *rest])
 
 
 def _closing_paren(signature: str, name: str) -> int:
@@ -199,7 +211,7 @@ def run(ws: Workspace, ctx: JobContext, symbol_id: str, given: dict[str, Any], l
     elif sym.lang == "cpp":
         qualname = sym.qualname.split("#")[0]
         overloaded, declared_static = _overloads(ws, sym, qualname)
-        mine = _overload_key(sym.signature or "", sym.name)
+        mine = _overload_key(sym.signature or "", sym.name, sym.id)
         cpp = CppBlock(
             ws.root / sym.path, qualname, sym.signature or "", method,
             declared_static or bool(re.match(r"\s*static\b", sym.signature or "")),

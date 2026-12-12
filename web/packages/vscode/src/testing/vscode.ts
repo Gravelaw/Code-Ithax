@@ -3,7 +3,11 @@ import { join } from "node:path";
 
 export class Uri {
   static parse(value: string, _strict?: boolean): Uri {
+    if (value.startsWith("file:")) return Uri.file(value.slice("file:".length));
     return new Uri(value.split(":")[0] ?? "", value);
+  }
+  toString(): string {
+    return this.scheme === "file" ? `file:${this.fsPath}` : this.fsPath;
   }
   private constructor(
     readonly scheme: string,
@@ -168,6 +172,8 @@ export const fake = {
   mcpProvider: null as null | { provideMcpServerDefinitions: () => McpStdioServerDefinition[] },
   status: { text: "", tooltip: "" as string | undefined },
   save: null as null | (() => void),
+  close: null as null | ((document: { uri: Uri }) => void),
+  clipboard: "",
   configChanged: null as null | ((section: string) => void),
   reset(): void {
     this.folders = [];
@@ -187,6 +193,8 @@ export const fake = {
     this.notes = null;
     this.answer = undefined;
     this.save = null;
+    this.close = null;
+    this.clipboard = "";
     this.configChanged = null;
     EventEmitter.all = [];
   },
@@ -258,8 +266,17 @@ export const workspace = {
     fake.save = listener;
     return { dispose() {} };
   },
+  onDidCloseTextDocument: (listener: (document: { uri: Uri }) => void) => {
+    fake.close = listener;
+    return { dispose() {} };
+  },
 };
 export const env = {
+  clipboard: {
+    writeText: async (text: string) => {
+      fake.clipboard = text;
+    },
+  },
   openExternal: async (uri: Uri) => {
     fake.opened.push(uri.fsPath);
     return true;

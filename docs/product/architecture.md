@@ -50,7 +50,7 @@ The backend is Python 3.12+ and the frontend is TypeScript with React. Versions 
 | Packaging | uv / pipx; optional Tauri shell | latest | One-command install; desktop wrapper later |
 | VS Code extension | TypeScript, VS Code Extension API (Testing, Comments, CodeLens, webviews), esbuild | latest | Native editor features; ships on the Marketplace and Open VSX |
 | Jupyter extension | JupyterLab 4 frontend extension (TypeScript) + jupyter-server extension (Python) | 4.x | One package works in JupyterLab 4 and Notebook 7 |
-| Notebook reading | nbformat | 5.x | Official .ipynb reader, with cell IDs |
+| Notebook reading | Python's `json` | stdlib | Reads cells, cell IDs and kernel language (ADR-61); nbformat's validation is not needed |
 | API client | openapi-typescript, generated from FastAPI's OpenAPI schema | latest | One typed client for the web app and both extensions |
 | TypeScript monorepo | pnpm workspaces | latest | Shares the ui-core library across all front ends |
 | LLM providers | MCP sampling and VS Code Language Model API (subscription); httpx client for hosted APIs (API key) and OpenAI-compatible local servers | latest | Summaries and error explanations on request, through a subscription, an API key or a local model |
@@ -581,11 +581,11 @@ Published to the VS Code Marketplace and to Open VSX, which serves Cursor, VSCod
 
 ### Notebook support in the engine
 
-- A NotebookAdapter reads .ipynb files with nbformat. It builds a virtual Python file from the code cells in order, with a line map back to (cell ID, line).
-- Magic and shell lines are replaced by blank placeholders before parsing, so line numbers stay correct. `%run` and `%load` become import-like edges.
-- Each cell becomes a `cell` symbol, and definitions inside it become its children. Names resolve across cells in file order, with medium confidence, because cells can run out of order.
-- Outputs and execution counts are ignored when hashing, so re-running a notebook does not create history entries.
-- Notes on cells anchor by the nbformat cell ID (format 4.5 and later). Older notebooks fall back to the content fingerprint.
+- A NotebookAdapter (`lang/notebook`, ADR-61) reads .ipynb files as JSON. It builds a virtual Python file from the code cells in order; a cell's line `n` is virtual line `start_line + n - 1` of its `cell` symbol. The server shows a notebook as this file (`/source`) and reads it for notes, health and history.
+- Magic and shell lines are replaced by blank placeholders before parsing, so line numbers stay correct (a cell magic other than `%%time` and its kind blanks its cell). `%run` and `%load` of a project file become import edges to its module.
+- Each cell becomes a `cell` symbol, and definitions inside it become its children. A name defined in several cells resolves to the last definition above the use, else the first below it, with medium confidence, because cells can run out of order.
+- Outputs and execution counts are not part of the virtual file, so re-running a notebook changes no symbol and creates no history entry.
+- Cells are named by the nbformat cell ID (format 4.5 and later). Older notebooks name a cell by a fingerprint of its code, so notes follow an edited cell by likeness (ADR-45).
 
 ### Jupyter extension
 

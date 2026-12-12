@@ -24,6 +24,7 @@ from codeithax.history.source import CommitInfo, GitSource, HistoryError, open_s
 from codeithax.index.ignore import IgnoreRules
 from codeithax.index.indexer import adapter_for
 from codeithax.lang.base import LanguageAdapter
+from codeithax.lang.notebook import source_text
 
 SIMILAR = 0.8  # the share of tokens two bodies must share to be one symbol renamed or moved
 MIN_TOKENS = 16  # a shorter body pairs with one of another name in another file only by name or file
@@ -37,6 +38,7 @@ TRACKED = {
     SymbolKind.INTERFACE,
     SymbolKind.ENUM,
     SymbolKind.TYPE_ALIAS,
+    SymbolKind.CELL,  # NB-07: a notebook cell's code, never its outputs or execution count
 }
 _TOKEN = re.compile(r"\w+|[^\w\s]")
 log = get_logger("history")
@@ -192,7 +194,7 @@ def symbols_of(rel: str, src: bytes, ad: LanguageAdapter) -> dict[str, _Sym] | N
 
 def symbols_from(facts: FileFacts, rel: str, src: bytes) -> dict[str, _Sym]:
     """The tracked symbols of one version of a file, from the facts an adapter extracted from it."""
-    lines = src.decode("utf-8", "replace").splitlines()
+    lines = source_text(rel, src).decode("utf-8", "replace").splitlines()  # a notebook's code cells only
     out: dict[str, _Sym] = {}
     for d in facts.definitions:
         if d.kind not in TRACKED:

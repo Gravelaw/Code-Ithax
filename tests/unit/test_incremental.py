@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from datetime import UTC, datetime, timedelta
@@ -93,6 +94,8 @@ def test_a_parse_pool_gives_the_same_index(tmp_path: Path, monkeypatch: pytest.M
     """Files parsed in pool processes and written in batches give the index one process gives."""
     root = _project(tmp_path / "p", 30)
     (root / "pkg" / "broken.py").write_text("def broken(:\n    pass\n")
+    cell = {"cell_type": "code", "id": "c1", "metadata": {}, "outputs": [], "source": "def nb_f():\n    return 1\n"}
+    (root / "pkg" / "eda.ipynb").write_text(json.dumps({"nbformat": 4, "nbformat_minor": 5, "cells": [cell]}))
     alone = Store(tmp_path / "alone")
     index_workspace(root, alone, adapters=default_adapters())  # given adapters: never a pool
     monkeypatch.setattr(indexer, "POOL_AFTER", 2)
@@ -108,7 +111,7 @@ def test_a_parse_pool_gives_the_same_index(tmp_path: Path, monkeypatch: pytest.M
     pooled = Store(tmp_path / "pooled")
     report = index_workspace(root, pooled)
     assert len(started) == (1 if (os.cpu_count() or 1) > 1 else 0)
-    assert report.changed == 32 and report.failed == 0
+    assert report.changed == 33 and report.failed == 0  # a notebook too: pool workers know each adapter
     assert pooled.edge_snapshot() == alone.edge_snapshot() and pooled.counts() == alone.counts()
     assert pooled.file_row("pkg/broken.py").parse_errors > 0  # type: ignore[union-attr]
     alone.close()
