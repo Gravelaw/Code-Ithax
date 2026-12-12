@@ -8,10 +8,14 @@ import { symbolName } from "../screens/notes/NoteParts.tsx";
 
 type Approval = components["schemas"]["ApprovalOut"];
 
-/** What an agent asks to do, in words: which tests, and whether with coverage (ADR-37), or which symbol a
- * note goes on. */
+/** What an agent asks to do, in words: which tests, and whether with coverage (ADR-37), which symbol a
+ * note goes on, or which block it runs (ADR-58). */
 export function requestWords(a: Approval): string {
   const args = a.arguments as { test_ids?: string[] | null; with_coverage?: boolean; symbol_id?: unknown };
+  if (a.tool === "run_block")
+    return typeof args.symbol_id === "string" && args.symbol_id
+      ? `${a.client} asks to run ${symbolName(args.symbol_id)} with these inputs.`
+      : `${a.client} asks to run a block.`;
   if (a.tool === "add_note")
     return typeof args.symbol_id === "string" && args.symbol_id
       ? `${a.client} asks to add this note on ${symbolName(args.symbol_id)}.`
@@ -34,6 +38,34 @@ export function noteOf(args: unknown): { symbol: string; body: string; tags: str
     body: typeof a.body === "string" ? a.body : "",
     // Each tag once, as the server keeps them.
     tags: Array.isArray(a.tags) ? [...new Set(a.tags.filter((t): t is string => typeof t === "string"))] : [],
+  };
+}
+
+const PARTS = [
+  ["args", "Arguments"],
+  ["kwargs", "Keyword arguments"],
+  ["init_args", "Constructor arguments"],
+  ["init_kwargs", "Constructor keyword arguments"],
+] as const;
+
+/** The run an agent's run_block would start (ADR-58): its symbol, each part of its inputs as JSON, and its
+ * limits, as far as they are well formed. A named case's inputs arrive filled in. */
+export function blockRunOf(args: unknown): {
+  symbol: string;
+  inputs: { label: string; json: string }[];
+  timeout?: number;
+  memory?: number;
+} {
+  const a = (args ?? {}) as { symbol_id?: unknown; inputs?: unknown; timeout_s?: unknown; max_rss_mb?: unknown };
+  const given = a.inputs && typeof a.inputs === "object" ? (a.inputs as Record<string, unknown>) : {};
+  return {
+    symbol: typeof a.symbol_id === "string" ? a.symbol_id : "",
+    inputs: PARTS.filter(([key]) => given[key] !== undefined).map(([key, label]) => ({
+      label,
+      json: JSON.stringify(given[key]),
+    })),
+    timeout: typeof a.timeout_s === "number" ? a.timeout_s : undefined,
+    memory: typeof a.max_rss_mb === "number" ? a.max_rss_mb : undefined,
   };
 }
 
@@ -71,6 +103,7 @@ function Request({
   });
   const ids = (request.arguments as { test_ids?: string[] | null }).test_ids;
   const note = request.tool === "add_note" ? noteOf(request.arguments) : undefined;
+  const block = request.tool === "run_block" ? blockRunOf(request.arguments) : undefined;
   return (
     <li className="cx-approval">
       <p id={label}>
@@ -90,6 +123,29 @@ function Request({
                   {t}
                 </span>
               ))}
+            </p>
+          )}
+        </div>
+      )}
+      {block && (
+        // What would run, in full, so a run is never allowed unseen.
+        <div className="cx-approval-note">
+          {block.symbol && <p className="cx-mono cx-faint">{block.symbol}</p>}
+          {block.inputs.length === 0 ? (
+            <p>No inputs: it is called with no arguments.</p>
+          ) : (
+            <dl className="cx-approval-inputs">
+              {block.inputs.map((p) => (
+                <div key={p.label}>
+                  <dt>{p.label}</dt>
+                  <dd className="cx-mono">{p.json}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {(block.timeout !== undefined || block.memory !== undefined) && (
+            <p className="cx-faint">
+              Limits: {block.timeout ?? "default"} s, {block.memory ?? "default"} MB.
             </p>
           )}
         </div>
@@ -127,7 +183,8 @@ function Request({
   );
 }
 
-/** Agent requests waiting for the person (ADR-37): an agent's `run_tests` under the `ask` policy waits
+/** Agent requests waiting for the person (ADR-37): an agent's `run_tests`, `add_note` or `run_block` under
+ * the `ask` policy waits
  * here until allowed or denied. Every open workspace's pending list is read from
  * `GET /approvals?state=pending`, and read again on `approval.requested` and `approval.decided` events,
  * so a request for a workspace that is not on screen is shown too, under its name. */

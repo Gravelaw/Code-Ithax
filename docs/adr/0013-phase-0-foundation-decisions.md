@@ -1974,10 +1974,9 @@ history is slow, so it cannot be redone on every request, and it must not run th
     output and traceback with `job_status`. REST: `POST /blocks/agent-run`, where `codeithax mcp` over
     stdio sends it. Saving, deleting or exporting cases stays off MCP.
 - Consequences: an agent cannot call project functions at all until the user acts on the command line,
-  and then, by default, not without the user's yes per call. Until the frontend renders them (its next
-  PR, build plan), the web app's Agent requests prompt shows only the tool name for `run_block`, not the
-  symbol, inputs or limits: until then the user reads them in `GET /approvals` before allowing a call,
-  or keeps `run_block` off. Rules out: `run_block` on by default or turned on from the UI or over REST, and an
+  and then, by default, not without the user's yes per call. The web app's Agent requests prompt shows
+  a `run_block` request's symbol, each part of its inputs as JSON and its limits before Allow once, so a
+  call is never allowed unseen. Rules out: `run_block` on by default or turned on from the UI or over REST, and an
   approval that covers a symbol for any inputs. The ADR-37 limits hold: a holder of the session token can
   call `POST /blocks/run` directly.
 
