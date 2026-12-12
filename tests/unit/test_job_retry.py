@@ -165,7 +165,8 @@ def test_test_jobs_and_precise_retry_with_what_they_were_given(tmp_path: Path, s
     root.mkdir()
     (root / "calc.py").write_text("def add(a, b):\n    return a + b\n")
     (root / "test_calc.py").write_text(
-        "from calc import add\n\n\ndef test_add():\n    assert add(1, 2) == 3\n\n\ndef test_more():\n    assert add(2, 2) == 4\n"
+        "from calc import add\n\n\ndef test_add():\n    assert add(1, 2) == 3\n\n\n"
+        "def test_more():\n    assert add(2, 2) == 4\n"
     )
     make_venv(root)
     set_trusted(root, True)
