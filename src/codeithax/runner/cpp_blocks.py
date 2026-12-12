@@ -52,6 +52,7 @@ class CppBlock:
     static: bool
     namespace: list[str] = field(default_factory=list)  # the namespaces around it, outermost first
     overloaded: bool = False  # another function of this name in the same scope
+    qualifiers: tuple[str, ...] = ()  # `const`, `volatile`, `&` or `&&` after the parameters
     args: list[Any] = field(default_factory=list)
     init_args: list[Any] = field(default_factory=list)
 
@@ -78,6 +79,10 @@ def _c_string(text: str) -> str:
     """``text`` as a C++ string literal in UTF-8: control characters as three-digit octal escapes."""
     if "\0" in text:
         raise ValueError("a C++ block takes no string holding a NUL character")
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError as e:  # a lone surrogate, which JSON can carry and UTF-8 cannot
+        raise ValueError("a C++ block takes only strings that are valid Unicode text") from e
     out = []
     for ch in text:
         if ch in '"\\':
@@ -181,13 +186,36 @@ def stub(block: CppBlock) -> str:
         else (f"std::forward<{spelled[i]}>(a{i})" if spelled is not None else f"a{i}")
         for i in range(len(block.args))
     )
-    if block.method and not block.static:
-        init = ", ".join(literal(v) for v in block.init_args)
-        body.append(f"  {'::'.join(inner)} self{{{init}}};")
-        target = f"self.{name}"
+    init = ", ".join(literal(v) for v in block.init_args)
+    cv = " ".join(q for q in ("const", "volatile") if q in block.qualifiers)
+    ref = "&&" if "&&" in block.qualifiers else "&"
+
+    def obj(owner: str) -> str:  # the object as the method's qualifiers want it, so that overload is called
+        return f"static_cast<{cv + ' ' if cv else ''}{owner}{ref}>(self)" if block.qualifiers else "self"
+
+    template = ""
+    if block.method and not block.overloaded:
+        # The compiler says whether it is static: an out-of-line definition does not repeat `static`.
+        # `Self` keeps the branch not taken from being compiled (a class built from no arguments).
+        template = f"template <class Self = {'::'.join(inner)}> "
+        body += [
+            f"  if constexpr (std::is_member_function_pointer_v<decltype(&Self::{name})>) {{",
+            f"    Self self{{{init}}};",
+            '    phase = "call";',
+            f"    return {obj('Self')}.{name}({passed});",
+            "  } else {",
+            '    phase = "call";',
+            f"    return Self::{name}({passed});",
+            "  }",
+        ]
+    elif block.method and not block.static:
+        body += [
+            f"  {'::'.join(inner)} self{{{init}}};",
+            '  phase = "call";',
+            f"  return {obj('::'.join(inner))}.{name}({passed});",
+        ]
     else:
-        target = scoped
-    body += ['  phase = "call";', f"  return {target}({passed});"]
+        body += ['  phase = "call";', f"  return {scoped}({passed});"]
     opening = "".join(f"namespace {n} {{ " for n in block.namespace)
     closing = "}" * len(block.namespace)
     where = "::".join(["", *block.namespace, "codeithax_block_call"])
@@ -200,7 +228,7 @@ def stub(block: CppBlock) -> str:
         "#undef main",
         '#include "codeithax_block.hpp"',
         "",
-        f"{opening}inline auto codeithax_block_call(const char*& phase) {{",
+        f"{opening}{template}inline auto codeithax_block_call(const char*& phase) {{",
         *body,
         f"}}{closing}",
         "",
@@ -208,7 +236,7 @@ def stub(block: CppBlock) -> str:
         "  codeithax_block::Answer out(argv[1]);",
         '  const char* phase = "init";',
         "  try {",
-        f"    out.returned([&]() {{ return {where}(phase); }});",
+        f"    out.returned([&]() {{ return {where}{'<>' if template else ''}(phase); }});",
         "  } catch (const std::exception& e) {",
         "    out.raised(phase, codeithax_block::demangle(typeid(e).name()), e.what());",
         "  } catch (...) {",
@@ -302,7 +330,17 @@ def run_cpp_block(
     try:
         (folder / "stub.cpp").write_text(source, "utf-8")
         exe, answer = folder / "block.exe", folder / "result.json"
-        build = [*cmd, "-g", "-O0", *_LINK_ONLY_USED, f"-I{HEADER_DIR}", str(folder / "stub.cpp"), "-o", str(exe)]
+        build = [
+            *cmd,
+            "-g",
+            "-O0",
+            "-Wno-error=return-type",
+            *_LINK_ONLY_USED,
+            f"-I{HEADER_DIR}",
+            str(folder / "stub.cpp"),
+            "-o",
+            str(exe),
+        ]
         built = run_limited(build, cwd, BUILD_LIMITS, stop=stop)
         if built.timed_out and stop is not None and stop():
             return {"status": "stopped", "stdout": "", "stderr": "", "duration_ms": 0, "exit_code": None}

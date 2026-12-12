@@ -13,6 +13,7 @@ import pytest
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.trust import set_trusted
 from codeithax.runner import cpp_blocks
+from codeithax.runner.limits import Limits, RunResult
 from codeithax.services.core import Services
 
 CXX = cpp_blocks.default_compiler()
@@ -32,6 +33,9 @@ int unnamed(std::string, const int) { return 7; }
 std::string raw() { return "\xff\xfe"; }
 int take(std::vector<int>&& v) { return static_cast<int>(v.size()); }
 int sum(int n, ...) { return n; }
+const char* nul() { return nullptr; }
+template <class T>
+T twice(T v) { return v + v; }
 
 namespace shop {
 int add(int a, int b) {
@@ -50,6 +54,9 @@ class Cart {
   std::string greet(const std::string& word) const { return word + ", " + owner_; }
   static int zero() { return 0; }
   void touch() {}
+  int peek() { return 1; }
+  int peek() const { return 2; }
+  int moved() && { return 7; }
   struct Line {
     int q;
   };
@@ -112,12 +119,30 @@ def project(tmp_path: Path) -> Path:
     token = "ghp_" + "abcdefghijklmnopqrstuvwxyz0123"
     (root / "src" / "bad.cpp").write_text(f'int broken() {{ return undefined_name + sizeof("{token}"); }}\n')
     (root / "src" / "msvc.cpp").write_text("int m() { return 1; }\n")
+    # #225 review: a static method defined out of line (no `static` there) and a class with no default
+    (root / "src" / "k.hpp").write_text(
+        "struct K {\n  explicit K(int n) : n_(n) {}\n  static int mk(int n);\n  int get() const;\n"
+        "  int put(int v);\n  int put(const char* s);\n  static int dbl(int n);\n  static int dbl(double d);\n"
+        "  int n_;\n};\n"
+    )
+    (root / "src" / "k.cpp").write_text(
+        '#include "k.hpp"\nint K::mk(int n) { return n * 2; }\nint K::get() const { return n_; }\n'
+        "int K::put(int v) { return v + n_; }\n"
+        "int K::dbl(int n) { return n * 2; }\n"
+    )  # put(const char*) is declared in the header only
+    # #225 review: a main with no return statement, in a file built with -Werror
+    (root / "src" / "strict.cpp").write_text("int one() { return 1; }\nint main() {}\n")
+    strict = {
+        "directory": str(root),
+        "file": "src/strict.cpp",
+        "arguments": [CXX or "c++", "-Wall", "-Werror", "-c", "src/strict.cpp"],
+    }
     # A call into another file, and a function beside it that needs nothing else
     (root / "src" / "link.cpp").write_text(
         "int other();\nint linked() { return other(); }\nint alone() { return 1; }\n"
     )
     msvc = {"directory": str(root), "file": "src/msvc.cpp", "command": "cl.exe /c src/msvc.cpp"}
-    (root / "build" / "compile_commands.json").write_text(json.dumps([entry, msvc]))
+    (root / "build" / "compile_commands.json").write_text(json.dumps([entry, msvc, strict]))
     set_trusted(root, True)
     return root
 
@@ -128,11 +153,11 @@ def _open(services: Services, project: Path) -> str:
     return wid
 
 
-def _id(services: Services, wid: str, qualname: str, signature: str = "") -> str:
+def _id(services: Services, wid: str, qualname: str, signature: str = "", path: str = "") -> str:
     found = [
         r["id"]
         for r in services.search_symbols(wid, qualname.rsplit("::", 1)[-1])["items"]
-        if r["qualname"] == qualname and signature in (r["signature"] or "")
+        if r["qualname"] == qualname and signature in (r["signature"] or "") and r["path"].endswith(path)
     ]
     assert len(found) == 1, found
     return str(found[0])
@@ -178,6 +203,29 @@ def test_cpp_functions_and_methods_build_and_run(project: Path, services: Servic
     assert line["value"]["json"] == 4
     assert _run(services, wid, _id(services, wid, "take"), inputs={"args": [[1, 2, 3]]})["value"]["json"] == 3
     assert _run(services, wid, _id(services, wid, "sum"), inputs={"args": [5]})["value"]["json"] == 5
+    # #225 third review: a null C string, out-of-line static and plain methods, a main with no return
+    assert _run(services, wid, _id(services, wid, "nul"))["value"] == {
+        "type": "char const*",
+        "repr": "null",
+        "json": None,
+    }
+    assert _run(services, wid, _id(services, wid, "K::mk", path=".cpp"), inputs={"args": [4]})["value"]["json"] == 8
+    assert (
+        _run(services, wid, _id(services, wid, "K::get", path=".cpp"), inputs={"init_args": [5]})["value"]["json"] == 5
+    )
+    put = _run(services, wid, _id(services, wid, "K::put", path=".cpp"), inputs={"args": [1], "init_args": [5]})
+    assert put["value"]["json"] == 6, put.get("build")  # an overload declared only in the header
+    # #231 review: const overloads count as overloads; an overloaded static method defined out of line
+    peek = _run(services, wid, _id(services, wid, "shop::Cart::peek", "const"), inputs={"init_args": ["x"]})
+    assert peek["value"]["json"] == 2, peek.get("build")  # the const overload asked for
+    plain = [r["id"] for r in services.search_symbols(wid, "peek")["items"] if r["signature"] == "int peek()"]
+    assert _run(services, wid, plain[0], inputs={"init_args": ["x"]})["value"]["json"] == 1
+    moved = _run(services, wid, _id(services, wid, "shop::Cart::moved"), inputs={"init_args": ["x"]})
+    assert moved["value"]["json"] == 7, moved.get("build")  # an &&-qualified method gets an rvalue
+    dbl = _run(services, wid, _id(services, wid, "K::dbl", path=".cpp"), inputs={"args": [3]})
+    assert dbl["value"]["json"] == 6, dbl.get("build")
+    one = _run(services, wid, _id(services, wid, "one"))
+    assert one["status"] == "returned", one.get("build")
 
 
 @needs_cxx
@@ -214,8 +262,12 @@ def test_cpp_raises_crashes_limits_and_refusals(project: Path, services: Service
         services.start_block_run(wid, _id(services, wid, "checked"), inputs={"args": [{"a": 1}]})
     with pytest.raises(CodeIthaxError, match="kwargs"):
         services.start_block_run(wid, _id(services, wid, "checked"), inputs={"kwargs": {"x": 1}})
+    with pytest.raises(CodeIthaxError, match="valid Unicode"):
+        services.start_block_run(wid, _id(services, wid, "clen"), inputs={"args": ["a\ud800"]})
+    with pytest.raises(CodeIthaxError, match="template"):
+        services.start_block_run(wid, _id(services, wid, "twice"), inputs={"args": [1]})
     with pytest.raises(CodeIthaxError, match="main is the program"):
-        services.start_block_run(wid, _id(services, wid, "main"))
+        services.start_block_run(wid, _id(services, wid, "main", path="shop.cpp"))
     with pytest.raises(CodeIthaxError, match="constructor"):
         services.start_block_run(wid, _id(services, wid, "shop::Cart::Cart"), inputs={"args": ["x"]})
 
@@ -285,3 +337,19 @@ def test_build_command_sets_cpp17_only_when_needed(tmp_path: Path) -> None:
     (tmp_path / "compile_commands.json").write_text(json.dumps([entry]))
     with pytest.raises(LookupError, match="MSVC"):
         cpp_blocks.build_command(tmp_path, src)
+
+
+@needs_cxx
+def test_a_stop_during_the_build_stops_the_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#225 review: a job stopped while the compiler runs answers ``stopped``, and nothing is run."""
+    (tmp_path / "a.cpp").write_text("int f() { return 1; }\n")
+    calls: list[list[str]] = []
+
+    def killed(cmd: list[str], *_: Any, **__: Any) -> RunResult:
+        calls.append(cmd)
+        return RunResult(returncode=None, stdout=b"", stderr=b"", timed_out=True)
+
+    monkeypatch.setattr(cpp_blocks, "run_limited", killed)
+    block = cpp_blocks.CppBlock(tmp_path / "a.cpp", "f", "int f()", False, False)
+    got = cpp_blocks.run_cpp_block(tmp_path, block, Limits(), stop=lambda: True)
+    assert got["status"] == "stopped" and len(calls) == 1
