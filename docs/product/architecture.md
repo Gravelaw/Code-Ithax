@@ -569,10 +569,10 @@ The VS Code and Jupyter extensions are thin clients. They hold no index and run 
 
 | Part | Built with | Role |
 | --- | --- | --- |
-| Connection | Extension host (Node), discovery file, generated client (`web/packages/vscode`, ADR-60) | Finds or starts the server, checks its API version, holds the token, opens the workspace folders |
-| CodeLens, gutter, hovers | CodeLens, decoration and hover providers | Callers, callees, tests and open notes over each function, method and class, each peeking its places; hovers saying how a name was resolved; coverage and test marks (planned) |
+| Connection | Extension host (Node), discovery file, generated client (`web/packages/vscode`, ADR-60) | Finds or starts the server, checks its API version, holds the token, opens the workspace folders, and listens to the server's events (`/api/v1/events`) to keep notes, marks and lenses current |
+| CodeLens, gutter, hovers | CodeLens, decoration and hover providers | Callers, callees, tests and open notes over each function, method and class, each peeking its places; hovers saying how a name was resolved; test status, open-note and unreached-line marks in the gutter |
 | Tests | Testing API (TestController) | Shows Code-Ithax tests; runs go through the server's test subsystem |
-| Notes | Comments API | Notes as comment threads; edits sync both ways |
+| Notes | Comments API | Notes as comment threads on their block's or symbol's line; adding, editing, resolving and deleting go through the notes API, and the server's note events bring others' changes (ADR-60 addendum 3) |
 | Panels | Webviews hosting ui-core | Graph, call tree, test map, stats; data passed by message from the extension host, never by direct HTTP |
 | Agents | VS Code's MCP server registration | Points VS Code's agent features at the Code-Ithax MCP server |
 | Remote | Runs on the workspace side | In SSH, WSL, containers and Codespaces, the server runs where the code is |

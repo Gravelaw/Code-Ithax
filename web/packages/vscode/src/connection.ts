@@ -1,6 +1,7 @@
 import { dirname, join } from "node:path";
 import { type ApiClient, createApiClient } from "@codeithax/api-client";
 import { type Discovery, readDiscovery } from "./discovery.ts";
+import type { EventSocket } from "./live.ts";
 import { releaseLock, takeLock } from "./lock.ts";
 import { checkApiVersion } from "./version.ts";
 
@@ -29,6 +30,8 @@ export type Server = {
   client: ApiClient;
   /** The URL that opens a page of the browser app, signed in (`/launch`, which drops the token). */
   pageUrl: (next: string) => string;
+  /** A socket to the server's events (`/api/v1/events`), signed in with the token. */
+  openEvents: () => EventSocket;
 };
 
 /** A failure to reach a usable server, with a message for the user. */
@@ -68,6 +71,11 @@ export class Connection {
       this.server = this.attach();
       this.server.catch(() => this.reset());
     }
+    return this.server;
+  }
+
+  /** The server when one is connected or being connected to; never starts one. */
+  connected(): Promise<Server> | null {
     return this.server;
   }
 
@@ -182,6 +190,12 @@ export class Connection {
       client,
       pageUrl: (next) =>
         `http://127.0.0.1:${info.port}/launch?${new URLSearchParams({ token: info.token, next }).toString()}`,
+      // Node's WebSocket (undici) takes headers, which the DOM type does not show.
+      openEvents: () =>
+        new (WebSocket as unknown as new (url: string, init: { headers: Record<string, string> }) => EventSocket)(
+          `ws://127.0.0.1:${info.port}/api/v1/events`,
+          { headers: { Authorization: `Bearer ${info.token}` } },
+        ),
     };
   }
 

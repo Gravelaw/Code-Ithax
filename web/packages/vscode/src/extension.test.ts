@@ -3,7 +3,18 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { activate } from "./extension.ts";
-import { type CodeLens, EventEmitter, FakeEditor, fake, type Hover, Position, Uri } from "./testing/vscode.ts";
+import {
+  type CodeLens,
+  EventEmitter,
+  FakeEditor,
+  FakeThread,
+  fake,
+  type Hover,
+  MarkdownString,
+  Position,
+  Range,
+  Uri,
+} from "./testing/vscode.ts";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -36,6 +47,25 @@ const edge = (other: string, path: string, line: number) => ({
   args: null,
   disputed: false,
 });
+
+const note = (id: string, symbol: string, status: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  body: `note ${id}`,
+  tags: [],
+  status,
+  visibility: "private",
+  author: null,
+  author_kind: "human",
+  created_at: "",
+  updated_at: "",
+  anchor_symbol: symbol,
+  anchor_state: "attached",
+  block_lines: null,
+  block_path: null,
+  ...extra,
+});
+let notes = [note("n1", "area", "open", { tags: ["units"] })];
+let noteCalls: [string, string, unknown][] = [];
 
 /** A server whose workspace holds pkg/m.py: module m, function f (called from pkg/a.py:9), class C.area. */
 function server(url: URL, request: Request): Response | Promise<Response> {
@@ -70,9 +100,25 @@ function server(url: URL, request: Request): Response | Promise<Response> {
         path: "pkg/m.py",
         items: [sym("m", "module", 1, [sym("f", "function", 3), sym("C", "class", 8, [sym("area", "method", 9)])])],
       });
-    case "/api/v1/ws/w1/notes":
-      expect([q.get("prefix"), q.get("status")]).toEqual(["pkg/m.py", "open"]);
-      return json({ total: 1, items: [{ anchor_symbol: "area" }] });
+    case "/api/v1/ws/w1/notes": {
+      if (request.method === "POST")
+        return request.json().then((body) => {
+          noteCalls.push(["POST", "", body]);
+          return json(note("n9", "f", "open"));
+        });
+      expect(q.get("prefix")).toBe("pkg/m.py");
+      const status = q.get("status");
+      return json({ total: notes.length, items: notes.filter((n) => !status || n.status === status) });
+    }
+    case "/api/v1/ws/w1/notes/n1":
+      if (request.method === "DELETE") {
+        noteCalls.push(["DELETE", "n1", null]);
+        return new Response(null, { status: 204 });
+      }
+      return request.json().then((body) => {
+        noteCalls.push(["PATCH", "n1", body]);
+        return json(note("n1", "area", "open"));
+      });
     case "/api/v1/ws/w1/symbol": {
       const id = q.get("id") ?? "";
       const callers = id === "f" ? [edge("g", "pkg/a.py", 9)] : [];
@@ -91,7 +137,7 @@ function server(url: URL, request: Request): Response | Promise<Response> {
         state: "runnable",
         last_status: ran.length ? last : null,
         last_message: ran.length ? message : null,
-        last_run_at: null,
+        last_run_at: ran.includes(id) ? `2026-12-12T09:00:0${ran.length}Z` : staleRunAt,
         last_duration_ms: ran.length ? 12 : null,
         collect_error: null,
         params: {},
@@ -104,6 +150,8 @@ function server(url: URL, request: Request): Response | Promise<Response> {
       return json({ total: all.length, offset, items: all.slice(offset, offset + 1) }); // one per page
     }
     case "/api/v1/ws/w1/tests/discover":
+      if (untrusted)
+        return json({ status: 403, code: "untrusted_workspace", detail: "trust this folder to run its code" }, 403);
       discovered++;
       return json({ job_id: "j2" });
     case "/api/v1/ws/w1/tests/status":
@@ -112,7 +160,8 @@ function server(url: URL, request: Request): Response | Promise<Response> {
       return json({ items: [{ path: q.get("prefix"), missing: [4, 5] }] });
     case "/api/v1/ws/w1/tests/run":
       return request.json().then((body) => {
-        ran.push(...(body as { test_ids: string[] }).test_ids);
+        ran.push(...(body as { test_ids: string[] }).test_ids.filter((id) => !deselected.includes(id)));
+        ranIn.push(second ? "w2" : "w1");
         return json({ job_id: "j2" });
       });
     case "/api/v1/ws/w1/jobs/j2":
@@ -144,9 +193,19 @@ let runState = "done";
 let indexed = 0;
 let token = "tok";
 let cancelled: string[] = [];
+let ranIn: string[] = [];
+let untrusted = false;
+let staleRunAt: string | null = null;
+let deselected: string[] = [];
 let onJobPoll: (() => void) | null = null;
 beforeEach(async () => {
   cancelled = [];
+  ranIn = [];
+  untrusted = false;
+  notes = [note("n1", "area", "open", { tags: ["units"] })];
+  noteCalls = [];
+  staleRunAt = null;
+  deselected = [];
   onJobPoll = null;
   refuseOpen = false;
   ran = [];
@@ -181,6 +240,7 @@ const serverRuns = async (tok = "tok") => {
     JSON.stringify({ pid: 1, port: 5123, token: tok, version: "0.9" }),
   );
 };
+const live = () => fake.notes?.threads.filter((t) => !t.disposed) ?? [];
 const doc = (path: string, line = "") => ({ uri: Uri.file(path), lineAt: () => ({ text: line }) });
 
 describe("the extension", () => {
@@ -469,6 +529,218 @@ describe("the extension", () => {
     expect([...(c?.items.map.keys() ?? [])]).toEqual(["w1\u0000"]);
   });
 
+  it("shows each note of a file as a comment thread on its block's or symbol's first line", async () => {
+    await serverRuns();
+    notes.push(
+      note("n2", "f", "resolved", {
+        author: "helper",
+        author_kind: "agent",
+        block_lines: [4, 5],
+        anchor_state: "moved",
+      }),
+      note("n3", "pkg/other.py::x", "open"), // another file's symbol: shown there, not here
+    );
+    fake.editors = [new FakeEditor(doc("/proj/pkg/m.py"), { active: new Position(0, 0) })];
+    activate({ subscriptions: [] } as never);
+    await vi.waitFor(() => expect(live()).toHaveLength(2));
+    const shown = live().map((t) => [
+      t.uri.fsPath,
+      t.range.start.line,
+      (t.comments[0]?.body as MarkdownString | undefined)?.value,
+      t.comments[0]?.author.name,
+      t.label,
+      t.state,
+      t.contextValue,
+      t.canReply,
+    ]);
+    expect(shown).toEqual([
+      ["/proj/pkg/m.py", 8, "note n1", "you", "#units", 0, "open", false],
+      ["/proj/pkg/m.py", 3, "note n2", "helper (agent)", "(moved)", 1, "resolved", false],
+    ]);
+    // Each symbol's lines take a new note.
+    const ranges = await fake.notes?.commentingRangeProvider?.provideCommentingRanges(doc("/proj/pkg/m.py"));
+    expect(ranges?.map((r) => [r.start.line, r.end.line])).toEqual([
+      [0, 2],
+      [2, 4],
+      [7, 9],
+      [8, 10],
+    ]);
+  });
+
+  it("adds, edits, resolves and deletes notes through the server", async () => {
+    await serverRuns();
+    fake.editors = [new FakeEditor(doc("/proj/pkg/m.py"), { active: new Position(0, 0) })];
+    activate({ subscriptions: [] } as never);
+    await vi.waitFor(() => expect(live()).toHaveLength(1));
+    const run = (name: string, arg: unknown) => (fake.commands.get(name) as unknown as (a: unknown) => unknown)(arg);
+    // A new thread on line 4 (inside f) becomes a note on f; one outside every symbol is refused.
+    const draft = new FakeThread(Uri.file("/proj/pkg/m.py"), new Range(3, 0, 3, 0), []);
+    await run("codeithax.notes.add", { thread: draft, text: "why?" });
+    expect(draft.disposed).toBe(true);
+    await run("codeithax.notes.add", {
+      thread: new FakeThread(Uri.file("/proj/pkg/m.py"), new Range(40, 0, 40, 0), []),
+      text: "x",
+    });
+    expect(fake.infos).toEqual(["Code-Ithax: a note goes on an indexed symbol; put it inside one."]);
+    const thread = live()[0] as FakeThread;
+    const comment = thread.comments[0] as FakeThread["comments"][number];
+    run("codeithax.notes.edit", comment);
+    expect(comment.mode).toBe(0); // editing
+    comment.body = "changed, then cancelled";
+    run("codeithax.notes.cancel", comment);
+    expect([comment.mode, (comment.body as unknown as MarkdownString).value]).toEqual([1, "note n1"]);
+    comment.body = new MarkdownString("better words");
+    await run("codeithax.notes.save", comment);
+    await run("codeithax.notes.resolve", thread);
+    await run("codeithax.notes.reopen", thread);
+    await run("codeithax.notes.delete", thread); // the confirmation is dismissed: nothing is deleted
+    fake.answer = "Delete";
+    await run("codeithax.notes.delete", thread);
+    expect(noteCalls).toEqual([
+      ["POST", "", { symbol_id: "f", body: "why?", author: "", tags: [] }],
+      ["PATCH", "n1", { body: "better words" }],
+      ["PATCH", "n1", { status: "resolved" }],
+      ["PATCH", "n1", { status: "open" }],
+      ["DELETE", "n1", null],
+    ]);
+    // Each change reads the file's notes again: the old threads go, new ones come.
+    expect(thread.disposed).toBe(true);
+  });
+
+  it("reads notes, marks and lenses again when the server says notes changed", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const sockets: { url: string; init: { headers: Record<string, string> }; socket: Record<string, unknown> }[] = [];
+    vi.stubGlobal(
+      "WebSocket",
+      class {
+        sent: string[] = [];
+        onopen: (() => void) | null = null;
+        onmessage: ((m: { data: string }) => void) | null = null;
+        onclose: (() => void) | null = null;
+        constructor(url: string, init: { headers: Record<string, string> }) {
+          sockets.push({ url, init, socket: this as unknown as Record<string, unknown> });
+        }
+        send(data: string) {
+          this.sent.push(data);
+        }
+        close() {}
+      },
+    );
+    try {
+      await serverRuns();
+      activate({ subscriptions: [] } as never);
+      await fake.lensProvider?.provideCodeLenses?.(doc("/proj/pkg/m.py")); // connects
+      await vi.advanceTimersByTimeAsync(5000); // the listener finds the connected server
+      expect(sockets.map((s) => [s.url, s.init.headers])).toEqual([
+        ["ws://127.0.0.1:5123/api/v1/events", { Authorization: "Bearer tok" }],
+      ]);
+      const socket = sockets[0]?.socket as {
+        onopen: () => void;
+        onmessage: (m: { data: string }) => void;
+        sent: string[];
+      };
+      socket.onopen();
+      expect(socket.sent).toEqual(['{"type":"hello"}']);
+      const changed = EventEmitter.all[0];
+      const before = changed?.fired ?? 0;
+      socket.onmessage({ data: JSON.stringify({ type: "job.progress" }) }); // not about notes or marks
+      await vi.advanceTimersByTimeAsync(300);
+      expect(changed?.fired).toBe(before);
+      socket.onmessage({ data: JSON.stringify({ type: "note.updated", data: { notes: ["n1"] } }) });
+      socket.onmessage({ data: JSON.stringify({ type: "note.deleted", data: { notes: ["n2"] } }) });
+      await vi.advanceTimersByTimeAsync(300);
+      expect(changed?.fired).toBe(before + 1); // once for the burst
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops before the next folder's run when the run is stopped during the first", async () => {
+    await serverRuns();
+    fake.folders.push({ uri: Uri.file("/proj2"), name: "proj2", index: 1 });
+    activate({ subscriptions: [] } as never);
+    const c = fake.testController;
+    await c?.resolveHandler?.();
+    let requested = false;
+    let stop: (() => void) | null = null;
+    const token = {
+      get isCancellationRequested() {
+        return requested;
+      },
+      onCancellationRequested: (f: () => void) => {
+        stop = f;
+        return { dispose() {} };
+      },
+    };
+    onJobPoll = () => {
+      requested = true;
+      stop?.();
+      runState = "cancelled";
+    };
+    await c?.runHandler?.({ include: [...(c?.items.map.values() ?? [])] }, token);
+    expect([ranIn, cancelled]).toEqual([["w1"], ["w1:j2"]]); // folder 2's job never started
+    expect(c?.reported.filter(([what]) => what === "errored").map(([, id, why]) => [id, why])).toEqual([
+      ["w1\u0000tests/test_m.py::test_f", "The run was cancelled."],
+      ["w1\u0000tests/test_m.py::test_g", "The run was cancelled."],
+      ["w2\u0000tests/test_m.py::test_f", "The run was cancelled."],
+      ["w2\u0000tests/test_m.py::test_g", "The run was cancelled."],
+    ]);
+  });
+
+  it("runs only what is chosen, and reports no old result for a test the job did not run", async () => {
+    await serverRuns();
+    activate({ subscriptions: [] } as never);
+    const c = fake.testController;
+    await c?.resolveHandler?.();
+    const file = c?.items.map.get("w1\u0000")?.children.map.get("w1\u0000file:tests/test_m.py");
+    const g = file?.children.map.get("w1\u0000tests/test_m.py::test_g");
+    const none = { onCancellationRequested: () => ({ dispose() {} }) };
+    await c?.runHandler?.({ include: file ? [file] : [], exclude: g ? [g] : [] }, none);
+    expect(ran).toEqual(["tests/test_m.py::test_f"]);
+    expect(c?.reported.map(([what, id]) => [what, id])).toEqual([
+      ["started", "w1\u0000tests/test_m.py::test_f"],
+      ["passed", "w1\u0000tests/test_m.py::test_f"],
+      ["end", ""],
+    ]);
+    // test_g was run once, long ago; the server leaves it out of this run (deselected).
+    staleRunAt = "2026-12-01T00:00:00Z";
+    deselected = ["tests/test_m.py::test_g"];
+    await c?.resolveHandler?.();
+    c?.reported.splice(0);
+    await c?.runHandler?.({ include: file ? [file] : [] }, none);
+    expect(c?.reported.filter(([what]) => what !== "started")).toEqual([
+      ["passed", "w1\u0000tests/test_m.py::test_f"],
+      ["errored", "w1\u0000tests/test_m.py::test_g", "The run gave no result."],
+      ["end", ""],
+    ]);
+  });
+
+  it("says a run failed when its job failed", async () => {
+    await serverRuns();
+    runState = "failed";
+    activate({ subscriptions: [] } as never);
+    const c = fake.testController;
+    await c?.resolveHandler?.();
+    const file = c?.items.map.get("w1\u0000")?.children.map.get("w1\u0000file:tests/test_m.py");
+    await c?.runHandler?.({ include: file ? [file] : [] }, { onCancellationRequested: () => ({ dispose() {} }) });
+    expect(c?.reported.filter(([what]) => what === "errored").map(([, , why]) => why)).toEqual([
+      "The run failed; see Index status.",
+      "The run failed; see Index status.",
+    ]);
+  });
+
+  it("lists an untrusted folder's known tests on Refresh, says why discovery was refused, and keeps the connection", async () => {
+    await serverRuns();
+    untrusted = true;
+    activate({ subscriptions: [] } as never);
+    const c = fake.testController;
+    await c?.refreshHandler?.();
+    expect(fake.warnings).toEqual(["Code-Ithax: trust this folder to run its code"]);
+    expect(fake.status.text).toBe("$(type-hierarchy) Code-Ithax");
+    expect(c?.items.map.get("w1\u0000")?.children.map.size).toBe(1); // still listed
+    expect(indexed).toBe(1); // not reconnected: the folder was opened once
+  });
+
   it("offers `codeithax mcp` to VS Code's agents with the editor's secrets unset", async () => {
     vi.stubEnv("SECRET_TOKEN", "s3cret");
     fake.userSettings["server.command"] = ["uvx", "codeithax"];
@@ -480,6 +752,12 @@ describe("the extension", () => {
     expect(def?.cwd?.fsPath).toBe(homedir()); // never the project's folder (ADR-18)
     fake.settings["mcp.enabled"] = false;
     expect(fake.mcpProvider?.provideMcpServerDefinitions()).toEqual([]);
+    // VS Code asks again when the setting or the server command changes.
+    const mcpChanged = EventEmitter.all[1];
+    fake.configChanged?.("codeithax.mcp.enabled");
+    fake.configChanged?.("codeithax.server.command");
+    fake.configChanged?.("codeithax.gutter.enabled");
+    expect(mcpChanged?.fired).toBe(2);
   });
 
   it("never starts a server when starting is turned off", async () => {

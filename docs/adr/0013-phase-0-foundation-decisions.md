@@ -2111,6 +2111,24 @@ history is slow, so it cannot be redone on every request, and it must not run th
   write notes stay behind the server's agent policy (ADR-37). Rules out: discovery started by opening
   the view, an MCP server reached with the editor's whole environment or started in the project, and
   one folder's results shown on another folder's tests.
+- Addendum 3 (notes as comment threads, live events): VSC-05 shows each note of an open file as a
+  comment thread on its inner block's first line (`block_lines`), else its symbol's, with the author
+  (an agent's marked), tags, a moved or needs-review anchor, and its open or resolved state; a note
+  whose symbol is in another file is shown there. A symbol's lines take a new note, anchored to the
+  innermost symbol holding the line (`POST /notes`); a note can be edited, resolved, reopened and
+  deleted (after a modal confirmation) through the notes API, with no replies, since a note is one
+  text. Threads are read again when the file is shown or saved, after an index pass, after each change
+  the extension makes, and on the server's `note.*`, `index.updated` and `tests.result` events, which
+  also repaint marks and lenses (once for a burst). Events come over `/api/v1/events` (ADR-19), opened
+  only to a server the extension is already connected to (never starting one), signed in with the
+  token in an `Authorization` header (Node's WebSocket takes headers; no Origin is sent, as for other
+  local clients), and opened again 5 s after it closes; a `hello` after a reconnect reads everything
+  again, since events may have been missed. Also: a refusal for an untrusted folder or by the agent
+  policy (`untrusted_workspace`, `policy_denied`) is shown once and keeps the connection; Refresh on
+  such a folder still lists the tests it knows; stopping a run skips the folders not started yet and
+  cancels a job whose id came back after the stop; a test whose stored run did not change is reported
+  as having no result. Rules out: notes polled on a timer, a socket that starts a server, and an old
+  run's result shown as this run's.
 
 ## ADR-62 A failed or cancelled job is retried as a new job through the start it came from
 
