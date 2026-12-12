@@ -183,9 +183,11 @@ combined graph and code view in the browser app (ADPT-06, #97).
     database (only what the call reaches is linked); with the #223 minor (private `#methods`, setters).
     Next: linking a block that needs other files against the project's built target, sanitizer traces
     for crashes.
-16. In review: JavaScript and TypeScript blocks in the project's Vitest or Jest (RUN-01, ADR-64): a
+16. Done (#239): JavaScript and TypeScript blocks in the project's Vitest or Jest (RUN-01, ADR-64): a
     scratch test beside the file, so `.tsx`, `.jsx`, TypeScript transforms, aliases and DOM code run;
-    with the #236 minors. Next: exporting a JavaScript case as a Vitest or Jest test.
+    with the #236 minors.
+17. In review: a JavaScript or TypeScript case exported as a Vitest or Jest test (RUN-02, ADR-64
+    addendum), with the #239 minors. Next: linking C++ blocks against the project's built target.
 
 **Phase 5 and 6 lane** (parallel to the others; tasks that need neither Phase 4's block runner nor the ui-core views)
 
