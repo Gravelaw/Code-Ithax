@@ -65,6 +65,12 @@ class BlockCaseIn(BaseModel):
     inputs: dict[str, Any] = {}
 
 
+class BlockExport(BaseModel):
+    job_id: str | None = None  # a finished run of the case, whose result the test checks
+    path: str | None = None  # relative to the workspace root; default tests/test_<module>_<name>_<case>.py
+    write: bool = False
+
+
 class NoteIn(BaseModel):
     symbol_id: str
     body: str
@@ -266,6 +272,13 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
     @app.post("/api/v1/ws/{ws}/blocks/cases", response_model=m.BlockCaseOut, status_code=201)
     async def add_block_case(ws: str, body: BlockCaseIn) -> dict[str, Any]:
         return await call(services.add_block_case, ws, body.symbol_id, body.name, body.inputs)
+
+    @app.post("/api/v1/ws/{ws}/blocks/cases/{case_id}/export", response_model=m.BlockExportOut)
+    async def export_block_case(ws: str, case_id: str, body: BlockExport | None = None) -> dict[str, Any]:
+        """A case as a pytest file (RUN-02, ADR-57 addendum): returned, and written into the project with
+        write (never over a file: conflict)."""
+        b = body or BlockExport()
+        return await call(services.export_block_case, ws, case_id, b.job_id, b.path, b.write)
 
     @app.delete("/api/v1/ws/{ws}/blocks/cases/{case_id}", status_code=204)
     async def delete_block_case(ws: str, case_id: str) -> Response:

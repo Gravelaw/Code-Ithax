@@ -10,11 +10,14 @@ ID: a case is one person's, and a renamed function leaves its cases under the ol
 from __future__ import annotations
 
 import json
+import re
 import uuid
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from codeithax.core.errors import CodeIthaxError
-from codeithax.runner.blocks import PyBlock, run_python_block
+from codeithax.core.logging import redact
+from codeithax.runner.blocks import PyBlock, module_of, run_python_block
 from codeithax.runner.jobs import JobContext, JobFailed
 from codeithax.runner.limits import Limits
 from codeithax.services import errors as errors_service
@@ -79,8 +82,12 @@ def run(ws: Workspace, ctx: JobContext, symbol_id: str, given: dict[str, Any], l
         raise JobFailed(NO_PYTHON, "environment")
     block = PyBlock(ws.root / sym.path, sym.qualname, method, **given)
     got = run_python_block(env.python, ws.root, block, lim, stop=ctx.cancelled)
-    out: dict[str, Any] = {"symbol_id": symbol_id, "python": str(env.python), **got}
+    for key in ("stdout", "stderr"):  # kept in the job's result: redacted as a stored error is (ADR-50)
+        got[key] = redact(got.get(key, ""))
     error = got.get("error")
+    if error:
+        got["error"] = error = {**error, "message": redact(error["message"]), "traceback": redact(error["traceback"])}
+    out: dict[str, Any] = {"symbol_id": symbol_id, "inputs": given, "python": str(env.python), **got}
     if error and error.get("traceback"):
         try:
             traced = errors_service.trace(ws, error["traceback"], "block")
@@ -115,3 +122,101 @@ def get_case(ws: Workspace, case_id: str) -> dict[str, Any]:
 def delete_case(ws: Workspace, case_id: str) -> None:
     if not ws.store.delete_block_case(case_id):
         raise CodeIthaxError("not_found", f"no block case {case_id}")
+
+
+def _literal(v: Any) -> str:
+    """A JSON value as Python source."""
+    return repr(v)
+
+
+def _call_text(args: list[Any], kwargs: dict[str, Any]) -> str:
+    parts = [_literal(a) for a in args]
+    named = {k: v for k, v in kwargs.items() if k.isidentifier()}
+    parts += [f"{k}={_literal(v)}" for k, v in named.items()]
+    if rest := {k: v for k, v in kwargs.items() if k not in named}:
+        parts.append(f"**{_literal(rest)}")
+    return ", ".join(parts)
+
+
+def _shape(ws: Workspace, sym: SymbolRow) -> tuple[bool, bool]:
+    """Whether the definition is async, and whether it is a static or class method, read from its
+    decorators and ``def`` line in the file now."""
+    lines = (ws.root / sym.path).read_text("utf-8", "replace").splitlines()
+    i = sym.start_line - 1
+    while i > 0 and lines[i - 1].strip().startswith("@"):  # decorators above the reported first line
+        i -= 1
+    head: list[str] = []
+    for line in lines[i:]:
+        head.append(line.strip())
+        if re.match(r"(async\s+)?def\b", line.strip()):
+            break
+    static = any(re.match(r"@(staticmethod|classmethod)\b", h) for h in head)
+    return bool(head) and head[-1].startswith("async"), static
+
+
+def _expected(ws: Workspace, case: dict[str, Any], job_id: str) -> dict[str, Any]:
+    job = ws.store.get_job(job_id)
+    res = job.result if job is not None else None
+    if job is None or job.type != "blocks.run" or job.state != "done" or not res:
+        raise CodeIthaxError("bad_request", f"job {job_id} is no finished block run")
+    if res.get("symbol_id") != case["symbol_id"] or res.get("inputs") != case["inputs"]:
+        raise CodeIthaxError("bad_request", "that run is not of this case's symbol and inputs")
+    if res.get("status") == "returned" and "json" in (res.get("value") or {}):
+        return {"returns": res["value"]["json"]}
+    if res.get("status") == "raised" and res["error"]["phase"] == "call":
+        return {"raises": res["error"]["type"].rsplit(".", 1)[-1]}
+    raise CodeIthaxError("bad_request", "only a run that returned JSON or raised in the call can be expected")
+
+
+def export_case(ws: Workspace, case_id: str, job_id: str | None, path: str | None, write: bool) -> dict[str, Any]:
+    """A pytest file that calls the case's block with its inputs (RUN-02). With a finished run of the
+    case (``job_id``), the test checks what that run returned or the type it raised; without one, only
+    that the call returns. Written into the project when ``write``, never over a file."""
+    case = get_case(ws, case_id)
+    sym, method = target(ws, case["symbol_id"])
+    module, _ = module_of(ws.root / sym.path)
+    top, *rest = sym.qualname.split(".")
+    is_async, static = _shape(ws, sym)
+    given = case["inputs"]
+    owner = ".".join([top, *rest[:-1]])
+    if method and not static:
+        owner += f"({_call_text(given.get('init_args', []), given.get('init_kwargs', {}))})"
+    call = f"{owner}.{rest[-1]}" if method else top
+    call += f"({_call_text(given.get('args', []), given.get('kwargs', {}))})"
+    if is_async:
+        call = f"asyncio.run({call})"
+    expect = _expected(ws, case, job_id) if job_id else {}
+    slug = re.sub(r"\W+", "_", case["name"].lower()).strip("_") or "case"
+    imports = (["import asyncio"] if is_async else []) + (["import pytest"] if "raises" in expect else [])
+    lines = [f'"""Made by Code-Ithax from the block case {case["name"]!r} of {sym.id}."""', ""]
+    lines += [*imports, ""] if imports else []
+    lines += [f"from {module} import {top}", "", "", f"def test_{sym.name}_{slug}():"]
+    if "raises" in expect:
+        lines += ["    with pytest.raises(BaseException) as raised:", f"        {call}"]
+        lines += [f"    assert type(raised.value).__name__ == {expect['raises']!r}"]
+    elif "returns" in expect:
+        lines += [f"    assert {call} == {_literal(expect['returns'])}"]
+    else:
+        lines += [f"    {call}"]
+    text = "\n".join(lines) + "\n"
+    rel = path or f"tests/test_{module.rsplit('.', 1)[-1]}_{sym.name}_{slug}.py"
+    out = {"path": rel, "text": text, "written": False}
+    if write:
+        _write(ws, rel, text)
+        out["written"] = True
+    return out
+
+
+def _write(ws: Workspace, rel: str, text: str) -> None:
+    p = PurePosixPath(rel)
+    if p.is_absolute() or ".." in p.parts or p.suffix != ".py" or not p.name.startswith("test_"):
+        raise CodeIthaxError("bad_request", "path is a test_*.py file inside the workspace, relative to its root")
+    dest = ws.root / Path(*p.parts)
+    if not dest.parent.resolve().is_relative_to(ws.root.resolve()):
+        raise CodeIthaxError("bad_request", "path leaves the workspace")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with dest.open("x", encoding="utf-8") as f:
+            f.write(text)
+    except FileExistsError as e:
+        raise CodeIthaxError("conflict", f"{rel} exists; choose another path") from e

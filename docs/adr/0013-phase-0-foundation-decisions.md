@@ -1915,3 +1915,23 @@ history is slow, so it cannot be redone on every request, and it must not run th
   tests. Rules out: running a block in the server's interpreter, pickled or code-built arguments, and
   blocks in untrusted workspaces. Turning a case into a test file, the JavaScript, TypeScript and C++
   runners, and MCP `run_block` (off by default) come later in Phase 4.
+- Addendum (2026-12-12, export and #216 minors): a case turns into a pytest file (RUN-02):
+  `POST /blocks/cases/{id}/export` with an optional `job_id`, a finished `blocks.run` of that case
+  (same symbol and inputs, which the job's result now carries). The test imports the block's top-level
+  name from its module (named from its source root, as the harness imports it), calls it with the
+  case's inputs as Python literals (a method on an instance built from `init_args` and `init_kwargs`; a
+  static or class method, told by its decorators, on the class; a coroutine through `asyncio.run`), and
+  checks the value the run returned when it was JSON, or the name of the type it raised in the call;
+  with no run, only that the call returns. It is returned as text, and with `write` created at `path`
+  (default `tests/test_<module>_<name>_<case>.py`), a `test_*.py` file inside the workspace, never over a
+  file (`conflict`); writing runs nothing, so it needs no trust. The harness now checks that the
+  imported module is the block's file (a project `json.py` beside a loaded standard `json` is an import
+  error, never the standard function), keeps a raised error whose `__str__` fails (`<str failed: T>`),
+  counts a property's error as the call's, and ends its process once the answer is written, so a thread
+  or atexit hook the code leaves never turns a return into a timeout. The job's result redacts
+  stdout, stderr, the message and the traceback as a stored error is. Limits as built: memory is the
+  process tree's resident size, polled every 0.1 s by `run_limited` (the runner tests use too), not resource
+  limits or job objects, so one allocation between two polls can pass the limit before the kill; no
+  network namespace yet. A file in a folder without `__init__.py` (a PEP 420 namespace package) is
+  imported as a top-level module of that folder, so its relative imports fail: such code runs as a test
+  for now.

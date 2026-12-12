@@ -338,6 +338,54 @@
         ],
         "type": "object"
       },
+      "BlockExport": {
+        "properties": {
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "write": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "BlockExportOut": {
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "written": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "text",
+          "written"
+        ],
+        "type": "object"
+      },
       "BlockRun": {
         "properties": {
           "case_id": {
@@ -5479,6 +5527,69 @@
           }
         },
         "summary": "Delete Block Case"
+      }
+    },
+    "/api/v1/ws/{ws}/blocks/cases/{case_id}/export": {
+      "post": {
+        "description": "A case as a pytest file (RUN-02, ADR-57 addendum): returned, and written into the project with\nwrite (never over a file: conflict).",
+        "operationId": "export_block_case_api_v1_ws__ws__blocks_cases__case_id__export_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/BlockExport"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockExportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Block Case"
       }
     },
     "/api/v1/ws/{ws}/blocks/run": {

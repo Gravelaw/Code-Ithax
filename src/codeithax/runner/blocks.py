@@ -32,6 +32,16 @@ class PyBlock:
     init_kwargs: dict[str, Any] = field(default_factory=dict)
 
 
+def module_of(file: Path) -> tuple[str, Path]:
+    """A Python file's module name and its source root, the nearest folder above it that is not a
+    package, as the harness imports it."""
+    folder, parts = file.parent, [] if file.name == "__init__.py" else [file.stem]
+    while (folder / "__init__.py").is_file() and folder.parent != folder:
+        parts.insert(0, folder.name)
+        folder = folder.parent
+    return ".".join(parts), folder
+
+
 def _text(data: bytes) -> str:
     """Output as text, with Windows line ends read as ``\\n``."""
     return data[:MAX_OUTPUT].decode("utf-8", "replace").replace("\r\n", "\n")

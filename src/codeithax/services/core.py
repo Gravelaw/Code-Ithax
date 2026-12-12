@@ -982,6 +982,12 @@ class Services:
         self._check_id(symbol_id)
         return blocks.add_case(self.workspaces.get(wid), symbol_id, name, inputs)
 
+    def export_block_case(
+        self, wid: str, case_id: str, job_id: str | None = None, path: str | None = None, write: bool = False
+    ) -> dict[str, Any]:
+        """A case as a pytest file, checking what a finished run of it returned or raised (RUN-02)."""
+        return blocks.export_case(self.workspaces.get(wid), case_id, job_id, path, write)
+
     def delete_block_case(self, wid: str, case_id: str) -> None:
         blocks.delete_case(self.workspaces.get(wid), case_id)
 

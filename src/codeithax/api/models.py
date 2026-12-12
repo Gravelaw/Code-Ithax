@@ -399,6 +399,12 @@ class BlockCasesOut(BaseModel):
     items: list[BlockCaseOut]
 
 
+class BlockExportOut(BaseModel):
+    path: str  # relative to the workspace root
+    text: str  # the pytest file
+    written: bool
+
+
 class ErrorFrameOut(BaseModel):
     idx: int  # 0 is the outermost call; the last frame raised the error
     file: str  # as the trace names it
