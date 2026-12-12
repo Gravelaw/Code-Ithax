@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from codeithax.core.ids import SymbolIdError, make_id
 from codeithax.core.logging import get_logger
-from codeithax.core.models import EdgeKind
+from codeithax.core.models import EdgeKind, FileFacts
 from codeithax.lang.base import LanguageAdapter
 
 log = get_logger("history")
@@ -26,15 +26,27 @@ class FileEdge:
     target: str | None  # the target's ID, when this file defines it
     name: str  # the name used (qualifier.name), or the imported module (module.name)
     line: int
+    via: str | None = None  # a bare name the file binds by an import: the module.name it is bound to
+
+
+def extract(rel: str, src: bytes, ad: LanguageAdapter) -> FileFacts | None:
+    """The facts of one version of a file; None when the adapter fails on it."""
+    try:
+        return ad.extract(rel, src)
+    except Exception:  # adapters must not raise; one bad version never stops the comparison
+        log.exception("history: %s failed on a version of %s", type(ad).__name__, rel)
+        return None
 
 
 def edges_of(rel: str, src: bytes, ad: LanguageAdapter) -> list[FileEdge] | None:
     """Every edge one version of a file draws; None when the adapter fails on it."""
-    try:
-        facts = ad.extract(rel, src)
-    except Exception:  # adapters must not raise; one bad version never stops the comparison
-        log.exception("history: %s failed on a version of %s", type(ad).__name__, rel)
-        return None
+    facts = extract(rel, src, ad)
+    return None if facts is None else edges_from(facts, rel)
+
+
+def edges_from(facts: FileFacts, rel: str) -> list[FileEdge]:
+    """Every edge one version of a file draws, from the facts an adapter extracted from it."""
+    binds = {imp.alias: f"{imp.module}.{imp.name}" if imp.name else imp.module for imp in facts.imports}
     ids: dict[str, str] = {}
     module = None
     for d in facts.definitions:
@@ -51,7 +63,14 @@ def edges_of(rel: str, src: bytes, ad: LanguageAdapter) -> list[FileEdge] | None
             continue
         target = ids.get(r.local_target) if r.local_target else None
         name = f"{r.qualifier}.{r.name}" if r.qualifier else r.name
-        out.append(FileEdge(source, r.kind.name.lower(), target, name, r.line))
+        if target is not None:
+            via = None
+        elif not r.qualifier:
+            via = binds.get(r.name)
+        else:  # on a name an import binds: import lib; lib.helper()
+            bound = binds.get(r.qualifier)
+            via = f"{bound}.{r.name}" if bound else None
+        out.append(FileEdge(source, r.kind.name.lower(), target, name, r.line, via))
     if module is not None:
         for imp in facts.imports:
             name = f"{imp.module}.{imp.name}" if imp.name else imp.module

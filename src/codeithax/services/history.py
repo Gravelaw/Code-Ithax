@@ -16,9 +16,9 @@ from typing import Any
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.ids import SymbolId, SymbolIdError
-from codeithax.history.graph import FileEdge, edges_of
+from codeithax.history.graph import FileEdge, edges_from, extract
 from codeithax.history.source import MAX_BLOB, GitSource, HistoryError, blob_id, open_source
-from codeithax.history.walker import Commit, compare, first_parents, folder_prefix, symbols_of, walk
+from codeithax.history.walker import Commit, compare, first_parents, folder_prefix, symbols_from, symbols_of, walk
 from codeithax.index.ignore import IgnoreRules
 from codeithax.index.indexer import adapter_for, default_adapters
 from codeithax.runner.jobs import JobContext, JobFailed
@@ -428,12 +428,14 @@ def graph_changes(
         for rel, a, b in changed:
             ad = adapter_for(Path(rel).name, adapters)
             assert ad is not None
-            ea = edges_of(rel, a, ad) if a is not None else []
-            eb = edges_of(rel, b, ad) if b is not None else []
-            sa = symbols_of(rel, a, ad) if a is not None else {}
-            sb = symbols_of(rel, b, ad) if b is not None else {}
-            if ea is None or eb is None or sa is None or sb is None:
+            fa = extract(rel, a, ad) if a is not None else None
+            fb = extract(rel, b, ad) if b is not None else None
+            if (a is not None and fa is None) or (b is not None and fb is None):
                 continue  # one side cannot be parsed: left out, not taken for every edge gone
+            ea = edges_from(fa, rel) if fa is not None and a is not None else []
+            eb = edges_from(fb, rel) if fb is not None and b is not None else []
+            sa = symbols_from(fa, rel, a) if fa is not None and a is not None else {}
+            sb = symbols_from(fb, rel, b) if fb is not None and b is not None else {}
             compared += 1
             before += ea
             after += eb
@@ -446,19 +448,23 @@ def graph_changes(
     renamed = {c.old_symbol_id: c.symbol_id for c in compare(before_syms, after_syms) if c.old_symbol_id}
 
     def bare(e: FileEdge) -> str | None:
-        """The name to look up in the index: unqualified, or on self, cls or this; a name on any other
-        qualifier (a module outside the project, another object) is never resolved by name alone."""
-        if e.kind == "imports" or e.target is not None:
+        """The name to look up in the index: unqualified, or on self, cls or this, and bound by no import;
+        a name on any other qualifier (another object) is never resolved by name alone."""
+        if e.kind == "imports" or e.target is not None or e.via is not None:
             return None
         qual, _, name = e.name.rpartition(".")
         return name if qual in ("", "self", "cls", "this") else None
 
-    names = {n for e in (*before, *after) if (n := bare(e))}
-    unique = {n: ids[0] for n, ids in ws.store.ids_named(names).items() if len(ids) == 1}
+    edges = (*before, *after)
+    names = {n for e in edges if (n := bare(e))}
+    vias = {e.via for e in edges if e.via and e.kind != "imports" and e.target is None}
+    found = ws.store.ids_named(names | {v.rpartition(".")[2] for v in vias})
+    unique = {n: ids[0] for n, ids in found.items() if n in names and len(ids) == 1}
+    through = {v: t for v in vias if (t := _through_import(v, found.get(v.rpartition(".")[2], [])))}
 
     def key(e: FileEdge, side_renamed: dict[str, str]) -> tuple[str, str, str]:
         name = bare(e)
-        target = e.target or (unique.get(name) if name else None)
+        target = e.target or (through.get(e.via) if e.via else unique.get(name) if name else None)
         source_id = side_renamed.get(e.source, e.source)
         target_key = side_renamed.get(target, target) if target else f"?{e.name}"
         return source_id, e.kind, target_key
@@ -473,7 +479,7 @@ def graph_changes(
 
     def row(k: tuple[str, str, str], e: FileEdge) -> dict[str, Any]:
         target = None if k[2].startswith("?") else k[2]
-        how = "file" if e.target else ("name" if target else None)
+        how = "file" if e.target else ("import" if target and e.via else "name" if target else None)
         return {"source": k[0], "kind": k[1], "target": target, "name": e.name, "line": e.line, "resolved": how}
 
     added = [row(k, now_[k]) for k in sorted(now_.keys() - was.keys())]
@@ -488,3 +494,30 @@ def graph_changes(
         "added": added[:limit],
         "removed": removed[: max(limit - len(added), 0)],
     }
+
+
+def _dotted(path: str) -> str:
+    """A file's module path as imports write it: no extension, folders joined by dots, no __init__/index."""
+    stem = path.rsplit(".", 1)[0] if "." in Path(path).name else path
+    parts = [p for p in stem.split("/") if p]
+    if parts and parts[-1] in ("__init__", "index"):
+        parts.pop()
+    return ".".join(parts)
+
+
+def _through_import(via: str, candidates: list[str]) -> str | None:
+    """The one indexed symbol an import binding names (module.name): a top-level symbol of that name in
+    a file whose module path is the module (or ends with it, for a src/ layout). A module outside the
+    project matches none, so it is never an edge."""
+    module, _, name = via.rpartition(".")
+    module = module.lstrip("./").replace("/", ".")
+    hits = []
+    for sid in candidates:
+        try:
+            parsed = SymbolId.parse(sid)
+        except SymbolIdError:
+            continue
+        dotted = _dotted(parsed.path)
+        if parsed.qualname == name and module and (dotted == module or dotted.endswith("." + module)):
+            hits.append(sid)
+    return hits[0] if len(hits) == 1 else None

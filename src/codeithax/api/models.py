@@ -185,7 +185,7 @@ class GraphChangeOut(BaseModel):
     target: str | None  # the target's ID: defined in the file, or the one indexed symbol of that name
     name: str  # the name the code uses (an import: module.name)
     line: int  # where, in the version that has the edge
-    resolved: str | None  # file|name; None: the target is known only by its name
+    resolved: str | None  # file|import|name; None: the target is known only by its name
 
 
 class GraphChangesOut(BaseModel):

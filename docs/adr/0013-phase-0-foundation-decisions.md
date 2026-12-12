@@ -1819,9 +1819,12 @@ history is slow, so it cannot be redone on every request, and it must not run th
     on leaves its file out (`files` counts the files compared).
   - An edge is (source symbol, kind, target) for each reference (calls, references, reads, writes,
     inherits) and each import of the module. The target is the ID of a definition in the same file
-    version, else, for a name used bare or on self, cls or this, the ID of the one symbol in the index
-    now with that name, else just the name used (`resolved` file, name or null): a name on any other
-    qualifier (`json.dumps`, `x.append`) is never resolved by name alone. Imports name the module and name imported.
+    version; else, for a name the file binds by an import (`from lib import helper`, `lib.helper`), the
+    one top-level symbol of that name in an indexed file whose module path is that module, or none (a
+    library's name is never an edge); else, for a name used bare or on self, cls or this, the ID of the
+    one symbol in the index now with that name; else just the name used (`resolved` file, import, name
+    or null). A name on any other qualifier (`x.append`) is never resolved by name alone. Each file
+    version is parsed once for its edges and its symbols. Imports name the module and name imported.
   - Symbols renamed or moved between the versions (paired as the walker pairs them) are read under
     their new ID on the old side, so a renamed function's unchanged calls do not show as removed and
     added.

@@ -57,11 +57,11 @@ def test_edges_added_and_removed_between_commits(tmp_path: Path, services: Servi
     assert got["files"] == 1 and not got["truncated"]
     assert _edges(got["added"]) == [
         ("py:calc.py:<module>", "imports", None, "lib.spare", None),
-        ("py:calc.py:total", "calls", "py:lib.py:spare", "spare", "name"),
+        ("py:calc.py:total", "calls", "py:lib.py:spare", "spare", "import"),
     ]
     assert _edges(got["removed"]) == [
         ("py:calc.py:<module>", "imports", None, "lib.helper", None),
-        ("py:calc.py:total", "calls", "py:lib.py:helper", "helper", "name"),
+        ("py:calc.py:total", "calls", "py:lib.py:helper", "helper", "import"),
     ]
     assert got["total"] == 4
     # nothing between a commit and itself; the other way round swaps added and removed
@@ -89,9 +89,9 @@ def test_graph_changes_in_the_working_folder(tmp_path: Path, services: Services,
     got = services.graph_changes(wid, "HEAD", "working")
     assert got["to_rev"] is None and got["files"] == 2
     assert _edges(got["added"]) == [
-        ("py:calc.py:other", "calls", "py:lib.py:helper", "helper", "name"),
+        ("py:calc.py:other", "calls", "py:lib.py:helper", "helper", "import"),
         ("py:new.py:<module>", "imports", None, "calc.total", None),
-        ("py:new.py:use", "calls", "py:calc.py:total", "total", "name"),
+        ("py:new.py:use", "calls", "py:calc.py:total", "total", "import"),
     ]
     assert _edges(got["removed"]) == [("py:calc.py:other", "calls", "py:calc.py:total", "total", "file")]
 
@@ -226,11 +226,11 @@ def test_moves_ignored_files_submodules_failures_and_the_file_cap(
     working = services.graph_changes(wid, "HEAD", "working")
     assert working["total"] == 0  # vendor/v.py is the submodule's
     # one version an adapter fails on leaves its file out; past the file cap, truncated
-    real = history.edges_of
-    monkeypatch.setattr(history, "edges_of", lambda rel, src, ad: None if rel == "mover.py" else real(rel, src, ad))
+    real = history.extract
+    monkeypatch.setattr(history, "extract", lambda rel, src, ad: None if rel == "mover.py" else real(rel, src, ad))
     failed = services.graph_changes(wid, "HEAD~2", "HEAD")
     assert failed["files"] == 2 and not any(e["source"].startswith("py:mover.py") for e in failed["added"])
-    monkeypatch.setattr(history, "edges_of", real)
+    monkeypatch.setattr(history, "extract", real)
     monkeypatch.setattr(history, "MAX_GRAPH_FILES", 1)
     reads: list[str] = []
     open_real = history.open_source
@@ -269,14 +269,14 @@ def test_a_comparison_does_not_hold_the_stores_read_lock(
     wid = _index(services, tmp_path)
     store = services.workspaces.get(wid).store
     inside, go_on = threading.Event(), threading.Event()
-    real = history.edges_of
+    real = history.extract
 
     def slow(rel: str, src: bytes, ad: Any) -> Any:
         inside.set()
         go_on.wait(10)
         return real(rel, src, ad)
 
-    monkeypatch.setattr(history, "edges_of", slow)
+    monkeypatch.setattr(history, "extract", slow)
     t = threading.Thread(target=services.graph_changes, args=(wid,))
     t.start()
     assert inside.wait(10)
@@ -289,3 +289,21 @@ def test_a_comparison_does_not_hold_the_stores_read_lock(
         go_on.set()
         t.join()
         reader.join()
+
+
+def test_names_an_import_binds_resolve_only_through_that_module(tmp_path: Path, services: Services) -> None:
+    r = Repo(tmp_path)
+    util = "def loads(x):\n    return x\n\n\ndef helper(x):\n    return x\n"
+    r.commit("first", {"util.py": util, "lib.py": HELP, "a.py": "def f(o):\n    return 1\n"})
+    a = (
+        "from json import loads\nfrom lib import helper\nimport lib\n\n\n"
+        "def f(o):\n    return loads(o) + helper(o) + lib.helper(o)\n"
+    )
+    r.commit("second", {"a.py": a})
+    wid = _index(services, tmp_path)
+    calls = [e for e in services.graph_changes(wid)["added"] if e["kind"] == "calls"]
+    # helper() and lib.helper() are one edge; two helpers in the project, the import says which one
+    assert [(e["name"], e["target"], e["resolved"]) for e in calls] == [
+        ("loads", None, None),  # #208 review: it took util.loads for json's
+        ("helper", "py:lib.py:helper", "import"),
+    ]
