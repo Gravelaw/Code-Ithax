@@ -190,7 +190,8 @@ combined graph and code view in the browser app (ADPT-06, #97).
    (TRACE-04 web: entry to raise, callers, data and tests beside each step, calls only the trace shows
    dash-dotted, suspects marked). A break marks frames left out between two steps (`gaps`, TRACE-08), and an error
    from a failing test names the test and run (TRACE-01 web). The Changes screen (HIST-02, -03 web) lists
-   the symbols changed since HEAD and shows a symbol's diff. Next: what the backend serves next.
+   the symbols changed since HEAD and shows a symbol's diff between any two versions, across uncommitted
+   renames and moves, and a Hotspots block on Project stats (HIST-05 web) ranks symbols by changes times lines. Next: what the backend serves next.
 
 ## Repository layout
 
@@ -358,7 +359,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] Live uncommitted changes per symbol; symbol diff between versions (ADR-54: `/history/uncommitted`, `/history/diff`, MCP `uncommitted_changes`; a line diff of the symbol's own lines, difftastic left out for now)
 
-- [ ] *In progress.* Changes screen, impact analysis, hotspots (impact: `POST /impact` and the Impact screen, ADR-51 addendum). Open: the Changes screen (its data: `/history/uncommitted`, `/history/diff`) and the hotspot view (its data: `/history/hotspots`)
+- [x] Changes screen, impact analysis, hotspots (impact: `POST /impact` and the Impact screen, ADR-51 addendum; the Changes screen from `/history/uncommitted` and `/history/diff`; a Hotspots block on Project stats from `/history/hotspots`)
 
 - [x] MCP tools: list_notes, add_note, get_history, diff_symbol, impact (diff_symbol: ADR-54)
 

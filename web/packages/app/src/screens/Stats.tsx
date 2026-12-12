@@ -6,6 +6,7 @@ import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import { HealthStats } from "./HealthStats.tsx";
+import { HotspotStats } from "./HotspotStats.tsx";
 import { Panes } from "./Panes.tsx";
 import { StatsTrend } from "./StatsTrend.tsx";
 import { TestStats } from "./TestStats.tsx";
@@ -163,6 +164,7 @@ export function StatsScreen() {
           <TestStats ws={ws} />
           <StatsTrend ws={ws} />
           <HealthStats ws={ws} />
+          <HotspotStats ws={ws} />
           <section className="cx-stats-block" aria-labelledby="cx-groups-title">
             <h2 id="cx-groups-title" className="cx-block-title">
               Breakdown
