@@ -22,8 +22,9 @@ from typing import Any
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.logging import redact
+from codeithax.lang.base import RunOptions
 from codeithax.runner.blocks import PyBlock, module_of, run_js_block, run_js_block_in_runner, run_python_block
-from codeithax.runner.cpp_blocks import CppBlock, parameters, run_cpp_block
+from codeithax.runner.cpp_blocks import CppBlock, needs_other_files, parameters, project_code, run_cpp_block
 from codeithax.runner.cpp_blocks import literal as cpp_literal
 from codeithax.runner.jobs import JobContext, JobFailed
 from codeithax.runner.limits import Limits, safe_env
@@ -32,6 +33,7 @@ from codeithax.services import js_export
 from codeithax.services.testing import NO_PYTHON, _check_trust
 from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import SymbolRow, now
+from codeithax.tests_sub.cpp.build import build as cpp_build
 from codeithax.tests_sub.js.common import RunnerMissing, bin_argv, package_json, uses
 from codeithax.tests_sub.js.runners import Jest, Vitest
 from codeithax.tests_sub.python_env import find_python
@@ -313,6 +315,8 @@ def run(ws: Workspace, ctx: JobContext, symbol_id: str, given: dict[str, Any], l
         )  # fmt: skip
         try:
             got = run_cpp_block(ws.root, cpp, lim, stop=ctx.cancelled)
+            if got["status"] == "build_failed" and needs_other_files(got["build"]):
+                got = _with_project_code(ws, ctx, cpp, lim, got)
         except (LookupError, ValueError) as e:
             raise JobFailed(str(e), "environment") from e
         runtime = {}
@@ -515,6 +519,25 @@ def export_case(ws: Workspace, case_id: str, job_id: str | None, path: str | Non
         _write(ws, rel, text)
         out["written"] = True
     return out
+
+
+def _with_project_code(
+    ws: Workspace, ctx: JobContext, cpp: CppBlock, lim: Limits, alone: dict[str, Any]
+) -> dict[str, Any]:
+    """A block whose call needs other files' code, built again against the project's object files
+    (ADR-66): after the workspace's build (ADR-36), so they are current, when it has one. The first
+    answer stands when there are no objects; a failed build is the answer, with its output."""
+    try:
+        ran = cpp_build(ws.root, RunOptions(cancelled=ctx.cancelled))
+    except RuntimeError as e:
+        return {**alone, "build": f"{alone['build']}\nthe project's build, run to link its code, failed: {e}"}
+    if ran:
+        ctx.progress(0.0, "built: " + "; ".join(ran))
+    code = project_code(ws.root, cpp.file)
+    if code is None:
+        return alone
+    got = run_cpp_block(ws.root, cpp, lim, stop=ctx.cancelled, code=code)
+    return {**got, "linked": len(code.objects)}
 
 
 def _export_js(

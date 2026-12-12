@@ -12,6 +12,7 @@ output. A ``main`` in the file is renamed so the stub's own can exist.
 
 from __future__ import annotations
 
+import itertools
 import json
 import re
 import shlex
@@ -286,6 +287,11 @@ def compile_command(root: Path, file: Path) -> tuple[list[str], Path] | None:
     return None
 
 
+def _quoted(p: Path) -> str:
+    """One name in an ``ar`` response file, quoted as GNU and LLVM ``ar`` read them."""
+    return '"' + str(p).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 def _same(folder: Path, arg: str, file: Path) -> bool:
     if arg.startswith("-"):
         return False
@@ -294,6 +300,121 @@ def _same(folder: Path, arg: str, file: Path) -> bool:
         return p.exists() and p.resolve().samefile(file)
     except OSError:
         return False
+
+
+_LINK_ERROR = re.compile(r"undefined reference to|undefined symbol|Undefined symbols for architecture")
+_OBJECT = (".o", ".obj")
+_LIB_FLAG = re.compile(r"^(-l.+|-L.+|-pthread|-Wl,-rpath,.+|-framework)$")
+_LIB_FILE = re.compile(r"\.(a|so(\.\d+)*|dylib|lib)$")
+
+
+def needs_other_files(build_output: str) -> bool:
+    """Whether a failed build is the linker missing code from other files (GNU ld, lld, ld64)."""
+    return bool(_LINK_ERROR.search(build_output))
+
+
+@dataclass
+class ProjectCode:
+    """What a block that calls into other files links against (ADR-66): the project's object files, other
+    than the block's own, and the libraries its target links."""
+
+    objects: list[Path]
+    libraries: list[str]  # linker arguments, in link.txt's order
+
+
+def project_code(root: Path, file: Path) -> ProjectCode | None:
+    """The object files the compilation database names as outputs that exist (the block's own file's left
+    out), and, for a CMake target that compiles the file, the libraries in its ``link.txt``. None without
+    a compilation database or any object."""
+    db = find_compile_commands(root)
+    if db is None:
+        return None
+    try:
+        entries = json.loads(db.read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+    objects: list[Path] = []
+    libraries: list[str] = []
+    for e in entries if isinstance(entries, list) else []:
+        if not isinstance(e, dict) or "file" not in e:
+            continue
+        folder = Path(e.get("directory") or db.parent)
+        args = e.get("arguments") or shlex.split(e.get("command", ""))
+        out = e.get("output") or next((b for a, b in itertools.pairwise(args) if a == "-o"), None)
+        if not out or not str(out).endswith(_OBJECT):
+            continue
+        obj = Path(out) if Path(out).is_absolute() else folder / out
+        src = Path(e["file"]) if Path(e["file"]).is_absolute() else folder / e["file"]
+        try:
+            own = src.resolve().samefile(file)
+        except OSError:
+            own = False
+        if own:
+            libraries = libraries or _target_libraries(folder, obj)
+        elif obj.is_file() and obj not in objects:
+            objects.append(obj)
+    return ProjectCode(objects, libraries) if objects else None
+
+
+def _target_libraries(folder: Path, obj: Path) -> list[str]:
+    """The libraries the CMake target whose object folder (``CMakeFiles/<t>.dir``) holds ``obj`` links:
+    from its ``link.txt`` (Makefile generators) or its link statement's ``LINK_LIBRARIES`` in
+    ``build.ninja`` (Ninja). Empty for a static library (archived, not linked) or another build system."""
+    for d in obj.parents:
+        if d.suffix == ".dir" and d.parent.name == "CMakeFiles":
+            try:
+                words = shlex.split((d / "link.txt").read_text("utf-8").splitlines()[0])
+            except (OSError, ValueError, IndexError):
+                words = _ninja_libraries(folder, d)
+            else:
+                if "-o" not in words:
+                    return []
+                words = words[1:]
+            kept: list[str] = []
+            for w in words:
+                if _LIB_FLAG.match(w) or (_LIB_FILE.search(w) and not w.startswith("-")):
+                    kept.append(w if w.startswith("-") or Path(w).is_absolute() else str(folder / w))
+            return kept
+    return []
+
+
+def _ninja_libraries(folder: Path, objects: Path) -> list[str]:
+    """``LINK_LIBRARIES`` of the link statement in ``folder/build.ninja`` whose ``OBJECT_DIR`` is ``objects``."""
+    try:
+        lines = (folder / "build.ninja").read_text("utf-8").splitlines()
+        want = objects.relative_to(folder).as_posix()
+    except (OSError, ValueError):
+        return []
+    found: dict[str, str] = {}
+    linking = False
+    for line in lines:
+        if line.startswith("build "):
+            if linking and found.get("OBJECT_DIR") == want:
+                break
+            linking, found = "_LINKER__" in line.split(":", 2)[1] if ":" in line else False, {}
+        elif linking and line.startswith("  ") and " = " in line:
+            k, v = line.strip().split(" = ", 1)
+            found[k] = v
+    if not linking or found.get("OBJECT_DIR") != want:
+        return []
+    try:  # Ninja's escapes, then CMake's quoting of a path with spaces
+        return shlex.split(found.get("LINK_LIBRARIES", "").replace("$ ", " ").replace("$:", ":").replace("$$", "$"))
+    except ValueError:
+        return []
+
+
+def archiver(compiler: str) -> str | None:
+    """The ``ar`` of the compiler's toolchain (``x86_64-w64-mingw32-ar`` beside a MinGW ``g++``), else
+    ``ar`` or ``llvm-ar`` on PATH."""
+    path = safe_env().get("PATH")
+    name = Path(compiler.replace("\\", "/")).name
+    prefix = re.sub(r"(g\+\+|c\+\+|clang\+\+)(-[\d.]+)?(\.exe)?$", "", name)
+    near = str(Path(compiler).parent) if Path(compiler).parent != Path() else None
+    for n in ([f"{prefix}ar"] if prefix else []) + ["ar", "llvm-ar"]:
+        for where in (near, path):
+            if where and (found := shutil.which(n, path=where)):
+                return found
+    return None
 
 
 def default_compiler() -> str | None:
@@ -319,17 +440,39 @@ def build_command(root: Path, file: Path) -> tuple[list[str], Path]:
 
 
 def run_cpp_block(
-    root: Path, block: CppBlock, limits: Limits, stop: Callable[[], bool] | None = None
+    root: Path,
+    block: CppBlock,
+    limits: Limits,
+    stop: Callable[[], bool] | None = None,
+    code: ProjectCode | None = None,
 ) -> dict[str, Any]:
     """Build the stub and run it. ``status`` as for a Python block, or ``build_failed`` with ``build`` (the
-    compiler's output). Raises ``LookupError`` when no compiler is found, ``ValueError`` for arguments
-    C++ cannot take."""
+    compiler's output). With ``code``, the project's other object files are offered to the linker as one
+    archive, so only the members the call needs are taken (a ``main`` elsewhere stays out), followed by
+    the target's libraries (ADR-66). Raises ``LookupError`` when no compiler (or, with ``code``, no
+    ``ar``) is found, ``ValueError`` for arguments C++ cannot take."""
     cmd, cwd = build_command(root, block.file)
     source = stub(block)
     folder = Path(tempfile.mkdtemp(prefix="codeithax-cppblock-"))
     try:
         (folder / "stub.cpp").write_text(source, "utf-8")
         exe, answer = folder / "block.exe", folder / "result.json"
+        linked: list[str] = []
+        if code is not None:
+            ar = archiver(cmd[0])
+            if ar is None:
+                raise LookupError("linking the project's code needs ar (or llvm-ar) beside the compiler or on PATH")
+            if sys.platform == "darwin":  # Apple's ar reads no response file; macOS allows long commands
+                listed = [str(o) for o in code.objects]
+            else:  # a response file: a project may have more objects than a Windows command fits
+                names = folder / "objects.txt"
+                names.write_text("\n".join(_quoted(o) for o in code.objects), "utf-8")
+                listed = [f"@{names}"]
+            made = run_limited([ar, "rcs", str(folder / "project.a"), *listed], cwd, BUILD_LIMITS, stop=stop)
+            if made.returncode != 0:
+                text = _text(made.stderr + made.stdout)
+                return {"status": "build_failed", "build": text, "stdout": "", "stderr": "", "duration_ms": 0}
+            linked = [str(folder / "project.a"), *code.libraries]
         build = [
             *cmd,
             "-g",
@@ -338,6 +481,7 @@ def run_cpp_block(
             *_LINK_ONLY_USED,
             f"-I{HEADER_DIR}",
             str(folder / "stub.cpp"),
+            *linked,
             "-o",
             str(exe),
         ]

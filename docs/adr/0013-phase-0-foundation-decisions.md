@@ -2277,8 +2277,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
     file; `timeout`, `memory` and `stopped` as before. No compiler fails the job (`environment`).
 - Consequences: a function that uses only its own file and headers runs in about a second, with the
   project's defines and include folders. Rules out, for now: blocks whose call needs code in other
-  files (they report the link error), stack traces for a raise or a crash (no sanitizer build yet), and
-  MSVC. Export as a test file stays Python only. Same limits as ADR-57: not a sandbox.
+  files (they report the link error; lifted by ADR-66), stack traces for a raise or a crash (no
+  sanitizer build yet), and MSVC. Export as a test file stays Python only. Same limits as ADR-57: not a sandbox.
 - Addendum (#225 review minors): a name counts as overloaded when the index holds more than one
   parameter list for it anywhere (by exact name, a header's declaration included; `const`, `volatile`
   and `&`/`&&` after the parameters make another overload, and the method is called on the object
@@ -2425,6 +2425,43 @@ history is slow, so it cannot be redone on every request, and it must not run th
   working folder). Both checks match the decoded path, the form the server routes on, so an encoded
   path cannot get around them. Known limit: the server is the user's own, so workspaces opened
   elsewhere (from VS Code or the browser) are listed and readable through it by the same user.
+
+## ADR-66 A C++ block that calls other files links against the project's built objects
+
+- Status: accepted (2026-12-12). Extends ADR-63 (RUN-04; Phase 4) and uses ADR-36's build. Lifts ADR-63's
+  "blocks whose call needs code in other files" limit.
+- Problem: ADR-63 builds a block's stub from its own file only, so a function that calls code in another
+  file of the project fails to link (`build_failed`). Most real functions do. Linking the stub into the
+  project's own target would need its build system to know about the stub; and the project's objects
+  include other `main` functions (the program's, other executables', test runners') and copies of one
+  source built for several targets, which a plain link of every object would reject as duplicates.
+- Decision:
+  - The stub is built alone first, as before. Only when that fails with the linker missing symbols
+    (`undefined reference to`, `undefined symbol`, `Undefined symbols for architecture`: GNU ld, lld,
+    ld64) is it built again against the project's code; a compile error is answered at once.
+  - Before that second build the workspace's build runs (ADR-36: the `codeithax build` command, else
+    CMake's default build of the test folder), so the objects are current; a build that fails is the
+    answer, `build_failed` with the first link error and the build's output. With no build to run, the
+    objects are used as they were last built.
+  - The project's code is every object file the compilation database names as an entry's `output` (or
+    its `-o`) that exists, except the block's own file's (the stub includes that file). They go into one
+    temporary archive (`ar rcs`, the `ar` of the compiler's toolchain, else `ar` or `llvm-ar` on PATH;
+    a response file except on macOS, whose `ar` reads none), given to the linker after the stub: a
+    linker takes from an archive only the members that define something still undefined, so another
+    `main`, and a second copy of an object, stay out. Then the libraries of the CMake target that
+    compiles the block's file: from its `link.txt` (Makefile generators) or the `LINK_LIBRARIES` of its
+    link statement in `build.ninja` (Ninja), keeping `-l`, `-L`, `-pthread`, `-Wl,-rpath,` and library
+    files (`.a`, `.so`, `.dylib`, `.lib`); a static library target links nothing. Unused sections are
+    still dropped. The answer has `linked`, the number of objects offered.
+  - No `ar` is a job failure (`environment`), like no compiler. No compilation database, or no object
+    beside the block's own, leaves the first answer as it was.
+- Consequences: a block that calls other files of a CMake project (or one whose compilation database
+  names its outputs) runs against the code as it is now built, with the target's external libraries.
+  Ruled out, for now: libraries of build systems other than CMake (their objects still link, their
+  external libraries do not), shared-library targets whose code the stub would need to load at run
+  time from the build folder (an rpath in the target's flags is kept, others are not), a needed member
+  that also defines `main` (a duplicate `main` link error), MSVC, and sanitizer traces. Same limits as
+  ADR-57: not a sandbox, and the build is the project's own code, run only in a trusted workspace.
 
 ## ADR-67 The focus and module graphs are exported as JSON, GraphML, DOT and Mermaid text
 

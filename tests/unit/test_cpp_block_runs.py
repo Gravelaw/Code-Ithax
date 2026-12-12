@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -370,3 +372,91 @@ def test_a_stop_during_the_build_stops_the_run(tmp_path: Path, monkeypatch: pyte
     block = cpp_blocks.CppBlock(tmp_path / "a.cpp", "f", "int f()", False, False)
     got = cpp_blocks.run_cpp_block(tmp_path, block, Limits(), stop=lambda: True)
     assert got["status"] == "stopped" and len(calls) == 1
+
+
+def _cmake_project(root: Path, generator: str = "Ninja") -> None:
+    (root / "src").mkdir(parents=True)
+    (root / "vendor").mkdir()
+    (root / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.16)\nproject(p CXX)\nset(CMAKE_EXPORT_COMPILE_COMMANDS ON)\n"
+        "enable_testing()\nadd_library(core STATIC src/core.cpp)\n"
+        "add_library(ext STATIC IMPORTED)\n"
+        "set_target_properties(ext PROPERTIES IMPORTED_LOCATION ${CMAKE_SOURCE_DIR}/vendor/libext.a)\n"
+        "add_executable(app src/main.cpp src/calc.cpp)\ntarget_link_libraries(app core ext)\n"
+    )
+    (root / "src" / "core.cpp").write_text("int helper(int x) { return x + 1; }\n")
+    (root / "src" / "calc.cpp").write_text(
+        "int helper(int);\nint ext_bonus();\nint calc(int x) { return helper(x) * 2 + ext_bonus(); }\n"
+    )
+    (root / "src" / "main.cpp").write_text("int calc(int);\nint main() { return calc(1) == 104 ? 0 : 1; }\n")
+    # a library from outside the project: in the target's link.txt, not in the compilation database
+    (root / "vendor" / "ext.cpp").write_text("int ext_bonus() { return 100; }\n")
+    subprocess.run([CXX or "c++", "-c", "ext.cpp", "-o", "ext.o"], cwd=root / "vendor", check=True)
+    subprocess.run(["ar", "rcs", "libext.a", "ext.o"], cwd=root / "vendor", check=True)
+    subprocess.run(["cmake", "-S", ".", "-B", "build", "-G", generator], cwd=root, check=True, capture_output=True)
+    subprocess.run(["cmake", "--build", "build"], cwd=root, check=True, capture_output=True)
+
+
+@needs_cxx
+@pytest.mark.skipif(
+    sys.platform == "win32" or not (shutil.which("cmake") and shutil.which("ar")),
+    reason="needs CMake and ar with GCC or Clang",
+)
+@pytest.mark.parametrize("generator", ["Ninja", "Unix Makefiles"])
+def test_a_block_that_calls_other_files_links_the_projects_code(
+    generator: str, tmp_path: Path, services: Services
+) -> None:
+    """ADR-66: a link error is retried against the project's objects (one archive, so the target's own
+    main stays out) and the libraries its target links (link.txt or build.ninja), after the build."""
+    if not shutil.which("ninja" if generator == "Ninja" else "make"):
+        pytest.skip(f"no {generator} build tool")
+    root = tmp_path / "linked"
+    _cmake_project(root, generator)
+    set_trusted(root, True)
+    wid = _open(services, root)
+    got = _run(services, wid, _id(services, wid, "calc", path="calc.cpp"), inputs={"args": [3]})
+    assert got["status"] == "returned" and got["value"]["json"] == 108, got.get("build")
+    assert got["linked"] == 2  # core.cpp's and main.cpp's objects; calc.cpp's own is the stub's
+    # the build runs first, so a changed file in another target is what the block calls
+    (root / "src" / "core.cpp").write_text("int helper(int x) { return x + 10; }\n")
+    again = _run(services, wid, _id(services, wid, "calc", path="calc.cpp"), inputs={"args": [3]})
+    assert again["status"] == "returned" and again["value"]["json"] == 126, again.get("build")
+    # a block that needs only its own file is built once, with nothing linked
+    (root / "src" / "calc.cpp").write_text(
+        "int helper(int);\nint ext_bonus();\nint calc(int x) { return helper(x) * 2 + ext_bonus(); }\n"
+        "int own(int x) { return -x; }\n"
+    )
+    wid = _open(services, root)
+    own = _run(services, wid, _id(services, wid, "own"), inputs={"args": [3]})
+    assert own["value"]["json"] == -3 and "linked" not in own, own
+    # a build that fails is the answer, with its output
+    (root / "src" / "core.cpp").write_text("int helper(int x) { return x + ; }\n")
+    failed = _run(services, wid, _id(services, wid, "calc", path="calc.cpp"), inputs={"args": [3]})
+    assert failed["status"] == "build_failed" and "the project's build, run to link its code, failed" in failed["build"]
+
+
+def test_project_code_reads_outputs_and_link_txt(tmp_path: Path) -> None:
+    build = tmp_path / "build"
+    t = build / "CMakeFiles" / "app.dir" / "src"
+    t.mkdir(parents=True)
+    (t / "a.cpp.o").write_bytes(b"")
+    (build / "CMakeFiles" / "app.dir" / "link.txt").write_text(
+        "/usr/bin/c++ -g CMakeFiles/app.dir/src/a.cpp.o CMakeFiles/app.dir/src/b.cpp.o -o app "
+        "libcore.a /opt/x/libz.so -lm -pthread -Wl,-rpath,/opt/x\n"
+    )
+    (tmp_path / "src").mkdir()
+    for n in ("a", "b"):
+        (tmp_path / "src" / f"{n}.cpp").write_text("")
+    entries = [
+        {"directory": str(build), "file": str(tmp_path / "src" / f"{n}.cpp"),
+         "output": f"CMakeFiles/app.dir/src/{n}.cpp.o", "command": f"c++ -c ../src/{n}.cpp -o x.o"}
+        for n in ("a", "b")
+    ]  # fmt: skip
+    (build / "compile_commands.json").write_text(json.dumps(entries))
+    code = cpp_blocks.project_code(tmp_path, tmp_path / "src" / "b.cpp")
+    assert code is not None and code.objects == [t / "a.cpp.o"]  # b's own left out; a missing object too
+    assert code.libraries == [str(build / "libcore.a"), "/opt/x/libz.so", "-lm", "-pthread", "-Wl,-rpath,/opt/x"]
+    assert cpp_blocks.project_code(tmp_path, tmp_path / "src" / "a.cpp") is None  # no other object exists
+    assert cpp_blocks.needs_other_files("x.cpp:(.text+0x9): undefined reference to `other()'")
+    assert cpp_blocks.needs_other_files("ld.lld: error: undefined symbol: other()")
+    assert not cpp_blocks.needs_other_files("error: 'x' was not declared in this scope")
