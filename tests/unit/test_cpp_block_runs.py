@@ -250,8 +250,10 @@ def test_cpp_raises_crashes_limits_and_refusals(project: Path, services: Service
     }
     crashed = _run(services, wid, _id(services, wid, "crash"))
     assert crashed["status"] == "crashed", crashed
-    assert crashed["sanitized"] or sys.platform != "linux", crashed  # GCC and Clang there carry the runtimes
-    if crashed["sanitized"]:  # ADR-68: the sanitizers' report is the error (UBSan sees the null load first)
+    if sys.platform == "win32":  # ADR-68: no sanitized run on Windows
+        assert "sanitized" not in crashed, crashed
+    assert crashed.get("sanitized") or sys.platform != "linux", crashed  # GCC and Clang there carry the runtimes
+    if crashed.get("sanitized"):  # ADR-68: the sanitizers' report is the error (UBSan sees the null load first)
         err = crashed["error"]
         assert err["type"] == "UndefinedBehaviorSanitizer: load of null pointer of type 'volatile int'", err
         assert err["phase"] == "call", err
@@ -445,8 +447,8 @@ def test_a_block_that_calls_other_files_links_the_projects_code(
     crash_id = _id(services, wid, "crash_after", path="calc.cpp")
     crashed = _run(services, wid, crash_id, inputs={"args": [1]})
     assert crashed["status"] == "crashed" and crashed["linked"] == 5, crashed
-    assert crashed["sanitized"] or sys.platform != "linux", crashed
-    if crashed["sanitized"]:
+    assert crashed.get("sanitized") or sys.platform != "linux", crashed
+    if crashed.get("sanitized"):
         frames = services.get_error(wid, crashed["error"]["error_id"])["frames"]
         assert frames[-1]["symbol_id"] == crash_id, frames
     # the build runs first, so a changed file in another target is what the block calls
@@ -654,7 +656,7 @@ def test_a_stopped_crash_is_not_run_again(tmp_path: Path, monkeypatch: pytest.Mo
         wid = _open(s, root)
         job = s.start_block_run(wid, _id(s, wid, "f"))["job_id"]
         s.jobs.wait(job, timeout=60)
-        assert s.job_status(wid, job)["result"]["sanitized"] is False or sys.platform == "win32"
+        assert s.job_status(wid, job)["result"].get("sanitized") is (None if sys.platform == "win32" else False)
         assert calls == ([False, True] if sys.platform != "win32" else [False])
         calls.clear()
         ctx = type("Ctx", (), {"cancelled": lambda self: True, "progress": lambda self, *a: None})()
