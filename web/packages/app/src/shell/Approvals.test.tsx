@@ -6,7 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
 import { useLive } from "../live.ts";
-import { noteOf, requestWords } from "./Approvals.tsx";
+import { blockRunOf, noteOf, requestWords } from "./Approvals.tsx";
 
 class FakeSocket implements SocketLike {
   onopen: (() => void) | null = null;
@@ -171,7 +171,50 @@ describe("agent requests", () => {
     await waitFor(() => expect(posts.at(-1)?.searchParams.get("decision")).toBe("deny"));
   });
 
+  it("shows the block an agent asks to run, with its inputs and limits, before it is allowed", async () => {
+    const user = userEvent.setup();
+    const ask = {
+      ...REQUEST,
+      tool: "run_block",
+      arguments: {
+        symbol_id: "py:shapes:Shape.area",
+        inputs: { init_args: [2], args: [3, "cm"], kwargs: { exact: true } },
+        timeout_s: 5,
+        max_rss_mb: 256,
+      },
+    };
+    const { posts } = setup({ pending: [ask], answer: 200 });
+    const panel = await screen.findByRole("region", { name: "Agent requests" });
+    expect(within(panel).getByText("claude-code asks to run Shape.area with these inputs.")).toBeTruthy();
+    expect(within(panel).getByText("py:shapes:Shape.area")).toBeTruthy();
+    // Each part as JSON under its name, in the order a call takes them.
+    const terms = within(panel)
+      .getAllByRole("term")
+      .map((t) => t.textContent);
+    expect(terms).toEqual(["Arguments", "Keyword arguments", "Constructor arguments"]);
+    const values = within(panel)
+      .getAllByRole("definition")
+      .map((d) => d.textContent);
+    expect(values).toEqual(['[3,"cm"]', '{"exact":true}', "[2]"]);
+    expect(within(panel).getByText("Limits: 5 s, 256 MB.")).toBeTruthy();
+    await user.click(within(panel).getByRole("button", { name: "Allow once" }));
+    await waitFor(() => expect(posts.at(-1)?.searchParams.get("decision")).toBe("allow"));
+  });
+
   it("words what an agent asks", () => {
+    expect(requestWords({ ...REQUEST, tool: "run_block", arguments: {} })).toBe("claude-code asks to run a block.");
+    expect(blockRunOf({ symbol_id: "py:m:f", inputs: {} })).toEqual({
+      symbol: "py:m:f",
+      inputs: [],
+      timeout: undefined,
+      memory: undefined,
+    });
+    expect(blockRunOf({ symbol_id: 1, inputs: "x", timeout_s: "5" })).toEqual({
+      symbol: "",
+      inputs: [],
+      timeout: undefined,
+      memory: undefined,
+    });
     expect(requestWords({ ...REQUEST, arguments: { test_ids: null, with_coverage: false } })).toBe(
       "claude-code asks to run every test.",
     );
