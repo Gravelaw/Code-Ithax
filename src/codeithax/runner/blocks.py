@@ -26,6 +26,7 @@ HARNESS = Path(__file__).parent / "py_block" / "codeithax_block.py"
 JS_HARNESS = Path(__file__).parent / "js_block" / "codeithax_block.mjs"
 TS_SUFFIXES = (".ts", ".mts", ".cts")
 MAX_OUTPUT = 64_000  # bytes of stdout and of stderr kept with a result
+MAX_ANSWER = 4_000_000  # bytes of an answer file: the harnesses cap what they write well below it
 
 
 @dataclass
@@ -166,17 +167,18 @@ def scratch_test(framework: str, block: PyBlock, result: Path, timeout_ms: int) 
         '  const said = { stdout: "", stderr: "" };',
         "  const kept = [];",
         "  const put = (o, k, v) => { kept.push([o, k, o[k]]); o[k] = v; };",
-        '  const to = (k) => (...a) => { said[k] += format(...a) + "\\n"; };',
+        f"  const add = (k, t) => {{ said[k] = (said[k] + t).slice(0, {MAX_OUTPUT}); }};  // kept as Node's is",
+        '  const to = (k) => (...a) => add(k, format(...a) + "\\n");',
         '  for (const m of ["log", "info", "debug", "dir", "dirxml", "table"]) put(console, m, to("stdout"));',
         '  for (const m of ["warn", "error"]) put(console, m, to("stderr"));',
         '  put(console, "trace", (...a) => {',
-        '    said.stderr += `Trace: ${format(...a)}\\n${new Error().stack.split("\\n").slice(2).join("\\n")}\\n`;',
+        '    add("stderr", `Trace: ${format(...a)}\\n${new Error().stack.split("\\n").slice(2).join("\\n")}\\n`);',
         "  });",
         '  put(console, "assert", (ok, ...a) => {',
-        '    if (!ok) said.stderr += `Assertion failed${a.length ? ": " + format(...a) : ""}\\n`;',
+        '    if (!ok) add("stderr", `Assertion failed${a.length ? ": " + format(...a) : ""}\\n`);',
         "  });",
-        '  put(process.stdout, "write", (c) => { said.stdout += String(c); return true; });',
-        '  put(process.stderr, "write", (c) => { said.stderr += String(c); return true; });',
+        '  put(process.stdout, "write", (c) => { add("stdout", String(c)); return true; });',
+        '  put(process.stderr, "write", (c) => { add("stderr", String(c)); return true; });',
         "  let out;",
         "  try {",
         f"    out = await call({json.dumps(req)}, () => load({spec}), ours);",
@@ -266,6 +268,8 @@ def _answer(res: RunResult, answer: Path, stop: Callable[[], bool] | None) -> di
     if res.timed_out:
         return {"status": "stopped" if stop is not None and stop() else "timeout", **out}
     try:
+        if answer.stat().st_size > MAX_ANSWER:  # never load what no harness writes (#241 review)
+            return {"status": "crashed", **out}
         got = json.loads(answer.read_text("utf-8"))
     except (OSError, ValueError):
         return {"status": "crashed", **out}

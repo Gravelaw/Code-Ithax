@@ -88,7 +88,7 @@ def target(ws: Workspace, symbol_id: str) -> tuple[SymbolRow, bool]:
 JEST_IN_NODE = (".mjs", ".cjs", ".mts", ".cts")
 
 
-def _jest_in_node(file: Path, project: Path) -> bool:
+def _jest_in_node(file: Path, top: Path) -> bool:
     """Whether a block in a Jest project runs in Node instead (ADR-64): an `.mjs`, `.cjs`, `.mts` or
     `.cts` file, whose scratch test Jest's default patterns never take; or a `.js` file in a package whose
     nearest package.json says `"type": "module"`, since Jest runs ES modules only behind a Node flag that
@@ -102,7 +102,7 @@ def _jest_in_node(file: Path, project: Path) -> bool:
         pkg = package_json(d) if (d / "package.json").is_file() else None
         if pkg is not None:
             return pkg.get("type") == "module"
-        if d == project:
+        if d == top:  # the workspace root: the folder that names Jest may have only a jest.config
             break
     return False
 
@@ -323,7 +323,7 @@ def run(ws: Workspace, ctx: JobContext, symbol_id: str, given: dict[str, Any], l
         if node is None:
             raise JobFailed(NO_NODE, "environment")
         found = js_runner(ws, block.file)
-        if found and found[0] == "jest" and _jest_in_node(block.file, found[1]):
+        if found and found[0] == "jest" and _jest_in_node(block.file, ws.root):
             found = None
         runtime = {"node": node, "runner": found[0] if found else "node"}
         try:
@@ -524,7 +524,7 @@ def _export_js(
     runs in (ADR-64 addendum); refused where the block runs in Node, which has no test to write."""
     file = ws.root / sym.path
     found = js_runner(ws, file)
-    if found is None or (found[0] == "jest" and _jest_in_node(file, found[1])):
+    if found is None or (found[0] == "jest" and _jest_in_node(file, ws.root)):
         raise CodeIthaxError(
             "bad_request", "a JavaScript or TypeScript case turns into a test for the project's Vitest or Jest; "
             "this block runs in Node, so there is none to write"

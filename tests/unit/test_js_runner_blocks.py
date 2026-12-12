@@ -24,6 +24,7 @@ from codeithax.core.trust import set_trusted
 from codeithax.index.ignore import BLOCK_SCRATCH, IgnoreRules
 from codeithax.runner import blocks as runner_blocks
 from codeithax.runner.blocks import PyBlock, scratch_test
+from codeithax.services import js_export
 from codeithax.services.core import Services
 
 NODE = shutil.which("node")
@@ -75,6 +76,17 @@ export function chat(n) {
   return n;
 }
 
+export function loud() {
+  for (let i = 0; i < 20000; i++) console.log("line", i);
+  return 1;
+}
+
+export const tools = {
+  inc(n) {
+    return n + 1;
+  },
+};
+
 export function odd() {
   throw { code: 7 };
 }
@@ -97,11 +109,15 @@ export class Box {
   get half() {
     return this.n / 2;
   }
+  static make(n) {
+    return n * 10;
+  }
+  plus = (k) => this.n + k;
 }
 """
 # The same in CommonJS, as a Jest project with no transform has it.
-CALC_CJS = CALC.replace("export function", "function").replace("export class", "class")
-CALC_CJS += "\nmodule.exports = { add, chat, odd, fail, Box };\n"
+CALC_CJS = CALC.replace("export function", "function").replace("export class", "class").replace("export const", "const")
+CALC_CJS += "\nmodule.exports = { add, chat, loud, tools, odd, fail, Box };\n"
 
 
 def _install(root: Path, package: str) -> None:
@@ -177,6 +193,8 @@ def test_blocks_run_in_the_projects_runner(
     chat = _run(services, wid, "js:web/src/calc.js:chat", inputs={"args": [7]})
     assert (chat["stdout"], chat["value"]["json"]) == ("n is 7\n", 7), chat
     assert chat["stderr"].startswith("raw\nTrace: here\n    at "), chat  # #241 review: as Node's console has it
+    loud = _run(services, wid, "js:web/src/calc.js:loud")  # #241 review: the block's output is capped
+    assert loud["value"]["json"] == 1 and len(loud["stdout"]) == runner_blocks.MAX_OUTPUT, len(loud["stdout"])
     if package == "vitest":  # run from web/, the folder whose package.json names the runner
         assert args[0] == "run" and args[1].startswith("src/calc.codeithax-block-") and args[1].endswith(".test.js")
         assert "--coverage.enabled=false" in args
@@ -343,19 +361,25 @@ def test_cases_export_as_tests_for_the_runner(
     extra = {"SEEN_ARGS": str(tmp_path / "seen.json")}
     monkeypatch.setattr(runner_blocks, "run_limited", _passing(runner_blocks.run_limited, extra))
     wid = _open(services, root)
-    paths = []
+    paths: list[str] = []
+    case_ids: list[str] = []
+    jobs: list[str] = []
     for symbol, inputs, name in [
         ("js:web/src/calc.js:add", {"args": [2, 3]}, "Two and three"),
         ("js:web/src/calc.js:fail", {}, "fails"),
         ("js:web/src/calc.js:Box.twice", {"init_args": [4]}, "twice"),
         ("js:web/src/calc.js:odd", {}, "odd"),  # #241 review: a thrown non-Error is "Object", as the run says
         ("js:web/src/calc.js:Box.half", {"init_args": [4]}, "half"),  # a getter is read
+        ("js:web/src/calc.js:Box.make", {"args": [3]}, "make"),  # #241 review: a static method on the class
+        ("js:web/src/calc.js:Box.plus", {"init_args": [4], "args": [1]}, "plus"),  # an own arrow field
     ]:
         case = services.add_block_case(wid, symbol, name, inputs)
         job = services.start_block_run(wid, symbol, case_id=case["id"])["job_id"]
         services.jobs.wait(job, timeout=60)
         out = services.export_block_case(wid, case["id"], job_id=job, write=True)
         assert out["written"] and out["runner"] == package, out
+        case_ids.append(case["id"])
+        jobs.append(job)
         paths.append(out["path"])
         no_run = services.export_block_case(wid, case["id"])  # without a run: only that the call returns
         assert "expect(" not in no_run["text"] and no_run["path"] == out["path"]
@@ -364,6 +388,26 @@ def test_cases_export_as_tests_for_the_runner(
     assert ('require("./calc.js")' in text) == (package == "jest") and "toEqual(5)" in text
     assert 'toBe("RangeError")' in (root / paths[1]).read_text()
     assert 'toBe("Object")' in (root / paths[3]).read_text()
+    assert "toEqual(30)" in (root / paths[5]).read_text() and "toEqual(5)" in (root / paths[6]).read_text()
+    # a function reached through an object (a TypeScript namespace's, say): the index has no such symbol
+    # in plain JavaScript, so the text is made directly and run like the others
+    nested = js_export.test_text(
+        package,
+        "web/src/calc.js",
+        "web/src/tools.test.js",
+        "tools.inc",
+        False,
+        {"args": [1]},
+        {"returns": 2},
+        "inc",
+        "x",
+    )
+    (root / "web" / "src" / "tools.test.js").write_text(nested)
+    paths.append("web/src/tools.test.js")
+    # a test in another folder imports the block by its relative path
+    custom = services.export_block_case(wid, case_ids[0], job_id=jobs[0], path="web/test/sum.test.js", write=True)
+    assert ('"../src/calc.js"' in custom["text"]) and custom["written"]
+    paths.append(custom["path"])
     entry = root / "node_modules" / package / "bin" / "run.mjs"
     for rel in paths:
         argv = ["run", rel[len("web/") :]] if package == "vitest" else ["--runTestsByPath", str(root / rel)]
@@ -373,9 +417,9 @@ def test_cases_export_as_tests_for_the_runner(
         )
         assert res.returncode == 0, res.stdout + res.stderr
     with pytest.raises(CodeIthaxError, match="exists"):
-        services.export_block_case(wid, case["id"], path=paths[2], write=True)
+        services.export_block_case(wid, case_ids[0], path=paths[2], write=True)
     with pytest.raises(CodeIthaxError, match="test"):
-        services.export_block_case(wid, case["id"], path="web/src/notatest.js", write=True)
+        services.export_block_case(wid, case_ids[0], path="web/src/notatest.js", write=True)
 
 
 def test_a_case_of_a_block_that_runs_in_node_has_no_test_to_export(tmp_path: Path, services: Services) -> None:
@@ -387,3 +431,19 @@ def test_a_case_of_a_block_that_runs_in_node_has_no_test_to_export(tmp_path: Pat
     case = services.add_block_case(wid, "js:src/calc.js:add", "x", {"args": [1, 2]})
     with pytest.raises(CodeIthaxError, match="runs in Node"):
         services.export_block_case(wid, case["id"])
+
+
+def test_default_test_paths_and_a_jest_config_without_a_package(tmp_path: Path) -> None:
+    from codeithax.services.blocks import _jest_in_node
+    from codeithax.services.js_export import default_path
+
+    assert default_path("src/a.cts", "f", "x_y") == "src/a.f-x-y.test.ts"
+    assert default_path("src/a.cjs", "f", "x") == "src/a.f-x.test.js"
+    assert default_path("src/a.mts", "f", "x") == "src/a.f-x.test.mts"
+    assert default_path("src/a.tsx", "View", "x") == "src/a.View-x.test.tsx"
+    # #241 review: the folder naming Jest by a jest.config has no package.json; the one above decides
+    (tmp_path / "pkg" / "app" / "src").mkdir(parents=True)
+    (tmp_path / "pkg" / "package.json").write_text(json.dumps({"type": "module"}))
+    (tmp_path / "pkg" / "app" / "jest.config.js").write_text("export default {};\n")
+    assert _jest_in_node(tmp_path / "pkg" / "app" / "src" / "a.js", tmp_path)
+    assert not _jest_in_node(tmp_path / "pkg" / "app" / "src" / "a.js", tmp_path / "pkg" / "app")
