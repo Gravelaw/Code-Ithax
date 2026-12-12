@@ -199,10 +199,12 @@ combined graph and code view in the browser app (ADPT-06, #97).
    #226 minors.
 4. Done (#233): notes as comment threads, kept current through the server's events (VSC-05; ADR-60
    addendum 3), with the #230 minors.
-5. In review: notebooks indexed as Python through a virtual file of their code cells (NB-01, -02, -03,
-   -07; ADR-61; INDEX_SCHEMA_VERSION 30), with the #233 minors (ADR-60 addendum 4). Next: the Jupyter
-   server extension's request forwarding, graph export (WS-03), the first-run guide and MCP setup
-   guides. Waiting: VS Code and JupyterLab panels (ui-core views, Phase 0 lane),
+5. Done (#235): notebooks indexed as Python through a virtual file of their code cells (NB-01, -02, -03,
+   -07; ADR-61; INDEX_SCHEMA_VERSION 30), with the #233 minors (ADR-60 addendum 4).
+6. In review: the Jupyter server extension (`jupyter/`, package codeithax-jupyter): discovery, start,
+   API version check and request forwarding (NB-04's server part; ADR-65), with the #235 minors (ADR-61
+   addendum). Next: graph export (WS-03), the first-run guide and MCP setup guides; the JupyterLab
+   frontend waits for the ui-core panels. Waiting: VS Code and JupyterLab panels (ui-core views, Phase 0 lane),
    Marketplace pre-releases (owner), the performance pass and security review (after Phase 4).
 
 **Frontend lane** (restarted by the owner)
@@ -436,7 +438,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 ### Phase 5: VS Code and Jupyter extensions
 
-- [ ] *In progress.* Server discovery file, headless start, API version check (the server writes `server.json`, starts headless and serves its `api_version`; the VS Code extension finds or starts it and checks that version, ADR-60). Open: the Jupyter extension's check
+- [x] Server discovery file, headless start, API version check (the server writes `server.json`, starts headless and serves its `api_version`; the VS Code extension and the Jupyter server extension find or start it and check that version, ADR-60, ADR-65)
 
 - [ ] *In progress.* VS Code extension: connection, CodeLens, gutter marks, hovers, commands (`web/packages/vscode`, ADR-60 and its addendum; Show in graph, history and impact open the browser app until the panels). Open: a Run block command, which comes with the panels
 
@@ -448,7 +450,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] NotebookAdapter: cells as symbols, magic handling, cross-cell resolution, cell-ID note anchors, cell history (ADR-61)
 
-- [ ] Jupyter server extension (request forwarding) and JupyterLab frontend: side panel, cell toolbar, note markers, ui-core panels
+- [ ] *In progress.* Jupyter server extension (request forwarding) and JupyterLab frontend: side panel, cell toolbar, note markers, ui-core panels (server extension: `jupyter/`, ADR-65). Open: the JupyterLab frontend
 
 - [ ] Extension end-to-end tests; pre-release builds on the VS Code Marketplace, Open VSX and PyPI
 

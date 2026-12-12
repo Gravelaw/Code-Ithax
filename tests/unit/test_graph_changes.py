@@ -173,9 +173,9 @@ def test_unread_files_are_left_out_and_unchanged_files_are_not_read(
         src = real(root)
         blob = src.blob
 
-        def read(oid: str) -> bytes | None:
+        def read(oid: str, limit: int = source.MAX_BLOB) -> bytes | None:
             reads.append(oid)
-            return blob(oid)
+            return blob(oid, limit)
 
         src.blob = read  # type: ignore[method-assign]
         return src
@@ -239,7 +239,7 @@ def test_moves_ignored_files_submodules_failures_and_the_file_cap(
     def counting(root: Path) -> source.GitSource:
         src = open_real(root)
         blob = src.blob
-        src.blob = lambda oid: reads.append(oid) or blob(oid)  # type: ignore[method-assign]
+        src.blob = lambda oid, limit=source.MAX_BLOB: reads.append(oid) or blob(oid, limit)  # type: ignore[method-assign]
         return src
 
     monkeypatch.setattr(history, "open_source", counting)

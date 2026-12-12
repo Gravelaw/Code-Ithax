@@ -32,6 +32,8 @@ def _target(root: Path, store: Store, symbol_id: str = "", path: str = "") -> tu
         if sym is None:
             raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
         rel, line, col = sym.path, sym.start_line, sym.start_col
+        if rel.endswith(".ipynb"):
+            line, col = 1, 0  # its lines count the code cells, not the JSON an editor opens (ADR-61)
     full = (root / rel).resolve()
     if not full.is_relative_to(root.resolve()):
         raise CodeIthaxError("bad_request", "path leads outside the workspace root")

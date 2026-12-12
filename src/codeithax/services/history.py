@@ -17,7 +17,7 @@ from typing import Any
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.ids import SymbolId, SymbolIdError
 from codeithax.history.graph import FileEdge, edges_from, extract
-from codeithax.history.source import MAX_BLOB, GitSource, HistoryError, blob_id, open_source
+from codeithax.history.source import GitSource, HistoryError, blob_id, blob_limit, open_source
 from codeithax.history.walker import Commit, compare, first_parents, folder_prefix, symbols_from, symbols_of, walk
 from codeithax.index.ignore import IgnoreRules
 from codeithax.index.indexer import adapter_for, default_adapters
@@ -122,7 +122,7 @@ def _on_disk(root: Path, rel: str) -> tuple[bool, bytes | None]:
             return False, None
         if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
             return True, None
-        if not path.is_file() or path.stat().st_size > MAX_BLOB:
+        if not path.is_file() or path.stat().st_size > blob_limit(rel):
             return True, None
         return True, path.read_bytes()
     except OSError:
@@ -170,7 +170,7 @@ def uncommitted(ws: Workspace, path_prefix: str = "", limit: int = 1000) -> dict
                 continue  # on disk but not read (too large, a link, unreadable): not taken for deleted
             if oid is not None and now_ is not None and blob_id(now_, oid) == oid:
                 continue  # unchanged: no git object read, nothing parsed
-            then = source.blob(oid) if oid is not None else b""
+            then = source.blob(oid, blob_limit(rel)) if oid is not None else b""
             if then is None or (now_ is not None and _same(then, now_)):
                 continue  # HEAD's side cannot be read (too large, binary), or only line endings differ
             ad = adapter_for(Path(rel).name, adapters)
@@ -223,7 +223,7 @@ def _version(ws: Workspace, source: GitSource, prefix: str, rev: str | None, ids
             data = _on_disk(ws.root, path)[1]
         else:
             oid = tree.get(prefix + path)
-            data = source.blob(oid) if oid is not None else None
+            data = source.blob(oid, blob_limit(path)) if oid is not None else None
         syms = symbols_of(path, data, ad) if data is not None else None
         if syms and sid in syms:
             s = syms[sid]
@@ -408,12 +408,12 @@ def graph_changes(
                 if oa == ob:
                     continue
                 if ob:
-                    b = source.blob(ob)
+                    b = source.blob(ob, blob_limit(rel))
                     if b is None:
                         continue
             a: bytes | None = None
             if oa:
-                a = source.blob(oa)
+                a = source.blob(oa, blob_limit(rel))
                 if a is None:
                     continue
             if (a is None and b is None) or (a is not None and b is not None and _same(a, b)):
