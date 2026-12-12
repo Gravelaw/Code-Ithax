@@ -1561,8 +1561,9 @@ history is slow, so it cannot be redone on every request, and it must not run th
   (`data:` Base64) or a file, both only inside the workspace (links resolved), at most 50 MB. A source is
   placed relative to the map's folder after `sourceRoot`; a source with a URL scheme (`webpack://`) names
   no file, and its frame stays compiled. The frame keeps its function name; the stored raw trace keeps the
-  compiled locations. The comment is looked for in the file's last 200,000 bytes, or in the whole file
-  when its last line starts before them (a long inline map). Maps are read before the index lock is
+  compiled locations. The comment is looked for in the file's last 200,000 bytes, or on the file's last
+  line when that line starts before them (a long inline map; a file read whole only when it is at most
+  4/3 of 50 MB plus that tail, the Base64 of a map within the limit, which is checked on the decoded map). Maps are read before the index lock is
   taken, after a trace deeper than `MAX_FRAMES` is cut, and once per file and version for all the
   failures of one test run. Rules out: index maps (`sections`), maps fetched over the network, a map found by
   name only (`x.js.map` with no comment), and maps for a trace from another machine whose compiled files
@@ -1738,3 +1739,37 @@ history is slow, so it cannot be redone on every request, and it must not run th
   edges until either file changes; telling which other run or error also showed a call needs a run in the
   key of `observed_calls`, which this does not add.
 
+## ADR-54 Uncommitted changes and symbol diffs are computed on request from git objects and the files
+
+- Status: accepted (2026-12-12). Builds on ADR-38 (HIST-02, HIST-03; Phase 3).
+- Problem: HIST-02 asks for the edits made since the last commit, per symbol; HIST-03 for a symbol's
+  diff between any two versions. The history walker (ADR-38) reads commits only. `git status` and
+  `git diff` on the working folder can run a repository's filters and hooks, which is project code, and
+  the working folder changes all the time, so a stored answer would be stale at once.
+- Decision:
+  - Nothing is stored: both are computed on each request, with no trust needed (no project code runs).
+  - Uncommitted changes compare each file under the asked prefix that HEAD holds or the index reads
+    (files the ignore rules leave out and files no language adapter reads are skipped) with HEAD's blob.
+    A file whose git blob id, hashed from its bytes with the repository's hash (SHA-1 or SHA-256), equals
+    HEAD's is unchanged and nothing is parsed; so is a file that differs only in line endings. Otherwise
+    both versions are parsed with the index's adapters and compared exactly as the walker compares a
+    commit (`modified`, `added`, `deleted`, and `renamed`/`moved` pairs), with lines added and removed.
+    All changed files are compared at once, so a symbol moved to another file, or a renamed file, pairs.
+    A file over 2 MB (on disk or in HEAD), a symbolic link, a path through a link out of the workspace, an
+    unreadable file or a binary blob is skipped, never taken for deleted. Served as
+    `GET /history/uncommitted?prefix=&limit=` (1 to 5000 items, `total` and `truncated` beside them) and
+    MCP `uncommitted_changes`.
+  - A symbol diff takes `from_rev` (default HEAD) and `to_rev` (default the working folder). A revision is
+    `HEAD`, `HEAD~N`/`HEAD^N` or a commit id of 4 to 64 hex characters; anything else (branch names,
+    `rev:path`, options) is refused, so no revision text reaches git as an option; a hex id that git
+    reads as a branch or tag of that name is refused unless the commit it reaches starts with it. At each side the symbol
+    is looked up in its file by its ID, then by the IDs its stored timeline says it had (renames and
+    moves), read only inside the workspace (links resolved); a side where it is not found is empty. The answer has both texts with their ID, path and
+    first line, and a unified line diff of the symbol's own lines (3 lines of context). Served as
+    `GET /history/diff?id=&from_rev=&to_rev=` and MCP `diff_symbol`.
+- Consequences: the diff is symbol-scoped and line-based: changes outside the symbol do not show, and a
+  reindented block shows as changed lines. A renamed symbol is found at an older version only after a
+  history walk has stored its timeline. Rules out: difftastic or another external diff program for now
+  (a process per request, and a binary to ship; it can be added as an optional view later), branch and
+  tag names as revisions, the git index (staged versus unstaged: both count as uncommitted), and
+  submodules.

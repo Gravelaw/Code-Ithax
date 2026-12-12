@@ -3755,6 +3755,37 @@
         ],
         "type": "object"
       },
+      "SymbolDiffOut": {
+        "properties": {
+          "diff": {
+            "type": "string"
+          },
+          "lines_added": {
+            "type": "integer"
+          },
+          "lines_removed": {
+            "type": "integer"
+          },
+          "new": {
+            "$ref": "#/components/schemas/SymbolVersionOut"
+          },
+          "old": {
+            "$ref": "#/components/schemas/SymbolVersionOut"
+          },
+          "symbol_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol_id",
+          "old",
+          "new",
+          "diff",
+          "lines_added",
+          "lines_removed"
+        ],
+        "type": "object"
+      },
       "SymbolOut": {
         "properties": {
           "docstring": {
@@ -3864,6 +3895,68 @@
           "offset",
           "kind",
           "lang"
+        ],
+        "type": "object"
+      },
+      "SymbolVersionOut": {
+        "properties": {
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rev": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start_line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "symbol_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "rev",
+          "symbol_id",
+          "path",
+          "start_line",
+          "text"
         ],
         "type": "object"
       },
@@ -4403,6 +4496,81 @@
           "frames",
           "repeated",
           "suspects"
+        ],
+        "type": "object"
+      },
+      "UncommittedChangeOut": {
+        "properties": {
+          "change": {
+            "type": "string"
+          },
+          "lines_added": {
+            "type": "integer"
+          },
+          "lines_removed": {
+            "type": "integer"
+          },
+          "old_symbol_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "symbol_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol_id",
+          "path",
+          "change",
+          "old_symbol_id",
+          "lines_added",
+          "lines_removed"
+        ],
+        "type": "object"
+      },
+      "UncommittedOut": {
+        "properties": {
+          "files": {
+            "type": "integer"
+          },
+          "head": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/UncommittedChangeOut"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "head",
+          "files",
+          "total",
+          "truncated",
+          "items"
         ],
         "type": "object"
       },
@@ -6207,6 +6375,134 @@
           }
         },
         "summary": "Symbol History"
+      }
+    },
+    "/api/v1/ws/{ws}/history/diff": {
+      "get": {
+        "description": "A symbol's text at two versions (HEAD, HEAD~N or a commit id; ``to_rev`` left out: the working\nfolder) and the line diff between them (HIST-03, ADR-54).",
+        "operationId": "symbol_diff_api_v1_ws__ws__history_diff_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from_rev",
+            "required": false,
+            "schema": {
+              "default": "HEAD",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to_rev",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SymbolDiffOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Symbol Diff"
+      }
+    },
+    "/api/v1/ws/{ws}/history/uncommitted": {
+      "get": {
+        "description": "What the working folder changed against HEAD, per symbol, under ``prefix`` (HIST-02, ADR-54).",
+        "operationId": "uncommitted_api_v1_ws__ws__history_uncommitted_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prefix",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 1000,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UncommittedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Uncommitted"
       }
     },
     "/api/v1/ws/{ws}/history/walk": {

@@ -110,9 +110,10 @@ def read(text: str) -> SourceMap:
 
 def url_of(js: str, whole: bool = False) -> str | None:
     """The map a compiled file names in its last ``sourceMappingURL`` comment, which is at the end: only
-    the last 200,000 characters are searched unless ``whole`` (an inline map longer than that)."""
+    the last 200,000 characters are searched, or with ``whole`` (an inline map longer than that) the file's
+    last line, so a comment on an earlier line is never taken for it."""
     found = None
-    for m in _URL.finditer(js if whole else js[-200_000:]):
+    for m in _URL.finditer(js.rstrip().rsplit("\n", 1)[-1] if whole else js[-200_000:]):
         found = m["url"]
     return found
 

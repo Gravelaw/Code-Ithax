@@ -175,3 +175,58 @@ def test_long_inline_maps_links_out_of_the_workspace_and_one_read_per_run(
     stack = _stack(root, "big.js").split("\n", 1)[1]
     stored = errors.capture_failures(ws, "run1", [("t1", "TypeError: a", stack), ("t2", "RangeError: b", stack)])
     assert len(stored) == 2 and sorted(reads) == [root / "dist" / "big.js", root / "main.js"]
+
+
+def test_a_long_last_line_is_searched_alone_and_the_cap_counts_decoded_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path.resolve()
+    (root / "a.js.map").write_text(_map(["a.ts"], LINES))
+    # an earlier line names a map, the long last line names none: no map (#204 minor)
+    (root / "a.js").write_text(CALC_JS + "//# sourceMappingURL=a.js.map\n" + "// " + "x" * 250_000 + "\n")
+    assert sourcemap.url_of((root / "a.js").read_text(), whole=True) is None
+    assert errors._map_of(root, root / "a.js") is None
+    # an inline map whose Base64 is longer than MAX_MAP and the tail, though the map itself is within MAX_MAP
+    big = _map(["a.ts"], LINES, sourcesContent=["x" * 30_000])
+    payload = base64.b64encode(big.encode()).decode()
+    (root / "b.js").write_text(CALC_JS + f"//# sourceMappingURL=data:application/json;base64,{payload}\n")
+    monkeypatch.setattr(errors, "_TAIL", 1_000)
+    monkeypatch.setattr(sourcemap, "MAX_MAP", len(big))
+    assert len(payload) > sourcemap.MAX_MAP + errors._TAIL
+    found = errors._map_of(root, root / "b.js")
+    assert found is not None and found.find(3, 25) == (str(root / "a.ts"), 2, 3)
+    monkeypatch.setattr(sourcemap, "MAX_MAP", len(big) - 1)  # the decoded map is over: refused
+    assert errors._map_of(root, root / "b.js") is None
+
+
+def test_maps_are_read_outside_the_index_lock_and_only_for_frames_kept(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    root = (tmp_path / "proj").resolve()
+    (root / "dist").mkdir(parents=True)
+    for n in range(6):
+        (root / "dist" / f"f{n}.js").write_text(CALC_JS)
+    wid = str(services.open_workspace(root)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+    ws = services.workspaces.get(wid)
+    reads: list[tuple[str, bool]] = []
+
+    def lock_free() -> bool:  # whether another thread could take the index lock now
+        got: list[bool] = []
+        t = threading.Thread(target=lambda: got.append(ws.index_lock.acquire(blocking=False)))
+        t.start()
+        t.join()
+        if got[0]:
+            ws.index_lock.release()
+        return got[0]
+
+    monkeypatch.setattr(errors, "_map_of", lambda r, js: reads.append((js.name, lock_free())) and None)
+    monkeypatch.setattr(errors, "MAX_FRAMES", 4)
+    stack = "".join(f"    at f{n} ({root / 'dist' / f'f{n}.js'}:3:25)\n" for n in range(6))
+    errors.capture_failures(ws, "run1", [("t1", "TypeError: a", stack)])
+    assert sorted(reads) == [("f0.js", True), ("f1.js", True), ("f4.js", True), ("f5.js", True)]
+    reads.clear()
+    services.trace_error(wid, "TypeError: b\n" + stack)
+    assert sorted(reads) == [("f0.js", True), ("f1.js", True), ("f4.js", True), ("f5.js", True)]

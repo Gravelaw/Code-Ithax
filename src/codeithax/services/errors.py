@@ -162,8 +162,14 @@ def _map_of(root: Path, js: Path) -> sourcemap.SourceMap | None:
             fh.seek(max(size - _TAIL, 0))
             tail = fh.read().decode("utf-8", "replace")
             url = sourcemap.url_of(tail)
-            # The last line starts before the tail (a long inline map): read the whole file, if a map may be that long.
-            if url is None and size > _TAIL and "\n" not in tail.rstrip() and size <= sourcemap.MAX_MAP + _TAIL:
+            # The last line starts before the tail (a long inline map): read the whole file, if a map may be that
+            # long once its Base64 is decoded (4 characters for 3 bytes; read() checks MAX_MAP on the JSON).
+            if (
+                url is None
+                and size > _TAIL
+                and "\n" not in tail.rstrip()
+                and size <= sourcemap.MAX_MAP * 4 // 3 + _TAIL
+            ):
                 fh.seek(0)
                 url = sourcemap.url_of(fh.read().decode("utf-8", "replace"), whole=True)
         if url is None:

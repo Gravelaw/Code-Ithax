@@ -71,6 +71,7 @@ class _Sym:
     kind: SymbolKind
     body_hash: bytes | None
     lines: tuple[str, ...]
+    start_line: int = 0
 
     def tokens(self) -> list[str]:
         return _TOKEN.findall("\n".join(self.lines))
@@ -91,6 +92,15 @@ def first_parents(root: Path) -> list[CommitInfo]:
         source.close()
 
 
+def folder_prefix(root: Path, source: GitSource) -> str:
+    """The workspace folder's path in the repository, "" or ending in "/"."""
+    try:
+        prefix = Path(root).resolve().relative_to(source.workdir).as_posix()
+    except ValueError as e:
+        raise HistoryError(f"{root} is outside the repository's working folder") from e
+    return "" if prefix == "." else prefix + "/"
+
+
 def walk(
     root: Path,
     adapters: Sequence[LanguageAdapter],
@@ -108,11 +118,7 @@ def walk(
     try:
         if line is None:
             line = source.line()
-        try:
-            prefix = Path(root).resolve().relative_to(source.workdir).as_posix()
-        except ValueError as e:
-            raise HistoryError(f"{root} is outside the repository's working folder") from e
-        prefix = "" if prefix == "." else prefix + "/"
+        prefix = folder_prefix(root, source)
         rules = IgnoreRules(Path(root))
         done = 0
         for i, info in enumerate(line):
@@ -171,10 +177,15 @@ def _symbols(
     src = source.blob(oid)
     if src is None:
         return None
+    return symbols_of(rel, src, ad)
+
+
+def symbols_of(rel: str, src: bytes, ad: LanguageAdapter) -> dict[str, _Sym] | None:
+    """The tracked symbols of one version of a file, by ID; None when the adapter fails on it."""
     try:
         facts = ad.extract(rel, src)
     except Exception:  # adapters must not raise; one bad file never stops the walk
-        log.exception("history: %s failed on %s at blob %s", type(ad).__name__, rel, oid)
+        log.exception("history: %s failed on a version of %s", type(ad).__name__, rel)
         return None
     lines = src.decode("utf-8", "replace").splitlines()
     out: dict[str, _Sym] = {}
@@ -192,7 +203,7 @@ def _sym(lang: str, path: str, d: Definition, lines: list[str]) -> _Sym | None:
         sid = make_id(lang, path, d.qualname, d.overload)
     except SymbolIdError:
         return None
-    return _Sym(sid, path, d.name, d.kind, d.body_hash, tuple(lines[d.start_line - 1 : d.end_line]))
+    return _Sym(sid, path, d.name, d.kind, d.body_hash, tuple(lines[d.start_line - 1 : d.end_line]), d.start_line)
 
 
 def compare(before: dict[str, _Sym], after: dict[str, _Sym]) -> list[Change]:
