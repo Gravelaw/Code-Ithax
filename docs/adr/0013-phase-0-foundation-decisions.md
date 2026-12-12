@@ -2002,12 +2002,16 @@ history is slow, so it cannot be redone on every request, and it must not run th
     `codeithax.server.command`, read only from the user's own settings (scope `machine`; the extension
     reads its user value), so a folder's `.vscode/settings.json` cannot make the editor run a program;
     `codeithax.server.start` turns starting off. Each workspace folder is opened on the server once
-    (`POST /ws`), which indexes it; indexing runs no project code, so this happens in untrusted VS Code
-    workspaces too, and running tests or blocks stays behind the server's own trust.
+    (`POST /ws`, which only watches it) and an index pass started on it (`POST /ws/{ws}/index`, which
+    reads only files changed since the last pass); when that job ends, lenses are asked for again.
+    Indexing runs no project code, so this happens in untrusted VS Code workspaces too, and running
+    tests or blocks stays behind the server's own trust.
   - Version check: `/hello` gives `api_version` (`MAJOR.MINOR`). The extension speaks major 1 and
     accepts any minor (a minor only adds); another major, or none, is refused with a message that says
-    whether to update the server or the extension. A server that goes away is found or started again
-    on the next request; the status bar item shows the state and reconnects on a click.
+    whether to update the server or the extension. A server that goes away, or answers 401 or 403 (a
+    new server with a new token), is found or started again on the next request; the status bar item
+    shows the state and reconnects on a click. A 404 or 400 (a file not indexed yet, no symbol there)
+    shows nothing; any other refusal, such as a folder another server owns, is shown once.
   - CodeLens (VSC-02): over every function, method, class, struct and test of the file's outline,
     which now nests to any depth within the file (`GET /outline`: a class's methods under the class
     under the module). Callers, callees and tests are fetched when VS Code resolves a lens (only lenses

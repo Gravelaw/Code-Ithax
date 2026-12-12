@@ -1,9 +1,9 @@
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { activate } from "./extension.ts";
-import { type CodeLens, fake, type Hover, Uri } from "./testing/vscode.ts";
+import { type CodeLens, EventEmitter, fake, type Hover, Uri } from "./testing/vscode.ts";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -44,7 +44,14 @@ function server(url: URL, request: Request): Response | Promise<Response> {
     case "/api/v1/hello":
       return json({ version: "0.9", api_version: "1.0" });
     case "/api/v1/ws":
+      if (refuseOpen)
+        return json({ status: 409, code: "conflict", detail: "another Code-Ithax server owns this workspace" }, 409);
       return json({ id: "w1", name: "proj", root: "/proj", trusted: false, watch: "on", counts: {} });
+    case "/api/v1/ws/w1/index":
+      indexed++;
+      return json({ job_id: "j1" });
+    case "/api/v1/ws/w1/jobs/j1":
+      return json({ state: "done" });
     case "/api/v1/ws/w1/outline":
       if (q.get("path") !== "pkg/m.py") return json({ status: 404, code: "not_found" }, 404);
       return json({
@@ -79,7 +86,13 @@ function server(url: URL, request: Request): Response | Promise<Response> {
 }
 
 let runtime: string;
+let refuseOpen = false;
+let indexed = 0;
+let token = "tok";
 beforeEach(async () => {
+  refuseOpen = false;
+  indexed = 0;
+  token = "tok";
   fake.reset();
   fake.folders = [{ uri: Uri.file("/proj"), name: "proj", index: 0 }];
   runtime = await mkdtemp(join(tmpdir(), "cix-"));
@@ -89,7 +102,7 @@ beforeEach(async () => {
     vi.fn(async (input: Request) => {
       const url = new URL(input.url);
       if (url.port !== "5123") throw new TypeError("fetch failed");
-      if (input.headers.get("Authorization") !== "Bearer tok") return json({ status: 401 }, 401);
+      if (input.headers.get("Authorization") !== `Bearer ${token}`) return json({ status: 401 }, 401);
       return server(url, input);
     }),
   );
@@ -99,11 +112,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const serverRuns = async () => {
-  await import("node:fs/promises").then((fs) => fs.mkdir(join(runtime, "codeithax"), { recursive: true }));
+const serverRuns = async (tok = "tok") => {
+  await mkdir(join(runtime, "codeithax"), { recursive: true });
   await writeFile(
     join(runtime, "codeithax", "server.json"),
-    JSON.stringify({ pid: 1, port: 5123, token: "tok", version: "0.9" }),
+    JSON.stringify({ pid: 1, port: 5123, token: tok, version: "0.9" }),
   );
 };
 const doc = (path: string, line = "") => ({ uri: Uri.file(path), lineAt: () => ({ text: line }) });
@@ -128,6 +141,43 @@ describe("the extension", () => {
     expect(places.map((p) => [p.uri.fsPath, p.range.line])).toEqual([["/proj/pkg/a.py", 8]]);
     expect(resolved[1]?.command?.command).toBe(""); // nothing to go to
     expect(fake.status.text).toBe("$(type-hierarchy) Code-Ithax");
+  });
+
+  it("indexes each folder it opens and asks for lenses again when the pass ends", async () => {
+    await serverRuns();
+    activate({ subscriptions: [] } as never);
+    await fake.lensProvider?.provideCodeLenses?.(doc("/proj/pkg/m.py"));
+    await fake.lensProvider?.provideCodeLenses?.(doc("/proj/pkg/m.py"));
+    expect(indexed).toBe(1);
+    await vi.waitFor(() => expect(EventEmitter.all[0]?.fired).toBe(1));
+  });
+
+  it("shows a refused folder once, and finds a server with a new token again", async () => {
+    await serverRuns();
+    refuseOpen = true;
+    activate({ subscriptions: [] } as never);
+    expect(await fake.lensProvider?.provideCodeLenses?.(doc("/proj/pkg/m.py"))).toEqual([]);
+    expect(fake.warnings).toEqual(["another Code-Ithax server owns this workspace"]);
+    expect(fake.status.text).toBe("$(warning) Code-Ithax");
+    refuseOpen = false;
+    expect(await fake.lensProvider?.provideCodeLenses?.(doc("/proj/pkg/m.py"))).toHaveLength(10);
+    token = "new"; // the server restarted with a new token: the old one is refused
+    await serverRuns("new");
+    expect(await fake.lensProvider?.provideCodeLenses?.(doc("/proj/pkg/m.py"))).toEqual([]);
+    expect(await fake.lensProvider?.provideCodeLenses?.(doc("/proj/pkg/m.py"))).toHaveLength(10);
+  });
+
+  it("keeps symbol details apart per workspace folder", async () => {
+    await serverRuns();
+    activate({ subscriptions: [] } as never);
+    const lenses = (await fake.lensProvider?.provideCodeLenses?.(doc("/proj/pkg/m.py"))) as (CodeLens & {
+      ws: string;
+    })[];
+    const first = lenses[0] as CodeLens & { ws: string };
+    await fake.lensProvider?.resolveCodeLens?.(first);
+    const other = Object.assign(Object.create(Object.getPrototypeOf(first)), first, { ws: "w2", command: undefined });
+    await fake.lensProvider?.resolveCodeLens?.(other);
+    expect(other.command?.title).toBe(""); // w2 has no such symbol: not w1's "1 caller"
   });
 
   it("shows nothing for files outside the folders or not indexed", async () => {

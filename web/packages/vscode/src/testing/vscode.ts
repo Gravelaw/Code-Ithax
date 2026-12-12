@@ -44,7 +44,11 @@ export class Hover {
   constructor(readonly contents: MarkdownString) {}
 }
 export class EventEmitter<T> {
+  static all: EventEmitter<unknown>[] = [];
   fired = 0;
+  constructor() {
+    EventEmitter.all.push(this as EventEmitter<unknown>);
+  }
   readonly event = (_listener: (e: T) => void) => ({ dispose() {} });
   fire(_e?: T): void {
     this.fired++;
@@ -73,6 +77,7 @@ export const fake = {
     this.hoverProvider = null;
     this.commands.clear();
     this.warnings = [];
+    EventEmitter.all = [];
   },
 };
 

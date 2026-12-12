@@ -15,7 +15,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 /** A fake server on port 5123 with token "tok": /hello, and POST /ws that opens a folder. */
-function fakeServer(apiVersion = "1.0") {
+function fakeServer(apiVersion = "1.0", jobStates: string[] = []) {
   const seen: Request[] = [];
   const fetch = vi.fn(async (input: RequestInfo | URL) => {
     const request = input as Request;
@@ -28,6 +28,8 @@ function fakeServer(apiVersion = "1.0") {
       const { root } = (await request.json()) as { root: string };
       return json({ id: `ws-${root}`, name: "p", root, trusted: false, watch: "on", counts: {} });
     }
+    if (url.pathname.endsWith("/index") && request.method === "POST") return json({ job_id: "j1" });
+    if (url.pathname.endsWith("/jobs/j1")) return json({ state: jobStates.shift() ?? "done" });
     return json({ status: 404 }, 404);
   });
   return { fetch: fetch as unknown as typeof globalThis.fetch, seen };
@@ -44,8 +46,29 @@ describe("Connection", () => {
     const server = await c.connect();
     expect([server.port, server.version, server.apiVersion]).toEqual([5123, "0.9", "1.0"]);
     expect(await Promise.all([c.workspace("/p"), c.workspace("/p")])).toEqual(["ws-/p", "ws-/p"]);
-    expect(seen.filter((r) => r.method === "POST")).toHaveLength(1);
+    expect(seen.filter((r) => r.method === "POST").map((r) => new URL(r.url).pathname)).toEqual([
+      "/api/v1/ws",
+      "/api/v1/ws/ws-%2Fp/index",
+    ]);
     expect(start).not.toHaveBeenCalled();
+  });
+
+  it("indexes a folder it opens and says when the pass has ended", async () => {
+    await running();
+    const { fetch, seen } = fakeServer("1.0", ["queued", "running", "running"]);
+    const indexed: string[] = [];
+    const sleep = vi.fn(async () => {});
+    const c = new Connection({
+      discoveryFile: file,
+      startCommand: () => null,
+      start: vi.fn(),
+      fetch,
+      sleep,
+      onIndexed: (root) => indexed.push(root),
+    });
+    expect(await c.workspace("/p")).toBe("ws-/p");
+    await vi.waitFor(() => expect(indexed).toEqual(["/p"]));
+    expect(seen.filter((r) => r.url.endsWith("/jobs/j1"))).toHaveLength(4); // queued, running, running, done
   });
 
   it("starts a headless server when none answers, and waits for its discovery file", async () => {

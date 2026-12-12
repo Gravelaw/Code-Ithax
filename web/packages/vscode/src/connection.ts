@@ -14,6 +14,8 @@ export type ConnectionOptions = {
   sleep?: (ms: number) => Promise<void>;
   /** How long a started server has to write its discovery file. */
   startTimeoutMs?: number;
+  /** Called when the index pass started for a folder has ended, so views can ask again. */
+  onIndexed?: (root: string) => void;
 };
 
 export type Server = { port: number; version: string; apiVersion: string; client: ApiClient };
@@ -55,19 +57,40 @@ export class Connection {
     this.folders.clear();
   }
 
-  /** The workspace id of a folder, opening it on the server (which indexes it) the first time. */
+  /**
+   * The workspace id of a folder, opening it on the server the first time and starting an index pass
+   * there (opening only watches; a pass reads only files that changed since the last one).
+   */
   workspace(root: string): Promise<string> {
     let id = this.folders.get(root);
     if (id === undefined) {
       id = this.connect().then(async ({ client }) => {
         const { data } = await client.POST("/api/v1/ws", { body: { root } });
         if (!data) throw new ConnectError(`The server did not open ${root}.`);
+        const job = (await client.POST("/api/v1/ws/{ws}/index", { params: { path: { ws: data.id } } })).data;
+        if (typeof job?.job_id === "string") void this.whenDone(client, data.id, job.job_id, root);
         return data.id;
       });
       id.catch(() => this.folders.delete(root));
       this.folders.set(root, id);
     }
     return id;
+  }
+
+  /** Waits for a job to end (polling once a second), then tells `onIndexed`. */
+  private async whenDone(client: ApiClient, ws: string, jobId: string, root: string): Promise<void> {
+    for (;;) {
+      let state: unknown;
+      try {
+        const job = await client.GET("/api/v1/ws/{ws}/jobs/{job_id}", { params: { path: { ws, job_id: jobId } } });
+        state = job.data?.state;
+      } catch {
+        return; // the server went away: the next request reconnects and indexes again
+      }
+      if (state !== "queued" && state !== "running") break;
+      await this.sleep(1000);
+    }
+    this.opts.onIndexed?.(root);
   }
 
   private async attach(): Promise<Server> {

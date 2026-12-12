@@ -41,7 +41,16 @@ export function activate(context: vscode.ExtensionContext): void {
     if (!s.get<boolean>("server.start", true)) return null;
     return s.inspect<string[]>("server.command")?.globalValue ?? ["codeithax"];
   };
-  const connection = new Connection({ discoveryFile: discoveryPath(), startCommand, start });
+  const changed = new vscode.EventEmitter<void>();
+  const connection = new Connection({
+    discoveryFile: discoveryPath(),
+    startCommand,
+    start,
+    onIndexed: () => {
+      details.clear();
+      changed.fire();
+    },
+  });
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left);
   status.command = "codeithax.reconnect";
   status.text = "$(type-hierarchy) Code-Ithax";
@@ -56,8 +65,11 @@ export function activate(context: vscode.ExtensionContext): void {
       status.tooltip = `Connected to Code-Ithax ${server.version} (API ${server.apiVersion}) on port ${server.port}`;
       return await work(server.client);
     } catch (e) {
-      if (e instanceof ApiError) return null; // not indexed (yet), or not a symbol: nothing to show
-      if (!(e instanceof ConnectError)) connection.reset(); // the server went away; find it again next time
+      // Not indexed (yet), not a symbol, or a line the index does not have yet: nothing to show.
+      if (e instanceof ApiError && (e.problem.status === 404 || e.problem.status === 400)) return null;
+      // The server went away, or another one took its port with a new token: find it again next time.
+      const refused = e instanceof ApiError && (e.problem.status === 401 || e.problem.status === 403);
+      if (refused || !(e instanceof ApiError || e instanceof ConnectError)) connection.reset();
       const message = e instanceof Error ? e.message : String(e);
       status.text = "$(warning) Code-Ithax";
       status.tooltip = `${message}\nClick to reconnect.`;
@@ -71,8 +83,10 @@ export function activate(context: vscode.ExtensionContext): void {
 
   type Data = [components["schemas"]["SymbolDetailOut"], components["schemas"]["LinkedTestOut"][]];
   const details = new Map<string, Promise<Data | null>>();
+  // Keyed by workspace too: two folders of a multi-root workspace can hold the same symbol ID.
   const symbolData = (ws: string, id: string): Promise<Data | null> => {
-    let d = details.get(id);
+    const key = `${ws}\u0000${id}`;
+    let d = details.get(key);
     if (d === undefined) {
       d = ask(async (client) => {
         const query = { path: { ws }, query: { id } };
@@ -82,12 +96,11 @@ export function activate(context: vscode.ExtensionContext): void {
         ]);
         return symbol.data && tests.data ? ([symbol.data, tests.data.items] satisfies Data) : null;
       });
-      details.set(id, d);
+      details.set(key, d);
     }
     return d;
   };
 
-  const changed = new vscode.EventEmitter<void>();
   const toLocations = (w: Where, places: Place[]) =>
     places.map(
       (p) =>
