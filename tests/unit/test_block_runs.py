@@ -83,6 +83,14 @@ def gone():
     os._exit(3)
 
 
+def big(n):
+    return list(range(n))
+
+
+def loud():
+    print("x" * 100_000)
+
+
 def crlf():
     print("one", end="\\r\\n")
 """
@@ -243,3 +251,22 @@ def test_rest_routes_for_blocks(project: Path, services: Services) -> None:
         assert c.get(f"/api/v1/ws/{wid}/jobs/{job}").json()["result"]["value"]["json"] == 3.0
         assert c.delete(f"/api/v1/ws/{wid}/blocks/cases/{case['id']}").status_code == 204
         assert "blocks.run" in c.get("/api/v1/hello").json()["capabilities"]
+
+
+def test_size_caps_hold(project: Path, services: Services) -> None:
+    """#216 review: inputs and names are refused past their caps; a large value keeps its type and a cut
+    repr but no JSON; output is cut."""
+    set_trusted(project, True)
+    wid = _open(services, project)
+    sid = "py:src/shop/cart.py:big"
+    with pytest.raises(CodeIthaxError, match="at most 64000 characters"):
+        services.start_block_run(wid, sid, inputs={"args": ["x" * 64_000]})
+    with pytest.raises(CodeIthaxError, match="needs a name"):
+        services.add_block_case(wid, sid, "n" * 201, {})
+    assert services.add_block_case(wid, sid, "n" * 200, {})["name"] == "n" * 200
+    small = _run(services, wid, "big", inputs={"args": [10]})["value"]
+    assert small["json"] == list(range(10))
+    large = _run(services, wid, "big", inputs={"args": [30_000]})["value"]  # JSON well over 100,000 characters
+    assert "json" not in large and large["type"] == "builtins.list" and len(large["repr"]) == 10_000
+    loud = _run(services, wid, "loud")
+    assert len(loud["stdout"]) == 64_000 and set(loud["stdout"]) == {"x"}
