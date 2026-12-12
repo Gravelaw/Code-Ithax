@@ -10,13 +10,12 @@ export function untrustedCommand(error: unknown): string | undefined {
   return typeof command === "string" ? command : "codeithax trust <project folder>";
 }
 
-/** The command for a folder, quoted as the server quotes it (services/workspaces.py trust_arg): a Windows
- * path in double quotes when it has a space, its quotes escaped (as `list2cmdline` does), anything else as POSIX `shlex.quote` does, so quotes or `$` in it stay literal. */
+/** The command for a folder, as the server words it (services/workspaces.py `trust_command`): a Windows
+ * path always in double quotes, or, when it holds `%`, `$`, a backtick or `"` (which shells expand inside
+ * quotes), "cd to the project folder" and `codeithax trust .`; any other path as POSIX `shlex.quote` does. */
 export function trustCommandFor(root: string): string {
-  if (/^[A-Za-z]:[\\/]|^\\\\/.test(root)) {
-    const arg = root.replace(/"/g, '\\"');
-    return /\s/.test(root) ? `codeithax trust "${arg}"` : `codeithax trust ${arg}`;
-  }
+  if (/^[A-Za-z]:[\\/]|^\\\\/.test(root))
+    return /[%$`"]/.test(root) ? "cd to the project folder, then run: codeithax trust ." : `codeithax trust "${root}"`;
   if (/^[\w@%+=:,./-]+$/.test(root)) return `codeithax trust ${root}`;
   return `codeithax trust '${root.replace(/'/g, "'\"'\"'")}'`;
 }

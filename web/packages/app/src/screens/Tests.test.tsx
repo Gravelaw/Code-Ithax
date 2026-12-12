@@ -678,7 +678,9 @@ describe("Tests screen", () => {
     expect(trustCommandFor("/home/me/my $x")).toBe("codeithax trust '/home/me/my $x'");
     expect(trustCommandFor("/tmp/it's")).toBe(`codeithax trust '/tmp/it'"'"'s'`);
     expect(trustCommandFor("C:\\Users\\me\\a b")).toBe('codeithax trust "C:\\Users\\me\\a b"');
-    expect(trustCommandFor("C:\\proj")).toBe("codeithax trust C:\\proj");
+    expect(trustCommandFor("C:\\proj")).toBe('codeithax trust "C:\\proj"');
+    expect(trustCommandFor("C:\\R&D")).toBe('codeithax trust "C:\\R&D"');
+    expect(trustCommandFor("C:\\100%")).toBe("cd to the project folder, then run: codeithax trust .");
   });
 
   it("says why a run could not start", async () => {

@@ -5,11 +5,10 @@ from __future__ import annotations
 
 import os
 import shlex
-import subprocess
 import sys
 import threading
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import IO
 
 from codeithax.core.errors import CodeIthaxError
@@ -52,9 +51,16 @@ class OwnerLock:
             self._fh = None
 
 
-def trust_arg(root: Path) -> str:
-    """The folder as one shell argument, safe to paste whatever it holds (quotes, ``$``, spaces)."""
-    return subprocess.list2cmdline([str(root)]) if sys.platform == "win32" else shlex.quote(str(root))
+def trust_command(root: PurePath, windows: bool = sys.platform == "win32") -> str:
+    """The command that trusts ``root``, safe to paste whatever the folder name holds. POSIX: the folder
+    quoted as ``shlex.quote`` does. Windows: the folder in double quotes, which keep ``&``, ``;`` and
+    spaces literal in cmd.exe and PowerShell; a name with ``%``, ``$``, a backtick or ``"`` (which the
+    shells still expand inside quotes) gets ``cd`` to the folder and ``codeithax trust .``."""
+    if not windows:
+        return f"codeithax trust {shlex.quote(str(root))}"
+    if any(c in str(root) for c in '%$`"'):
+        return "cd to the project folder, then run: codeithax trust ."
+    return f'codeithax trust "{root}"'
 
 
 @dataclass
@@ -88,7 +94,7 @@ class Workspace:
     def require_trust(self, action: str) -> None:
         if not self.trusted:
             # Only the CLI grants trust (ADR-18): the message names the command for this folder.
-            command = f"codeithax trust {trust_arg(self.root)}"
+            command = trust_command(self.root)
             raise CodeIthaxError(
                 "untrusted_workspace",
                 f"{action} runs project code; trust this workspace first with: {command}",

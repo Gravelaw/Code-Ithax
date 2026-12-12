@@ -2129,7 +2129,8 @@ class Store:
                            WHERE e.kind = {int(EdgeKind.INHERITS)} AND e.state = 0)
                        SELECT 1 FROM base JOIN idx.symbols m ON m.parent_sid = base.sid
                        WHERE m.name_sid = sy.name_sid))
-                   AND NOT EXISTS (SELECT 1 FROM idx.refs r WHERE r.name_sid = sy.name_sid AND r.dst IS NULL)
+                   AND NOT EXISTS (SELECT 1 FROM idx.refs r WHERE r.name_sid = sy.name_sid AND r.dst IS NULL
+                                   AND r.how IS NOT 'hidden')
                    AND NOT (f.lang = 'cpp' AND EXISTS (
                        SELECT 1 FROM idx.symbols o JOIN idx.edges e ON e.dst = o.sid
                        WHERE o.qualname_sid = sy.qualname_sid AND o.sid <> sy.sid
