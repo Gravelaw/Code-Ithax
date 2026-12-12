@@ -34,6 +34,9 @@ export type BlockResult = {
   // A C++ crash run again with the sanitizers (ADR-68): when true, `error` holds the sanitizer's type,
   // message and report (as `traceback`), traced like a raise.
   sanitized?: boolean | null;
+  // Why a crash run again with the sanitizers gave no report, when `sanitized` is false (ADR-68): its
+  // build failed, it went over a limit, or it printed none. A clause in lower case.
+  sanitize_note?: string | null;
 };
 
 type Inputs = {
@@ -152,7 +155,11 @@ export function RunResult({ r, timeout, memory }: { r: BlockResult; timeout: num
         </p>
       )}
       {r.status === "crashed" && r.sanitized === false && (
-        <p className="cx-faint">It was run again with the sanitizers, which gave no report.</p>
+        <p className="cx-faint">
+          {r.sanitize_note
+            ? `It was run again with the sanitizers, which gave no report: ${r.sanitize_note}.`
+            : "It was run again with the sanitizers, which gave no report."}
+        </p>
       )}
       {r.build && <Out label="Build output" text={r.build} />}
       {r.value && <Out label="Value" text={r.value.repr} />}
@@ -171,7 +178,8 @@ export function RunResult({ r, timeout, memory }: { r: BlockResult; timeout: num
         </p>
       )}
       {r.stdout && <Out label="Output" text={r.stdout} />}
-      {r.stderr && <Out label="Error output" text={r.stderr} />}
+      {/* A sanitized crash's error output is its report, shown above already. */}
+      {r.stderr && !(r.sanitized && r.stderr === r.error?.traceback) && <Out label="Error output" text={r.stderr} />}
     </section>
   );
 }
