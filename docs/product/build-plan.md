@@ -160,9 +160,11 @@ combined graph and code view in the browser app (ADPT-06, #97).
 6. Done: graph changes between two versions (HIST-06; ADR-56): edges added and removed, read
    from the files that differ, `GET /history/graph`, MCP `graph_changes`; with the #206 minor (the
    walked count read inside the caller's snapshot).
-7. In review: the #208 minors (ADR-56 addendum): imports match a module by its whole path or below a
+7. Done (#210): the #208 minors (ADR-56 addendum): imports match a module by its whole path or below a
    source root (Python only); committed symbolic links are no files. With the frontend's
-   graph-change view (#211), the Phase 3 history work is then done.
+   graph-change view (#211), the Phase 3 history work is done.
+8. In review: the #210 minors (ADR-56 addendum 2): import bindings matched by the index's module rule
+   (package roots) and only within the referring file's language.
 
 **Frontend lane** (restarted by the owner)
 

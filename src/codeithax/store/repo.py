@@ -1045,6 +1045,15 @@ class Store:
         )
         return [(str(r[0]), int(r[1]), int(r[2])) for r in rows]
 
+    def module_files(self, lang: str) -> list[tuple[str, int, int]]:
+        """``module_symbols`` on the read connection, for request-time callers (no writer lock)."""
+        rows = self._read(
+            """SELECT p.s, sy.sid, f.id FROM idx.symbols sy JOIN idx.files f ON f.id=sy.file_id
+               JOIN idx.strs p ON p.id=f.path_sid WHERE f.lang=? AND sy.kind=?""",
+            (lang, int(SymbolKind.MODULE)),
+        )
+        return [(str(r[0]), int(r[1]), int(r[2])) for r in rows]
+
     def symbol_in_module(self, module_sid: int, qualname: str) -> int | None:
         """sid of a top-level-or-nested symbol by qualname in the same file as a module symbol."""
         row = _first(
