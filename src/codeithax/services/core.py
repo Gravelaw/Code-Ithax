@@ -205,26 +205,27 @@ class Services:
             self.workspaces.attach(ws)
             self._watch(ws)
             raise CodeIthaxError("conflict", "a job of this workspace did not stop within 30 s; try again")
-        with ws.index_lock:  # a watcher pass still running finishes first
-            ws.closed = True
-            ws.store.close()
+        left: list[str] = []
         try:
-            for name in ("index.db", "index.db-wal", "index.db-shm"):
-                (ws.data_dir / name).unlink(missing_ok=True)
-        finally:
-            ws.lock.release()
+            with ws.index_lock:  # a watcher pass still running finishes first
+                ws.closed = True
+                ws.store.close()
+            try:
+                for name in ("index.db", "index.db-wal", "index.db-shm"):
+                    (ws.data_dir / name).unlink(missing_ok=True)
+            finally:
+                ws.lock.release()
+            if purge:  # after the owner lock is released (Windows cannot delete a locked, open file), while
+                # the registry still refuses to open the folder again, so no new store is deleted under it
+                shutil.rmtree(ws.data_dir, onexc=lambda _f, path, _e: left.append(path))
+        finally:  # whatever failed, the folder can be opened again and its jobs run
+            self.workspaces.closed(wid)
             self.jobs.resume_workspace(wid)
-        if purge:  # after the owner lock is released: Windows cannot delete a locked, open file
-            left: list[str] = []
-            shutil.rmtree(ws.data_dir, onexc=lambda _f, path, _e: left.append(path))
-            if left:
-                self.bus.publish("workspace.closed", wid, purged=False)
-                raise CodeIthaxError(
-                    "conflict",
-                    "the workspace was closed but some of its data could not be deleted",
-                    {"left": left[:20]},
-                )
-        self.bus.publish("workspace.closed", wid, purged=purge)
+        self.bus.publish("workspace.closed", wid, purged=purge and not left)
+        if left:
+            raise CodeIthaxError(
+                "conflict", "the workspace was closed but some of its data could not be deleted", {"left": left[:20]}
+            )
 
     def workspace_settings(self, wid: str) -> dict[str, Any]:
         """Per-user settings (ADR-71). Commands are read only here: the CLI sets them (ADR-30, ADR-36)."""
@@ -1539,9 +1540,14 @@ class Services:
         author: str = "",
         tag: str = "",
         path_prefix: str = "",
+        limit: int | None = None,
+        offset: int = 0,
     ) -> dict[str, Any]:
-        """Notes, newest first, narrowed by symbol, status, anchor state, author, tag and folder."""
-        return notes.listing(self.workspaces.get(wid), symbol_id, status, state, author, tag, path_prefix)
+        """Notes, newest first, narrowed by symbol, status, anchor state, author, tag and folder; one page
+        with limit and offset (limit 0 gives the total alone)."""
+        return notes.listing(
+            self.workspaces.get(wid), symbol_id, status, state, author, tag, path_prefix, limit, offset
+        )
 
     def add_note(
         self, wid: str, symbol_id: str, body: str, tags: list[str] | None = None, author: str = "",

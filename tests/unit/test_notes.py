@@ -238,6 +238,16 @@ async def test_notes_over_rest_and_mcp(tmp_path: Path, services: Services) -> No
         assert (r.json()["block_path"], r.json()["block_lines"]) == (None, None)
         assert c.patch(f"/api/v1/ws/{wid}/notes/{bid}", json=missing, headers=auth).status_code == 404
         assert c.delete(f"/api/v1/ws/{wid}/notes/{bid}", headers=auth).status_code == 204
+        # one page, or the count alone (the rail's open-notes badge)
+        ids = [
+            c.post(f"/api/v1/ws/{wid}/notes", json={"symbol_id": weigh, "body": f"n{i}"}, headers=auth).json()["id"]
+            for i in range(3)
+        ]
+        url = f"/api/v1/ws/{wid}/notes"
+        assert c.get(url, params={"status": "open", "limit": 0}, headers=auth).json() == {"items": [], "total": 3}
+        page = c.get(url, params={"limit": 2, "offset": 1}, headers=auth).json()
+        assert [n["id"] for n in page["items"]] == ids[::-1][1:3] and page["total"] == 3
+        assert c.get(url, params={"limit": -1}, headers=auth).status_code == 400
 
     services.add_note(wid, weigh, "For agents", ["a"])
     res = await build_mcp(LocalBackend(services)).call_tool("list_notes", {"workspace": wid, "tag": "a"})

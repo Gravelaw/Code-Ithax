@@ -204,6 +204,21 @@ def _text(lines: list[bytes], occ: Occurrence, encoding: int) -> str:
     return line[column(line, occ.start, encoding) : column(line, occ.end, encoding)].decode("utf-8", "replace")
 
 
+def _package(symbol: str) -> tuple[str, str, str] | None:
+    """The manager, name and version of a global symbol (``<scheme> <manager> <name> <version> <descriptors>``)."""
+    if symbol.startswith("local "):
+        return None
+    parts = symbol.split(" ", 4)
+    return (parts[1], parts[2], parts[3]) if len(parts) == 5 else None
+
+
+def _continues(above: bytes, line: bytes) -> bool:
+    """Whether a line continues the expression above it: it starts with ``.`` or ``?.``, maybe after
+    closing brackets (``obj\n    .method()``, ``q(\n  x,\n).filter()``), or the line above ends in ``.``
+    or a backslash."""
+    return line.lstrip().lstrip(b")]}").lstrip().startswith((b".", b"?.")) or above.rstrip().endswith((b".", b"\\"))
+
+
 def _callable(symbol: str, read: bool) -> bool:
     """A call names a function, method or type (``().``, ``#``); a read also a term (``.``). Locals and
     parameters are never targets of the index's edges."""
@@ -225,6 +240,9 @@ class Definitions:
                     self._at[occ.symbol] = (doc, occ)
         self._read = read_file
         self._lines: dict[str, list[bytes] | None] = {}
+        # The packages the index's own documents define symbols in: the project (scip-python's
+        # `codeithax-workspace 0`, scip-typescript's package.json name and version).
+        self._own = {pkg for sym in self._at if (pkg := _package(sym)) is not None}
 
     def lines(self, path: str) -> list[bytes] | None:
         if path not in self._lines:
@@ -234,6 +252,11 @@ class Definitions:
 
     def defines(self, symbol: str) -> bool:
         return symbol in self._at
+
+    def own(self, symbol: str) -> bool:
+        """Whether a symbol belongs to the project's own package, defined in the index or not (a file
+        the indexer left out): such a site was not looked at."""
+        return _package(symbol) in self._own
 
     def of(self, symbol: str) -> tuple[str, int, str] | None:
         got = self._at.get(symbol)
@@ -259,6 +282,8 @@ def resolve(doc: Document, data: bytes, sites: list[Site], defs: Definitions) ->
     for site in sites:
         row = site.line - 1
         for r in range(row, row + _LOOK_AHEAD + 1):
+            if r > row and not (0 < r < len(lines) and _continues(lines[r - 1], lines[r])):
+                continue  # a later line holds the site's name only when it continues the expression
             hits = sorted(
                 (col, o) for col, o in by_line.get(r, ()) if (r > row or col >= site.col)
                 and _text(lines, o, doc.encoding) == site.name
@@ -279,9 +304,10 @@ def resolve(doc: Document, data: bytes, sites: list[Site], defs: Definitions) ->
         if target is not None:
             answers.append(Answer(site.ref_id, *target))
             checked.add(site.ref_id)
-        elif hit.symbol.startswith("local ") or not defs.defines(hit.symbol):
+        elif hit.symbol.startswith("local ") or not (defs.defines(hit.symbol) or defs.own(hit.symbol)):
             # A local, or a symbol defined outside the project (a package, the standard library): the
-            # indexer did look, and the call goes nowhere in the project. A project symbol it defines but
-            # whose file cannot be read is not an answer either way.
+            # indexer did look, and the call goes nowhere in the project. A symbol of the project's own
+            # package that the index does not define (a file it left out) was not looked at. A project
+            # symbol it defines but whose file cannot be read is not an answer either way.
             checked.add(site.ref_id)
     return answers, checked

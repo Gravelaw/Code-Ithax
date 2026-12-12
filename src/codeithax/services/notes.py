@@ -238,8 +238,13 @@ def listing(
     author: str = "",
     tag: str = "",
     path_prefix: str = "",
+    limit: int | None = None,
+    offset: int = 0,
 ) -> dict[str, Any]:
-    """Notes, newest first, narrowed by symbol, status, anchor state, author, tag and folder (NOTE-06)."""
+    """Notes, newest first, narrowed by symbol, status, anchor state, author, tag and folder (NOTE-06);
+    one page of them with ``limit`` and ``offset`` (``limit=0``: the count alone). ``total`` counts all."""
+    if (limit is not None and limit < 0) or offset < 0:
+        raise CodeIthaxError("bad_request", "limit and offset must not be negative")
     if status and status not in STATUSES:
         raise CodeIthaxError("bad_request", "status must be open or resolved")
     if state and state not in STATES:
@@ -251,7 +256,8 @@ def listing(
         for n in ws.store.notes(base, status, state, author, tag)
         if under(n["anchor_symbol"] or "", prefix) and (not block or (n["anchor_block"] or {}).get("path") == block)
     ]
-    return {"items": items, "total": len(items)}
+    page = items[offset:] if limit is None else items[offset : offset + limit]
+    return {"items": page, "total": len(items)}
 
 
 def _there_all_along(peers: dict[str, bytes | None], sid: str, body: bytes | None) -> bool:

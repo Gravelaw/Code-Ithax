@@ -2630,7 +2630,7 @@ an object handed to a framework (a test reporter's `onTestResult`).
     whose sites in the file SCIP looked at and none confirmed is disputed. A lower tier never replaces a
     higher static tier's answer: Jedi, running after a later index pass, keeps a ref's SCIP evidence
     (and counts it confirmed when it names the same target).
-  - The job's result lists the indexers that ran (`langs`), their errors, the missing programs
+  - The job's result lists the indexers that ran (`langs`), their errors (also an index whose documents match no indexed file), the missing programs
     (`missing`), files upgraded, calls and reads confirmed, edges disputed and files skipped. It fails
     (cause `environment`) only when every indexer asked for is missing, and with cause `user_code` when
     none gave an index for another reason.
@@ -2640,6 +2640,13 @@ an object handed to a framework (a test reporter's `onTestResult`).
   now: scip-clang for C++ (a binary download, no Windows build; clangd lookups come with the on-demand
   LSP tier), a nightly schedule, installing the indexers, per-subproject runs in monorepos (one run
   from the workspace root), and an MCP tool for the job (the spec's tool list does not name one).
+- Addendum (2026-12-12, the PR 259 minors): a site is placed on a later line only when that line
+  continues its expression (it starts with `.` or `?.`, maybe after closing brackets, or the line above
+  ends in `.` or a backslash; argument lines in between are passed over), so
+  a same-name occurrence on another statement is no longer taken for it. A symbol of the project's own
+  package (the package the index's own definitions are in: `codeithax-workspace 0` for scip-python, the
+  `package.json` name and version for scip-typescript) that the index does not define (a file the
+  indexer left out) is neither an answer nor looked at, so the edge it would have disputed stays.
 
 ## ADR-71 Workspace settings over HTTP hold no command; forgetting a workspace keeps its user data
 
@@ -2676,3 +2683,11 @@ an object handed to a framework (a test reporter's `onTestResult`).
   to type. Ruled out: run-on-save and per-test-coverage switches until there is behaviour behind them,
   per-framework test commands (the adapters build their own command lines), and skip patterns in
   `state.db` (`IgnoreRules` is built from the root alone, in places with no store).
+- Addendum (2026-12-12, the PR 261 minors): a request that found the workspace just before it was
+  forgotten gets `not_found` from its store, never an error from a closed connection. When forgetting
+  gives up on a job that does not stop, the workspace's other jobs are no longer asked to stop. Until the
+  deletion (and a purge) ends, this server refuses to open the folder again (409), so a purge never
+  deletes a store it has just opened; another server process is not held off. A `!` skip line takes back
+  only what an ignore file left out: built-in and dot folders stay out, a deeper `.gitignore` still wins,
+  and a file inside an excluded folder needs its folder taken back first. `scip_at` looks for SCIP
+  evidence file by file (the `(file_id, resolver)` index), never through every piece of evidence.
