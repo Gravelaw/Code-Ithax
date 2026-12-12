@@ -1920,7 +1920,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
   (same symbol and inputs, which the job's result now carries). The test imports the block's top-level
   name from its module (named from its source root, as the harness imports it), calls it with the
   case's inputs as Python literals (a method on an instance built from `init_args` and `init_kwargs`; a
-  static or class method, told by its decorators, on the class; a coroutine through `asyncio.run`), and
+  static or class method, told by its decorators, on the class; a property read, not called; a
+  coroutine through `asyncio.run`), and
   checks the value the run returned when it was JSON, or the name of the type it raised in the call;
   with no run, only that the call returns. It is returned as text, and with `write` created at `path`
   (default `tests/test_<module>_<name>_<case>.py`), a `test_*.py` file inside the workspace, never over a

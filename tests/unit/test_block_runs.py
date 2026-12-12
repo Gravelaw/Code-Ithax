@@ -48,6 +48,10 @@ class Cart:
         return [1, 2]
 
     @property
+    def size(self):
+        return 3
+
+    @property
     def boom(self):
         raise KeyError("no boom")
 
@@ -301,6 +305,21 @@ def test_rest_routes_for_blocks(project: Path, services: Services) -> None:
         assert c.get(f"/api/v1/ws/{wid}/jobs/{job}").json()["result"]["value"]["json"] == 3.0
         assert c.delete(f"/api/v1/ws/{wid}/blocks/cases/{case['id']}").status_code == 204
         assert "blocks.run" in c.get("/api/v1/hello").json()["capabilities"]
+        # #217 review: the export route, without a body, with write and a run, and over an existing file
+        case = c.post(
+            f"/api/v1/ws/{wid}/blocks/cases", json={"symbol_id": sid, "name": "two", "inputs": {"args": [[2]]}}
+        )
+        cid = case.json()["id"]
+        job = c.post(f"/api/v1/ws/{wid}/blocks/run", json={"symbol_id": sid, "case_id": cid}).json()["job_id"]
+        services.jobs.wait(job, timeout=60)
+        r = c.post(f"/api/v1/ws/{wid}/blocks/cases/{cid}/export")
+        assert r.status_code == 200 and r.json()["written"] is False and "    total([2])\n" in r.json()["text"]
+        r = c.post(f"/api/v1/ws/{wid}/blocks/cases/{cid}/export", json={"job_id": job, "write": True})
+        assert r.json()["written"] and (project / r.json()["path"]).read_text() == r.json()["text"]
+        assert "    assert total([2]) == 3.0\n" in r.json()["text"]
+        r = c.post(f"/api/v1/ws/{wid}/blocks/cases/{cid}/export", json={"job_id": job, "write": True})
+        assert r.status_code == 409 and r.json()["code"] == "conflict"
+        assert c.post(f"/api/v1/ws/{wid}/blocks/cases/nope/export").status_code == 404
 
 
 def test_size_caps_hold(project: Path, services: Services) -> None:
@@ -366,6 +385,14 @@ def test_a_case_turns_into_a_pytest_file(project: Path, services: Services) -> N
     assert "    Cart(owner='ann').greet('hi')\n" in services.export_block_case(wid, greet["id"])["text"]
     later = services.add_block_case(wid, "py:src/shop/cart.py:Cart.later", "x", {"init_args": ["x"]})
     assert "asyncio.run(Cart('x').later())" in services.export_block_case(wid, later["id"])["text"]
+    size = services.add_block_case(wid, "py:src/shop/cart.py:Cart.size", "s", {"init_args": ["x"]})
+    run_size = services.start_block_run(wid, size["symbol_id"], case_id=size["id"])["job_id"]
+    services.jobs.wait(run_size, timeout=60)
+    sized = services.export_block_case(wid, size["id"], run_size, path="tests/test_size.py", write=True)
+    assert "    assert Cart('x').size == 3\n" in sized["text"]  # #217 review: a property is read, not called
+    bad = services.add_block_case(wid, "py:src/shop/cart.py:Cart.size", "args", {"args": [1]})
+    with pytest.raises(CodeIthaxError, match="property takes no"):
+        services.export_block_case(wid, bad["id"])
     zero = services.add_block_case(wid, "py:src/shop/cart.py:Cart.zero", "z", {})
     assert "    Cart.zero()\n" in services.export_block_case(wid, zero["id"])["text"]
     broken = services.add_block_case(wid, "py:src/shop/cart.py:broken", "three", {"args": [3]})
@@ -386,10 +413,11 @@ def test_a_case_turns_into_a_pytest_file(project: Path, services: Services) -> N
         [
             "pytest:tests/test_cart_total_two_items.py::test_total_two_items",
             "pytest:tests/test_raises.py::test_broken_three",
+            "pytest:tests/test_size.py::test_size_s",
         ],
     )["job_id"]
     services.jobs.wait(ran, timeout=120)
-    assert services.job_status(wid, ran)["result"]["counts"]["passed"] == 2
+    assert services.job_status(wid, ran)["result"]["counts"]["passed"] == 3
 
 
 def test_runs_end_when_answered_and_keep_no_secrets(project: Path, services: Services) -> None:

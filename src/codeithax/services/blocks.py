@@ -143,9 +143,9 @@ def _call_text(args: list[Any], kwargs: dict[str, Any]) -> str:
     return ", ".join(parts)
 
 
-def _shape(ws: Workspace, sym: SymbolRow) -> tuple[bool, bool]:
-    """Whether the definition is async, and whether it is a static or class method, read from its
-    decorators and ``def`` line in the file now."""
+def _shape(ws: Workspace, sym: SymbolRow) -> tuple[bool, bool, bool]:
+    """Whether the definition is async, whether it is a static or class method, and whether it is a
+    property (read, not called), from its decorators and ``def`` line in the file now."""
     lines = (ws.root / sym.path).read_text("utf-8", "replace").splitlines()
     i = sym.start_line - 1
     while i > 0 and lines[i - 1].strip().startswith("@"):  # decorators above the reported first line
@@ -156,7 +156,8 @@ def _shape(ws: Workspace, sym: SymbolRow) -> tuple[bool, bool]:
         if re.match(r"(async\s+)?def\b", line.strip()):
             break
     static = any(re.match(r"@(staticmethod|classmethod)\b", h) for h in head)
-    return bool(head) and head[-1].startswith("async"), static
+    prop = any(re.match(r"@(\w+\.)*(property|cached_property)\b", h) for h in head)
+    return bool(head) and head[-1].startswith("async"), static, prop
 
 
 def _expected(ws: Workspace, case: dict[str, Any], job_id: str) -> dict[str, Any]:
@@ -181,13 +182,17 @@ def export_case(ws: Workspace, case_id: str, job_id: str | None, path: str | Non
     sym, method = target(ws, case["symbol_id"])
     module, _ = module_of(ws.root / sym.path)
     top, *rest = sym.qualname.split(".")
-    is_async, static = _shape(ws, sym)
+    is_async, static, prop = _shape(ws, sym)
     given = case["inputs"]
     owner = ".".join([top, *rest[:-1]])
     if method and not static:
         owner += f"({_call_text(given.get('init_args', []), given.get('init_kwargs', {}))})"
     call = f"{owner}.{rest[-1]}" if method else top
-    call += f"({_call_text(given.get('args', []), given.get('kwargs', {}))})"
+    if prop and method:  # the harness reads a property; arguments have nowhere to go
+        if given.get("args") or given.get("kwargs"):
+            raise CodeIthaxError("bad_request", "a property takes no args or kwargs")
+    else:
+        call += f"({_call_text(given.get('args', []), given.get('kwargs', {}))})"
     if is_async:
         call = f"asyncio.run({call})"
     expect = _expected(ws, case, job_id) if job_id else {}
