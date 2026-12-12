@@ -2074,6 +2074,38 @@ history is slow, so it cannot be redone on every request, and it must not run th
   the extension. Gutter marks, commands, the Testing view, notes as comment threads and MCP
   registration come next on this connection (build plan); panels wait for the views in ui-core.
 
+## ADR-62 A failed or cancelled job is retried as a new job through the start it came from
+
+- Status: accepted (2026-12-12). Builds on ADR-18 (trust), ADR-37 and ADR-58 (agent policy) and the
+  Phase 0 job runner (NFR-06: "Crashed jobs can be retried"; build plan, Phase 0).
+- Problem: a job that failed (a crash, a stopped server, a lost environment) or was cancelled could only
+  be started again by asking for it from scratch, and a block run's limits were not even kept with it.
+  The `jobs` table already had an `attempt` column that nothing wrote. A retry must not become a way
+  around the checks the first start made: trust, test IDs, the block's symbol and inputs, the agent policy.
+- Decision:
+  - `POST /ws/{ws}/jobs/{id}/retry` takes a job in state `failed` or `cancelled` (one a stopped server
+    left, which startup marks `failed`, included) and starts a new job of the same type with the
+    `params` it was started with, by calling the same service start as the first time (`index`,
+    `precise`, `tests.discover`, `tests.run` and `tests.coverage` with their `test_ids`, `history.walk`
+    with its `limit`, `blocks.run` with its `symbol_id`, inputs and both limits). Every check of that
+    start runs again. A block run is retried with the inputs that ran, not its case as it is now. Any
+    other state is `conflict` (409); an unknown type is `bad_request`.
+  - The new job's `attempt` is the old one's plus one, set by `JobManager.attempt(n)` (a context
+    variable read when the job is created), so a type that runs one at a time and hands back the job
+    already running leaves that job's attempt alone. The answer is `{job_id, retry_of}`. A job is
+    retried once: its result gains `retried_by` (the new job), and a second retry of it (a second click or
+    tab) is `conflict`, so the same work never runs twice from one failure; the retry is retried instead. `started_by` is `user`: only the user retries, over REST, so an agent's earlier run
+    is retried as the user's own act, as if the user had asked for it.
+  - Job reads are unchanged: `params` are read only for the retry (`Store.job_params`), so a block run's
+    inputs are not added to every job read. `blocks.run` jobs now keep `timeout_s` and `max_rss_mb` in
+    their params; older ones retry with the default limits. No schema change.
+- Consequences: one call starts a failed index pass, test run, coverage run, history walk or block run
+  again; the job list shows how many tries a piece of work took. Rules out: automatic retries (a job
+  that fails for a reason in the project would fail again, and a test or block run runs project code,
+  which needs the user's act each time), retrying a job that is running or finished, and a retry over
+  MCP for now: an agent starts the work again through its own gated tool, so the policy still asks. The
+  web app's Retry button on the job list is the frontend's.
+
 ## ADR-63 A C++ block runs as a generated stub built from its own file with the file's flags
 
 - Status: accepted (2026-12-12). Extends ADR-57 and ADR-59 to C++ (RUN-01, RUN-03, RUN-04; Phase 4).

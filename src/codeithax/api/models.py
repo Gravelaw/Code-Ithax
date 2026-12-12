@@ -589,6 +589,11 @@ class AgentRunOut(BaseModel):
     detail: str | None = None
 
 
+class JobRetryOut(BaseModel):
+    job_id: str  # the new job (or the one of its type already running, which keeps its own attempt)
+    retry_of: str  # the failed or cancelled job it starts again
+
+
 class LinkedSymbolOut(SymbolOut):
     link_confidence: Literal["high", "medium", "low"]
     link_types: list[Literal["static", "naming", "coverage"]]

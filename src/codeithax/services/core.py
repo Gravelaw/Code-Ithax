@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from collections import Counter
 from dataclasses import asdict
 from pathlib import Path, PurePosixPath
@@ -89,6 +90,7 @@ class Services:
         self.precise = precise  # after each index pass, upgrade changed files' Python calls with Jedi (IDX-07)
         self._watchers: dict[str, Watcher] = {}
         self._closing = False
+        self._retry_lock = threading.Lock()  # one retry of a job at a time, so a job is retried once
 
     def close(self) -> None:
         self._closing = True  # a watcher pass still waiting for the index lock then does nothing
@@ -335,6 +337,55 @@ class Services:
     def cancel_job(self, wid: str, job_id: str) -> dict[str, Any]:
         self.workspaces.get(wid)
         return {"cancelled": self.jobs.cancel(job_id)}
+
+    RETRYABLE_STATES = ("failed", "cancelled")
+
+    def retry_job(self, wid: str, job_id: str) -> dict[str, Any]:
+        """Start a failed or cancelled job again as a new job, attempt one higher, with what it was started
+        with (ADR-62; NFR-06). It goes through the same start as the first time, so trust, the test ids
+        and the block are checked again, and a job of a type that runs one at a time hands back the one
+        already running. A job is retried once: its result then names the new job (``retried_by``), and a
+        second retry of it is ``conflict``. The user asks for it (REST); the new job is ``started_by`` user."""
+        ws = self.workspaces.get(wid)
+        with self._retry_lock:
+            job = ws.store.get_job(job_id)
+            params = ws.store.job_params(job_id)
+            if job is None or params is None:
+                raise CodeIthaxError("not_found", f"no job {job_id!r}")
+            if job.state not in self.RETRYABLE_STATES:
+                raise CodeIthaxError(
+                    "conflict", f"job {job_id} is {job.state}: only a failed or cancelled job is retried"
+                )
+            if done := (job.result or {}).get("retried_by"):  # a second click or tab: retry the retry instead
+                raise CodeIthaxError("conflict", f"job {job_id} was retried already, as job {done}")
+            with self.jobs.attempt(job.attempt + 1):
+                started = self._restart(wid, job.type, params)
+            ws.store.update_job(job_id, result={**(job.result or {}), "retried_by": started["job_id"]})
+        return {**started, "retry_of": job_id}
+
+    def _restart(self, wid: str, job_type: str, params: dict[str, Any]) -> dict[str, Any]:
+        test_ids = params.get("test_ids")
+        if job_type == "index":
+            return self.start_index(wid)
+        if job_type == "precise":
+            return self.start_precise(wid)
+        if job_type == "tests.discover":
+            return self.start_test_discovery(wid)
+        if job_type == "tests.run":
+            return self.start_test_run(wid, test_ids)
+        if job_type == "tests.coverage":
+            return self.start_test_coverage(wid, test_ids)
+        if job_type == "history.walk":
+            return self.start_history_walk(wid, params.get("limit"))
+        if job_type == "blocks.run":  # the inputs that ran, not the case's inputs as they are now
+            return self.start_block_run(
+                wid,
+                str(params.get("symbol_id", "")),
+                params.get("inputs") or {},
+                timeout_s=params.get("timeout_s"),
+                max_rss_mb=params.get("max_rss_mb"),
+            )
+        raise CodeIthaxError("bad_request", f"a {job_type} job cannot be retried")
 
     # -- symbols -------------------------------------------------------------------
     @staticmethod
@@ -976,7 +1027,13 @@ class Services:
                 self.bus.publish("error.traced", ws.id, error=error["error_id"], repeated=error["repeated"])
             return out
 
-        params = {"symbol_id": symbol_id, "inputs": given, "case_id": case_id}
+        params = {
+            "symbol_id": symbol_id,
+            "inputs": given,
+            "case_id": case_id,
+            "timeout_s": lim.timeout_s,
+            "max_rss_mb": lim.max_rss_mb,
+        }
         return {"job_id": self.jobs.submit(ws.id, ws.store, "blocks.run", run, params, started_by, exclusive=False)}
 
     def list_block_cases(self, wid: str, symbol_id: str) -> dict[str, Any]:

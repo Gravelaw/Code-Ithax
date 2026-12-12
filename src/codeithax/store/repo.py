@@ -2136,12 +2136,21 @@ class Store:
         return [(str(r[0]), str(r[1]), int(r[2])) for r in rows]
 
     # ------------------------------------------------------------------ jobs (state.db)
-    def create_job(self, job_id: str, job_type: str, params: dict[str, Any], started_by: str) -> None:
+    def create_job(self, job_id: str, job_type: str, params: dict[str, Any], started_by: str, attempt: int = 1) -> None:
         with self.tx() as c:
             c.execute(
-                "INSERT INTO jobs(id, type, state, params, created_at, started_by) VALUES (?,?,?,?,?,?)",
-                (job_id, job_type, "queued", json.dumps(params), now(), started_by),
+                "INSERT INTO jobs(id, type, state, params, created_at, started_by, attempt) VALUES (?,?,?,?,?,?,?)",
+                (job_id, job_type, "queued", json.dumps(params), now(), started_by, attempt),
             )
+
+    def job_params(self, job_id: str) -> dict[str, Any] | None:
+        """What a job was started with, kept for a retry (ADR-62); None when there is no such job. Not on
+        ``JobRow``: job reads stay as they were, so a block run's inputs are not shown to every reader."""
+        row = _first(self._read("SELECT params FROM jobs WHERE id=?", (job_id,)))
+        if row is None:
+            return None
+        params = json.loads(row["params"] or "{}")
+        return params if isinstance(params, dict) else {}
 
     def update_job(self, job_id: str, **fields: Any) -> None:
         allowed = {"state", "progress", "detail", "started_at", "finished_at", "result", "attempt"}
