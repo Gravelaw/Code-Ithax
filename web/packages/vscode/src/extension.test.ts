@@ -628,7 +628,11 @@ describe("the extension", () => {
     const draft = new FakeThread(Uri.file("/proj/pkg/m.py"), new Range(3, 0, 3, 0), []);
     refuseNotes = true;
     await run("codeithax.notes.add", { thread: draft, text: "why?" });
-    expect([draft.disposed, fake.infos]).toEqual([false, ["Code-Ithax: the note was not added; its draft is kept."]]);
+    expect([draft.disposed, fake.infos, fake.clipboard]).toEqual([
+      false,
+      ["Code-Ithax: the note was not added; its text is on the clipboard."],
+      "why?",
+    ]);
     // The read that followed kept the note being edited and showed the new one.
     expect(thread.disposed).toBe(false);
     expect(comment.body).toBe("half typed");
@@ -642,6 +646,22 @@ describe("the extension", () => {
       ["n1", 1],
       ["n2", 1],
     ]);
+  });
+
+  it("keeps the threads of a file in a hidden tab current, and drops them when it closes", async () => {
+    await serverRuns();
+    const m = new FakeEditor(doc("/proj/pkg/m.py"), { active: new Position(0, 0) });
+    fake.editors = [m];
+    activate({ subscriptions: [] } as never);
+    await vi.waitFor(() => expect(live()).toHaveLength(1));
+    const first = live()[0] as FakeThread;
+    fake.editors = []; // another tab is in front: m.py is open but not in view
+    notes.push(note("n2", "f", "open"));
+    fake.save?.();
+    await vi.waitFor(() => expect(live().map((t) => t.comments[0]?.noteId)).toEqual(["n1", "n2"]), { timeout: 3000 });
+    expect(first.disposed).toBe(true);
+    fake.close?.({ uri: m.document.uri });
+    expect(live()).toEqual([]);
   });
 
   it("drops a note being edited when the server deleted it, and says so", async () => {
@@ -756,6 +776,15 @@ describe("the extension", () => {
     staleRunAt = "2026-12-01T00:00:00Z";
     deselected = ["tests/test_m.py::test_g"];
     await c?.resolveHandler?.();
+    c?.reported.splice(0);
+    await c?.runHandler?.({ include: file ? [file] : [] }, none);
+    expect(c?.reported.filter(([what]) => what !== "started")).toEqual([
+      ["passed", "w1\u0000tests/test_m.py::test_f"],
+      ["errored", "w1\u0000tests/test_m.py::test_g", "The run gave no result."],
+      ["end", ""],
+    ]);
+    // Another client ran test_g after the list was read: its result is not this run's either.
+    staleRunAt = "2026-12-05T00:00:00Z";
     c?.reported.splice(0);
     await c?.runHandler?.({ include: file ? [file] : [] }, none);
     expect(c?.reported.filter(([what]) => what !== "started")).toEqual([

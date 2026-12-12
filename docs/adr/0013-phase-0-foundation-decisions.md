@@ -2123,8 +2123,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
   publishes `note.updated` for each note added (by REST or an agent), edited or resolved or reopened,
   and `note.deleted` for each note deleted, besides the existing move, re-anchoring and sharing
   events. A note being edited keeps its thread and the text typed across a read (until it is saved,
-  cancelled, or the server deleted or moved it, which is said), and a new note the server refuses
-  keeps its draft. Show history opens the Explorer's History tab
+  cancelled, or the server deleted or moved it, which is said), and the text of a new note the server
+  refuses is put on the clipboard (VS Code may clear the reply box once the command returns). Show history opens the Explorer's History tab
   (`/explorer?symbol=…&tab=history`). Events come over `/api/v1/events` (ADR-19), opened
   only to a server the extension is already connected to (never starting one), signed in with the
   token in an `Authorization` header (Node's WebSocket takes headers; no Origin is sent, as for other
@@ -2135,6 +2135,55 @@ history is slow, so it cannot be redone on every request, and it must not run th
   cancels a job whose id came back after the stop; a test whose stored run did not change is reported
   as having no result. Rules out: notes polled on a timer, a socket that starts a server, and an old
   run's result shown as this run's.
+- Addendum 4 (#233 review minors): each folder's tests are read again just before its run starts, so a
+  run another client made after the list was read is not taken for this run's result. Threads of a file
+  open in a tab that is not in view are read again with the visible ones, and a file's threads are
+  dropped when it is closed.
+
+## ADR-61 Notebooks are indexed as Python through a virtual file of their code cells
+
+- Status: accepted (2026-12-12). NB-01, NB-02, NB-03, NB-07 (Phase 6). Builds on ADR-16 (symbol IDs and
+  `~N` suffixes), ADR-38 (history walker) and ADR-45 (note anchoring); the symbol ID form
+  `py:<path>:cell[<id>]` is the one the architecture fixed at G0.
+- Problem: a notebook is JSON, with code split across cells and mixed with IPython magics, shell lines,
+  outputs and execution counts. Its code calls project functions, and people want notes and history on
+  cells. Parsing the JSON as code finds nothing; parsing each cell alone loses names defined in one cell
+  and used in another; hashing the file makes every re-run a change.
+- Decision:
+  - `lang/notebook` (`NotebookAdapter`, globs `*.ipynb`, language `py`) reads the notebook with the
+    standard `json` module, not nbformat: only `cells`, each cell's `cell_type`, `id` and `source`, and
+    the kernel's language are read, so the dependency (and its jsonschema validation) buys nothing.
+    A file that is not JSON or has no `cells` list (format 3) is indexed as a module with one parse
+    error saying why; a notebook whose kernel language is not Python is indexed with no symbols.
+  - Its *virtual file* is the code cells' sources in file order, one after another (an empty cell keeps
+    one line). Every line of IPython syntax is blanked (`pass` when indented, so its block stays valid):
+    `%` and `!` lines, `x = !cmd` and `x = %magic`, and `obj?` help. A cell magic blanks its whole cell,
+    except `%%time`, `%%timeit`, `%%capture`, `%%prun` and `%%debug`, whose body is Python. Outputs,
+    execution counts and metadata are never in it. The Python adapter parses it, so every Python rule
+    applies; all of a notebook's symbols and edges have lines in the virtual file.
+  - Each code cell is a `cell` symbol, `cell[<id>]`, child of the module, by its nbformat cell ID (4.5
+    and later; one that does not match nbformat's pattern is not used); before 4.5, by 8 hex digits of
+    a hash of its source, so adding or moving other cells renames nothing. A repeated ID (a copied cell)
+    gets `~2`, `~3`. Definitions at a cell's top level become its children (`cell[<id>].load_data`),
+    numbered `~N` per cell, and the cell owns its top-level code's calls, reads and imports. A name
+    defined in several cells resolves, from a use, to the last definition above it, else the first
+    below it (medium confidence, as any local name): cells can run in any order. `%run file.py`,
+    `%run -m mod` and `%load file.py` of a path inside the workspace are import references to that
+    module (resolved like `import mod`).
+  - The server reads a notebook as its virtual file wherever it reads a file's lines for symbols
+    (`lang.notebook.source_text`): the source endpoint (`/source`, so the Code tab and clients see the
+    cells' code), note anchoring and its text, project health, and the history walker. A cell's line `n`
+    is virtual line `start_line + n - 1` of its cell symbol. History tracks `cell` symbols too.
+  - A notebook may be up to 20 MB (an adapter's `max_bytes`; others keep 2 MB), since plots in outputs
+    make them large and only the code is read. Pool workers name adapters by class, since two share `py`.
+  - `INDEX_SCHEMA_VERSION` 30: notebooks were not read before.
+- Consequences: calls from cells into project code are edges; notes on a cell or a symbol in a cell
+  stay on it while cells around it change (by cell ID), and in an old notebook follow an edited cell by
+  likeness of its code (ADR-45); re-running a notebook changes no symbol, body hash or history entry
+  (NB-07). Rules out: notebooks as test targets (spec), cell outputs in search or history, execution
+  order taken from execution counts, a block run of a cell (NB-08 is later), and notebooks in other
+  languages. Known limits: a line starting with `%` or `!` that continues an expression is blanked like
+  a magic; an unclosed bracket at a cell's end runs into the next cell, as in one file.
 
 ## ADR-62 A failed or cancelled job is retried as a new job through the start it came from
 

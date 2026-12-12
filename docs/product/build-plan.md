@@ -192,10 +192,12 @@ combined graph and code view in the browser app (ADPT-06, #97).
    #224 start lock.
 3. Done (#230): the Testing view and MCP registration (VSC-04, VSC-09; ADR-60 addendum 2), with the
    #226 minors.
-4. In review: notes as comment threads, kept current through the server's events (VSC-05; ADR-60
-   addendum 3), with the #230 minors. Next: notebooks (NB-01, -02, -03, -07; INDEX_SCHEMA_VERSION 30,
-   ADR-61), the Jupyter server extension's request forwarding, graph export (WS-03), the first-run
-   guide and MCP setup guides. Waiting: VS Code and JupyterLab panels (ui-core views, Phase 0 lane),
+4. Done (#233): notes as comment threads, kept current through the server's events (VSC-05; ADR-60
+   addendum 3), with the #230 minors.
+5. In review: notebooks indexed as Python through a virtual file of their code cells (NB-01, -02, -03,
+   -07; ADR-61; INDEX_SCHEMA_VERSION 30), with the #233 minors (ADR-60 addendum 4). Next: the Jupyter
+   server extension's request forwarding, graph export (WS-03), the first-run guide and MCP setup
+   guides. Waiting: VS Code and JupyterLab panels (ui-core views, Phase 0 lane),
    Marketplace pre-releases (owner), the performance pass and security review (after Phase 4).
 
 **Frontend lane** (restarted by the owner)
@@ -439,7 +441,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [ ] *In progress.* VS Code MCP server registration; remote setups (SSH, WSL, containers, Codespaces) (MCP: ADR-60 addendum 2; the extension runs on the workspace side, ADR-60). Open: remote setups checked end to end
 
-- [ ] NotebookAdapter: cells as symbols, magic handling, cross-cell resolution, cell-ID note anchors, cell history
+- [x] NotebookAdapter: cells as symbols, magic handling, cross-cell resolution, cell-ID note anchors, cell history (ADR-61)
 
 - [ ] Jupyter server extension (request forwarding) and JupyterLab frontend: side panel, cell toolbar, note markers, ui-core panels
 
