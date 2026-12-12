@@ -1,6 +1,6 @@
 import { type ReactNode, useContext } from "react";
 import { createPortal } from "react-dom";
-import { RailContext } from "../shell/Shell.tsx";
+import { RailContext } from "./chrome.ts";
 
 /** Main pane, an inspector (left out on screens that have none) and an optional rail list
  * (design/system/Screens.md, "The shell"). */

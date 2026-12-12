@@ -1,14 +1,14 @@
 import { createApiClient } from "@codeithax/api-client";
+import { applyEvent, useLive } from "@codeithax/ui-core/live.ts";
+import type { TestRow } from "@codeithax/ui-core/model.ts";
+import { groupTests, testName, testStatus } from "@codeithax/ui-core/views/Tests.tsx";
+import { lineRuns } from "@codeithax/ui-core/views/TestUnreached.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
-import { applyEvent, useLive } from "../live.ts";
-import type { TestRow } from "../model.ts";
-import { groupTests, testName, testStatus } from "./Tests.tsx";
-import { lineRuns } from "./TestUnreached.tsx";
 
 // Ids as the server stores them: `pytest:<node id>`, and `pytest:<file>` for a file that failed to collect.
 const row = (id: string, more: Partial<TestRow> = {}): TestRow => ({

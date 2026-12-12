@@ -343,9 +343,10 @@ class Services:
     def retry_job(self, wid: str, job_id: str) -> dict[str, Any]:
         """Start a failed or cancelled job again as a new job, attempt one higher, with what it was started
         with (ADR-62; NFR-06). It goes through the same start as the first time, so trust, the test ids
-        and the block are checked again, and a job of a type that runs one at a time hands back the one
-        already running. A job is retried once: its result then names the new job (``retried_by``), and a
-        second retry of it is ``conflict``. The user asks for it (REST); the new job is ``started_by`` user."""
+        and the block are checked again. While a job of a type that runs one at a time is running (the
+        start hands that one back) the retry is ``conflict`` and the failed job stays retryable. A job is
+        retried once: its result then names the new job (``retried_by``), and a second retry of it is
+        ``conflict``. The user asks for it (REST); the new job is ``started_by`` user."""
         ws = self.workspaces.get(wid)
         with self._retry_lock:
             job = ws.store.get_job(job_id)
@@ -358,8 +359,12 @@ class Services:
                 )
             if done := (job.result or {}).get("retried_by"):  # a second click or tab: retry the retry instead
                 raise CodeIthaxError("conflict", f"job {job_id} was retried already, as job {done}")
-            with self.jobs.attempt(job.attempt + 1):
+            with self.jobs.attempt(job.attempt + 1) as created:
                 started = self._restart(wid, job.type, params)
+            if started["job_id"] not in created:  # one of its type is running (or still ending): not this work
+                raise CodeIthaxError(
+                    "conflict", f"a {job.type} job is running (job {started['job_id']}): retry once it has ended"
+                )
             ws.store.update_job(job_id, result={**(job.result or {}), "retried_by": started["job_id"]})
         return {**started, "retry_of": job_id}
 

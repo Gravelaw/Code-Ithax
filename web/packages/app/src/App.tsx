@@ -1,7 +1,7 @@
 import type { ApiClient, SocketLike } from "@codeithax/api-client";
+import { ApiContext, EventsContext } from "@codeithax/ui-core/api.tsx";
 import { type RouterHistory, RouterProvider } from "@tanstack/react-router";
 import { useState } from "react";
-import { ApiContext, EventsContext } from "./api.tsx";
 import { makeRouter } from "./router.tsx";
 
 /** `events`: "browser" opens the real WebSocket; a function gives tests a fake; omitted, no stream. */
