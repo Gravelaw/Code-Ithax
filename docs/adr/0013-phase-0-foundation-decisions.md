@@ -1826,7 +1826,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
     their new ID on the old side, so a renamed function's unchanged calls do not show as removed and
     added.
   - Served as `GET /history/graph?from_rev=&to_rev=&prefix=&limit=` (1 to 5000 edges) and MCP
-    `graph_changes`.
+    `graph_changes`. The comparison holds no store snapshot (its read lock would stall other reads while
+    git is read and files parsed); it reads the index only for paths and names.
 - Consequences: resolution by name uses today's index, so a target that was renamed since, or whose
   name is shared, shows by name only; calls resolved through imports in the index (medium confidence)
   are not reproduced here. Rules out: storing per-commit graphs, a graph diff over the whole repository

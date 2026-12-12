@@ -389,6 +389,8 @@ def graph_changes(
         )
         changed: list[tuple[str, bytes | None, bytes | None]] = []
         for rel in paths:
+            if len(changed) > MAX_GRAPH_FILES:
+                break  # one past the cap is enough to say truncated; nothing more is read
             # Absent on a side is an empty side; there but not read (too large, binary, a link) leaves the
             # file out, so its edges are not taken for added or removed. A file with the same blob id on both
             # sides is not read at all.

@@ -204,6 +204,7 @@ def test_moves_ignored_files_submodules_failures_and_the_file_cap(
             "app/calc.py": moved.replace("def other", "from mover import total\n\n\ndef other"),
             "app/mover.py": "from lib import helper\n\n\ndef total(a, b):\n    return helper(a) + b\n",
             "app/skip/x.py": "def z():\n    return 1\n",
+            "app/zz.py": "def zz():\n    return 0\n",  # a third changed file, with no edges
         },
     )
     index = r.repo.index
@@ -228,10 +229,22 @@ def test_moves_ignored_files_submodules_failures_and_the_file_cap(
     real = history.edges_of
     monkeypatch.setattr(history, "edges_of", lambda rel, src, ad: None if rel == "mover.py" else real(rel, src, ad))
     failed = services.graph_changes(wid, "HEAD~2", "HEAD")
-    assert failed["files"] == 1 and not any(e["source"].startswith("py:mover.py") for e in failed["added"])
+    assert failed["files"] == 2 and not any(e["source"].startswith("py:mover.py") for e in failed["added"])
+    monkeypatch.setattr(history, "edges_of", real)
     monkeypatch.setattr(history, "MAX_GRAPH_FILES", 1)
+    reads: list[str] = []
+    open_real = history.open_source
+
+    def counting(root: Path) -> source.GitSource:
+        src = open_real(root)
+        blob = src.blob
+        src.blob = lambda oid: reads.append(oid) or blob(oid)  # type: ignore[method-assign]
+        return src
+
+    monkeypatch.setattr(history, "open_source", counting)
     capped = services.graph_changes(wid, "HEAD~2", "HEAD")
     assert capped["files"] == 1 and capped["truncated"]
+    assert len(reads) == 3  # calc.py's two blobs and mover.py's one; zz.py, past one over the cap, is not read
 
 
 def test_qualified_names_are_not_resolved_by_name_alone(tmp_path: Path, services: Services) -> None:
@@ -245,3 +258,34 @@ def test_qualified_names_are_not_resolved_by_name_alone(tmp_path: Path, services
         ("py:a.py:f", "calls", None, "json.dumps", None),  # #208 review: it took util.dumps
         ("py:a.py:f", "calls", None, "self_dumps", None),
     ]
+
+
+def test_a_comparison_does_not_hold_the_stores_read_lock(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r = Repo(tmp_path)
+    r.commit("first", {"lib.py": HELP, "calc.py": CALC})
+    r.commit("second", {"calc.py": CALC.replace("helper(a) + b", "a + b")})
+    wid = _index(services, tmp_path)
+    store = services.workspaces.get(wid).store
+    inside, go_on = threading.Event(), threading.Event()
+    real = history.edges_of
+
+    def slow(rel: str, src: bytes, ad: Any) -> Any:
+        inside.set()
+        go_on.wait(10)
+        return real(rel, src, ad)
+
+    monkeypatch.setattr(history, "edges_of", slow)
+    t = threading.Thread(target=services.graph_changes, args=(wid,))
+    t.start()
+    assert inside.wait(10)
+    done = threading.Event()
+    reader = threading.Thread(target=lambda: (store.walked_count(), done.set()))
+    reader.start()
+    try:
+        assert done.wait(5)  # #208 review: a read waited for the whole comparison
+    finally:
+        go_on.set()
+        t.join()
+        reader.join()
