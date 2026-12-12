@@ -314,13 +314,20 @@ def test_an_import_matches_its_module_exactly_or_below_a_source_root(tmp_path: P
     r = Repo(tmp_path)
     nested = "def loads(x):\n    return x\n"
     util = "def helper(x):\n    return x\n"
-    r.commit("first", {"mypkg/utils/json.py": nested, "src/pkg/util.py": util, "a.py": "def f(o):\n    return 1\n"})
-    a = "from json import loads\nfrom pkg.util import helper\n\n\ndef f(o):\n    return loads(o) + helper(o)\n"
+    files = {"mypkg/utils/json.py": nested, "src/pkg/__init__.py": "", "src/pkg/util.py": util}
+    # a package under a folder that is no source root is named from its package root, as the index does
+    files |= {"backend/myapp/__init__.py": "", "backend/myapp/models.py": "class Model:\n    pass\n"}
+    r.commit("first", {**files, "a.py": "def f(o):\n    return 1\n"})
+    a = (
+        "from json import loads\nfrom pkg.util import helper\nfrom myapp.models import Model\n\n\n"
+        "def f(o):\n    return loads(o) + helper(o) + Model()\n"
+    )
     r.commit("second", {"a.py": a})
     wid = _index(services, tmp_path)
     calls = [e for e in services.graph_changes(wid)["added"] if e["kind"] == "calls"]
     assert [(e["name"], e["target"], e["resolved"]) for e in calls] == [
         ("loads", None, None),  # #208 review: mypkg/utils/json.py is not the json the import names
+        ("Model", "py:backend/myapp/models.py:Model", "import"),  # #210 review: myapp is a package root
         ("helper", "py:src/pkg/util.py:helper", "import"),  # pkg.util below the src/ source root
     ]
 
@@ -387,3 +394,32 @@ def test_javascript_imports_match_the_whole_path_never_below_a_source_root(tmp_p
         ("helper", None, None),  # #210 review
         ("near", "ts:web/near.ts:near", "import"),  # ./web/near is web/near.ts, the whole path
     ]
+
+
+def test_import_bindings_stay_within_their_language(tmp_path: Path, services: Services) -> None:
+    r = Repo(tmp_path)
+    py = "def helper(x):\n    return x\n"
+    ts = "export function near(x) { return x; }\n"
+    r.commit(
+        "first",
+        {
+            "pkg/__init__.py": "",
+            "pkg/util.py": py,
+            "web/near.ts": ts,
+            "a.py": "x = 1\n",
+            "b.ts": "export const k = 1;\n",
+        },
+    )
+    r.commit(
+        "second",
+        {
+            "a.py": "from web.near import near\n\n\ndef f(o):\n    return near(o)\n",
+            "b.ts": 'import { helper } from "pkg/util";\nexport function g(o: number) { return helper(o); }\n',
+        },
+    )
+    wid = _index(services, tmp_path)
+    calls = sorted(
+        (e["name"], e["target"], e["resolved"]) for e in services.graph_changes(wid)["added"] if e["kind"] == "calls"
+    )
+    # #210 review: a Python import never names a TypeScript file, nor the other way round
+    assert calls == [("helper", None, None), ("near", None, None)]
