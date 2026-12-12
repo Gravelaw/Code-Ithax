@@ -15,6 +15,7 @@ import pytest
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.trust import set_trusted
 from codeithax.runner import cpp_blocks
+from codeithax.runner.jobs import JobFailed
 from codeithax.runner.limits import Limits, RunResult
 from codeithax.services.blocks import _overload_key
 from codeithax.services.core import Services
@@ -503,6 +504,50 @@ def test_a_stop_during_the_projects_build_is_a_stop(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(blocks_service, "cpp_build", lambda root, opts: (_ for _ in ()).throw(RuntimeError("bad")))
     got = blocks_service._with_project_code(ws, ctx, None, None, alone)  # type: ignore[arg-type]
     assert got["status"] == "build_failed" and got["build"].endswith("failed: bad"), got
+    # #247 review: a build program that cannot start is the environment's fault, as no compiler is
+    gone = RuntimeError(f"{blocks_service.CANNOT_START}: no such program")
+    monkeypatch.setattr(blocks_service, "cpp_build", lambda root, opts: (_ for _ in ()).throw(gone))
+    with pytest.raises(JobFailed) as failed:
+        blocks_service._with_project_code(ws, ctx, None, None, alone)  # type: ignore[arg-type]
+    assert failed.value.cause == "environment"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="fake programs are shell scripts")
+def test_the_archiver_of_the_compilers_toolchain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#247 review: the ``ar`` beside the compiler with its prefix, else ``ar`` or ``llvm-ar`` on PATH;
+    none is a LookupError (a job failure, ``environment``)."""
+
+    def program(folder: Path, name: str) -> Path:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text("#!/bin/sh\n")
+        (folder / name).chmod(0o755)
+        return folder / name
+
+    cross, path = tmp_path / "cross", tmp_path / "path"
+    path.mkdir()
+    monkeypatch.setattr(cpp_blocks, "safe_env", lambda extra=None: {"PATH": str(path)})
+    mingw = program(cross, "x86_64-w64-mingw32-g++")
+    arm = program(cross, "aarch64-linux-gnu-g++-12")
+    assert cpp_blocks.archiver(str(mingw)) is None and cpp_blocks.archiver("c++") is None
+    llvm = program(path, "llvm-ar")
+    assert cpp_blocks.archiver("clang++-17") == str(llvm)
+    plain = program(path, "ar")
+    assert cpp_blocks.archiver(str(mingw)) == str(plain)  # no prefixed one: ar on PATH
+    assert cpp_blocks.archiver("g++") == str(plain)
+    prefixed = program(cross, "x86_64-w64-mingw32-ar")
+    assert cpp_blocks.archiver(str(mingw)) == str(prefixed)
+    assert cpp_blocks.archiver(str(arm)) == str(plain)
+    aarch = program(cross, "aarch64-linux-gnu-ar")
+    assert cpp_blocks.archiver(str(arm)) == str(aarch)
+    # beside the compiler before PATH, for an unprefixed one too
+    near = program(cross, "ar")
+    assert cpp_blocks.archiver(str(program(cross, "clang++"))) == str(near)
+
+    monkeypatch.setattr(cpp_blocks, "archiver", lambda compiler: None)
+    monkeypatch.setattr(cpp_blocks, "build_command", lambda root, file: (["c++"], tmp_path))
+    block = cpp_blocks.CppBlock(tmp_path / "f.cpp", "f", "int f()", False, False)
+    with pytest.raises(LookupError, match="needs ar"):
+        cpp_blocks.run_cpp_block(tmp_path, block, Limits(), code=cpp_blocks.ProjectCode([], [], [tmp_path / "o.o"]))
 
 
 def test_a_stop_while_archiving_is_a_stop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

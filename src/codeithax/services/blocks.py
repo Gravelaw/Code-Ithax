@@ -33,6 +33,7 @@ from codeithax.services import js_export
 from codeithax.services.testing import NO_PYTHON, _check_trust
 from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import SymbolRow, now
+from codeithax.tests_sub.cpp.build import CANNOT_START
 from codeithax.tests_sub.cpp.build import build as cpp_build
 from codeithax.tests_sub.js.common import RunnerMissing, bin_argv, package_json, uses
 from codeithax.tests_sub.js.runners import Jest, Vitest
@@ -530,6 +531,8 @@ def _with_project_code(
     try:
         ran = cpp_build(ws.root, RunOptions(cancelled=ctx.cancelled))
     except RuntimeError as e:
+        if str(e).startswith(CANNOT_START):  # the build program is not there: the environment (#247 review)
+            raise JobFailed(str(e), "environment") from e
         if ctx.cancelled():  # a stop while the project builds is a stop, as during the stub's build (#247 review)
             return {"status": "stopped", "stdout": "", "stderr": "", "duration_ms": 0, "exit_code": None}
         return {**alone, "build": f"{alone['build']}\nthe project's build, run to link its code, failed: {e}"}

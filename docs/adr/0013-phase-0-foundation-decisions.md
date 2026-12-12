@@ -2457,7 +2457,7 @@ history is slow, so it cannot be redone on every request, and it must not run th
     archive of every other object, then the libraries again for what those need (a linker reads each
     archive once). A static library target links nothing. Unused sections are still dropped. The answer
     has `linked`, the number of objects offered. A stop while the project builds answers `stopped`.
-  - No `ar` is a job failure (`environment`), like no compiler. No compilation database, or no object
+  - No `ar`, or a build program that cannot start, is a job failure (`environment`), like no compiler. No compilation database, or no object
     beside the block's own, leaves the first answer as it was.
 - Consequences: a block that calls other files of a CMake project (or one whose compilation database
   names its outputs) runs against the code as it is now built, with the target's external libraries.
