@@ -1,11 +1,11 @@
 import { createApiClient } from "@codeithax/api-client";
+import type { Bookmark } from "@codeithax/ui-core/views/bookmarks/BookmarkParts.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
-import type { Bookmark } from "./bookmarks/BookmarkParts.tsx";
 
 const mark = (id: string, over: Partial<Bookmark> = {}): Bookmark => ({
   id,

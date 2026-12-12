@@ -1,12 +1,12 @@
 import { createApiClient } from "@codeithax/api-client";
+import type { Suspects, TracedError } from "@codeithax/ui-core/views/Errors.tsx";
+import type { ErrorGraph } from "@codeithax/ui-core/views/errors/pathLayout.ts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App.tsx";
-import type { Suspects, TracedError } from "./Errors.tsx";
-import type { ErrorGraph } from "./errors/pathLayout.ts";
 
 const TRACE = `Traceback (most recent call last):
   File "/s/main.py", line 9, in main

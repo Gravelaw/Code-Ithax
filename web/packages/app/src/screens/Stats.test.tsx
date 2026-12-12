@@ -1,16 +1,16 @@
 import { createApiClient } from "@codeithax/api-client";
+import { ApiContext } from "@codeithax/ui-core/api.tsx";
+import { HEALTH_LIMIT, HealthStats } from "@codeithax/ui-core/views/HealthStats.tsx";
+import { HOTSPOT_LIMIT } from "@codeithax/ui-core/views/HotspotStats.tsx";
+import { shareSeries } from "@codeithax/ui-core/views/Stats.tsx";
+import { sparkPath, TREND_LIMIT } from "@codeithax/ui-core/views/StatsTrend.tsx";
+import { TestStats } from "@codeithax/ui-core/views/TestStats.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
-import { ApiContext } from "../api.tsx";
-import { HEALTH_LIMIT, HealthStats } from "./HealthStats.tsx";
-import { HOTSPOT_LIMIT } from "./HotspotStats.tsx";
-import { shareSeries } from "./Stats.tsx";
-import { sparkPath, TREND_LIMIT } from "./StatsTrend.tsx";
-import { TestStats } from "./TestStats.tsx";
 
 const lang = (l: string, code: number, share: number) => ({
   lang: l,

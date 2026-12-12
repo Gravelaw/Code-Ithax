@@ -1,9 +1,10 @@
 import { ApiError } from "@codeithax/api-client";
+import { EventsContext, useApi, useHello } from "@codeithax/ui-core/api.tsx";
+import { jobWords, useLiveEvents, useWorkspaceLive, watchWords } from "@codeithax/ui-core/live.ts";
+import { paletteKey, RailContext } from "@codeithax/ui-core/views/chrome.ts";
+import { useWorkspace } from "@codeithax/ui-core/workspace.ts";
 import { Link, Outlet } from "@tanstack/react-router";
-import { createContext, useContext, useEffect, useState } from "react";
-import { EventsContext, useApi, useHello } from "../api.tsx";
-import { jobWords, useLiveEvents, useWorkspaceLive, watchWords } from "../live.ts";
-import { useWorkspace } from "../workspace.ts";
+import { useContext, useEffect, useState } from "react";
 import { Approvals } from "./Approvals.tsx";
 import { CommandPalette } from "./CommandPalette.tsx";
 import "./shell.css";
@@ -21,17 +22,6 @@ const NAV = [
   { to: "/stats", label: "Project stats" },
   { to: "/index-status", label: "Index status" },
 ] as const;
-
-const platform =
-  typeof navigator === "undefined"
-    ? ""
-    : ((navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform ??
-      navigator.userAgent);
-const isMac = /Mac|iPhone|iPad/i.test(platform);
-export const paletteKey = isMac ? "⌘K" : "Ctrl K";
-
-/** Where a screen puts its own list in the navigation rail (the Explorer's file tree). */
-export const RailContext = createContext<HTMLElement | null>(null);
 
 /** The app shell: top bar, navigation rail, the screen's panes and the status line. */
 export function Shell() {

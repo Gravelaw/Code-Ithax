@@ -345,7 +345,7 @@ shipped as plain DOM.
 
 **Decision.**
 - The Overview draws the capped module graph as SVG with a small layered layout of our own
-  (`web/packages/app/src/screens/overview/layout.ts`): dependencies point left to right, cycles are drawn
+  (`web/packages/ui-core/src/views/overview/layout.ts`): dependencies point left to right, cycles are drawn
   as back edges, and a folder drills down to its files. The layout runs on the main thread; it ranks
   nodes in one topological pass, linear in nodes and edges.
 - The call tree stays a DOM tree.
@@ -380,7 +380,7 @@ level 3) puts callers on the left, callees on the right and each symbol inside i
 
 **Decision.**
 - The Focus graph is drawn as SVG by a layout of our own
-  (`web/packages/app/src/screens/explorer/focus/layout.ts`): a symbol's column is its signed distance
+  (`web/packages/ui-core/src/views/explorer/focus/layout.ts`): a symbol's column is its signed distance
   from the focus (negative for what reaches it, positive for what it reaches, the nearer side and then
   the callee side on a tie), and inside a column symbols sit in file boxes sorted by path and name. The
   server walks edges both ways at every step, so it also returns symbols with no directed path to or

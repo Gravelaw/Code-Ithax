@@ -19,7 +19,7 @@ feature is built") and `design/system/Screens.md`:
 - It covers Python, which NumbatUI leaves out.
 - It shows each use's confidence and resolver, and marks disputed calls.
 
-**Built:** `web/packages/app/src/screens/explorer/CodeSnippets.tsx` (#97).
+**Built:** `web/packages/ui-core/src/views/explorer/CodeSnippets.tsx` (#97).
 
 **Left:**
 - Move it into `ui-core`.
