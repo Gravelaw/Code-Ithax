@@ -2455,7 +2455,10 @@ history is slow, so it cannot be redone on every request, and it must not run th
     `LINK_LIBRARIES` of its link statement in `build.ninja` (Ninja), keeping `-l`, `-L`, `-pthread`,
     `-Wl,-rpath,`, `-framework <name>` and library files (`.a`, `.so`, `.dylib`, `.lib`), then an
     archive of every other object, then the libraries again for what those need (a linker reads each
-    archive once). A static library target links nothing. Unused sections are still dropped. The answer
+    archive once; on GNU toolchains the archives and libraries are one `--start-group` ... `--end-group`
+    group, read until nothing new is found, so a library function that calls back into the block's own
+    target links, #247 review). A static library target links nothing: its own libraries are on its
+    users' link lines, which are not read. Unused sections are still dropped. The answer
     has `linked`, the number of objects offered. A stop while the project builds answers `stopped`.
   - No `ar`, or a build program that cannot start, is a job failure (`environment`), like no compiler. No compilation database, or no object
     beside the block's own, leaves the first answer as it was.
@@ -2465,8 +2468,12 @@ history is slow, so it cannot be redone on every request, and it must not run th
   external libraries do not), shared-library targets whose code the stub would need to load at run
   time from the build folder (an rpath in the target's flags is kept, others are not), a needed member
   that also defines `main` (a duplicate `main` link error), a symbol that neither the block's target nor
-  its libraries define and two other targets do (the first in the compilation database is taken), MSVC, and sanitizer traces. Same limits as
+  its libraries define and two other targets do (the first in the compilation database is taken),
+  external libraries of a block in a static library target (they are named only where it is used), MSVC, and sanitizer traces. Same limits as
   ADR-57: not a sandbox, and the build is the project's own code, run only in a trusted workspace.
+  The project's build runs under the build's own limits (ADR-36: an hour, 16,384 MB), not the run's
+  `timeout_s` and `max_rss_mb`, which bound only the block's call; a run can be stopped while it builds
+  (#247 review).
 
 ## ADR-67 The focus and module graphs are exported as JSON, GraphML, DOT and Mermaid text
 
@@ -2496,3 +2503,29 @@ history is slow, so it cannot be redone on every request, and it must not run th
   SVG can be saved by the frontend), exporting the whole symbol graph, node styles (labels and colours,
   ADR-48) in exports, which wait for saved views to be shared through git.
 
+## ADR-68 A C++ block that crashes is run again built with the sanitizers, and their report is its error
+
+- Status: accepted (2026-12-12). Extends ADR-63 (RUN-04, RUN-03; Phase 4) and uses ADR-50's sanitizer
+  parser (TRACE-02, TRACE-03). Lifts ADR-63's "no stack trace for a crash" limit.
+- Problem: a C++ block that crashes (a null dereference, a bad cast, an out-of-bounds write that hits
+  unmapped memory) answers `crashed` with an exit code and nothing more, so the user cannot see where
+  it went wrong, and the crash is not traced to a symbol as a Python or JavaScript raise is.
+- Decision:
+  - When a C++ run ends `crashed` (not on Windows, where MinGW has no sanitizer runtime), the stub is
+    built again with `-fsanitize=address,undefined -fno-omit-frame-pointer
+    -fno-sanitize-recover=undefined` (the same flags, objects and libraries otherwise, ADR-63, ADR-66)
+    and run once more under the same limits, with `ASAN_OPTIONS=detect_leaks=0:abort_on_error=0:
+    symbolize=1:allocator_may_return_null=1` and `UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:
+    symbolize=1` (leaks are not errors of a call). Not after a stop.
+  - The report on stderr loses the frames of the stub and its helper header, so its stack ends in the
+    block's own code. When ADR-50's parser finds a sanitizer report in it, the answer stays `crashed`
+    and gains `error` (phase `call`, type such as `AddressSanitizer: SEGV` or `UndefinedBehaviorSanitizer:
+    load of null pointer of type 'int'`, the message, and the report as `traceback`), `stderr` is the
+    sanitized run's, and `sanitized` is true; the error is traced (stored, frames mapped to symbols,
+    `error_id`) as a raise is. When the sanitized build fails (no sanitizer runtime for the compiler) or
+    its run shows no report, the first answer stands with `sanitized` false.
+- Consequences: a crash points at the line and symbol of the block's code that caused it, and joins the
+  project's traced errors. It costs one more build and run, for crashes only. Ruled out, for now:
+  memory errors that do not crash an unsanitized run (they are only found if they crash; running every
+  block sanitized doubles each build), sanitizers on Windows and MSVC, MemorySanitizer and
+  ThreadSanitizer, and stack traces for exceptions that are raised (`raised` keeps type and `what()`).

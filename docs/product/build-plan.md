@@ -428,7 +428,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] JS and TS block runner: plain Node for `.js`, `.mjs`, `.cjs` and type-stripped `.ts` (ADR-59); in a project with Vitest or Jest, a scratch test in that runner, for `.tsx`, `.jsx`, DOM code, aliases and TypeScript that needs a transform (ADR-64)
 
-- [ ] *In progress.* C++ block runner. Done: a generated stub built from the block's own file with its compilation-database flags (ADR-63); linking against the project's built objects and its target's libraries for blocks that call other files (ADR-66). Open: sanitizer reports for crashes
+- [x] C++ block runner: a generated stub built from the block's own file with its compilation-database flags (ADR-63); linking against the project's built objects and its target's libraries for blocks that call other files (ADR-66); sanitizer reports for crashes (ADR-68)
 
 - [ ] SCIP jobs for Python, TypeScript and C++; edge upgrade and dispute rules
 
