@@ -220,7 +220,7 @@ def test_blocks_run_functions_and_methods_with_json_inputs(project: Path, servic
 
     with pytest.raises(CodeIthaxError, match="inside another function"):
         services.start_block_run(wid, "py:src/shop/cart.py:outer.inner")
-    with pytest.raises(CodeIthaxError, match="only a Python function"):
+    with pytest.raises(CodeIthaxError, match="only a Python, JavaScript or TypeScript function"):
         services.start_block_run(wid, "py:src/shop/cart.py:Cart")
     with pytest.raises(CodeIthaxError) as e:
         services.start_block_run(wid, "py:src/shop/cart.py:nope")
@@ -294,7 +294,7 @@ def test_named_cases_are_saved_and_run(project: Path, services: Services) -> Non
         services.start_block_run(wid, "py:src/shop/cart.py:opaque", case_id=case["id"])
     with pytest.raises(CodeIthaxError, match="needs a name"):
         services.add_block_case(wid, sid, "  ", {})
-    with pytest.raises(CodeIthaxError, match="only a Python function"):
+    with pytest.raises(CodeIthaxError, match="only a Python, JavaScript or TypeScript function"):
         services.add_block_case(wid, "py:src/shop/cart.py:Cart", "x", {})
     services.delete_block_case(wid, case["id"])
     assert services.list_block_cases(wid, sid)["items"] == []

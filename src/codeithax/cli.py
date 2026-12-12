@@ -271,6 +271,11 @@ def cmd_policy(args: argparse.Namespace) -> int:
     except CodeIthaxError as e:
         print(e.detail)
         return 2
+    if args.choice == "allow" and args.tool == "run_block":  # ADR-58: say what the user just turned on
+        print(
+            "warning: agents may now call any function in this folder with any arguments, without asking",
+            file=sys.stderr,
+        )
     print(json.dumps({"folder": str(folder.resolve()), **{t: policy_for(folder, t) for t in GATED_TOOLS}}))
     return 0
 

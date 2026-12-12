@@ -968,7 +968,7 @@ class Services:
                 raise CodeIthaxError("bad_request", "give inputs or the case of this symbol, not both")
             inputs = case["inputs"]
         given, lim = blocks.inputs(inputs), blocks.limits(timeout_s, max_rss_mb)
-        blocks.target(ws, symbol_id)
+        blocks.check(ws, symbol_id, given)
 
         def run(ctx: JobContext) -> dict[str, Any]:
             out = blocks.run(ws, ctx, symbol_id, given, lim)
@@ -1132,7 +1132,7 @@ class Services:
                 raise CodeIthaxError("bad_request", "give inputs or the case of this symbol, not both")
             inputs = case["inputs"]
         given, lim = blocks.inputs(inputs), blocks.limits(timeout_s, max_rss_mb)
-        blocks.target(ws, symbol_id)
+        blocks.check(ws, symbol_id, given)
         request = {
             "symbol_id": symbol_id, "inputs": given, "timeout_s": lim.timeout_s, "max_rss_mb": lim.max_rss_mb,
         }  # fmt: skip
