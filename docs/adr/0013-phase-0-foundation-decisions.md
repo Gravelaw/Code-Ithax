@@ -2517,7 +2517,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
     built again with `-fsanitize=address,undefined -fno-omit-frame-pointer
     -fno-sanitize-recover=undefined` (the same flags, objects and libraries otherwise, ADR-63, ADR-66)
     and run once more under the same limits, with `ASAN_OPTIONS=detect_leaks=0:abort_on_error=0:
-    symbolize=1:allocator_may_return_null=1` and `UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:
+    symbolize=1:allocator_may_return_null=1:quarantine_size_mb=16` (a small free quarantine, so the
+    sanitized run's memory stays near the first run's under the same limit) and `UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:
     symbolize=1` (leaks are not errors of a call). Not after a stop.
   - The report on stderr loses the frames of the stub and its helper header, so its stack ends in the
     block's own code. When ADR-50's parser finds a sanitizer report in it, the answer stays `crashed`
@@ -2525,8 +2526,9 @@ history is slow, so it cannot be redone on every request, and it must not run th
     load of null pointer of type 'int'`, the message, and the report as `traceback`), `stderr` is the
     sanitized run's, and `sanitized` is true; the error is traced (stored, frames mapped to symbols,
     `error_id`) as a raise is. When the sanitized build fails (no sanitizer runtime for the compiler) or
-    its run shows no report, the first answer stands with `sanitized` false; a stop during the
-    sanitized build or run answers `stopped`.
+    its run shows no report, the first answer stands with `sanitized` false and `sanitize_note` says
+    why (the sanitized build failed, the sanitized run went over the memory or time limit, or it printed
+    no report; #249 review); a stop during the sanitized build or run answers `stopped`.
 - Consequences: a crash points at the line and symbol of the block's code that caused it, and joins the
   project's traced errors. It costs one more build and run, for crashes only, and the block's code runs
   twice: what it did before the crash (files written, requests sent) is done again by the sanitized

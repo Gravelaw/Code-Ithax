@@ -334,7 +334,7 @@ def _same(folder: Path, arg: str, file: Path) -> bool:
 # report and its stack; leaks are not errors of the call.
 SANITIZE_FLAGS = ["-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=undefined"]
 SANITIZE_ENV = {
-    "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=0:symbolize=1:allocator_may_return_null=1",
+    "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=0:symbolize=1:allocator_may_return_null=1:quarantine_size_mb=16",
     "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1:symbolize=1",
 }
 _LINK_ERROR = re.compile(r"undefined reference to|undefined symbol|Undefined symbols for architecture")
