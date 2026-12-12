@@ -246,12 +246,20 @@ export function activate(context: vscode.ExtensionContext): void {
 
   /** Opens the browser app's page for the symbol at the cursor (until panels come, VSC-06). */
   async function openPage(view: "graph" | "history" | "impact"): Promise<void> {
-    const url = await ask(async (client, server) => {
+    const outcome = await ask(async (client, server) => {
       const found = await symbolAtCursor(client);
-      return found ? server.pageUrl(symbolPage(view, found.symbol.id)) : null;
+      if (!found) return { say: "put the cursor in an indexed symbol first." };
+      // The browser app shows the server's first workspace; another folder's page would be wrong.
+      const first = (await client.GET("/api/v1/ws")).data?.[0];
+      if (first && first.id !== found.ws) {
+        return {
+          say: `the browser app shows ${first.name}, not this folder. Pages for other folders come with the editor panels.`,
+        };
+      }
+      return { url: server.pageUrl(symbolPage(view, found.symbol.id)) };
     });
-    if (url) await vscode.env.openExternal(vscode.Uri.parse(url, true));
-    else void vscode.window.showInformationMessage("Code-Ithax: put the cursor in an indexed symbol first.");
+    if (outcome?.url) await vscode.env.openExternal(vscode.Uri.parse(outcome.url, true));
+    else if (outcome?.say) void vscode.window.showInformationMessage(`Code-Ithax: ${outcome.say}`);
   }
 
   /** Runs the tests linked to the symbol at the cursor, then repaints the gutter with their results. */
@@ -269,9 +277,11 @@ export function activate(context: vscode.ExtensionContext): void {
         body: { test_ids: tests.map((t) => t.id) },
       });
       const job = started.data?.job_id;
-      if (typeof job === "string") await connection.waitForJob(client, ws, job);
+      const state = typeof job === "string" ? await connection.waitForJob(client, ws, job) : "failed";
       refreshAll();
-      return `Ran ${tests.length === 1 ? "1 test" : `${tests.length} tests`} for ${symbol.name}.`;
+      const count = tests.length === 1 ? "1 test" : `${tests.length} tests`;
+      if (state === "done") return `Ran ${count} for ${symbol.name}.`;
+      return `The run of ${count} for ${symbol.name} ${state === "cancelled" ? "was cancelled" : "failed"}; see Index status or Tests in the browser app.`;
     });
     if (outcome) void vscode.window.showInformationMessage(`Code-Ithax: ${outcome}`);
   }
@@ -291,6 +301,9 @@ export function activate(context: vscode.ExtensionContext): void {
     ),
     vscode.commands.registerCommand("codeithax.runTests", runTests),
     vscode.window.onDidChangeActiveTextEditor((editor) => editor && void paint(editor)),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("codeithax.gutter") || e.affectsConfiguration("codeithax.codeLens")) refreshAll();
+    }),
     ...Object.values(marks),
     // The server re-indexes a saved file within a second (IDX-06); ask for fresh lenses after that,
     // once for a burst of saves.

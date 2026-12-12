@@ -93,6 +93,7 @@ export const fake = {
   decorationTypes: 0,
   status: { text: "", tooltip: "" as string | undefined },
   save: null as null | (() => void),
+  configChanged: null as null | ((section: string) => void),
   reset(): void {
     this.folders = [];
     this.settings = {};
@@ -107,6 +108,7 @@ export const fake = {
     this.active = undefined;
     this.decorationTypes = 0;
     this.save = null;
+    this.configChanged = null;
     EventEmitter.all = [];
   },
 };
@@ -120,6 +122,10 @@ export const workspace = {
       get: <T>(key: string, fallback: T): T => (key in fake.settings ? (fake.settings[key] as T) : fallback),
       inspect: <T>(key: string) => ({ globalValue: fake.userSettings[key] as T | undefined }),
     };
+  },
+  onDidChangeConfiguration: (listener: (e: { affectsConfiguration: (section: string) => boolean }) => void) => {
+    fake.configChanged = (section: string) => listener({ affectsConfiguration: (s) => section.startsWith(s) });
+    return { dispose() {} };
   },
   onDidSaveTextDocument: (listener: () => void) => {
     fake.save = listener;

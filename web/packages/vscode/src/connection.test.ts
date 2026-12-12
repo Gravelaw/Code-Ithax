@@ -115,6 +115,21 @@ describe("Connection", () => {
     expect(start).toHaveBeenCalledTimes(1);
   });
 
+  it("lets one of two windows take over a stale lock", async () => {
+    await writeFile(join(dir, "server.start.lock"), "1");
+    const old = new Date(Date.now() - 60_000);
+    await utimes(join(dir, "server.start.lock"), old, old);
+    const { fetch } = fakeServer();
+    const start = vi.fn(async () => {});
+    let ticks = 0;
+    const sleep = async () => {
+      if (++ticks === 6) await running();
+    };
+    const opts = { discoveryFile: file, startCommand: () => ["codeithax"], start, fetch, sleep };
+    await Promise.all([new Connection(opts).connect(), new Connection(opts).connect()]);
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
   it("ignores a discovery file left by a server that is gone", async () => {
     await writeFile(file, JSON.stringify({ pid: 1, port: 4999, token: "tok", version: "0.9" }));
     const { fetch } = fakeServer();

@@ -1,4 +1,4 @@
-import { mkdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { type ApiClient, createApiClient } from "@codeithax/api-client";
 import { type Discovery, readDiscovery } from "./discovery.ts";
@@ -55,7 +55,15 @@ async function takeLock(path: string, staleMs: number): Promise<boolean> {
         () => Number.POSITIVE_INFINITY,
       );
       if (age < staleMs) return false;
-      await rm(path, { force: true });
+      // Take the stale lock over by moving it aside under a name of our own: of two windows that saw
+      // it stale, only one rename succeeds, so the other cannot remove a lock just taken.
+      const aside = `${path}.${process.pid}.${Date.now()}.stale`;
+      try {
+        await rename(path, aside);
+      } catch {
+        return false;
+      }
+      await rm(aside, { force: true });
     }
   }
   return false;

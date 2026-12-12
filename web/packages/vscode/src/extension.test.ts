@@ -44,6 +44,7 @@ function server(url: URL, request: Request): Response | Promise<Response> {
     case "/api/v1/hello":
       return json({ version: "0.9", api_version: "1.0" });
     case "/api/v1/ws":
+      if (request.method === "GET") return json([{ id: firstWs, name: firstWs === "w1" ? "proj" : "other" }]);
       if (refuseOpen)
         return json({ status: 409, code: "conflict", detail: "another Code-Ithax server owns this workspace" }, 409);
       return json({ id: "w1", name: "proj", root: "/proj", trusted: false, watch: "on", counts: {} });
@@ -80,7 +81,7 @@ function server(url: URL, request: Request): Response | Promise<Response> {
         return json({ job_id: "j2" });
       });
     case "/api/v1/ws/w1/jobs/j2":
-      return json({ state: "done" });
+      return json({ state: runState });
     case "/api/v1/ws/w1/definition":
       expect([q.get("path"), q.get("line"), q.get("column")]).toEqual(["pkg/a.py", "9", "6"]);
       return json({
@@ -101,11 +102,15 @@ function server(url: URL, request: Request): Response | Promise<Response> {
 let runtime: string;
 let refuseOpen = false;
 let ran: string[] = [];
+let firstWs = "w1";
+let runState = "done";
 let indexed = 0;
 let token = "tok";
 beforeEach(async () => {
   refuseOpen = false;
   ran = [];
+  firstWs = "w1";
+  runState = "done";
   indexed = 0;
   token = "tok";
   fake.reset();
@@ -270,12 +275,14 @@ describe("the extension", () => {
     expect(notes.map((n) => [n.range.start.line, n.renderOptions.after.contentText])).toEqual([[8, "1 note"]]);
   });
 
-  it("clears the gutter when it is turned off", async () => {
+  it("clears the gutter as soon as it is turned off", async () => {
     await serverRuns();
-    fake.settings["gutter.enabled"] = false;
     const editor = new FakeEditor(doc("/proj/pkg/m.py"), { active: new Position(0, 0) });
     fake.editors = [editor];
     activate({ subscriptions: [] } as never);
+    await vi.waitFor(() => expect(editor.marks.get("failing")).toHaveLength(1));
+    fake.settings["gutter.enabled"] = false;
+    fake.configChanged?.("codeithax.gutter.enabled");
     await vi.waitFor(() => expect(editor.marks.get("failing")).toEqual([]));
   });
 
@@ -295,6 +302,25 @@ describe("the extension", () => {
     await fake.commands.get("codeithax.show.impact")?.();
     expect(fake.opened).toHaveLength(1);
     expect(fake.infos).toEqual(["Code-Ithax: put the cursor in an indexed symbol first."]);
+  });
+
+  it("does not open another project's page in the browser app", async () => {
+    await serverRuns();
+    firstWs = "w0";
+    fake.active = new FakeEditor(doc("/proj/pkg/a.py", "😀 = f()"), { active: new Position(8, 6) });
+    activate({ subscriptions: [] } as never);
+    await fake.commands.get("codeithax.show.graph")?.();
+    expect(fake.opened).toEqual([]);
+    expect(fake.infos[0]).toMatch(/^Code-Ithax: the browser app shows other, not this folder\./);
+  });
+
+  it("says when a test run failed", async () => {
+    await serverRuns();
+    runState = "failed";
+    fake.active = new FakeEditor(doc("/proj/pkg/a.py", "😀 = f()"), { active: new Position(8, 6) });
+    activate({ subscriptions: [] } as never);
+    await fake.commands.get("codeithax.runTests")?.();
+    expect(fake.infos[0]).toMatch(/^Code-Ithax: The run of 1 test for f failed;/);
   });
 
   it("runs the tests linked to the symbol at the cursor and waits for them", async () => {
