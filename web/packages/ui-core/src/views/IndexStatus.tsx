@@ -17,6 +17,7 @@ import { jobWords, useLiveJob, useWorkspaceLive, watchWords } from "../live.ts";
 import type { FileItem, FileStatus } from "../model.ts";
 import { useWorkspace } from "../workspace.ts";
 import { OpenInEditor } from "./explorer/OpenInEditor.tsx";
+import { JobRetry } from "./JobRetry.tsx";
 import { useJobRun } from "./jobs.ts";
 import "./index-status.css";
 import { Panes } from "./Panes.tsx";
@@ -101,6 +102,7 @@ function WorkspaceActions({ ws }: { ws: string }) {
           {reindex.error}
         </p>
       )}
+      <JobRetry run={reindex} />
       {hello.data?.capabilities?.includes("index.precise") && (
         <>
           <p className="cx-reading">Jedi checks each Python call and marks the ones it confirms as high confidence.</p>
@@ -120,6 +122,7 @@ function WorkspaceActions({ ws }: { ws: string }) {
               {precise.error}
             </p>
           )}
+          <JobRetry run={precise} />
         </>
       )}
     </div>
