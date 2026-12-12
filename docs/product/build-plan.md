@@ -184,6 +184,16 @@ combined graph and code view in the browser app (ADPT-06, #97).
     Next: linking a block that needs other files against the project's built target, sanitizer traces
     for crashes, then the project's Vitest or Jest route for `.tsx`, DOM code and TypeScript transforms.
 
+**Phase 5 and 6 lane** (parallel to the others; tasks that need neither Phase 4's block runner nor the ui-core views)
+
+1. In review: the VS Code extension's connection (discovery file, headless start, API version check),
+   CodeLens and hovers (VSC-01, VSC-02; ADR-60); `/outline` nests every symbol of the file.
+2. Next: gutter marks, commands, the Testing view, notes as comment threads, MCP registration
+   (VSC-03, -04, -05, -07, -09). Then notebooks (NB-01, -02, -03, -07; INDEX_SCHEMA_VERSION 30,
+   ADR-61), the Jupyter server extension's request forwarding, graph export (WS-03), the first-run
+   guide and MCP setup guides. Waiting: VS Code and JupyterLab panels (ui-core views, Phase 0 lane),
+   Marketplace pre-releases (owner), the performance pass and security review (after Phase 4).
+
 **Frontend lane** (restarted by the owner)
 
 1. The Tests screen (list, Find tests, Run, live results, linked symbols with coverage bars, Measure
@@ -413,9 +423,9 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 ### Phase 5: VS Code and Jupyter extensions
 
-- [ ] *In progress.* Server discovery file, headless start, API version check (the server writes `server.json`, starts headless and serves its `api_version`). Open: the extensions' check of that version
+- [ ] *In progress.* Server discovery file, headless start, API version check (the server writes `server.json`, starts headless and serves its `api_version`; the VS Code extension finds or starts it and checks that version, ADR-60). Open: the Jupyter extension's check
 
-- [ ] VS Code extension: connection, CodeLens, gutter marks, hovers, commands
+- [ ] *In progress.* VS Code extension: connection, CodeLens, gutter marks, hovers, commands (connection, CodeLens and hovers: `web/packages/vscode`, ADR-60). Open: gutter marks and commands
 
 - [ ] VS Code Testing view integration; notes as comment threads
 

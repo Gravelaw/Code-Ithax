@@ -3372,7 +3372,7 @@
         "properties": {
           "children": {
             "items": {
-              "$ref": "#/components/schemas/SymbolOut"
+              "$ref": "#/components/schemas/OutlineItemOut"
             },
             "type": "array"
           },
