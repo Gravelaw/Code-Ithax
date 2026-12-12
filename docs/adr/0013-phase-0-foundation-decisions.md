@@ -2086,11 +2086,16 @@ history is slow, so it cannot be redone on every request, and it must not run th
 - Decision:
   - `runner/cpp_blocks.py` writes one translation unit: it includes the block's own source file (so
     `static` functions and anything else in that file are reachable; a `main` there is renamed by a
-    macro), then `cpp_block/codeithax_block.hpp` (standard library only, C++17), then a `main` that
-    declares each JSON argument as a variable of the parameter's type read from the indexed signature
-    (names and defaults left out; `auto` when the list cannot be read or arguments are left to
-    defaults), builds `Class{init_args...}` for a method (a `static` one is called on the class), calls
-    it, and writes the answer file. Arguments are numbers, strings (string literals in UTF-8, so a
+    macro), then `cpp_block/codeithax_block.hpp` (standard library only, C++17), then a call function
+    defined inside the block's own namespaces, so names resolve as in the block's code, and a `main` that
+    calls it and writes the answer file. The call function declares each JSON argument as a variable of
+    the parameter's type with references and `const` removed: for a name defined once, the type the
+    compiler gives the parameter (through `decltype` of the function, so a class's nested types work
+    too); for an overloaded name, the type spelled in the indexed signature (names and defaults left
+    out; `auto` when the list cannot be read or arguments are left to defaults). Each argument is passed
+    with `std::forward` of its parameter type, so `T&&` parameters bind. It builds
+    `Class{init_args...}` for a method (a `static` one is called on the class). A `char*` (not `const`)
+    parameter cannot take a string literal and fails the build; `main` is not a block. Arguments are numbers, strings (string literals in UTF-8, so a
     `std::string`, `std::string_view` or `const char*` parameter takes one and a view never outlives its
     text; a string holding NUL is refused), booleans, null and arrays (braced lists); objects and `kwargs`
     are refused (`bad_request`). The include names the file's path as it is (no escapes); a path with a

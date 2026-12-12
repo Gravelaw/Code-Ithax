@@ -12,6 +12,7 @@
 #include <string_view>
 #include <type_traits>
 #include <typeinfo>
+#include <tuple>
 #include <utility>
 #if defined(__GNUG__)
 #include <cxxabi.h>
@@ -146,6 +147,34 @@ class Answer {
   const char* path_;
   std::string text_ = R"({"status": "crashed"})";
 };
+
+// The parameter types of a function or member function pointer, so arguments are declared with types
+// as the compiler resolved them in the block's own scope (a namespace's or class's own type names).
+template <class F>
+struct fn;
+template <class R, class... A>
+struct fn<R (*)(A...)> { using args = std::tuple<A...>; };
+template <class R, class... A>
+struct fn<R (*)(A...) noexcept> { using args = std::tuple<A...>; };
+template <class R, class... A>
+struct fn<R (*)(A..., ...)> { using args = std::tuple<A...>; };
+template <class R, class... A>
+struct fn<R (*)(A..., ...) noexcept> { using args = std::tuple<A...>; };
+#define CODEITHAX_BLOCK_MEMBER(QUALS)                       \
+  template <class R, class C, class... A>                  \
+  struct fn<R (C::*)(A...) QUALS> { using args = std::tuple<A...>; }; \
+  template <class R, class C, class... A>                  \
+  struct fn<R (C::*)(A...) QUALS noexcept> { using args = std::tuple<A...>; };
+CODEITHAX_BLOCK_MEMBER()
+CODEITHAX_BLOCK_MEMBER(const)
+CODEITHAX_BLOCK_MEMBER(&)
+CODEITHAX_BLOCK_MEMBER(const&)
+CODEITHAX_BLOCK_MEMBER(&&)
+#undef CODEITHAX_BLOCK_MEMBER
+template <class F, std::size_t I>
+using param_t = std::tuple_element_t<I, typename fn<F>::args>;
+template <class T>
+using value_t = std::remove_cv_t<std::remove_reference_t<T>>;
 
 inline std::string current_type() {
 #if defined(__GNUG__)

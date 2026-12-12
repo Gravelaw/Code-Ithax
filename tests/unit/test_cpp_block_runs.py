@@ -29,6 +29,8 @@ std::string echo(std::string_view s) { return std::string(s) + "!"; }
 size_t clen(const char* s) { return std::strlen(s); }
 int unnamed(std::string, const int) { return 7; }
 std::string raw() { return "\xff\xfe"; }
+int take(std::vector<int>&& v) { return static_cast<int>(v.size()); }
+int sum(int n, ...) { return n; }
 
 namespace shop {
 int add(int a, int b) {
@@ -36,6 +38,10 @@ int add(int a, int b) {
   return a + b;
 }
 double add(double a, double b) { return a + b + 0.5; }
+struct Item {
+  int n;
+};
+int price(const Item& i) { return i.n * 10; }
 
 class Cart {
  public:
@@ -43,6 +49,10 @@ class Cart {
   std::string greet(const std::string& word) const { return word + ", " + owner_; }
   static int zero() { return 0; }
   void touch() {}
+  struct Line {
+    int q;
+  };
+  int count(Line l) const { return l.q; }
   int total(std::vector<int> prices, int tax = 0) const { int t = tax; for (int p : prices) t += p; return t; }
 
  private:
@@ -158,6 +168,12 @@ def test_cpp_functions_and_methods_build_and_run(project: Path, services: Servic
     assert raw["status"] == "returned" and raw["value"]["type"].startswith("std::")
     counts = _run(services, wid, _id(services, wid, "counts"))["value"]
     assert "json" not in counts and counts["repr"] == '[("a", 1)]'
+    # #225 second review: parameter types of the block's namespace and class; T&& parameters; C varargs
+    assert _run(services, wid, _id(services, wid, "shop::price"), inputs={"args": [[3]]})["value"]["json"] == 30
+    line = _run(services, wid, _id(services, wid, "shop::Cart::count"), inputs={"args": [[4]], "init_args": ["x"]})
+    assert line["value"]["json"] == 4
+    assert _run(services, wid, _id(services, wid, "take"), inputs={"args": [[1, 2, 3]]})["value"]["json"] == 3
+    assert _run(services, wid, _id(services, wid, "sum"), inputs={"args": [5]})["value"]["json"] == 5
 
 
 @needs_cxx
@@ -189,6 +205,8 @@ def test_cpp_raises_crashes_limits_and_refusals(project: Path, services: Service
         services.start_block_run(wid, _id(services, wid, "checked"), inputs={"args": [{"a": 1}]})
     with pytest.raises(CodeIthaxError, match="kwargs"):
         services.start_block_run(wid, _id(services, wid, "checked"), inputs={"kwargs": {"x": 1}})
+    with pytest.raises(CodeIthaxError, match="main is the program"):
+        services.start_block_run(wid, _id(services, wid, "main"))
     with pytest.raises(CodeIthaxError, match="constructor"):
         services.start_block_run(wid, _id(services, wid, "shop::Cart::Cart"), inputs={"args": ["x"]})
 

@@ -59,6 +59,8 @@ def target(ws: Workspace, symbol_id: str) -> tuple[SymbolRow, bool]:
     if sym.lang in {"js", "ts"} and sym.name.startswith("#"):
         raise CodeIthaxError("bad_request", "a private #method cannot be reached from outside its class")
     parts = sym.qualname.split("#")[0].split("::")
+    if sym.lang == "cpp" and parts == ["main"]:
+        raise CodeIthaxError("bad_request", "main is the program itself, not a block: run the code it calls")
     if sym.lang == "cpp" and sym.kind == "method" and len(parts) > 1 and sym.name.lstrip("~") == parts[-2]:
         raise CodeIthaxError(
             "bad_request", "a constructor or destructor is not a block: give init_args to a method instead"
@@ -69,6 +71,20 @@ def target(ws: Workspace, symbol_id: str) -> tuple[SymbolRow, bool]:
     if owner is not None and owner.kind != "module":
         raise CodeIthaxError("bad_request", "a function defined inside another function cannot be reached to run")
     return sym, sym.kind == "method"
+
+
+def _namespace(ws: Workspace, sym: SymbolRow) -> list[str]:
+    """The namespaces a C++ symbol is in, outermost first: the leading parts of its qualified name that
+    its enclosing namespace symbols account for (``namespace a::b`` is one symbol of two parts)."""
+    chain = []
+    owner = ws.store.get_symbol(sym.parent_id) if sym.parent_id else None
+    while owner is not None and owner.kind in {"class", "struct", "namespace"}:
+        chain.append(owner)
+        owner = ws.store.get_symbol(owner.parent_id) if owner.parent_id else None
+    for o in chain:  # innermost first: the first namespace met holds every part before it
+        if o.kind == "namespace":
+            return o.qualname.split("#")[0].split("::")
+    return []
 
 
 def inputs(given: dict[str, Any] | None) -> dict[str, Any]:
@@ -125,9 +141,12 @@ def run(ws: Workspace, ctx: JobContext, symbol_id: str, given: dict[str, Any], l
         runtime = {"python": str(env.python)}
         got = run_python_block(env.python, ws.root, block, lim, stop=ctx.cancelled)
     elif sym.lang == "cpp":
+        qualname = sym.qualname.split("#")[0]
         cpp = CppBlock(
-            ws.root / sym.path, sym.qualname.split("#")[0], sym.signature or "", method,
-            bool(re.match(r"\s*static\b", sym.signature or "")), given.get("args", []), given.get("init_args", []),
+            ws.root / sym.path, qualname, sym.signature or "", method,
+            bool(re.match(r"\s*static\b", sym.signature or "")),
+            args=given.get("args", []), init_args=given.get("init_args", []), namespace=_namespace(ws, sym),
+            overloaded=sum(s.qualname.split("#")[0] == qualname for s in ws.store.symbols_in_file(sym.path)) > 1,
         )  # fmt: skip
         try:
             got = run_cpp_block(ws.root, cpp, lim, stop=ctx.cancelled)

@@ -50,6 +50,8 @@ class CppBlock:
     signature: str
     method: bool
     static: bool
+    namespace: list[str] = field(default_factory=list)  # the namespaces around it, outermost first
+    overloaded: bool = False  # another function of this name in the same scope
     args: list[Any] = field(default_factory=list)
     init_args: list[Any] = field(default_factory=list)
 
@@ -148,11 +150,47 @@ def _top_level_cut(text: str, ch: str) -> str:
 
 
 def stub(block: CppBlock) -> str:
-    """The stub's source text."""
+    """The stub's source text. The call is made by a function defined inside the block's namespace, so
+    the names it uses resolve as in the block's own code. Arguments are declared with the types the
+    compiler sees for the block's parameters (through ``decltype`` of the function), so a class's own
+    type names resolve too; an overloaded name has no single type, so then its parameter types are the
+    signature's text, read in the namespace. Each argument is passed with ``std::forward`` of its
+    parameter type, so ``T&&`` parameters bind."""
     *owners, name = block.qualname.split("::")
-    types = parameters(block.signature, name)
-    if types is not None and len(types) != len(block.args):
-        types = None  # defaults left out, or a variadic: let the compiler choose
+    if block.qualname == "main":
+        raise ValueError("main is the program itself, not a block")
+    inner = owners[len(block.namespace) :]  # the classes around it, if any
+    scoped = "::".join([*inner, name])  # the block's name as seen from its namespace
+    if block.overloaded:
+        types = parameters(block.signature, name)
+        spelled = types if types is not None and len(types) == len(block.args) else None
+    else:
+        spelled = None
+    body = []
+    for i, v in enumerate(block.args):
+        if not block.overloaded:
+            t = f"codeithax_block::param_t<decltype(&{scoped}), {i}>"
+        elif spelled is not None:
+            t = spelled[i]
+        else:
+            t = None
+        body.append(f"  {f'codeithax_block::value_t<{t}>' if t else 'auto'} a{i} = {literal(v)};")
+    passed = ", ".join(
+        f"std::forward<codeithax_block::param_t<decltype(&{scoped}), {i}>>(a{i})"
+        if not block.overloaded
+        else (f"std::forward<{spelled[i]}>(a{i})" if spelled is not None else f"a{i}")
+        for i in range(len(block.args))
+    )
+    if block.method and not block.static:
+        init = ", ".join(literal(v) for v in block.init_args)
+        body.append(f"  {'::'.join(inner)} self{{{init}}};")
+        target = f"self.{name}"
+    else:
+        target = scoped
+    body += ['  phase = "call";', f"  return {target}({passed});"]
+    opening = "".join(f"namespace {n} {{ " for n in block.namespace)
+    closing = "}" * len(block.namespace)
+    where = "::".join(["", *block.namespace, "codeithax_block_call"])
     path = block.file.as_posix()
     if '"' in path or "\n" in path:
         raise ValueError("the block's file path holds a quote or a line break, which an #include cannot name")
@@ -162,25 +200,15 @@ def stub(block: CppBlock) -> str:
         "#undef main",
         '#include "codeithax_block.hpp"',
         "",
+        f"{opening}inline auto codeithax_block_call(const char*& phase) {{",
+        *body,
+        f"}}{closing}",
+        "",
         "int main(int, char** argv) {",
         "  codeithax_block::Answer out(argv[1]);",
         '  const char* phase = "init";',
         "  try {",
-    ]
-    for i, v in enumerate(block.args):
-        decl = f"std::remove_cv_t<std::remove_reference_t<{types[i]}>>" if types is not None else "auto"
-        lines.append(f"    {decl} a{i} = {literal(v)};")
-    call_args = ", ".join(f"a{i}" for i in range(len(block.args)))
-    if block.method and not block.static:
-        owner = "::".join(owners)
-        init = ", ".join(literal(v) for v in block.init_args)
-        lines.append(f"    {owner} self{{{init}}};")
-        target = f"self.{name}"
-    else:
-        target = "::" + block.qualname
-    lines += [
-        '    phase = "call";',
-        f"    out.returned([&]() -> decltype(auto) {{ return {target}({call_args}); }});",
+        f"    out.returned([&]() {{ return {where}(phase); }});",
         "  } catch (const std::exception& e) {",
         "    out.raised(phase, codeithax_block::demangle(typeid(e).name()), e.what());",
         "  } catch (...) {",
