@@ -74,13 +74,17 @@ class GitSource(Protocol):
 
     def tree(self, rev: str) -> dict[str, str] | None:
         """Every file of a commit's tree, path -> blob id, and each submodule as its folder (``path/``) ->
-        ""; None when ``rev`` names no commit. ``rev`` is checked with ``check_rev`` first."""
+        ""; symbolic links are left out (their blob is the link's target path, not a file's text). None when
+        ``rev`` names no commit. ``rev`` is checked with ``check_rev`` first."""
         ...
 
     def close(self) -> None: ...
 
 
 _REV = re.compile(r"HEAD(?:[~^][0-9]{0,6})*|[0-9a-f]{4,64}")
+
+
+_LINK = 0o120000  # git's mode for a symbolic link
 
 
 def check_rev(rev: str) -> str:
@@ -182,8 +186,11 @@ class _Pygit2:
         diff.find_similar()  # file renames, so a moved file's symbols pair up
         out = []
         for d in diff.deltas:
-            added = d.status == pygit2.enums.DeltaStatus.ADDED
-            deleted = d.status == pygit2.enums.DeltaStatus.DELETED
+            # a symbolic link is no file: a side that is one counts as absent (ADR-56 addendum)
+            added = d.status == pygit2.enums.DeltaStatus.ADDED or d.old_file.mode == _LINK
+            deleted = d.status == pygit2.enums.DeltaStatus.DELETED or d.new_file.mode == _LINK
+            if added and deleted:
+                continue
             out.append(
                 FileChange(
                     None if added else d.old_file.path,
@@ -216,7 +223,7 @@ class _Pygit2:
                     sub = self.repo.get(entry.id)
                     assert isinstance(sub, pygit2.Tree)
                     todo.append((f"{base}{entry.name}/", sub))
-                elif entry.type_str == "blob":
+                elif entry.type_str == "blob" and entry.filemode != _LINK:
                     out[f"{base}{entry.name}"] = str(entry.id)
                 elif entry.type_str == "commit":  # a submodule: its folder, marked by an empty id
                     out[f"{base}{entry.name}/"] = ""
@@ -337,15 +344,18 @@ class _GitProgram:
         while i < len(fields) and fields[i].startswith(b":"):
             meta = fields[i][1:].decode().split()
             old_blob, new_blob, status = meta[2], meta[3], meta[4]
+            gone, made = meta[0] == "120000", meta[1] == "120000"  # a symbolic link counts as absent
             if status[0] in "RC":
                 old, new = fields[i + 1].decode("utf-8", "replace"), fields[i + 2].decode("utf-8", "replace")
                 i += 3
             else:
                 old = new = fields[i + 1].decode("utf-8", "replace")
                 i += 2
-            if status[0] == "A":
+            if (status[0] in "AC" or gone) and (status[0] == "D" or made):
+                continue
+            if status[0] == "A" or (gone and status[0] != "D"):
                 out.append(FileChange(None, None, new, new_blob))
-            elif status[0] == "D":
+            elif status[0] == "D" or made:
                 out.append(FileChange(old, old_blob, None, None))
             elif status[0] == "C":
                 out.append(FileChange(None, None, new, new_blob))  # a copy adds a file; its source stays
@@ -361,7 +371,7 @@ class _GitProgram:
         for rec in (self._run(["ls-tree", "-r", "-z", "--full-tree", commit.decode().strip()]) or b"").split(b"\0"):
             meta, tab, path = rec.partition(b"\t")
             parts = meta.split()
-            if tab and len(parts) == 3 and parts[1] == b"blob":
+            if tab and len(parts) == 3 and parts[1] == b"blob" and parts[0] != b"120000":
                 out[path.decode("utf-8", "replace")] = parts[2].decode()
             elif tab and len(parts) == 3 and parts[1] == b"commit":  # a submodule: its folder, marked by ""
                 out[path.decode("utf-8", "replace") + "/"] = ""

@@ -1835,4 +1835,15 @@ history is slow, so it cannot be redone on every request, and it must not run th
   name is shared, shows by name only; calls resolved through imports in the index (medium confidence)
   are not reproduced here. Rules out: storing per-commit graphs, a graph diff over the whole repository
   in one request, and contains and test edges (structure and tests have their own views).
+- Addendum (2026-12-12, #208 minors): an import binding matches a module only by its whole path. A
+  JavaScript or TypeScript specifier, relative (anchored at the workspace root by the adapter) or a
+  package name, must equal the file's module path. A Python module (a relative one arrives as its dotted
+  path from the root) may also equal what follows a source-root folder, as the index's Python rule does
+  (`SOURCE_ROOTS`: `src/pkg/util.py` is `pkg.util`); so a Python relative import whose own target is
+  missing can still match such a module. `from json import loads` never resolves to
+  `mypkg/utils/json.py`, nor `import { format } from "util"` to `src/util.ts`, at the cost of no edge
+  for a top-level package kept in another folder.
+  Symbolic links in a commit (mode 120000) are no files: `tree()` leaves them out and the walker's
+  `changes()` counts a side that is a link as absent, so a file turned into a link reads as deleted
+  and a link's target path is never parsed as code. Timelines walked before this keep their rows.
 

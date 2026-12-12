@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import pygit2
 import pytest
 from test_history import Repo
 
@@ -306,4 +307,83 @@ def test_names_an_import_binds_resolve_only_through_that_module(tmp_path: Path, 
     assert [(e["name"], e["target"], e["resolved"]) for e in calls] == [
         ("loads", None, None),  # #208 review: it took util.loads for json's
         ("helper", "py:lib.py:helper", "import"),
+    ]
+
+
+def test_an_import_matches_its_module_exactly_or_below_a_source_root(tmp_path: Path, services: Services) -> None:
+    r = Repo(tmp_path)
+    nested = "def loads(x):\n    return x\n"
+    util = "def helper(x):\n    return x\n"
+    r.commit("first", {"mypkg/utils/json.py": nested, "src/pkg/util.py": util, "a.py": "def f(o):\n    return 1\n"})
+    a = "from json import loads\nfrom pkg.util import helper\n\n\ndef f(o):\n    return loads(o) + helper(o)\n"
+    r.commit("second", {"a.py": a})
+    wid = _index(services, tmp_path)
+    calls = [e for e in services.graph_changes(wid)["added"] if e["kind"] == "calls"]
+    assert [(e["name"], e["target"], e["resolved"]) for e in calls] == [
+        ("loads", None, None),  # #208 review: mypkg/utils/json.py is not the json the import names
+        ("helper", "py:src/pkg/util.py:helper", "import"),  # pkg.util below the src/ source root
+    ]
+
+
+def _commit_with_link(r: Repo, files: dict[str, str], links: dict[str, str], parents: list[str]) -> str:
+    """A commit of ``files`` and symbolic links (path -> target), in git's object store only."""
+    index = pygit2.Index()
+    for name, text in files.items():
+        index.add(pygit2.IndexEntry(name, r.repo.create_blob(text.encode()), pygit2.enums.FileMode.BLOB))
+    for name, target in links.items():
+        index.add(pygit2.IndexEntry(name, r.repo.create_blob(target.encode()), pygit2.enums.FileMode.LINK))
+    r.time += 1
+    who = pygit2.Signature("Dev", "dev@example.invalid", r.time, 0)
+    tree = index.write_tree(r.repo)
+    return str(r.repo.create_commit("HEAD", who, who, "link", tree, [pygit2.Oid(hex=p) for p in parents]))
+
+
+def test_committed_symbolic_links_are_no_files(tmp_path: Path, services: Services, via: str) -> None:
+    r = Repo(tmp_path)
+    first = r.commit("first", {"lib.py": HELP, "calc.py": CALC})
+    # a link whose target path parses as code (helper(1)), and calc.py turned into a link
+    second = _commit_with_link(r, {"lib.py": HELP}, {"alias.py": "helper(1)", "calc.py": "lib.py"}, [first])
+    # and back: calc.py a file again, alias.py a link under another name
+    _commit_with_link(r, {"lib.py": HELP, "calc.py": CALC}, {"other.py": "helper(1)"}, [second])
+    src = history.open_source(tmp_path)
+    try:
+        assert sorted(src.tree("HEAD~1") or {}) == ["lib.py"]
+        assert sorted(src.tree("HEAD") or {}) == ["calc.py", "lib.py"]
+        back, there = src.line()[:2]
+        assert [(c.old_path, c.new_path) for c in src.changes(there)] == [("calc.py", None)]
+        assert [(c.old_path, c.new_path) for c in src.changes(back)] == [(None, "calc.py")]
+    finally:
+        src.close()
+    wid = _index(services, tmp_path)
+    got = services.graph_changes(wid, "HEAD~2", "HEAD~1")
+    # calc.py reads as deleted; alias.py adds nothing
+    assert got["added"] == [] and {e["source"] for e in got["removed"]} == {
+        "py:calc.py:<module>",
+        "py:calc.py:total",
+        "py:calc.py:other",
+    }
+
+
+def test_javascript_imports_match_the_whole_path_never_below_a_source_root(tmp_path: Path, services: Services) -> None:
+    r = Repo(tmp_path)
+    lib = "export function helper(x) { return x; }\nexport function format(x) { return x; }\n"
+    near = "export function near(x) { return x; }\n"
+    r.commit(
+        "first", {"src/pkg/util.ts": lib, "src/util.ts": lib, "web/near.ts": near, "a.ts": "export const k = 1;\n"}
+    )
+    a = (
+        'import { helper } from "./pkg/util";\nimport { format } from "util";\nimport { near } from "./web/near";\n\n'
+        "export function f(o: number) { return helper(o) + format(o) + near(o); }\n"
+    )
+    r.commit("second", {"a.ts": a})
+    wid = _index(services, tmp_path)
+    calls = sorted(
+        (e["name"], e["target"], e["resolved"]) for e in services.graph_changes(wid)["added"] if e["kind"] == "calls"
+    )
+    # source roots are Python's rule: below src/, pkg/util.ts is pkg.util and util.ts is util, yet neither
+    # a relative ./pkg/util (the missing pkg/util.ts) nor the package util is that file
+    assert calls == [
+        ("format", None, None),  # #210 review
+        ("helper", None, None),  # #210 review
+        ("near", "ts:web/near.ts:near", "import"),  # ./web/near is web/near.ts, the whole path
     ]

@@ -21,6 +21,7 @@ from codeithax.history.source import MAX_BLOB, GitSource, HistoryError, blob_id,
 from codeithax.history.walker import Commit, compare, first_parents, folder_prefix, symbols_from, symbols_of, walk
 from codeithax.index.ignore import IgnoreRules
 from codeithax.index.indexer import adapter_for, default_adapters
+from codeithax.index.resolver import SOURCE_ROOTS
 from codeithax.runner.jobs import JobContext, JobFailed
 from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import now
@@ -507,9 +508,15 @@ def _dotted(path: str) -> str:
 
 def _through_import(via: str, candidates: list[str]) -> str | None:
     """The one indexed symbol an import binding names (module.name): a top-level symbol of that name in
-    a file whose module path is the module (or ends with it, for a src/ layout). A module outside the
-    project matches none, so it is never an edge."""
+    the file whose module path is the module. A JavaScript relative import arrives anchored at the
+    workspace root (``/web/src/util``) and must match the whole path; any other JavaScript specifier
+    (a package) must too, so it matches no project file below a ``src`` folder. A Python module (a
+    relative one arrives as its dotted path from the root, ``pkg.util``) may also match below a
+    source-root folder, as the index's Python rule does (``src/pkg/util.py`` for ``pkg.util``,
+    SOURCE_ROOTS). A module outside the project matches none, so it is never an edge, even when a project
+    folder holds a module of the same name further down (``pkg/json.py`` is not ``json``)."""
     module, _, name = via.rpartition(".")
+    anchored = module.startswith("/")
     module = module.lstrip("./").replace("/", ".")
     hits = []
     for sid in candidates:
@@ -517,7 +524,11 @@ def _through_import(via: str, candidates: list[str]) -> str | None:
             parsed = SymbolId.parse(sid)
         except SymbolIdError:
             continue
-        dotted = _dotted(parsed.path)
-        if parsed.qualname == name and module and (dotted == module or dotted.endswith("." + module)):
+        if parsed.qualname != name or not module:
+            continue
+        parts = _dotted(parsed.path).split(".")
+        below_root = (".".join(parts[i + 1 :]) for i, p in enumerate(parts) if p in SOURCE_ROOTS)
+        python = parsed.lang == "py" and not anchored
+        if ".".join(parts) == module or (python and module in below_root):
             hits.append(sid)
     return hits[0] if len(hits) == 1 else None
