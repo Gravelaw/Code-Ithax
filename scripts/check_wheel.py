@@ -62,7 +62,8 @@ def problems(dist: Path, version: str, tag: str | None = None) -> list[str]:
 def _forbidden(name: str, pattern: str) -> bool:
     if pattern.endswith("/"):
         return name.startswith(pattern) or f"/{pattern}" in name
-    return name.rsplit("/", 1)[-1] == pattern
+    base = name.rsplit("/", 1)[-1]
+    return base == pattern or base.startswith(f"{pattern}.")  # .env, and .env.local, .env.production
 
 
 def main(argv: list[str] | None = None) -> int:

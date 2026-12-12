@@ -49,7 +49,7 @@ def _dist(tmp: Path, wheel: list[str], sdist: list[str] | None = None) -> Path:
 
 
 def test_a_complete_build_passes(tmp_path: Path) -> None:
-    assert check.problems(_dist(tmp_path, GOOD), V, f"v{V}") == []
+    assert check.problems(_dist(tmp_path, [*GOOD, "codeithax/environment.py", "codeithax/x.envy"]), V, f"v{V}") == []
     assert check.project_version() == check.project_version(Path(__file__).resolve().parents[2])
 
 
@@ -60,7 +60,9 @@ def test_a_wheel_without_the_web_app_fails(tmp_path: Path) -> None:
     assert any("no web app script" in p for p in found)
 
 
-@pytest.mark.parametrize("name", ["codeithax/.env", "node_modules/x/index.js", "tests/unit/test_x.py"])
+@pytest.mark.parametrize(
+    "name", ["codeithax/.env", "codeithax/.env.local", ".env.production", "node_modules/x/index.js", "tests/unit/t.py"]
+)
 def test_files_that_must_never_ship(tmp_path: Path, name: str) -> None:
     assert any(f"ships {name}" in p for p in check.problems(_dist(tmp_path, [*GOOD, name]), V))
 
