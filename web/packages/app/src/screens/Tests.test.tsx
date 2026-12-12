@@ -60,7 +60,9 @@ function setup(
     flaky?: string[]; // ids the server calls flaky
     historyError?: boolean;
     flakyError?: boolean;
-    jobFails?: boolean | "cancelled"; // the first job fails or is cancelled; its retry (j2) ends well
+    // The first job fails or is cancelled; its retry (j2) ends well. "mixed": discovery (j1) is cancelled
+    // and a test run (j3) fails.
+    jobFails?: boolean | "cancelled" | "mixed";
   } = {},
 ) {
   const tests = opts.tests ?? TESTS;
@@ -111,15 +113,17 @@ function setup(
         (url.pathname.endsWith("/tests/coverage") && req.method === "POST")
       ) {
         if (fail) return undefined;
+        if (opts.jobFails === "mixed" && url.pathname.endsWith("/tests/run")) return { job_id: "j3" };
         return { job_id: "j1" };
       }
       if (url.pathname === "/api/v1/ws/w1/jobs/j1" && opts.jobFails)
-        return opts.jobFails === "cancelled"
+        return opts.jobFails === "cancelled" || opts.jobFails === "mixed"
           ? { state: "cancelled", result: null }
           : { state: "failed", result: { error: "pytest crashed" } };
       if (url.pathname === "/api/v1/ws/w1/jobs/j1") return { state: opts.running ? "running" : "done", result: {} };
       if (url.pathname === "/api/v1/ws/w1/jobs/j1/retry") return { job_id: "j2", retry_of: "j1" };
       if (url.pathname === "/api/v1/ws/w1/jobs/j2") return { state: "done", result: {} };
+      if (url.pathname === "/api/v1/ws/w1/jobs/j3") return { state: "failed", result: { error: "pytest crashed" } };
       if (url.pathname === "/api/v1/ws/w1/tests/links") {
         const test = url.searchParams.get("test") ?? "";
         // test_scale has no symbol of its own: its class TestShape links it to Shape (ADR-33).
@@ -342,6 +346,18 @@ describe("Tests screen", () => {
     await user.click(screen.getByRole("button", { name: "Retry the test discovery" }));
     await waitFor(() => expect(posts("/jobs/j1/retry")).toHaveLength(1));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(screen.queryByRole("button", { name: "Retry the test discovery" })).toBeNull();
+  });
+
+  it("shows a later run's failure over an earlier cancelled discovery", async () => {
+    const user = userEvent.setup();
+    setup(undefined, { jobFails: "mixed" });
+    await screen.findByRole("region", { name: "tests/test_area.py" });
+    await user.click(screen.getByRole("button", { name: "Find tests" }));
+    await screen.findByRole("button", { name: "Retry the test discovery" });
+    await user.click(screen.getByRole("button", { name: "Run all tests" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("The test run failed: pytest crashed");
+    expect(screen.getByRole("button", { name: "Retry the test run" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Retry the test discovery" })).toBeNull();
   });
 
