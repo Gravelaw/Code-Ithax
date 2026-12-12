@@ -611,6 +611,11 @@ async def test_mcp_resources_and_prompts_over_both_backends(services: Services, 
                 and "def area" in tests.messages[0].content.text
             )
             review = await mcp.get_prompt("review_change", {"workspace": wid})
+            # #256 review: the uncommitted change itself is in the prompt, and path_prefix is passed on
+            changed = review.messages[0].content.text
+            assert '"py:pkg/geometry.py:Circle.area"' in changed and '"change": "modified"' in changed
+            elsewhere = await mcp.get_prompt("review_change", {"workspace": wid, "path_prefix": "nomatch"})
+            assert "Circle.area" not in elsewhere.messages[0].content.text
             assert (
                 "call impact" in review.messages[0].content.text
                 and "Changed symbols" in review.messages[0].content.text

@@ -20,10 +20,11 @@ from codeithax.core.logging import get_logger
 from codeithax.core.models import Confidence, EdgeKind, Resolver, SymbolKind
 from codeithax.graph import export as graph_export
 from codeithax.index.indexer import IndexReport, default_adapters, index_workspace
-from codeithax.index.upgrade import UpgradeReport, upgrade_calls
+from codeithax.index.upgrade import UpgradeReport, upgrade_calls, upgrade_with_scip
 from codeithax.index.watcher import Watcher
 from codeithax.lang.notebook import NOTEBOOK_MAX_BYTES, source_text
 from codeithax.precise.jedi_upgrade import close_helper, safe_for
+from codeithax.precise.scip_run import ScipMissing, ScipRun, run_indexer
 from codeithax.runner.jobs import JobContext, JobFailed, JobManager
 from codeithax.services import (
     approvals,
@@ -242,6 +243,41 @@ class Services:
             ws.require_trust("The Jedi upgrade (this workspace overlaps the server's own import path)")
         return {"job_id": self._submit_precise(ws, None, started_by, fresh_only)}
 
+    SCIP_LANGS = ("py", "ts")
+
+    def start_scip(self, wid: str, langs: list[str] | None = None, started_by: str = "user") -> dict[str, Any]:
+        """Run the SCIP indexers (scip-python; scip-typescript for JavaScript and TypeScript) over the
+        workspace and upgrade or dispute its call and read edges with their answers, as a ``scip`` job
+        (ADR-70). The indexers run the project's tooling, so the workspace must be trusted (ADR-18)."""
+        if started_by not in {"user", "agent"}:
+            raise CodeIthaxError("bad_request", "started_by must be user or agent")
+        bad = [lang for lang in langs or () if lang not in self.SCIP_LANGS]
+        if bad:
+            raise CodeIthaxError("bad_request", f"langs must be among {', '.join(self.SCIP_LANGS)}")
+        ws = self.workspaces.get(wid)
+        ws.require_trust("Running a SCIP indexer")
+
+        def run(ctx: JobContext) -> dict[str, Any]:
+            def index(lang: str) -> ScipRun:
+                if not ws.trusted:  # trust may have been withdrawn since the job was queued
+                    raise JobFailed("the workspace is no longer trusted", "untrusted")
+                try:
+                    return run_indexer(ws.root, lang, stop=ctx.cancelled)
+                except ScipMissing as e:
+                    return ScipRun(lang, None, str(e), missing=True)
+
+            rep = upgrade_with_scip(
+                ws.root, ws.store, ws.index_lock, index, langs, progress=ctx.progress, cancelled=ctx.cancelled
+            )
+            if rep.errors and not rep.langs and not rep.cancelled:
+                cause = "environment" if set(rep.missing) == set(rep.errors) else "user_code"
+                raise JobFailed("; ".join(rep.errors.values()), cause)
+            if rep.files:
+                self.bus.publish("index.updated", ws.id, counts=ws.store.counts())
+            return asdict(rep)
+
+        return {"job_id": self.jobs.submit(ws.id, ws.store, "scip", run, {"langs": langs}, started_by, exclusive=False)}
+
     @staticmethod
     def _precise_allowed(ws: Workspace) -> bool:
         """Jedi imports compiled modules from the server's own import path, so a workspace that overlaps
@@ -386,6 +422,8 @@ class Services:
             return self.start_index(wid)
         if job_type == "precise":
             return self.start_precise(wid, fresh_only=True)
+        if job_type == "scip":
+            return self.start_scip(wid, params.get("langs"))
         if job_type == "tests.discover":
             return self.start_test_discovery(wid)
         if job_type == "tests.run":

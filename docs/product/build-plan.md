@@ -430,7 +430,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] C++ block runner: a generated stub built from the block's own file with its compilation-database flags (ADR-63); linking against the project's built objects and its target's libraries for blocks that call other files (ADR-66); sanitizer reports for crashes (ADR-68)
 
-- [ ] SCIP jobs for Python, TypeScript and C++; edge upgrade and dispute rules
+- [ ] *In progress.* SCIP jobs for Python, TypeScript and C++; edge upgrade and dispute rules. Done: scip-python and scip-typescript as a `scip` job (ADR-70). Open: C++ (scip-clang)
 
 - [ ] On-demand LSP lookup (clangd, pyright, tsserver) for single symbols
 

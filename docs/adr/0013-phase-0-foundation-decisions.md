@@ -2590,3 +2590,53 @@ an object handed to a framework (a test reporter's `onTestResult`).
   runs code or writes, so they need no approval (ADR-37). Ruled out, for now: resource subscriptions
   (change notices when the index updates; the tools give freshness), a resource per symbol or file
   (the tools page and filter better), and prompts that embed whole files.
+
+## ADR-70 SCIP indexers upgrade and dispute edges as a job, read with our own decoder
+
+- Status: accepted (2026-12-12). Implements the scip tier of the Architecture's "Symbol resolution
+  tiers" (IDX-07; Phase 4) for Python, JavaScript and TypeScript, under the "Upgrade rules" the Jedi
+  tier (ADR-62 and before) follows.
+- Problem: Jedi confirms Python calls one file at a time and nothing confirms JavaScript or
+  TypeScript calls, so many edges stay medium or low. SCIP indexers (scip-python, scip-typescript)
+  resolve every name of a project with its type checker, but they are external programs that write a
+  protobuf file, run the project's tooling, and take minutes on large projects.
+- Decision:
+  - A `scip` job (`POST /ws/{ws}/precise/scip?langs=py,ts`, `Services.start_scip`; retryable) runs on
+    request, in trusted workspaces only (ADR-18: the indexers read the project's configuration and run
+    its tooling), and checks trust again when it starts each indexer. It runs scip-python for `.py`
+    and `.pyi` files and scip-typescript for the JavaScript and TypeScript files, each once over the
+    whole workspace, in the workspace root, through `run_limited` (filtered environment) with 30
+    minutes and 8 GB. The program is the project's own (`node_modules/.bin`) or one on PATH; neither
+    is installed by Code-Ithax. scip-python gets a fixed project name and version and an empty package
+    list (`--environment`), so it asks no pip (a uv venv has none); installed packages' symbols are then
+    only targets outside the project. With no root `tsconfig.json`, scip-typescript gets a tsconfig of
+    our own in a temporary folder that takes every JavaScript and TypeScript file of the workspace
+    (`allowJs`); `--infer-tsconfig` is not used, because it writes a `tsconfig.json` into the user's
+    folder.
+  - `precise/scip_index.py` reads `index.scip` with a small decoder of the protobuf wire format for the
+    fields it needs (documents, their paths and position encodings, occurrences with their ranges,
+    symbols and roles), skipping unknown fields. No protobuf package and no generated code are added.
+  - A call or read site is placed on the first occurrence of its name at or after where it starts, on
+    its line or the next three (a method on a later line), that is not a definition; two sites on one
+    occurrence are left out. Characters are converted from the document's encoding (UTF-16 when
+    unset, as LSP) to byte columns. A site placed on a symbol the index defines in a project file is an
+    answer: the call's target is the innermost indexed symbol of that name around the definition's line
+    (calls name functions, methods and types; reads also terms). A site placed on a local or on a symbol
+    the index does not define (a package, the standard library) counts as looked at with no project
+    target. A file is upgraded only when its content is the one indexed before the indexer started and
+    still on disk.
+  - Answers are recorded as Jedi's are (`Store.apply_precise` with `resolver=SCIP`): SCIP evidence at
+    high confidence, a ref rebound when SCIP names another target, and a low-confidence call edge all of
+    whose sites in the file SCIP looked at and none confirmed is disputed. A lower tier never replaces a
+    higher static tier's answer: Jedi, running after a later index pass, keeps a ref's SCIP evidence
+    (and counts it confirmed when it names the same target).
+  - The job's result lists the indexers that ran (`langs`), their errors, the missing programs
+    (`missing`), files upgraded, calls and reads confirmed, edges disputed and files skipped. It fails
+    (cause `environment`) only when every indexer asked for is missing, and with cause `user_code` when
+    none gave an index for another reason.
+- Consequences: Python, JavaScript and TypeScript edges can reach high confidence across files, and
+  wrong guesses get disputed, at the cost of one long run on request. SCIP evidence lasts until the
+  file is indexed again (its refs are new then); the job is run again to restore it. Ruled out, for
+  now: scip-clang for C++ (a binary download, no Windows build; clangd lookups come with the on-demand
+  LSP tier), a nightly schedule, installing the indexers, per-subproject runs in monorepos (one run
+  from the workspace root), and an MCP tool for the job (the spec's tool list does not name one).
