@@ -2039,8 +2039,12 @@ history is slow, so it cannot be redone on every request, and it must not run th
     declares each JSON argument as a variable of the parameter's type read from the indexed signature
     (names and defaults left out; `auto` when the list cannot be read or arguments are left to
     defaults), builds `Class{init_args...}` for a method (a `static` one is called on the class), calls
-    it, and writes the answer file. Arguments are numbers, strings (`std::string`), booleans, null and
-    arrays (braced lists); objects and `kwargs` are refused (`bad_request`). A constructor or
+    it, and writes the answer file. Arguments are numbers, strings (string literals in UTF-8, so a
+    `std::string`, `std::string_view` or `const char*` parameter takes one and a view never outlives its
+    text; a string holding NUL is refused), booleans, null and arrays (braced lists); objects and `kwargs`
+    are refused (`bad_request`). The include names the file's path as it is (no escapes); a path with a
+    quote or a line break is refused. The answer file is read as UTF-8 with bad bytes replaced, so a
+    returned string that is not UTF-8 still comes back. A constructor or
     destructor is not a block.
   - The compiler and flags are the file's entry in the compilation database (ADR-29's lookup), less
     what writes an object or dependency file; without an entry, the first of `c++`, `g++`, `clang++`

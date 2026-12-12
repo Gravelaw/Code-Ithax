@@ -55,8 +55,10 @@ class CppBlock:
 
 
 def literal(v: Any) -> str:
-    """A JSON value as a C++ initializer: numbers and booleans as they are, strings as ``std::string``
-    literals, null as ``nullptr``, arrays as braced lists; objects have none (``ValueError``)."""
+    """A JSON value as a C++ initializer: numbers and booleans as they are, strings as string literals
+    (static storage, so a ``std::string``, ``std::string_view`` or ``const char*`` parameter can take one
+    and a view never outlives its text), null as ``nullptr``, arrays as braced lists; objects and strings
+    holding NUL have none (``ValueError``)."""
     if v is None:
         return "nullptr"
     if isinstance(v, bool):
@@ -64,10 +66,27 @@ def literal(v: Any) -> str:
     if isinstance(v, int | float):
         return repr(v)
     if isinstance(v, str):
-        return "std::string(" + json.dumps(v) + ")"
+        return _c_string(v)
     if isinstance(v, list):
         return "{" + ", ".join(literal(x) for x in v) + "}"
     raise ValueError("a C++ block takes numbers, strings, booleans, null and arrays as arguments, not objects")
+
+
+def _c_string(text: str) -> str:
+    """``text`` as a C++ string literal in UTF-8: control characters as three-digit octal escapes."""
+    if "\0" in text:
+        raise ValueError("a C++ block takes no string holding a NUL character")
+    out = []
+    for ch in text:
+        if ch in '"\\':
+            out.append("\\" + ch)
+        elif ch == "?":
+            out.append("\\?")  # never a trigraph
+        elif ord(ch) < 0x20 or ord(ch) == 0x7F:
+            out.append(f"\\{ord(ch):03o}")
+        else:
+            out.append(ch)
+    return '"' + "".join(out) + '"'
 
 
 def parameters(signature: str, name: str) -> list[str] | None:
@@ -97,13 +116,23 @@ def parameters(signature: str, name: str) -> list[str] | None:
     out = []
     for p in parts:
         p = _top_level_cut(p, "=").strip()
-        if not p or "..." in p or "(" in p:
+        if not p or "..." in p or "(" in p or "[" in p:
             return None
         words = re.match(r"^(.*?)([A-Za-z_]\w*)$", p)
-        if words and words.group(1).strip() and words.group(2) not in _BUILTIN:
+        if words and _named(words.group(1).strip(), words.group(2)):
             p = words.group(1).strip()  # drop the parameter's name
         out.append(p)
     return out
+
+
+def _named(head: str, last: str) -> bool:
+    """Whether ``last`` is a parameter's name after the type ``head``: a type must come before it, ending
+    in a name, ``*``, ``&`` or ``>``, and not in ``::`` or a lone qualifier such as ``const``."""
+    if not head or last in _BUILTIN or head.endswith("::"):
+        return False
+    if head in {"const", "volatile", "struct", "class", "enum", "typename", "unsigned", "signed"}:
+        return False
+    return bool(re.search(r"[\w*&>]$", head))
 
 
 def _top_level_cut(text: str, ch: str) -> str:
@@ -124,9 +153,12 @@ def stub(block: CppBlock) -> str:
     types = parameters(block.signature, name)
     if types is not None and len(types) != len(block.args):
         types = None  # defaults left out, or a variadic: let the compiler choose
+    path = block.file.as_posix()
+    if '"' in path or "\n" in path:
+        raise ValueError("the block's file path holds a quote or a line break, which an #include cannot name")
     lines = [
         "#define main codeithax_block_user_main",
-        f"#include {json.dumps(block.file.as_posix())}",
+        f'#include "{path}"',  # a header name: no escapes, written as it is
         "#undef main",
         '#include "codeithax_block.hpp"',
         "",
@@ -213,24 +245,30 @@ def default_compiler() -> str | None:
     return next((c for n in ("c++", "g++", "clang++") if (c := shutil.which(n, path=path))), None)
 
 
+def build_command(root: Path, file: Path) -> tuple[list[str], Path]:
+    """The compiler, its flags and the folder to build ``file``'s stub in. Raises ``LookupError`` when
+    there is no compiler, or only an MSVC-style one."""
+    found = compile_command(root, file)
+    if found is None:
+        cxx = default_compiler()
+        if cxx is None:
+            raise LookupError("no C++ compiler found: add one to PATH or a compile_commands.json")
+        return [cxx, "-std=c++17", f"-I{file.parent}", f"-I{root}", f"-I{root / 'include'}"], root
+    cmd, cwd = found
+    if Path(cmd[0].replace("\\", "/")).name.lower() in {"cl", "cl.exe", "clang-cl", "clang-cl.exe"}:
+        raise LookupError("C++ blocks need GCC or Clang; MSVC-style compilers are not supported yet")
+    if not any(a.startswith("-std=") and not _OLD_STD.match(a) for a in cmd):
+        cmd.append("-std=c++17")  # the stub needs C++17; a later -std wins
+    return cmd, cwd
+
+
 def run_cpp_block(
     root: Path, block: CppBlock, limits: Limits, stop: Callable[[], bool] | None = None
 ) -> dict[str, Any]:
     """Build the stub and run it. ``status`` as for a Python block, or ``build_failed`` with ``build`` (the
     compiler's output). Raises ``LookupError`` when no compiler is found, ``ValueError`` for arguments
     C++ cannot take."""
-    found = compile_command(root, block.file)
-    if found is None:
-        cxx = default_compiler()
-        if cxx is None:
-            raise LookupError("no C++ compiler found: add one to PATH or a compile_commands.json")
-        cmd, cwd = [cxx, "-std=c++17", f"-I{block.file.parent}", f"-I{root}", f"-I{root / 'include'}"], root
-    else:
-        cmd, cwd = found
-        if Path(cmd[0]).name.lower() in {"cl", "cl.exe", "clang-cl", "clang-cl.exe"}:
-            raise LookupError("C++ blocks need GCC or Clang; MSVC-style compilers are not supported yet")
-        if not any(a.startswith("-std=") and not _OLD_STD.match(a) for a in cmd):
-            cmd.append("-std=c++17")  # the stub needs C++17; a later -std wins
+    cmd, cwd = build_command(root, block.file)
     source = stub(block)
     folder = Path(tempfile.mkdtemp(prefix="codeithax-cppblock-"))
     try:
@@ -255,7 +293,7 @@ def run_cpp_block(
         if res.timed_out:
             return {"status": "stopped" if stop is not None and stop() else "timeout", **out}
         try:
-            got = json.loads(answer.read_text("utf-8"))
+            got = json.loads(answer.read_bytes().decode("utf-8", "replace"))  # a value's bytes may not be UTF-8
         except (OSError, ValueError):
             return {"status": "crashed", **out}
         if got.get("status") == "crashed":  # the process ended before an answer was set

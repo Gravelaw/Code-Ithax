@@ -18,10 +18,17 @@ CXX = cpp_blocks.default_compiler()
 needs_cxx = pytest.mark.skipif(CXX is None, reason="no C++ compiler on PATH")
 
 SHOP = r"""#include <cstdio>
+#include <cstring>
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
+
+std::string echo(std::string_view s) { return std::string(s) + "!"; }
+size_t clen(const char* s) { return std::strlen(s); }
+int unnamed(std::string, const int) { return 7; }
+std::string raw() { return "\xff\xfe"; }
 
 namespace shop {
 int add(int a, int b) {
@@ -73,7 +80,7 @@ def services() -> Iterator[Services]:
 
 @pytest.fixture
 def project(tmp_path: Path) -> Path:
-    root = tmp_path / "proj"
+    root = tmp_path / "pröj"  # a folder name an #include must spell as it is
     (root / "src").mkdir(parents=True)
     (root / "src" / "shop.cpp").write_text(SHOP)
     (root / "build").mkdir()
@@ -93,7 +100,11 @@ def project(tmp_path: Path) -> Path:
             "shop.d",
         ],
     }
-    (root / "build" / "compile_commands.json").write_text(json.dumps([entry]))
+    token = "ghp_" + "abcdefghijklmnopqrstuvwxyz0123"
+    (root / "src" / "bad.cpp").write_text(f'int broken() {{ return undefined_name + sizeof("{token}"); }}\n')
+    (root / "src" / "msvc.cpp").write_text("int m() { return 1; }\n")
+    msvc = {"directory": str(root), "file": "src/msvc.cpp", "command": "cl.exe /c src/msvc.cpp"}
+    (root / "build" / "compile_commands.json").write_text(json.dumps([entry, msvc]))
     set_trusted(root, True)
     return root
 
@@ -138,6 +149,13 @@ def test_cpp_functions_and_methods_build_and_run(project: Path, services: Servic
     total = _run(services, wid, _id(services, wid, "shop::Cart::total"), inputs={"args": [[1, 2]], "init_args": ["x"]})
     assert total["value"]["json"] == 3  # a default argument left out; an array as a std::vector
     assert _run(services, wid, _id(services, wid, "checked"), inputs={"args": [3]})["value"]["json"] == 6  # -DLEVEL
+    # #225 review: views and C strings see live text; any UTF-8; unnamed qualified parameters
+    long = "x" * 100 + " 😀"
+    assert _run(services, wid, _id(services, wid, "echo"), inputs={"args": [long]})["value"]["json"] == long + "!"
+    assert _run(services, wid, _id(services, wid, "clen"), inputs={"args": ['a\tb"?']})["value"]["json"] == 5
+    assert _run(services, wid, _id(services, wid, "unnamed"), inputs={"args": ["s", 1]})["value"]["json"] == 7
+    raw = _run(services, wid, _id(services, wid, "raw"))
+    assert raw["status"] == "returned" and raw["value"]["type"].startswith("std::")
     counts = _run(services, wid, _id(services, wid, "counts"))["value"]
     assert "json" not in counts and counts["repr"] == '[("a", 1)]'
 
@@ -158,6 +176,15 @@ def test_cpp_raises_crashes_limits_and_refusals(project: Path, services: Service
     linked = _run(services, wid, _id(services, wid, "linked"))
     assert linked["status"] == "build_failed" and "other()" in linked["build"]
 
+    bad = _run(services, wid, _id(services, wid, "broken"))  # #225 review: compiler output is redacted
+    assert bad["status"] == "build_failed" and "undefined_name" in bad["build"]
+    assert "ghp_abcdefghijklmnop" not in json.dumps(bad) and "[redacted]" in bad["build"]
+    job = services.start_block_run(wid, _id(services, wid, "m"))["job_id"]
+    services.jobs.wait(job, timeout=60)
+    msvc = services.job_status(wid, job)
+    assert msvc["state"] == "failed" and "MSVC" in json.dumps(msvc)
+    with pytest.raises(CodeIthaxError, match="NUL"):
+        services.start_block_run(wid, _id(services, wid, "clen"), inputs={"args": ["a\u0000b"]})
     with pytest.raises(CodeIthaxError, match="not objects"):
         services.start_block_run(wid, _id(services, wid, "checked"), inputs={"args": [{"a": 1}]})
     with pytest.raises(CodeIthaxError, match="kwargs"):
@@ -187,8 +214,16 @@ def test_stub_parts() -> None:
     ]
     assert p("void g()", "g") == [] and p("void g(void)", "g") == []
     assert p("int h(int (*cb)(int))", "h") is None and p("int v(int n, ...)", "v") is None
+    assert p("int f(std::string, const Foo, ns::T<int> t, int xs[])", "f") is None  # an array: auto
+    assert p("int f(std::string, const Foo, ns::T<int> t, Bar* b)", "f") == [
+        "std::string",
+        "const Foo",
+        "ns::T<int>",
+        "Bar*",
+    ]
     lit = cpp_blocks.literal
-    assert lit([1, "a", True, None, 2.5]) == '{1, std::string("a"), true, nullptr, 2.5}'
+    assert lit([1, "a", True, None, 2.5]) == '{1, "a", true, nullptr, 2.5}'
+    assert lit('q"\\?\n😀') == '"q\\"\\\\\\?\\012😀"'
     with pytest.raises(ValueError):
         lit({"a": 1})
 
@@ -202,3 +237,18 @@ def test_compile_command_keeps_flags_and_drops_outputs(tmp_path: Path) -> None:
     got = cpp_blocks.compile_command(tmp_path, src)
     assert got == (["g++", "-Iinc", "-DX=1"], tmp_path)
     assert cpp_blocks.compile_command(tmp_path, tmp_path / "src" / "other.cpp") is None
+
+
+def test_build_command_sets_cpp17_only_when_needed(tmp_path: Path) -> None:
+    """#225 review: no standard or an old one gets -std=c++17 after it; a newer one is kept."""
+    src = tmp_path / "a.cpp"
+    src.write_text("int f() { return 1; }\n")
+    for flags, added in (([], True), (["-std=c++11"], True), (["-std=gnu++20"], False), (["-std=c++17"], False)):
+        entry = {"directory": str(tmp_path), "arguments": ["g++", *flags, "-c", "a.cpp"], "file": "a.cpp"}
+        (tmp_path / "compile_commands.json").write_text(json.dumps([entry]))
+        cmd, _ = cpp_blocks.build_command(tmp_path, src)
+        assert cmd == ["g++", *flags, *(["-std=c++17"] if added else [])]
+    entry = {"directory": str(tmp_path), "arguments": ["C:\\VS\\bin\\clang-cl.exe", "/c", "a.cpp"], "file": "a.cpp"}
+    (tmp_path / "compile_commands.json").write_text(json.dumps([entry]))
+    with pytest.raises(LookupError, match="MSVC"):
+        cpp_blocks.build_command(tmp_path, src)
