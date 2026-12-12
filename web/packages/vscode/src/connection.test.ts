@@ -85,8 +85,32 @@ describe("Connection", () => {
   it("ignores a discovery file left by a server that is gone", async () => {
     await writeFile(file, JSON.stringify({ pid: 1, port: 4999, token: "tok", version: "0.9" }));
     const { fetch } = fakeServer();
-    const c = new Connection({ discoveryFile: file, startCommand: () => null, start: vi.fn(), fetch });
+    const alive = vi.fn(() => false);
+    const c = new Connection({ discoveryFile: file, startCommand: () => null, start: vi.fn(), fetch, alive });
     await expect(c.connect()).rejects.toThrow("No Code-Ithax server is running");
+    expect(alive).toHaveBeenCalledWith(1); // its process is gone too: not waited for
+  });
+
+  it("gives a live server that answered slowly more time instead of starting another", async () => {
+    await running();
+    const { fetch } = fakeServer();
+    let hellos = 0;
+    const slowFirst = (async (input: Request) => {
+      if (input.url.endsWith("/hello") && hellos++ === 0) throw new DOMException("timed out", "TimeoutError");
+      return fetch(input);
+    }) as typeof globalThis.fetch;
+    const start = vi.fn();
+    const alive = vi.fn(() => true);
+    const c = new Connection({
+      discoveryFile: file,
+      startCommand: () => ["codeithax"],
+      start,
+      fetch: slowFirst,
+      alive,
+    });
+    expect((await c.connect()).port).toBe(5123);
+    expect(alive).toHaveBeenCalledWith(1);
+    expect(start).not.toHaveBeenCalled();
   });
 
   it("refuses a server of another API version", async () => {

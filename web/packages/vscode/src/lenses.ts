@@ -4,6 +4,9 @@ type OutlineItem = components["schemas"]["OutlineItemOut"];
 type SymbolDetail = components["schemas"]["SymbolDetailOut"];
 type LinkedTest = components["schemas"]["LinkedTestOut"];
 
+/** The VS Code languages the extension serves; `activationEvents` in package.json names the same. */
+export const LANGUAGES = ["python", "javascript", "javascriptreact", "typescript", "typescriptreact", "cpp", "c"];
+
 /** Symbol kinds that get CodeLens (VSC-02). */
 const LENS_KINDS = new Set(["function", "method", "class", "struct", "test"]);
 
@@ -45,10 +48,9 @@ export function testsSummary(tests: readonly LinkedTest[]): string {
  * (each test's own line) and, when it has any, its open notes.
  */
 export function symbolLenses(detail: SymbolDetail, tests: readonly LinkedTest[], openNotes: number): LensInfo[] {
-  const site = (e: SymbolDetail["callers"][number], self: boolean): Place => ({
-    path: self ? detail.path : e.other_path,
-    line: e.line ?? detail.start_line,
-  });
+  // A call seen only at run time has no line: a caller's then opens its file, a callee's this symbol.
+  const site = (e: SymbolDetail["callers"][number], self: boolean): Place =>
+    self ? { path: detail.path, line: e.line ?? detail.start_line } : { path: e.other_path, line: e.line ?? 1 };
   const lenses: LensInfo[] = [
     { title: plural(detail.callers.length, "caller"), places: detail.callers.map((e) => site(e, false)) },
     { title: plural(detail.callees.length, "callee"), places: detail.callees.map((e) => site(e, true)) },

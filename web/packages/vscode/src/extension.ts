@@ -3,26 +3,14 @@ import { homedir } from "node:os";
 import { relative, sep } from "node:path";
 import { ApiError, type components } from "@codeithax/api-client";
 import * as vscode from "vscode";
-import { ConnectError, Connection, type Starter } from "./connection.ts";
+import { ConnectError, Connection } from "./connection.ts";
 import { discoveryPath } from "./discovery.ts";
 import { hoverMarkdown } from "./hover.ts";
-import { type LensInfo, lensSymbols, type Place, symbolLenses } from "./lenses.ts";
+import { LANGUAGES, type LensInfo, lensSymbols, type Place, symbolLenses } from "./lenses.ts";
+import { makeStarter } from "./starter.ts";
 
 type Where = { folder: vscode.WorkspaceFolder; path: string };
 type SymbolLens = vscode.CodeLens & { symbolId?: string; slot?: number; where?: Where };
-
-const LANGUAGES = ["python", "javascript", "javascriptreact", "typescript", "typescriptreact", "cpp", "c"];
-
-/** Starts the server detached from the editor, in the user's home folder (never the project's). */
-const start: Starter = (command, args) =>
-  new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd: homedir(), detached: true, stdio: "ignore", windowsHide: true });
-    child.once("error", reject);
-    child.once("spawn", () => {
-      child.unref();
-      resolve();
-    });
-  });
 
 /** A file of an open workspace folder, as the server names it: relative, with forward slashes. */
 function where(uri: vscode.Uri): Where | null {
@@ -45,7 +33,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const connection = new Connection({
     discoveryFile: discoveryPath(),
     startCommand,
-    start,
+    start: makeStarter(spawn, process.env, homedir()),
     onIndexed: () => {
       details.clear();
       changed.fire();
@@ -56,6 +44,7 @@ export function activate(context: vscode.ExtensionContext): void {
   status.text = "$(type-hierarchy) Code-Ithax";
   status.show();
   let shownError = "";
+  let refresh: ReturnType<typeof setTimeout> | undefined;
 
   /** Runs a request; a lost or refused server shows in the status bar (and once as a message). */
   async function ask<T>(work: (client: Awaited<ReturnType<Connection["connect"]>>["client"]) => Promise<T>) {
@@ -188,8 +177,16 @@ export function activate(context: vscode.ExtensionContext): void {
       shownError = "";
       changed.fire();
     }),
-    // The server re-indexes a saved file within a second (IDX-06); ask for fresh lenses after that.
-    vscode.workspace.onDidSaveTextDocument(() => setTimeout(() => changed.fire(), 1500)),
+    // The server re-indexes a saved file within a second (IDX-06); ask for fresh lenses after that,
+    // once for a burst of saves.
+    vscode.workspace.onDidSaveTextDocument(() => {
+      clearTimeout(refresh);
+      refresh = setTimeout(() => {
+        details.clear();
+        changed.fire();
+      }, 1500);
+    }),
+    { dispose: () => clearTimeout(refresh) },
   );
 }
 

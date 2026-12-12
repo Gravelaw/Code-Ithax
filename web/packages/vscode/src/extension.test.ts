@@ -216,6 +216,30 @@ describe("the extension", () => {
     expect(await fake.lensProvider?.provideCodeLenses?.(doc("/proj/pkg/m.py"))).toHaveLength(10);
   });
 
+  it("draws no lenses when they are turned off", async () => {
+    await serverRuns();
+    fake.settings["codeLens.enabled"] = false;
+    activate({ subscriptions: [] } as never);
+    expect(await fake.lensProvider?.provideCodeLenses?.(doc("/proj/pkg/m.py"))).toEqual([]);
+  });
+
+  it("asks for lenses again once after a burst of saves", async () => {
+    vi.useFakeTimers();
+    try {
+      activate({ subscriptions: [] } as never);
+      const changed = EventEmitter.all[0];
+      fake.save?.();
+      vi.advanceTimersByTime(1000);
+      fake.save?.();
+      vi.advanceTimersByTime(1499);
+      expect(changed?.fired).toBe(0);
+      vi.advanceTimersByTime(1);
+      expect(changed?.fired).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("never starts a server when starting is turned off", async () => {
     fake.settings["server.start"] = false;
     activate({ subscriptions: [] } as never);

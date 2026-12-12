@@ -14,6 +14,8 @@ export type ConnectionOptions = {
   sleep?: (ms: number) => Promise<void>;
   /** How long a started server has to write its discovery file. */
   startTimeoutMs?: number;
+  /** Whether a process is alive (default: signal 0); a live server that answered slowly is not replaced. */
+  alive?: (pid: number) => boolean;
   /** Called when the index pass started for a folder has ended, so views can ask again. */
   onIndexed?: (root: string) => void;
 };
@@ -26,6 +28,15 @@ export class ConnectError extends Error {
 }
 
 const HEADLESS = ["serve", "--headless", "--quiet"];
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM"; // alive, owned by someone else
+  }
+}
 
 /**
  * The extension's link to the local server (VSC-01): the server named by the discovery file, or one
@@ -94,8 +105,15 @@ export class Connection {
   }
 
   private async attach(): Promise<Server> {
-    const found = await this.probe();
+    const found = await this.probe(2000);
     if (found) return found;
+    // A busy server can miss 2 s; while the process the file names lives, give it longer before
+    // starting another one, which would leave it running with nothing pointing at it.
+    const info = await readDiscovery(this.opts.discoveryFile);
+    if (info !== null && info.pid > 0 && (this.opts.alive ?? isAlive)(info.pid)) {
+      const slow = await this.probe(10_000);
+      if (slow) return slow;
+    }
     const command = this.opts.startCommand();
     if (command === null || command.length === 0 || !command[0]) {
       throw new ConnectError("No Code-Ithax server is running. Start one with: codeithax serve");
@@ -112,20 +130,20 @@ export class Connection {
     const deadline = Date.now() + (this.opts.startTimeoutMs ?? 20_000);
     while (Date.now() < deadline) {
       await this.sleep(250);
-      const started = await this.probe();
+      const started = await this.probe(2000);
       if (started) return started;
     }
     throw new ConnectError("The Code-Ithax server did not start in time (see ~/.codeithax/logs).");
   }
 
   /** The server the discovery file names when it answers with its token; its API version checked. */
-  private async probe(): Promise<Server | null> {
+  private async probe(timeoutMs: number): Promise<Server | null> {
     const info = await readDiscovery(this.opts.discoveryFile);
     if (info === null) return null;
     const client = this.client(info);
     let hello: Record<string, unknown> | undefined;
     try {
-      hello = (await client.GET("/api/v1/hello", { signal: AbortSignal.timeout(2000) })).data;
+      hello = (await client.GET("/api/v1/hello", { signal: AbortSignal.timeout(timeoutMs) })).data;
     } catch {
       return null; // a file left by a server that is gone, or another program on its port
     }

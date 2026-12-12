@@ -69,6 +69,7 @@ export const fake = {
   commands: new Map<string, () => void>(),
   warnings: [] as string[],
   status: { text: "", tooltip: "" as string | undefined },
+  save: null as null | (() => void),
   reset(): void {
     this.folders = [];
     this.settings = {};
@@ -77,6 +78,7 @@ export const fake = {
     this.hoverProvider = null;
     this.commands.clear();
     this.warnings = [];
+    this.save = null;
     EventEmitter.all = [];
   },
 };
@@ -91,7 +93,10 @@ export const workspace = {
       inspect: <T>(key: string) => ({ globalValue: fake.userSettings[key] as T | undefined }),
     };
   },
-  onDidSaveTextDocument: (_listener: unknown) => ({ dispose() {} }),
+  onDidSaveTextDocument: (listener: () => void) => {
+    fake.save = listener;
+    return { dispose() {} };
+  },
 };
 export const window = {
   createStatusBarItem: () => Object.assign(fake.status, { show() {}, dispose() {}, command: "" }),

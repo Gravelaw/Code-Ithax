@@ -2039,9 +2039,12 @@ history is slow, so it cannot be redone on every request, and it must not run th
     and starts the server there (VSC-10).
   - Connection: the discovery file is the server's own (`server.json` in `runtime_dir()`: under
     `$XDG_RUNTIME_DIR/codeithax`, else `run` under `$CODEITHAX_HOME` or `~/.codeithax`), one per user. A
-    file whose server does not answer `/hello` with its token within 2 s is stale. With no server, the
-    extension starts `codeithax serve --headless --quiet` detached, in the user's home folder (never the
-    project's, ADR-18), and waits up to 20 s for a server to answer. The program is the setting
+    file whose server does not answer `/hello` with its token within 2 s is stale, unless the process it
+    names is alive: that one gets 10 s more before another server is started beside it. With no server,
+    the extension starts `codeithax serve --headless --quiet` detached, in the user's home folder (never
+    the project's, ADR-18), with a filtered environment (the server's `ENV_ALLOW` without PYTHONPATH and
+    NODE_PATH, plus `XDG_RUNTIME_DIR` and `CODEITHAX_HOME`; never the editor's tokens or VS Code's own
+    variables), and waits up to 20 s for a server to answer. The program is the setting
     `codeithax.server.command`, read only from the user's own settings (scope `machine`; the extension
     reads its user value), so a folder's `.vscode/settings.json` cannot make the editor run a program;
     `codeithax.server.start` turns starting off. Each workspace folder is opened on the server once

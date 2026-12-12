@@ -16,8 +16,11 @@
   "activationEvents": [
     "onLanguage:python",
     "onLanguage:javascript",
+    "onLanguage:javascriptreact",
     "onLanguage:typescript",
-    "onLanguage:cpp"
+    "onLanguage:typescriptreact",
+    "onLanguage:cpp",
+    "onLanguage:c"
   ],
   "capabilities": {
     "untrustedWorkspaces": {

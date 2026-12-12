@@ -1,6 +1,7 @@
 import type { components } from "@codeithax/api-client";
 import { describe, expect, it } from "vitest";
-import { lensSymbols, symbolLenses, testsSummary } from "./lenses.ts";
+import manifest from "../package.json" with { type: "json" };
+import { LANGUAGES, lensSymbols, symbolLenses, testsSummary } from "./lenses.ts";
 
 type Outline = components["schemas"]["OutlineItemOut"];
 type Detail = components["schemas"]["SymbolDetailOut"];
@@ -103,6 +104,11 @@ describe("symbolLenses", () => {
     ]);
   });
 
+  it("opens a caller's file at its top when only a run saw the call", () => {
+    const lenses = symbolLenses(detail([edge("g", "pkg/a.py", null)], []), [], 0);
+    expect(lenses[0]).toEqual({ title: "1 caller", places: [{ path: "pkg/a.py", line: 1 }] });
+  });
+
   it("lists tests at their own lines and adds open notes only when there are some", () => {
     const tests = [test("t1", "passed"), test("t2", "failed", "tests/test_x.py", null), test("t3", null, null)];
     const lenses = symbolLenses(detail([], []), tests, 2);
@@ -124,5 +130,11 @@ describe("testsSummary", () => {
     expect(testsSummary([test("a", "error"), test("b", null)])).toBe("2 tests, 1 failing");
     expect(testsSummary([test("a", null), test("b", null)])).toBe("2 tests, not run");
     expect(testsSummary([test("a", "passed"), test("b", null)])).toBe("2 tests, 1 not run");
+  });
+});
+
+describe("the manifest", () => {
+  it("activates on every language the providers serve", () => {
+    expect(manifest.activationEvents).toEqual(LANGUAGES.map((l) => `onLanguage:${l}`));
   });
 });
