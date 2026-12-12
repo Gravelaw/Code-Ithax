@@ -330,7 +330,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] Fixture repos for each language with hand-written expected graphs
 
-- [ ] *In progress.* Shared ui-core package and generated API client, used by the browser app from the start, so the extensions can reuse every view later. Open: the views themselves, which live in the browser app; ui-core holds the design tokens and fonts
+- [x] Shared ui-core package and generated API client, used by the browser app from the start, so the extensions can reuse every view later: ui-core holds the design tokens, fonts, the API and workspace context, live events and every view (`web/packages/ui-core/src/views`); the browser app keeps its shell, router and the tests that render the whole app
 
 ### Phase 1: Index and graph
 
@@ -358,7 +358,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] Line counts per file (code, comment, blank); Project Stats screen with language share, size by folder and symbol counts (#30, #48)
 
-- [ ] *In progress.* Adopted features, part 1 (clean-room): combined graph and code view (browser app, #97), module clusters for the overview (ADR-43, ADR-47), bookmarks and custom node labels, colours and tooltips (ADR-48). Open: the graph and code view in ui-core for VS Code and JupyterLab, with those hosts (Phase 5)
+- [ ] *In progress.* Adopted features, part 1 (clean-room): combined graph and code view (browser app, #97), module clusters for the overview (ADR-43, ADR-47), bookmarks and custom node labels, colours and tooltips (ADR-48). Open: the graph and code view (in ui-core now) in VS Code and JupyterLab, with those hosts (Phase 5)
 
 ### Phase 2: Tests and test map
 
@@ -429,7 +429,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [ ] VS Code Testing view integration; notes as comment threads
 
-- [ ] VS Code panels with ui-core (graph, call tree, test map, stats, and the graph and code view of ADPT-06, moved from the browser app) that follow the cursor
+- [ ] VS Code panels with ui-core (graph, call tree, test map, stats, and the graph and code view of ADPT-06, all in ui-core) that follow the cursor
 
 - [ ] VS Code MCP server registration; remote setups (SSH, WSL, containers, Codespaces)
 

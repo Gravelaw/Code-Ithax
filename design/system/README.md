@@ -2,7 +2,7 @@
 
 Code-Ithax is a local tool for understanding codebases: a code graph, tests mapped to code, notes on functions, change tracking and error tracing. People use it for hours at a time while they read, trace and compare code. This design system makes that comfortable: a calm workbench, quiet and exact, that feels like a precise tool and never like a marketing page.
 
-This system is the source for production. The web app, the VS Code extension and the JupyterLab extension all build on it through the shared `web/ui-core` package.
+This system is the source for production. The web app, the VS Code extension and the JupyterLab extension all build on it through the shared `web/packages/ui-core` package.
 
 ## Principles
 

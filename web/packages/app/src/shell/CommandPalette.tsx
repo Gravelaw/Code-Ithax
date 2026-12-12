@@ -1,3 +1,4 @@
+import { type ThemeChoice, useTheme } from "@codeithax/ui-core/theme.ts";
 import { useNavigate } from "@tanstack/react-router";
 import {
   Autocomplete,
@@ -10,7 +11,6 @@ import {
   SearchField,
   useFilter,
 } from "react-aria-components";
-import { type ThemeChoice, useTheme } from "../theme.ts";
 
 type Command = { id: string; label: string; run: () => void };
 
