@@ -2174,7 +2174,9 @@ history is slow, so it cannot be redone on every request, and it must not run th
   files (they report the link error), stack traces for a raise or a crash (no sanitizer build yet), and
   MSVC. Export as a test file stays Python only. Same limits as ADR-57: not a sandbox.
 - Addendum (#225 review minors): a name counts as overloaded when the index holds more than one
-  parameter list for it anywhere, a header's declaration included. For a method defined once the
+  parameter list for it anywhere (by exact name, a header's declaration included; `const`, `volatile`
+  and `&`/`&&` after the parameters make another overload). An overloaded method is static when its
+  own signature or a declaration with the same parameters says `static`. For a method defined once the
   compiler decides whether it is static (`std::is_member_function_pointer_v` in a branch that is only
   compiled when taken), so an out-of-line static method is called on the class and needs no
   `init_args`. A function template is refused (`bad_request`: its definition starts at `template`),

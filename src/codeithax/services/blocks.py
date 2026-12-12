@@ -77,15 +77,44 @@ def target(ws: Workspace, symbol_id: str) -> tuple[SymbolRow, bool]:
     return sym, sym.kind == "method"
 
 
-def _overloaded(ws: Workspace, sym: SymbolRow, qualname: str) -> bool:
-    """Whether a C++ name has more than one parameter list anywhere in the index: a declaration in a
-    header counts, so ``decltype`` is never asked for the address of an overload set."""
-    lists = set()
-    for s in ws.store.search_symbols(sym.name, limit=500, langs=["cpp"]):
+def _overloads(ws: Workspace, sym: SymbolRow, qualname: str) -> tuple[bool, bool]:
+    """Whether a C++ name has more than one overload anywhere in the index (a header's declaration
+    counts, and so do `const` and `&` qualifiers after the parameters), and whether a declaration with
+    the block's parameters says `static`, which an out-of-line definition does not repeat."""
+    keys: set[object] = set()
+    static = False
+    mine = _overload_key(sym.signature or "", sym.name)
+    for s in ws.store.symbols_named(sym.name, "cpp"):
         if s.qualname.split("#")[0] == qualname and s.kind in {"function", "method"}:
-            types = parameters(s.signature or "", sym.name)
-            lists.add(tuple(t.replace(" ", "") for t in types) if types is not None else s.signature)
-    return len(lists) > 1
+            key = _overload_key(s.signature or "", sym.name)
+            keys.add(key)
+            static = static or (key == mine and re.match(r"\s*static\b", s.signature or "") is not None)
+    return len(keys) > 1, static
+
+
+def _overload_key(signature: str, name: str) -> object:
+    """Parameter types and the qualifiers after them (`const`, `volatile`, `&`, `&&`), spaces dropped."""
+    types = parameters(signature, name)
+    if types is None:
+        return signature
+    close = _closing_paren(signature, name)
+    tail = re.findall(r"\bconst\b|\bvolatile\b|&&|&", signature[close + 1 :].split("{")[0].split("->")[0])
+    return (tuple(t.replace(" ", "") for t in types), tuple(tail))
+
+
+def _closing_paren(signature: str, name: str) -> int:
+    m = re.search(rf"\b{re.escape(name)}\s*\(", signature)
+    if m is None:
+        return len(signature)
+    depth = 0
+    for i in range(m.end() - 1, len(signature)):
+        if signature[i] == "(":
+            depth += 1
+        elif signature[i] == ")":
+            depth -= 1
+            if depth == 0:
+                return i
+    return len(signature)
 
 
 def _is_template(ws: Workspace, sym: SymbolRow) -> bool:
@@ -169,11 +198,12 @@ def run(ws: Workspace, ctx: JobContext, symbol_id: str, given: dict[str, Any], l
         got = run_python_block(env.python, ws.root, block, lim, stop=ctx.cancelled)
     elif sym.lang == "cpp":
         qualname = sym.qualname.split("#")[0]
+        overloaded, declared_static = _overloads(ws, sym, qualname)
         cpp = CppBlock(
             ws.root / sym.path, qualname, sym.signature or "", method,
-            bool(re.match(r"\s*static\b", sym.signature or "")),
+            declared_static or bool(re.match(r"\s*static\b", sym.signature or "")),
             args=given.get("args", []), init_args=given.get("init_args", []), namespace=_namespace(ws, sym),
-            overloaded=_overloaded(ws, sym, qualname),
+            overloaded=overloaded,
         )  # fmt: skip
         try:
             got = run_cpp_block(ws.root, cpp, lim, stop=ctx.cancelled)

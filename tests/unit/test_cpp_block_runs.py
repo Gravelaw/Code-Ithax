@@ -54,6 +54,8 @@ class Cart {
   std::string greet(const std::string& word) const { return word + ", " + owner_; }
   static int zero() { return 0; }
   void touch() {}
+  int peek() { return 1; }
+  int peek() const { return 2; }
   struct Line {
     int q;
   };
@@ -119,11 +121,13 @@ def project(tmp_path: Path) -> Path:
     # #225 review: a static method defined out of line (no `static` there) and a class with no default
     (root / "src" / "k.hpp").write_text(
         "struct K {\n  explicit K(int n) : n_(n) {}\n  static int mk(int n);\n  int get() const;\n"
-        "  int put(int v);\n  int put(const char* s);\n  int n_;\n};\n"
+        "  int put(int v);\n  int put(const char* s);\n  static int dbl(int n);\n  static int dbl(double d);\n"
+        "  int n_;\n};\n"
     )
     (root / "src" / "k.cpp").write_text(
         '#include "k.hpp"\nint K::mk(int n) { return n * 2; }\nint K::get() const { return n_; }\n'
         "int K::put(int v) { return v + n_; }\n"
+        "int K::dbl(int n) { return n * 2; }\n"
     )  # put(const char*) is declared in the header only
     # #225 review: a main with no return statement, in a file built with -Werror
     (root / "src" / "strict.cpp").write_text("int one() { return 1; }\nint main() {}\n")
@@ -210,6 +214,11 @@ def test_cpp_functions_and_methods_build_and_run(project: Path, services: Servic
     )
     put = _run(services, wid, _id(services, wid, "K::put", path=".cpp"), inputs={"args": [1], "init_args": [5]})
     assert put["value"]["json"] == 6, put.get("build")  # an overload declared only in the header
+    # #231 review: const overloads count as overloads; an overloaded static method defined out of line
+    peek = _run(services, wid, _id(services, wid, "shop::Cart::peek", "const"), inputs={"init_args": ["x"]})
+    assert peek["status"] == "returned", peek.get("build")
+    dbl = _run(services, wid, _id(services, wid, "K::dbl", path=".cpp"), inputs={"args": [3]})
+    assert dbl["value"]["json"] == 6, dbl.get("build")
     one = _run(services, wid, _id(services, wid, "one"))
     assert one["status"] == "returned", one.get("build")
 
