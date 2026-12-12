@@ -27,12 +27,14 @@ NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(NODE is None, reason="node is not installed")
 
 # A stand-in runner: finds the scratch test in its arguments as Vitest (`run <relative path>`) or Jest
-# (`--runTestsByPath <path>`) take it, gives it a `test` (a global, and the `vitest` module's export),
-# imports it and runs the test it registered. With NO_MATCH set it runs nothing, as a runner whose file
-# patterns leave the name out.
+# (`--runTestsByPath <path>`) take it, gives it a `test` (a global, and the `vitest` module's export) and
+# runs the test it registered. Vitest's stand-in imports it as an ES module; Jest's requires it as
+# CommonJS and, like Jest with no transform, cannot parse an `import` or `export` statement. With
+# NO_MATCH set it runs nothing, as a runner whose file patterns leave the name out.
 FAKE_RUNNER = """import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
-import { writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { readFileSync, writeFileSync } from "node:fs";
 const args = process.argv.slice(2);
 writeFileSync(process.env.SEEN_ARGS, JSON.stringify(args));
 if (process.env.NO_MATCH) { console.error("No test files found, exiting with code 1"); process.exit(1); }
@@ -40,7 +42,15 @@ const at = args.indexOf("--runTestsByPath");
 const file = at >= 0 ? args[at + 1] : resolve(args[1]);
 const tests = [];
 globalThis.test = (name, fn) => tests.push(fn);
-await import(pathToFileURL(file).href);
+if (at >= 0) {
+  if (/^\\s*(import|export)\\s/m.test(readFileSync(file, "utf-8"))) {
+    console.error("Jest encountered an unexpected token");
+    process.exit(1);
+  }
+  createRequire(import.meta.url)(file);
+} else {
+  await import(pathToFileURL(file).href);
+}
 for (const fn of tests) await fn();
 console.log("1 passed");
 process.exit(0);
@@ -67,6 +77,9 @@ export class Box {
   }
 }
 """
+# The same in CommonJS, as a Jest project with no transform has it.
+CALC_CJS = CALC.replace("export function", "function").replace("export class", "class")
+CALC_CJS += "\nmodule.exports = { add, fail, Box };\n"
 
 
 def _install(root: Path, package: str) -> None:
@@ -92,12 +105,14 @@ def _project(tmp_path: Path, package: str) -> Path:
     root = tmp_path / "proj"
     (root / "web" / "src").mkdir(parents=True)
     (root / "package.json").write_text(json.dumps({"name": "top", "private": True}))
-    (root / "web" / "package.json").write_text(
-        json.dumps({"name": "web", "type": "module", "devDependencies": {package: "*"}})
-    )
+    kind = {"type": "module"} if package == "vitest" else {}  # Jest with no transform: CommonJS
+    (root / "web" / "package.json").write_text(json.dumps({"name": "web", **kind, "devDependencies": {package: "*"}}))
     _install(root, package)  # hoisted to the workspace root, as npm and pnpm workspaces put it
-    (root / "web" / "src" / "calc.js").write_text(CALC)
-    (root / "web" / "src" / "view.jsx").write_text("export function View() {\n  return 1;\n}\n")
+    (root / "web" / "src" / "calc.js").write_text(CALC if package == "vitest" else CALC_CJS)
+    (root / "web" / "src" / "esm.mjs").write_text("export function mul(a, b) {\n  return a * b;\n}\n")
+    view = "function View() {\n  return 1;\n}\n"
+    view = "export " + view if package == "vitest" else view + "module.exports = { View };\n"
+    (root / "web" / "src" / "view.jsx").write_text(view)
     set_trusted(root, True)
     return root
 
@@ -137,13 +152,18 @@ def test_blocks_run_in_the_projects_runner(
         assert args[0] == "--runTestsByPath" and Path(args[1]).parent == root / "web" / "src"
         assert {"--ci", "--forceExit", "--coverage=false"} <= set(args)
     assert "--testTimeout=10000" in args  # the run's time limit, not the runner's 5 s default
-    assert sorted(p.name for p in (root / "web" / "src").iterdir()) == ["calc.js", "view.jsx"]  # removed
+    assert sorted(p.name for p in (root / "web" / "src").iterdir()) == ["calc.js", "esm.mjs", "view.jsx"]  # removed
 
     box = _run(services, wid, "js:web/src/calc.js:Box.twice", inputs={"init_args": [4]})
     assert box["value"]["json"] == 8, box
-    jsx = _run(services, wid, "js:web/src/view.jsx:View")  # taken once a runner is there (the stand-in
-    assert jsx["runner"] == package and jsx["status"] == "crashed", jsx  # cannot load JSX; the e2e ones can)
-    assert sorted(p.name for p in (root / "web" / "src").iterdir()) == ["calc.js", "view.jsx"]
+    jsx = _run(services, wid, "js:web/src/view.jsx:View")  # taken once a runner is there; Node cannot import
+    want = "crashed" if package == "vitest" else "returned"  # a .test.jsx, but can require one (e2e: real JSX)
+    assert jsx["runner"] == package and jsx["status"] == want, jsx
+    assert sorted(p.name for p in (root / "web" / "src").iterdir()) == ["calc.js", "esm.mjs", "view.jsx"]
+
+    # #239 review: an .mjs block in a Jest project runs in Node (Jest's patterns never take a .test.mjs)
+    mjs = _run(services, wid, "js:web/src/esm.mjs:mul", inputs={"args": [2, 4]})
+    assert mjs["value"]["json"] == 8 and mjs["runner"] == ("vitest" if package == "vitest" else "node"), mjs
 
     raised = _run(services, wid, "js:web/src/calc.js:fail")
     err = raised["error"]
@@ -168,7 +188,7 @@ def test_a_runner_that_never_runs_the_test_and_one_not_installed(
     wid = _open(services, root)
     got = _run(services, wid, "js:web/src/calc.js:add", inputs={"args": [1, 1]})
     assert got["status"] == "crashed" and "No test files found" in got["stderr"], got  # its output says why
-    assert sorted(p.name for p in (root / "web" / "src").iterdir()) == ["calc.js", "view.jsx"]
+    assert sorted(p.name for p in (root / "web" / "src").iterdir()) == ["calc.js", "esm.mjs", "view.jsx"]
 
     shutil.rmtree(root / "node_modules")  # named in package.json, never installed
     job = services.start_block_run(wid, "js:web/src/calc.js:add", inputs={"args": [1, 1]})["job_id"]
@@ -218,7 +238,8 @@ def test_scratch_test_text(tmp_path: Path) -> None:
     assert 'import("./view.tsx")' in tsx and f"{json.dumps(str(result))}" in tsx and "}, 5000);" in tsx
     assert "function plain(" in tsx and "SHARED END" not in tsx and "import.meta" not in tsx
     mjs = scratch_test("jest", PyBlock(tmp_path / "lib.mjs", "Cart.greet", True, init_args=["a"]), result, 5000)
-    assert 'from "vitest"' not in mjs and 'import("./lib.mjs")' in mjs
+    assert "import " not in mjs.replace("import(", "") and "export " not in mjs  # #239: CommonJS Jest parses it
+    assert 'load("./lib.mjs")' in mjs and 'typeof require === "function"' in mjs
     assert '"qualname": "Cart.greet", "method": true' in mjs and '"init_args": ["a"]' in mjs
 
 

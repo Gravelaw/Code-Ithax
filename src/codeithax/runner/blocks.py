@@ -134,26 +134,43 @@ _RUNNER_FRAMES = r"[\\/]node_modules[\\/](?:vitest|@vitest|vite-node|tinypool|je
 
 def scratch_test(framework: str, block: PyBlock, result: Path, timeout_ms: int) -> str:
     """The text of the scratch test that runs a block in the project's Vitest or Jest (ADR-64): the
-    Node harness's shared part, with the block's file loaded by a dynamic ``import()`` of its path
-    relative to the test, which sits beside it, so the runner's transforms, aliases and environment
-    (jsdom or happy-dom) apply to it as to the project's own tests. The answer goes to ``result``."""
+    Node harness's shared part, with the block's file loaded from its path relative to the test, which
+    sits beside it, so the runner's transforms, aliases and environment (jsdom or happy-dom) apply to it
+    as to the project's own tests. The answer goes to ``result``.
+
+    Vitest always reads a test as an ES module. Jest reads one as CommonJS unless the project runs it
+    with native ES modules, and with no transform it cannot parse ``import`` statements: so the Jest test
+    has none, and takes Node's modules and the block's file with ``require`` where there is one (a
+    transform makes the file loadable by it) and with ``import()`` where there is not."""
     text = JS_HARNESS.read_text("utf-8")
     shared = text[text.index("// SHARED START") : text.index("// SHARED END")]
-    spec = "./" + block.file.name  # with its suffix: never a sibling of the same stem (a built `.js`)
+    spec = json.dumps("./" + block.file.name)  # with its suffix: never a sibling of the same stem (a built `.js`)
     req = {"qualname": block.qualname, "method": block.method, "args": block.args, "init_args": block.init_args}
+    head = ["// @ts-nocheck", "/* eslint-disable */"]
+    head.append("// Written by Code-Ithax to run one block, and removed when the run ends (ADR-64).")
+    if framework == "vitest":
+        head += ['import { writeFileSync } from "node:fs";', 'import { inspect } from "node:util";']
+        head.append('import { test } from "vitest";')
+        body = [
+            f"  const out = await call({json.dumps(req)}, () => import({spec}), ours);",
+            f'  writeFileSync({json.dumps(str(result))}, JSON.stringify(out), "utf-8");',
+        ]
+    else:
+        head.append("let inspect;")
+        body = [
+            '  const load = (m) => (typeof require === "function" ? Promise.resolve(require(m)) : import(m));',
+            '  const { writeFileSync } = await load("node:fs");',
+            '  ({ inspect } = await load("node:util"));',
+            f"  const out = await call({json.dumps(req)}, () => load({spec}), ours);",
+            f'  writeFileSync({json.dumps(str(result))}, JSON.stringify(out), "utf-8");',
+        ]
     lines = [
-        "// @ts-nocheck",
-        "/* eslint-disable */",
-        "// Written by Code-Ithax to run one block, and removed when the run ends (ADR-64).",
-        'import { writeFileSync } from "node:fs";',
-        'import { inspect } from "node:util";',
-        *(['import { test } from "vitest";'] if framework == "vitest" else []),
+        *head,
         shared,
         f"const ours = (l) => l.includes({json.dumps(SCRATCH_MARK)}) ||",
         f"  new RegExp({json.dumps(_RUNNER_FRAMES)}).test(l);",
         'test("codeithax block", async () => {',
-        f"  const out = await call({json.dumps(req)}, () => import({json.dumps(spec)}), ours);",
-        f'  writeFileSync({json.dumps(str(result))}, JSON.stringify(out), "utf-8");',
+        *body,
         f"}}, {timeout_ms});",
         "",
     ]

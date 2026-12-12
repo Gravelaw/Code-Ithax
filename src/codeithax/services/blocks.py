@@ -82,6 +82,11 @@ def target(ws: Workspace, symbol_id: str) -> tuple[SymbolRow, bool]:
     return sym, sym.kind == "method"
 
 
+#: Suffixes that run in Node even in a Jest project (ADR-64): Jest's default file patterns leave out
+#: their scratch tests, and it loads ES modules only behind a Node flag.
+JEST_IN_NODE = (".mjs", ".cjs", ".mts", ".cts")
+
+
 def js_runner(ws: Workspace, file: Path) -> tuple[str, Path] | None:
     """The project's own test runner that a JavaScript or TypeScript block runs in (ADR-64): Vitest or
     Jest, named by the nearest package.json or config file from the block's folder up to the workspace
@@ -298,6 +303,8 @@ def run(ws: Workspace, ctx: JobContext, symbol_id: str, given: dict[str, Any], l
         if node is None:
             raise JobFailed(NO_NODE, "environment")
         found = js_runner(ws, block.file)
+        if found and found[0] == "jest" and block.file.suffix in JEST_IN_NODE:
+            found = None  # Jest's default patterns never take a `.test.mjs` scratch test, nor load one
         runtime = {"node": node, "runner": found[0] if found else "node"}
         try:
             if found:

@@ -2313,12 +2313,20 @@ history is slow, so it cannot be redone on every request, and it must not run th
     `<stem>.codeithax-block-<12 hex>.test<the file's suffix>`, opened for exclusive creation, so the
     runner's default file patterns take it and its own per-folder settings apply. It holds the shared
     part of the Node harness (between the `SHARED` markers of `codeithax_block.mjs`, so both routes call
-    and answer alike), loads the block's file with a dynamic `import()` of its name with its suffix (so
+    and answer alike), loads the block's file by its name with its suffix (so
     a built `.js` beside a `.ts` of the same stem is never taken instead), and writes the answer to a
     file in a scratch folder outside the project. It starts with `// @ts-nocheck`, so a type-checking
     transform (ts-jest) does not reject the harness; the block's own file is still checked as the
     project's tests would be, and a type error comes back as `raised` in phase `import`. The scratch
     test is removed when the run ends, however it ends.
+  - Vitest reads every test as an ES module; the scratch test imports Node's modules and `vitest`.
+    Jest reads a test as CommonJS unless the project runs it with native ES modules, and with no
+    transform it cannot parse an `import` statement: so the Jest scratch test has none, and loads Node's
+    modules and the block's file with `require` where there is one, else `import()`. In a Jest project
+    `.mjs`, `.cjs`, `.mts` and `.cts` blocks run in Node (ADR-59): Jest's default patterns never take a
+    `.test.mjs`, and it loads ES modules only behind a Node flag. A `.js` file written as an ES module in
+    a Jest project with no transform cannot load there, as in the project's own tests: it comes back
+    `raised` in phase `import` with Jest's message (#239 review).
   - Vitest runs as `vitest run <scratch path> --coverage.enabled=false`, Jest as `jest --runTestsByPath
     <scratch path> --ci --forceExit --coverage=false --watchman=false`; both with `--testTimeout` set to
     the run's time limit. The run's limits, filtered environment and tree kill are ADR-57's.
