@@ -37,5 +37,12 @@ export function useJobRun(ws: string, start: () => Promise<unknown>, what: strin
       : state.data?.state === "failed"
         ? `The ${what} failed${failed ? `: ${String(failed)}` : ""}. See Jobs for its log.`
         : undefined;
-  return { run: () => begin.mutate(), running, error, job: running ? undefined : state.data, id: run?.job };
+  // The job of the current start only: none while a new start waits for its job id.
+  return {
+    run: () => begin.mutate(),
+    running,
+    error,
+    job: running ? undefined : state.data,
+    id: begin.isPending ? undefined : run?.job,
+  };
 }
