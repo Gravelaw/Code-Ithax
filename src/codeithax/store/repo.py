@@ -1676,6 +1676,11 @@ class Store:
         )
         return [self._symbol(r) for r in rows]
 
+    def symbols_named(self, name: str, lang: str) -> list[SymbolRow]:
+        """Every symbol of one language with exactly this name, in any file (no ranking, no page)."""
+        rows = self._read(self._SYMBOL_SELECT + " WHERE n.s=? AND f.lang=?", (name, lang))
+        return [self._symbol(r) for r in rows]
+
     def symbols_around(self, path: str, line: int) -> list[SymbolRow]:
         """Symbols of a file whose span holds ``line``, outermost first."""
         rows = self._read(

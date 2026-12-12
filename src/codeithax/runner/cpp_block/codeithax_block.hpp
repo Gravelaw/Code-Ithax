@@ -91,6 +91,9 @@ std::string show(const T& v, bool& json, int depth = 0) {
     os << +v;
     return os.str();
   } else if constexpr (stringy<T>) {
+    if constexpr (std::is_pointer_v<T>) {
+      if (v == nullptr) return "null";  // a null C string reads as null, never as text
+    }
     return quote(std::string_view(v));
   } else if constexpr (is_pair<T>::value) {
     json = false;
