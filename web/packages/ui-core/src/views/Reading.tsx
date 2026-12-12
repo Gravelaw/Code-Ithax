@@ -31,8 +31,10 @@ export function lineMarks(covered: Set<number>, failing: Set<number>, missed: Se
   return out;
 }
 
-/** The line a note sits beside: its block's first line, else the symbol's first line. */
-export const noteLine = (n: Note, start: number): number => n.block_lines?.[0] ?? start;
+/** The line a note sits beside: its block's first line, else the first line of the symbol it is on (the
+ * one read or a member of it, from `starts`); undefined when that line is not known here. */
+export const noteLine = (n: Note, starts: Map<string, number>): number | undefined =>
+  n.block_lines?.[0] ?? (n.anchor_symbol ? starts.get(n.anchor_symbol) : undefined);
 
 /** Reading mode (spec: Reading mode; Screens.md): one symbol in a centred column with nothing else on
  * screen: its kind, callers and tests, name and summary, its code with a coverage mark beside each line,
@@ -100,7 +102,8 @@ export function ReadingScreen() {
         ).data,
       ),
   });
-  const notes = useNotes(ws, { id, status: "open" });
+  // The open notes in the file, of which those on this symbol or anything inside it are shown.
+  const notes = useNotes(ws, { prefix: s?.path ?? "", status: "open" }, Boolean(s));
 
   if (!id) return <p className="cx-empty cx-reading-empty">Open a symbol, then press R to read it.</p>;
   if (detail.isError)
@@ -129,9 +132,13 @@ export function ReadingScreen() {
   const file = unreached.data?.items.find((f) => f.path === s.path);
   const missed = new Set((file?.missing ?? []).filter((l) => l >= s.start_line && l <= s.end_line));
   const marks = lineMarks(covered, failing, missed);
+  const starts = new Map([[s.id, s.start_line], ...s.children.map((c): [string, number] => [c.id, c.start_line])]);
+  const inside = (anchor: string | null) => anchor === s.id || Boolean(anchor?.startsWith(`${s.id}.`));
   const byLine = new Map<number, Note[]>();
   for (const n of notes.data?.items ?? []) {
-    const l = noteLine(n, s.start_line);
+    if (!inside(n.anchor_symbol)) continue;
+    const l = noteLine(n, starts);
+    if (l === undefined || l < s.start_line || l > s.end_line) continue;
     byLine.set(l, [...(byLine.get(l) ?? []), n]);
   }
   const [summary] = splitDocstring(s.docstring);

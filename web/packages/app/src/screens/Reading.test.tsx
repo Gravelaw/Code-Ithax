@@ -21,7 +21,8 @@ const SYMBOL = {
   docstring: "Sums line items, then adds tax.\n\nArgs: invoice.",
   parent_id: null,
   is_test: false,
-  children: [],
+  // A function defined inside it, at line 13, with a note of its own.
+  children: [{ id: `${ID}.inner`, kind: "function", name: "inner", qualname: "compute_total.inner", start_line: 13 }],
   callers: [{ other_id: "py:api.py:checkout", other_name: "checkout" }],
   callees: [],
 };
@@ -42,7 +43,23 @@ const test = (id: string, last_status: string) => ({
   link_types: ["coverage"],
 });
 
-function setup(path: string, symbolStatus = 200) {
+const note = (id: string, body: string, anchor: string, block_lines: number[] | null) => ({
+  id,
+  body,
+  tags: [],
+  status: "open",
+  visibility: "shared",
+  author: "Priya",
+  author_kind: "human",
+  created_at: "",
+  updated_at: "",
+  anchor_symbol: anchor,
+  anchor_state: "attached",
+  block_path: block_lines ? "if[1]" : null,
+  block_lines,
+});
+
+function setup(path: string, symbolStatus = 200, stale = false) {
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
     const [status, body] = ((): [number, unknown] => {
@@ -69,7 +86,7 @@ function setup(path: string, symbolStatus = 200) {
                 "        sub += 1",
                 "    return sub",
               ],
-              stale: false,
+              stale,
             },
           ];
         case "/api/v1/ws/w1/tests/for":
@@ -83,7 +100,11 @@ function setup(path: string, symbolStatus = 200) {
               test_id: t,
               run_id: "r",
               measured: true,
-              items: [{ symbol_id: ID, lines, line_ratio: 0.5, stale: false }],
+              items: [
+                { symbol_id: ID, lines, line_ratio: 0.5, stale: false },
+                // Coverage measured before the file changed: its lines are not marked.
+                ...(stale && t === "t-fail" ? [{ symbol_id: ID, lines: [12], line_ratio: 0.1, stale: true }] : []),
+              ],
             },
           ];
         }
@@ -105,23 +126,12 @@ function setup(path: string, symbolStatus = 200) {
             200,
             {
               items: [
-                {
-                  id: "n1",
-                  body: "Tax goes after the discount.",
-                  tags: [],
-                  status: "open",
-                  visibility: "shared",
-                  author: "Priya",
-                  author_kind: "human",
-                  created_at: "",
-                  updated_at: "",
-                  anchor_symbol: ID,
-                  anchor_state: "attached",
-                  block_path: "if[1]",
-                  block_lines: [12, 13],
-                },
+                note("n1", "Tax goes after the discount.", ID, [12, 13]),
+                note("n2", "Inner helper.", `${ID}.inner`, null),
+                // On another symbol of the file, whose block overlaps these lines: not shown here.
+                note("n3", "Elsewhere.", "py:billing/invoice.py:other", [11, 11]),
               ],
-              total: 1,
+              total: 3,
             },
           ];
         case "/api/v1/ws/w1/files":
@@ -167,6 +177,23 @@ describe("Reading mode", () => {
     ]);
     const notes = within(code).getByRole("complementary", { name: "Notes on line 12" });
     expect(notes.textContent).toBe("Line 12 · PriyaTax goes after the discount.");
+    // A note on a function inside it sits beside that function's first line; another symbol's does not show.
+    expect(within(code).getByRole("complementary", { name: "Notes on line 13" }).textContent).toContain(
+      "Inner helper.",
+    );
+    expect(within(code).queryByText("Elsewhere.")).toBeNull();
+    expect(within(page).queryByText(/The file changed since it was indexed/)).toBeNull();
+  });
+
+  it("leaves coverage measured before the file changed unmarked, and says when the file changed", async () => {
+    setup(`/read?symbol=${encodeURIComponent(ID)}`, 200, true);
+    const page = await screen.findByRole("article", { name: "Reading compute_total" });
+    const code = await within(page).findByRole("list", { name: "billing/invoice.py, lines 10 to 14" });
+    await waitFor(() => expect(within(code).getAllByRole("img").length).toBe(5));
+    // Line 12 is in the failing test's stale coverage only: it stays "covered" from the passing test.
+    const line12 = within(code).getAllByRole("listitem")[2];
+    expect(line12?.querySelector("[role=img]")?.getAttribute("aria-label")).toBe("covered");
+    expect(within(page).getByText("The file changed since it was indexed: lines may be off.")).toBeTruthy();
   });
 
   it("goes back to the Explorer on Esc, and R opens it from the Explorer", async () => {
@@ -228,9 +255,15 @@ describe("reading helpers", () => {
     ]);
   });
 
-  it("puts a note beside its block's first line, else the symbol's", () => {
-    const n = { block_lines: null } as unknown as Parameters<typeof noteLine>[0];
-    expect(noteLine(n, 10)).toBe(10);
-    expect(noteLine({ ...n, block_lines: [12, 13] }, 10)).toBe(12);
+  it("puts a note beside its block's first line, else the first line of the symbol it is on", () => {
+    const n = { block_lines: null, anchor_symbol: "a" } as unknown as Parameters<typeof noteLine>[0];
+    const starts = new Map([
+      ["a", 10],
+      ["a.b", 13],
+    ]);
+    expect(noteLine(n, starts)).toBe(10);
+    expect(noteLine({ ...n, anchor_symbol: "a.b" }, starts)).toBe(13);
+    expect(noteLine({ ...n, block_lines: [12, 13] }, starts)).toBe(12);
+    expect(noteLine({ ...n, anchor_symbol: "a.b.c" }, starts)).toBeUndefined();
   });
 });

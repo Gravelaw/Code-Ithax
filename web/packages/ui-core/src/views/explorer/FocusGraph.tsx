@@ -97,7 +97,7 @@ const MARKER: Record<string, string | undefined> = {
   imports: "cx-mk-open-arrow",
 };
 
-function Segmented<T extends string>(props: {
+export function Segmented<T extends string>(props: {
   label: string;
   value: T;
   options: [T, string][];
@@ -129,14 +129,11 @@ export function FocusGraph({
   id,
   filters,
   onSelect,
-  code,
 }: {
   ws: string;
   id: string;
   filters: Filters;
   onSelect: (id: string) => void;
-  /** Whether the code of each use shows beside the graph (ADPT-06), and how to change that. */
-  code?: { shown: boolean; onChange: (shown: boolean) => void };
 }) {
   const api = useApi();
   const marks = useNoteMarks(ws);
@@ -218,11 +215,6 @@ export function FocusGraph({
             ...disputedParam(filters),
           }}
         />
-        {code && (
-          <ToggleButton isSelected={code.shown} onChange={code.onChange} className="cx-button">
-            {code.shown ? "Hide code" : "Show code"}
-          </ToggleButton>
-        )}
       </div>
       {focus.isError && <p className="cx-empty">Could not load the focus graph. {focus.error.message}</p>}
       {f?.truncated && (

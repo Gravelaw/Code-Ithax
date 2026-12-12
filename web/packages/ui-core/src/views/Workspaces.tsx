@@ -53,18 +53,26 @@ export function modeWords(p: WorkspaceDetail["precise"]): string {
  * stopped never moves the index time, so the waiting ends after about 10 minutes. */
 export const REINDEX_POLLS = 300;
 
-function useDetail(id: string | undefined, until?: string | null) {
+/** A re-index being waited for: the index time it started from, and how many reads of the facts the
+ * query had made by then, so each Re-index gets its own REINDEX_POLLS reads. */
+export type Waiting = { from: string | null; reads: number };
+
+/** Whether to read the facts again in 2 s: while a re-index is waited for, its index time has not moved
+ * on, and fewer than REINDEX_POLLS reads were made since that Re-index. */
+export function pollsAgain(indexedAt: string | null | undefined, reads: number, waiting?: Waiting): boolean {
+  return waiting !== undefined && indexedAt === waiting.from && reads - waiting.reads < REINDEX_POLLS;
+}
+
+function useDetail(id: string | undefined, waiting?: Waiting) {
   const api = useApi();
   return useQuery({
     queryKey: ["workspace", id],
     enabled: Boolean(id),
     retry: false,
-    // After Re-index, read again every 2 s until the index time moves on from `until` (events reach this
-    // window only for the workspace it shows).
+    // After Re-index, read again every 2 s until the index time moves on from where it started (events
+    // reach this window only for the workspace it shows).
     refetchInterval: (q) =>
-      until !== undefined &&
-      (q.state.data as WorkspaceDetail | undefined)?.indexed_at === until &&
-      q.state.dataUpdateCount < REINDEX_POLLS
+      pollsAgain((q.state.data as WorkspaceDetail | undefined)?.indexed_at, q.state.dataUpdateCount, waiting)
         ? 2000
         : false,
     queryFn: async () =>
@@ -218,14 +226,18 @@ function WorkspaceDetails({
   const client = useQueryClient();
   const navigate = useNavigate();
   const choose = useChosenWorkspace((s) => s.choose);
-  // The index time Re-index started from; undefined when no re-index is being waited for.
-  const [reindexedFrom, setReindexedFrom] = useState<string | null>();
-  const detail = useDetail(ws.id, reindexedFrom);
+  // The re-index being waited for, if any.
+  const [waiting, setWaiting] = useState<Waiting>();
+  const detail = useDetail(ws.id, waiting);
   const [confirm, setConfirm] = useState(false);
   const [purge, setPurge] = useState(false);
   const reindex = useMutation({
     mutationFn: async () => must((await api.POST("/api/v1/ws/{ws}/index", { params: { path: { ws: ws.id } } })).data),
-    onSuccess: () => setReindexedFrom(detail.data?.indexed_at ?? null),
+    onSuccess: () =>
+      setWaiting({
+        from: detail.data?.indexed_at ?? null,
+        reads: client.getQueryState(["workspace", ws.id])?.dataUpdateCount ?? 0,
+      }),
   });
   const remove = useMutation({
     mutationFn: async (): Promise<string[]> => {

@@ -464,3 +464,95 @@
 .cx-place-list li {
   padding: 2px 0;
 }
+/* Explorer toolbar (Screens.md "Explorer"): Graph/Code/Split, zoom − +, zoom level, Legend. */
+.cx-explorer-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-3) 0;
+}
+.cx-zoom {
+  display: inline-flex;
+  gap: var(--space-1);
+}
+.cx-legend-toggle {
+  margin-left: auto;
+}
+.cx-edge-legend {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: var(--type-meta-size);
+}
+.cx-edge-legend dl {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+}
+.cx-edge-legend-row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+}
+.cx-edge-legend dd {
+  margin: 0;
+}
+.cx-level-count {
+  font-size: var(--type-meta-size);
+  fill: var(--text-muted);
+  text-anchor: middle;
+}
+/* Function level: callers left, the symbol with its reads and tests in the middle, callees right. */
+.cx-callcards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  .cx-callcards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.cx-callcards-mid {
+  display: grid;
+  gap: var(--space-3);
+}
+.cx-cardlist-items {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cx-callcard {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cx-callcard:hover,
+.cx-callcard:focus-visible {
+  border-color: var(--accent);
+}
+.cx-callcard-root {
+  border: 2px solid var(--accent);
+  cursor: default;
+}
+.cx-callcard-path,
+.cx-callcard-call {
+  font-size: var(--type-meta-size);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

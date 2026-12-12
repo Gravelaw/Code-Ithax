@@ -2,6 +2,7 @@ import { BookmarksScreen } from "@codeithax/ui-core/views/Bookmarks.tsx";
 import { ChangesScreen } from "@codeithax/ui-core/views/Changes.tsx";
 import { ErrorsScreen } from "@codeithax/ui-core/views/Errors.tsx";
 import { ExplorerScreen } from "@codeithax/ui-core/views/Explorer.tsx";
+import { ZOOMS, type Zoom } from "@codeithax/ui-core/views/explorer/ExplorerToolbar.tsx";
 import { FlowsScreen } from "@codeithax/ui-core/views/Flows.tsx";
 import { ImpactScreen } from "@codeithax/ui-core/views/Impact.tsx";
 import { IndexStatusScreen } from "@codeithax/ui-core/views/IndexStatus.tsx";
@@ -29,10 +30,11 @@ const explorer = createRoute({
   path: "/explorer",
   component: ExplorerScreen,
   // ?symbol=<id> is the selected symbol, so a selection is a deep link; ?tab= opens one of its inspector
-  // tabs (history, say), for links from an editor.
-  validateSearch: (s: Record<string, unknown>): { symbol?: string; tab?: string } => ({
+  // tabs (history, say), for links from an editor; ?zoom= opens the graph at project, file or function level.
+  validateSearch: (s: Record<string, unknown>): { symbol?: string; tab?: string; zoom?: Zoom } => ({
     ...(typeof s.symbol === "string" ? { symbol: s.symbol } : {}),
     ...(typeof s.tab === "string" ? { tab: s.tab } : {}),
+    ...(ZOOMS.includes(s.zoom as Zoom) ? { zoom: s.zoom as Zoom } : {}),
   }),
 });
 const overview = createRoute({
