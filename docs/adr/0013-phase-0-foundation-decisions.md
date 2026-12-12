@@ -2019,6 +2019,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
   architecture's scratch-test route for the project's Vitest or Jest (build plan, Phase 4), which keeps
   the spec's "Node only, browser code against a simulated DOM". Same limits as ADR-57: no network or
   file-system isolation yet.
+- Amended by ADR-64: in a project with Vitest or Jest, every JavaScript or TypeScript block runs in that
+  runner through a scratch test; `.tsx` and `.jsx` run there, and are refused only without one.
 - Addendum (#220 minors): `codeithax policy FOLDER allow --tool run_block` warns on stderr that agents
   may then call any function without asking. The export addendum that #220 filed under ADR-58 now
   stands under ADR-57 as its addendum 2.
@@ -2275,7 +2277,9 @@ history is slow, so it cannot be redone on every request, and it must not run th
   parameter list for it anywhere (by exact name, a header's declaration included; `const`, `volatile`
   and `&`/`&&` after the parameters make another overload, and the method is called on the object
   cast to those qualifiers, so the overload asked for is the one that runs). Parameter types are compared in
-  one spelling (`T const&` as `const T&`; a by-value parameter's own `const` dropped), and a list that
+  one spelling (`T const&` as `const T&`; the top-level `const` or `volatile` dropped, a by-value
+  parameter's own or one after the last `*`, so `char* const` is `char*` but `const char*` stays; spaces
+  inside template arguments do not count, #236 minors), and a list that
   cannot be read (variadic, function pointers, a cut signature) by the overload tag of the symbol ID. An overloaded method is static when its
   own signature or a declaration with the same parameters says `static`. For a method defined once the
   compiler decides whether it is static (`std::is_member_function_pointer_v` in a branch that is only
@@ -2284,3 +2288,55 @@ history is slow, so it cannot be redone on every request, and it must not run th
   since it has no address until its arguments are chosen. A returned null C string reads as `null`.
   The stub is built with `-Wno-error=return-type`, so a renamed `main` with no `return` still builds
   under `-Werror`. A string argument that is not valid Unicode (a lone surrogate) is refused.
+
+## ADR-64 A JavaScript or TypeScript block runs in the project's Vitest or Jest when it has one
+
+- Status: accepted (2026-12-12). Amends ADR-59 (RUN-01, RUN-03; Phase 4): the architecture's scratch-test
+  route, which ADR-59 left planned, is built, and it is now the route for every JavaScript or TypeScript
+  block in a project that has Vitest or Jest, not only for code plain Node cannot load.
+- Problem: plain Node (ADR-59) cannot load `.tsx` or `.jsx`, TypeScript that needs a transform (enums,
+  namespaces, parameter properties), the project's path aliases (`@/util`), or code that needs a DOM.
+  The project's own test runner already knows how to load all of these: its transform, aliases and
+  environment (jsdom or happy-dom) are what its own tests use. A block that runs in Node in a project
+  whose code only works in the runner gives answers the project's tests would not.
+- Decision:
+  - The runner is found by `services.blocks.js_runner`: from the block's folder up to the workspace
+    root, the first folder whose package.json names `vitest` or `jest` (any dependency section or its
+    config key) or that holds one of their config files; Vitest before Jest in one folder. Without one,
+    the block runs in Node as in ADR-59, and a `.tsx` or `.jsx` block is refused (`bad_request`).
+  - The runner is the project's own copy, found as the test adapters find it (`bin_argv`, from that
+    folder up to the workspace root; TEST-08), started with the `node` on the filtered `PATH`, in that
+    folder, with its `node_modules/.bin` folders first on `PATH` and `CI=true`, `NO_COLOR=1`. A runner
+    the project names but has not installed fails the job (`environment`) with the reason. Code-Ithax
+    never installs one.
+  - `runner/blocks.py` writes a scratch test beside the block's file, named
+    `<stem>.codeithax-block-<12 hex>.test<the file's suffix>`, opened for exclusive creation, so the
+    runner's default file patterns take it and its own per-folder settings apply. It holds the shared
+    part of the Node harness (between the `SHARED` markers of `codeithax_block.mjs`, so both routes call
+    and answer alike), loads the block's file with a dynamic `import()` of its name with its suffix (so
+    a built `.js` beside a `.ts` of the same stem is never taken instead), and writes the answer to a
+    file in a scratch folder outside the project. It starts with `// @ts-nocheck`, so a type-checking
+    transform (ts-jest) does not reject the harness; the block's own file is still checked as the
+    project's tests would be, and a type error comes back as `raised` in phase `import`. The scratch
+    test is removed when the run ends, however it ends.
+  - Vitest runs as `vitest run <scratch path> --coverage.enabled=false`, Jest as `jest --runTestsByPath
+    <scratch path> --ci --forceExit --coverage=false --watchman=false`; both with `--testTimeout` set to
+    the run's time limit. The run's limits, filtered environment and tree kill are ADR-57's.
+  - The answer has ADR-59's shape. The traceback leaves out the scratch test's frames and the runner's
+    own (`node_modules/vitest`, `@vitest`, `vite-node`, `tinypool`, `jest-*`, `@jest`, `expect`), keeps
+    the runner's source-mapped lines of the project's files, and loses colour codes, as does the message.
+    No answer file means the runner never ran the test: the result is `crashed`, with the runner's
+    output saying why (a file pattern that leaves the name out, a config that fails to load). The job
+    result names the runner (`runner`: `vitest`, `jest` or `node`).
+  - The index never reads a file with `.codeithax-block-` in its name (`index/ignore.py`), so a watcher
+    does not index the scratch test while it exists.
+- Consequences: `.tsx`, `.jsx`, transformed TypeScript, aliases and DOM code run as the project's tests
+  run them, checked with Vitest 3.2 and 5.1 and Jest 29.7 and 30.5 with jsdom
+  (`tests/e2e/test_blocks_in_runners.py`). A run takes the runner's start-up (about 1 s for Vitest,
+  2 to 3 s for Jest), and code that ran in plain Node before now runs in the runner in such a project.
+  The scratch test is a file in the project for the length of the run: the project's own watchers (a
+  dev server, `vitest --watch`, a linter) may see it come and go, and a server killed during a run
+  leaves it behind, to be deleted by hand (its name says what it is). A runner whose file patterns
+  leave out `*.test.*` beside the source never runs it. Rules out, for now: Mocha and node:test as
+  block runners (they bring no transform or DOM of their own), a browser runner (Vitest browser mode,
+  Playwright), and exporting a JavaScript case as a test file, which can now build on this route.
