@@ -402,3 +402,14 @@
   white-space: nowrap;
   border: 0;
 }
+.cx-approval-inputs {
+  margin: 0 0 var(--space-1);
+}
+.cx-approval-inputs dt {
+  color: var(--text-faint);
+}
+.cx-approval-inputs dd {
+  margin: 0 0 var(--space-1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

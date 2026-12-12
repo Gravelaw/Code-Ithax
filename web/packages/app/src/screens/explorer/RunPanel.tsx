@@ -9,7 +9,8 @@ import { CaseExport } from "./CaseExport.tsx";
 /** What a block run gives back (ADR-57), as the `blocks.run` job's result. */
 export type BlockResult = {
   status: "returned" | "raised" | "timeout" | "memory" | "stopped" | "crashed";
-  value?: { type: string; repr: string; json?: unknown } | null;
+  // `json` is left out when the value has no JSON form, or when it held a secret (`redacted`).
+  value?: { type: string; repr: string; json?: unknown; redacted?: boolean | null } | null;
   error?: {
     phase: "import" | "init" | "call";
     type: string;
@@ -73,6 +74,13 @@ const Out = ({ label, text }: { label: string; text: string }) => (
 
 const show = (v: unknown) => (v === undefined ? "" : JSON.stringify(v));
 
+/** Whether an exported test can check this result: a value with a JSON form, or an exception raised by
+ * the call itself (the server refuses others). */
+export function checkable(r: BlockResult): boolean {
+  if (r.status === "returned") return Boolean(r.value && "json" in r.value && !r.value.redacted);
+  return r.status === "raised" && r.error?.phase === "call";
+}
+
 /** A finished run in words: what came back or what stopped it, then its output. */
 export function RunResult({ r, timeout, memory }: { r: BlockResult; timeout: number; memory: number }) {
   return (
@@ -88,6 +96,9 @@ export function RunResult({ r, timeout, memory }: { r: BlockResult; timeout: num
         {r.status === "crashed" && `The run's process ended without an answer (exit code ${r.exit_code ?? "unknown"}).`}
       </p>
       {r.value && <Out label="Value" text={r.value.repr} />}
+      {r.value?.redacted && (
+        <p className="cx-faint">The value held a secret, so it is hidden here and an exported test cannot check it.</p>
+      )}
       {r.error?.traceback && <Out label="Traceback" text={r.error.traceback} />}
       {r.error?.error_id && (
         <p className="cx-faint">
@@ -116,7 +127,8 @@ export function RunPanel({ ws, id, method }: { ws: string; id: string; method: b
   const [name, setName] = useState("");
   // A case waiting for "Delete this case" to be pressed.
   const [deleting, setDeleting] = useState<string>();
-  // The case whose export is open, and the case the latest run was started from.
+  // The case whose export is open, and the case of the latest start that the server took (none for typed
+  // inputs).
   const [exporting, setExporting] = useState<string>();
   const [caseRun, setCaseRun] = useState<string>();
   // What the next start sends: typed inputs, or a saved case.
@@ -136,6 +148,8 @@ export function RunPanel({ ws, id, method }: { ws: string; id: string; method: b
       ),
     "block run",
     ["errors"],
+    // Read from the body of this start: a refused start leaves the last run's case as it was.
+    () => setCaseRun(body.current.case_id),
   );
   const stop = useMutation({
     mutationFn: async (job: string) =>
@@ -172,7 +186,6 @@ export function RunPanel({ ws, id, method }: { ws: string; id: string; method: b
   });
   const start = (next: { inputs?: Inputs; case_id?: string }) => {
     body.current = next;
-    setCaseRun(next.case_id);
     setLimits({ timeout, memory });
     run.run();
   };
@@ -182,8 +195,9 @@ export function RunPanel({ ws, id, method }: { ws: string; id: string; method: b
     return typeof parsed === "string" ? undefined : parsed;
   };
   const result = run.job?.result as BlockResult | null | undefined;
-  // A finished run of a case, whose result an exported test can check.
-  const checked = (c: string) => (caseRun === c && run.job?.state === "done" && result?.status ? run.id : undefined);
+  // A finished run of this case whose result an exported test can check.
+  const checked = (c: string) =>
+    caseRun === c && run.job?.state === "done" && result && checkable(result) ? run.id : undefined;
   const field = (key: keyof Fields, label: string, hint: string) => (
     <label className="cx-field-label">
       {label}
