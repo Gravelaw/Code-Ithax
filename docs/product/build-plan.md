@@ -163,8 +163,11 @@ combined graph and code view in the browser app (ADPT-06, #97).
 7. Done (#210): the #208 minors (ADR-56 addendum): imports match a module by its whole path or below a
    source root (Python only); committed symbolic links are no files. With the frontend's
    graph-change view (#211), the Phase 3 history work is done.
-8. In review: the #210 minors (ADR-56 addendum 2): import bindings matched by the index's module rule
+8. Done (#212): the #210 minors (ADR-56 addendum 2): import bindings matched by the index's module rule
    (package roots) and only within the referring file's language.
+9. In review: mangled C++ names in traces read for their function name (TRACE-02, ADR-50 addendum 5;
+   `errors/demangle.py`, no program run); with the #212 minor (names and module files read in one
+   snapshot). Next: index source maps (TRACE-02), then Phase 4.
 
 **Frontend lane** (restarted by the owner)
 
@@ -370,7 +373,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] Adopted features, part 2 (clean-room): execution flows with framework entry points and coverage confirmation (done: ADR-51, `GET /flows`, `GET /flows/trace`, MCP `list_entry_points` and `trace_flow`; entry points are the tool `list_entry_points`, not a resource), flow-aware change detection (done: `POST /impact`, MCP `impact`, ADR-51 addendum), read-only query_graph MCP tool (done: `POST /query`, MCP `query_graph`, ADR-51 addendum 2); clusters through the `list_clusters` tool (ADR-47)
 
-- [ ] *In progress.* Error tracing: trace parsers (Python, Node with source maps, C++ sanitizers and debuggers), frame-to-symbol mapping, error path on the graph, runtime edges from traces, suspect ranking (coverage, changes, data writes, missing tests), Errors screen, trace_error MCP tool, secret redaction (ADR-50 and its addenda, suspects ADR-52, error path ADR-53). Open: errors from block runs (Phase 4), index source maps, demangling mangled C++ names
+- [ ] *In progress.* Error tracing: trace parsers (Python, Node with source maps, C++ sanitizers and debuggers), frame-to-symbol mapping, error path on the graph, runtime edges from traces, suspect ranking (coverage, changes, data writes, missing tests), Errors screen, trace_error MCP tool, secret redaction (ADR-50 and its addenda, suspects ADR-52, error path ADR-53). Open: errors from block runs (Phase 4), index source maps
 
 ### Phase 4: Block runner, precise mode and LLM features
 

@@ -459,9 +459,10 @@ def graph_changes(
     edges = (*before, *after)
     names = {n for e in edges if (n := bare(e))}
     vias = {(_lang(e.source), e.via) for e in edges if e.via and e.kind != "imports" and e.target is None}
-    found = ws.store.ids_named(names | {v.rpartition(".")[2] for _, v in vias})
+    with ws.store.snapshot():  # names and module files from one index state: two short reads (#212 minor)
+        found = ws.store.ids_named(names | {v.rpartition(".")[2] for _, v in vias})
+        through = _through_imports(ws, vias, found)
     unique = {n: ids[0] for n, ids in found.items() if n in names and len(ids) == 1}
-    through = _through_imports(ws, vias, found)
 
     def key(e: FileEdge, side_renamed: dict[str, str]) -> tuple[str, str, str]:
         name = bare(e)
