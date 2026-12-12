@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from collections import Counter
 from dataclasses import asdict
 from pathlib import Path, PurePosixPath
@@ -89,6 +90,7 @@ class Services:
         self.precise = precise  # after each index pass, upgrade changed files' Python calls with Jedi (IDX-07)
         self._watchers: dict[str, Watcher] = {}
         self._closing = False
+        self._retry_lock = threading.Lock()  # one retry of a job at a time, so a job is retried once
 
     def close(self) -> None:
         self._closing = True  # a watcher pass still waiting for the index lock then does nothing
@@ -342,16 +344,23 @@ class Services:
         """Start a failed or cancelled job again as a new job, attempt one higher, with what it was started
         with (ADR-62; NFR-06). It goes through the same start as the first time, so trust, the test ids
         and the block are checked again, and a job of a type that runs one at a time hands back the one
-        already running. The user asks for it (REST); the new job is ``started_by`` user."""
+        already running. A job is retried once: its result then names the new job (``retried_by``), and a
+        second retry of it is ``conflict``. The user asks for it (REST); the new job is ``started_by`` user."""
         ws = self.workspaces.get(wid)
-        job = ws.store.get_job(job_id)
-        params = ws.store.job_params(job_id)
-        if job is None or params is None:
-            raise CodeIthaxError("not_found", f"no job {job_id!r}")
-        if job.state not in self.RETRYABLE_STATES:
-            raise CodeIthaxError("conflict", f"job {job_id} is {job.state}: only a failed or cancelled job is retried")
-        with self.jobs.attempt(job.attempt + 1):
-            started = self._restart(wid, job.type, params)
+        with self._retry_lock:
+            job = ws.store.get_job(job_id)
+            params = ws.store.job_params(job_id)
+            if job is None or params is None:
+                raise CodeIthaxError("not_found", f"no job {job_id!r}")
+            if job.state not in self.RETRYABLE_STATES:
+                raise CodeIthaxError(
+                    "conflict", f"job {job_id} is {job.state}: only a failed or cancelled job is retried"
+                )
+            if done := (job.result or {}).get("retried_by"):  # a second click or tab: retry the retry instead
+                raise CodeIthaxError("conflict", f"job {job_id} was retried already, as job {done}")
+            with self.jobs.attempt(job.attempt + 1):
+                started = self._restart(wid, job.type, params)
+            ws.store.update_job(job_id, result={**(job.result or {}), "retried_by": started["job_id"]})
         return {**started, "retry_of": job_id}
 
     def _restart(self, wid: str, job_type: str, params: dict[str, Any]) -> dict[str, Any]:

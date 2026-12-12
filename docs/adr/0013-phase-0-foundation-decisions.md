@@ -1999,8 +1999,9 @@ history is slow, so it cannot be redone on every request, and it must not run th
     other state is `conflict` (409); an unknown type is `bad_request`.
   - The new job's `attempt` is the old one's plus one, set by `JobManager.attempt(n)` (a context
     variable read when the job is created), so a type that runs one at a time and hands back the job
-    already running leaves that job's attempt alone. The answer is `{job_id, retry_of}`; the old job is
-    left as it was. `started_by` is `user`: only the user retries, over REST, so an agent's earlier run
+    already running leaves that job's attempt alone. The answer is `{job_id, retry_of}`. A job is
+    retried once: its result gains `retried_by` (the new job), and a second retry of it (a second click or
+    tab) is `conflict`, so the same work never runs twice from one failure; the retry is retried instead. `started_by` is `user`: only the user retries, over REST, so an agent's earlier run
     is retried as the user's own act, as if the user had asked for it.
   - Job reads are unchanged: `params` are read only for the retry (`Store.job_params`), so a block run's
     inputs are not added to every job read. `blocks.run` jobs now keep `timeout_s` and `max_rss_mb` in

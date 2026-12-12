@@ -80,6 +80,12 @@ def test_a_failed_job_starts_again_as_the_next_attempt(py_small: Path, services:
     services.jobs.wait(third["job_id"], timeout=60)
     assert services.job_status(wid, third["job_id"])["attempt"] == 3
 
+    # #222 review: a job is retried once; its result names the retry, and a second retry is refused
+    assert store.get_job(old).result["retried_by"] == got["job_id"]  # type: ignore[union-attr]
+    with pytest.raises(CodeIthaxError, match=f"retried already, as job {got['job_id']}") as e:
+        services.retry_job(wid, old)
+    assert e.value.code == "conflict"
+
     walk = services.retry_job(wid, _left(services, wid, "history.walk", {"limit": 7}))
     services.jobs.wait(walk["job_id"], timeout=60)
     assert store.job_params(walk["job_id"]) == {"limit": 7}
@@ -151,3 +157,34 @@ def test_retry_over_rest(py_small: Path, services: Services) -> None:
         r = c.post(f"/api/v1/ws/{wid}/jobs/{r.json()['job_id']}/retry")
         assert r.status_code == 409 and r.json()["code"] == "conflict"
         assert c.post(f"/api/v1/ws/{wid}/jobs/nope/retry").status_code == 404
+
+
+def test_test_jobs_and_precise_retry_with_what_they_were_given(tmp_path: Path, services: Services) -> None:
+    """#222 review: every restart branch, and chosen test ids kept rather than widened to every test."""
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "calc.py").write_text("def add(a, b):\n    return a + b\n")
+    (root / "test_calc.py").write_text(
+        "from calc import add\n\n\ndef test_add():\n    assert add(1, 2) == 3\n\n\ndef test_more():\n    assert add(2, 2) == 4\n"
+    )
+    make_venv(root)
+    set_trusted(root, True)
+    wid = services.open_workspace(root)["id"]
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    store = services.workspaces.get(wid).store
+    for job_type in ("tests.discover", "precise"):
+        got = services.retry_job(wid, _left(services, wid, job_type, {}))
+        services.jobs.wait(got["job_id"], timeout=120)
+        new = services.job_status(wid, got["job_id"])
+        assert (new["type"], new["state"], new["attempt"]) == (job_type, "done", 2)
+    chosen = ["pytest:test_calc.py::test_add"]
+    for job_type in ("tests.run", "tests.coverage"):
+        got = services.retry_job(wid, _left(services, wid, job_type, {"test_ids": chosen}))
+        services.jobs.wait(got["job_id"], timeout=120)
+        assert store.job_params(got["job_id"]) == {"test_ids": chosen}
+        assert services.job_status(wid, got["job_id"])["state"] == "done"
+    ran = {t["id"]: t["last_status"] for t in services.list_tests(wid)["items"]}
+    assert ran == {"pytest:test_calc.py::test_add": "passed", "pytest:test_calc.py::test_more": None}
+    every = services.retry_job(wid, _left(services, wid, "tests.run", {}, "cancelled"))  # no ids: every test
+    services.jobs.wait(every["job_id"], timeout=120)
+    assert store.job_params(every["job_id"]) == {}
