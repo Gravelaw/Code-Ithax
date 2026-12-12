@@ -2444,15 +2444,19 @@ history is slow, so it cannot be redone on every request, and it must not run th
     answer, `build_failed` with the first link error and the build's output. With no build to run, the
     objects are used as they were last built.
   - The project's code is every object file the compilation database names as an entry's `output` (or
-    its `-o`) that exists, except the block's own file's (the stub includes that file). They go into one
-    temporary archive (`ar rcs`, the `ar` of the compiler's toolchain, else `ar` or `llvm-ar` on PATH;
+    its `-o`) that exists, except the block's own file's (the stub includes that file). They go into
+    temporary archives (`ar rcs`, the `ar` of the compiler's toolchain, else `ar` or `llvm-ar` on PATH;
     a response file except on macOS, whose `ar` reads none), given to the linker after the stub: a
     linker takes from an archive only the members that define something still undefined, so another
-    `main`, and a second copy of an object, stay out. Then the libraries of the CMake target that
-    compiles the block's file: from its `link.txt` (Makefile generators) or the `LINK_LIBRARIES` of its
-    link statement in `build.ninja` (Ninja), keeping `-l`, `-L`, `-pthread`, `-Wl,-rpath,` and library
-    files (`.a`, `.so`, `.dylib`, `.lib`); a static library target links nothing. Unused sections are
-    still dropped. The answer has `linked`, the number of objects offered.
+    `main`, and a second copy of an object, stay out. The order follows the block's own target, so its
+    definitions win over another target's copy (a test's fake of the same function, #247 review): first
+    an archive of the other objects in the same CMake object folder (`CMakeFiles/<t>.dir`) as the block's
+    file, then that target's libraries, from its `link.txt` (Makefile generators) or the
+    `LINK_LIBRARIES` of its link statement in `build.ninja` (Ninja), keeping `-l`, `-L`, `-pthread`,
+    `-Wl,-rpath,`, `-framework <name>` and library files (`.a`, `.so`, `.dylib`, `.lib`), then an
+    archive of every other object, then the libraries again for what those need (a linker reads each
+    archive once). A static library target links nothing. Unused sections are still dropped. The answer
+    has `linked`, the number of objects offered. A stop while the project builds answers `stopped`.
   - No `ar` is a job failure (`environment`), like no compiler. No compilation database, or no object
     beside the block's own, leaves the first answer as it was.
 - Consequences: a block that calls other files of a CMake project (or one whose compilation database
@@ -2460,7 +2464,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
   Ruled out, for now: libraries of build systems other than CMake (their objects still link, their
   external libraries do not), shared-library targets whose code the stub would need to load at run
   time from the build folder (an rpath in the target's flags is kept, others are not), a needed member
-  that also defines `main` (a duplicate `main` link error), MSVC, and sanitizer traces. Same limits as
+  that also defines `main` (a duplicate `main` link error), a symbol that neither the block's target nor
+  its libraries define and two other targets do (the first in the compilation database is taken), MSVC, and sanitizer traces. Same limits as
   ADR-57: not a sandbox, and the build is the project's own code, run only in a trusted workspace.
 
 ## ADR-67 The focus and module graphs are exported as JSON, GraphML, DOT and Mermaid text

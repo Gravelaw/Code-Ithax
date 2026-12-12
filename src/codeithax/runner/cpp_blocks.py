@@ -287,6 +287,20 @@ def compile_command(root: Path, file: Path) -> tuple[list[str], Path] | None:
     return None
 
 
+def _archive(
+    ar: str, folder: Path, name: str, objects: list[Path], cwd: Path, stop: Callable[[], bool] | None
+) -> str | None:
+    """``folder/<name>.a`` holding ``objects``; the tool's output when it fails."""
+    if sys.platform == "darwin":  # Apple's ar reads no response file; macOS allows long commands
+        listed = [str(o) for o in objects]
+    else:  # a response file: a project may have more objects than a Windows command fits
+        names = folder / f"{name}.txt"
+        names.write_text("\n".join(_quoted(o) for o in objects), "utf-8")
+        listed = [f"@{names}"]
+    made = run_limited([ar, "rcs", str(folder / f"{name}.a"), *listed], cwd, BUILD_LIMITS, stop=stop)
+    return None if made.returncode == 0 else _text(made.stderr + made.stdout)
+
+
 def _quoted(p: Path) -> str:
     """One name in an ``ar`` response file, quoted as GNU and LLVM ``ar`` read them."""
     return '"' + str(p).replace("\\", "\\\\").replace('"', '\\"') + '"'
@@ -304,7 +318,7 @@ def _same(folder: Path, arg: str, file: Path) -> bool:
 
 _LINK_ERROR = re.compile(r"undefined reference to|undefined symbol|Undefined symbols for architecture")
 _OBJECT = (".o", ".obj")
-_LIB_FLAG = re.compile(r"^(-l.+|-L.+|-pthread|-Wl,-rpath,.+|-framework)$")
+_LIB_FLAG = re.compile(r"^(-l.+|-L.+|-pthread|-Wl,-rpath,.+)$")
 _LIB_FILE = re.compile(r"\.(a|so(\.\d+)*|dylib|lib)$")
 
 
@@ -315,11 +329,14 @@ def needs_other_files(build_output: str) -> bool:
 
 @dataclass
 class ProjectCode:
-    """What a block that calls into other files links against (ADR-66): the project's object files, other
-    than the block's own, and the libraries its target links."""
+    """What a block that calls into other files links against (ADR-66): the other objects of its own
+    target, the libraries that target links, and the rest of the project's objects, in that order, so
+    a definition in the block's own target or its libraries wins over another target's copy (a test's
+    fake, #247 review)."""
 
-    objects: list[Path]
-    libraries: list[str]  # linker arguments, in link.txt's order
+    own: list[Path]  # the other objects of the CMake target that compiles the block's file
+    libraries: list[str]  # linker arguments, in the target's link line's order
+    objects: list[Path]  # every other object of the project
 
 
 def project_code(root: Path, file: Path) -> ProjectCode | None:
@@ -335,6 +352,7 @@ def project_code(root: Path, file: Path) -> ProjectCode | None:
         return None
     objects: list[Path] = []
     libraries: list[str] = []
+    target: Path | None = None
     for e in entries if isinstance(entries, list) else []:
         if not isinstance(e, dict) or "file" not in e:
             continue
@@ -351,31 +369,41 @@ def project_code(root: Path, file: Path) -> ProjectCode | None:
             own = False
         if own:
             libraries = libraries or _target_libraries(folder, obj)
+            target = target or _object_folder(obj)
         elif obj.is_file() and obj not in objects:
             objects.append(obj)
-    return ProjectCode(objects, libraries) if objects else None
+    mine = [o for o in objects if target is not None and _object_folder(o) == target]
+    rest = [o for o in objects if o not in mine]
+    return ProjectCode(mine, libraries, rest) if objects else None
+
+
+def _object_folder(obj: Path) -> Path | None:
+    """The CMake target's object folder (``CMakeFiles/<t>.dir``) that holds ``obj``, if any."""
+    return next((d for d in obj.parents if d.suffix == ".dir" and d.parent.name == "CMakeFiles"), None)
 
 
 def _target_libraries(folder: Path, obj: Path) -> list[str]:
     """The libraries the CMake target whose object folder (``CMakeFiles/<t>.dir``) holds ``obj`` links:
     from its ``link.txt`` (Makefile generators) or its link statement's ``LINK_LIBRARIES`` in
     ``build.ninja`` (Ninja). Empty for a static library (archived, not linked) or another build system."""
-    for d in obj.parents:
-        if d.suffix == ".dir" and d.parent.name == "CMakeFiles":
-            try:
-                words = shlex.split((d / "link.txt").read_text("utf-8").splitlines()[0])
-            except (OSError, ValueError, IndexError):
-                words = _ninja_libraries(folder, d)
-            else:
-                if "-o" not in words:
-                    return []
-                words = words[1:]
-            kept: list[str] = []
-            for w in words:
-                if _LIB_FLAG.match(w) or (_LIB_FILE.search(w) and not w.startswith("-")):
-                    kept.append(w if w.startswith("-") or Path(w).is_absolute() else str(folder / w))
-            return kept
-    return []
+    d = _object_folder(obj)
+    if d is None:
+        return []
+    try:
+        words = shlex.split((d / "link.txt").read_text("utf-8").splitlines()[0])
+    except (OSError, ValueError, IndexError):
+        words = _ninja_libraries(folder, d)
+    else:
+        if "-o" not in words:
+            return []
+        words = words[1:]
+    kept: list[str] = []
+    for i, w in enumerate(words):
+        if w == "-framework":  # a macOS framework: the flag and its name (#247 review)
+            kept += words[i : i + 2]
+        elif _LIB_FLAG.match(w) or (_LIB_FILE.search(w) and not w.startswith("-")):
+            kept.append(w if w.startswith("-") or Path(w).is_absolute() else str(folder / w))
+    return kept
 
 
 def _ninja_libraries(folder: Path, objects: Path) -> list[str]:
@@ -462,17 +490,21 @@ def run_cpp_block(
             ar = archiver(cmd[0])
             if ar is None:
                 raise LookupError("linking the project's code needs ar (or llvm-ar) beside the compiler or on PATH")
-            if sys.platform == "darwin":  # Apple's ar reads no response file; macOS allows long commands
-                listed = [str(o) for o in code.objects]
-            else:  # a response file: a project may have more objects than a Windows command fits
-                names = folder / "objects.txt"
-                names.write_text("\n".join(_quoted(o) for o in code.objects), "utf-8")
-                listed = [f"@{names}"]
-            made = run_limited([ar, "rcs", str(folder / "project.a"), *listed], cwd, BUILD_LIMITS, stop=stop)
-            if made.returncode != 0:
-                text = _text(made.stderr + made.stdout)
-                return {"status": "build_failed", "build": text, "stdout": "", "stderr": "", "duration_ms": 0}
-            linked = [str(folder / "project.a"), *code.libraries]
+            archives: dict[str, str] = {}
+            for part, objects in (("target", code.own), ("project", code.objects)):
+                if not objects:
+                    continue
+                failed = _archive(ar, folder, part, objects, cwd, stop)
+                if failed is not None:
+                    return {"status": "build_failed", "build": failed, "stdout": "", "stderr": "", "duration_ms": 0}
+                archives[part] = str(folder / f"{part}.a")
+            # the target's own objects and libraries first, then the rest, then the libraries again for
+            # what the rest needs (a linker reads each archive once, in order)
+            linked = [
+                *([archives["target"]] if "target" in archives else []),
+                *code.libraries,
+                *([archives["project"], *code.libraries] if "project" in archives else []),
+            ]
         build = [
             *cmd,
             "-g",

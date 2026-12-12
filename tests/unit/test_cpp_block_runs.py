@@ -379,12 +379,16 @@ def _cmake_project(root: Path, generator: str = "Ninja") -> None:
     (root / "vendor").mkdir()
     (root / "CMakeLists.txt").write_text(
         "cmake_minimum_required(VERSION 3.16)\nproject(p CXX)\nset(CMAKE_EXPORT_COMPILE_COMMANDS ON)\n"
-        "enable_testing()\nadd_library(core STATIC src/core.cpp)\n"
+        "enable_testing()\nadd_executable(fake_test src/fake_core.cpp src/fake_main.cpp)\n"
+        "add_library(core STATIC src/core.cpp)\n"
         "add_library(ext STATIC IMPORTED)\n"
         "set_target_properties(ext PROPERTIES IMPORTED_LOCATION ${CMAKE_SOURCE_DIR}/vendor/libext.a)\n"
         "add_executable(app src/main.cpp src/calc.cpp)\ntarget_link_libraries(app core ext)\n"
     )
     (root / "src" / "core.cpp").write_text("int helper(int x) { return x + 1; }\n")
+    # #247 review: a test's fake of the same function, in a target listed before the block's own
+    (root / "src" / "fake_core.cpp").write_text("int helper(int) { return 999; }\n")
+    (root / "src" / "fake_main.cpp").write_text("int helper(int);\nint main() { return helper(0) == 999 ? 0 : 1; }\n")
     (root / "src" / "calc.cpp").write_text(
         "int helper(int);\nint ext_bonus();\nint calc(int x) { return helper(x) * 2 + ext_bonus(); }\n"
     )
@@ -416,7 +420,7 @@ def test_a_block_that_calls_other_files_links_the_projects_code(
     wid = _open(services, root)
     got = _run(services, wid, _id(services, wid, "calc", path="calc.cpp"), inputs={"args": [3]})
     assert got["status"] == "returned" and got["value"]["json"] == 108, got.get("build")
-    assert got["linked"] == 2  # core.cpp's and main.cpp's objects; calc.cpp's own is the stub's
+    assert got["linked"] == 4  # main.cpp's, core.cpp's and the fake's two; calc.cpp's own is the stub's
     # the build runs first, so a changed file in another target is what the block calls
     (root / "src" / "core.cpp").write_text("int helper(int x) { return x + 10; }\n")
     again = _run(services, wid, _id(services, wid, "calc", path="calc.cpp"), inputs={"args": [3]})
@@ -440,23 +444,55 @@ def test_project_code_reads_outputs_and_link_txt(tmp_path: Path) -> None:
     t = build / "CMakeFiles" / "app.dir" / "src"
     t.mkdir(parents=True)
     (t / "a.cpp.o").write_bytes(b"")
+    other = build / "CMakeFiles" / "fake.dir" / "c.cpp.o"
+    other.parent.mkdir(parents=True)
+    other.write_bytes(b"")
     (build / "CMakeFiles" / "app.dir" / "link.txt").write_text(
         "/usr/bin/c++ -g CMakeFiles/app.dir/src/a.cpp.o CMakeFiles/app.dir/src/b.cpp.o -o app "
-        "libcore.a /opt/x/libz.so -lm -pthread -Wl,-rpath,/opt/x\n"
+        "libcore.a /opt/x/libz.so -lm -pthread -Wl,-rpath,/opt/x -framework Foundation\n"
     )
     (tmp_path / "src").mkdir()
-    for n in ("a", "b"):
+    for n in ("a", "b", "c"):
         (tmp_path / "src" / f"{n}.cpp").write_text("")
     entries = [
-        {"directory": str(build), "file": str(tmp_path / "src" / f"{n}.cpp"),
-         "output": f"CMakeFiles/app.dir/src/{n}.cpp.o", "command": f"c++ -c ../src/{n}.cpp -o x.o"}
+        {
+            "directory": str(build),
+            "file": str(tmp_path / "src" / f"{n}.cpp"),
+            "output": f"CMakeFiles/app.dir/src/{n}.cpp.o",
+            "command": f"c++ -c ../src/{n}.cpp -o x.o",
+        }
         for n in ("a", "b")
-    ]  # fmt: skip
+    ] + [{"directory": str(build), "file": str(tmp_path / "src" / "c.cpp"), "output": str(other), "command": "c++"}]
     (build / "compile_commands.json").write_text(json.dumps(entries))
     code = cpp_blocks.project_code(tmp_path, tmp_path / "src" / "b.cpp")
-    assert code is not None and code.objects == [t / "a.cpp.o"]  # b's own left out; a missing object too
-    assert code.libraries == [str(build / "libcore.a"), "/opt/x/libz.so", "-lm", "-pthread", "-Wl,-rpath,/opt/x"]
+    assert code is not None and code.own == [t / "a.cpp.o"] and code.objects == [other]  # b's own left out
+    assert code.libraries == [
+        str(build / "libcore.a"), "/opt/x/libz.so", "-lm", "-pthread", "-Wl,-rpath,/opt/x", "-framework", "Foundation"
+    ]  # fmt: skip
+    other.unlink()
     assert cpp_blocks.project_code(tmp_path, tmp_path / "src" / "a.cpp") is None  # no other object exists
     assert cpp_blocks.needs_other_files("x.cpp:(.text+0x9): undefined reference to `other()'")
     assert cpp_blocks.needs_other_files("ld.lld: error: undefined symbol: other()")
     assert not cpp_blocks.needs_other_files("error: 'x' was not declared in this scope")
+
+
+def test_a_stop_during_the_projects_build_is_a_stop(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """#247 review: a stop while the project builds answers ``stopped``, not a build failure."""
+    from codeithax.services import blocks as blocks_service
+
+    stopped = [False]
+
+    def build(root: Path, opts: Any) -> list[str]:
+        stopped[0] = True
+        raise RuntimeError("build stopped")
+
+    monkeypatch.setattr(blocks_service, "cpp_build", build)
+    ctx = type("Ctx", (), {"cancelled": lambda self: stopped[0], "progress": lambda self, *a: None})()
+    ws = type("Ws", (), {"root": tmp_path})()
+    alone = {"status": "build_failed", "build": "undefined reference to `other()'"}
+    got = blocks_service._with_project_code(ws, ctx, None, None, alone)  # type: ignore[arg-type]
+    assert got["status"] == "stopped", got
+    stopped[0] = False
+    monkeypatch.setattr(blocks_service, "cpp_build", lambda root, opts: (_ for _ in ()).throw(RuntimeError("bad")))
+    got = blocks_service._with_project_code(ws, ctx, None, None, alone)  # type: ignore[arg-type]
+    assert got["status"] == "build_failed" and got["build"].endswith("failed: bad"), got

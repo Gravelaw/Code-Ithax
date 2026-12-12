@@ -530,6 +530,8 @@ def _with_project_code(
     try:
         ran = cpp_build(ws.root, RunOptions(cancelled=ctx.cancelled))
     except RuntimeError as e:
+        if ctx.cancelled():  # a stop while the project builds is a stop, as during the stub's build (#247 review)
+            return {"status": "stopped", "stdout": "", "stderr": "", "duration_ms": 0, "exit_code": None}
         return {**alone, "build": f"{alone['build']}\nthe project's build, run to link its code, failed: {e}"}
     if ran:
         ctx.progress(0.0, "built: " + "; ".join(ran))
@@ -537,7 +539,7 @@ def _with_project_code(
     if code is None:
         return alone
     got = run_cpp_block(ws.root, cpp, lim, stop=ctx.cancelled, code=code)
-    return {**got, "linked": len(code.objects)}
+    return {**got, "linked": len(code.own) + len(code.objects)}
 
 
 def _export_js(
