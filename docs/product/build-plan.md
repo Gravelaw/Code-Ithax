@@ -205,7 +205,8 @@ combined graph and code view in the browser app (ADPT-06, #97).
    from a failing test names the test and run (TRACE-01 web). The Changes screen (HIST-02, -03 web) lists
    the symbols changed since HEAD and shows a symbol's diff between any two versions, across uncommitted
    renames and moves, and a Hotspots block on Project stats (HIST-05 web) ranks symbols by changes times lines; the edges added and
-   removed between two versions (HIST-06 web) are listed there too. Next: what the backend serves next.
+   removed between two versions (HIST-06 web) are listed there too. The symbol inspector's Run tab runs a
+   Python function or method with JSON inputs, limits and saved cases (RUN-01, -02, -03 web). Next: what the backend serves next.
 
 ## Repository layout
 

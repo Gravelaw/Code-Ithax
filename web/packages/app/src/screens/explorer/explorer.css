@@ -360,3 +360,24 @@
   gap: 2px;
   padding: var(--space-1) 0;
 }
+
+/* Run tab (RUN-01..03): a block's value, traceback and output, as written. */
+.cx-run-out {
+  margin: 0 0 var(--space-2);
+  padding: var(--space-2);
+  overflow: auto;
+  max-height: 16rem;
+  border: 1px solid var(--soft);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  font-size: var(--type-meta-size);
+  white-space: pre-wrap;
+}
+.cx-run-case {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+.cx-run-figure {
+  margin: 0;
+}

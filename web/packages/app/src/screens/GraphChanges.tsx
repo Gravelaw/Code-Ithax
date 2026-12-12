@@ -1,7 +1,7 @@
 import { ApiError, type components } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { parentLabel } from "./explorer/focus/layout.ts";
@@ -68,24 +68,34 @@ function EdgeList(props: { label: string; sign: "+" | "−"; edges: Edge[]; open
 export function GraphChanges({ ws, prefix }: { ws: string; prefix: string }) {
   const api = useApi();
   const navigate = useNavigate();
-  // A source that is not in the index now (deleted since, or only in an older revision) cannot open.
-  const [gone, setGone] = useState<string>();
-  const [openError, setOpenError] = useState<string>();
+  const [draft, setDraft] = useState({ from: "HEAD", to: "" });
+  const [asked, setAsked] = useState<{ from: string; to: string }>();
+  // Why the last edge clicked could not open: its source is not in the index now (deleted since, or only
+  // in an older revision), or the check failed. Kept for the comparison it was clicked in only.
+  const at = `${asked?.from}\n${asked?.to}\n${prefix}`;
+  const [blocked, setBlocked] = useState<{ at: string; gone?: string; error?: string }>();
+  const clicks = useRef(0);
   const open = async (e: Edge) => {
-    setGone(undefined);
-    setOpenError(undefined);
+    // Only the latest click opens or explains itself.
+    const n = ++clicks.current;
+    setBlocked(undefined);
     try {
       // The client throws on an error answer: a 404 means the index has no such symbol.
       await api.GET("/api/v1/ws/{ws}/symbol", { params: { path: { ws }, query: { id: e.source } } });
     } catch (err) {
-      if (err instanceof ApiError && err.problem.status === 404) setGone(e.source);
-      else setOpenError(`Could not open ${symbolLabel(e.source)}. ${err instanceof Error ? err.message : ""}`);
+      if (n !== clicks.current) return;
+      if (err instanceof ApiError && err.problem.status === 404) setBlocked({ at, gone: e.source });
+      else
+        setBlocked({
+          at,
+          error: `Could not open ${symbolLabel(e.source)}. ${err instanceof Error ? err.message : ""}`,
+        });
       return;
     }
-    void navigate({ to: "/explorer", search: { symbol: e.source } });
+    if (n === clicks.current) void navigate({ to: "/explorer", search: { symbol: e.source } });
   };
-  const [draft, setDraft] = useState({ from: "HEAD", to: "" });
-  const [asked, setAsked] = useState<{ from: string; to: string }>();
+  const gone = blocked?.at === at ? blocked.gone : undefined;
+  const openError = blocked?.at === at ? blocked.error : undefined;
   const graph = useQuery({
     queryKey: ["graph-changes", ws, asked?.from, asked?.to, prefix],
     enabled: Boolean(asked),

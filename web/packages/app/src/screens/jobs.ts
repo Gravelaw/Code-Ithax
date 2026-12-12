@@ -37,5 +37,5 @@ export function useJobRun(ws: string, start: () => Promise<unknown>, what: strin
       : state.data?.state === "failed"
         ? `The ${what} failed${failed ? `: ${String(failed)}` : ""}. See Jobs for its log.`
         : undefined;
-  return { run: () => begin.mutate(), running, error, job: running ? undefined : state.data };
+  return { run: () => begin.mutate(), running, error, job: running ? undefined : state.data, id: run?.job };
 }
