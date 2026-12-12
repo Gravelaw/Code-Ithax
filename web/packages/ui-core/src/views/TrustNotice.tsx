@@ -11,25 +11,32 @@ export function untrustedCommand(error: unknown): string | undefined {
 }
 
 /** The command for a folder, as the server words it (services/workspaces.py `trust_command`): a Windows
- * path always in double quotes, or, when it holds `%`, `$`, a backtick or `"` (which shells expand inside
- * quotes), "cd to the project folder" and `codeithax trust .`; any other path as POSIX `shlex.quote` does. */
+ * path always in double quotes (a trailing backslash doubled), or, when it holds `%`, `$`, a backtick or `"`
+ * (which shells expand inside quotes), `codeithax trust .` to run in the folder; any other path as POSIX
+ * `shlex.quote` does. */
 export function trustCommandFor(root: string): string {
   if (/^[A-Za-z]:[\\/]|^\\\\/.test(root))
-    return /[%$`"]/.test(root) ? "cd to the project folder, then run: codeithax trust ." : `codeithax trust "${root}"`;
+    return /[%$`"]/.test(root) ? "codeithax trust ." : `codeithax trust "${root.replace(/\\$/, "\\\\")}"`;
   if (/^[\w@%+=:,./-]+$/.test(root)) return `codeithax trust ${root}`;
   return `codeithax trust '${root.replace(/'/g, "'\"'\"'")}'`;
 }
 
 /** How to trust the workspace, where something that runs project code was refused or cannot start. Only
  * the CLI grants trust (ADR-18), so this shows the command with a Copy button and checks again after. */
-export function TrustNotice({ command, what }: { command: string; what: string }) {
+export function TrustNotice({ command, what, folder }: { command: string; what: string; folder?: string }) {
   const client = useQueryClient();
   const [copied, setCopied] = useState(false);
   return (
     <div className="cx-trust" role="note" aria-label="Trust this workspace">
       <p>
-        {what} runs the project's own code, so Code-Ithax first needs you to trust this folder. Run this in a terminal
-        on this computer, then try again:
+        {what} runs the project's own code, so Code-Ithax first needs you to trust this folder.{" "}
+        {command.endsWith(" .") && folder ? (
+          <>
+            In a terminal on this computer, go to <code className="cx-mono">{folder}</code>, run this, then try again:
+          </>
+        ) : (
+          "Run this in a terminal on this computer, then try again:"
+        )}
       </p>
       <div className="cx-trust-command">
         <code className="cx-mono">{command}</code>

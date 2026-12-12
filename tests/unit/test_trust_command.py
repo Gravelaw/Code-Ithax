@@ -24,9 +24,25 @@ def test_windows_the_folder_is_always_in_double_quotes(name: str) -> None:
 
 
 @pytest.mark.parametrize("name", ["100%", "%TEMP%", "cost $x", "a`b"])
-def test_windows_names_the_shells_expand_in_quotes_get_cd_and_dot(name: str) -> None:
+def test_windows_names_the_shells_expand_in_quotes_get_trust_dot(name: str) -> None:
     root = PureWindowsPath("C:/src") / name
-    assert trust_command(root, windows=True) == "cd to the project folder, then run: codeithax trust ."
+    assert trust_command(root, windows=True) == "codeithax trust ."
+
+
+def test_windows_a_drive_root_keeps_its_closing_quote() -> None:
+    assert trust_command(PureWindowsPath("C:/"), windows=True) == 'codeithax trust "C:\\\\"'
+
+
+def test_trust_dot_is_said_to_run_in_the_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import codeithax.services.workspaces as w
+
+    monkeypatch.setattr(w, "trust_command", lambda root: "codeithax trust .")
+    ws = Workspace.__new__(Workspace)
+    ws.root = tmp_path
+    with pytest.raises(CodeIthaxError) as e:
+        ws.require_trust("test discovery")
+    assert e.value.detail.endswith(f"trust this workspace first in {tmp_path}, run: codeithax trust .")
+    assert e.value.extra["folder"] == str(tmp_path)
 
 
 def test_the_refusal_carries_the_command(tmp_path: Path) -> None:
