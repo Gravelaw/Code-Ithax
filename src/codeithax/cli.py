@@ -280,7 +280,7 @@ def cmd_policy(args: argparse.Namespace) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="codeithax", description="Local-first codebase understanding.")
     p.add_argument("--version", action="version", version=f"codeithax {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -335,7 +335,11 @@ def main(argv: list[str] | None = None) -> int:
     po.add_argument("--tool", default="run_tests", choices=list(GATED_TOOLS), help="the gated tool (default run_tests)")
     po.set_defaults(fn=cmd_policy)
 
-    args = p.parse_args(argv)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
     return int(args.fn(args))
 
 
