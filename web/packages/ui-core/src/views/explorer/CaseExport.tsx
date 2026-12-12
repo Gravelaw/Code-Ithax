@@ -4,12 +4,20 @@ import { useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 
-/** A saved case as a pytest file (RUN-02, ADR-57 addendum; Screens.md "Run tab"): Preview shows the file
- * and where it would go (`POST /blocks/cases/{id}/export`); Write the file puts it in the project, never
+/** A saved case as a pytest file, or for JavaScript and TypeScript a Vitest or Jest test beside the block
+ * (RUN-02, ADR-57 addendum, ADR-64 addendum; Screens.md "Run tab"): Preview shows the file and where it
+ * would go (`POST /blocks/cases/{id}/export`); Write the file puts it in the project, never
  * over a file that is there. With `job` (a finished run of this case) the test checks what that run
  * returned or raised; without, it checks only that the call runs. */
-export function CaseExport(props: { ws: string; caseId: string; name: string; job?: string; onClose: () => void }) {
-  const { ws, caseId, name, job, onClose } = props;
+export function CaseExport(props: {
+  ws: string;
+  caseId: string;
+  name: string;
+  job?: string;
+  python?: boolean;
+  onClose: () => void;
+}) {
+  const { ws, caseId, name, job, python = true, onClose } = props;
   const api = useApi();
   const [path, setPath] = useState("");
   const [check, setCheck] = useState(Boolean(job));
@@ -33,7 +41,9 @@ export function CaseExport(props: { ws: string; caseId: string; name: string; jo
         <input
           className="cx-input cx-mono"
           value={path}
-          placeholder="tests/test_<module>_<name>_<case>.py"
+          placeholder={
+            python ? "tests/test_<module>_<name>_<case>.py" : "<file>.<name>-<case>.test.<ext>, beside the block"
+          }
           onChange={(e) => {
             setPath(e.target.value);
             exp.reset();
