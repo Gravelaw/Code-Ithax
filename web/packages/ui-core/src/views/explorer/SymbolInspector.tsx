@@ -278,12 +278,15 @@ function LinkedTests({ ws, id }: { ws: string; id: string }) {
 export function SymbolInspector({
   ws,
   id,
+  tab,
   filters,
   langs = [],
   onSelect,
 }: {
   ws: string;
   id?: string;
+  /** The tab to open on (`?tab=`), when it is one this symbol has; Code otherwise. */
+  tab?: string;
   filters: Filters;
   /** The languages present in the workspace, for the References language filter. */
   langs?: string[];
@@ -320,6 +323,18 @@ export function SymbolInspector({
   // A Python, JavaScript or TypeScript function or method can be called on its own (RUN-01, ADR-57,
   // ADR-59); the server refuses one it cannot reach, such as a function inside another.
   const canRun = runnable(s);
+  const tabs = [
+    "code",
+    "relations",
+    "references",
+    "calls",
+    "tests",
+    "flows",
+    ...(canRun ? ["run"] : []),
+    "history",
+    "notes",
+    "style",
+  ];
   return (
     <div className="cx-symbol">
       <p className="cx-faint">
@@ -340,7 +355,8 @@ export function SymbolInspector({
           Impact
         </button>
       </div>
-      <Tabs className="cx-tabs">
+      {/* Keyed by the asked tab, so a new link opens it on the symbol already shown. */}
+      <Tabs key={tab ?? ""} className="cx-tabs" defaultSelectedKey={tab && tabs.includes(tab) ? tab : "code"}>
         <TabList aria-label="Symbol views" className="cx-tablist">
           <Tab id="code" className="cx-tab">
             Code

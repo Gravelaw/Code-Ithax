@@ -60,7 +60,7 @@ function setup(
     flaky?: string[]; // ids the server calls flaky
     historyError?: boolean;
     flakyError?: boolean;
-    jobFails?: boolean; // the first job fails; its retry (j2) ends well
+    jobFails?: boolean | "cancelled"; // the first job fails or is cancelled; its retry (j2) ends well
   } = {},
 ) {
   const tests = opts.tests ?? TESTS;
@@ -114,7 +114,9 @@ function setup(
         return { job_id: "j1" };
       }
       if (url.pathname === "/api/v1/ws/w1/jobs/j1" && opts.jobFails)
-        return { state: "failed", result: { error: "pytest crashed" } };
+        return opts.jobFails === "cancelled"
+          ? { state: "cancelled", result: null }
+          : { state: "failed", result: { error: "pytest crashed" } };
       if (url.pathname === "/api/v1/ws/w1/jobs/j1") return { state: opts.running ? "running" : "done", result: {} };
       if (url.pathname === "/api/v1/ws/w1/jobs/j1/retry") return { job_id: "j2", retry_of: "j1" };
       if (url.pathname === "/api/v1/ws/w1/jobs/j2") return { state: "done", result: {} };
@@ -341,6 +343,29 @@ describe("Tests screen", () => {
     await waitFor(() => expect(posts("/jobs/j1/retry")).toHaveLength(1));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(screen.queryByRole("button", { name: "Retry the test discovery" })).toBeNull();
+  });
+
+  it("retries a test job that was cancelled", async () => {
+    const user = userEvent.setup();
+    const { posts } = setup(undefined, { jobFails: "cancelled" });
+    await screen.findByRole("region", { name: "tests/test_area.py" });
+    await user.click(screen.getByRole("button", { name: "Run all tests" }));
+    await user.click(await screen.findByRole("button", { name: "Retry the test run" }));
+    await waitFor(() => expect(posts("/jobs/j1/retry")).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Retry the test run" })).toBeNull());
+  });
+
+  it("retries a test's own run from its inspector when it was cancelled", async () => {
+    const user = userEvent.setup();
+    const { posts } = setup(undefined, { jobFails: "cancelled" });
+    await screen.findByRole("region", { name: "tests/test_area.py" });
+    await user.click(screen.getByRole("button", { name: /test_scale/ }));
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    await user.click(within(inspector).getByRole("button", { name: "Run this test" }));
+    await user.click(await within(inspector).findByRole("button", { name: "Retry the test run" }));
+    expect(within(inspector).queryByRole("alert")).toBeNull();
+    await waitFor(() => expect(posts("/jobs/j1/retry")).toHaveLength(1));
+    await waitFor(() => expect(within(inspector).queryByRole("button", { name: "Retry the test run" })).toBeNull());
   });
 
   it("finds tests, runs all, runs only the failed ones, and runs one from its inspector", async () => {

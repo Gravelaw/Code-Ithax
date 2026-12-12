@@ -1,7 +1,7 @@
 import { ApiError, type components } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Button, ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { jobWords, useLiveJob } from "../live.ts";
@@ -124,7 +124,8 @@ function TestActions({ ws, tests }: { ws: string; tests: TestRow[] }) {
   );
   const busy = Boolean(live) || discover.running || runAll.running || runFailed.running;
   // The run whose problem is shown, which Retry starts again.
-  const shown = [discover, runAll, runFailed].find((r) => r.error);
+  // A cancelled job has no error to show but can still be retried.
+  const shown = [discover, runAll, runFailed].find((r) => r.error || r.retry);
   const error = shown?.error;
   return (
     <div className="cx-tests-actions">
@@ -350,13 +351,16 @@ function TestDetails({ ws, test }: { ws: string; test: TestRow }) {
       </div>
       <TestRuns ws={ws} id={test.id} />
       <LinkedSymbols ws={ws} id={test.id} />
-      {[again, measure]
-        .filter((r) => r.error)
-        .map((r) => (
-          <p key={r.what} className="cx-empty" role="alert">
-            {r.error} <JobRetry run={r} />
-          </p>
-        ))}
+      {[again, measure].map((r) => (
+        <Fragment key={r.what}>
+          {r.error && (
+            <p className="cx-empty" role="alert">
+              {r.error}
+            </p>
+          )}
+          <JobRetry run={r} />
+        </Fragment>
+      ))}
     </>
   );
 }
