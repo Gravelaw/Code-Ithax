@@ -1,3 +1,4 @@
+import type { components } from "@codeithax/api-client";
 import { createApiClient } from "@codeithax/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -6,6 +7,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
 import { diffLines, qualName, type SymbolDiff, type Uncommitted } from "./Changes.tsx";
+
+type GraphChanges = components["schemas"]["GraphChangesOut"];
 
 /** area was edited, Shape.scale added, perimeter deleted, and helpers moved from util.py to geo.py. */
 const CHANGES: Uncommitted = {
@@ -72,7 +75,14 @@ const AREA_DIFF: SymbolDiff = {
 
 type Seen = { url: URL };
 
-function app(path: string, opts: { changes?: Uncommitted | 500; diffs?: Record<string, SymbolDiff | 400> } = {}) {
+function app(
+  path: string,
+  opts: {
+    changes?: Uncommitted | 500;
+    diffs?: Record<string, SymbolDiff | 400>;
+    graph?: (url: URL) => GraphChanges | 400;
+  } = {},
+) {
   const seen: Seen[] = [];
   const workspaces = [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
   const fetch = (async (req: Request) => {
@@ -99,6 +109,10 @@ function app(path: string, opts: { changes?: Uncommitted | 500; diffs?: Record<s
       const d = opts.diffs?.[`${url.searchParams.get("id")}@${from}${to ? `..${to}` : ""}`];
       if (d === 400) return json(400, { status: 400, detail: `bad revision ${from}` });
       return d ? json(200, d) : json(404, { status: 404, detail: "no symbol" });
+    }
+    if (p === "/api/v1/ws/w1/history/graph" && opts.graph) {
+      const g = opts.graph(url);
+      return g === 400 ? json(400, { status: 400, detail: "bad revision nope" }) : json(200, g);
     }
     return json(404, { status: 404 });
   }) as unknown as typeof globalThis.fetch;
@@ -297,6 +311,109 @@ describe("changes", () => {
     expect(within(again).queryByText(/the symbol is new/)).toBeNull();
   });
 
+  it("keeps a moved symbol's old ID when the folder shown no longer holds its row", async () => {
+    const user = userEvent.setup();
+    const across: SymbolDiff = {
+      ...AREA_DIFF,
+      symbol_id: "py:app/geo.py:helpers",
+      old: { ...AREA_DIFF.old, symbol_id: "py:app/util.py:helpers", path: "app/util.py", start_line: 3 },
+      new: { ...AREA_DIFF.new, symbol_id: "py:app/geo.py:helpers", path: "app/geo.py" },
+    };
+    const { seen } = app("/changes", { diffs: { "py:app/geo.py:helpers@HEAD": across } });
+    const list = await screen.findByRole("list", { name: "Changed symbols" });
+    await user.click(await within(list).findByRole("button", { name: /^moved helpers/ }));
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    await within(inspector).findByText(/^In HEAD at app\/util\.py:3/);
+    await user.type(screen.getByRole("textbox", { name: "Folder or file" }), "app/area.py");
+    await user.click(screen.getByRole("button", { name: "Show" }));
+    await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(3));
+    // Every diff request carried the old ID, and the inspector still shows where the symbol was.
+    const asked = seen.filter((x) => x.url.pathname.endsWith("/history/diff"));
+    expect(asked.map((x) => x.url.searchParams.getAll("old_id"))).toEqual(asked.map(() => ["py:app/util.py:helpers"]));
+    expect(within(inspector).getByText(/^In HEAD at app\/util\.py:3/)).toBeTruthy();
+  });
+
+  it("lists the edges added and removed between two versions, on request (HIST-06)", async () => {
+    const user = userEvent.setup();
+    const edges: GraphChanges = {
+      from_rev: "HEAD",
+      to_rev: null,
+      files: 2,
+      total: 2,
+      truncated: false,
+      added: [
+        {
+          source: "py:app/area.py:area",
+          kind: "calls",
+          target: "py:app/area.py:Shape.scale",
+          name: "scale",
+          line: 3,
+          resolved: "file",
+        },
+      ],
+      removed: [
+        { source: "py:app/geo.py:helpers", kind: "imports", target: null, name: "math.hypot", line: 1, resolved: null },
+      ],
+    };
+    const { seen, history } = app("/changes", {
+      graph: (url) => {
+        const from = url.searchParams.get("from_rev");
+        if (from === "nope") return 400;
+        if (from === "HEAD~3")
+          return {
+            ...edges,
+            from_rev: "HEAD~3",
+            to_rev: "HEAD",
+            files: 1,
+            total: 0,
+            truncated: true,
+            added: [],
+            removed: [],
+          };
+        return edges;
+      },
+    });
+    const block = await screen.findByRole("region", { name: "Edges changed" });
+    expect(seen.some((x) => x.url.pathname.endsWith("/history/graph"))).toBe(false);
+    await user.click(within(block).getByRole("button", { name: "Compare edges" }));
+    expect(
+      await within(block).findByText("1 added and 1 removed between HEAD and the working folder, in 2 files compared."),
+    ).toBeTruthy();
+    const req = seen.find((x) => x.url.pathname.endsWith("/history/graph"))?.url.searchParams;
+    expect([req?.get("from_rev"), req?.get("to_rev"), req?.get("prefix")]).toEqual(["HEAD", "working", ""]);
+    expect(within(block).getByRole("list", { name: "Edges added" }).textContent).toBe(
+      "+ area calls Shape.scale line 3",
+    );
+    expect(within(block).getByRole("list", { name: "Edges removed" }).textContent).toBe(
+      "− helpers imports math.hypot line 1 · by name only",
+    );
+    await user.clear(within(block).getByRole("textbox", { name: "From" }));
+    await user.type(within(block).getByRole("textbox", { name: "From" }), "HEAD~3");
+    await user.type(within(block).getByRole("textbox", { name: "To" }), "HEAD");
+    await user.click(within(block).getByRole("button", { name: "Compare edges" }));
+    expect(
+      await within(block).findByText(
+        "No edge added or removed between HEAD~3 and HEAD (1 file compared). Not all are shown: choose a folder to see the rest.",
+      ),
+    ).toBeTruthy();
+    expect(seen.at(-1)?.url.searchParams.get("to_rev")).toBe("HEAD");
+    await user.clear(within(block).getByRole("textbox", { name: "From" }));
+    await user.type(within(block).getByRole("textbox", { name: "From" }), "nope");
+    await user.click(within(block).getByRole("button", { name: "Compare edges" }));
+    expect(await within(block).findByText("Could not compare the edges. bad revision nope")).toBeTruthy();
+    // The folder shown narrows the edges too, and an edge opens its source on the graph.
+    await user.clear(within(block).getByRole("textbox", { name: "From" }));
+    await user.type(within(block).getByRole("textbox", { name: "From" }), "HEAD");
+    await user.clear(within(block).getByRole("textbox", { name: "To" }));
+    await user.click(within(block).getByRole("button", { name: "Compare edges" }));
+    await user.type(screen.getByRole("textbox", { name: "Folder or file" }), "app");
+    await user.click(screen.getByRole("button", { name: "Show" }));
+    await waitFor(() => expect(seen.at(-1)?.url.searchParams.get("prefix")).toBe("app"));
+    await user.click(await within(block).findByRole("button", { name: /area calls Shape\.scale/ }));
+    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
+    expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:app/area.py:area");
+  });
+
   it("starts another workspace with no folder, and asks it for all of its changes", async () => {
     const user = userEvent.setup();
     const { seen, client, workspaces } = app("/changes");
@@ -348,7 +465,11 @@ describe("changes", () => {
       diff: "@@ -1,1 +0,0 @@\n-def perimeter(): pass\n",
     };
     const diffs = { "py:app/geo.py:helpers@HEAD": asNew, "py:app/area.py:perimeter@HEAD": gone };
-    app("/changes?symbol=py%3Aapp%2Fgeo.py%3Ahelpers", { diffs });
+    // A symbol no list has shown: nothing says where it came from.
+    app("/changes?symbol=py%3Aapp%2Fgeo.py%3Ahelpers", {
+      diffs,
+      changes: { ...CHANGES, items: CHANGES.items.slice(0, 3) },
+    });
     await user.type(await screen.findByRole("textbox", { name: "Folder or file" }), "app/area.py");
     await user.click(screen.getByRole("button", { name: "Show" }));
     const list = screen.getByRole("list", { name: "Changed symbols" });

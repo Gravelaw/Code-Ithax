@@ -159,6 +159,8 @@ export function applyEvent(
       // Uncommitted changes and diffs are read from the files again (ADR-54).
       "uncommitted",
       "symbol-diff",
+      // Edges against the working folder are read from the files again (ADR-56).
+      "graph-changes",
       // A hotspot's score counts its lines now (ADR-55).
       "hotspots",
       "error-suspects",
