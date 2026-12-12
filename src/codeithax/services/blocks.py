@@ -22,6 +22,7 @@ from typing import Any
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.logging import redact
+from codeithax.errors import cpp as cpp_errors
 from codeithax.lang.base import RunOptions
 from codeithax.runner.blocks import PyBlock, module_of, run_js_block, run_js_block_in_runner, run_python_block
 from codeithax.runner.cpp_blocks import CppBlock, needs_other_files, parameters, project_code, run_cpp_block
@@ -318,6 +319,8 @@ def run(ws: Workspace, ctx: JobContext, symbol_id: str, given: dict[str, Any], l
             got = run_cpp_block(ws.root, cpp, lim, stop=ctx.cancelled)
             if got["status"] == "build_failed" and needs_other_files(got["build"]):
                 got = _with_project_code(ws, ctx, cpp, lim, got)
+            if got["status"] == "crashed" and sys.platform != "win32" and not ctx.cancelled():
+                got = _sanitized(ws, ctx, cpp, lim, got)
         except (LookupError, ValueError) as e:
             raise JobFailed(str(e), "environment") from e
         runtime = {}
@@ -520,6 +523,22 @@ def export_case(ws: Workspace, case_id: str, job_id: str | None, path: str | Non
         _write(ws, rel, text)
         out["written"] = True
     return out
+
+
+def _sanitized(ws: Workspace, ctx: JobContext, cpp: CppBlock, lim: Limits, crashed: dict[str, Any]) -> dict[str, Any]:
+    """A crash run again built with the sanitizers (ADR-68): their report is the error, with the stack
+    traced as a pasted report is (ADR-50). The first answer stands, with ``sanitized`` false, when the
+    sanitized build fails (no sanitizer runtime) or its run shows no report."""
+    code = project_code(ws.root, cpp.file) if "linked" in crashed else None
+    again = run_cpp_block(ws.root, cpp, lim, stop=ctx.cancelled, code=code, sanitize=True)
+    if again["status"] == "stopped":  # stopped while it ran sanitized: the job was stopped (#249 review)
+        return again
+    report = again.get("stderr", "")
+    found = cpp_errors.parse(report) if again["status"] != "build_failed" else None
+    if found is None:
+        return {**crashed, "sanitized": False}
+    error = {"phase": "call", "type": found.type, "message": found.message, "traceback": report}
+    return {**crashed, "stderr": report, "error": error, "sanitized": True}
 
 
 def _with_project_code(

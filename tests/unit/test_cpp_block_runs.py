@@ -248,7 +248,19 @@ def test_cpp_raises_crashes_limits_and_refusals(project: Path, services: Service
         "message": "negative",
         "traceback": "",
     }
-    assert _run(services, wid, _id(services, wid, "crash"))["status"] == "crashed"
+    crashed = _run(services, wid, _id(services, wid, "crash"))
+    assert crashed["status"] == "crashed", crashed
+    if sys.platform == "win32":  # ADR-68: no sanitized run on Windows
+        assert "sanitized" not in crashed, crashed
+    assert crashed.get("sanitized") or sys.platform != "linux", crashed  # GCC and Clang there carry the runtimes
+    if crashed.get("sanitized"):  # ADR-68: the sanitizers' report is the error (UBSan sees the null load first)
+        err = crashed["error"]
+        assert err["type"] == "UndefinedBehaviorSanitizer: load of null pointer of type 'volatile int'", err
+        assert err["phase"] == "call", err
+        assert "shop.cpp" in err["traceback"] and err.get("error_id"), err
+        frames = services.get_error(wid, err["error_id"])["frames"]
+        assert frames[-1]["symbol_id"] == _id(services, wid, "crash"), frames  # the block's own code, innermost
+        assert not any("stub.cpp" in f["file"] or "codeithax_block" in f["file"] for f in frames), frames
     assert _run(services, wid, _id(services, wid, "spin"), timeout_s=1)["status"] == "timeout"
     linked = _run(services, wid, _id(services, wid, "linked"))
     assert linked["status"] == "build_failed" and "other()" in linked["build"]
@@ -375,6 +387,9 @@ def test_a_stop_during_the_build_stops_the_run(tmp_path: Path, monkeypatch: pyte
     assert got["status"] == "stopped" and len(calls) == 1
 
 
+CORE = "int helper(int x) { return x + 1; }\nint app_hook();\nint with_hook(int x) { return x + app_hook(); }\n"
+
+
 def _cmake_project(root: Path, generator: str = "Ninja") -> None:
     (root / "src").mkdir(parents=True)
     (root / "vendor").mkdir()
@@ -384,14 +399,18 @@ def _cmake_project(root: Path, generator: str = "Ninja") -> None:
         "add_library(core STATIC src/core.cpp)\n"
         "add_library(ext STATIC IMPORTED)\n"
         "set_target_properties(ext PROPERTIES IMPORTED_LOCATION ${CMAKE_SOURCE_DIR}/vendor/libext.a)\n"
-        "add_executable(app src/main.cpp src/calc.cpp)\ntarget_link_libraries(app core ext)\n"
+        "add_executable(app src/main.cpp src/calc.cpp src/hooks.cpp)\ntarget_link_libraries(app core ext)\n"
     )
-    (root / "src" / "core.cpp").write_text("int helper(int x) { return x + 1; }\n")
+    (root / "src" / "core.cpp").write_text(CORE)
+    # #247 review: a library function that calls back into the block's own target
+    (root / "src" / "hooks.cpp").write_text("int app_hook() { return 5; }\n")
     # #247 review: a test's fake of the same function, in a target listed before the block's own
     (root / "src" / "fake_core.cpp").write_text("int helper(int) { return 999; }\n")
     (root / "src" / "fake_main.cpp").write_text("int helper(int);\nint main() { return helper(0) == 999 ? 0 : 1; }\n")
     (root / "src" / "calc.cpp").write_text(
         "int helper(int);\nint ext_bonus();\nint calc(int x) { return helper(x) * 2 + ext_bonus(); }\n"
+        "int with_hook(int);\nint via_hook(int x) { return with_hook(x); }\n"
+        "int crash_after(int x) {\n  volatile int* p = nullptr;\n  return helper(x) + *p;\n}\n"
     )
     (root / "src" / "main.cpp").write_text("int calc(int);\nint main() { return calc(1) == 104 ? 0 : 1; }\n")
     # a library from outside the project: in the target's link.txt, not in the compilation database
@@ -421,9 +440,19 @@ def test_a_block_that_calls_other_files_links_the_projects_code(
     wid = _open(services, root)
     got = _run(services, wid, _id(services, wid, "calc", path="calc.cpp"), inputs={"args": [3]})
     assert got["status"] == "returned" and got["value"]["json"] == 108, got.get("build")
-    assert got["linked"] == 4  # main.cpp's, core.cpp's and the fake's two; calc.cpp's own is the stub's
+    assert got["linked"] == 5  # main.cpp's, hooks.cpp's, core.cpp's and the fake's two; calc.cpp's is the stub's
+    hooked = _run(services, wid, _id(services, wid, "via_hook", path="calc.cpp"), inputs={"args": [1]})
+    assert hooked["status"] == "returned" and hooked["value"]["json"] == 6, hooked.get("build")
+    # #249 review: a crash in a block that links the project's code is sanitized with that code linked
+    crash_id = _id(services, wid, "crash_after", path="calc.cpp")
+    crashed = _run(services, wid, crash_id, inputs={"args": [1]})
+    assert crashed["status"] == "crashed" and crashed["linked"] == 5, crashed
+    assert crashed.get("sanitized") or sys.platform != "linux", crashed
+    if crashed.get("sanitized"):
+        frames = services.get_error(wid, crashed["error"]["error_id"])["frames"]
+        assert frames[-1]["symbol_id"] == crash_id, frames
     # the build runs first, so a changed file in another target is what the block calls
-    (root / "src" / "core.cpp").write_text("int helper(int x) { return x + 10; }\n")
+    (root / "src" / "core.cpp").write_text(CORE.replace("x + 1;", "x + 10;"))
     again = _run(services, wid, _id(services, wid, "calc", path="calc.cpp"), inputs={"args": [3]})
     assert again["status"] == "returned" and again["value"]["json"] == 126, again.get("build")
     # a block that needs only its own file is built once, with nothing linked
@@ -478,6 +507,9 @@ def test_project_code_reads_outputs_and_link_txt(tmp_path: Path) -> None:
     assert cpp_blocks.project_code(tmp_path, tmp_path / "src" / "b.cpp").libraries == ["-lm"]  # type: ignore[union-attr]
     (build / "CMakeFiles" / "app.dir" / "link.txt").write_text("/usr/bin/c++ -olibbar.so a.o libz.a\n")
     assert cpp_blocks.project_code(tmp_path, tmp_path / "src" / "b.cpp").libraries == [str(build / "libz.a")]  # type: ignore[union-attr]
+    # a static library target is archived, not linked: its own libraries are on its users' link lines
+    (build / "CMakeFiles" / "app.dir" / "link.txt").write_text("/usr/bin/ar qc libapp.a CMakeFiles/app.dir/a.o\n")
+    assert cpp_blocks.project_code(tmp_path, tmp_path / "src" / "b.cpp").libraries == []  # type: ignore[union-attr]
     other.unlink()
     assert cpp_blocks.project_code(tmp_path, tmp_path / "src" / "a.cpp") is None  # no other object exists
     assert cpp_blocks.needs_other_files("x.cpp:(.text+0x9): undefined reference to `other()'")
@@ -567,3 +599,68 @@ def test_a_stop_while_archiving_is_a_stop(tmp_path: Path, monkeypatch: pytest.Mo
     code = cpp_blocks.ProjectCode([], [], [tmp_path / "o.o"])
     got = cpp_blocks.run_cpp_block(tmp_path, block, Limits(), stop=lambda: stopped[0], code=code)
     assert got["status"] == "stopped", got
+
+
+def test_sanitizer_reports_lose_the_stub_frames_and_a_failed_sanitized_build_keeps_the_crash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR-68: the report's stack ends in the block's code; with no sanitizer runtime (the sanitized
+    build fails) or no report, the crash stands with ``sanitized`` false."""
+    folder = tmp_path / "codeithax-cppblock-x"
+    report = (
+        "src/a.cpp:3:5: runtime error: load of null pointer of type 'int'\n"
+        "    #0 0x1 in f() /p/src/a.cpp:3\n"
+        f"    #1 0x2 in codeithax_block_call {folder}/stub.cpp:8\n"
+        f"    #2 0x3 in returned {cpp_blocks.HEADER_DIR.as_posix()}/codeithax_block.hpp:127\n"
+        "    #3 0x4 in __libc_start_main ../csu/libc-start.c:360\n"
+    )
+    kept = cpp_blocks._without_stub_frames(report, folder)
+    assert "stub.cpp" not in kept and "codeithax_block.hpp" not in kept
+    assert "/p/src/a.cpp:3" in kept and "libc-start.c" in kept and kept.startswith("src/a.cpp:3:5: runtime error")
+
+    from codeithax.services import blocks as blocks_service
+
+    crash = {"status": "crashed", "stdout": "", "stderr": "", "duration_ms": 1, "exit_code": -11}
+    ctx = type("Ctx", (), {"cancelled": lambda self: False})()
+    ws = type("Ws", (), {"root": tmp_path})()
+    for again in (
+        {"status": "build_failed", "build": "cannot find -lasan", "stderr": ""},
+        {"status": "returned", "value": {"json": 1}, "stderr": ""},
+    ):
+        monkeypatch.setattr(blocks_service, "run_cpp_block", lambda *a, again=again, **k: again)
+        got = blocks_service._sanitized(ws, ctx, None, None, crash)  # type: ignore[arg-type]
+        assert got == {**crash, "sanitized": False}, got
+    # #249 review: a stop while it runs sanitized is the job's stop
+    stopped = {"status": "stopped", "stdout": "", "stderr": "", "duration_ms": 0, "exit_code": None}
+    monkeypatch.setattr(blocks_service, "run_cpp_block", lambda *a, **k: stopped)
+    assert blocks_service._sanitized(ws, ctx, None, None, crash) == stopped  # type: ignore[arg-type]
+
+
+def test_a_stopped_crash_is_not_run_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#249 review: after a stop, a crash is not built and run again with the sanitizers (ADR-68)."""
+    from codeithax.services import blocks as blocks_service
+
+    calls: list[bool] = []
+
+    def run(*a: Any, sanitize: bool = False, **k: Any) -> dict[str, Any]:
+        calls.append(sanitize)
+        return {"status": "crashed", "stdout": "", "stderr": "", "duration_ms": 1, "exit_code": -11}
+
+    monkeypatch.setattr(blocks_service, "run_cpp_block", run)
+    root = tmp_path / "p"
+    (root / "src").mkdir(parents=True)
+    (root / "src" / "a.cpp").write_text("int f() { return *(volatile int*)0; }\n")
+    set_trusted(root, True)
+    s = Services(workers=1)
+    try:
+        wid = _open(s, root)
+        job = s.start_block_run(wid, _id(s, wid, "f"))["job_id"]
+        s.jobs.wait(job, timeout=60)
+        assert s.job_status(wid, job)["result"].get("sanitized") is (None if sys.platform == "win32" else False)
+        assert calls == ([False, True] if sys.platform != "win32" else [False])
+        calls.clear()
+        ctx = type("Ctx", (), {"cancelled": lambda self: True, "progress": lambda self, *a: None})()
+        got = blocks_service.run(s.workspaces.get(wid), ctx, _id(s, wid, "f"), {}, Limits())  # type: ignore[arg-type]
+        assert calls == [False] and "sanitized" not in got, got
+    finally:
+        s.close()

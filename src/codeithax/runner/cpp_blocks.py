@@ -287,6 +287,20 @@ def compile_command(root: Path, file: Path) -> tuple[list[str], Path] | None:
     return None
 
 
+_REPORT_FRAME = re.compile(r"^\s*#\d+ ")
+
+
+def _without_stub_frames(report: str, folder: Path) -> str:
+    """A sanitizer report with the frames of the stub and its helpers left out, so its stack ends in the
+    block's own code, as a Python block's traceback leaves out the harness."""
+    ours = (str(folder), HEADER_DIR.as_posix(), str(HEADER_DIR))
+    return "".join(
+        line
+        for line in report.splitlines(keepends=True)
+        if not (_REPORT_FRAME.match(line) and any(o in line for o in ours))
+    )
+
+
 def _archive(
     ar: str, folder: Path, name: str, objects: list[Path], cwd: Path, stop: Callable[[], bool] | None
 ) -> str | None:
@@ -316,6 +330,13 @@ def _same(folder: Path, arg: str, file: Path) -> bool:
         return False
 
 
+# A crash is run again with these (ADR-68): memory errors and undefined behaviour stop the program with a
+# report and its stack; leaks are not errors of the call.
+SANITIZE_FLAGS = ["-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=undefined"]
+SANITIZE_ENV = {
+    "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=0:symbolize=1:allocator_may_return_null=1",
+    "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1:symbolize=1",
+}
 _LINK_ERROR = re.compile(r"undefined reference to|undefined symbol|Undefined symbols for architecture")
 _OBJECT = (".o", ".obj")
 _LIB_FLAG = re.compile(r"^(-l.+|-L.+|-pthread|-Wl,-rpath,.+)$")
@@ -475,12 +496,14 @@ def run_cpp_block(
     limits: Limits,
     stop: Callable[[], bool] | None = None,
     code: ProjectCode | None = None,
+    sanitize: bool = False,
 ) -> dict[str, Any]:
     """Build the stub and run it. ``status`` as for a Python block, or ``build_failed`` with ``build`` (the
-    compiler's output). With ``code``, the project's other object files are offered to the linker as one
-    archive, so only the members the call needs are taken (a ``main`` elsewhere stays out), followed by
-    the target's libraries (ADR-66). Raises ``LookupError`` when no compiler (or, with ``code``, no
-    ``ar``) is found, ``ValueError`` for arguments C++ cannot take."""
+    compiler's output). With ``sanitize``, built with AddressSanitizer and UndefinedBehaviorSanitizer and
+    run with their reports on stderr (ADR-68). With ``code``, the project's other object files are
+    offered to the linker as archives, so only the members the call needs are taken (a ``main``
+    elsewhere stays out), with the target's libraries (ADR-66). Raises ``LookupError`` when no compiler
+    (or, with ``code``, no ``ar``) is found, ``ValueError`` for arguments C++ cannot take."""
     cmd, cwd = build_command(root, block.file)
     source = stub(block)
     folder = Path(tempfile.mkdtemp(prefix="codeithax-cppblock-"))
@@ -509,11 +532,14 @@ def run_cpp_block(
                 *code.libraries,
                 *([archives["project"], *code.libraries] if "project" in archives else []),
             ]
+            if sys.platform != "darwin":  # GNU ld reads an archive once: a group is read until nothing new
+                linked = ["-Wl,--start-group", *linked, "-Wl,--end-group"]  # is found (#247 review; ld64 does)
         build = [
             *cmd,
             "-g",
             "-O0",
             "-Wno-error=return-type",
+            *(SANITIZE_FLAGS if sanitize else []),
             *_LINK_ONLY_USED,
             f"-I{HEADER_DIR}",
             str(folder / "stub.cpp"),
@@ -527,10 +553,10 @@ def run_cpp_block(
         if built.returncode != 0 or not exe.exists():
             text = (built.stderr + built.stdout)[-MAX_OUTPUT:].decode("utf-8", "replace").replace("\r\n", "\n")
             return {"status": "build_failed", "build": text, "stdout": "", "stderr": "", "duration_ms": 0}
-        res = run_limited([str(exe), str(answer)], root, limits, stop=stop)
+        res = run_limited([str(exe), str(answer)], root, limits, env=SANITIZE_ENV if sanitize else None, stop=stop)
         out: dict[str, Any] = {
             "stdout": _text(res.stdout),
-            "stderr": _text(res.stderr),
+            "stderr": _without_stub_frames(_text(res.stderr), folder) if sanitize else _text(res.stderr),
             "duration_ms": round(res.duration_s * 1000),
             "exit_code": res.returncode,
         }
