@@ -212,6 +212,38 @@
   background: var(--accent-soft);
   box-shadow: inset var(--selection-bar) 0 0 var(--accent);
 }
+.cx-palette-heading {
+  padding: 10px 14px 4px;
+  color: var(--text-faint);
+  font-size: var(--type-meta-size);
+  font-weight: 600;
+}
+.cx-palette-item {
+  gap: var(--space-3);
+}
+.cx-palette-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx-palette-detail {
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: var(--type-meta-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx-palette-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 8px 18px;
+  border-top: 1px solid var(--soft);
+  color: var(--text-faint);
+  font-size: var(--type-meta-size);
+}
 @media (max-width: 900px) {
   .cx-shell {
     grid-template-columns: minmax(0, 1fr);
@@ -281,6 +313,7 @@
   font: inherit;
   font-size: var(--type-label-size);
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
 }
 .cx-button[data-hovered] {

@@ -80,10 +80,91 @@ describe("shell", () => {
     const user = userEvent.setup();
     renderApp(SERVER);
     await screen.findByRole("heading", { name: "Explorer" });
-    await user.click(screen.getByRole("button", { name: /Search symbols or run a command/ }));
+    await user.click(screen.getByRole("button", { name: /Go to symbol, file or command/ }));
     await user.keyboard("index status");
     await user.keyboard("{ArrowDown}{Enter}");
     expect(await screen.findByRole("heading", { name: "Index status" })).toBeTruthy();
+  });
+
+  const hit = (id: string, kind: string, qualname: string, path: string) => ({
+    id,
+    kind,
+    name: qualname,
+    qualname,
+    path,
+    lang: "python",
+    start_line: 1,
+    end_line: 9,
+    signature: null,
+    docstring: null,
+    parent_id: null,
+    is_test: false,
+  });
+  const SEARCH: Routes = {
+    ...SERVER,
+    "/api/v1/ws/w1/symbols": [
+      200,
+      {
+        items: [
+          hit("py:billing/invoice.py::compute_total", "function", "compute_total", "billing/invoice.py"),
+          hit("py:billing/compute.py", "module", "billing.compute", "billing/compute.py"),
+        ],
+        limit: 16,
+        offset: 0,
+        kind: [],
+        lang: [],
+      },
+    ],
+    "/api/v1/ws/w1/symbol": [
+      200,
+      {
+        ...hit("py:billing/invoice.py::compute_total", "function", "compute_total", "billing/invoice.py"),
+        children: [],
+        callers: [],
+        callees: [],
+      },
+    ],
+  };
+  const groups = (dialog: HTMLElement) =>
+    within(dialog)
+      .queryAllByRole("group")
+      .map((g) => [
+        g.getAttribute("aria-label") ?? g.querySelector("header")?.textContent,
+        within(g)
+          .getAllByRole("menuitem")
+          .map((m) => m.querySelector(".cx-palette-label")?.textContent),
+      ]);
+
+  it("finds symbols, commands and files in groups", async () => {
+    const user = userEvent.setup();
+    renderApp(SEARCH);
+    await screen.findByRole("heading", { name: "Explorer" });
+    await user.keyboard("{Control>}k{/Control}");
+    const dialog = await screen.findByRole("dialog", { name: "Command palette" });
+    await user.keyboard("comp");
+    await within(dialog).findByText("compute_total");
+    expect(groups(dialog)).toEqual([
+      ["Symbols", ["compute_total"]],
+      ["Files", ["billing/compute.py"]],
+    ]);
+    expect(within(dialog).getByText("billing/invoice.py · function")).toBeTruthy();
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(await screen.findByRole("heading", { name: "compute_total" })).toBeTruthy();
+  });
+
+  it("keeps to symbols after # and to commands after >", async () => {
+    const user = userEvent.setup();
+    renderApp(SEARCH);
+    await screen.findByRole("heading", { name: "Explorer" });
+    await user.keyboard("{Control>}k{/Control}");
+    const dialog = await screen.findByRole("dialog", { name: "Command palette" });
+    await user.keyboard(">go to i");
+    expect(groups(dialog)).toEqual([["Commands", ["Go to Impact", "Go to Index status"]]]);
+    await user.clear(within(dialog).getByRole("searchbox"));
+    await user.keyboard("#go");
+    await within(dialog).findByText("compute_total");
+    expect(groups(dialog).map(([g]) => g)).toEqual(["Symbols", "Files"]);
   });
 });
 

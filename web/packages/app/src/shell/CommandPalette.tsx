@@ -1,24 +1,72 @@
+import { must, useApi } from "@codeithax/ui-core/api.tsx";
 import { type ThemeChoice, useTheme } from "@codeithax/ui-core/theme.ts";
+import { useWorkspace } from "@codeithax/ui-core/workspace.ts";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import {
   Autocomplete,
+  Collection,
   Dialog,
+  Header,
   Input,
   Menu,
   MenuItem,
+  MenuSection,
   Modal,
   ModalOverlay,
   SearchField,
-  useFilter,
 } from "react-aria-components";
 
 type Command = { id: string; label: string; run: () => void };
+type Item = { id: string; label: string; detail?: string; run: () => void };
+type Group = { id: string; title: string; items: Item[] };
 
-/** ⌘K palette: every action is a command (design/system/README.md, principle 8). */
+/** Symbols and files the palette shows for one query (the server ranks them). */
+export const PALETTE_HITS = 8;
+
+/** What the query asks for: `#` symbols and files only, `>` commands only (design/mockups V2Palette). */
+export function parseQuery(raw: string): { text: string; symbols: boolean; commands: boolean } {
+  const q = raw.trimStart();
+  if (q.startsWith("#")) return { text: q.slice(1).trim(), symbols: true, commands: false };
+  if (q.startsWith(">")) return { text: q.slice(1).trim(), symbols: false, commands: true };
+  return { text: q.trim(), symbols: true, commands: true };
+}
+
+/** The query after a short pause, so typing does not search on every key. */
+function useSettled(value: string, ms = 150): string {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return settled;
+}
+
+/** ⌘K palette: go to a symbol or a file, or run a command (design/system/README.md, principle 8). */
 export function CommandPalette({ isOpen, onOpenChange }: { isOpen: boolean; onOpenChange: (open: boolean) => void }) {
+  const api = useApi();
   const navigate = useNavigate();
   const setTheme = useTheme((s) => s.setChoice);
-  const { contains } = useFilter({ sensitivity: "base" });
+  const { workspace } = useWorkspace();
+  const ws = workspace?.id;
+  const [query, setQuery] = useState("");
+  const asked = parseQuery(query);
+  const text = useSettled(asked.symbols ? asked.text : "");
+  const found = useQuery({
+    queryKey: ["search", ws, text, "palette"],
+    enabled: isOpen && Boolean(ws) && text.length > 0,
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      must(
+        (
+          await api.GET("/api/v1/ws/{ws}/symbols", {
+            params: { path: { ws: ws ?? "" }, query: { q: text, limit: PALETTE_HITS * 2 } },
+          })
+        ).data,
+      ).items,
+  });
+
   const theme = (choice: ThemeChoice, label: string): Command => ({
     id: `theme-${choice}`,
     label,
@@ -28,6 +76,7 @@ export function CommandPalette({ isOpen, onOpenChange }: { isOpen: boolean; onOp
     { id: "go-explorer", label: "Go to Explorer", run: () => navigate({ to: "/explorer" }) },
     { id: "go-overview", label: "Go to Overview", run: () => navigate({ to: "/overview" }) },
     { id: "go-errors", label: "Go to Errors", run: () => navigate({ to: "/errors" }) },
+    { id: "go-tests", label: "Go to Tests", run: () => navigate({ to: "/tests" }) },
     { id: "go-flows", label: "Go to Flows", run: () => navigate({ to: "/flows" }) },
     { id: "go-impact", label: "Go to Impact", run: () => navigate({ to: "/impact" }) },
     { id: "go-changes", label: "Go to Changes", run: () => navigate({ to: "/changes" }) },
@@ -40,30 +89,96 @@ export function CommandPalette({ isOpen, onOpenChange }: { isOpen: boolean; onOp
     theme("ink", "Use the Ink theme (dark)"),
     theme("system", "Follow the system theme"),
   ];
+
+  const open = (id: string) => () => navigate({ to: "/explorer", search: { symbol: id } });
+  // Results of an older query stay until the new ones arrive, but only while they still answer it.
+  const hits = asked.symbols && asked.text.length > 0 && text.length > 0 ? (found.data ?? []) : [];
+  const symbols: Item[] = hits
+    .filter((h) => h.kind !== "module")
+    .slice(0, PALETTE_HITS)
+    .map((h) => ({
+      id: `symbol:${h.id}`,
+      label: h.qualname,
+      detail: `${h.path} · ${h.kind.replaceAll("_", " ")}`,
+      run: open(h.id),
+    }));
+  const files: Item[] = hits
+    .filter((h) => h.kind === "module")
+    .slice(0, PALETTE_HITS)
+    .map((h) => ({ id: `file:${h.id}`, label: h.path, detail: h.lang, run: open(h.id) }));
+  const needle = asked.text.toLocaleLowerCase();
+  const matching: Item[] = asked.commands ? commands.filter((c) => c.label.toLocaleLowerCase().includes(needle)) : [];
+  const groups: Group[] = [
+    { id: "symbols", title: "Symbols", items: symbols },
+    { id: "commands", title: "Commands", items: matching },
+    { id: "files", title: "Files", items: files },
+  ].filter((g) => g.items.length > 0);
+  const searching = asked.symbols && asked.text.length > 0 && (found.isFetching || text !== asked.text);
+  const all = groups.flatMap((g) => g.items);
+
+  const close = (next: boolean) => {
+    if (!next) setQuery("");
+    onOpenChange(next);
+  };
   return (
-    <ModalOverlay className="cx-scrim" isOpen={isOpen} onOpenChange={onOpenChange} isDismissable>
+    <ModalOverlay className="cx-scrim" isOpen={isOpen} onOpenChange={close} isDismissable>
       <Modal className="cx-palette">
         <Dialog aria-label="Command palette">
-          <Autocomplete filter={contains}>
-            <SearchField aria-label="Search commands" autoFocus className="cx-palette-input">
-              <Input placeholder="Type a command" />
+          <Autocomplete inputValue={query} onInputChange={setQuery}>
+            <SearchField aria-label="Go to a symbol, file or command" autoFocus className="cx-palette-input">
+              <Input placeholder="Go to a symbol, file or command" />
             </SearchField>
             <Menu
-              items={commands}
+              items={groups}
               className="cx-palette-list"
-              renderEmptyState={() => <p className="cx-empty">No command matches.</p>}
+              renderEmptyState={() => (
+                <p className="cx-empty">
+                  {searching
+                    ? "Searching."
+                    : found.isError
+                      ? "Could not search the symbols. Commands still work."
+                      : !ws && asked.symbols && asked.text
+                        ? "No workspace is open, so only commands are found."
+                        : "Nothing matches."}
+                </p>
+              )}
               onAction={(id) => {
-                commands.find((c) => c.id === id)?.run();
-                onOpenChange(false);
+                all.find((c) => c.id === id)?.run();
+                close(false);
               }}
             >
-              {(c) => (
-                <MenuItem id={c.id} className="cx-palette-item">
-                  {c.label}
-                </MenuItem>
+              {(g) => (
+                <MenuSection id={g.id} className="cx-palette-group">
+                  <Header className="cx-palette-heading">{g.title}</Header>
+                  <Collection items={g.items}>
+                    {(c) => (
+                      <MenuItem id={c.id} textValue={c.label} className="cx-palette-item">
+                        <span className="cx-palette-label">{c.label}</span>
+                        {c.detail && <span className="cx-palette-detail">{c.detail}</span>}
+                      </MenuItem>
+                    )}
+                  </Collection>
+                </MenuSection>
               )}
             </Menu>
           </Autocomplete>
+          <p className="cx-palette-keys" aria-hidden="true">
+            <span>
+              <kbd className="cx-kbd">↑</kbd> <kbd className="cx-kbd">↓</kbd> move
+            </span>
+            <span>
+              <kbd className="cx-kbd">⏎</kbd> open
+            </span>
+            <span>
+              <kbd className="cx-kbd">#</kbd> symbols only
+            </span>
+            <span>
+              <kbd className="cx-kbd">&gt;</kbd> commands only
+            </span>
+            <span>
+              <kbd className="cx-kbd">Esc</kbd> close
+            </span>
+          </p>
         </Dialog>
       </Modal>
     </ModalOverlay>
