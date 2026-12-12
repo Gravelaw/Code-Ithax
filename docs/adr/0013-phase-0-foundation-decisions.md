@@ -2073,17 +2073,44 @@ history is slow, so it cannot be redone on every request, and it must not run th
   Rules out: a server per workspace, a start program taken from workspace settings, and parsing in
   the extension. Gutter marks, commands, the Testing view, notes as comment threads and MCP
   registration come next on this connection (build plan); panels wait for the views in ui-core.
-
-- Addendum (#217 minors, export): the decorators that decide how an export calls a block (async,
-  static or class method, property) are read from the file parsed with `ast`, at the def within the
-  symbol's lines, by their last name (`functools.cached_property` and a parenthesized `@(staticmethod)`
-  too). A returned value's repr is redacted, and its JSON is dropped (`redacted: true`) when redaction
-  would change it, so an export never writes a secret: an export against that run is refused, and an
-  export without a run checks only that the call returns. Redaction also takes Python's repr form of a
-  secret key and value (`'password': '...'`), in output and logs too. An
-  export refuses a module whose top name is a standard library module's (the test would import the
-  standard one) and a stored case with NaN or Infinity; test names from a case's name keep ASCII letters
-  and digits only.
+- Addendum (gutter marks, commands, start lock): VS Code windows restored together each find no
+  server, so starting takes a lock first (`server.start.lock` beside `server.json`, created exclusively
+  and holding a nonce of its starter). A lock older than the start timeout plus 5 s is stale: it is
+  moved aside under a name of the taker's own and deleted only when what was moved is the stale lock
+  that was read (else it is put back, never over a newer lock, and the taker waits). The starter gives
+  the lock up when its wait ends, whether a server answered or not. A window that cannot take the
+  lock waits for the discovery file and never starts a server itself; if the starter fails, the next
+  request tries again. One race is left: while a taker has a fresh lock aside, a third window can
+  create its own lock, and the fresh lock's starter then loses it while still starting; that needs
+  three windows within milliseconds, and the cost is one extra server that finds the port taken.
+  Gutter marks (VSC-03), per open editor, on opening and after every index pass,
+  save or change of the setting: a coloured dot at each function, method and class's first line from
+  `GET /tests/status` (failing, passing, not run), its open notes counted at the end of that line, and
+  a warning bar on each statement line no test reaches (`GET /tests/unreached?prefix=<file>`, from the
+  last coverage run); `codeithax.gutter.enabled` turns them off. Commands (VSC-07) act on the symbol at
+  the cursor (`/definition`, the name there or the symbol around it): Run tests for symbol runs its
+  linked tests (`POST /tests/run`), repaints, and says when the run failed or was cancelled; Show in
+  graph, Show changes since the last commit and Show impact open the browser app's Explorer, Changes
+  and Impact pages through `/launch?token=…&next=<page>`, which redirects to `next` when it is a path
+  on this server (starts with one `/`, no backslash, printable) and to `/` otherwise, so the redirect
+  never leaves the server. The app opens its first workspace, so for another folder the command says
+  so instead of opening a wrong page. A symbol's history timeline, pages for other folders and Run
+  block come with the panels (VSC-06). Rules out: a second window starting a server while a fresh
+  lock stands, and a redirect to any page off the server.
+- Addendum 2 (Testing view, MCP): the Testing view (VSC-04) lists, per workspace folder and file, the
+  tests the server has discovered (`GET /tests`, paged), each at its line; listing runs no project
+  code, and the view's Refresh asks the server to discover again (`POST /tests/discover`, which needs
+  the folder trusted). A run sends the chosen tests to `POST /tests/run`, cancels the job when the user
+  stops it, and reports each test's stored result (passed, failed with its message, skipped, errored
+  for a broken file or no result), looked up in the test's own folder; when a folder's run job did not
+  finish (refused, failed or cancelled) its tests are reported errored rather than with an older
+  run's result. A folder that leaves the workspace leaves the view. VS Code's agents get the MCP server (VSC-09) through
+  `mcpServerDefinitionProviders`: `codeithax mcp` over stdio, the program from the user's own
+  `codeithax.server.command`, started in the user's home folder (never the project's, ADR-18), with
+  every editor variable but those `serverEnv` keeps set to null, so the editor's tokens do not reach it; `codeithax.mcp.enabled` withdraws it. Tools that run code or
+  write notes stay behind the server's agent policy (ADR-37). Rules out: discovery started by opening
+  the view, an MCP server reached with the editor's whole environment or started in the project, and
+  one folder's results shown on another folder's tests.
 
 ## ADR-62 A failed or cancelled job is retried as a new job through the start it came from
 
@@ -2122,3 +2149,52 @@ history is slow, so it cannot be redone on every request, and it must not run th
   stays retryable: `retried_by` is never set to work that is not its own.
   A precise retry while a precise job is queued or running is `conflict` before its start queues
   anything, checked under the same hold of the precise lock (#227 and #228 review minors).
+
+## ADR-63 A C++ block runs as a generated stub built from its own file with the file's flags
+
+- Status: accepted (2026-12-12). Extends ADR-57 and ADR-59 to C++ (RUN-01, RUN-03, RUN-04; Phase 4).
+  Changes the architecture's plan (a GoogleTest or Catch2 stub built as an extra target): no test
+  framework is needed, and linking against the project's target stays planned for blocks that need it.
+- Problem: RUN-04 asks to build a stub that calls one C++ function and run it. C++ needs a compile with
+  the project's include folders and defines, arguments of the right types (which also choose among
+  overloads), and a way to show any return type. Building the whole project target for every call is
+  slow and needs its build system; a test framework adds a dependency the project may not have.
+- Decision:
+  - `runner/cpp_blocks.py` writes one translation unit: it includes the block's own source file (so
+    `static` functions and anything else in that file are reachable; a `main` there is renamed by a
+    macro), then `cpp_block/codeithax_block.hpp` (standard library only, C++17), then a call function
+    defined inside the block's own namespaces, so names resolve as in the block's code, and a `main` that
+    calls it and writes the answer file. The call function declares each JSON argument as a variable of
+    the parameter's type with references and `const` removed: for a name defined once, the type the
+    compiler gives the parameter (through `decltype` of the function, so a class's nested types work
+    too); for an overloaded name, the type spelled in the indexed signature (names and defaults left
+    out; `auto` when the list cannot be read or arguments are left to defaults). Each argument is passed
+    with `std::forward` of its parameter type, so `T&&` parameters bind. It builds
+    `Class{init_args...}` for a method (a `static` one is called on the class). A `char*` (not `const`)
+    parameter cannot take a string literal and fails the build; `main` is not a block. Arguments are numbers, strings (string literals in UTF-8, so a
+    `std::string`, `std::string_view` or `const char*` parameter takes one and a view never outlives its
+    text; a string holding NUL is refused), booleans, null and arrays (braced lists); objects and `kwargs`
+    are refused (`bad_request`). The include names the file's path as it is (no escapes); a path with a
+    quote or a line break is refused. The answer file is read as UTF-8 with bad bytes replaced, so a
+    returned string that is not UTF-8 still comes back. A constructor or
+    destructor is not a block.
+  - The compiler and flags are the file's entry in the compilation database (ADR-29's lookup), less
+    what writes an object or dependency file; without an entry, the first of `c++`, `g++`, `clang++`
+    on the filtered `PATH`, with `-std=c++17` and the file's folder, the root and `include/` as include
+    folders. A standard older than C++17 gets `-std=c++17` added. MSVC-style compilers (`cl`,
+    `clang-cl`) are refused for now. The stub is built with `-g -O0`, keeping only the sections the call
+    reaches (`--gc-sections`, `-dead_strip` on macOS), so other functions of the file that need other
+    files do not stop the build. On Windows (MinGW) the PE linker resolves every reference before it
+    drops unused code, so there a file with any call into another file reports the link error for
+    each of its blocks. The build has its own limits (180 s, 4,096 MB) and runs through
+    `run_limited` like the run.
+  - Answers: `returned` with the value's demangled type, a repr (numbers, strings, booleans, `void`,
+    containers as lists, pairs as tuples, anything else as `<type>`) and `json` when it is JSON (no
+    `char`, pair or non-finite number); `raised` (phase `init` or `call`) with the exception's demangled
+    type and `what()`, and no traceback; `crashed` with the exit code for a signal; `build_failed` with
+    `build`, the compiler's output (redacted), for a compile or link error such as a call into another
+    file; `timeout`, `memory` and `stopped` as before. No compiler fails the job (`environment`).
+- Consequences: a function that uses only its own file and headers runs in about a second, with the
+  project's defines and include folders. Rules out, for now: blocks whose call needs code in other
+  files (they report the link error), stack traces for a raise or a crash (no sanitizer build yet), and
+  MSVC. Export as a test file stays Python only. Same limits as ADR-57: not a sandbox.

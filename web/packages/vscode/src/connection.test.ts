@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -80,6 +80,54 @@ describe("Connection", () => {
     const c = new Connection({ discoveryFile: file, startCommand: () => ["uvx", "codeithax"], start, fetch, sleep });
     expect((await c.connect()).port).toBe(5123);
     expect(start).toHaveBeenCalledWith("uvx", ["codeithax", "serve", "--headless", "--quiet"]);
+  });
+
+  it("starts one server when two windows find none at once", async () => {
+    const { fetch } = fakeServer();
+    const start = vi.fn(async () => {});
+    let ticks = 0;
+    const sleep = async () => {
+      if (++ticks === 6) await running(); // the started server writes its file a little later
+    };
+    const opts = { discoveryFile: file, startCommand: () => ["codeithax"], start, fetch, sleep };
+    const [a, b] = await Promise.all([new Connection(opts).connect(), new Connection(opts).connect()]);
+    expect([a.port, b.port]).toEqual([5123, 5123]);
+    expect(start).toHaveBeenCalledTimes(1);
+    await expect(stat(join(dir, "server.start.lock"))).rejects.toThrow(); // removed once it answered
+  });
+
+  it("takes over a start lock its starter left behind", async () => {
+    await writeFile(join(dir, "server.start.lock"), "1");
+    const old = new Date(Date.now() - 60_000);
+    await utimes(join(dir, "server.start.lock"), old, old);
+    const { fetch } = fakeServer();
+    const start = vi.fn(async () => {
+      await running();
+    });
+    const c = new Connection({
+      discoveryFile: file,
+      startCommand: () => ["codeithax"],
+      start,
+      fetch,
+      sleep: async () => {},
+    });
+    expect((await c.connect()).port).toBe(5123);
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets one of two windows take over a stale lock", async () => {
+    await writeFile(join(dir, "server.start.lock"), "1");
+    const old = new Date(Date.now() - 60_000);
+    await utimes(join(dir, "server.start.lock"), old, old);
+    const { fetch } = fakeServer();
+    const start = vi.fn(async () => {});
+    let ticks = 0;
+    const sleep = async () => {
+      if (++ticks === 6) await running();
+    };
+    const opts = { discoveryFile: file, startCommand: () => ["codeithax"], start, fetch, sleep };
+    await Promise.all([new Connection(opts).connect(), new Connection(opts).connect()]);
+    expect(start).toHaveBeenCalledTimes(1);
   });
 
   it("ignores a discovery file left by a server that is gone", async () => {

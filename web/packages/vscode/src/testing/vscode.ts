@@ -2,6 +2,9 @@
 import { join } from "node:path";
 
 export class Uri {
+  static parse(value: string, _strict?: boolean): Uri {
+    return new Uri(value.split(":")[0] ?? "", value);
+  }
   private constructor(
     readonly scheme: string,
     readonly fsPath: string,
@@ -56,8 +59,64 @@ export class EventEmitter<T> {
   dispose(): void {}
 }
 export const StatusBarAlignment = { Left: 1, Right: 2 };
+export class ThemeColor {
+  constructor(readonly id: string) {}
+}
+
+/** An open editor: its file, cursor, and the decorations set on it by type name. */
+export class FakeEditor {
+  readonly marks = new Map<string, unknown[]>();
+  constructor(
+    readonly document: { uri: Uri; lineAt: (line: number) => { text: string } },
+    readonly selection: { active: Position },
+  ) {}
+  setDecorations(type: { name: string }, ranges: unknown[]): void {
+    this.marks.set(type.name, ranges);
+  }
+}
 
 export type WorkspaceFolder = { uri: Uri; name: string; index: number };
+
+export class TestMessage {
+  constructor(readonly message: string) {}
+}
+export const TestRunProfileKind = { Run: 1, Debug: 2, Coverage: 3 };
+
+/** A Testing view item: its id, label, file, line and children. */
+export class FakeTestItem {
+  range?: Range;
+  readonly children = new FakeItems();
+  constructor(
+    readonly id: string,
+    readonly label: string,
+    readonly uri?: Uri,
+  ) {}
+}
+export class FakeItems {
+  readonly map = new Map<string, FakeTestItem>();
+  replace(items: FakeTestItem[]): void {
+    this.map.clear();
+    for (const i of items) this.map.set(i.id, i);
+  }
+  add(item: FakeTestItem): void {
+    this.map.set(item.id, item);
+  }
+  forEach(f: (item: FakeTestItem) => void): void {
+    for (const i of this.map.values()) f(i);
+  }
+}
+/** What a test run reported, as [outcome, item id, message]. */
+export type Reported = [string, string, string?];
+
+export class McpStdioServerDefinition {
+  constructor(
+    readonly label: string,
+    readonly command: string,
+    readonly args: string[],
+    readonly env: Record<string, string | null>,
+  ) {}
+  cwd?: Uri;
+}
 
 /** What the extension registered and showed, for tests to drive and read. */
 export const fake = {
@@ -68,8 +127,22 @@ export const fake = {
   hoverProvider: null as null | Record<string, (...a: unknown[]) => unknown>,
   commands: new Map<string, () => void>(),
   warnings: [] as string[],
+  infos: [] as string[],
+  opened: [] as string[],
+  editors: [] as FakeEditor[],
+  active: undefined as FakeEditor | undefined,
+  decorationTypes: 0,
+  testController: null as null | {
+    items: FakeItems;
+    resolveHandler?: (item?: FakeTestItem) => Promise<void>;
+    refreshHandler?: () => Promise<void>;
+    runHandler?: (request: { include?: FakeTestItem[]; exclude?: FakeTestItem[] }, token: unknown) => Promise<void>;
+    reported: Reported[];
+  },
+  mcpProvider: null as null | { provideMcpServerDefinitions: () => McpStdioServerDefinition[] },
   status: { text: "", tooltip: "" as string | undefined },
   save: null as null | (() => void),
+  configChanged: null as null | ((section: string) => void),
   reset(): void {
     this.folders = [];
     this.settings = {};
@@ -78,12 +151,53 @@ export const fake = {
     this.hoverProvider = null;
     this.commands.clear();
     this.warnings = [];
+    this.infos = [];
+    this.opened = [];
+    this.editors = [];
+    this.active = undefined;
+    this.decorationTypes = 0;
+    this.testController = null;
+    this.mcpProvider = null;
     this.save = null;
+    this.configChanged = null;
     EventEmitter.all = [];
   },
 };
 
+export const tests = {
+  createTestController: (_id: string, _label: string) => {
+    const reported: Reported[] = [];
+    const c = {
+      items: new FakeItems(),
+      reported,
+      createTestItem: (id: string, label: string, uri?: Uri) => new FakeTestItem(id, label, uri),
+      createRunProfile: (_label: string, _kind: number, handler: never) => {
+        c.runHandler = handler;
+      },
+      createTestRun: () => ({
+        started: (i: FakeTestItem) => reported.push(["started", i.id]),
+        passed: (i: FakeTestItem) => reported.push(["passed", i.id]),
+        skipped: (i: FakeTestItem) => reported.push(["skipped", i.id]),
+        failed: (i: FakeTestItem, m: TestMessage) => reported.push(["failed", i.id, m.message]),
+        errored: (i: FakeTestItem, m: TestMessage) => reported.push(["errored", i.id, m.message]),
+        end: () => reported.push(["end", ""]),
+      }),
+      dispose() {},
+    } as NonNullable<typeof fake.testController> & Record<string, unknown>;
+    fake.testController = c;
+    return c;
+  },
+};
+export const lm = {
+  registerMcpServerDefinitionProvider: (_id: string, provider: NonNullable<typeof fake.mcpProvider>) => {
+    fake.mcpProvider = provider;
+    return { dispose() {} };
+  },
+};
 export const workspace = {
+  get workspaceFolders() {
+    return fake.folders;
+  },
   getWorkspaceFolder(uri: Uri): WorkspaceFolder | undefined {
     return fake.folders.find((f) => uri.fsPath.startsWith(`${f.uri.fsPath}/`));
   },
@@ -93,12 +207,36 @@ export const workspace = {
       inspect: <T>(key: string) => ({ globalValue: fake.userSettings[key] as T | undefined }),
     };
   },
+  onDidChangeConfiguration: (listener: (e: { affectsConfiguration: (section: string) => boolean }) => void) => {
+    fake.configChanged = (section: string) => listener({ affectsConfiguration: (s) => section.startsWith(s) });
+    return { dispose() {} };
+  },
   onDidSaveTextDocument: (listener: () => void) => {
     fake.save = listener;
     return { dispose() {} };
   },
 };
+export const env = {
+  openExternal: async (uri: Uri) => {
+    fake.opened.push(uri.fsPath);
+    return true;
+  },
+};
 export const window = {
+  get visibleTextEditors() {
+    return fake.editors;
+  },
+  get activeTextEditor() {
+    return fake.active;
+  },
+  onDidChangeActiveTextEditor: (_listener: unknown) => ({ dispose() {} }),
+  createTextEditorDecorationType: (_options: unknown) => ({
+    name: ["failing", "passing", "notRun", "notes", "unreached"][fake.decorationTypes++] ?? "other",
+    dispose() {},
+  }),
+  showInformationMessage: async (message: string) => {
+    fake.infos.push(message);
+  },
   createStatusBarItem: () => Object.assign(fake.status, { show() {}, dispose() {}, command: "" }),
   showWarningMessage: async (message: string) => {
     fake.warnings.push(message);

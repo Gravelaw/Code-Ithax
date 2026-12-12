@@ -1,3 +1,4 @@
+import { ApiError } from "@codeithax/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { must, useApi } from "../api.tsx";
@@ -38,21 +39,42 @@ export function useJobRun(
       return data;
     },
   });
-  const running = begin.isPending || (Boolean(run) && !state.isError && !ENDED.includes(String(state.data?.state)));
+  // Retry (POST /jobs/{id}/retry): the ended job again, with what it was started with, followed as a new run.
+  const again = useMutation({
+    mutationFn: async (job: string) =>
+      must((await api.POST("/api/v1/ws/{ws}/jobs/{job_id}/retry", { params: { path: { ws, job_id: job } } })).data),
+    onSuccess: (data) => setRun((r) => ({ job: data.job_id, n: (r?.n ?? 0) + 1 })),
+  });
+  const running =
+    begin.isPending ||
+    again.isPending ||
+    (Boolean(run) && !state.isError && !ENDED.includes(String(state.data?.state)));
   const failed = state.data?.state === "failed" ? state.data.result?.error : undefined;
   const error = begin.isError
     ? `Could not start the ${what}. ${begin.error.message}`
-    : state.isError
-      ? `Lost track of the ${what} job. ${state.error.message} Reload to see the latest status.`
-      : state.data?.state === "failed"
-        ? `The ${what} failed${failed ? `: ${String(failed)}` : ""}. See Jobs for its log.`
-        : undefined;
+    : again.isError
+      ? again.error instanceof ApiError && again.error.problem.status === 409
+        ? `This ${what} was retried already or has not ended.`
+        : `Could not retry the ${what}. ${again.error.message}`
+      : state.isError
+        ? `Lost track of the ${what} job. ${state.error.message} Reload to see the latest status.`
+        : state.data?.state === "failed"
+          ? `The ${what} failed${failed ? `: ${String(failed)}` : ""}. See Jobs for its log.`
+          : undefined;
+  // A failed or cancelled job of the current start can be tried again, once (the server refuses a second).
+  const retryable =
+    !running && !begin.isError && !again.isError && ["failed", "cancelled"].includes(String(state.data?.state));
   // The job of the current start only: none while a new start waits for its job id.
   return {
-    run: () => begin.mutate(),
+    run: () => {
+      again.reset();
+      begin.mutate();
+    },
+    retry: retryable && run ? () => again.mutate(run.job) : undefined,
+    what,
     running,
     error,
     job: running ? undefined : state.data,
-    id: begin.isPending ? undefined : run?.job,
+    id: begin.isPending || again.isPending ? undefined : run?.job,
   };
 }

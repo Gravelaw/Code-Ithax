@@ -5720,7 +5720,7 @@
     },
     "/api/v1/ws/{ws}/blocks/run": {
       "post": {
-        "description": "Call one Python, JavaScript or TypeScript function or method with JSON inputs, or a saved\ncase's, as a blocks.run job (trusted workspaces only, RUN-01, RUN-03, ADR-59); the job's result\nhas the value, output and traceback.",
+        "description": "Call one Python, JavaScript, TypeScript or C++ function or method with JSON inputs, or a saved\ncase's, as a blocks.run job (trusted workspaces only, RUN-01, RUN-03, RUN-04, ADR-59, ADR-63); the job's result\nhas the value, output and traceback.",
         "operationId": "run_block_api_v1_ws__ws__blocks_run_post",
         "parameters": [
           {
@@ -9940,7 +9940,7 @@
     },
     "/launch": {
       "get": {
-        "description": "The UI is opened with ?token=\u2026; move it into a cookie and drop it from the URL.",
+        "description": "The UI is opened with ?token=\u2026; move it into a cookie and drop it from the URL. ``next`` is\nthe app's page to open (an editor's \"Show in graph\", ADR-60 addendum): a path on this server\nonly, so the redirect can never leave it.",
         "operationId": "launch_launch_get",
         "parameters": [
           {
@@ -9948,6 +9948,15 @@
             "name": "token",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "next",
+            "required": false,
+            "schema": {
+              "default": "/",
               "type": "string"
             }
           }

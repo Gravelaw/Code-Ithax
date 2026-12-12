@@ -6,6 +6,7 @@ import { must, useApi } from "../api.tsx";
 import { useLiveJob } from "../live.ts";
 import { parentLabel } from "./explorer/focus/layout.ts";
 import { localDate } from "./explorer/History.tsx";
+import { JobRetry } from "./JobRetry.tsx";
 import { useJobRun } from "./jobs.ts";
 
 /** How many hotspots the block lists; the count is always whole. */
@@ -86,6 +87,7 @@ function WorkspaceHotspots({ ws }: { ws: string }) {
             {walking ? "Reading the git history" : "Read the git history"}
           </Button>
           {walk.error && <p className="cx-empty">{walk.error}</p>}
+          <JobRetry run={walk} />
         </>
       )}
       {h && h.walked > 0 && (

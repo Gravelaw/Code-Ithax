@@ -55,6 +55,7 @@ export function blockRunOf(args: unknown): {
   inputs: { label: string; json: string }[];
   timeout?: number;
   memory?: number;
+  inexact: boolean;
 } {
   const a = (args ?? {}) as { symbol_id?: unknown; inputs?: unknown; timeout_s?: unknown; max_rss_mb?: unknown };
   const given = a.inputs && typeof a.inputs === "object" ? (a.inputs as Record<string, unknown>) : {};
@@ -66,7 +67,16 @@ export function blockRunOf(args: unknown): {
     })),
     timeout: typeof a.timeout_s === "number" ? a.timeout_s : undefined,
     memory: typeof a.max_rss_mb === "number" ? a.max_rss_mb : undefined,
+    inexact: PARTS.some(([key]) => unsafe(given[key])),
   };
+}
+
+/** Whether a value holds a whole number past JavaScript's exact range: the browser read it rounded, while
+ * the run gets the agent's exact value. */
+function unsafe(v: unknown): boolean {
+  if (typeof v === "number") return Number.isInteger(v) && !Number.isSafeInteger(v);
+  if (Array.isArray(v)) return v.some(unsafe);
+  return v !== null && typeof v === "object" && Object.values(v).some(unsafe);
 }
 
 /** One pending request, with the tests it names or the note it adds, and Allow and Deny. */
@@ -142,6 +152,12 @@ function Request({
                 </div>
               ))}
             </dl>
+          )}
+          {block.inexact && (
+            <p className="cx-faint">
+              A whole number here is too large to show exactly: the run gets the number the agent sent, which may differ
+              in its last digits.
+            </p>
           )}
           {(block.timeout !== undefined || block.memory !== undefined) && (
             <p className="cx-faint">

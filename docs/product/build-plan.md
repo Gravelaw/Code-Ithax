@@ -176,18 +176,22 @@ combined graph and code view in the browser app (ADPT-06, #97).
 12. Done (#217): a case turned into a pytest file (RUN-02, ADR-57 addendum), with the #216 minors.
 13. Done (#220): MCP `run_block` (ADR-58), off until the user turns it on per folder, with the #217
     minors.
-14. In review: JavaScript and TypeScript blocks in Node (RUN-01, RUN-03, ADR-59): a harness loads the
-    file with `import()`, calls the exported function or method with JSON `args`, and returns the
-    value, output and V8 stack (traced as a block error); TypeScript through Node's type stripping; with
-    the #220 minors. Next: the project's runner route (Vitest or Jest scratch test) for `.tsx`, browser
-    code and TypeScript that needs a transform, then the C++ block runner (RUN-04).
+14. Done (#223): JavaScript and TypeScript blocks in Node (RUN-01, RUN-03, ADR-59), with the #220
+    minors.
+15. In review: C++ blocks (RUN-04, ADR-63): a generated stub includes the block's file, declares each
+    argument with the parameter's type, and is built with the file's flags from the compilation
+    database (only what the call reaches is linked); with the #223 minor (private `#methods`, setters).
+    Next: linking a block that needs other files against the project's built target, sanitizer traces
+    for crashes, then the project's Vitest or Jest route for `.tsx`, DOM code and TypeScript transforms.
 
 **Phase 5 and 6 lane** (parallel to the others; tasks that need neither Phase 4's block runner nor the ui-core views)
 
-1. In review: the VS Code extension's connection (discovery file, headless start, API version check),
+1. Done (#224): the VS Code extension's connection (discovery file, headless start, API version check),
    CodeLens and hovers (VSC-01, VSC-02; ADR-60); `/outline` nests every symbol of the file.
-2. Next: gutter marks, commands, the Testing view, notes as comment threads, MCP registration
-   (VSC-03, -04, -05, -07, -09). Then notebooks (NB-01, -02, -03, -07; INDEX_SCHEMA_VERSION 30,
+2. Done (#226): gutter marks and commands (VSC-03, VSC-07; ADR-60 addendum; `/launch?next=`), with the
+   #224 start lock.
+3. In review: the Testing view and MCP registration (VSC-04, VSC-09; ADR-60 addendum 2), with the
+   #226 minors. Next: notes as comment threads (VSC-05). Then notebooks (NB-01, -02, -03, -07; INDEX_SCHEMA_VERSION 30,
    ADR-61), the Jupyter server extension's request forwarding, graph export (WS-03), the first-run
    guide and MCP setup guides. Waiting: VS Code and JupyterLab panels (ui-core views, Phase 0 lane),
    Marketplace pre-releases (owner), the performance pass and security review (after Phase 4).
@@ -224,7 +228,8 @@ combined graph and code view in the browser app (ADPT-06, #97).
    renames and moves, and a Hotspots block on Project stats (HIST-05 web) ranks symbols by changes times lines; the edges added and
    removed between two versions (HIST-06 web) are listed there too. The symbol inspector's Run tab runs a
    Python function or method with JSON inputs, limits and saved cases, and exports a case as a test
-   (RUN-01, -02, -03 web). The Agent requests prompt shows the symbol, inputs and limits of an agent's
+   (RUN-01, -02, -03 web), JavaScript and TypeScript ones too (ADR-59). Jobs the app follows offer
+   Retry when they failed or were cancelled (ADR-62). The Agent requests prompt shows the symbol, inputs and limits of an agent's
    `run_block` (ADR-58). Next: what the backend serves next.
 
 ## Repository layout
@@ -407,7 +412,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [ ] *In progress.* JS and TS block runner. Done: plain Node for `.js`, `.mjs`, `.cjs` and type-stripped `.ts` (ADR-59). Open: a generated scratch test for the project's runner (Vitest or Jest) for `.tsx`, DOM code and TypeScript that needs a transform
 
-- [ ] C++ block runner through a generated GoogleTest or Catch2 stub target
+- [ ] *In progress.* C++ block runner. Done: a generated stub built from the block's own file with its compilation-database flags (ADR-63). Open: linking against the project's built target for blocks that call other files; sanitizer reports for crashes
 
 - [ ] SCIP jobs for Python, TypeScript and C++; edge upgrade and dispute rules
 
@@ -423,13 +428,13 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [ ] *In progress.* Server discovery file, headless start, API version check (the server writes `server.json`, starts headless and serves its `api_version`; the VS Code extension finds or starts it and checks that version, ADR-60). Open: the Jupyter extension's check
 
-- [ ] *In progress.* VS Code extension: connection, CodeLens, gutter marks, hovers, commands (connection, CodeLens and hovers: `web/packages/vscode`, ADR-60). Open: gutter marks and commands
+- [ ] *In progress.* VS Code extension: connection, CodeLens, gutter marks, hovers, commands (`web/packages/vscode`, ADR-60 and its addendum; Show in graph, history and impact open the browser app until the panels). Open: a Run block command, which comes with the panels
 
-- [ ] VS Code Testing view integration; notes as comment threads
+- [ ] *In progress.* VS Code Testing view integration; notes as comment threads (Testing view: ADR-60 addendum 2). Open: notes as comment threads
 
 - [ ] VS Code panels with ui-core (graph, call tree, test map, stats, and the graph and code view of ADPT-06, all in ui-core) that follow the cursor
 
-- [ ] VS Code MCP server registration; remote setups (SSH, WSL, containers, Codespaces)
+- [ ] *In progress.* VS Code MCP server registration; remote setups (SSH, WSL, containers, Codespaces) (MCP: ADR-60 addendum 2; the extension runs on the workspace side, ADR-60). Open: remote setups checked end to end
 
 - [ ] NotebookAdapter: cells as symbols, magic handling, cross-cell resolution, cell-ID note anchors, cell history
 

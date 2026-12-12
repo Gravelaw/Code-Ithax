@@ -34,6 +34,26 @@
         "command": "codeithax.reconnect",
         "title": "Reconnect to the server",
         "category": "Code-Ithax"
+      },
+      {
+        "command": "codeithax.show.graph",
+        "title": "Show in graph",
+        "category": "Code-Ithax"
+      },
+      {
+        "command": "codeithax.show.changes",
+        "title": "Show changes since the last commit",
+        "category": "Code-Ithax"
+      },
+      {
+        "command": "codeithax.show.impact",
+        "title": "Show impact",
+        "category": "Code-Ithax"
+      },
+      {
+        "command": "codeithax.runTests",
+        "title": "Run tests for symbol",
+        "category": "Code-Ithax"
       }
     ],
     "configuration": {
@@ -60,9 +80,45 @@
           "type": "boolean",
           "default": true,
           "description": "Show callers, callees, tests and notes above functions and classes."
+        },
+        "codeithax.gutter.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Mark test results, open notes and lines no test reaches in the gutter."
+        },
+        "codeithax.mcp.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Offer the Code-Ithax MCP server (codeithax mcp) to VS Code's agents. Tools that run code or write notes still ask, as `codeithax policy` sets."
         }
       }
-    }
+    },
+    "menus": {
+      "editor/context": [
+        {
+          "command": "codeithax.show.graph",
+          "group": "codeithax@0"
+        },
+        {
+          "command": "codeithax.runTests",
+          "group": "codeithax@1"
+        },
+        {
+          "command": "codeithax.show.changes",
+          "group": "codeithax@2"
+        },
+        {
+          "command": "codeithax.show.impact",
+          "group": "codeithax@3"
+        }
+      ]
+    },
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "codeithax",
+        "label": "Code-Ithax"
+      }
+    ]
   },
   "scripts": {
     "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node22 --external:vscode --outfile=dist/extension.js",
