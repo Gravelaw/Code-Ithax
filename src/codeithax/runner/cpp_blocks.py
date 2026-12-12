@@ -394,11 +394,13 @@ def _target_libraries(folder: Path, obj: Path) -> list[str]:
     except (OSError, ValueError, IndexError):
         words = _ninja_libraries(folder, d)
     else:
-        if "-o" not in words:
+        if not any(w.startswith("-o") for w in words):  # `ar qc lib.a ...`: a static library, linked by none
             return []
         words = words[1:]
     kept: list[str] = []
     for i, w in enumerate(words):
+        if w.startswith("-o") or (i and words[i - 1] == "-o"):
+            continue  # the target's own output (a shared library's own file), not a library it links (#247)
         if w == "-framework":  # a macOS framework: the flag and its name (#247 review)
             kept += words[i : i + 2]
         elif _LIB_FLAG.match(w) or (_LIB_FILE.search(w) and not w.startswith("-")):
@@ -495,6 +497,8 @@ def run_cpp_block(
                 if not objects:
                     continue
                 failed = _archive(ar, folder, part, objects, cwd, stop)
+                if stop is not None and stop():  # stopped while archiving: a stop, as in the build (#247)
+                    return {"status": "stopped", "stdout": "", "stderr": "", "duration_ms": 0, "exit_code": None}
                 if failed is not None:
                     return {"status": "build_failed", "build": failed, "stdout": "", "stderr": "", "duration_ms": 0}
                 archives[part] = str(folder / f"{part}.a")

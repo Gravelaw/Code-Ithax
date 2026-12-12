@@ -469,6 +469,13 @@ def test_project_code_reads_outputs_and_link_txt(tmp_path: Path) -> None:
     assert code.libraries == [
         str(build / "libcore.a"), "/opt/x/libz.so", "-lm", "-pthread", "-Wl,-rpath,/opt/x", "-framework", "Foundation"
     ]  # fmt: skip
+    # #247 review: a shared library target's own output is not a library it links
+    (build / "CMakeFiles" / "app.dir" / "link.txt").write_text(
+        "/usr/bin/c++ -fPIC -shared -Wl,-soname,libfoo.so -o libfoo.so CMakeFiles/app.dir/src/a.cpp.o -lm\n"
+    )
+    assert cpp_blocks.project_code(tmp_path, tmp_path / "src" / "b.cpp").libraries == ["-lm"]  # type: ignore[union-attr]
+    (build / "CMakeFiles" / "app.dir" / "link.txt").write_text("/usr/bin/c++ -olibbar.so a.o libz.a\n")
+    assert cpp_blocks.project_code(tmp_path, tmp_path / "src" / "b.cpp").libraries == [str(build / "libz.a")]  # type: ignore[union-attr]
     other.unlink()
     assert cpp_blocks.project_code(tmp_path, tmp_path / "src" / "a.cpp") is None  # no other object exists
     assert cpp_blocks.needs_other_files("x.cpp:(.text+0x9): undefined reference to `other()'")
@@ -496,3 +503,21 @@ def test_a_stop_during_the_projects_build_is_a_stop(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(blocks_service, "cpp_build", lambda root, opts: (_ for _ in ()).throw(RuntimeError("bad")))
     got = blocks_service._with_project_code(ws, ctx, None, None, alone)  # type: ignore[arg-type]
     assert got["status"] == "build_failed" and got["build"].endswith("failed: bad"), got
+
+
+def test_a_stop_while_archiving_is_a_stop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#247 review: a stop while ``ar`` builds the project's archive answers ``stopped``."""
+    (tmp_path / "f.cpp").write_text("int other();\nint f() { return other(); }\n")
+    stopped = [False]
+
+    def run(cmd: list[str], cwd: Path, limits: Limits, env: Any = None, stop: Any = None) -> RunResult:
+        stopped[0] = True  # the stop comes while ar runs
+        return RunResult(returncode=-9, stdout=b"", stderr=b"", duration_s=0.1, timed_out=True)
+
+    monkeypatch.setattr(cpp_blocks, "run_limited", run)
+    monkeypatch.setattr(cpp_blocks, "archiver", lambda compiler: "ar")
+    monkeypatch.setattr(cpp_blocks, "build_command", lambda root, file: (["c++"], tmp_path))
+    block = cpp_blocks.CppBlock(tmp_path / "f.cpp", "f", "int f()", False, False)
+    code = cpp_blocks.ProjectCode([], [], [tmp_path / "o.o"])
+    got = cpp_blocks.run_cpp_block(tmp_path, block, Limits(), stop=lambda: stopped[0], code=code)
+    assert got["status"] == "stopped", got
