@@ -203,6 +203,8 @@ def test_blocks_run_functions_and_methods_with_json_inputs(project: Path, servic
     with pytest.raises(CodeIthaxError) as e:
         services.start_block_run(wid, "py:src/shop/cart.py:total")
     assert e.value.code == "untrusted_workspace"
+    assert e.value.extra["command"] == f'codeithax trust "{services.workspaces.get(wid).root}"'
+    assert e.value.extra["command"] in e.value.detail  # the way to trust it, where it is refused
     set_trusted(project, True)
 
     out = _run(services, wid, "total", inputs={"args": [[1, 2]], "kwargs": {"tax": 0.5}})

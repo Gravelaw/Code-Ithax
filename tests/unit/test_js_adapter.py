@@ -225,6 +225,9 @@ def test_line_counts_tsx_and_errors() -> None:
     assert js("var a=1;", path="vendor/lib.min.js").is_generated
     assert js("var a=1;" * 1000, path="assets/index-C8zI61lK.js").is_generated  # one long line: minified
     assert not js("var a = 1;\n" * 1000).is_generated
+    assert js("function h() {}\n", path="design/components/bundle.js").is_generated  # a tool's output
+    assert js("function h() {}\n", path="dist/app.bundle.mjs").is_generated
+    assert not js("function h() {}\n", path="src/bundle-size.js").is_generated
     broken = ts("export function (\n")
     assert broken.parse_errors > 0 and broken.parse_error is not None
 
@@ -400,6 +403,22 @@ def test_the_name_fallback_stays_in_one_language(tmp_path: Path) -> None:
         store.close()
     # render is JavaScript, which TypeScript can call; format_name is Python, which it cannot.
     assert got == {("js:web/view.js:render", "low")}
+
+
+def test_a_generated_file_is_not_bound_by_name(tmp_path: Path) -> None:
+    store = _index(
+        tmp_path,
+        {
+            "web/view.js": "export function render() {}\n",
+            "design/bundle.js": "function h() { render(); }\n",  # a tool's bundle: its own render
+            "web/app.js": "export function run() { render(); }\n",
+        },
+    )
+    try:
+        got = {(s, d) for s, d, k, c in store.edge_snapshot() if k == "calls"}
+    finally:
+        store.close()
+    assert got == {("js:web/app.js:run", "js:web/view.js:render")}
 
 
 def test_a_namespace_import_of_a_shared_module_name_is_not_a_package(tmp_path: Path) -> None:

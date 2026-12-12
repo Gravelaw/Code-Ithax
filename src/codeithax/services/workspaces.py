@@ -80,10 +80,12 @@ class Workspace:
 
     def require_trust(self, action: str) -> None:
         if not self.trusted:
+            # Only the CLI grants trust (ADR-18): the message names the command for this folder.
+            command = f'codeithax trust "{self.root}"'
             raise CodeIthaxError(
                 "untrusted_workspace",
-                f"{action} runs project code; trust this workspace first",
-                {"action": action},
+                f"{action} runs project code; trust this workspace first with: {command}",
+                {"action": action, "command": command},
             )
 
 

@@ -124,3 +124,27 @@ def test_an_import_inside_a_function_makes_no_cycle(tmp_path: Path, services: Se
     (root / "b.py").write_text("import a\n\n\ndef g():\n    return a\n")
     _index(services, root)
     assert services.project_health(wid)["cycles"]["files"] == 2
+
+
+def test_overrides_constructors_and_framework_hooks_are_not_unused(tmp_path: Path, services: Services) -> None:
+    """A method that overrides one of a base class (at any depth) may run through a call on the base;
+    `new` runs a constructor; pytest and Jupyter call their hooks; VS Code calls activate/deactivate."""
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "shapes.py").write_text(
+        "class Base:\n    def area(self):\n        return 0\n\n    def spare(self):\n        return 1\n\n"
+        "    def describe(self):\n        return self.area()\n\n\n"  # binds to Base.area only
+        "class Mid(Base):\n    pass\n\n\n"
+        "class Square(Mid):\n    def area(self):\n        return 4\n\n    def extra(self):\n        return 5\n\n\n"
+        "def main():\n    return Square().describe()\n"
+    )
+    (root / "conftest.py").write_text("def pytest_configure(config):\n    pass\n")
+    (root / "ext.py").write_text("def _load_jupyter_server_extension(app):\n    pass\n")
+    (root / "extension.ts").write_text(
+        "export class Box {\n  constructor(public n: number) {}\n  unusedMethod(): number { return 1; }\n}\n"
+        "export function activate(): Box { return new Box(1); }\nexport function deactivate(): void {}\n"
+    )
+    wid = _index(services, root)
+    unused = sorted(i["qualname"] for i in services.project_health(wid, limit=100)["unused"]["items"])
+    # Square.area overrides Base.area through Mid; Base.spare and Square.extra override nothing.
+    assert unused == ["Base.spare", "Box.unusedMethod", "Square.extra"]
