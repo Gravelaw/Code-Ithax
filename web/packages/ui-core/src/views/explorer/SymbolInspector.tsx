@@ -40,17 +40,14 @@ function EdgeRow({ edge, showKind, onSelect }: { edge: Edge; showKind: boolean; 
   );
 }
 
-function Relations({
-  detail,
-  filters,
-  onSelect,
-}: {
-  detail: SymbolDetail;
-  filters: Filters;
-  onSelect: (id: string) => void;
-}) {
-  // Edges and Confidence by the edge; Symbols, Language and Tests by the symbol at its other end.
-  const shown = (e: Edge) => passes(filters, e.kind, e.confidence) && showsSymbol(filters, e.other_kind, e.other_id);
+/** Whether Relations lists an edge: Edges and Confidence by the edge; Symbols, Language and Tests by the
+ * symbol at its other end. */
+const relationShown = (filters: Filters) => (e: Edge) =>
+  passes(filters, e.kind, e.confidence) && showsSymbol(filters, e.other_kind, e.other_id);
+
+/** The groups Relations lists under these filters, in reading order, empty ones left out. */
+function relationGroups(detail: SymbolDetail, filters: Filters) {
+  const shown = relationShown(filters);
   const callers = detail.callers.filter(shown);
   const callees = detail.callees.filter(shown);
   const grouped = RELATIONS.map((g) => ({
@@ -63,7 +60,23 @@ function Relations({
     ...callers.filter((e) => !known.has(e.kind)).map((e) => ({ ...e, kind: `${e.kind} (in)` })),
     ...callees.filter((e) => !known.has(e.kind)).map((e) => ({ ...e, kind: `${e.kind} (out)` })),
   ];
-  const groups = [...grouped, { label: "Other", edges: other }].filter((g) => g.edges.length > 0);
+  return [...grouped, { label: "Other", edges: other }].filter((g) => g.edges.length > 0);
+}
+
+/** How many rows Relations lists under these filters: the Relations tab's count. */
+export const relationCount = (s: SymbolDetail, filters: Filters) =>
+  relationGroups(s, filters).reduce((n, g) => n + g.edges.length, 0);
+
+function Relations({
+  detail,
+  filters,
+  onSelect,
+}: {
+  detail: SymbolDetail;
+  filters: Filters;
+  onSelect: (id: string) => void;
+}) {
+  const groups = relationGroups(detail, filters);
   // Each group folds to its heading and count (Screens.md "Explorer": Sections); all start open.
   const [closed, setClosed] = useState(new Set<string>());
   const flip = (label: string) =>
@@ -466,7 +479,7 @@ export function SymbolInspector({
           </Tab>
           <Tab id="relations" className="cx-tab">
             Relations
-            <TabCount n={[...s.callers, ...s.callees].filter((e) => e.kind !== "contains").length} />
+            <TabCount n={relationCount(s, filters)} />
           </Tab>
           <Tab id="references" className="cx-tab">
             References
@@ -530,7 +543,7 @@ export function SymbolInspector({
           <StylePanel ws={ws} id={s.id} />
         </TabPanel>
         <TabPanel id="relations">
-          <Relations detail={s} filters={filters} onSelect={onSelect} />
+          <Relations key={s.id} detail={s} filters={filters} onSelect={onSelect} />
         </TabPanel>
       </Tabs>
     </div>
