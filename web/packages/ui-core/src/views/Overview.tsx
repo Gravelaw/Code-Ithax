@@ -4,6 +4,7 @@ import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import { BookmarkCountMark, countBookmarks, countWords, useBookmarks } from "./bookmarks/BookmarkParts.tsx";
+import { GraphExport } from "./GraphExport.tsx";
 import { type Mark, markWords, NoteMark, pathOf, useNoteMarks } from "./notes/marks.tsx";
 import { ClusterPanel } from "./overview/ClusterPanel.tsx";
 import { BOX, layout, type Placed } from "./overview/layout.ts";
@@ -272,6 +273,17 @@ export function OverviewScreen() {
         <ToggleButton isSelected={asTable} onChange={setAsTable} className="cx-button">
           {asTable ? "Show as graph" : "Show as table"}
         </ToggleButton>
+        <GraphExport
+          ws={ws}
+          query={{
+            view: "modules",
+            prefix,
+            level,
+            min_confidence: minConfidence,
+            ...(direct || cluster ? { limit: DIRECT_LIMIT } : {}),
+            ...(cluster ? { cluster: cluster.id } : {}),
+          }}
+        />
       </div>
       {graph.isError &&
         (cluster ? (

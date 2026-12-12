@@ -40,6 +40,12 @@ type Fields = { args: string; kwargs: string; init_args: string; init_kwargs: st
 
 const RUNNER: Record<string, string> = { vitest: "the project's Vitest", jest: "the project's Jest", node: "Node" };
 
+/** Files that stay in Node in a Jest project, as the server keeps them (ADR-64: Jest's default patterns
+ * take no `.test.mjs` scratch test, nor load one). */
+const JEST_IN_NODE = [".mjs", ".cjs", ".mts", ".cts"];
+/** The file of a symbol ID: `<lang>:<path>:<qualname>`. */
+const fileOf = (id: string) => id.split(":")[1] ?? "";
+
 const PHASE = { import: "importing its module", init: "making the instance", call: "the call" } as const;
 
 /** The source files a block can run from, by language (ADR-57, ADR-59, ADR-63, ADR-64): JSX and TSX
@@ -161,7 +167,11 @@ export function RunPanel({ ws, id, method, lang = "py" }: { ws: string; id: stri
       ? "Builds a small program with the project's C++ compiler and calls it"
       : python
         ? "Calls it in the project's Python"
-        : "Calls it in the project's Vitest or Jest when it has one, otherwise in Node";
+        : `Calls it in the project's Vitest or Jest when it has one, otherwise in Node${
+            JEST_IN_NODE.some((x) => fileOf(id).endsWith(x))
+              ? " (Jest runs no .mjs, .cjs, .mts or .cts file, so a Jest project runs it in Node)"
+              : ""
+          }`;
   const api = useApi();
   const client = useQueryClient();
   const [fields, setFields] = useState<Fields>({ args: "", kwargs: "", init_args: "", init_kwargs: "" });

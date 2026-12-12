@@ -43,6 +43,20 @@ function setup(opts: { clustersFail?: boolean; marks?: boolean } = {}) {
       if (url.pathname === "/api/v1/hello") return { version: "0.1.0" };
       if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
       if (url.pathname === "/api/v1/ws/w1/clusters/c1") return c1;
+      if (url.pathname === "/api/v1/ws/w1/graph/export") {
+        const format = url.searchParams.get("format") ?? "json";
+        if (format === "graphml") return "500";
+        const ext = { mermaid: "mmd", dot: "dot", json: "json" }[format];
+        return {
+          format,
+          media_type: "text/plain",
+          filename: `app.${ext}`,
+          nodes: 3,
+          edges: 1,
+          truncated: format === "dot",
+          text: `${format} text`,
+        };
+      }
       // Open notes and bookmarks on symbols in app/api, for the boxes' markers.
       const note = (id: string, anchor_symbol: string, anchor_state: string) => ({
         id,
@@ -178,6 +192,71 @@ function setup(opts: { clustersFail?: boolean; marks?: boolean } = {}) {
 afterEach(cleanup);
 
 describe("overview", () => {
+  it("exports the graph the view asked for: copies it as Mermaid, downloads DOT, and says when it fails (ADR-67)", async () => {
+    const user = userEvent.setup();
+    const requests = setup();
+    await screen.findByRole("button", { name: "app/api: 2 files, 9 symbols" });
+    await user.click(screen.getByRole("radio", { name: "Medium or high" }));
+    await user.click(screen.getByRole("button", { name: "Export" }));
+    const box = screen.getByRole("group", { name: "Export the graph" });
+    await user.click(within(box).getByRole("button", { name: "Copy" }));
+    expect(await within(box).findByText("Copied 3 nodes and 1 edge as Mermaid.")).toBeTruthy();
+    expect(await navigator.clipboard.readText()).toBe("mermaid text");
+    const asked = requests.filter((u) => u.pathname.endsWith("/graph/export")).at(-1);
+    expect(Object.fromEntries(asked?.searchParams ?? [])).toEqual({
+      view: "modules",
+      format: "mermaid",
+      prefix: "",
+      level: "folder",
+      min_confidence: "medium",
+    });
+    // Download saves the text under the server's file name.
+    const saved: { name: string; text: Promise<string> }[] = [];
+    const create = URL.createObjectURL;
+    const revoke = URL.revokeObjectURL;
+    const click = HTMLAnchorElement.prototype.click;
+    let blob: Blob | undefined;
+    URL.createObjectURL = (b: Blob) => {
+      blob = b as Blob;
+      return "blob:x";
+    };
+    URL.revokeObjectURL = () => {};
+    HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
+      if (blob) saved.push({ name: this.download, text: blob.text() });
+    };
+    try {
+      await user.click(within(box).getByRole("radio", { name: "DOT" }));
+      await user.click(within(box).getByRole("button", { name: "Download" }));
+      expect(
+        await within(box).findByText(
+          "Saved 3 nodes and 1 edge as app.dot. The graph was cut at its limit, as the view's is; the text says so.",
+        ),
+      ).toBeTruthy();
+    } finally {
+      URL.createObjectURL = create;
+      URL.revokeObjectURL = revoke;
+      HTMLAnchorElement.prototype.click = click;
+    }
+    expect(saved.map((x) => x.name)).toEqual(["app.dot"]);
+    expect(await saved[0]?.text).toBe("dot text");
+    await user.click(within(box).getByRole("radio", { name: "GraphML" }));
+    await user.click(within(box).getByRole("button", { name: "Download" }));
+    expect(await within(box).findByText("Could not export the graph. disk full")).toBeTruthy();
+    // An opened cluster exports that cluster's files.
+    await user.click(screen.getByRole("radio", { name: "Clusters" }));
+    await user.click(await screen.findByRole("button", { name: /^api routes/ }));
+    await screen.findByRole("button", { name: "lib/shapes.py: 2 files, 9 symbols" });
+    await user.click(within(box).getByRole("radio", { name: "JSON" }));
+    await user.click(within(box).getByRole("button", { name: "Copy" }));
+    await within(box).findByText("Copied 3 nodes and 1 edge as JSON.");
+    const last = requests.filter((u) => u.pathname.endsWith("/graph/export")).at(-1);
+    expect([
+      last?.searchParams.get("cluster"),
+      last?.searchParams.get("level"),
+      last?.searchParams.get("limit"),
+    ]).toEqual(["c1", "file", "2000"]);
+  });
+
   it("draws folders, lists the same dependencies as a table, and drills into a folder", async () => {
     const user = userEvent.setup();
     const requests = setup();

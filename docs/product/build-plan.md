@@ -240,7 +240,7 @@ combined graph and code view in the browser app (ADPT-06, #97).
    removed between two versions (HIST-06 web) are listed there too. The symbol inspector's Run tab runs a
    Python function or method with JSON inputs, limits and saved cases, and exports a case as a test
    (RUN-01, -02, -03 web), JavaScript, TypeScript (JSX and TSX in the project's Vitest or Jest) and C++ ones too (ADR-59, ADR-63, ADR-64); `?tab=` opens an
-   inspector tab from a link. The Jobs screen lists running and ended jobs with Stop, results and Retry. Jobs the app follows offer
+   inspector tab from a link. The Jobs screen lists running and ended jobs with Stop, results and Retry. The Overview and the Focus graph export their graph as Mermaid, DOT, GraphML or JSON (WS-03 web, ADR-67). Jobs the app follows offer
    Retry when they failed or were cancelled (ADR-62). The Agent requests prompt shows the symbol, inputs and limits of an agent's
    `run_block` (ADR-58). Next: what the backend serves next.
 
@@ -464,7 +464,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [ ] *In progress.* codeithax doctor, first-run guide, docs site, MCP setup guides for common agent clients (`codeithax doctor` runs in CI). Open: the first-run guide, docs site and MCP setup guides
 
-- [ ] *In progress.* Export: JSON, GraphML, DOT, Mermaid. Done: the focus and module graphs over REST and MCP (ADR-67). Open: the web app's download and copy buttons (frontend)
+- [x] Export: JSON, GraphML, DOT, Mermaid. Done: the focus and module graphs over REST and MCP (ADR-67), and the web app's Export (Download, Copy) on the Overview and the Focus graph
 
 - [ ] Beta with 5–10 outside users on real repos; fix list; 1.0 release
 
