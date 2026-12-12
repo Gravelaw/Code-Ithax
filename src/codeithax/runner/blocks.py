@@ -173,7 +173,11 @@ def scratch_test(framework: str, block: PyBlock, result: Path, timeout_ms: int) 
         '  const said = { stdout: "", stderr: "" };',
         "  const kept = [];",
         "  const put = (o, k, v) => { kept.push([o, k, o[k]]); o[k] = v; };",
-        f"  const add = (k, t) => {{ said[k] = (said[k] + t).slice(0, {MAX_OUTPUT}); }};  // kept as Node's is",
+        # only what still fits is kept, so a block that prints much pays nothing past the cap (#241 review)
+        "  const add = (k, t) => {",
+        f"    const room = {MAX_OUTPUT} - said[k].length;",
+        "    if (room > 0) said[k] += t.slice(0, room);",
+        "  };",
         '  const to = (k) => (...a) => add(k, format(...a) + "\\n");',
         '  for (const m of ["log", "info", "debug", "dir", "dirxml", "table"]) put(console, m, to("stdout"));',
         '  for (const m of ["warn", "error"]) put(console, m, to("stderr"));',

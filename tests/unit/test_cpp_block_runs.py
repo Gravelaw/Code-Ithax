@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -13,6 +15,7 @@ import pytest
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.trust import set_trusted
 from codeithax.runner import cpp_blocks
+from codeithax.runner.jobs import JobFailed
 from codeithax.runner.limits import Limits, RunResult
 from codeithax.services.blocks import _overload_key
 from codeithax.services.core import Services
@@ -370,3 +373,197 @@ def test_a_stop_during_the_build_stops_the_run(tmp_path: Path, monkeypatch: pyte
     block = cpp_blocks.CppBlock(tmp_path / "a.cpp", "f", "int f()", False, False)
     got = cpp_blocks.run_cpp_block(tmp_path, block, Limits(), stop=lambda: True)
     assert got["status"] == "stopped" and len(calls) == 1
+
+
+def _cmake_project(root: Path, generator: str = "Ninja") -> None:
+    (root / "src").mkdir(parents=True)
+    (root / "vendor").mkdir()
+    (root / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.16)\nproject(p CXX)\nset(CMAKE_EXPORT_COMPILE_COMMANDS ON)\n"
+        "enable_testing()\nadd_executable(fake_test src/fake_core.cpp src/fake_main.cpp)\n"
+        "add_library(core STATIC src/core.cpp)\n"
+        "add_library(ext STATIC IMPORTED)\n"
+        "set_target_properties(ext PROPERTIES IMPORTED_LOCATION ${CMAKE_SOURCE_DIR}/vendor/libext.a)\n"
+        "add_executable(app src/main.cpp src/calc.cpp)\ntarget_link_libraries(app core ext)\n"
+    )
+    (root / "src" / "core.cpp").write_text("int helper(int x) { return x + 1; }\n")
+    # #247 review: a test's fake of the same function, in a target listed before the block's own
+    (root / "src" / "fake_core.cpp").write_text("int helper(int) { return 999; }\n")
+    (root / "src" / "fake_main.cpp").write_text("int helper(int);\nint main() { return helper(0) == 999 ? 0 : 1; }\n")
+    (root / "src" / "calc.cpp").write_text(
+        "int helper(int);\nint ext_bonus();\nint calc(int x) { return helper(x) * 2 + ext_bonus(); }\n"
+    )
+    (root / "src" / "main.cpp").write_text("int calc(int);\nint main() { return calc(1) == 104 ? 0 : 1; }\n")
+    # a library from outside the project: in the target's link.txt, not in the compilation database
+    (root / "vendor" / "ext.cpp").write_text("int ext_bonus() { return 100; }\n")
+    subprocess.run([CXX or "c++", "-c", "ext.cpp", "-o", "ext.o"], cwd=root / "vendor", check=True)
+    subprocess.run(["ar", "rcs", "libext.a", "ext.o"], cwd=root / "vendor", check=True)
+    subprocess.run(["cmake", "-S", ".", "-B", "build", "-G", generator], cwd=root, check=True, capture_output=True)
+    subprocess.run(["cmake", "--build", "build"], cwd=root, check=True, capture_output=True)
+
+
+@needs_cxx
+@pytest.mark.skipif(
+    sys.platform == "win32" or not (shutil.which("cmake") and shutil.which("ar")),
+    reason="needs CMake and ar with GCC or Clang",
+)
+@pytest.mark.parametrize("generator", ["Ninja", "Unix Makefiles"])
+def test_a_block_that_calls_other_files_links_the_projects_code(
+    generator: str, tmp_path: Path, services: Services
+) -> None:
+    """ADR-66: a link error is retried against the project's objects (one archive, so the target's own
+    main stays out) and the libraries its target links (link.txt or build.ninja), after the build."""
+    if not shutil.which("ninja" if generator == "Ninja" else "make"):
+        pytest.skip(f"no {generator} build tool")
+    root = tmp_path / "linked"
+    _cmake_project(root, generator)
+    set_trusted(root, True)
+    wid = _open(services, root)
+    got = _run(services, wid, _id(services, wid, "calc", path="calc.cpp"), inputs={"args": [3]})
+    assert got["status"] == "returned" and got["value"]["json"] == 108, got.get("build")
+    assert got["linked"] == 4  # main.cpp's, core.cpp's and the fake's two; calc.cpp's own is the stub's
+    # the build runs first, so a changed file in another target is what the block calls
+    (root / "src" / "core.cpp").write_text("int helper(int x) { return x + 10; }\n")
+    again = _run(services, wid, _id(services, wid, "calc", path="calc.cpp"), inputs={"args": [3]})
+    assert again["status"] == "returned" and again["value"]["json"] == 126, again.get("build")
+    # a block that needs only its own file is built once, with nothing linked
+    (root / "src" / "calc.cpp").write_text(
+        "int helper(int);\nint ext_bonus();\nint calc(int x) { return helper(x) * 2 + ext_bonus(); }\n"
+        "int own(int x) { return -x; }\n"
+    )
+    wid = _open(services, root)
+    own = _run(services, wid, _id(services, wid, "own"), inputs={"args": [3]})
+    assert own["value"]["json"] == -3 and "linked" not in own, own
+    # a build that fails is the answer, with its output
+    (root / "src" / "core.cpp").write_text("int helper(int x) { return x + ; }\n")
+    failed = _run(services, wid, _id(services, wid, "calc", path="calc.cpp"), inputs={"args": [3]})
+    assert failed["status"] == "build_failed" and "the project's build, run to link its code, failed" in failed["build"]
+
+
+def test_project_code_reads_outputs_and_link_txt(tmp_path: Path) -> None:
+    build = tmp_path / "build"
+    t = build / "CMakeFiles" / "app.dir" / "src"
+    t.mkdir(parents=True)
+    (t / "a.cpp.o").write_bytes(b"")
+    other = build / "CMakeFiles" / "fake.dir" / "c.cpp.o"
+    other.parent.mkdir(parents=True)
+    other.write_bytes(b"")
+    libz = (tmp_path / "x" / "libz.so").as_posix()  # absolute on every system, with no backslash to unquote
+    (build / "CMakeFiles" / "app.dir" / "link.txt").write_text(
+        "/usr/bin/c++ -g CMakeFiles/app.dir/src/a.cpp.o CMakeFiles/app.dir/src/b.cpp.o -o app "
+        f"libcore.a {libz} -lm -pthread -Wl,-rpath,/opt/x -framework Foundation\n"
+    )
+    (tmp_path / "src").mkdir()
+    for n in ("a", "b", "c"):
+        (tmp_path / "src" / f"{n}.cpp").write_text("")
+    entries = [
+        {
+            "directory": str(build),
+            "file": str(tmp_path / "src" / f"{n}.cpp"),
+            "output": f"CMakeFiles/app.dir/src/{n}.cpp.o",
+            "command": f"c++ -c ../src/{n}.cpp -o x.o",
+        }
+        for n in ("a", "b")
+    ] + [{"directory": str(build), "file": str(tmp_path / "src" / "c.cpp"), "output": str(other), "command": "c++"}]
+    (build / "compile_commands.json").write_text(json.dumps(entries))
+    code = cpp_blocks.project_code(tmp_path, tmp_path / "src" / "b.cpp")
+    assert code is not None and code.own == [t / "a.cpp.o"] and code.objects == [other]  # b's own left out
+    assert code.libraries == [
+        str(build / "libcore.a"), libz, "-lm", "-pthread", "-Wl,-rpath,/opt/x", "-framework", "Foundation"
+    ]  # fmt: skip
+    # #247 review: a shared library target's own output is not a library it links
+    (build / "CMakeFiles" / "app.dir" / "link.txt").write_text(
+        "/usr/bin/c++ -fPIC -shared -Wl,-soname,libfoo.so -o libfoo.so CMakeFiles/app.dir/src/a.cpp.o -lm\n"
+    )
+    assert cpp_blocks.project_code(tmp_path, tmp_path / "src" / "b.cpp").libraries == ["-lm"]  # type: ignore[union-attr]
+    (build / "CMakeFiles" / "app.dir" / "link.txt").write_text("/usr/bin/c++ -olibbar.so a.o libz.a\n")
+    assert cpp_blocks.project_code(tmp_path, tmp_path / "src" / "b.cpp").libraries == [str(build / "libz.a")]  # type: ignore[union-attr]
+    other.unlink()
+    assert cpp_blocks.project_code(tmp_path, tmp_path / "src" / "a.cpp") is None  # no other object exists
+    assert cpp_blocks.needs_other_files("x.cpp:(.text+0x9): undefined reference to `other()'")
+    assert cpp_blocks.needs_other_files("ld.lld: error: undefined symbol: other()")
+    assert not cpp_blocks.needs_other_files("error: 'x' was not declared in this scope")
+
+
+def test_a_stop_during_the_projects_build_is_a_stop(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """#247 review: a stop while the project builds answers ``stopped``, not a build failure."""
+    from codeithax.services import blocks as blocks_service
+
+    stopped = [False]
+
+    def build(root: Path, opts: Any) -> list[str]:
+        stopped[0] = True
+        raise RuntimeError("build stopped")
+
+    monkeypatch.setattr(blocks_service, "cpp_build", build)
+    ctx = type("Ctx", (), {"cancelled": lambda self: stopped[0], "progress": lambda self, *a: None})()
+    ws = type("Ws", (), {"root": tmp_path})()
+    alone = {"status": "build_failed", "build": "undefined reference to `other()'"}
+    got = blocks_service._with_project_code(ws, ctx, None, None, alone)  # type: ignore[arg-type]
+    assert got["status"] == "stopped", got
+    stopped[0] = False
+    monkeypatch.setattr(blocks_service, "cpp_build", lambda root, opts: (_ for _ in ()).throw(RuntimeError("bad")))
+    got = blocks_service._with_project_code(ws, ctx, None, None, alone)  # type: ignore[arg-type]
+    assert got["status"] == "build_failed" and got["build"].endswith("failed: bad"), got
+    # #247 review: a build program that cannot start is the environment's fault, as no compiler is
+    gone = RuntimeError(f"{blocks_service.CANNOT_START}: no such program")
+    monkeypatch.setattr(blocks_service, "cpp_build", lambda root, opts: (_ for _ in ()).throw(gone))
+    with pytest.raises(JobFailed) as failed:
+        blocks_service._with_project_code(ws, ctx, None, None, alone)  # type: ignore[arg-type]
+    assert failed.value.cause == "environment"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="fake programs are shell scripts")
+def test_the_archiver_of_the_compilers_toolchain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#247 review: the ``ar`` beside the compiler with its prefix, else ``ar`` or ``llvm-ar`` on PATH;
+    none is a LookupError (a job failure, ``environment``)."""
+
+    def program(folder: Path, name: str) -> Path:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text("#!/bin/sh\n")
+        (folder / name).chmod(0o755)
+        return folder / name
+
+    cross, path = tmp_path / "cross", tmp_path / "path"
+    path.mkdir()
+    monkeypatch.setattr(cpp_blocks, "safe_env", lambda extra=None: {"PATH": str(path)})
+    mingw = program(cross, "x86_64-w64-mingw32-g++")
+    arm = program(cross, "aarch64-linux-gnu-g++-12")
+    assert cpp_blocks.archiver(str(mingw)) is None and cpp_blocks.archiver("c++") is None
+    llvm = program(path, "llvm-ar")
+    assert cpp_blocks.archiver("clang++-17") == str(llvm)
+    plain = program(path, "ar")
+    assert cpp_blocks.archiver(str(mingw)) == str(plain)  # no prefixed one: ar on PATH
+    assert cpp_blocks.archiver("g++") == str(plain)
+    prefixed = program(cross, "x86_64-w64-mingw32-ar")
+    assert cpp_blocks.archiver(str(mingw)) == str(prefixed)
+    assert cpp_blocks.archiver(str(arm)) == str(plain)
+    aarch = program(cross, "aarch64-linux-gnu-ar")
+    assert cpp_blocks.archiver(str(arm)) == str(aarch)
+    # beside the compiler before PATH, for an unprefixed one too
+    near = program(cross, "ar")
+    assert cpp_blocks.archiver(str(program(cross, "clang++"))) == str(near)
+
+    monkeypatch.setattr(cpp_blocks, "archiver", lambda compiler: None)
+    monkeypatch.setattr(cpp_blocks, "build_command", lambda root, file: (["c++"], tmp_path))
+    block = cpp_blocks.CppBlock(tmp_path / "f.cpp", "f", "int f()", False, False)
+    with pytest.raises(LookupError, match="needs ar"):
+        cpp_blocks.run_cpp_block(tmp_path, block, Limits(), code=cpp_blocks.ProjectCode([], [], [tmp_path / "o.o"]))
+
+
+def test_a_stop_while_archiving_is_a_stop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#247 review: a stop while ``ar`` builds the project's archive answers ``stopped``."""
+    (tmp_path / "f.cpp").write_text("int other();\nint f() { return other(); }\n")
+    stopped = [False]
+
+    def run(cmd: list[str], cwd: Path, limits: Limits, env: Any = None, stop: Any = None) -> RunResult:
+        stopped[0] = True  # the stop comes while ar runs
+        return RunResult(returncode=-9, stdout=b"", stderr=b"", duration_s=0.1, timed_out=True)
+
+    monkeypatch.setattr(cpp_blocks, "run_limited", run)
+    monkeypatch.setattr(cpp_blocks, "archiver", lambda compiler: "ar")
+    monkeypatch.setattr(cpp_blocks, "build_command", lambda root, file: (["c++"], tmp_path))
+    block = cpp_blocks.CppBlock(tmp_path / "f.cpp", "f", "int f()", False, False)
+    code = cpp_blocks.ProjectCode([], [], [tmp_path / "o.o"])
+    got = cpp_blocks.run_cpp_block(tmp_path, block, Limits(), stop=lambda: stopped[0], code=code)
+    assert got["status"] == "stopped", got
