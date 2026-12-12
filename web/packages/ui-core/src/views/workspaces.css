@@ -1,0 +1,66 @@
+.cx-ws-root {
+  display: block;
+  font-size: var(--type-meta-size);
+}
+.cx-ws-add {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-6);
+  max-width: 36rem;
+}
+.cx-ws-add .cx-field-label {
+  flex: 1;
+}
+.cx-ws-add .cx-button {
+  margin: 0;
+}
+.cx-ws-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.cx-ws-detail > p {
+  margin: 0;
+}
+.cx-ws-sub {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.cx-ws-remove {
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+.cx-ws-remove p {
+  margin-top: 0;
+}
+.cx-ws-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.cx-settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-width: 44rem;
+}
+.cx-settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.cx-settings-section > p,
+.cx-settings-section .cx-rel-head {
+  margin: 0;
+}
+.cx-settings-radios {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}

@@ -8,8 +8,10 @@ import { IndexStatusScreen } from "@codeithax/ui-core/views/IndexStatus.tsx";
 import { JobsScreen } from "@codeithax/ui-core/views/Jobs.tsx";
 import { NotesScreen } from "@codeithax/ui-core/views/Notes.tsx";
 import { OverviewScreen } from "@codeithax/ui-core/views/Overview.tsx";
+import { SettingsScreen } from "@codeithax/ui-core/views/Settings.tsx";
 import { StatsScreen } from "@codeithax/ui-core/views/Stats.tsx";
 import { TestsScreen } from "@codeithax/ui-core/views/Tests.tsx";
+import { WorkspacesScreen } from "@codeithax/ui-core/views/Workspaces.tsx";
 import { createRootRoute, createRoute, createRouter, type RouterHistory, redirect } from "@tanstack/react-router";
 import { Shell } from "./shell/Shell.tsx";
 
@@ -106,6 +108,15 @@ const jobs = createRoute({
   validateSearch: (s: Record<string, unknown>): { job?: string } => (typeof s.job === "string" ? { job: s.job } : {}),
 });
 
+const workspaces = createRoute({
+  getParentRoute: () => root,
+  path: "/workspaces",
+  component: WorkspacesScreen,
+  // ?ws=<id> is the workspace shown in the inspector.
+  validateSearch: (s: Record<string, unknown>): { ws?: string } => (typeof s.ws === "string" ? { ws: s.ws } : {}),
+});
+const settings = createRoute({ getParentRoute: () => root, path: "/settings", component: SettingsScreen });
+
 export const routeTree = root.addChildren([
   home,
   explorer,
@@ -120,6 +131,8 @@ export const routeTree = root.addChildren([
   bookmarks,
   indexStatus,
   jobs,
+  workspaces,
+  settings,
 ]);
 
 export function makeRouter(history?: RouterHistory) {

@@ -550,3 +550,11 @@
   outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
 }
+.cx-crumb-ws {
+  color: var(--text-muted);
+  text-decoration: none;
+}
+.cx-crumb-ws:hover {
+  color: var(--text);
+  text-decoration: underline;
+}

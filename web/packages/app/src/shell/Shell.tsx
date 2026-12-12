@@ -26,6 +26,8 @@ const NAV = [
   { to: "/stats", label: "Project stats" },
   { to: "/index-status", label: "Index status" },
   { to: "/jobs", label: "Jobs" },
+  { to: "/workspaces", label: "Workspaces" },
+  { to: "/settings", label: "Settings" },
 ] as const;
 
 /** Rail lists: this many recent symbols and bookmarks; the status line's trail shows the last steps. */
@@ -88,7 +90,11 @@ function Location({ ws, trail }: { ws?: string; trail: Visit[] }) {
   if (!ws && parts.length === 0) return null;
   return (
     <nav className="cx-crumbs" aria-label="Location">
-      {ws && <span className="cx-crumb-ws">{ws}</span>}
+      {ws && (
+        <Link to="/workspaces" className="cx-crumb-ws" title="Workspaces">
+          {ws}
+        </Link>
+      )}
       {parts.flatMap((p, i) => [
         // biome-ignore lint/suspicious/noArrayIndexKey: separators follow the fixed order of the parts
         <span key={`sep:${i}`} className="cx-crumb-sep" aria-hidden="true">
