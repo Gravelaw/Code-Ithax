@@ -199,9 +199,11 @@ combined graph and code view in the browser app (ADPT-06, #97).
    addendum 3), with the #230 minors.
 5. Done (#235): notebooks indexed as Python through a virtual file of their code cells (NB-01, -02, -03,
    -07; ADR-61; INDEX_SCHEMA_VERSION 30), with the #233 minors (ADR-60 addendum 4).
-6. In review: the Jupyter server extension (`jupyter/`, package codeithax-jupyter): discovery, start,
+6. Done (#238): the Jupyter server extension (`jupyter/`, package codeithax-jupyter): discovery, start,
    API version check and request forwarding (NB-04's server part; ADR-65), with the #235 minors (ADR-61
-   addendum). Next: graph export (WS-03), the first-run guide and MCP setup guides; the JupyterLab
+   addendum).
+7. In review: graph export as JSON, GraphML, DOT and Mermaid over REST and MCP (WS-03, ADR-67), with the
+   #238 minors (ADR-65 addendum). Next: the first-run guide and MCP setup guides; the JupyterLab
    frontend waits for the ui-core panels. Waiting: VS Code and JupyterLab panels (ui-core views, Phase 0 lane),
    Marketplace pre-releases (owner), the performance pass and security review (after Phase 4).
 
@@ -462,7 +464,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [ ] *In progress.* codeithax doctor, first-run guide, docs site, MCP setup guides for common agent clients (`codeithax doctor` runs in CI). Open: the first-run guide, docs site and MCP setup guides
 
-- [ ] Export: JSON, GraphML, DOT, Mermaid
+- [ ] *In progress.* Export: JSON, GraphML, DOT, Mermaid. Done: the focus and module graphs over REST and MCP (ADR-67). Open: the web app's download and copy buttons (frontend)
 
 - [ ] Beta with 5–10 outside users on real repos; fix list; 1.0 release
 

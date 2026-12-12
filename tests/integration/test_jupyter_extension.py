@@ -270,6 +270,50 @@ async def test_a_server_that_does_not_start_is_reported(
     assert (code, out["code"]) == (503, "start_failed")
 
 
+class _NoExecute:
+    """A Jupyter authorizer that lets a signed-in user read and write but not run code."""
+
+    def is_authorized(self, handler: Any, user: Any, action: str, resource: str) -> bool:
+        return action != "execute"
+
+
+@on_jupyter_loop
+async def test_running_code_needs_jupyters_execute(
+    jp_fetch: Fetch, jp_serverapp: Any, live: Live, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(jp_serverapp.web_app.settings, "authorizer", _NoExecute())
+    api = ("codeithax", "api", "v1", "ws", "w1")
+    for rest in (("tests", "run"), ("blocks", "run"), ("tests", "agent-run"), ("jobs", "j1", "retry")):
+        r = await jp_fetch(*api, *rest, method="POST", body="{}", headers=json_type(), raise_error=False)
+        assert r.code == 403, rest
+    # A write that runs nothing still reaches the server (which does not know the workspace).
+    r = await jp_fetch(*api, "notes", method="POST", body="{}", headers=json_type(), raise_error=False)
+    assert r.code in (404, 422)
+
+
+@on_jupyter_loop
+async def test_only_folders_inside_jupyters_root_are_opened(
+    jp_fetch: Fetch, jp_serverapp: Any, jp_root_dir: Path, tmp_path: Path, live: Live
+) -> None:
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    (jp_root_dir / "sub").mkdir()
+    for folder, code in ((outside, 403), (jp_root_dir / ".." / "elsewhere", 403), (jp_root_dir / "sub", 200)):
+        body = json.dumps({"root": str(folder)})
+        r = await jp_fetch(
+            "codeithax", "api", "v1", "ws", method="POST", body=body, headers=json_type(), raise_error=False
+        )
+        assert r.code == code, folder
+    assert [Path(w["root"]) for w in live.services.list_workspaces()] == [(jp_root_dir / "sub").resolve()]
+
+
+@on_jupyter_loop
+async def test_hello_notices_a_server_that_stopped(jp_fetch: Fetch, jp_serverapp: Any, live: Live) -> None:
+    assert (await _json(jp_fetch, "codeithax", "hello"))[0] == 200
+    live.stop()
+    assert (await _json(jp_fetch, "codeithax", "hello"))[1]["code"] == "not_running"
+
+
 @pytest.fixture
 def starter(tmp_path: Path) -> list[str]:
     """A stand-in for `codeithax`: records how it was run, then publishes a staged discovery file."""

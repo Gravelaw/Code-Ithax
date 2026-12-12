@@ -60,3 +60,4 @@ checks in AGENTS.md "Code Review Rules" (ADR-26).
 | 63 | A C++ block runs as a generated stub built from its own file with the file's flags | [0013](0013-phase-0-foundation-decisions.md#adr-63-a-c-block-runs-as-a-generated-stub-built-from-its-own-file-with-the-files-flags) |
 | 64 | A JavaScript or TypeScript block runs in the project's Vitest or Jest when it has one | [0013](0013-phase-0-foundation-decisions.md#adr-64-a-javascript-or-typescript-block-runs-in-the-projects-vitest-or-jest-when-it-has-one) |
 | 65 | The Jupyter server extension forwards the page's API calls to the local server | [0013](0013-phase-0-foundation-decisions.md#adr-65-the-jupyter-server-extension-forwards-the-pages-api-calls-to-the-local-server) |
+| 67 | The focus and module graphs are exported as JSON, GraphML, DOT and Mermaid text | [0013](0013-phase-0-foundation-decisions.md#adr-67-the-focus-and-module-graphs-are-exported-as-json-graphml-dot-and-mermaid-text) |

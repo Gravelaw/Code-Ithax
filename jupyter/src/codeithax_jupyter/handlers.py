@@ -11,12 +11,13 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode
 
 from jupyter_server.auth.decorator import authorized
 from jupyter_server.base.handlers import APIHandler
-from jupyter_server.utils import url_path_join
+from jupyter_server.utils import ensure_async, url_path_join
 from tornado import web
 from tornado.httpclient import AsyncHTTPClient, HTTPClientError, HTTPRequest, HTTPResponse
 from traitlets import List, Unicode
@@ -30,6 +31,11 @@ TIMEOUT_S = 60.0
 _PATH = re.compile(r"[A-Za-z0-9._~%:@!$&'()*+,;=-]+(/[A-Za-z0-9._~%:@!$&'()*+,;=-]+)*")
 _JUPYTER_PARAMS = frozenset({"token", "_xsrf"})
 _DOT = re.compile(r"^(\.|%2e){1,2}$", re.IGNORECASE)
+# Writes that run project code or a program on this machine: Jupyter's "execute", not "write".
+_EXECUTE = re.compile(
+    r"/api/v1/ws/[^/]+/(tests/(discover|run|coverage|agent-run)|blocks/(run|agent-run)|precise"
+    r"|approvals/[^/]+|jobs/[^/]+/retry|editor/open)"
+)
 
 
 def forwardable(path: str) -> bool:
@@ -122,7 +128,7 @@ class HelloHandler(_Base):
     @authorized
     async def get(self) -> None:
         try:
-            server = await self.connection.get()
+            server = await self.connection.get(recheck=True)
         except NotConnected as e:
             self.refuse(e)
             return
@@ -161,12 +167,29 @@ class ForwardHandler(WorkspaceHandler):
             raise web.HTTPError(404)
         if len(self.request.body) > MAX_BODY:
             raise web.HTTPError(413)
+        if method != "GET" and _EXECUTE.fullmatch(path):
+            user = self.current_user
+            allowed = await ensure_async(self.authorizer.is_authorized(self, user, "execute", self.auth_resource))
+            if not allowed:
+                raise web.HTTPError(403, "User is not authorized to execute on resource: codeithax.")
+        if method == "POST" and path == "/api/v1/ws" and not self._inside_root():
+            raise web.HTTPError(403, "Only a folder inside Jupyter's root can be opened from here.")
         # Jupyter's own sign-in parameters stay in Jupyter (a page may sign in with ?token=).
         kept = [(k, v) for k, v in parse_qsl(self.request.query, keep_blank_values=True) if k not in _JUPYTER_PARAMS]
         query = f"?{urlencode(kept)}" if kept else ""
         response = await self.call(method, path + query, self.request.body, self.request.headers.get("Content-Type"))
         if response is not None:
             self.answer(response)
+
+    def _inside_root(self) -> bool:
+        """Whether the body of ``POST /api/v1/ws`` names a folder inside Jupyter's root (the page can
+        open its own folders, not the rest of the disk)."""
+        try:
+            root = json.loads(self.request.body or b"{}")["root"]
+            folder = Path(str(root)).expanduser().resolve()
+        except (ValueError, KeyError, TypeError, OSError):
+            return True  # not a folder: the server refuses it itself
+        return folder.is_relative_to(Path(self.settings["codeithax_root"]).expanduser().resolve())
 
     @web.authenticated
     @authorized

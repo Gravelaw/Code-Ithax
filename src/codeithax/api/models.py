@@ -717,6 +717,16 @@ class ModuleGraphOut(BaseModel):
     truncated: bool
 
 
+class GraphExportOut(BaseModel):
+    format: Literal["json", "graphml", "dot", "mermaid"]
+    media_type: str
+    filename: str  # a suggested name: the symbol's or folder's, made safe, with the format's extension
+    nodes: int
+    edges: int
+    truncated: bool
+    text: str
+
+
 class ClusterOut(BaseModel):
     id: str
     name: str  # the user's name when renamed, else the computed one
