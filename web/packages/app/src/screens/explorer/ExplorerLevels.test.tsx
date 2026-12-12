@@ -1,8 +1,9 @@
 import { createApiClient } from "@codeithax/api-client";
-import type { Edge } from "@codeithax/ui-core/model.ts";
+import type { Edge, SymbolDetail } from "@codeithax/ui-core/model.ts";
 import { CARDS_SHOWN, cardsOf } from "@codeithax/ui-core/views/explorer/CallCards.tsx";
 import { zoomed } from "@codeithax/ui-core/views/explorer/ExplorerToolbar.tsx";
 import { NO_FILTERS } from "@codeithax/ui-core/views/explorer/FocusFilters.tsx";
+import { relationCount } from "@codeithax/ui-core/views/explorer/SymbolInspector.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -357,6 +358,33 @@ describe("Explorer code view and inspector sections", () => {
     await waitFor(() => expect(tab("Tests").textContent).toBe("Tests1"));
     await waitFor(() => expect(tab("Notes").textContent).toBe("Notes2"));
     expect(tab("History").textContent).toBe("History");
+  });
+
+  it("opens every relation group again for the next symbol", async () => {
+    const user = userEvent.setup();
+    const { history } = setup(`/explorer?symbol=${encodeURIComponent(ID)}&tab=relations`);
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("button", { name: /Called by/ }));
+    expect(
+      within(inspector)
+        .getByRole("button", { name: /Called by/ })
+        .getAttribute("aria-expanded"),
+    ).toBe("false");
+    history.push(`/explorer?symbol=${encodeURIComponent("py:billing/tax.py:tax_for")}&tab=relations`);
+    await waitFor(() => expect(history.location.search).toContain("tax_for"));
+    await waitFor(() =>
+      expect(
+        within(inspector)
+          .getByRole("button", { name: /Called by/ })
+          .getAttribute("aria-expanded"),
+      ).toBe("true"),
+    );
+  });
+
+  it("counts on the Relations tab only the relations the filters leave", () => {
+    const s = { callers: CALLERS, callees: CALLEES } as unknown as SymbolDetail;
+    expect(relationCount(s, NO_FILTERS)).toBe(16);
+    expect(relationCount(s, { ...NO_FILTERS, minConfidence: "high" })).toBe(15); // the low guess is left out
   });
 });
 

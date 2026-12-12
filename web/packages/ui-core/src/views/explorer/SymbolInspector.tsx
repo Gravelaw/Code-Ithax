@@ -40,6 +40,15 @@ function EdgeRow({ edge, showKind, onSelect }: { edge: Edge; showKind: boolean; 
   );
 }
 
+/** Whether Relations lists an edge: Edges and Confidence by the edge; Symbols, Language and Tests by the
+ * symbol at its other end. */
+const relationShown = (filters: Filters) => (e: Edge) =>
+  passes(filters, e.kind, e.confidence) && showsSymbol(filters, e.other_kind, e.other_id);
+
+/** How many edges Relations lists under these filters (`contains` is shown by nesting, not listed). */
+export const relationCount = (s: SymbolDetail, filters: Filters) =>
+  [...s.callers, ...s.callees].filter((e) => e.kind !== "contains" && relationShown(filters)(e)).length;
+
 function Relations({
   detail,
   filters,
@@ -49,8 +58,7 @@ function Relations({
   filters: Filters;
   onSelect: (id: string) => void;
 }) {
-  // Edges and Confidence by the edge; Symbols, Language and Tests by the symbol at its other end.
-  const shown = (e: Edge) => passes(filters, e.kind, e.confidence) && showsSymbol(filters, e.other_kind, e.other_id);
+  const shown = relationShown(filters);
   const callers = detail.callers.filter(shown);
   const callees = detail.callees.filter(shown);
   const grouped = RELATIONS.map((g) => ({
@@ -466,7 +474,7 @@ export function SymbolInspector({
           </Tab>
           <Tab id="relations" className="cx-tab">
             Relations
-            <TabCount n={[...s.callers, ...s.callees].filter((e) => e.kind !== "contains").length} />
+            <TabCount n={relationCount(s, filters)} />
           </Tab>
           <Tab id="references" className="cx-tab">
             References
@@ -530,7 +538,7 @@ export function SymbolInspector({
           <StylePanel ws={ws} id={s.id} />
         </TabPanel>
         <TabPanel id="relations">
-          <Relations detail={s} filters={filters} onSelect={onSelect} />
+          <Relations key={s.id} detail={s} filters={filters} onSelect={onSelect} />
         </TabPanel>
       </Tabs>
     </div>
