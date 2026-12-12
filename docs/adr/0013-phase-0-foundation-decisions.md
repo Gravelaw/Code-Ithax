@@ -1572,7 +1572,9 @@ history is slow, so it cannot be redone on every request, and it must not run th
   (`_Z...`, which gdb prints with `set print demangle off` and some tools print when no symbolizer ran)
   is read for its function name by `errors/demangle.py`: the last component of the name, a constructor
   as its class and a destructor as `~` and its class; scopes, template arguments and parameter types
-  are skipped. It is written from the ABI's grammar and runs no program (no `c++filt` or
+  are skipped; every construct that ends with `E` (template arguments, nested and local names,
+  argument packs, literals, closures) is counted, so an inner one never ends an outer one. It is
+  written from the ABI's grammar and runs no program (no `c++filt` or
   `llvm-cxxfilt`, so nothing outside the process and nothing to trust). Operators, local entities
   (`_ZZ`), special names (`_ZT...`) and anything it cannot follow keep the name as printed. Rules out:
   printing full demangled signatures, and MSVC mangling (`?f@@...`), which Windows debuggers are not

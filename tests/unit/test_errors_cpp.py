@@ -432,6 +432,14 @@ def test_mangled_frame_names_are_read_for_their_function() -> None:
         ("_Z3fooi.cold", "foo"),
         ("_ZN5shape4areaB5cxx11Ev", "area"),
         ("_ZNKSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE4sizeEv", "size"),
+        ("_ZNSt5tupleIJiN3app4ItemEEE4swapERS2_", "swap"),  # #214 review: an argument pack in the scope
+        ("_ZN1a1bIJiiEE1cEv", "c"),
+        ("_ZN3app3runIZ4mainE1sEEvv", "run"),  # a local type as a template argument
+        ("_ZN1a1bIZ1fvE1sE1cEv", "c"),
+        ("_ZN4shop4Cart2atILi7EEEiv", "at"),  # integer and bool template arguments
+        ("_ZNSt5arrayIiLm3EE4fillERKi", "fill"),
+        ("_ZN1a1bILb1EE1cEv", "c"),
+        ("_ZNKSt14default_deleteIZ3usevE5LocalEclEPS0_", None),  # an operator, after a local type
         ("_ZZ4mainE1x", None),  # a local entity
         ("_ZTV3Foo", None),  # a vtable, no function
         ("_ZN3fooplERKS_", None),  # an operator

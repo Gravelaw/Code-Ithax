@@ -423,3 +423,26 @@ def test_import_bindings_stay_within_their_language(tmp_path: Path, services: Se
     )
     # #210 review: a Python import never names a TypeScript file, nor the other way round
     assert calls == [("helper", None, None), ("near", None, None)]
+
+
+def test_names_and_module_files_are_read_in_one_snapshot(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r = Repo(tmp_path)
+    r.commit("first", {"lib.py": HELP, "calc.py": "x = 1\n"})
+    r.commit("second", {"calc.py": CALC})
+    wid = _index(services, tmp_path)
+    store = services.workspaces.get(wid).store
+    seen: list[tuple[str, int]] = []
+    for method in ("ids_named", "module_files"):
+        real = getattr(type(store), method)
+
+        def spy(self: Any, *args: Any, _real: Any = real, _name: str = method) -> Any:
+            seen.append((_name, self._rdepth))
+            return _real(self, *args)
+
+        monkeypatch.setattr(type(store), method, spy)
+    assert services.graph_changes(wid)["total"] > 0
+    # #212 review: both read inside one outer snapshot, so an index pass between them changes neither
+    assert seen and all(depth >= 1 for _, depth in seen)
+    assert {name for name, _ in seen} == {"ids_named", "module_files"}

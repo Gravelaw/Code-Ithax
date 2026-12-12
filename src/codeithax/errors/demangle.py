@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import re
 
-_SUBST = re.compile(r"S[0-9A-Z]*_|S[tabsiod]|T[0-9]*_")
-_OPENERS = frozenset("INFXL")  # constructs that end with E
+_SUBST = re.compile(r"S[0-9A-Z]*_|S[tabsiod]|T[0-9]*_|Ut[0-9]*_")  # substitutions, template params, unnamed types
+_OPENERS = frozenset("INFXJZ")  # constructs that end with E: args, names, functions, exprs, packs, locals
 _D_TYPES = frozenset("pnaciusfdeh")  # Dp (pack), Dn (nullptr_t), Da (auto), Di/Ds/Du/Df/Dd/De/Dh types
+_LITERAL = re.compile(r"L(?:D[a-z]|[a-z])n?[0-9]*E")  # an integer or bool template argument: Li7E, Lb1E
+_CLOSE_CLOSURE = re.compile(r"[0-9]*_")  # after a lambda's "Ul<params>E": its number
 
 
 class _Bad(ValueError):
@@ -32,31 +34,49 @@ def _source_name(text: str, i: int) -> tuple[str, int]:
 
 
 def _skip_balanced(text: str, i: int) -> int:
-    """From an opener (``I``, ``N``...) at ``i`` to the index after its closing ``E``."""
-    depth = 0
+    """From an opener (``I``, ``N``...) at ``i`` to the index after its closing ``E``. Every construct that
+    ends with ``E`` is counted, so an inner one never closes an outer one; what is not followed raises."""
+    stack: list[str] = []
     while i < len(text):
         c = text[i]
         if c.isdigit():
             i = _source_name(text, i)[1]
             continue
+        if (m := _LITERAL.match(text, i)) is not None:
+            i = m.end()
+            continue
         if (m := _SUBST.match(text, i)) is not None:
             i = m.end()
             continue
+        if c == "L" and text.startswith("L_Z", i):  # an external name as an argument: L _Z <encoding> E
+            stack.append("L")
+            i += 3
+            continue
+        if c == "U" and text.startswith("Ul", i):  # a lambda's closure type: Ul <params> E [n] _
+            stack.append("U")
+            i += 2
+            continue
         if c == "D" and i + 1 < len(text):
             if text[i + 1] in "tT":
-                depth += 1
+                stack.append("D")
             elif text[i + 1] not in _D_TYPES:
                 raise _Bad(text)
             i += 2
             continue
         if c in _OPENERS:
-            depth += 1
+            stack.append(c)
         elif c == "E":
-            depth -= 1
-            if depth == 0:
-                return i + 1
-            if depth < 0:
+            if not stack:
                 raise _Bad(text)
+            if stack.pop() == "U":
+                m = _CLOSE_CLOSURE.match(text, i + 1)
+                if m is None:
+                    raise _Bad(text)
+                i = m.end() - 1
+            if not stack:
+                return i + 1
+        elif c in "LU":  # another literal form or a vendor qualifier: not followed
+            raise _Bad(text)
         i += 1
     raise _Bad(text)
 
