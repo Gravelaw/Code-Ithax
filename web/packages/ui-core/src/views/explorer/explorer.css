@@ -151,6 +151,7 @@
 }
 .cx-symbol-actions .cx-button {
   margin: 0;
+  white-space: nowrap;
 }
 .cx-tablist {
   display: flex;

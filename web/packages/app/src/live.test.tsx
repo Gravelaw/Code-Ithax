@@ -222,6 +222,7 @@ describe("job end", () => {
       ["impact", "w1", { symbol_id: "py:a.py:f" }, 3],
       ["error-suspects", "w1", "e1", 20],
       ["error-graph", "w1", "e1"],
+      ["tests-count", "w1"],
     ];
     for (const k of keys) client.setQueryData(k, {});
     const stale = () => keys.map((k) => client.getQueryState(k)?.isInvalidated);
@@ -241,6 +242,30 @@ describe("job end", () => {
       data: { id: "j1", type: "tests.run" },
     });
     expect(stale()).toEqual(keys.map(() => true));
+  });
+});
+
+describe("test results", () => {
+  it("patches the Tests list's row and leaves other queries under its key alone", () => {
+    const client = new QueryClient();
+    const row = { id: "t1", last_status: null, last_duration_ms: null, last_run_at: null, last_message: "old" };
+    client.setQueryData(["tests", "w1"], [row]);
+    client.setQueryData(["tests", "w1", "other"], 412);
+    expect(() =>
+      applyEvent(client, {
+        seq: 1,
+        at: "2026-12-11T00:00:00Z",
+        type: "tests.result",
+        workspace: "w1",
+        data: { test_id: "t1", status: "passed", duration_ms: 4 },
+      }),
+    ).not.toThrow();
+    expect(client.getQueryData<(typeof row)[]>(["tests", "w1"])?.[0]).toMatchObject({
+      last_status: "passed",
+      last_duration_ms: 4,
+      last_message: null,
+    });
+    expect(client.getQueryData(["tests", "w1", "other"])).toBe(412);
   });
 });
 

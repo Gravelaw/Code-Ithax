@@ -306,7 +306,10 @@ describe("errors", () => {
     await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(100));
     await user.click(screen.getByRole("button", { name: "Show more (100 of 130)" }));
     await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(130));
-    const pages = seen.filter((x) => x.method === "GET" && x.url.pathname === "/api/v1/ws/w1/errors");
+    // The rail's count asks for one error (limit=1); the list pages by 100.
+    const pages = seen.filter(
+      (x) => x.method === "GET" && x.url.pathname === "/api/v1/ws/w1/errors" && x.url.searchParams.get("limit") !== "1",
+    );
     expect(pages.map((x) => x.url.searchParams.get("offset"))).toEqual(["0", "100"]);
   });
 

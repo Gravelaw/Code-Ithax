@@ -1,16 +1,22 @@
 import { createApiClient } from "@codeithax/api-client";
 import { applyTheme, useTheme } from "@codeithax/ui-core/theme.ts";
+import { recentOf, TRAIL_KEPT, tailOf, useTrail } from "@codeithax/ui-core/trail.ts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "./App.tsx";
 
 type Routes = Record<string, [number, unknown]>;
 
+/** Every URL the app asked for in the current test. */
+const asked: URL[] = [];
+
 function renderApp(routes: Routes, path = "/") {
+  asked.length = 0;
   const fetch = (async (req: Request) => {
+    asked.push(new URL(req.url));
     const [status, body] = routes[new URL(req.url).pathname] ?? [404, { status: 404 }];
     return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   }) as unknown as typeof globalThis.fetch;
@@ -30,6 +36,7 @@ const SERVER: Routes = {
 afterEach(() => {
   cleanup();
   useTheme.getState().setChoice("system");
+  useTrail.setState({ trails: {} });
   localStorage.clear();
 });
 
@@ -153,6 +160,41 @@ describe("shell", () => {
     expect(await screen.findByRole("heading", { name: "compute_total" })).toBeTruthy();
   });
 
+  it("drops a result once the query no longer asks for it, and says when searching fails", async () => {
+    const user = userEvent.setup();
+    renderApp(SEARCH);
+    await screen.findByRole("heading", { name: "Explorer" });
+    await user.keyboard("{Control>}k{/Control}");
+    const dialog = await screen.findByRole("dialog", { name: "Command palette" });
+    await user.keyboard("comp");
+    await within(dialog).findByText("compute_total");
+    await user.keyboard("x");
+    // The hits for "comp" go at once; the new search answers with the same stub.
+    expect(within(dialog).queryByText("compute_total")).toBeNull();
+    expect(within(dialog).getByText("Searching.")).toBeTruthy();
+    await within(dialog).findByText("compute_total");
+  });
+
+  it("says a failed search leaves the commands", async () => {
+    const user = userEvent.setup();
+    renderApp({ ...SERVER, "/api/v1/ws/w1/symbols": [500, { title: "boom", status: 500 }] });
+    await screen.findByRole("heading", { name: "Explorer" });
+    await user.keyboard("{Control>}k{/Control}");
+    const dialog = await screen.findByRole("dialog", { name: "Command palette" });
+    await user.keyboard("zzz");
+    expect(await within(dialog).findByText("Could not search the symbols. Commands still work.")).toBeTruthy();
+  });
+
+  it("finds only commands with no workspace open", async () => {
+    const user = userEvent.setup();
+    renderApp({ ...SERVER, "/api/v1/ws": [200, []] });
+    await screen.findByText(/No workspace open/);
+    await user.keyboard("{Control>}k{/Control}");
+    const dialog = await screen.findByRole("dialog", { name: "Command palette" });
+    await user.keyboard("zzz");
+    expect(await within(dialog).findByText("No workspace is open, so only commands are found.")).toBeTruthy();
+  });
+
   it("keeps to symbols after # and to commands after >", async () => {
     const user = userEvent.setup();
     renderApp(SEARCH);
@@ -165,6 +207,102 @@ describe("shell", () => {
     await user.keyboard("#go");
     await within(dialog).findByText("compute_total");
     expect(groups(dialog).map(([g]) => g)).toEqual(["Symbols", "Files"]);
+  });
+});
+
+describe("shell chrome", () => {
+  const CHROME: Routes = {
+    ...SERVER,
+    "/api/v1/ws/w1/errors": [200, { items: [], total: 3 }],
+    "/api/v1/ws/w1/tests": [200, { items: [], total: 412, offset: 0 }],
+    "/api/v1/ws/w1/notes": [200, { items: [], total: 18 }],
+    "/api/v1/ws/w1/bookmarks": [
+      200,
+      {
+        items: [
+          {
+            id: "b1",
+            category: null,
+            comment: null,
+            created_at: "",
+            updated_at: "",
+            anchor_symbol: "py:billing/tax.py:TAX_RATES",
+            anchor_state: "attached",
+          },
+        ],
+        total: 1,
+        categories: [],
+      },
+    ],
+    "/api/v1/ws/w1/symbol": [
+      200,
+      {
+        id: "py:billing/invoice.py:compute_total",
+        kind: "function",
+        name: "compute_total",
+        qualname: "compute_total",
+        path: "billing/invoice.py",
+        lang: "python",
+        start_line: 1,
+        end_line: 9,
+        signature: null,
+        docstring: null,
+        parent_id: null,
+        is_test: false,
+        children: [],
+        callers: [],
+        callees: [],
+      },
+    ],
+  };
+
+  it("counts errors and tests in the rail, leaving out a zero", async () => {
+    renderApp(CHROME);
+    const nav = await screen.findByRole("navigation", { name: "Screens" });
+    expect((await within(nav).findByTitle("3 traced errors")).textContent).toBe("3");
+    expect((await within(nav).findByTitle("412 tests found")).textContent).toBe("412");
+    expect((await within(nav).findByTitle("18 open notes")).textContent).toBe("18");
+    const notes = asked.filter((u) => u.pathname === "/api/v1/ws/w1/notes");
+    expect(notes.map((u) => u.searchParams.get("status"))).toContain("open");
+    expect(within(nav).getByRole("link", { name: "Overview" }).textContent).toBe("Overview");
+    const marks = within(nav).getByRole("region", { name: "Bookmarks" });
+    expect(within(marks).getByRole("link", { name: "TAX_RATES" })).toBeTruthy();
+  });
+
+  it("leaves a zero count out", async () => {
+    renderApp({ ...CHROME, "/api/v1/ws/w1/notes": [200, { items: [], total: 0 }] });
+    const nav = await screen.findByRole("navigation", { name: "Screens" });
+    await within(nav).findByTitle("3 traced errors");
+    await waitFor(() => expect(asked.some((u) => u.pathname === "/api/v1/ws/w1/notes")).toBe(true));
+    expect(within(nav).getByRole("link", { name: "Notes" }).textContent).toBe("Notes");
+  });
+
+  it("shows where the open symbol is, its trail and recent symbols, and goes back and forward", async () => {
+    const user = userEvent.setup();
+    useTrail.setState({
+      trails: { w1: [{ id: "py:billing/api.py:checkout_view", name: "checkout_view", path: "billing/api.py" }] },
+    });
+    renderApp(CHROME, "/explorer?symbol=py%3Abilling%2Finvoice.py%3Acompute_total");
+    const location = await screen.findByRole("navigation", { name: "Location" });
+    await waitFor(() => expect(location.textContent).toBe("billing/billing/invoice.py/compute_total"));
+    const trail = screen.getByRole("navigation", { name: "Trail" });
+    expect(trail.textContent).toBe("Trail: checkout_view › compute_total");
+    const recent = screen.getByRole("region", { name: "Recent symbols" });
+    expect(
+      within(recent)
+        .getAllByRole("link")
+        .map((l) => l.textContent),
+    ).toEqual(["compute_total", "checkout_view"]);
+    const status = screen.getByRole("contentinfo");
+    expect(within(status).getByText("Filters")).toBeTruthy();
+    await user.click(screen.getByRole("link", { name: /^Tests/ }));
+    await waitFor(() => expect(location.textContent).toBe("billing/Tests"));
+    // F moves to the filter bar on the Explorer only, so the hint goes elsewhere.
+    expect(within(status).queryByText("Filters")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(location.textContent).toBe("billing/billing/invoice.py/compute_total"));
+    await user.click(screen.getByRole("button", { name: "Forward" }));
+    await waitFor(() => expect(location.textContent).toBe("billing/Tests"));
   });
 });
 
@@ -182,5 +320,28 @@ describe("theme", () => {
     expect(el.dataset.theme).toBe("paper");
     applyTheme("system", el);
     expect(el.dataset.theme).toBeUndefined();
+  });
+});
+
+describe("trail", () => {
+  const v = (id: string) => ({ id, name: id, path: "a.py" });
+  it("keeps repeats in order but not the same symbol twice in a row, and lists recent ones once", () => {
+    const { visit } = useTrail.getState();
+    for (const id of ["a", "b", "b", "a", "c"]) visit("w1", v(id));
+    const trail = useTrail.getState().trails.w1 ?? [];
+    expect(trail.map((x) => x.id)).toEqual(["a", "b", "a", "c"]);
+    expect(recentOf(trail, 5).map((x) => x.id)).toEqual(["c", "a", "b"]);
+    expect(recentOf(trail, 2).map((x) => x.id)).toEqual(["c", "a"]);
+    expect(tailOf(trail, 3).map((x) => x.id)).toEqual(["b", "a", "c"]);
+  });
+
+  it("keeps the last TRAIL_KEPT steps per workspace", () => {
+    const { visit } = useTrail.getState();
+    for (let i = 0; i < TRAIL_KEPT + 5; i++) visit("w1", v(`s${i}`));
+    visit("w2", v("other"));
+    const { trails } = useTrail.getState();
+    expect(trails.w1?.length).toBe(TRAIL_KEPT);
+    expect(trails.w1?.[0]?.id).toBe("s5");
+    expect(trails.w2?.map((x) => x.id)).toEqual(["other"]);
   });
 });

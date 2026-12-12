@@ -33,7 +33,56 @@
   font-size: var(--type-meta-size);
 }
 .cx-ws {
+  min-width: 0;
+  overflow: hidden;
   color: var(--text-muted);
+}
+.cx-history {
+  display: flex;
+  gap: 2px;
+}
+.cx-icon-button {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.cx-icon-button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.cx-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.cx-crumbs > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cx-crumb-sep {
+  color: var(--text-faint);
+}
+.cx-crumb-here {
+  color: var(--text);
+  font-family: var(--font-mono);
+}
+.cx-nav-count {
+  margin-left: auto;
+  color: var(--text-faint);
+  font-size: var(--type-meta-size);
+  font-variant-numeric: tabular-nums;
+}
+.cx-trail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .cx-search {
   display: flex;
@@ -97,6 +146,27 @@
 }
 .cx-rail:empty {
   display: none;
+}
+.cx-rail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--soft);
+}
+.cx-rail-heading {
+  margin: 0 10px var(--space-1);
+  color: var(--text-faint);
+  font-size: var(--type-meta-size);
+  font-weight: 600;
+}
+.cx-rail-list .cx-nav-item {
+  display: block;
+  overflow: hidden;
+  line-height: 30px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .cx-main {
   grid-area: main;
@@ -313,7 +383,6 @@
   font: inherit;
   font-size: var(--type-label-size);
   font-weight: 500;
-  white-space: nowrap;
   cursor: pointer;
 }
 .cx-button[data-hovered] {
