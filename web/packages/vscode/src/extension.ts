@@ -236,10 +236,14 @@ export function activate(context: vscode.ExtensionContext): void {
   function refreshAll(): void {
     details.clear();
     changed.fire();
+    const shown = new Set<string>();
     for (const editor of vscode.window.visibleTextEditors) {
       void paint(editor);
+      shown.add(editor.document.uri.toString());
       void syncNotes(editor.document.uri);
     }
+    // A file still open in a tab that is not in view keeps its threads current too.
+    for (const key of threads.keys()) if (!shown.has(key)) void syncNotes(vscode.Uri.parse(key));
   }
 
   // Notes as comment threads (VSC-05): each note of a file on its block's or symbol's first line, read
@@ -351,7 +355,11 @@ export function activate(context: vscode.ExtensionContext): void {
         }),
       );
       if (added) reply.thread.dispose();
-      else void vscode.window.showInformationMessage("Code-Ithax: the note was not added; its draft is kept.");
+      else {
+        // VS Code may clear the reply box once the command returns: the text is kept on the clipboard.
+        await vscode.env.clipboard.writeText(reply.text);
+        void vscode.window.showInformationMessage("Code-Ithax: the note was not added; its text is on the clipboard.");
+      }
     },
     edit: (comment: NoteComment) => setMode(comment, vscode.CommentMode.Editing),
     cancel: (comment: NoteComment) => {
@@ -470,6 +478,20 @@ export function activate(context: vscode.ExtensionContext): void {
   const known = new Map<string, { ws: string; test: Test; item: vscode.TestItem }>();
   // A folder's tree as last loaded: kept when the server cannot be reached, dropped with the folder.
   const roots = new Map<string, vscode.TestItem>();
+  async function readTests(client: Server["client"], ws: string): Promise<Test[]> {
+    const tests: Test[] = [];
+    for (let total = 1; tests.length < total; ) {
+      const page = (
+        await client.GET("/api/v1/ws/{ws}/tests", {
+          params: { path: { ws }, query: { limit: 1000, offset: tests.length } },
+        })
+      ).data;
+      if (!page?.items.length) break;
+      tests.push(...page.items);
+      total = page.total;
+    }
+    return tests;
+  }
   async function loadTests(discover: boolean): Promise<void> {
     const folders = vscode.workspace.workspaceFolders ?? [];
     for (const folder of folders) {
@@ -483,17 +505,7 @@ export function activate(context: vscode.ExtensionContext): void {
         });
       await ask(async (client) => {
         const ws = await connection.workspace(folder.uri.fsPath);
-        const tests: Test[] = [];
-        for (let total = 1; tests.length < total; ) {
-          const page = (
-            await client.GET("/api/v1/ws/{ws}/tests", {
-              params: { path: { ws }, query: { limit: 1000, offset: tests.length } },
-            })
-          ).data;
-          if (!page?.items.length) break;
-          tests.push(...page.items);
-          total = page.total;
-        }
+        const tests = await readTests(client, ws);
         for (const id of [...known.keys()]) if (id.startsWith(`${ws}\u0000`)) known.delete(id);
         const files = testsByFile(tests).map(([file, list]) => {
           const uri = file ? vscode.Uri.joinPath(folder.uri, file) : undefined;
@@ -552,13 +564,15 @@ export function activate(context: vscode.ExtensionContext): void {
     // How each folder's run ended: only a finished job has results of its own to report, and only for
     // tests whose stored run changed (a test the job did not run keeps an older run's result).
     const ended = new Map<string, string>();
-    const before = new Map([...known].map(([id, k]) => [id, k.test.last_run_at]));
+    const before = new Map<string, string | null | undefined>();
     for (const [ws, ids] of byWs) {
       if (token.isCancellationRequested) {
         ended.set(ws, "cancelled");
         continue;
       }
       const state = await ask(async (client) => {
+        // Each test's last run as the server holds it now: another client may have run it since it was listed.
+        for (const t of await readTests(client, ws)) before.set(`${ws}\u0000${t.id}`, t.last_run_at);
         const job = (
           await client.POST("/api/v1/ws/{ws}/tests/run", { params: { path: { ws } }, body: { test_ids: ids } })
         ).data?.job_id;
@@ -652,6 +666,11 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!editor) return;
       void paint(editor);
       void syncNotes(editor.document.uri);
+    }),
+    vscode.workspace.onDidCloseTextDocument((document) => {
+      // A closed file's threads are dropped; opening it again reads its notes afresh.
+      for (const t of threads.get(document.uri.toString()) ?? []) t.dispose();
+      threads.delete(document.uri.toString());
     }),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("codeithax.gutter") || e.affectsConfiguration("codeithax.codeLens")) refreshAll();

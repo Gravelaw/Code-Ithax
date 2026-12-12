@@ -20,6 +20,7 @@ from typing import Any
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.ids import SymbolId, SymbolIdError
 from codeithax.lang.blocks import Block, blocks
+from codeithax.lang.notebook import source_text
 from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import SymbolRow, now
 
@@ -52,7 +53,7 @@ def _split(symbol_id: str) -> tuple[str, str]:
 
 def _blocks(ws: Workspace, sym: SymbolRow) -> list[Block]:
     try:
-        src = (ws.root / sym.path).read_bytes()
+        src = source_text(sym.path, (ws.root / sym.path).read_bytes())
     except OSError:
         return []
     inner = [
@@ -103,7 +104,8 @@ def _target(ws: Workspace, symbol_id: str) -> tuple[SymbolRow, dict[str, Any] | 
 
 def _lines(ws: Workspace, path: str) -> list[str]:
     try:
-        return (ws.root / path).read_text(encoding="utf-8", errors="replace").splitlines()
+        data = source_text(path, (ws.root / path).read_bytes())  # a notebook: its virtual file (ADR-61)
+        return data.decode("utf-8", errors="replace").splitlines()
     except OSError:
         return []
 

@@ -21,6 +21,7 @@ from codeithax.core.models import Confidence, EdgeKind, SymbolKind
 from codeithax.index.indexer import IndexReport, default_adapters, index_workspace
 from codeithax.index.upgrade import UpgradeReport, upgrade_calls
 from codeithax.index.watcher import Watcher
+from codeithax.lang.notebook import NOTEBOOK_MAX_BYTES, source_text
 from codeithax.precise.jedi_upgrade import close_helper, safe_for
 from codeithax.runner.jobs import JobContext, JobFailed, JobManager
 from codeithax.services import (
@@ -531,7 +532,8 @@ class Services:
         full = (root / path).resolve()
         if not full.is_relative_to(root):
             raise CodeIthaxError("bad_request", "path leads outside the workspace root")
-        cap = 4 * self.SOURCE_MAX_BYTES
+        notebook = path.endswith(".ipynb")  # shown as its virtual file, the lines its symbols count (ADR-61)
+        cap = NOTEBOOK_MAX_BYTES if notebook else 4 * self.SOURCE_MAX_BYTES
         try:
             with full.open("rb") as f:
                 data = f.read(cap + 1)
@@ -541,7 +543,7 @@ class Services:
             raise CodeIthaxError("bad_request", "file is too large to show")
         # Lines end at "\n" only, as the indexer counts them; str.splitlines would also break at form
         # feeds and U+2028, shifting every line after them against the symbols' line numbers.
-        lines = data.decode("utf-8", errors="replace").split("\n")
+        lines = source_text(path, data).decode("utf-8", errors="replace").split("\n")
         if lines[-1] == "":
             lines.pop()
         lines = [s[:-1] if s.endswith("\r") else s for s in lines]
