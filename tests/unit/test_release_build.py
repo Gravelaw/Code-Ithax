@@ -61,10 +61,23 @@ def test_a_wheel_without_the_web_app_fails(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "name", ["codeithax/.env", "codeithax/.env.local", ".env.production", "node_modules/x/index.js", "tests/unit/t.py"]
+    "name",
+    [
+        "codeithax/.env",
+        "codeithax/.env.local",
+        ".env.production",
+        "node_modules/x/index.js",
+        "tests/unit/t.py",
+        "web/packages/app/src/main.tsx",
+    ],
 )
 def test_files_that_must_never_ship(tmp_path: Path, name: str) -> None:
     assert any(f"ships {name}" in p for p in check.problems(_dist(tmp_path, [*GOOD, name]), V))
+
+
+def test_the_built_web_app_is_not_the_web_sources(tmp_path: Path) -> None:
+    webui = [n for n in GOOD if "/webui/" in n]
+    assert webui and not any("ships" in p for p in check.problems(_dist(tmp_path, GOOD), V))
 
 
 def test_the_tag_the_version_the_files_and_the_licence(tmp_path: Path) -> None:
