@@ -110,6 +110,11 @@ function app(
       if (d === 400) return json(400, { status: 400, detail: `bad revision ${from}` });
       return d ? json(200, d) : json(404, { status: 404, detail: "no symbol" });
     }
+    // Only symbols of the working folder are in the index.
+    if (p === "/api/v1/ws/w1/symbol" && url.searchParams.get("id") === "py:app/area.py:area")
+      return json(200, { id: "py:app/area.py:area" });
+    if (p === "/api/v1/ws/w1/symbol" && url.searchParams.get("id") === "py:app/area.py:<module>")
+      return json(503, { status: 503, detail: "index busy" });
     if (p === "/api/v1/ws/w1/history/graph" && opts.graph) {
       const g = opts.graph(url);
       return g === 400 ? json(400, { status: 400, detail: "bad revision nope" }) : json(200, g);
@@ -339,7 +344,7 @@ describe("changes", () => {
       from_rev: "HEAD",
       to_rev: null,
       files: 2,
-      total: 2,
+      total: 4,
       truncated: false,
       added: [
         {
@@ -349,6 +354,22 @@ describe("changes", () => {
           name: "scale",
           line: 3,
           resolved: "file",
+        },
+        {
+          source: "py:app/area.py:area",
+          kind: "calls",
+          target: "py:app/geo.py:helpers",
+          name: "helpers",
+          line: 4,
+          resolved: "name",
+        },
+        {
+          source: "py:app/area.py:<module>",
+          kind: "imports",
+          target: "py:app/geo.py:<module>",
+          name: "app.geo",
+          line: 1,
+          resolved: "import",
         },
       ],
       removed: [
@@ -377,16 +398,33 @@ describe("changes", () => {
     expect(seen.some((x) => x.url.pathname.endsWith("/history/graph"))).toBe(false);
     await user.click(within(block).getByRole("button", { name: "Compare edges" }));
     expect(
-      await within(block).findByText("1 added and 1 removed between HEAD and the working folder, in 2 files compared."),
+      await within(block).findByText("3 added and 1 removed between HEAD and the working folder, in 2 files compared."),
     ).toBeTruthy();
     const req = seen.find((x) => x.url.pathname.endsWith("/history/graph"))?.url.searchParams;
     expect([req?.get("from_rev"), req?.get("to_rev"), req?.get("prefix")]).toEqual(["HEAD", "working", ""]);
-    expect(within(block).getByRole("list", { name: "Edges added" }).textContent).toBe(
+    // The target's note: none when resolved in the file or through an import.
+    expect(
+      within(within(block).getByRole("list", { name: "Edges added" }))
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual([
       "+ area calls Shape.scale line 3",
-    );
+      "+ area calls helpers line 4 · matched by name only",
+      "+ app/area.py imports app/geo.py line 1",
+    ]);
     expect(within(block).getByRole("list", { name: "Edges removed" }).textContent).toBe(
-      "− helpers imports math.hypot line 1 · by name only",
+      "− helpers imports math.hypot line 1 · no symbol known",
     );
+    // A source the index no longer holds says so rather than open a missing symbol.
+    await user.click(within(block).getByRole("button", { name: /helpers imports math\.hypot/ }));
+    expect((await within(block).findByRole("status")).textContent).toBe(
+      "helpers is not in the index now, so it cannot open on the graph.",
+    );
+    expect(history.location.pathname).toBe("/changes");
+    // Another failure is not taken for a missing symbol.
+    await user.click(within(block).getByRole("button", { name: /app\/area\.py imports app\/geo\.py/ }));
+    expect(await within(block).findByText("Could not open app/area.py. index busy")).toBeTruthy();
+    expect(within(block).queryByRole("status")).toBeNull();
     await user.clear(within(block).getByRole("textbox", { name: "From" }));
     await user.type(within(block).getByRole("textbox", { name: "From" }), "HEAD~3");
     await user.type(within(block).getByRole("textbox", { name: "To" }), "HEAD");
@@ -409,7 +447,7 @@ describe("changes", () => {
     await user.type(screen.getByRole("textbox", { name: "Folder or file" }), "app");
     await user.click(screen.getByRole("button", { name: "Show" }));
     await waitFor(() => expect(seen.at(-1)?.url.searchParams.get("prefix")).toBe("app"));
-    await user.click(await within(block).findByRole("button", { name: /area calls Shape\.scale/ }));
+    await user.click(await within(block).findByRole("button", { name: /area calls Shape\.scale line 3/ }));
     await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
     expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:app/area.py:area");
   });
