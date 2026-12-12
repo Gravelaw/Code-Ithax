@@ -58,6 +58,7 @@ class SourceMap:
     # An index map: its sections as (offset line, offset column, map), 0-based, in order. A position is
     # looked up only in the section that holds it, relative to that section's offset.
     sections: list[tuple[int, int, SourceMap]] = field(default_factory=list)
+    bases: list[int] = field(default_factory=list)  # where each section's sources start in ``sources``
 
     def find(self, line: int, column: int) -> tuple[str, int, int] | None:
         """The original (source, line, column), all 1-based, of a 1-based generated line and column;
@@ -68,10 +69,18 @@ class SourceMap:
             if i < 0:
                 return None
             sl, sc, part = self.sections[i]
-            first = line - 1 == sl
-            if column > 0:
-                column -= sc if first else 0
-            return part.find(line - sl, column)
+            if column > 0 and line - 1 == sl:
+                column -= sc
+            hit = part._locate(line - sl, column)
+            if hit is None:
+                return None
+            # through this map's own sources, which a caller may have placed (relative to the map's folder)
+            return self.sources[self.bases[i] + hit[0]], hit[1], hit[2]
+        hit = self._locate(line, column)
+        return None if hit is None else (self.sources[hit[0]], hit[1], hit[2])
+
+    def _locate(self, line: int, column: int) -> tuple[int, int, int] | None:
+        """A plain map's (source index, original line, original column) for a generated position."""
         if not 1 <= line <= len(self.lines) or not (segs := self.lines[line - 1]):
             return None
         if column <= 0:
@@ -82,7 +91,7 @@ class SourceMap:
                 return None
             seg = segs[i]
         _, src, oline, ocol = seg
-        return self.sources[src], oline + 1, ocol + 1
+        return src, oline + 1, ocol + 1
 
 
 def read(text: str) -> SourceMap:
@@ -121,6 +130,7 @@ def _index_map(sections: Any) -> SourceMap:
         if sub.get("version") != 3 or "sections" in sub:
             raise MapError("a section's map is not a plain version 3 map")
         part = _plain(sub)
+        out.bases.append(len(out.sources))
         out.sources += part.sources
         out.sections.append((line, column, part))
     return out

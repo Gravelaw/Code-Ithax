@@ -1583,7 +1583,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
   is read as one map: a position is looked up only in the section that holds it (the last offset at or
   before it), relative to that offset (its column only on the offset's own line); sections are kept
   apart, so memory follows the map's text and not its offsets. Sources keep their own `sourceRoot` and
-  are placed from the map's folder as before. Sections must come in order. A section that names a `url` instead of embedding its map, or embeds an
+  are placed from the map's folder as before (a section's source is returned through the index map's
+  own source list, which the caller places). Sections must come in order. A section that names a `url` instead of embedding its map, or embeds an
   index map, makes the whole map unread (the frame stays compiled), as the format's current revision
   allows only embedded maps. This replaces addendum 4's "rules out index maps".
 

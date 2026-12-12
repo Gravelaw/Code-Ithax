@@ -161,17 +161,26 @@ def test_frames_in_compiled_javascript_map_to_their_sources(tmp_path: Path, serv
     (root / "dist" / "escape.js").write_text(CALC_JS + "//# sourceMappingURL=../../outside.map\n")
     (root / "dist" / "packed.js").write_text(CALC_JS + "//# sourceMappingURL=packed.js.map\n")
     (root / "dist" / "packed.js.map").write_text(_map(["webpack://app/./src/calc.ts"], LINES))
+
+    def index_map(source: str) -> str:  # #215 review: one section, its sources placed like a plain map's
+        section = {"offset": {"line": 0, "column": 0}, "map": json.loads(_map([source], LINES))}
+        return json.dumps({"version": 3, "sections": [section]})
+
+    (root / "dist" / "sections.js").write_text(CALC_JS + "//# sourceMappingURL=sections.js.map\n")
+    (root / "dist" / "sections.js.map").write_text(index_map("../src/calc.ts"))
+    (root / "dist" / "packedsec.js").write_text(CALC_JS + "//# sourceMappingURL=packedsec.js.map\n")
+    (root / "dist" / "packedsec.js.map").write_text(index_map("webpack://app/./src/calc.ts"))
     wid = str(services.open_workspace(root)["id"])
     services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
     price, total = make_id("ts", "src/calc.ts", "price"), make_id("ts", "src/calc.ts", "total")
     assert node.parse(_stack(root, "calc.js")) is not None
 
-    for js, error in (("calc.js", "TypeError"), ("inline.js", "RangeError")):
+    for js, error in (("calc.js", "TypeError"), ("inline.js", "RangeError"), ("sections.js", "SyntaxError")):
         err = services.trace_error(wid, _stack(root, js).replace("TypeError", error))
         got = [(f["path"], f["line"], f["symbol_id"]) for f in err["frames"]]
         assert got[1:] == [("src/calc.ts", 6, total), ("src/calc.ts", 2, price)], js
     # A map outside the workspace is never read, and a source with a URL scheme stays compiled.
-    for js, error in (("escape.js", "EvalError"), ("packed.js", "URIError")):
+    for js, error in (("escape.js", "EvalError"), ("packed.js", "URIError"), ("packedsec.js", "Error")):
         err = services.trace_error(wid, _stack(root, js).replace("TypeError", error))
         assert [(f["file"], f["line"]) for f in err["frames"][1:]] == [
             (str(root / "dist" / js), 4), (str(root / "dist" / js), 3)
