@@ -106,12 +106,62 @@ def _overload_key(signature: str, name: str, symbol_id: str = "") -> object:
 
 
 def _one_spelling(t: str) -> str:
-    words = re.findall(r"&&|[&*]|[\w:]+(?:<[^&*]*>)?", t)
-    cv = sorted(w for w in words if w in {"const", "volatile"})
-    rest = [w for w in words if w not in {"const", "volatile"}]
-    if not any(w in {"&", "&&", "*"} for w in rest):
-        cv = []  # top-level const of a by-value parameter is not part of the function's type
-    return " ".join([*cv, *rest])
+    """One spelling of a parameter type, so a declaration and its definition compare equal:
+    ``const T&`` and ``T const&`` agree, spaces inside template arguments do not count, and the
+    top-level ``const`` or ``volatile`` (``const int``, ``char* const``), which is not part of the
+    function's type, is dropped. ``const char*`` and ``char* const`` stay different."""
+    words: list[str] = []
+    i = 0
+    while i < len(t):
+        c = t[i]
+        if c.isspace():
+            i += 1
+        elif t.startswith("&&", i):
+            words.append("&&")
+            i += 2
+        elif c in "&*":
+            words.append(c)
+            i += 1
+        else:
+            m = re.match(r"[\w:]+", t[i:])
+            j = i + (m.end() if m else 1)
+            if j < len(t) and t[j:].lstrip().startswith("<"):  # template arguments, kept whole
+                j = t.index("<", j)
+                depth, k = 0, j
+                while k < len(t):
+                    depth += {"<": 1, ">": -1}.get(t[k], 0)
+                    k += 1
+                    if depth == 0:
+                        break
+                words.append(t[i:j].strip() + _squeeze(t[j:k]))
+                i = k
+            else:
+                words.append(t[i:j])
+                i = j
+    # Segments between pointer and reference marks; each one's cv goes first, sorted.
+    parts: list[list[str]] = [[]]
+    marks: list[str] = []
+    for w in words:
+        if w in {"*", "&", "&&"}:
+            marks.append(w)
+            parts.append([])
+        else:
+            parts[-1].append(w)
+    if not marks or marks[-1] == "*":  # the cv of the outermost level is top-level
+        parts[-1] = [w for w in parts[-1] if w not in {"const", "volatile"}]
+    out: list[str] = []
+    for n, part in enumerate(parts):
+        cv = sorted(w for w in part if w in {"const", "volatile"})
+        out += [*cv, *(w for w in part if w not in {"const", "volatile"})]
+        if n < len(marks):
+            out.append(marks[n])
+    return " ".join(out)
+
+
+def _squeeze(text: str) -> str:
+    """Template arguments without spaces that do not separate two words."""
+    text = re.sub(r"\s+", " ", text)
+    return re.sub(r" ?([^\w ]) ?", r"\1", text)
 
 
 def _closing_paren(signature: str, name: str) -> int:
