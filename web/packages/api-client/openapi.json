@@ -115,6 +115,68 @@
         ],
         "type": "object"
       },
+      "AgentRunBlock": {
+        "properties": {
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "case_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inputs": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "max_rss_mb": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "symbol_id": {
+            "type": "string"
+          },
+          "timeout_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "symbol_id"
+        ],
+        "type": "object"
+      },
       "AgentRunOut": {
         "properties": {
           "approval_id": {
@@ -5395,6 +5457,55 @@
           }
         },
         "summary": "Decide Approval"
+      }
+    },
+    "/api/v1/ws/{ws}/blocks/agent-run": {
+      "post": {
+        "description": "An agent's block run under the folder's agent policy (ADR-58): off (policy_denied) until the\nuser turns it on with `codeithax policy FOLDER ask --tool run_block`; then started, refused\n(not_approved), or pending until the user allows it. `codeithax mcp` sends run_block here.",
+        "operationId": "agent_run_block_api_v1_ws__ws__blocks_agent_run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentRunBlock"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Agent Run Block"
       }
     },
     "/api/v1/ws/{ws}/blocks/cases": {

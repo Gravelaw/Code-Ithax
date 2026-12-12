@@ -9,9 +9,11 @@ ID: a case is one person's, and a renamed function leaves its cases under the ol
 
 from __future__ import annotations
 
+import ast
 import json
 import keyword
 import re
+import sys
 import uuid
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -89,6 +91,8 @@ def run(ws: Workspace, ctx: JobContext, symbol_id: str, given: dict[str, Any], l
     got = run_python_block(env.python, ws.root, block, lim, stop=ctx.cancelled)
     for key in ("stdout", "stderr"):  # kept in the job's result: redacted as a stored error is (ADR-50)
         got[key] = redact(got.get(key, ""))
+    if value := got.get("value"):  # a secret in what the function returned is hidden as in its output
+        got["value"] = _redacted_value(value)
     error = got.get("error")
     if error:
         got["error"] = error = {**error, "message": redact(error["message"]), "traceback": redact(error["traceback"])}
@@ -99,6 +103,18 @@ def run(ws: Workspace, ctx: JobContext, symbol_id: str, given: dict[str, Any], l
             out["error"] = {**error, "error_id": traced["id"], "repeated": traced["repeated"]}
         except CodeIthaxError:  # no frame to read: the result still has the traceback
             pass
+    return out
+
+
+def _redacted_value(value: dict[str, Any]) -> dict[str, Any]:
+    """The value with its repr redacted; its JSON is dropped when it holds anything redaction would hide,
+    so an export never writes a secret into a test (it then checks only that the call returns)."""
+    out = {**value, "repr": redact(value.get("repr", ""))}
+    if "json" in value:
+        text = json.dumps(value["json"])
+        if redact(text) != text:
+            del out["json"]
+            out["redacted"] = True
     return out
 
 
@@ -145,19 +161,35 @@ def _call_text(args: list[Any], kwargs: dict[str, Any]) -> str:
 
 def _shape(ws: Workspace, sym: SymbolRow) -> tuple[bool, bool, bool]:
     """Whether the definition is async, whether it is a static or class method, and whether it is a
-    property (read, not called), from its decorators and ``def`` line in the file now."""
-    lines = (ws.root / sym.path).read_text("utf-8", "replace").splitlines()
-    i = sym.start_line - 1
-    while i > 0 and lines[i - 1].strip().startswith("@"):  # decorators above the reported first line
-        i -= 1
-    head: list[str] = []
-    for line in lines[i:]:
-        head.append(line.strip())
-        if re.match(r"(async\s+)?def\b", line.strip()):
-            break
-    static = any(re.match(r"@(staticmethod|classmethod)\b", h) for h in head)
-    prop = any(re.match(r"@(\w+\.)*(property|cached_property)\b", h) for h in head)
-    return bool(head) and head[-1].startswith("async"), static, prop
+    property (read, not called): from the parsed ``def`` at the symbol's line in the file now and its
+    decorators, by name as written (``staticmethod``, ``classmethod``, ``property``, ``cached_property``,
+    plain or dotted)."""
+    try:
+        tree = ast.parse((ws.root / sym.path).read_bytes())
+    except (OSError, SyntaxError, ValueError) as e:
+        raise CodeIthaxError("bad_request", f"{sym.path} does not parse as Python now") from e
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) or node.name != sym.name:
+            continue
+        if not sym.start_line <= node.lineno <= sym.end_line:  # the def line, after any decorator lines
+            continue
+        names = {_decorator_name(d) for d in node.decorator_list}
+        static = bool(names & {"staticmethod", "classmethod"})
+        prop = bool(names & {"property", "cached_property"})
+        return isinstance(node, ast.AsyncFunctionDef), static, prop
+    raise CodeIthaxError(
+        "conflict", f"{sym.qualname} is no longer at lines {sym.start_line}-{sym.end_line}; index again"
+    )
+
+
+def _decorator_name(d: ast.expr) -> str:
+    """The last name of a decorator: ``functools.cached_property`` and ``cached_property()`` give
+    ``cached_property``."""
+    if isinstance(d, ast.Call):
+        d = d.func
+    if isinstance(d, ast.Attribute):
+        return d.attr
+    return d.id if isinstance(d, ast.Name) else ""
 
 
 def _expected(ws: Workspace, case: dict[str, Any], job_id: str) -> dict[str, Any]:
@@ -181,6 +213,9 @@ def export_case(ws: Workspace, case_id: str, job_id: str | None, path: str | Non
     case = get_case(ws, case_id)
     sym, method = target(ws, case["symbol_id"])
     module, _ = module_of(ws.root / sym.path)
+    if module.split(".")[0] in sys.stdlib_module_names:  # the test's import would get the standard module
+        raise CodeIthaxError("bad_request", f"module {module} has a standard library name; a test cannot import it")
+    inputs(case["inputs"])  # a case stored before NaN was refused has no literal to write
     top, *rest = sym.qualname.split(".")
     is_async, static, prop = _shape(ws, sym)
     given = case["inputs"]
@@ -196,7 +231,7 @@ def export_case(ws: Workspace, case_id: str, job_id: str | None, path: str | Non
     if is_async:
         call = f"asyncio.run({call})"
     expect = _expected(ws, case, job_id) if job_id else {}
-    slug = re.sub(r"\W+", "_", case["name"].lower()).strip("_") or "case"
+    slug = re.sub(r"[^a-z0-9]+", "_", case["name"].lower()).strip("_") or "case"  # ASCII: always a name
     imports = (["import asyncio"] if is_async else []) + (["import pytest"] if "raises" in expect else [])
     lines = [f"# Made by Code-Ithax from the block case {case['name']!r} of {sym.id!r}.", ""]
     lines += [*imports, ""] if imports else []

@@ -173,10 +173,12 @@ combined graph and code view in the browser app (ADPT-06, #97).
 11. Done (#216): Phase 4's Python block runs (RUN-01, RUN-03, ADR-57): a harness in the project's
     interpreter, JSON inputs, limits, `POST /blocks/run` as a job, saved cases; a raised traceback is
     traced with source `block`, which closes Phase 3's error tracing.
-12. In review: a case turned into a pytest file (RUN-02, ADR-57 addendum), with the #216 minors
-    (stdlib-named modules, failing `__str__`, property phase, lingering processes, redacted results,
-    TRACE-01 row, limits as built). Next: MCP `run_block` (off by default), then the JavaScript and
-    TypeScript runner.
+12. Done (#217): a case turned into a pytest file (RUN-02, ADR-57 addendum), with the #216 minors.
+13. In review: MCP `run_block` (ADR-58): off until the user turns it on per folder with `codeithax
+    policy FOLDER ask|allow --tool run_block`, then under the agent policy (`POST /blocks/agent-run`);
+    with the #217 minors (decorators read from the parsed file, a returned secret redacted and never
+    exported, standard-library module names and stored NaN cases refused, ASCII test names). Next: the
+    JavaScript and TypeScript runner.
 
 **Frontend lane** (restarted by the owner)
 
@@ -397,7 +399,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [ ] On-demand LSP lookup (clangd, pyright, tsserver) for single symbols
 
-- [ ] MCP: run_block (off by default), resources and prompts
+- [ ] MCP: run_block (off by default; done, ADR-58), resources and prompts
 
 - [ ] LLM summaries on request: provider settings (subscription through MCP sampling or VS Code, own API key, or local model), context builder, README and module drafts with review, get_summary_context and save_summary MCP tools
 

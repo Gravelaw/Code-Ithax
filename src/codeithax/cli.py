@@ -322,7 +322,9 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("command", nargs=argparse.REMAINDER, help="after set: -- PROGRAM ARGS")
     b.set_defaults(fn=cmd_build)
 
-    po = sub.add_parser("policy", help="set what agents over MCP may do in a folder: allow, ask (default) or deny")
+    po = sub.add_parser(
+        "policy", help="set what agents over MCP may do in a folder: allow, ask or deny (default ask; run_block deny)"
+    )
     po.add_argument("folder")
     po.add_argument("choice", nargs="?", choices=["allow", "ask", "deny", "default"], help="omit to show")
     po.add_argument("--tool", default="run_tests", choices=list(GATED_TOOLS), help="the gated tool (default run_tests)")

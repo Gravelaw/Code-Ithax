@@ -1939,3 +1939,41 @@ history is slow, so it cannot be redone on every request, and it must not run th
   A value carries `json` only when it is made of JSON's own types (lists, dicts with string keys,
   strings, numbers, booleans, None), so a tuple or an int-keyed dict, which would read back as something
   else, is never checked by an export; inputs with NaN or Infinity are refused, having no literal.
+
+## ADR-58 Agents run blocks over MCP only once the user turns run_block on for a folder
+
+- Status: accepted (2026-12-12). Builds on ADR-37 (agent policy and approvals) and ADR-57 (block runs)
+  (RUN-01; spec: MCP tools, "A run_block tool ... is off by default. Users turn it on per workspace").
+- Problem: `run_block` lets an agent call any function of the project with any JSON arguments. That is
+  more than `run_tests`, which runs only tests the project already has, so the spec asks for it to be off
+  unless the user turns it on, and the gate must be one an agent cannot open.
+- Decision:
+  - `run_block` is the third gated tool of ADR-37, with its own default: `deny`. The policy file keeps a
+    per-tool default (`DEFAULTS`); `run_tests` and `add_note` stay `ask`. The user turns it on with
+    `codeithax policy FOLDER ask|allow --tool run_block`, which covers the folders inside, and `default`
+    turns it off again. Nothing over REST or MCP changes it.
+  - When off, the call is refused (`policy_denied`, logged) before its arguments or the workspace's
+    trust are looked at. Once on, the workspace must be trusted (ADR-18), and the arguments are checked
+    as `POST /blocks/run` checks them before the user is asked.
+  - The request the user sees and allows is the exact call: the symbol, the inputs (a case's filled in,
+    so the user sees what runs, and a later edit of the case does not change it) and both limits. An
+    approval answers only a call that asks exactly that, once; the inputs and limits stored with it are
+    what runs. A start that fails gives the approval back unless the block is gone or refused
+    (`not_found`, `bad_request`), as for `run_tests`.
+  - It starts the same `blocks.run` job as the UI, tagged `started_by=agent`; the agent reads the value,
+    output and traceback with `job_status`. REST: `POST /blocks/agent-run`, where `codeithax mcp` over
+    stdio sends it. Saving, deleting or exporting cases stays off MCP.
+- Consequences: an agent cannot call project functions at all until the user acts on the command line,
+  and then, by default, not without the user's yes per call. The approvals prompt in the UI shows the
+  tool and its arguments as it does for `run_tests`; showing the symbol and inputs in a friendlier form
+  is the frontend's. Rules out: `run_block` on by default or turned on from the UI or over REST, and an
+  approval that covers a symbol for any inputs. The ADR-37 limits hold: a holder of the session token can
+  call `POST /blocks/run` directly.
+- Addendum (#217 minors, export): the decorators that decide how an export calls a block (async,
+  static or class method, property) are read from the file parsed with `ast`, at the def within the
+  symbol's lines, by their last name (`functools.cached_property` and a parenthesized `@(staticmethod)`
+  too). A returned value's repr is redacted, and its JSON is dropped (`redacted: true`) when redaction
+  would change it, so an export never writes a secret and then checks only that the call returns. An
+  export refuses a module whose top name is a standard library module's (the test would import the
+  standard one) and a stored case with NaN or Infinity; test names from a case's name keep ASCII letters
+  and digits only.

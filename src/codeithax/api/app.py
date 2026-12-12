@@ -137,6 +137,15 @@ class AgentRunTests(BaseModel):
     approval_id: str | None = None
 
 
+class AgentRunBlock(BaseModel):
+    symbol_id: str
+    inputs: dict[str, Any] | None = None
+    case_id: str | None = None
+    timeout_s: float | None = None
+    max_rss_mb: int | None = None
+    approval_id: str | None = None
+
+
 class AgentAddNote(BaseModel):
     symbol_id: str
     body: str
@@ -292,6 +301,16 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         return await call(
             services.agent_run_tests, ws, body.test_ids, body.symbol_id, body.with_coverage, body.approval_id
         )
+
+    @app.post("/api/v1/ws/{ws}/blocks/agent-run", response_model=m.AgentRunOut, response_model_exclude_none=True)
+    async def agent_run_block(ws: str, body: AgentRunBlock) -> dict[str, Any]:
+        """An agent's block run under the folder's agent policy (ADR-58): off (policy_denied) until the
+        user turns it on with `codeithax policy FOLDER ask --tool run_block`; then started, refused
+        (not_approved), or pending until the user allows it. `codeithax mcp` sends run_block here."""
+        return await call(
+            services.agent_run_block, ws, body.symbol_id, body.inputs, body.case_id, body.timeout_s,
+            body.max_rss_mb, body.approval_id,
+        )  # fmt: skip
 
     @app.post("/api/v1/ws/{ws}/notes/agent-add", response_model=m.AgentNoteOut, response_model_exclude_none=True)
     async def agent_add_note(ws: str, body: AgentAddNote) -> dict[str, Any]:
