@@ -12,6 +12,7 @@ from __future__ import annotations
 import ast
 import json
 import keyword
+import os
 import re
 import shutil
 import sys
@@ -21,7 +22,7 @@ from typing import Any
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.logging import redact
-from codeithax.runner.blocks import PyBlock, module_of, run_js_block, run_python_block
+from codeithax.runner.blocks import PyBlock, module_of, run_js_block, run_js_block_in_runner, run_python_block
 from codeithax.runner.cpp_blocks import CppBlock, parameters, run_cpp_block
 from codeithax.runner.cpp_blocks import literal as cpp_literal
 from codeithax.runner.jobs import JobContext, JobFailed
@@ -30,6 +31,8 @@ from codeithax.services import errors as errors_service
 from codeithax.services.testing import NO_PYTHON, _check_trust
 from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import SymbolRow, now
+from codeithax.tests_sub.js.common import RunnerMissing, bin_argv, uses
+from codeithax.tests_sub.js.runners import Jest, Vitest
 from codeithax.tests_sub.python_env import find_python
 
 TIMEOUT_S, MAX_TIMEOUT_S = 10.0, 600.0
@@ -39,7 +42,7 @@ MAX_NAME = 200
 _PARTS = {"args": list, "kwargs": dict, "init_args": list, "init_kwargs": dict}
 #: The files a block can run from, by symbol language (ADR-57, ADR-59).
 SUFFIXES = {
-    "py": (".py",), "js": (".js", ".mjs", ".cjs"), "ts": (".ts", ".mts", ".cts"),
+    "py": (".py",), "js": (".js", ".mjs", ".cjs", ".jsx"), "ts": (".ts", ".mts", ".cts", ".tsx"),
     "cpp": (".cpp", ".cc", ".cxx", ".c++"),
 }  # fmt: skip
 NO_NODE = "no Node.js found on PATH: install Node 22.6 or later to run JavaScript and TypeScript blocks"
@@ -50,8 +53,10 @@ def target(ws: Workspace, symbol_id: str) -> tuple[SymbolRow, bool]:
     sym = ws.store.get_symbol(symbol_id)
     if sym is None:
         raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
-    if sym.path.endswith(".tsx"):
-        raise CodeIthaxError("bad_request", "a .tsx file needs a build to run; run a block in a .ts or .js file")
+    if sym.path.endswith((".tsx", ".jsx")) and js_runner(ws, ws.root / sym.path) is None:
+        raise CodeIthaxError(
+            "bad_request", "a .tsx or .jsx file runs in the project's Vitest or Jest, and this project has neither"
+        )
     if sym.kind not in {"function", "method"} or not sym.path.endswith(SUFFIXES.get(sym.lang, ())):
         raise CodeIthaxError(
             "bad_request", "only a Python, JavaScript, TypeScript or C++ function or method can run as a block"
@@ -75,6 +80,24 @@ def target(ws: Workspace, symbol_id: str) -> tuple[SymbolRow, bool]:
     if owner is not None and owner.kind != "module":
         raise CodeIthaxError("bad_request", "a function defined inside another function cannot be reached to run")
     return sym, sym.kind == "method"
+
+
+#: Suffixes that run in Node even in a Jest project (ADR-64): Jest's default file patterns leave out
+#: their scratch tests, and it loads ES modules only behind a Node flag.
+JEST_IN_NODE = (".mjs", ".cjs", ".mts", ".cts")
+
+
+def js_runner(ws: Workspace, file: Path) -> tuple[str, Path] | None:
+    """The project's own test runner that a JavaScript or TypeScript block runs in (ADR-64): Vitest or
+    Jest, named by the nearest package.json or config file from the block's folder up to the workspace
+    root, with the folder that names it. None when there is neither: the block then runs in Node."""
+    for d in [file.parent, *file.parent.parents]:
+        if not d.is_relative_to(ws.root):
+            break
+        for runner in (Vitest, Jest):
+            if uses(d, runner.package, runner.configs):
+                return runner.framework, d
+    return None
 
 
 def _overloads(ws: Workspace, sym: SymbolRow, qualname: str) -> tuple[bool, bool]:
@@ -106,12 +129,62 @@ def _overload_key(signature: str, name: str, symbol_id: str = "") -> object:
 
 
 def _one_spelling(t: str) -> str:
-    words = re.findall(r"&&|[&*]|[\w:]+(?:<[^&*]*>)?", t)
-    cv = sorted(w for w in words if w in {"const", "volatile"})
-    rest = [w for w in words if w not in {"const", "volatile"}]
-    if not any(w in {"&", "&&", "*"} for w in rest):
-        cv = []  # top-level const of a by-value parameter is not part of the function's type
-    return " ".join([*cv, *rest])
+    """One spelling of a parameter type, so a declaration and its definition compare equal:
+    ``const T&`` and ``T const&`` agree, spaces inside template arguments do not count, and the
+    top-level ``const`` or ``volatile`` (``const int``, ``char* const``), which is not part of the
+    function's type, is dropped. ``const char*`` and ``char* const`` stay different."""
+    words: list[str] = []
+    i = 0
+    while i < len(t):
+        c = t[i]
+        if c.isspace():
+            i += 1
+        elif t.startswith("&&", i):
+            words.append("&&")
+            i += 2
+        elif c in "&*":
+            words.append(c)
+            i += 1
+        else:
+            m = re.match(r"[\w:]+", t[i:])
+            j = i + (m.end() if m else 1)
+            if j < len(t) and t[j:].lstrip().startswith("<"):  # template arguments, kept whole
+                j = t.index("<", j)
+                depth, k = 0, j
+                while k < len(t):
+                    depth += {"<": 1, ">": -1}.get(t[k], 0)
+                    k += 1
+                    if depth == 0:
+                        break
+                words.append(t[i:j].strip() + _squeeze(t[j:k]))
+                i = k
+            else:
+                words.append(t[i:j])
+                i = j
+    # Segments between pointer and reference marks; each one's cv goes first, sorted.
+    parts: list[list[str]] = [[]]
+    marks: list[str] = []
+    for w in words:
+        if w in {"*", "&", "&&"}:
+            marks.append(w)
+            parts.append([])
+        else:
+            parts[-1].append(w)
+    if not marks or marks[-1] == "*":  # the cv of the outermost level is top-level
+        parts[-1] = [w for w in parts[-1] if w not in {"const", "volatile"}]
+    out: list[str] = []
+    for n, part in enumerate(parts):
+        cv = sorted(w for w in part if w in {"const", "volatile"})
+        out += [*cv, *(w for w in part if w not in {"const", "volatile"})]
+        if n < len(marks):
+            out.append(marks[n])
+    return " ".join(out)
+
+
+def _squeeze(text: str) -> str:
+    """Template arguments without spaces that do not separate two words."""
+    text = re.sub(r"\s+", " ", text)
+    return re.sub(r" ?([^\w ]) ?", r"\1", text)
 
 
 def _closing_paren(signature: str, name: str) -> int:
@@ -229,9 +302,21 @@ def run(ws: Workspace, ctx: JobContext, symbol_id: str, given: dict[str, Any], l
         node = shutil.which("node", path=safe_env().get("PATH"))
         if node is None:
             raise JobFailed(NO_NODE, "environment")
-        runtime = {"node": node}
+        found = js_runner(ws, block.file)
+        if found and found[0] == "jest" and block.file.suffix in JEST_IN_NODE:
+            found = None  # Jest's default patterns never take a `.test.mjs` scratch test, nor load one
+        runtime = {"node": node, "runner": found[0] if found else "node"}
         try:
-            got = run_js_block(node, ws.root, block, lim, stop=ctx.cancelled)
+            if found:
+                framework, project = found
+                head = bin_argv(project, framework, ws.root)
+                got = run_js_block_in_runner(
+                    [node, *head[1:]], framework, project, block, lim, _bin_path(project, ws.root), ctx.cancelled
+                )
+            else:
+                got = run_js_block(node, ws.root, block, lim, stop=ctx.cancelled)
+        except RunnerMissing as e:
+            raise JobFailed(str(e), "environment") from e
         except ValueError as e:  # TypeScript on a Node without type stripping
             raise JobFailed(str(e), "environment") from e
     for key in ("stdout", "stderr"):  # kept in the job's result: redacted as a stored error is (ADR-50)
@@ -249,6 +334,15 @@ def run(ws: Workspace, ctx: JobContext, symbol_id: str, given: dict[str, Any], l
         except CodeIthaxError:  # no frame to read: the result still has the traceback
             pass
     return out
+
+
+def _bin_path(project: Path, top: Path) -> dict[str, str]:
+    """PATH with the project's node_modules/.bin folders first, nearest first, as a test run has it, so
+    a runner that starts tools by name finds the project's copies (TEST-08)."""
+    found = [d / "node_modules" / ".bin" for d in [project, *project.parents] if d.is_relative_to(top)]
+    path = [str(b) for b in found if b.is_dir()]
+    rest = safe_env().get("PATH")
+    return {"PATH": os.pathsep.join([*path, *([rest] if rest else [])])}
 
 
 def _redacted_value(value: dict[str, Any]) -> dict[str, Any]:

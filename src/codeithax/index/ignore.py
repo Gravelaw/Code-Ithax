@@ -1,5 +1,5 @@
-"""Which files the index leaves out: built-in folders, dot folders, `.gitignore` files at any depth and
-the root `.codeithaxignore`."""
+"""Which files the index leaves out: built-in folders, dot folders, a block run's scratch tests,
+`.gitignore` files at any depth and the root `.codeithaxignore`."""
 
 from __future__ import annotations
 
@@ -29,6 +29,9 @@ ALWAYS_SKIP = frozenset(
     }
 )
 IGNORE_FILES = (".gitignore", ".codeithaxignore")
+# In the name of the scratch test a block run writes beside its file for a moment (ADR-64,
+# runner.blocks.SCRATCH_MARK): never indexed, so a watcher never sees it come and go.
+BLOCK_SCRATCH = ".codeithax-block-"
 
 
 class IgnoreRules:
@@ -60,6 +63,8 @@ class IgnoreRules:
         parts = rel.split("/")
         name = parts[-1]
         if is_dir and (name in ALWAYS_SKIP or name.startswith(".")):
+            return True
+        if not is_dir and BLOCK_SCRATCH in name:
             return True
         result = False
         for depth in range(len(parts)):

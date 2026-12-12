@@ -1,0 +1,1 @@
+{ "compilerOptions": { "jsx": "react", "module": "commonjs", "target": "es2020", "strict": true, "esModuleInterop": true, "paths": { "@/*": ["./src/*"] } } }

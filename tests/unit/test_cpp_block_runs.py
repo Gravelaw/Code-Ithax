@@ -317,6 +317,12 @@ def test_stub_parts() -> None:
     assert key("int f(char const* s)", "f") == key("int f(const char* s)", "f") != key("int f(char* s)", "f")
     assert key("int p()", "p") != key("int p() const", "p")
     assert key("int v(int, ...)", "v", "cpp:a.hpp:v#92cf") == key("int v(int n, ...)", "v", "cpp:a.cpp:v#92cf")
+    # #236 review: top-level cv only, and spaces inside template arguments do not count
+    assert key("int f(char* const s)", "f") == key("int f(char* s)", "f") != key("int f(const char* s)", "f")
+    assert key("int f(const char* const s)", "f") == key("int f(const char* s)", "f")
+    assert key("int f(const std::vector<int*> v)", "f") == key("int f(std::vector<int*> v)", "f")
+    assert key("int f(std::map<int, int> m)", "f") == key("int f(std::map<int,int> m)", "f")
+    assert key("int f(const K&& k)", "f") == key("int f(K const&& k)", "f") != key("int f(K&& k)", "f")
     lit = cpp_blocks.literal
     assert lit([1, "a", True, None, 2.5]) == '{1, "a", true, nullptr, 2.5}'
     assert lit('q"\\?\n😀') == '"q\\"\\\\\\?\\012😀"'
