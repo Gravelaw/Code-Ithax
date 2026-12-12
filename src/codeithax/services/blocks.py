@@ -13,6 +13,7 @@ import ast
 import json
 import keyword
 import re
+import shutil
 import sys
 import uuid
 from pathlib import Path, PurePosixPath
@@ -20,9 +21,9 @@ from typing import Any
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.logging import redact
-from codeithax.runner.blocks import PyBlock, module_of, run_python_block
+from codeithax.runner.blocks import PyBlock, module_of, run_js_block, run_python_block
 from codeithax.runner.jobs import JobContext, JobFailed
-from codeithax.runner.limits import Limits
+from codeithax.runner.limits import Limits, safe_env
 from codeithax.services import errors as errors_service
 from codeithax.services.testing import NO_PYTHON, _check_trust
 from codeithax.services.workspaces import Workspace
@@ -34,6 +35,9 @@ MEMORY_MB, MAX_MEMORY_MB = 512, 8192
 MAX_INPUTS = 64_000  # characters of a block's inputs as JSON
 MAX_NAME = 200
 _PARTS = {"args": list, "kwargs": dict, "init_args": list, "init_kwargs": dict}
+#: The files a block can run from, by symbol language (ADR-57, ADR-59).
+SUFFIXES = {"py": (".py",), "js": (".js", ".mjs", ".cjs"), "ts": (".ts", ".mts", ".cts")}
+NO_NODE = "no Node.js found on PATH: install Node 22.6 or later to run JavaScript and TypeScript blocks"
 
 
 def target(ws: Workspace, symbol_id: str) -> tuple[SymbolRow, bool]:
@@ -41,8 +45,12 @@ def target(ws: Workspace, symbol_id: str) -> tuple[SymbolRow, bool]:
     sym = ws.store.get_symbol(symbol_id)
     if sym is None:
         raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
-    if sym.lang != "py" or sym.kind not in {"function", "method"} or not sym.path.endswith(".py"):
-        raise CodeIthaxError("bad_request", "only a Python function or method in a .py file can run as a block")
+    if sym.path.endswith(".tsx"):
+        raise CodeIthaxError("bad_request", "a .tsx file needs a build to run; run a block in a .ts or .js file")
+    if sym.kind not in {"function", "method"} or not sym.path.endswith(SUFFIXES.get(sym.lang, ())):
+        raise CodeIthaxError(
+            "bad_request", "only a Python, JavaScript or TypeScript function or method can run as a block"
+        )
     owner = ws.store.get_symbol(sym.parent_id) if sym.parent_id else None
     while owner is not None and owner.kind == "class":
         owner = ws.store.get_symbol(owner.parent_id) if owner.parent_id else None
@@ -68,6 +76,13 @@ def inputs(given: dict[str, Any] | None) -> dict[str, Any]:
     return {k: given[k] for k in _PARTS if k in given}
 
 
+def check(ws: Workspace, symbol_id: str, given: dict[str, Any]) -> None:
+    """The symbol can run as a block with these inputs: JavaScript has no keyword arguments."""
+    sym, _ = target(ws, symbol_id)
+    if sym.lang != "py" and (given.get("kwargs") or given.get("init_kwargs")):
+        raise CodeIthaxError("bad_request", "JavaScript and TypeScript take no kwargs or init_kwargs; use args")
+
+
 def limits(timeout_s: float | None, max_rss_mb: int | None) -> Limits:
     """A run's limits (RUN-03): 10 s and 512 MB unless the request asks for others, up to the caps."""
     t = TIMEOUT_S if timeout_s is None else timeout_s
@@ -84,11 +99,22 @@ def run(ws: Workspace, ctx: JobContext, symbol_id: str, given: dict[str, Any], l
     index may have changed since the run was asked for."""
     _check_trust(ws)
     sym, method = target(ws, symbol_id)
-    env = find_python(ws.root)
-    if env is None:
-        raise JobFailed(NO_PYTHON, "environment")
     block = PyBlock(ws.root / sym.path, sym.qualname, method, **given)
-    got = run_python_block(env.python, ws.root, block, lim, stop=ctx.cancelled)
+    if sym.lang == "py":
+        env = find_python(ws.root)
+        if env is None:
+            raise JobFailed(NO_PYTHON, "environment")
+        runtime = {"python": str(env.python)}
+        got = run_python_block(env.python, ws.root, block, lim, stop=ctx.cancelled)
+    else:
+        node = shutil.which("node", path=safe_env().get("PATH"))
+        if node is None:
+            raise JobFailed(NO_NODE, "environment")
+        runtime = {"node": node}
+        try:
+            got = run_js_block(node, ws.root, block, lim, stop=ctx.cancelled)
+        except ValueError as e:  # TypeScript on a Node without type stripping
+            raise JobFailed(str(e), "environment") from e
     for key in ("stdout", "stderr"):  # kept in the job's result: redacted as a stored error is (ADR-50)
         got[key] = redact(got.get(key, ""))
     if value := got.get("value"):  # a secret in what the function returned is hidden as in its output
@@ -96,7 +122,7 @@ def run(ws: Workspace, ctx: JobContext, symbol_id: str, given: dict[str, Any], l
     error = got.get("error")
     if error:
         got["error"] = error = {**error, "message": redact(error["message"]), "traceback": redact(error["traceback"])}
-    out: dict[str, Any] = {"symbol_id": symbol_id, "inputs": given, "python": str(env.python), **got}
+    out: dict[str, Any] = {"symbol_id": symbol_id, "inputs": given, **runtime, **got}
     if error and error.get("traceback"):
         try:
             traced = errors_service.trace(ws, error["traceback"], "block")
@@ -125,12 +151,13 @@ def listing(ws: Workspace, symbol_id: str) -> dict[str, Any]:
 
 def add_case(ws: Workspace, symbol_id: str, name: str, given: dict[str, Any] | None) -> dict[str, Any]:
     """A named set of inputs for a block (RUN-02)."""
-    target(ws, symbol_id)
+    stored = inputs(given)
+    check(ws, symbol_id, stored)
     name = name.strip()
     if not name or len(name) > MAX_NAME:
         raise CodeIthaxError("bad_request", f"a case needs a name of at most {MAX_NAME} characters")
     case_id = uuid.uuid4().hex
-    ws.store.add_block_case(case_id, symbol_id, name, inputs(given), now())
+    ws.store.add_block_case(case_id, symbol_id, name, stored, now())
     return get_case(ws, case_id)
 
 
@@ -213,6 +240,8 @@ def export_case(ws: Workspace, case_id: str, job_id: str | None, path: str | Non
     that the call returns. Written into the project when ``write``, never over a file."""
     case = get_case(ws, case_id)
     sym, method = target(ws, case["symbol_id"])
+    if sym.lang != "py":
+        raise CodeIthaxError("bad_request", "only a Python case turns into a test file so far (pytest)")
     module, _ = module_of(ws.root / sym.path)
     if module.split(".")[0] in sys.stdlib_module_names:  # the test's import would get the standard module
         raise CodeIthaxError("bad_request", f"module {module} has a standard library name; a test cannot import it")

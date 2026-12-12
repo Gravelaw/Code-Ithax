@@ -174,11 +174,13 @@ combined graph and code view in the browser app (ADPT-06, #97).
     interpreter, JSON inputs, limits, `POST /blocks/run` as a job, saved cases; a raised traceback is
     traced with source `block`, which closes Phase 3's error tracing.
 12. Done (#217): a case turned into a pytest file (RUN-02, ADR-57 addendum), with the #216 minors.
-13. In review: MCP `run_block` (ADR-58): off until the user turns it on per folder with `codeithax
-    policy FOLDER ask|allow --tool run_block`, then under the agent policy (`POST /blocks/agent-run`);
-    with the #217 minors (decorators read from the parsed file, a returned secret redacted and never
-    exported, standard-library module names and stored NaN cases refused, ASCII test names). Next: the
-    JavaScript and TypeScript runner.
+13. Done (#220): MCP `run_block` (ADR-58), off until the user turns it on per folder, with the #217
+    minors.
+14. In review: JavaScript and TypeScript blocks in Node (RUN-01, RUN-03, ADR-59): a harness loads the
+    file with `import()`, calls the exported function or method with JSON `args`, and returns the
+    value, output and V8 stack (traced as a block error); TypeScript through Node's type stripping; with
+    the #220 minors. Next: the project's runner route (Vitest or Jest scratch test) for `.tsx`, browser
+    code and TypeScript that needs a transform, then the C++ block runner (RUN-04).
 
 **Frontend lane** (restarted by the owner)
 
@@ -393,7 +395,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] Python block harness; saved input cases; export a case as a test (ADR-57 and its addendum)
 
-- [ ] JS and TS block runner through a generated scratch test
+- [ ] *In progress.* JS and TS block runner. Done: plain Node for `.js`, `.mjs`, `.cjs` and type-stripped `.ts` (ADR-59). Open: a generated scratch test for the project's runner (Vitest or Jest) for `.tsx`, DOM code and TypeScript that needs a transform
 
 - [ ] C++ block runner through a generated GoogleTest or Catch2 stub target
 

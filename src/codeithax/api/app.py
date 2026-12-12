@@ -266,8 +266,9 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
 
     @app.post("/api/v1/ws/{ws}/blocks/run")
     async def run_block(ws: str, body: BlockRun, started_by: str = "user") -> dict[str, Any]:
-        """Call one Python function or method with JSON inputs, or a saved case's, as a blocks.run job
-        (trusted workspaces only, RUN-01, RUN-03); the job's result has the value, output and traceback."""
+        """Call one Python, JavaScript or TypeScript function or method with JSON inputs, or a saved
+        case's, as a blocks.run job (trusted workspaces only, RUN-01, RUN-03, ADR-59); the job's result
+        has the value, output and traceback."""
         return await call(
             services.start_block_run, ws, body.symbol_id, body.inputs, body.case_id, body.timeout_s,
             body.max_rss_mb, started_by,
