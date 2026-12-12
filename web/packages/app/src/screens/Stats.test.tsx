@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
 import { ApiContext } from "../api.tsx";
 import { HEALTH_LIMIT, HealthStats } from "./HealthStats.tsx";
+import { HOTSPOT_LIMIT } from "./HotspotStats.tsx";
 import { shareSeries } from "./Stats.tsx";
 import { sparkPath, TREND_LIMIT } from "./StatsTrend.tsx";
 import { TestStats } from "./TestStats.tsx";
@@ -90,6 +91,27 @@ function setup(trend: unknown = TREND) {
           ],
         };
       if (url.pathname === "/api/v1/ws/w1/stats/trend") return trend;
+      if (url.pathname === "/api/v1/ws/w1/history/walk") return { job_id: "walk1" };
+      if (url.pathname === "/api/v1/ws/w1/jobs/walk1") return { id: "walk1", type: "history.walk", state: "done" };
+      if (url.pathname === "/api/v1/ws/w1/history/hotspots") {
+        const prefix = url.searchParams.get("prefix") ?? "";
+        const commits = Number(url.searchParams.get("commits"));
+        if (prefix === "unread") return { walked: 0, commits, total: 0, items: [] };
+        if (prefix === "broken") return "500";
+        if (prefix === "docs") return { walked: 80, commits, total: 0, items: [] };
+        const hot = (name: string, changes: number, lines: number) => ({
+          symbol_id: `py:app/a.py:${name}`,
+          kind: "function",
+          path: "app/a.py",
+          start_line: 4,
+          lines,
+          changes,
+          churn: changes * 3,
+          last_changed: "2026-12-10T12:00:00+00:00",
+          score: changes * lines,
+        });
+        return { walked: 80, commits, total: 25, items: [hot("parse", 6, 40), hot("Shape.area", 2, 10)] };
+      }
       if (url.pathname === "/api/v1/ws/w1/stats/health") {
         const prefix = url.searchParams.get("prefix") ?? "";
         if (prefix === "broken") return "500";
@@ -404,6 +426,55 @@ describe("project stats", () => {
     await user.clear(field);
     await user.type(field, "broken{Enter}");
     expect(await within(block).findByText(/Could not load the health counts\./)).toBeTruthy();
+  });
+
+  it("lists hotspots: changes in the window times lines now, highest first (HIST-05)", async () => {
+    const user = userEvent.setup();
+    const { requests, history } = setup();
+    const block = await screen.findByRole("region", { name: "Hotspots" });
+    const table = await within(block).findByRole("table");
+    expect(
+      within(table)
+        .getAllByRole("row")
+        .map((r) => [...r.querySelectorAll("th, td")].map((c) => c.textContent)),
+    ).toEqual([
+      ["Symbol", "File", "Changes", "Lines", "Churn", "Last changed", "Score"],
+      ["parse", "app/a.py:4", "6", "40", "18", "2026-12-10", "240"],
+      ["Shape.area", "app/a.py:4", "2", "10", "6", "2026-12-10", "20"],
+    ]);
+    // The window is cut to the commits read so far.
+    expect(within(block).getByText(/^Score: changes in the latest 80 commits read times lines now/)).toBeTruthy();
+    expect(within(block).getByText("and 23 more")).toBeTruthy();
+    const asked = () => requests.filter((u) => u.pathname.endsWith("/history/hotspots"));
+    expect(asked()[0]?.searchParams.get("limit")).toBe(String(HOTSPOT_LIMIT));
+    expect(asked()[0]?.searchParams.get("commits")).toBe("500");
+    await user.selectOptions(within(block).getByRole("combobox", { name: /Over the latest/ }), "2000");
+    await waitFor(() => expect(asked().at(-1)?.searchParams.get("commits")).toBe("2000"));
+    await user.click(within(block).getByRole("button", { name: "parse" }));
+    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
+    expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:app/a.py:parse");
+  });
+
+  it("offers to read the git history before any hotspot, and says when a folder has none", async () => {
+    const user = userEvent.setup();
+    const { requests } = setup();
+    const block = await screen.findByRole("region", { name: "Hotspots" });
+    const field = within(block).getByRole("searchbox", { name: "Folder or file" });
+    await user.type(field, "docs{Enter}");
+    expect(await within(block).findByText("No symbol under docs changed in the latest 80 commits read.")).toBeTruthy();
+    await user.clear(field);
+    await user.type(field, "unread{Enter}");
+    expect(await within(block).findByText(/The git history has not been read yet/)).toBeTruthy();
+    // Once the read ends, the hotspots are asked for again.
+    const before = requests.filter((u) => u.searchParams.get("prefix") === "unread").length;
+    await user.click(within(block).getByRole("button", { name: "Read the git history" }));
+    await waitFor(() => expect(requests.some((u) => u.pathname === "/api/v1/ws/w1/history/walk")).toBe(true));
+    await waitFor(() =>
+      expect(requests.filter((u) => u.searchParams.get("prefix") === "unread").length).toBeGreaterThan(before),
+    );
+    await user.clear(field);
+    await user.type(field, "broken{Enter}");
+    expect(await within(block).findByText(/Could not load the hotspots\./)).toBeTruthy();
   });
 
   it("breaks a trend line where a value is missing", () => {

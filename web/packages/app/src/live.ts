@@ -159,6 +159,8 @@ export function applyEvent(
       // Uncommitted changes and diffs are read from the files again (ADR-54).
       "uncommitted",
       "symbol-diff",
+      // A hotspot's score counts its lines now (ADR-55).
+      "hotspots",
       "error-suspects",
       "error-graph",
     ])
@@ -239,6 +241,8 @@ export function applyEvent(
         "test-gaps",
         "test-unreached",
         "history",
+        // A history walk adds commits to the window (ADR-55).
+        "hotspots",
         "test-summary",
         "tests-flaky",
         "test-history",

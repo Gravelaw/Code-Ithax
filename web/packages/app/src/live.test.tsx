@@ -212,6 +212,7 @@ describe("job end", () => {
       ["test-gaps", "w1", ""],
       ["test-unreached", "w1", ""],
       ["history", "w1", "py:a.py:f"],
+      ["hotspots", "w1", "", 500],
       ["test-summary", "w1", ""],
       ["tests-flaky", "w1"],
       ["test-history", "w1", "pytest:t.py::test_f"],
@@ -285,6 +286,7 @@ describe("index pass", () => {
       // Uncommitted changes and symbol diffs are read from the files again (ADR-54).
       ["uncommitted", "w1", ""],
       ["symbol-diff", "w1", "py:a.py:f", "HEAD"],
+      ["hotspots", "w1", "", 500],
       // Suspects are ranked from the index (TRACE-05).
       ["error-suspects", "w1", "e1", 20],
       ["error-graph", "w1", "e1"],
