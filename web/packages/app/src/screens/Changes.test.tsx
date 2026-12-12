@@ -86,7 +86,7 @@ function app(path: string, opts: { changes?: Uncommitted | 500; diffs?: Record<s
     const p = url.pathname;
     if (p === "/api/v1/hello") return json(200, { version: "0.1.0" });
     if (p === "/api/v1/ws") return json(200, workspaces);
-    if (p === "/api/v1/ws/w1/history/uncommitted") {
+    if (/^\/api\/v1\/ws\/w[12]\/history\/uncommitted$/.test(p)) {
       if (opts.changes === 500) return json(500, { status: 500, detail: "git busy" });
       const all = opts.changes ?? CHANGES;
       const prefix = url.searchParams.get("prefix") ?? "";
@@ -95,7 +95,8 @@ function app(path: string, opts: { changes?: Uncommitted | 500; diffs?: Record<s
     }
     if (p === "/api/v1/ws/w1/history/diff") {
       const from = url.searchParams.get("from_rev") ?? "HEAD";
-      const d = opts.diffs?.[`${url.searchParams.get("id")}@${from}`];
+      const to = url.searchParams.get("to_rev");
+      const d = opts.diffs?.[`${url.searchParams.get("id")}@${from}${to ? `..${to}` : ""}`];
       if (d === 400) return json(400, { status: 400, detail: `bad revision ${from}` });
       return d ? json(200, d) : json(404, { status: 404, detail: "no symbol" });
     }
@@ -108,15 +109,17 @@ function app(path: string, opts: { changes?: Uncommitted | 500; diffs?: Record<s
       <App api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })} history={history} />
     </QueryClientProvider>,
   );
-  return { seen, history, client };
+  return { seen, history, client, workspaces };
 }
 
 afterEach(cleanup);
 
 describe("changes", () => {
   it("names symbols by their qualified name and splits a diff into marked lines", () => {
-    expect(qualName("py:app/area.py:Shape.scale", "app/area.py")).toBe("Shape.scale");
-    expect(qualName("cpp:src/a.cpp:ns::f(int)", "src/a.cpp")).toBe("ns::f(int)");
+    expect(qualName("py:app/area.py:Shape.scale")).toBe("Shape.scale");
+    // An escaped path and qualified name (core/ids.py), and a C++ overload tag with a block path.
+    expect(qualName("py:a%3Ab%23c.py:K.x%2Fy")).toBe("K.x/y");
+    expect(qualName("cpp:src/a.cpp:ns::f#int,char/if[0]")).toBe("ns::f");
     expect(diffLines(AREA_DIFF.diff)).toEqual([
       { at: 0, sign: "@", text: "@@ -1,2 +1,2 @@" },
       { at: 1, sign: " ", text: "def area(w, h):" },
@@ -183,6 +186,7 @@ describe("changes", () => {
         "py:app/area.py:Shape.scale@HEAD": added,
         "py:app/area.py:Shape.scale@HEAD~2": same,
         "py:app/area.py:Shape.scale@main": 400,
+        "py:app/area.py:Shape.scale@HEAD~2..HEAD~1": same,
       },
     });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
@@ -196,6 +200,13 @@ describe("changes", () => {
     await user.type(field, "main");
     await user.click(within(inspector).getByRole("button", { name: "Compare" }));
     expect(await within(inspector).findByText("Could not compare. bad revision main")).toBeTruthy();
+    // Two past revisions against each other.
+    await user.clear(field);
+    await user.type(field, "HEAD~2");
+    await user.type(within(inspector).getByRole("textbox", { name: "To" }), "HEAD~1");
+    await user.click(within(inspector).getByRole("button", { name: "Compare" }));
+    expect(await within(inspector).findByText("No change from HEAD~2 to HEAD~1.")).toBeTruthy();
+    expect(within(inspector).getByText(/ · in HEAD~1 at app\/area\.py:9 · /)).toBeTruthy();
   });
 
   it("narrows to a folder, says when nothing changed or there is no commit, and reports a failure", async () => {
@@ -231,28 +242,73 @@ describe("changes", () => {
     expect(await screen.findByText("Could not read the changes. git busy")).toBeTruthy();
   });
 
-  it("says what a symbol was renamed or moved from rather than call it new", async () => {
+  it("diffs a symbol across a rename or move not yet committed, by its old ID", async () => {
     const user = userEvent.setup();
-    const asNew: SymbolDiff = {
+    const across: SymbolDiff = {
       ...AREA_DIFF,
       symbol_id: "py:app/geo.py:helpers",
-      old: { rev: null, symbol_id: null, path: null, start_line: null, text: null },
+      old: { ...AREA_DIFF.old, symbol_id: "py:app/util.py:helpers", path: "app/util.py", start_line: 3 },
       new: { ...AREA_DIFF.new, symbol_id: "py:app/geo.py:helpers", path: "app/geo.py" },
-      diff: "@@ -0,0 +1,2 @@\n+def helpers():\n+    pass\n",
-      lines_added: 2,
-      lines_removed: 0,
     };
-    app("/changes", { diffs: { "py:app/geo.py:helpers@HEAD": asNew } });
+    const { seen } = app("/changes", { diffs: { "py:app/geo.py:helpers@HEAD": across } });
     const list = await screen.findByRole("list", { name: "Changed symbols" });
     await user.click(await within(list).findByRole("button", { name: /^moved helpers/ }));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
-    expect(
-      await within(inspector).findByText(
-        "Moved since HEAD from py:app/util.py:helpers: the diff across an uncommitted move is not shown yet.",
-      ),
-    ).toBeTruthy();
-    expect(within(inspector).queryByText(/the symbol is new/)).toBeNull();
-    expect(within(inspector).queryByLabelText("Diff")).toBeNull();
+    expect(await within(inspector).findByText("In HEAD at app/util.py:3 · now at app/geo.py:2 · +1 −1")).toBeTruthy();
+    expect(within(inspector).getByLabelText("Diff")).toBeTruthy();
+    const asked = seen.filter((x) => x.url.pathname.endsWith("/history/diff"));
+    // Asked once, after the list said where the symbol came from.
+    expect(asked.map((x) => x.url.searchParams.getAll("old_id"))).toEqual([["py:app/util.py:helpers"]]);
+    // A rename names what the symbol was called; one found under neither ID says so.
+    cleanup();
+    const renamed: Uncommitted = {
+      ...CHANGES,
+      items: [
+        {
+          ...CHANGES.items[0],
+          symbol_id: "py:app/area.py:area_of",
+          change: "renamed",
+          old_symbol_id: "py:app/area.py:area",
+        } as Uncommitted["items"][number],
+      ],
+    };
+    const none: SymbolDiff = {
+      ...AREA_DIFF,
+      old: { rev: null, symbol_id: null, path: null, start_line: null, text: null },
+    };
+    app("/changes?symbol=py%3Aapp%2Farea.py%3Aarea_of", {
+      changes: renamed,
+      diffs: {
+        "py:app/area.py:area_of@HEAD": {
+          ...AREA_DIFF,
+          symbol_id: "py:app/area.py:area_of",
+          new: { ...AREA_DIFF.new, symbol_id: "py:app/area.py:area_of" },
+        },
+        "py:app/area.py:area_of@HEAD~9": none,
+      },
+    });
+    const again = await screen.findByRole("complementary", { name: "Inspector" });
+    expect(await within(again).findByText(/^In HEAD at app\/area\.py:1 as area · now at/)).toBeTruthy();
+    const field = within(again).getByRole("textbox", { name: "Compare with" });
+    await user.clear(field);
+    await user.type(field, "HEAD~9");
+    await user.click(within(again).getByRole("button", { name: "Compare" }));
+    expect(await within(again).findByText(/^Not in HEAD~9, under this ID or as area\./)).toBeTruthy();
+    expect(within(again).queryByText(/the symbol is new/)).toBeNull();
+  });
+
+  it("starts another workspace with no folder, and asks it for all of its changes", async () => {
+    const user = userEvent.setup();
+    const { seen, client, workspaces } = app("/changes");
+    await user.type(await screen.findByRole("textbox", { name: "Folder or file" }), "app/geo.py");
+    await user.click(screen.getByRole("button", { name: "Show" }));
+    await waitFor(() => expect(seen.at(-1)?.url.searchParams.get("prefix")).toBe("app/geo.py"));
+    workspaces.splice(0, 1, { id: "w2", name: "other", root: "/o", watch: "off" });
+    await client.invalidateQueries({ queryKey: ["workspaces"] });
+    await waitFor(() => expect(seen.some((x) => x.url.pathname === "/api/v1/ws/w2/history/uncommitted")).toBe(true));
+    const asked = seen.filter((x) => x.url.pathname === "/api/v1/ws/w2/history/uncommitted");
+    expect(asked.map((x) => x.url.searchParams.get("prefix"))).toEqual([""]);
+    expect((screen.getByRole("textbox", { name: "Folder or file" }) as HTMLInputElement).value).toBe("");
   });
 
   it("reads the list and the open diff again on Refresh, as both come from the files on disk", async () => {

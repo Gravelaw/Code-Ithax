@@ -6,6 +6,7 @@ import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import "./changes.css";
+import { parentLabel } from "./explorer/focus/layout.ts";
 import "./notes/notes.css";
 import { Panes } from "./Panes.tsx";
 
@@ -25,12 +26,9 @@ const CHANGE: Record<string, string> = {
   moved: "moved",
 };
 
-/** A symbol's qualified name: its ID without the language and the file ("py:app/a.py:Shape.area" is
- * "Shape.area"). */
-export const qualName = (id: string, path: string) => {
-  const at = id.indexOf(`:${path}:`);
-  return at >= 0 ? id.slice(at + path.length + 2) : (id.split(":").at(-1) ?? id);
-};
+/** A symbol's qualified name: its ID (core/ids.py) without the language, the file, a C++ overload tag
+ * or a block path, unescaped ("py:app/a.py:Shape.area" is "Shape.area"). */
+export const qualName = (id: string) => parentLabel(id);
 
 /** A diff's lines, each marked: `+` added, `-` removed, `@` a hunk header, ` ` context. Headers of the
  * whole diff (`---`, `+++` before the first hunk) are left out: the panel names both sides. */
@@ -86,64 +84,101 @@ function SymbolChange(props: { ws: string; id: string; change?: Change; listed: 
   const { ws, id, change, listed } = props;
   const api = useApi();
   const navigate = useNavigate();
-  const [draft, setDraft] = useState("HEAD");
-  const [from, setFrom] = useState("HEAD");
+  // Both sides: `to` empty is the working folder.
+  const [draft, setDraft] = useState({ from: "HEAD", to: "" });
+  const [revs, setRevs] = useState({ from: "HEAD", to: "" });
+  const { from, to } = revs;
+  // An uncommitted rename or move: the server finds the symbol at the revision under its old ID too.
+  const moved = change?.old_symbol_id != null && (change.change === "renamed" || change.change === "moved");
+  const oldIds = moved && change?.old_symbol_id ? [change.old_symbol_id] : [];
   const diff = useQuery({
-    queryKey: ["symbol-diff", ws, id, from],
+    queryKey: ["symbol-diff", ws, id, from, to, oldIds],
+    // Asked once the list has answered, so a rename or move not yet committed carries its old ID.
+    enabled: listed,
     queryFn: async () =>
       must(
-        (await api.GET("/api/v1/ws/{ws}/history/diff", { params: { path: { ws }, query: { id, from_rev: from } } }))
-          .data,
+        (
+          await api.GET("/api/v1/ws/{ws}/history/diff", {
+            params: {
+              path: { ws },
+              query: {
+                id,
+                from_rev: from,
+                ...(to ? { to_rev: to } : {}),
+                ...(oldIds.length ? { old_id: oldIds } : {}),
+              },
+            },
+          })
+        ).data,
       ),
   });
   const d = diff.data;
-  const moved = change?.old_symbol_id != null && (change.change === "renamed" || change.change === "moved");
   const where = (side: SymbolDiff["old"]) => `${side.path}:${side.start_line}`;
+  // "as area_sum" when the symbol had another name at the older revision.
+  const as = (side: SymbolDiff["old"]) =>
+    side.symbol_id && qualName(side.symbol_id) !== qualName(id) ? ` as ${qualName(side.symbol_id)}` : "";
+  const fresh = draft.from.trim() && (draft.from.trim() !== from || draft.to.trim() !== to);
   return (
     <section aria-label="Symbol change">
-      <h3 className="cx-mono">{qualName(id, change?.path ?? d?.new.path ?? d?.old.path ?? "")}</h3>
+      <h3 className="cx-mono">{qualName(id)}</h3>
       <form
         className="cx-note-fields"
         onSubmit={(e) => {
           e.preventDefault();
-          if (draft.trim()) setFrom(draft.trim());
+          if (draft.from.trim()) setRevs({ from: draft.from.trim(), to: draft.to.trim() });
         }}
       >
         <label className="cx-field-label">
           Compare with
-          <input className="cx-input cx-mono" value={draft} onChange={(e) => setDraft(e.target.value)} />
+          <input
+            className="cx-input cx-mono"
+            value={draft.from}
+            onChange={(e) => setDraft({ ...draft, from: e.target.value })}
+          />
         </label>
-        <Button type="submit" className="cx-button" isDisabled={!draft.trim() || draft.trim() === from}>
+        <label className="cx-field-label">
+          To
+          <input
+            className="cx-input cx-mono"
+            value={draft.to}
+            placeholder="The working folder"
+            onChange={(e) => setDraft({ ...draft, to: e.target.value })}
+          />
+        </label>
+        <Button type="submit" className="cx-button" isDisabled={!fresh}>
           Compare
         </Button>
       </form>
-      <p className="cx-faint">HEAD, HEAD~N or a commit id, against the working folder.</p>
+      <p className="cx-faint">HEAD, HEAD~N or a commit id; To left empty is the working folder.</p>
       {diff.isError && <p className="cx-empty">Could not compare. {diff.error.message}</p>}
-      {d && !listed && <p className="cx-empty">Loading.</p>}
-      {d && listed && moved && d.old.text === null && (
-        // The server follows renames only through the walked history, so an uncommitted rename or move is
-        // not found at the revision: say what it was rather than call it new.
-        <p className="cx-empty">
-          {`${change?.change === "moved" ? "Moved" : "Renamed"} since HEAD from ${change?.old_symbol_id}: the diff across an uncommitted ${change?.change === "moved" ? "move" : "rename"} is not shown yet.`}
-        </p>
-      )}
-      {d && listed && !(moved && d.old.text === null) && (
+      {!listed && <p className="cx-empty">Loading.</p>}
+      {d && (
         <>
           <p className="cx-faint">
             {d.old.text === null
-              ? change
+              ? change?.change === "added" && !to
                 ? `Not in ${from}: the symbol is new.`
-                : `Not in ${from} under this ID: new, or renamed or moved since then.`
-              : `In ${from} at ${where(d.old)}`}
+                : moved
+                  ? `Not in ${from}, under this ID or as ${qualName(change?.old_symbol_id ?? "")}.`
+                  : `Not in ${from} under this ID: new, or renamed or moved since then.`
+              : `In ${from} at ${where(d.old)}${as(d.old)}`}
             {" · "}
-            {d.new.text === null ? "Not in the working folder: it was deleted." : `now at ${where(d.new)}`}
+            {d.new.text === null
+              ? to
+                ? `Not in ${to}.`
+                : "Not in the working folder: it was deleted."
+              : `${to ? `in ${to}` : "now"} at ${where(d.new)}${as(d.new)}`}
             {` · +${d.lines_added} −${d.lines_removed}`}
           </p>
-          {d.diff ? <DiffBlock diff={d.diff} /> : <p className="cx-empty">{`No change since ${from}.`}</p>}
+          {d.diff ? (
+            <DiffBlock diff={d.diff} />
+          ) : (
+            <p className="cx-empty">{to ? `No change from ${from} to ${to}.` : `No change since ${from}.`}</p>
+          )}
         </>
       )}
       {/* Nothing to open for a deleted symbol, whether the list or the diff says so. */}
-      {d && change?.change !== "deleted" && d.new.text !== null && (
+      {d && change?.change !== "deleted" && (to || d.new.text !== null) && (
         <div className="cx-note-fields">
           <Button className="cx-button" onPress={() => navigate({ to: "/explorer", search: { symbol: id } })}>
             Open on Explorer
@@ -267,7 +302,7 @@ export function ChangesScreen() {
               onClick={() => navigate({ to: "/changes", search: { symbol: x.symbol_id } })}
             >
               <span className="cx-tag">{CHANGE[x.change] ?? x.change}</span>{" "}
-              <span className="cx-mono">{qualName(x.symbol_id, x.path)}</span>{" "}
+              <span className="cx-mono">{qualName(x.symbol_id)}</span>{" "}
               <span className="cx-faint">{`${x.path} · +${x.lines_added} −${x.lines_removed}`}</span>
               {x.old_symbol_id && <span className="cx-faint">{` · was ${x.old_symbol_id}`}</span>}
             </button>
