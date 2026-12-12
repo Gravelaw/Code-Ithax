@@ -286,6 +286,7 @@ describe("index pass", () => {
       // Uncommitted changes and symbol diffs are read from the files again (ADR-54).
       ["uncommitted", "w1", ""],
       ["symbol-diff", "w1", "py:a.py:f", "HEAD"],
+      ["graph-changes", "w1", "HEAD", "", ""],
       ["hotspots", "w1", "", 500],
       // Suspects are ranked from the index (TRACE-05).
       ["error-suspects", "w1", "e1", 20],

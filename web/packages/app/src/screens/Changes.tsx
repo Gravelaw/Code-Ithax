@@ -7,6 +7,7 @@ import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import "./changes.css";
 import { parentLabel } from "./explorer/focus/layout.ts";
+import { GraphChanges } from "./GraphChanges.tsx";
 import "./notes/notes.css";
 import { Panes } from "./Panes.tsx";
 
@@ -78,10 +79,12 @@ function DiffBlock({ diff }: { diff: string }) {
 
 /** The selected symbol's change: both sides named, its diff from a revision to the working folder, and
  * where to go next. */
-function SymbolChange(props: { ws: string; id: string; change?: Change; listed: boolean }) {
+function SymbolChange(props: { ws: string; id: string; change?: Change; oldId?: string; listed: boolean }) {
   // `listed`: the changes list has answered, so a missing `change` means the symbol is not in it (another
   // folder, past the cut) rather than not read yet.
-  const { ws, id, change, listed } = props;
+  // `oldId`: its ID in HEAD after an uncommitted rename or move, kept from the list even when the folder
+  // shown no longer holds its row.
+  const { ws, id, change, oldId, listed } = props;
   const api = useApi();
   const navigate = useNavigate();
   // Both sides: `to` empty is the working folder.
@@ -89,8 +92,8 @@ function SymbolChange(props: { ws: string; id: string; change?: Change; listed: 
   const [revs, setRevs] = useState({ from: "HEAD", to: "" });
   const { from, to } = revs;
   // An uncommitted rename or move: the server finds the symbol at the revision under its old ID too.
-  const moved = change?.old_symbol_id != null && (change.change === "renamed" || change.change === "moved");
-  const oldIds = moved && change?.old_symbol_id ? [change.old_symbol_id] : [];
+  const moved = oldId != null;
+  const oldIds = oldId != null ? [oldId] : [];
   const diff = useQuery({
     queryKey: ["symbol-diff", ws, id, from, to, oldIds],
     // Asked once the list has answered, so a rename or move not yet committed carries its old ID.
@@ -159,7 +162,7 @@ function SymbolChange(props: { ws: string; id: string; change?: Change; listed: 
               ? change?.change === "added" && !to
                 ? `Not in ${from}: the symbol is new.`
                 : moved
-                  ? `Not in ${from}, under this ID or as ${qualName(change?.old_symbol_id ?? "")}.`
+                  ? `Not in ${from}, under this ID or as ${qualName(oldId ?? "")}.`
                   : `Not in ${from} under this ID: new, or renamed or moved since then.`
               : `In ${from} at ${where(d.old)}${as(d.old)}`}
             {" · "}
@@ -205,11 +208,14 @@ export function ChangesScreen() {
   const [draft, setDraft] = useState("");
   const [prefix, setPrefix] = useState("");
   // The folder asked about belongs to the workspace it was typed in.
+  // The ID in HEAD of each renamed or moved symbol the list has shown, so narrowing the folder keeps it.
+  const [oldOf, setOldOf] = useState<Record<string, string>>({});
   const [prefixOf, setPrefixOf] = useState(ws);
   if (prefixOf !== ws) {
     setPrefixOf(ws);
     setDraft("");
     setPrefix("");
+    setOldOf({});
   }
   const changes = useQuery({
     queryKey: ["uncommitted", ws, prefix],
@@ -225,6 +231,13 @@ export function ChangesScreen() {
   });
   const c = changes.data;
   const chosen = c?.items.find((x) => x.symbol_id === selected);
+  const chosenOld =
+    chosen?.old_symbol_id != null && (chosen.change === "renamed" || chosen.change === "moved")
+      ? chosen.old_symbol_id
+      : undefined;
+  if (selected && chosenOld && oldOf[selected] !== chosenOld) setOldOf({ ...oldOf, [selected]: chosenOld });
+  // A row the list holds now decides; one it does not hold keeps what an earlier list said.
+  const oldId = chosen ? chosenOld : selected ? oldOf[selected] : undefined;
   return (
     <Panes
       title="Changes"
@@ -240,6 +253,7 @@ export function ChangesScreen() {
             ws={ws}
             id={selected}
             change={chosen}
+            oldId={oldId}
             listed={Boolean(c) || changes.isError}
           />
         ) : (
@@ -309,6 +323,8 @@ export function ChangesScreen() {
           </li>
         ))}
       </ul>
+      {/* Another workspace starts with no revisions typed and none of the last one's edges. */}
+      {ws && <GraphChanges key={ws} ws={ws} prefix={prefix} />}
     </Panes>
   );
 }
