@@ -88,15 +88,20 @@ function exported(ns, name) {
 }
 
 function member(cls, name) {
-  // "get" for a getter, "call" for a method; a setter alone, or nothing callable, cannot run.
+  // "get" for a getter, "call" for a method, "field" when the prototypes do not hold it (a class field
+  // such as `go = () => ...` is the instance's own); a setter alone, or nothing callable, cannot run.
   for (let p = cls.prototype; p && p !== Object.prototype; p = Object.getPrototypeOf(p)) {
     const d = Object.getOwnPropertyDescriptor(p, name);
     if (!d) continue;
     if (typeof d.get === "function") return "get";
     if (typeof d.value === "function") return "call";
-    break;
+    throw cannotRun(cls, name);
   }
-  throw new ReferenceError(`${name} is no method or getter of ${cls.name}, so it cannot be run`);
+  return "field";
+}
+
+function cannotRun(cls, name) {
+  return new ReferenceError(`${name} is no method or getter of ${cls.name}, so it cannot be run`);
 }
 
 async function call(req) {
@@ -116,6 +121,7 @@ async function call(req) {
       phase = "init";
       const instance = new target(...(req.init_args || []));
       phase = "call";
+      if (how === "field" && typeof instance[last] !== "function") throw cannotRun(target, last);
       got = how === "get" ? instance[last] : instance[last](...(req.args || []));
     } else {
       phase = "call";

@@ -84,6 +84,7 @@ export class Locked {
   set only(v) {
     this.v = v;
   }
+  go = (n) => n + 1;
 }
 
 export class Picky {
@@ -184,6 +185,8 @@ def test_js_errors_limits_and_refusals(project: Path, services: Services) -> Non
         services.add_block_case(wid, f"{cart}:Cart.greet", "k", {"init_kwargs": {"owner": "a"}})
     setter = _run(services, wid, f"{cart}:Locked.only")  # #223 review: a setter alone cannot run
     assert setter["error"]["phase"] == "import" and "no method or getter" in setter["error"]["message"]
+    field = _run(services, wid, f"{cart}:Locked.go", inputs={"args": [1]})  # #225 review: a class-field method
+    assert field["status"] == "returned" and field["value"]["json"] == 2, field
     private = [r["id"] for r in services.search_symbols(wid, "secret")["items"] if r["name"] == "#secret"]
     assert private, services.search_symbols(wid, "secret")
     with pytest.raises(CodeIthaxError, match="private"):

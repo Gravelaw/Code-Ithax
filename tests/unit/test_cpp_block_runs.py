@@ -240,6 +240,12 @@ def test_stub_parts() -> None:
         "char",
     ]
     assert p("void g()", "g") == [] and p("void g(void)", "g") == []
+    assert p("int u(unsigned n, signed s, unsigned int k, unsigned long)", "u") == [
+        "unsigned",
+        "signed",
+        "unsigned int",
+        "unsigned long",
+    ]  # #225 review
     assert p("int h(int (*cb)(int))", "h") is None and p("int v(int n, ...)", "v") is None
     assert p("int f(std::string, const Foo, ns::T<int> t, int xs[])", "f") is None  # an array: auto
     assert p("int f(std::string, const Foo, ns::T<int> t, Bar* b)", "f") == [

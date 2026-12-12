@@ -132,7 +132,7 @@ def _named(head: str, last: str) -> bool:
     in a name, ``*``, ``&`` or ``>``, and not in ``::`` or a lone qualifier such as ``const``."""
     if not head or last in _BUILTIN or head.endswith("::"):
         return False
-    if head in {"const", "volatile", "struct", "class", "enum", "typename", "unsigned", "signed"}:
+    if head in {"const", "volatile", "struct", "class", "enum", "typename"}:  # `unsigned` alone is a type
         return False
     return bool(re.search(r"[\w*&>]$", head))
 
