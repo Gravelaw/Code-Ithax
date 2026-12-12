@@ -614,6 +614,8 @@ def test_sanitizer_reports_lose_the_stub_frames_and_a_failed_sanitized_build_kee
         f"    #2 0x3 in returned {cpp_blocks.HEADER_DIR.as_posix()}/codeithax_block.hpp:127\n"
         "    #3 0x4 in __libc_start_main ../csu/libc-start.c:360\n"
     )
+    # #249 review: a small free quarantine keeps the sanitized run's memory near the first run's
+    assert "quarantine_size_mb=16" in cpp_blocks.SANITIZE_ENV["ASAN_OPTIONS"].split(":")
     kept = cpp_blocks._without_stub_frames(report, folder)
     assert "stub.cpp" not in kept and "codeithax_block.hpp" not in kept
     assert "/p/src/a.cpp:3" in kept and "libc-start.c" in kept and kept.startswith("src/a.cpp:3:5: runtime error")
@@ -623,13 +625,18 @@ def test_sanitizer_reports_lose_the_stub_frames_and_a_failed_sanitized_build_kee
     crash = {"status": "crashed", "stdout": "", "stderr": "", "duration_ms": 1, "exit_code": -11}
     ctx = type("Ctx", (), {"cancelled": lambda self: False})()
     ws = type("Ws", (), {"root": tmp_path})()
-    for again in (
-        {"status": "build_failed", "build": "cannot find -lasan", "stderr": ""},
-        {"status": "returned", "value": {"json": 1}, "stderr": ""},
+    for again, why in (
+        ({"status": "build_failed", "build": "cannot find -lasan", "stderr": ""}, "sanitized build failed"),
+        ({"status": "returned", "value": {"json": 1}, "stderr": ""}, "printed no sanitizer report"),
+        # #249 review: the sanitizers' extra memory can hit the run's limit; the answer says so
+        ({"status": "memory", "stdout": "", "stderr": "", "duration_ms": 5, "exit_code": None}, "memory limit"),
+        ({"status": "timeout", "stdout": "", "stderr": "", "duration_ms": 5, "exit_code": None}, "time limit"),
     ):
         monkeypatch.setattr(blocks_service, "run_cpp_block", lambda *a, again=again, **k: again)
         got = blocks_service._sanitized(ws, ctx, None, None, crash)  # type: ignore[arg-type]
+        note = got.pop("sanitize_note")
         assert got == {**crash, "sanitized": False}, got
+        assert why in note, note
     # #249 review: a stop while it runs sanitized is the job's stop
     stopped = {"status": "stopped", "stdout": "", "stderr": "", "duration_ms": 0, "exit_code": None}
     monkeypatch.setattr(blocks_service, "run_cpp_block", lambda *a, **k: stopped)
