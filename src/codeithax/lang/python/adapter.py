@@ -186,9 +186,10 @@ def _as_capture(node: Node) -> Node | None:
     return last if last is not None and last.type == "identifier" and node.named_child_count > 1 else None
 
 
-def _bound_names(block: Node) -> tuple[set[str], set[str], set[str]]:
-    """Names a function or class body binds (its locals), the names it declares ``global``, and the
-    names only its import statements bind, at any depth (``try: from x import Y``).
+def _bound_names(block: Node) -> tuple[set[str], set[str], set[str], set[str]]:
+    """Names a function or class body binds (its locals), the names it declares ``global``, the
+    names only its import statements bind, at any depth (``try: from x import Y``), and every name an
+    import there binds, also when an assignment binds it too (``except ImportError: Y = None``).
 
     Nested functions and classes bind their own name only; lambdas bind nothing here, and comprehension
     variables are scoped to their comprehension (``_calls`` hides them there). A name only an
@@ -237,7 +238,7 @@ def _bound_names(block: Node) -> tuple[set[str], set[str], set[str]]:
                 imported.add(_text(n).split(".")[-1])
             continue
         stack.extend(n.named_children)
-    return bound - glob, glob, imported - bound - glob
+    return bound - glob, glob, imported - bound - glob, imported - glob
 
 
 def _parameters(node: Node | None) -> set[str]:
@@ -388,9 +389,10 @@ class _Extractor:
         if class_q is not None:
             self._class_members.setdefault(class_q, {}).setdefault(name, qual)
         if body is not None:
-            local, glob, imported = _bound_names(body)
+            local, glob, imported, any_import = _bound_names(body)
             local |= _parameters(node.child_by_field_name("parameters"))
-            self._own[qual] = local - glob
+            # A name the function also imports is left to the import tier, not hidden (``_enclosing``).
+            self._own[qual] = local - glob - any_import
             # A closure sees its enclosing functions' names, even through a class between them.
             local = (local | self._closures.get(parent_q or "", set())) - glob
             self._scopes[qual] = (local, glob)
@@ -453,7 +455,7 @@ class _Extractor:
                     self.facts.references.append(ref)
         body = node.child_by_field_name("body")
         if body is not None:
-            local, glob, imported = _bound_names(body)
+            local, glob, imported, _ = _bound_names(body)
             enclosing = self._closures.get(parent_q or "", set())
             self._scopes[qual] = (local | enclosing, glob)
             self._closures[qual] = enclosing  # a class body's own names are not visible in its methods

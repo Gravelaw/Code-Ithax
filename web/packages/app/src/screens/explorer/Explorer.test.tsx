@@ -33,6 +33,8 @@ const sym = (name: string, kind = "function") => ({
 });
 
 type Options = {
+  client?: QueryClient;
+  workspaces?: { id: string; name: string; root: string }[];
   definition?: Record<string, unknown>;
   stale?: boolean;
   symbolStatus?: number;
@@ -122,11 +124,12 @@ function setup(path = "/explorer", opts: Options = {}) {
     // With include_disputed, the server also returns guess -> the symbol, a call Jedi disputed.
     const withDisputed = url.searchParams.get("include_disputed") === "true";
     const body = (() => {
-      switch (url.pathname) {
+      // A second workspace (opts.workspaces) holds the same files as the first.
+      switch (url.pathname.replace("/api/v1/ws/w2/", "/api/v1/ws/w1/")) {
         case "/api/v1/hello":
           return { version: "0.1.0" };
         case "/api/v1/ws":
-          return [{ id: "w1", name: "shapes", root: "/src/shapes" }];
+          return opts.workspaces ?? [{ id: "w1", name: "shapes", root: "/src/shapes" }];
         case "/api/v1/ws/w1/files": {
           // Three files over two pages: the client must follow the server's counts, not page size.
           const all = [
@@ -648,7 +651,7 @@ function setup(path = "/explorer", opts: Options = {}) {
     });
   }) as unknown as typeof globalThis.fetch;
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={opts.client ?? new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <App
         api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })}
         history={opts.history ?? createMemoryHistory({ initialEntries: [path] })}
@@ -705,6 +708,22 @@ describe("explorer", () => {
     );
     await waitFor(() => expect(history.location.search).toContain("symbol="));
     expect(screen.queryByRole("region", { name: /^File / })).toBeNull();
+  });
+
+  it("drops the picked folder when another workspace opens, though it has the same folder", async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const workspaces = [{ id: "w1", name: "shapes", root: "/src/shapes" }];
+    const requests = setup("/explorer", { client, workspaces });
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    await waitFor(() => expect(within(tree).getByText("web/")).toBeTruthy());
+    await user.click(within(tree).getByText("web/").closest('[role="row"]') as HTMLElement);
+    await screen.findByRole("region", { name: "Folder web" });
+    workspaces.splice(0, 1, { id: "w2", name: "other", root: "/o" });
+    await client.invalidateQueries({ queryKey: ["workspaces"] });
+    await waitFor(() => expect(requests.some((u) => u.pathname === "/api/v1/ws/w2/files")).toBe(true));
+    await screen.findByRole("treegrid", { name: "Files" });
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Folder web" })).toBeNull());
   });
 
   it("searches with kind and language facets and selects a result", async () => {

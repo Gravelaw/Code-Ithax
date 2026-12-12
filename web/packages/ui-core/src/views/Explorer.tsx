@@ -71,6 +71,12 @@ export function ExplorerScreen() {
     setExpanded((e) => new Set([...e, ...open, ...(p.folder ? [] : [`#file:${p.path}`])]));
   };
   const ws = workspace?.id;
+  // Another workspace has other folders: its tree starts closed, with no folder or file picked.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the workspace changes
+  useEffect(() => {
+    setPlace(undefined);
+    setExpanded(new Set());
+  }, [ws]);
   const langs = [...new Set((files.data ?? []).map((f) => f.lang))].sort();
   const langCounts: [string, number][] = langs.map((l) => [l, (files.data ?? []).filter((f) => f.lang === l).length]);
   // F moves to the filter bar (Screens.md "Filter bar"), unless the person is typing somewhere.

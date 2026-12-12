@@ -1,7 +1,7 @@
 import { createApiClient } from "@codeithax/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
@@ -245,6 +245,26 @@ describe("overview", () => {
       expect(width()).toBe("");
       expect(localStorage.getItem("codeithax.inspectorWidth")).toBeNull();
     } finally {
+      localStorage.removeItem("codeithax.inspectorWidth");
+      document.documentElement.style.removeProperty("--inspector-width");
+    }
+  });
+
+  it("draws a width kept on a wider window no wider than this one allows, also after a resize", async () => {
+    localStorage.setItem("codeithax.inspectorWidth", "5000");
+    const width = () => document.documentElement.style.getPropertyValue("--inspector-width");
+    const before = window.innerWidth;
+    try {
+      setup();
+      await screen.findByRole("separator", { name: "Inspector width" });
+      await waitFor(() => expect(width()).toBe(`${Math.round(before * 0.75)}px`));
+      act(() => {
+        window.innerWidth = 800;
+        window.dispatchEvent(new Event("resize"));
+      });
+      expect(width()).toBe("600px");
+    } finally {
+      window.innerWidth = before;
       localStorage.removeItem("codeithax.inspectorWidth");
       document.documentElement.style.removeProperty("--inspector-width");
     }

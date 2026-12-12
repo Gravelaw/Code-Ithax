@@ -85,3 +85,21 @@ def test_a_name_a_local_binding_hides_gets_no_edge_by_name(tmp_path: Path) -> No
     finally:
         s.close()
     assert callers == {"py:b.py:plain"}
+
+
+def test_an_optional_import_with_a_fallback_keeps_its_import_edge(tmp_path: Path) -> None:
+    """``k`` is imported and assigned in the same function: the import tier binds the call, not hiding."""
+    (tmp_path / "a.py").write_text("def key():\n    return 0\n")
+    (tmp_path / "b.py").write_text(
+        "def fb():\n    try:\n        from a import key as k\n"
+        "    except ImportError:\n        k = None\n    return k()\n"
+    )
+    s = Services(workers=1)
+    try:
+        wid = str(s.open_workspace(tmp_path)["id"])
+        job = s.start_index(wid)["job_id"]
+        s.jobs.wait(job, timeout=120)
+        items = s.find_references(wid, "py:a.py:key", kinds="calls")["items"]
+    finally:
+        s.close()
+    assert {i["user_id"] for i in items} == {"py:b.py:fb"}

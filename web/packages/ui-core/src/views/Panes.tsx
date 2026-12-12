@@ -19,9 +19,15 @@ function useInspectorWidth(): [number | null, (px: number | null) => void] {
     return kept > 0 ? kept : null;
   });
   useEffect(() => {
-    const style = document.documentElement.style;
-    if (width === null) style.removeProperty("--inspector-width");
-    else style.setProperty("--inspector-width", `${width}px`);
+    // Kept on a wide window, a width is drawn no wider than this window allows, now and as it changes.
+    const apply = () => {
+      const style = document.documentElement.style;
+      if (width === null) style.removeProperty("--inspector-width");
+      else style.setProperty("--inspector-width", `${clampWidth(width)}px`);
+    };
+    apply();
+    window.addEventListener("resize", apply);
+    return () => window.removeEventListener("resize", apply);
   }, [width]);
   return [
     width,
