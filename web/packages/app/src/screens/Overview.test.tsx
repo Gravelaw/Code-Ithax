@@ -220,9 +220,13 @@ describe("overview", () => {
       blob = b as Blob;
       return "blob:x";
     };
-    URL.revokeObjectURL = () => {};
+    // The URL is let go only after the click, once the download has started.
+    let revoked = "";
+    URL.revokeObjectURL = (url: string) => {
+      revoked = url;
+    };
     HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
-      if (blob) saved.push({ name: this.download, text: blob.text() });
+      if (blob && this.isConnected && !revoked) saved.push({ name: this.download, text: blob.text() });
     };
     try {
       await user.click(within(box).getByRole("radio", { name: "DOT" }));
@@ -232,6 +236,8 @@ describe("overview", () => {
           "Saved 3 nodes and 1 edge as app.dot. The graph was cut at its limit, as the view's is; the text says so.",
         ),
       ).toBeTruthy();
+      expect(revoked).toBe("");
+      await waitFor(() => expect(revoked).toBe("blob:x"), { timeout: 3000 });
     } finally {
       URL.createObjectURL = create;
       URL.revokeObjectURL = revoke;

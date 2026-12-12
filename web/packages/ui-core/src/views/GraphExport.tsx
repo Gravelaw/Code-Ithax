@@ -29,14 +29,19 @@ const FORMATS: [Format, string][] = [
 ];
 const NAME = Object.fromEntries(FORMATS) as Record<Format, string>;
 
-/** Save the text as a file in the browser's downloads. */
+/** Save the text as a file in the browser's downloads. The link is in the document while it is clicked,
+ * and its URL is let go only after the download has started: some browsers cancel one whose URL is
+ * already revoked. */
 function save(out: Out) {
   const url = URL.createObjectURL(new Blob([out.text], { type: out.media_type }));
   const a = document.createElement("a");
   a.href = url;
   a.download = out.filename;
+  a.hidden = true;
+  document.body.append(a);
   a.click();
-  URL.revokeObjectURL(url);
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 const counts = (o: Out) =>

@@ -114,6 +114,21 @@ function app(id: string, kind: string, results: Answer[] = [], lang = "py", sear
       return json(200, { items: cases });
     }
     const exp = p.match(/^\/api\/v1\/ws\/w1\/blocks\/cases\/([^/]+)\/export$/);
+    if (exp && !id.startsWith("py:")) {
+      // A JavaScript block: the first case's runs in Node, which has no test to write.
+      if (exp[1] === "c1")
+        return json(400, {
+          status: 400,
+          code: "bad_request",
+          detail:
+            "a JavaScript or TypeScript case turns into a test for the project's Vitest or Jest; this block runs in Node, so there is none to write",
+        });
+      return json(200, {
+        path: body.path ?? "app/area.Shape.area-five.test.mjs",
+        text: "import { test } from 'vitest';\n",
+        written: Boolean(body.write),
+      });
+    }
     if (exp) {
       if (body.path === "tests/test_taken.py" && body.write)
         return json(409, { status: 409, detail: "tests/test_taken.py exists" });
@@ -429,7 +444,7 @@ describe("block runs", () => {
     expect(await within(jsx.panel).findByText("Ran in the project's Jest.")).toBeTruthy();
   });
 
-  it("runs a JavaScript method with arguments only, in Node, and keeps no export for its cases (ADR-59)", async () => {
+  it("runs a JavaScript method with arguments only, and exports its cases as the project's tests or says why not (ADR-59, ADR-64)", async () => {
     const { seen } = app(
       "js:app/area.mjs:Shape.area",
       "method",
@@ -458,7 +473,22 @@ describe("block runs", () => {
     await user.click(within(cases).getByRole("button", { name: "Save these inputs" }));
     const list = within(cases).getByRole("list", { name: "Saved cases" });
     await within(list).findByRole("button", { name: "Run four" });
-    expect(within(list).queryByRole("button", { name: "Export four as a test" })).toBeNull();
+    // A case exports as a Vitest or Jest test beside the block, or the server says why there is none.
+    await user.click(within(list).getByRole("button", { name: "Export four as a test" }));
+    const four = within(list).getByRole("region", { name: "Export four" });
+    expect(within(four).getByRole("textbox", { name: "Test file" }).getAttribute("placeholder")).toBe(
+      "<file>.<name>-<case>.test.<ext>, beside the block",
+    );
+    await user.click(within(four).getByRole("button", { name: "Preview" }));
+    expect(await within(four).findByText(/Could not export the case\. .*this block runs in Node/)).toBeTruthy();
+    await user.click(within(four).getByRole("button", { name: "Close" }));
+    await user.type(within(cases).getByRole("textbox", { name: "Case name" }), "five");
+    await user.click(within(cases).getByRole("button", { name: "Save these inputs" }));
+    await user.click(await within(list).findByRole("button", { name: "Export five as a test" }));
+    const five = within(list).getByRole("region", { name: "Export five" });
+    await user.click(within(five).getByRole("button", { name: "Preview" }));
+    expect(await within(five).findByText("Would be written to app/area.Shape.area-five.test.mjs.")).toBeTruthy();
+    expect(within(five).getByLabelText("Exported test").textContent).toContain("from 'vitest'");
   });
 
   it("retries a failed run once, following the new job (POST /jobs/{id}/retry)", async () => {
