@@ -1,0 +1,265 @@
+"""Run one C++ function or method through a generated stub (RUN-01, RUN-04, ADR-63).
+
+The stub is one translation unit: it includes the block's own source file, so ``static`` functions and
+everything else in that file can be reached, then the helpers of ``cpp_block/codeithax_block.hpp``, and a
+``main`` that declares each argument with the parameter's type from the signature, calls the block and
+writes the answer to a file. It is built with the file's compiler and flags from the compilation
+database (else the first of ``c++``, ``g++``, ``clang++`` on PATH, with ``-std=c++17``) and run under
+the run's limits. Only what the call reaches is linked (unused sections are dropped), so a block that
+itself calls code from other files fails to link: that is a ``build_failed`` answer with the compiler's
+output. A ``main`` in the file is renamed so the stub's own can exist.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shlex
+import shutil
+import sys
+import tempfile
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from codeithax.lang.cpp.adapter import find_compile_commands
+from codeithax.runner.blocks import MAX_OUTPUT, _text
+from codeithax.runner.limits import Limits, run_limited, safe_env
+
+HEADER_DIR = Path(__file__).parent / "cpp_block"
+BUILD_LIMITS = Limits(timeout_s=180.0, max_rss_mb=4096)
+_DROP_WITH_VALUE = {"-o", "-MF", "-MT", "-MQ"}
+_DROP = {"-c", "-MD", "-MMD", "-MP", "-M", "-MM"}
+# Link only what the call reaches, so a function elsewhere in the file that needs another file's code
+# does not stop the build.
+_LINK_ONLY_USED = (
+    ["-Wl,-dead_strip"] if sys.platform == "darwin" else ["-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections"]
+)
+_OLD_STD = re.compile(r"^-std=(c|gnu)\+\+(98|03|0x|11|1y|14)$")
+_BUILTIN = {
+    "int", "char", "short", "long", "float", "double", "bool", "unsigned", "signed", "void", "auto",
+    "wchar_t", "char8_t", "char16_t", "char32_t", "size_t", "const", "volatile",
+}  # fmt: skip
+
+
+@dataclass
+class CppBlock:
+    file: Path  # absolute
+    qualname: str  # with ::, without an overload tag
+    signature: str
+    method: bool
+    static: bool
+    args: list[Any] = field(default_factory=list)
+    init_args: list[Any] = field(default_factory=list)
+
+
+def literal(v: Any) -> str:
+    """A JSON value as a C++ initializer: numbers and booleans as they are, strings as ``std::string``
+    literals, null as ``nullptr``, arrays as braced lists; objects have none (``ValueError``)."""
+    if v is None:
+        return "nullptr"
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int | float):
+        return repr(v)
+    if isinstance(v, str):
+        return "std::string(" + json.dumps(v) + ")"
+    if isinstance(v, list):
+        return "{" + ", ".join(literal(x) for x in v) + "}"
+    raise ValueError("a C++ block takes numbers, strings, booleans, null and arrays as arguments, not objects")
+
+
+def parameters(signature: str, name: str) -> list[str] | None:
+    """The parameter types of ``signature`` (names and defaults left out), or None when they cannot be
+    read: then each argument is declared with ``auto``."""
+    m = re.search(rf"\b{re.escape(name)}\s*\(", signature)
+    if not m:
+        return None
+    depth, start, parts, i = 0, m.end(), [], m.end()
+    while i < len(signature):
+        c = signature[i]
+        if c in "(<[{":
+            depth += 1
+        elif c in ")>]}":
+            if depth == 0 and c == ")":
+                parts.append(signature[start:i])
+                break
+            depth -= 1
+        elif c == "," and depth == 0:
+            parts.append(signature[start:i])
+            start = i + 1
+        i += 1
+    else:
+        return None
+    if len(parts) == 1 and parts[0].strip() in {"", "void"}:
+        return []
+    out = []
+    for p in parts:
+        p = _top_level_cut(p, "=").strip()
+        if not p or "..." in p or "(" in p:
+            return None
+        words = re.match(r"^(.*?)([A-Za-z_]\w*)$", p)
+        if words and words.group(1).strip() and words.group(2) not in _BUILTIN:
+            p = words.group(1).strip()  # drop the parameter's name
+        out.append(p)
+    return out
+
+
+def _top_level_cut(text: str, ch: str) -> str:
+    depth = 0
+    for i, c in enumerate(text):
+        if c in "(<[{":
+            depth += 1
+        elif c in ")>]}":
+            depth -= 1
+        elif c == ch and depth == 0:
+            return text[:i]
+    return text
+
+
+def stub(block: CppBlock) -> str:
+    """The stub's source text."""
+    *owners, name = block.qualname.split("::")
+    types = parameters(block.signature, name)
+    if types is not None and len(types) != len(block.args):
+        types = None  # defaults left out, or a variadic: let the compiler choose
+    lines = [
+        "#define main codeithax_block_user_main",
+        f"#include {json.dumps(block.file.as_posix())}",
+        "#undef main",
+        '#include "codeithax_block.hpp"',
+        "",
+        "int main(int, char** argv) {",
+        "  codeithax_block::Answer out(argv[1]);",
+        '  const char* phase = "init";',
+        "  try {",
+    ]
+    for i, v in enumerate(block.args):
+        decl = f"std::remove_cv_t<std::remove_reference_t<{types[i]}>>" if types is not None else "auto"
+        lines.append(f"    {decl} a{i} = {literal(v)};")
+    call_args = ", ".join(f"a{i}" for i in range(len(block.args)))
+    if block.method and not block.static:
+        owner = "::".join(owners)
+        init = ", ".join(literal(v) for v in block.init_args)
+        lines.append(f"    {owner} self{{{init}}};")
+        target = f"self.{name}"
+    else:
+        target = "::" + block.qualname
+    lines += [
+        '    phase = "call";',
+        f"    out.returned([&]() -> decltype(auto) {{ return {target}({call_args}); }});",
+        "  } catch (const std::exception& e) {",
+        "    out.raised(phase, codeithax_block::demangle(typeid(e).name()), e.what());",
+        "  } catch (...) {",
+        '    out.raised(phase, codeithax_block::current_type(), "");',
+        "  }",
+        "  out.finish();",
+        "}",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def compile_command(root: Path, file: Path) -> tuple[list[str], Path] | None:
+    """The compiler and flags for ``file`` from the compilation database, with what would write an object
+    file or dependency file left out, and the folder to build in; None without an entry."""
+    db = find_compile_commands(root)
+    if db is None:
+        return None
+    try:
+        entries = json.loads(db.read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+    for e in entries if isinstance(entries, list) else []:
+        if not isinstance(e, dict) or "file" not in e:
+            continue
+        folder = Path(e.get("directory") or db.parent)
+        src = Path(e["file"]) if Path(e["file"]).is_absolute() else folder / e["file"]
+        try:
+            if not src.resolve().samefile(file):
+                continue
+        except OSError:
+            continue
+        args = e.get("arguments") or shlex.split(e.get("command", ""))
+        if not args:
+            return None
+        out, skip = [args[0]], False
+        for a in args[1:]:
+            if skip:
+                skip = False
+            elif a in _DROP_WITH_VALUE:
+                skip = True
+            elif a in _DROP or a.startswith(("-o", "-MF", "-MT", "-MQ")) or a == e["file"] or _same(folder, a, file):
+                continue
+            else:
+                out.append(a)
+        return out, folder
+    return None
+
+
+def _same(folder: Path, arg: str, file: Path) -> bool:
+    if arg.startswith("-"):
+        return False
+    p = Path(arg) if Path(arg).is_absolute() else folder / arg
+    try:
+        return p.exists() and p.resolve().samefile(file)
+    except OSError:
+        return False
+
+
+def default_compiler() -> str | None:
+    path = safe_env().get("PATH")
+    return next((c for n in ("c++", "g++", "clang++") if (c := shutil.which(n, path=path))), None)
+
+
+def run_cpp_block(
+    root: Path, block: CppBlock, limits: Limits, stop: Callable[[], bool] | None = None
+) -> dict[str, Any]:
+    """Build the stub and run it. ``status`` as for a Python block, or ``build_failed`` with ``build`` (the
+    compiler's output). Raises ``LookupError`` when no compiler is found, ``ValueError`` for arguments
+    C++ cannot take."""
+    found = compile_command(root, block.file)
+    if found is None:
+        cxx = default_compiler()
+        if cxx is None:
+            raise LookupError("no C++ compiler found: add one to PATH or a compile_commands.json")
+        cmd, cwd = [cxx, "-std=c++17", f"-I{block.file.parent}", f"-I{root}", f"-I{root / 'include'}"], root
+    else:
+        cmd, cwd = found
+        if Path(cmd[0]).name.lower() in {"cl", "cl.exe", "clang-cl", "clang-cl.exe"}:
+            raise LookupError("C++ blocks need GCC or Clang; MSVC-style compilers are not supported yet")
+        if not any(a.startswith("-std=") and not _OLD_STD.match(a) for a in cmd):
+            cmd.append("-std=c++17")  # the stub needs C++17; a later -std wins
+    source = stub(block)
+    folder = Path(tempfile.mkdtemp(prefix="codeithax-cppblock-"))
+    try:
+        (folder / "stub.cpp").write_text(source, "utf-8")
+        exe, answer = folder / "block.exe", folder / "result.json"
+        build = [*cmd, "-g", "-O0", *_LINK_ONLY_USED, f"-I{HEADER_DIR}", str(folder / "stub.cpp"), "-o", str(exe)]
+        built = run_limited(build, cwd, BUILD_LIMITS, stop=stop)
+        if built.timed_out and stop is not None and stop():
+            return {"status": "stopped", "stdout": "", "stderr": "", "duration_ms": 0, "exit_code": None}
+        if built.returncode != 0 or not exe.exists():
+            text = (built.stderr + built.stdout)[-MAX_OUTPUT:].decode("utf-8", "replace").replace("\r\n", "\n")
+            return {"status": "build_failed", "build": text, "stdout": "", "stderr": "", "duration_ms": 0}
+        res = run_limited([str(exe), str(answer)], root, limits, stop=stop)
+        out: dict[str, Any] = {
+            "stdout": _text(res.stdout),
+            "stderr": _text(res.stderr),
+            "duration_ms": round(res.duration_s * 1000),
+            "exit_code": res.returncode,
+        }
+        if res.killed_for_memory:
+            return {"status": "memory", **out}
+        if res.timed_out:
+            return {"status": "stopped" if stop is not None and stop() else "timeout", **out}
+        try:
+            got = json.loads(answer.read_text("utf-8"))
+        except (OSError, ValueError):
+            return {"status": "crashed", **out}
+        if got.get("status") == "crashed":  # the process ended before an answer was set
+            return {"status": "crashed", **out}
+        return {**got, **out}
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)

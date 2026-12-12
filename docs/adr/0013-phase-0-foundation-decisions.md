@@ -2022,3 +2022,41 @@ history is slow, so it cannot be redone on every request, and it must not run th
 - Addendum (#220 minors): `codeithax policy FOLDER allow --tool run_block` warns on stderr that agents
   may then call any function without asking. The export addendum that #220 filed under ADR-58 now
   stands under ADR-57 as its addendum 2.
+
+## ADR-63 A C++ block runs as a generated stub built from its own file with the file's flags
+
+- Status: accepted (2026-12-12). Extends ADR-57 and ADR-59 to C++ (RUN-01, RUN-03, RUN-04; Phase 4).
+  Changes the architecture's plan (a GoogleTest or Catch2 stub built as an extra target): no test
+  framework is needed, and linking against the project's target stays planned for blocks that need it.
+- Problem: RUN-04 asks to build a stub that calls one C++ function and run it. C++ needs a compile with
+  the project's include folders and defines, arguments of the right types (which also choose among
+  overloads), and a way to show any return type. Building the whole project target for every call is
+  slow and needs its build system; a test framework adds a dependency the project may not have.
+- Decision:
+  - `runner/cpp_blocks.py` writes one translation unit: it includes the block's own source file (so
+    `static` functions and anything else in that file are reachable; a `main` there is renamed by a
+    macro), then `cpp_block/codeithax_block.hpp` (standard library only, C++17), then a `main` that
+    declares each JSON argument as a variable of the parameter's type read from the indexed signature
+    (names and defaults left out; `auto` when the list cannot be read or arguments are left to
+    defaults), builds `Class{init_args...}` for a method (a `static` one is called on the class), calls
+    it, and writes the answer file. Arguments are numbers, strings (`std::string`), booleans, null and
+    arrays (braced lists); objects and `kwargs` are refused (`bad_request`). A constructor or
+    destructor is not a block.
+  - The compiler and flags are the file's entry in the compilation database (ADR-29's lookup), less
+    what writes an object or dependency file; without an entry, the first of `c++`, `g++`, `clang++`
+    on the filtered `PATH`, with `-std=c++17` and the file's folder, the root and `include/` as include
+    folders. A standard older than C++17 gets `-std=c++17` added. MSVC-style compilers (`cl`,
+    `clang-cl`) are refused for now. The stub is built with `-g -O0`, keeping only the sections the call
+    reaches (`--gc-sections`, `-dead_strip` on macOS), so other functions of the file that need other
+    files do not stop the build. The build has its own limits (180 s, 4,096 MB) and runs through
+    `run_limited` like the run.
+  - Answers: `returned` with the value's demangled type, a repr (numbers, strings, booleans, `void`,
+    containers as lists, pairs as tuples, anything else as `<type>`) and `json` when it is JSON (no
+    `char`, pair or non-finite number); `raised` (phase `init` or `call`) with the exception's demangled
+    type and `what()`, and no traceback; `crashed` with the exit code for a signal; `build_failed` with
+    `build`, the compiler's output (redacted), for a compile or link error such as a call into another
+    file; `timeout`, `memory` and `stopped` as before. No compiler fails the job (`environment`).
+- Consequences: a function that uses only its own file and headers runs in about a second, with the
+  project's defines and include folders. Rules out, for now: blocks whose call needs code in other
+  files (they report the link error), stack traces for a raise or a crash (no sanitizer build yet), and
+  MSVC. Export as a test file stays Python only. Same limits as ADR-57: not a sandbox.

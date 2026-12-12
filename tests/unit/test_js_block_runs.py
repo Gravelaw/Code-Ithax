@@ -77,6 +77,15 @@ export function quit() {
   process.exit(3);
 }
 
+export class Locked {
+  #secret() {
+    return 1;
+  }
+  set only(v) {
+    this.v = v;
+  }
+}
+
 export class Picky {
   constructor(n) {
     if (!n) throw new RangeError("need n");
@@ -169,16 +178,22 @@ def test_js_errors_limits_and_refusals(project: Path, services: Services) -> Non
     leaky = _run(services, wid, f"{cart}:leaky")
     assert "sk-abcdefghijklmnop" not in json.dumps(leaky) and "hunter2xyz" not in json.dumps(leaky)
 
-    with pytest.raises(CodeIthaxError, match="no kwargs"):
+    with pytest.raises(CodeIthaxError, match="only Python takes kwargs"):
         services.start_block_run(wid, f"{cart}:total", inputs={"kwargs": {"prices": []}})
-    with pytest.raises(CodeIthaxError, match="no kwargs"):
+    with pytest.raises(CodeIthaxError, match="only Python takes kwargs"):
         services.add_block_case(wid, f"{cart}:Cart.greet", "k", {"init_kwargs": {"owner": "a"}})
+    setter = _run(services, wid, f"{cart}:Locked.only")  # #223 review: a setter alone cannot run
+    assert setter["error"]["phase"] == "import" and "no method or getter" in setter["error"]["message"]
+    private = [r["id"] for r in services.search_symbols(wid, "secret")["items"] if r["name"] == "#secret"]
+    assert private, services.search_symbols(wid, "secret")
+    with pytest.raises(CodeIthaxError, match="private"):
+        services.start_block_run(wid, private[0])
     with pytest.raises(CodeIthaxError, match="needs a build"):
         services.start_block_run(wid, "ts:src/view.tsx:View")
     case = services.add_block_case(wid, f"{cart}:twice", "two", {"args": [2]})
     with pytest.raises(CodeIthaxError, match="only a Python case"):
         services.export_block_case(wid, case["id"])
-    with pytest.raises(CodeIthaxError, match="only a Python, JavaScript or TypeScript"):
+    with pytest.raises(CodeIthaxError, match="function or method can run as a block"):
         services.start_block_run(wid, f"{cart}:Cart")
 
 

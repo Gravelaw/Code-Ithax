@@ -87,12 +87,16 @@ function exported(ns, name) {
   throw new ReferenceError(`${name} is not exported by this file, so it cannot be reached to run`);
 }
 
-function getter(cls, name) {
+function member(cls, name) {
+  // "get" for a getter, "call" for a method; a setter alone, or nothing callable, cannot run.
   for (let p = cls.prototype; p && p !== Object.prototype; p = Object.getPrototypeOf(p)) {
     const d = Object.getOwnPropertyDescriptor(p, name);
-    if (d) return typeof d.get === "function";
+    if (!d) continue;
+    if (typeof d.get === "function") return "get";
+    if (typeof d.value === "function") return "call";
+    break;
   }
-  return false;
+  throw new ReferenceError(`${name} is no method or getter of ${cls.name}, so it cannot be run`);
 }
 
 async function call(req) {
@@ -108,11 +112,11 @@ async function call(req) {
       phase = "call";
       got = target(...(req.args || []));
     } else if (req.method && typeof target === "function" && !Object.hasOwn(target, last)) {
+      const how = member(target, last);
       phase = "init";
       const instance = new target(...(req.init_args || []));
       phase = "call";
-      const read = getter(target, last);
-      got = read ? instance[last] : instance[last](...(req.args || []));
+      got = how === "get" ? instance[last] : instance[last](...(req.args || []));
     } else {
       phase = "call";
       const fn = target[last];
