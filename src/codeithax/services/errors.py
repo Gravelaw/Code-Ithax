@@ -157,9 +157,15 @@ def _on_disk(root: Path, file: str) -> Path | None:
 def _map_of(root: Path, js: Path) -> sourcemap.SourceMap | None:
     """The source map a compiled file names: inline, or a file beside it inside the workspace."""
     try:
+        size = js.stat().st_size
         with js.open("rb") as fh:
-            fh.seek(max(js.stat().st_size - _TAIL, 0))
-            url = sourcemap.url_of(fh.read().decode("utf-8", "replace"))
+            fh.seek(max(size - _TAIL, 0))
+            tail = fh.read().decode("utf-8", "replace")
+            url = sourcemap.url_of(tail)
+            # The last line starts before the tail (a long inline map): read the whole file, if a map may be that long.
+            if url is None and size > _TAIL and "\n" not in tail.rstrip() and size <= sourcemap.MAX_MAP + _TAIL:
+                fh.seek(0)
+                url = sourcemap.url_of(fh.read().decode("utf-8", "replace"), whole=True)
         if url is None:
             return None
         text = sourcemap.inline(url)
@@ -187,19 +193,30 @@ def _source_path(folder: Path, src: str) -> str:
     return os.path.normpath(folder / unquote(src))
 
 
-def _through_maps(ws: Workspace, frames: list[python.Frame]) -> list[python.Frame]:
+Maps = dict[tuple[Path, int, int], sourcemap.SourceMap | None]  # by compiled file, its mtime and size
+
+
+def _through_maps(ws: Workspace, frames: list[python.Frame], maps: Maps) -> list[python.Frame]:
     """Each frame in compiled JavaScript inside the workspace, at the source line its source map gives
     (TRACE-02, ADR-50 addendum 4): the original file (relative to the map), line and column, the frame's
     function name kept. A frame with no map, a map that cannot be read or a position it does not cover
-    is kept as it is; so is a source with a URL scheme (``webpack://``) this cannot place on disk."""
+    is kept as it is; so is a source with a URL scheme (``webpack://``) this cannot place on disk. ``maps``
+    keeps the maps read, for the other traces of one test run."""
     root = ws.root.resolve()
-    maps: dict[Path, sourcemap.SourceMap | None] = {}
     out: list[python.Frame] = []
     for f in frames:
         js = None if _library(f.file) or not f.file.endswith(_COMPILED) else _on_disk(root, _norm(f.file))
-        if js is not None and js not in maps:
-            maps[js] = _map_of(root, js)
-        smap = maps.get(js) if js is not None else None
+        smap = None
+        if js is not None:
+            try:
+                st = js.stat()
+            except OSError:
+                st = None
+            if st is not None:
+                key = (js, st.st_mtime_ns, st.st_size)
+                if key not in maps:
+                    maps[key] = _map_of(root, js)
+                smap = maps[key]
         hit = smap.find(f.line, f.column) if smap is not None else None
         if hit is None or not hit[0]:
             out.append(f)
@@ -208,11 +225,19 @@ def _through_maps(ws: Workspace, frames: list[python.Frame]) -> list[python.Fram
     return out
 
 
-def _frames(ws: Workspace, parsed: python.ParsedError, lang: str) -> list[dict[str, Any]]:
-    frames = _through_maps(ws, parsed.frames) if lang == "javascript" else parsed.frames
-    if len(frames) > MAX_FRAMES:  # a gap frame between the halves, so no step crosses the cut
+def _prepare(ws: Workspace, lang: str, parsed: python.ParsedError, maps: Maps) -> None:
+    """Cut a trace deeper than ``MAX_FRAMES`` (a gap frame between the halves, so no step crosses the cut),
+    then move its compiled JavaScript frames to their sources. Reads files only, so it runs before the
+    index lock is taken."""
+    frames = parsed.frames
+    if len(frames) > MAX_FRAMES:
         gap = python.Frame(f"<{len(frames) - MAX_FRAMES} frames left out>", 0, "")
         frames = [*frames[: MAX_FRAMES // 2], gap, *frames[-MAX_FRAMES // 2 :]]
+    parsed.frames = _through_maps(ws, frames, maps) if lang == "javascript" else frames
+
+
+def _frames(ws: Workspace, parsed: python.ParsedError, lang: str) -> list[dict[str, Any]]:
+    frames = parsed.frames
     indexed = ws.store.indexed_paths()
     named: dict[str, dict[str, list[str]]] = {}  # path -> function name -> symbol ids
     names: dict[str, list[str]] = {}  # file name -> indexed paths, filled on first need
@@ -322,6 +347,7 @@ def trace(ws: Workspace, text: str, source: str = "paste") -> dict[str, Any]:
             "no Python traceback, pytest failure report, Node stack, sanitizer report or gdb or lldb backtrace "
             "found in the text",
         )
+    _prepare(ws, *found, {})
     with ws.index_lock:  # check and store the calls against one index, and sync edges as a pass does
         error_id, repeated, new = _store(ws, text, *found, source)
         if new:
@@ -359,12 +385,16 @@ def capture_failures(ws: Workspace, run_id: str, failures: list[tuple[str, str |
     out: list[tuple[str, bool]] = []
     if not failures:
         return out
+    maps: Maps = {}  # one read of each map for the whole run
+    traces = []
+    for test_id, message, stack in failures:
+        text, found = _failure(message, stack)
+        if found is not None:
+            _prepare(ws, *found, maps)
+            traces.append((test_id, text, found))
     with ws.index_lock:
         new = 0
-        for test_id, message, stack in failures:
-            text, found = _failure(message, stack)
-            if found is None:
-                continue
+        for test_id, text, found in traces:
             error_id, repeated, kept = _store(ws, text, *found, "test", (test_id, run_id))
             new += kept
             out.append((error_id, repeated))

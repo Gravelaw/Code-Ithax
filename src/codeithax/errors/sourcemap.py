@@ -52,6 +52,7 @@ class SourceMap:
     # Per generated line (0-based): (generated column, source index, original line, original column),
     # in column order; segments with no source are left out.
     lines: list[list[tuple[int, int, int, int]]] = field(default_factory=list)
+    columns: list[list[int]] = field(default_factory=list)  # each line's generated columns, for bisect
 
     def find(self, line: int, column: int) -> tuple[str, int, int] | None:
         """The original (source, line, column), all 1-based, of a 1-based generated line and column;
@@ -61,7 +62,7 @@ class SourceMap:
         if column <= 0:
             seg = segs[0]
         else:
-            i = bisect_right([s[0] for s in segs], column - 1) - 1
+            i = bisect_right(self.columns[line - 1], column - 1) - 1
             if i < 0:
                 return None
             seg = segs[i]
@@ -103,13 +104,15 @@ def read(text: str) -> SourceMap:
                     segs.append((col, src, oline, max(ocol, 0)))
         segs.sort()
         out.lines.append(segs)
+        out.columns.append([seg[0] for seg in segs])
     return out
 
 
-def url_of(js: str) -> str | None:
-    """The map a compiled file names in its last ``sourceMappingURL`` comment."""
+def url_of(js: str, whole: bool = False) -> str | None:
+    """The map a compiled file names in its last ``sourceMappingURL`` comment, which is at the end: only
+    the last 200,000 characters are searched unless ``whole`` (an inline map longer than that)."""
     found = None
-    for m in _URL.finditer(js[-200_000:]):  # the comment is at the end; a long inline map fits
+    for m in _URL.finditer(js if whole else js[-200_000:]):
         found = m["url"]
     return found
 
