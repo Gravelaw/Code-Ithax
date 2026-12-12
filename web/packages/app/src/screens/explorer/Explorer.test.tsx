@@ -33,6 +33,8 @@ const sym = (name: string, kind = "function") => ({
 });
 
 type Options = {
+  client?: QueryClient;
+  workspaces?: { id: string; name: string; root: string }[];
   definition?: Record<string, unknown>;
   stale?: boolean;
   symbolStatus?: number;
@@ -122,11 +124,12 @@ function setup(path = "/explorer", opts: Options = {}) {
     // With include_disputed, the server also returns guess -> the symbol, a call Jedi disputed.
     const withDisputed = url.searchParams.get("include_disputed") === "true";
     const body = (() => {
-      switch (url.pathname) {
+      // A second workspace (opts.workspaces) holds the same files as the first.
+      switch (url.pathname.replace("/api/v1/ws/w2/", "/api/v1/ws/w1/")) {
         case "/api/v1/hello":
           return { version: "0.1.0" };
         case "/api/v1/ws":
-          return [{ id: "w1", name: "shapes", root: "/src/shapes" }];
+          return opts.workspaces ?? [{ id: "w1", name: "shapes", root: "/src/shapes" }];
         case "/api/v1/ws/w1/files": {
           // Three files over two pages: the client must follow the server's counts, not page size.
           const all = [
@@ -648,7 +651,7 @@ function setup(path = "/explorer", opts: Options = {}) {
     });
   }) as unknown as typeof globalThis.fetch;
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={opts.client ?? new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <App
         api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })}
         history={opts.history ?? createMemoryHistory({ initialEntries: [path] })}
@@ -661,6 +664,68 @@ function setup(path = "/explorer", opts: Options = {}) {
 afterEach(cleanup);
 
 describe("explorer", () => {
+  it("shows the search filters only while searching, and says what the screen is for", async () => {
+    const user = userEvent.setup();
+    setup();
+    expect(await screen.findByText(/Type a function, class or other name/)).toBeTruthy();
+    expect(screen.queryByText("Narrow the results")).toBeNull();
+    expect(screen.queryByRole("button", { name: "method" })).toBeNull();
+    await user.type(screen.getByLabelText("Find a symbol"), "area");
+    expect(screen.getByRole("group", { name: "Narrow the results" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "method" })).toBeTruthy();
+    expect(screen.queryByText(/Type a function, class or other name/)).toBeNull();
+  });
+
+  it("summarises a folder or file picked in the tree, with its files and symbols, until a symbol is picked", async () => {
+    const user = userEvent.setup();
+    const history = createMemoryHistory({ initialEntries: ["/explorer"] });
+    setup("/explorer", { history });
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    const row = (name: string) => within(tree).getByText(name).closest('[role="row"]') as HTMLElement;
+    await waitFor(() => expect(row("web/")).toBeTruthy());
+    await user.click(row("web/"));
+    const folder = await screen.findByRole("region", { name: "Folder web" });
+    expect(within(folder).getByText("2 files in all: 2 ts")).toBeTruthy();
+    // Its own files, each opening the same way.
+    await user.click(within(folder).getByRole("button", { name: "area.ts" }));
+    const file = await screen.findByRole("region", { name: "File web/area.ts" });
+    expect(within(file).getByText(/^ts · 3 symbols/)).toBeTruthy();
+    expect(within(tree).getByText("area.ts").closest('[role="row"]')?.getAttribute("aria-selected")).toBe("true");
+    // Show in Overview opens the file's folder there.
+    await user.click(within(file).getByRole("button", { name: "Show in Overview" }));
+    await waitFor(() => expect(history.location.pathname).toBe("/overview"));
+    expect(history.location.search).toContain("path=web");
+    history.back();
+    // A symbol of the file opens its graph and inspector in place of the summary.
+    await user.click(await within(await screen.findByRole("treegrid", { name: "Files" })).findByText("web/"));
+    await user.click(
+      within(await screen.findByRole("region", { name: "Folder web" })).getByRole("button", { name: "area.ts" }),
+    );
+    await user.click(
+      within(await screen.findByRole("region", { name: "File web/area.ts" })).getByRole("button", {
+        name: "total_area",
+      }),
+    );
+    await waitFor(() => expect(history.location.search).toContain("symbol="));
+    expect(screen.queryByRole("region", { name: /^File / })).toBeNull();
+  });
+
+  it("drops the picked folder when another workspace opens, though it has the same folder", async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const workspaces = [{ id: "w1", name: "shapes", root: "/src/shapes" }];
+    const requests = setup("/explorer", { client, workspaces });
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    await waitFor(() => expect(within(tree).getByText("web/")).toBeTruthy());
+    await user.click(within(tree).getByText("web/").closest('[role="row"]') as HTMLElement);
+    await screen.findByRole("region", { name: "Folder web" });
+    workspaces.splice(0, 1, { id: "w2", name: "other", root: "/o" });
+    await client.invalidateQueries({ queryKey: ["workspaces"] });
+    await waitFor(() => expect(requests.some((u) => u.pathname === "/api/v1/ws/w2/files")).toBe(true));
+    await screen.findByRole("treegrid", { name: "Files" });
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Folder web" })).toBeNull());
+  });
+
   it("searches with kind and language facets and selects a result", async () => {
     const user = userEvent.setup();
     const requests = setup();
@@ -1622,7 +1687,7 @@ describe("focus graph", () => {
   it("shows each use as code beside the graph, loads more on request, and can hide it", async () => {
     const user = userEvent.setup();
     const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
-    const code = await screen.findByRole("region", { name: "Code" });
+    const code = await screen.findByRole("region", { name: "Where it is used" });
     // Uses on lines 4 and 9 of main.py are two lines apart at the edges, so they share one snippet.
     const fig = await within(code).findByRole("figure", { name: "main.py, lines 4, 9" });
     expect(within(code).getByText("2 of 3 uses loaded")).toBeTruthy();
@@ -1646,9 +1711,9 @@ describe("focus graph", () => {
       ).toBe("py:main.py:setup"),
     );
     await user.click(screen.getByRole("button", { name: "Hide code" }));
-    expect(screen.queryByRole("region", { name: "Code" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Where it is used" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Show code" }));
-    expect(await screen.findByRole("region", { name: "Code" })).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "Where it is used" })).toBeTruthy();
   });
 
   it("shows disputed calls dashed, and says so, only when asked and while low confidence is shown", async () => {

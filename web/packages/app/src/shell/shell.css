@@ -113,6 +113,26 @@
   padding: var(--space-5);
   border-left: 1px solid var(--soft);
 }
+/* The inspector's left edge drags it wider (Panes.tsx); Widen makes it most of the window. */
+.cx-inspector-edge {
+  grid-area: inspector;
+  justify-self: start;
+  z-index: 1;
+  width: 6px;
+  margin-left: -3px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.cx-inspector-edge:hover,
+.cx-inspector-edge:focus-visible {
+  outline: none;
+  background: var(--accent);
+}
+.cx-inspector-widen {
+  float: right;
+  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-2)) 0 var(--space-2);
+  font-size: var(--type-meta-size);
+}
 .cx-title {
   margin: 0;
   font-size: var(--type-title-lg-size);
@@ -200,6 +220,10 @@
   }
   .cx-nav {
     flex-direction: row;
+  }
+  .cx-inspector-edge,
+  .cx-inspector-widen {
+    display: none;
   }
   .cx-search {
     width: auto;

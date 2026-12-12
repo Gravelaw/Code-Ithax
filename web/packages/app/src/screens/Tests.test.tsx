@@ -3,6 +3,7 @@ import { applyEvent, useLive } from "@codeithax/ui-core/live.ts";
 import type { TestRow } from "@codeithax/ui-core/model.ts";
 import { groupTests, testName, testStatus } from "@codeithax/ui-core/views/Tests.tsx";
 import { lineRuns } from "@codeithax/ui-core/views/TestUnreached.tsx";
+import { trustCommandFor } from "@codeithax/ui-core/views/TrustNotice.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -63,8 +64,13 @@ function setup(
     // The first job fails or is cancelled; its retry (j2) ends well. "mixed": discovery (j1) is cancelled
     // and a test run (j3) fails.
     jobFails?: boolean | "cancelled" | "mixed";
+    // The workspace starts untrusted: starts are refused as untrusted_workspace until `trust.now` is set.
+    untrusted?: boolean;
+    // The server's command for the refused start (a Windows folder name the shells would expand: "trust .").
+    trustCommand?: string;
   } = {},
 ) {
+  const trust = { now: !opts.untrusted };
   const tests = opts.tests ?? TESTS;
   const seen: Seen[] = [];
   const fetch = (async (req: Request) => {
@@ -73,7 +79,10 @@ function setup(
     seen.push({ url, method: req.method, body });
     const json = (() => {
       if (url.pathname === "/api/v1/hello") return { version: "0.1.0" };
-      if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
+      if (url.pathname === "/api/v1/ws")
+        return [
+          { id: "w1", name: "shapes", root: "/s", watch: "off", ...(opts.untrusted ? { trusted: trust.now } : {}) },
+        ];
       if (url.pathname === "/api/v1/ws/w1/tests" && url.searchParams.get("last") === "flaky") {
         if (opts.flakyError) return "404";
         const items = tests.filter((t) => (opts.flaky ?? []).includes(t.id));
@@ -113,6 +122,7 @@ function setup(
         (url.pathname.endsWith("/tests/coverage") && req.method === "POST")
       ) {
         if (fail) return undefined;
+        if (!trust.now) return "untrusted";
         if (opts.jobFails === "mixed" && url.pathname.endsWith("/tests/run")) return { job_id: "j3" };
         return { job_id: "j1" };
       }
@@ -227,6 +237,17 @@ function setup(
         status: 404,
         headers: { "content-type": "application/problem+json" },
       });
+    if (json === "untrusted")
+      return new Response(
+        JSON.stringify({
+          title: "Untrusted workspace",
+          status: 403,
+          code: "untrusted_workspace",
+          detail: "test discovery runs project code; trust this workspace first with: codeithax trust /srv/s",
+          command: opts.trustCommand ?? "codeithax trust /srv/s",
+        }),
+        { status: 403, headers: { "content-type": "application/problem+json" } },
+      );
     if (json === "404")
       return new Response(JSON.stringify({ title: "not found", status: 404, detail: "no such symbol" }), {
         status: 404,
@@ -246,7 +267,7 @@ function setup(
     </QueryClientProvider>,
   );
   const posts = (end: string) => seen.filter((s) => s.method === "POST" && s.url.pathname.endsWith(end));
-  return { seen, posts, history };
+  return { seen, posts, history, trust };
 }
 
 afterEach(cleanup);
@@ -633,6 +654,45 @@ describe("Tests screen", () => {
     setup(undefined, { tests: many });
     expect(await screen.findByText("More than 1000 tests failed: run all tests instead.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Run failed tests (1001)" }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("shows how to trust the workspace, up front and where a start is refused, until it is trusted", async () => {
+    const user = userEvent.setup();
+    const { seen, trust } = setup(undefined, { untrusted: true });
+    // Before any start: the command for the workspace's folder.
+    const notice = await screen.findByRole("note", { name: "Trust this workspace" });
+    expect(within(notice).getByText("codeithax trust /s")).toBeTruthy();
+    // A refused start shows the server's command in place of an error, and no Retry.
+    await user.click(screen.getByRole("button", { name: "Find tests" }));
+    await waitFor(() => expect(within(notice).getByText("codeithax trust /srv/s")).toBeTruthy());
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    // Trusted with the CLI, Check again reads the workspace again and the notice goes.
+    trust.now = true;
+    const before = seen.filter((r) => r.url.pathname === "/api/v1/ws").length;
+    await user.click(within(notice).getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(screen.queryByRole("note", { name: "Trust this workspace" })).toBeNull());
+    expect(seen.filter((r) => r.url.pathname === "/api/v1/ws").length).toBeGreaterThan(before);
+  });
+
+  it("says where to run `codeithax trust .`", async () => {
+    const user = userEvent.setup();
+    setup(undefined, { untrusted: true, trustCommand: "codeithax trust ." });
+    const notice = await screen.findByRole("note", { name: "Trust this workspace" });
+    await user.click(screen.getByRole("button", { name: "Find tests" }));
+    await waitFor(() => expect(within(notice).getByText("codeithax trust .")).toBeTruthy());
+    expect(notice.textContent).toContain("go to /s, run this");
+  });
+
+  it("quotes the folder in the trust command as the server does", () => {
+    expect(trustCommandFor("/home/me/proj")).toBe("codeithax trust /home/me/proj");
+    expect(trustCommandFor("/home/me/my $x")).toBe("codeithax trust '/home/me/my $x'");
+    expect(trustCommandFor("/tmp/it's")).toBe(`codeithax trust '/tmp/it'"'"'s'`);
+    expect(trustCommandFor("C:\\Users\\me\\a b")).toBe('codeithax trust "C:\\Users\\me\\a b"');
+    expect(trustCommandFor("C:\\proj")).toBe('codeithax trust "C:\\proj"');
+    expect(trustCommandFor("C:\\R&D")).toBe('codeithax trust "C:\\R&D"');
+    expect(trustCommandFor("C:\\100%")).toBe("codeithax trust .");
+    expect(trustCommandFor("C:\\")).toBe('codeithax trust "C:\\\\"');
   });
 
   it("says why a run could not start", async () => {

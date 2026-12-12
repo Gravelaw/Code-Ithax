@@ -25,6 +25,19 @@
   color: var(--text);
   font: inherit;
 }
+.cx-search-narrow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.cx-search-narrow legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+  font-size: var(--type-meta-size);
+}
 .cx-facets {
   display: flex;
   flex-wrap: wrap;
@@ -385,4 +398,28 @@
   margin: var(--space-2) 0;
   padding-left: var(--space-2);
   border-left: 2px solid var(--soft);
+}
+/* A folder or file picked in the tree (PlaceSummary.tsx). */
+.cx-place {
+  max-width: 760px;
+  margin-top: var(--space-6);
+}
+.cx-place-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-3) 0;
+}
+.cx-place-head {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+}
+.cx-place-list {
+  margin: 0;
+  padding-left: var(--space-4);
+  list-style: none;
+}
+.cx-place-list li {
+  padding: 2px 0;
 }

@@ -44,7 +44,9 @@ function app(entries: Entry[], path = "/flows", opts: { truncated?: boolean } = 
       const all = entries.filter(
         (e) => (!q.get("kind") || e.kind === q.get("kind")) && e.path.startsWith(q.get("prefix") ?? ""),
       );
-      return json(200, { entries: all.slice(offset, offset + limit), total: all.length, limit, offset });
+      const by_kind: Record<string, number> = {};
+      for (const e of all) by_kind[e.kind] = (by_kind[e.kind] ?? 0) + 1;
+      return json(200, { entries: all.slice(offset, offset + limit), total: all.length, by_kind, limit, offset });
     }
     if (p === "/api/v1/ws/w1/flows/trace") {
       const id = url.searchParams.get("entry") ?? "";
@@ -94,6 +96,8 @@ describe("flows", () => {
     ]);
     const list = await screen.findByRole("list", { name: "Entry points" });
     await within(list).findByRole("button", { name: /list_shapes/ });
+    // The count says what kinds the list holds (GET /flows by_kind).
+    expect(screen.getByText("2 entry points: 1 command, 1 route")).toBeTruthy();
     expect(
       within(list)
         .getAllByRole("button")

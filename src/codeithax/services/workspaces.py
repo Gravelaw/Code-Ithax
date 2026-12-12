@@ -4,10 +4,11 @@ it holds ``owner.lock`` in the data folder for as long as it runs."""
 from __future__ import annotations
 
 import os
+import shlex
 import sys
 import threading
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import IO
 
 from codeithax.core.errors import CodeIthaxError
@@ -50,6 +51,22 @@ class OwnerLock:
             self._fh = None
 
 
+def trust_command(root: PurePath, windows: bool = sys.platform == "win32") -> str:
+    """The command that trusts ``root``, safe to paste whatever the folder name holds. POSIX: the folder
+    quoted as ``shlex.quote`` does. Windows: the folder in double quotes, which keep ``&``, ``;`` and
+    spaces literal in cmd.exe and PowerShell (a trailing backslash doubled, so it does not escape the closing
+    quote); a name with ``%``, ``$``, a backtick or ``"``, which the shells still expand inside quotes, gets
+    ``codeithax trust .``, to run in the folder (``require_trust`` says so)."""
+    if not windows:
+        return f"codeithax trust {shlex.quote(str(root))}"
+    if any(c in str(root) for c in '%$`"'):
+        return "codeithax trust ."
+    folder = str(root)
+    if folder.endswith("\\"):
+        folder += "\\"  # C:\ -> "C:\\": a lone backslash before the quote would escape it
+    return f'codeithax trust "{folder}"'
+
+
 @dataclass
 class Workspace:
     id: str
@@ -81,11 +98,12 @@ class Workspace:
     def require_trust(self, action: str) -> None:
         if not self.trusted:
             # Only the CLI grants trust (ADR-18): the message names the command for this folder.
-            command = f'codeithax trust "{self.root}"'
+            command = trust_command(self.root)
+            where = f"in {self.root}, run: " if command.endswith(" .") else "with: "
             raise CodeIthaxError(
                 "untrusted_workspace",
-                f"{action} runs project code; trust this workspace first with: {command}",
-                {"action": action, "command": command},
+                f"{action} runs project code; trust this workspace first {where}{command}",
+                {"action": action, "command": command, "folder": str(self.root)},
             )
 
 

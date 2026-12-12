@@ -151,6 +151,7 @@ _PATTERNS = frozenset(
     {"pattern_list", "tuple_pattern", "list_pattern", "tuple", "list", "list_splat_pattern", "parenthesized_expression"}
 )
 # Walked elsewhere (definitions) or binding names only (global and nonlocal lists, `*rest` captures).
+_IMPORTED = "\0imported"  # _enclosing: a function around imports the name (with a fallback): the import tier decides
 _HIDDEN = "\0hidden"  # _enclosing: a local binding hides the name; nothing outside is the target
 _NOT_WALKED = frozenset(
     {
@@ -186,9 +187,10 @@ def _as_capture(node: Node) -> Node | None:
     return last if last is not None and last.type == "identifier" and node.named_child_count > 1 else None
 
 
-def _bound_names(block: Node) -> tuple[set[str], set[str], set[str]]:
-    """Names a function or class body binds (its locals), the names it declares ``global``, and the
-    names only its import statements bind, at any depth (``try: from x import Y``).
+def _bound_names(block: Node) -> tuple[set[str], set[str], set[str], set[str]]:
+    """Names a function or class body binds (its locals), the names it declares ``global``, the
+    names only its import statements bind, at any depth (``try: from x import Y``), and every name an
+    import there binds, also when an assignment binds it too (``except ImportError: Y = None``).
 
     Nested functions and classes bind their own name only; lambdas bind nothing here, and comprehension
     variables are scoped to their comprehension (``_calls`` hides them there). A name only an
@@ -237,7 +239,7 @@ def _bound_names(block: Node) -> tuple[set[str], set[str], set[str]]:
                 imported.add(_text(n).split(".")[-1])
             continue
         stack.extend(n.named_children)
-    return bound - glob, glob, imported - bound - glob
+    return bound - glob, glob, imported - bound - glob, imported - glob
 
 
 def _parameters(node: Node | None) -> set[str]:
@@ -285,6 +287,8 @@ class _Extractor:
         self._scopes: dict[str, tuple[set[str], set[str]]] = {}
         # owner -> names its own imports bind, or its enclosing functions' imports bind (read through them)
         self._imported_in: dict[str, set[str]] = {}
+        # Every name a function's own imports bind, also when an assignment binds it too.
+        self._any_import: dict[str, set[str]] = {}
         self._closure_imports: dict[str, set[str]] = {}  # what nested functions see, as _closures
         # owner qualname -> names of enclosing functions that its nested functions and classes see
         self._closures: dict[str, set[str]] = {}
@@ -388,9 +392,10 @@ class _Extractor:
         if class_q is not None:
             self._class_members.setdefault(class_q, {}).setdefault(name, qual)
         if body is not None:
-            local, glob, imported = _bound_names(body)
+            local, glob, imported, any_import = _bound_names(body)
             local |= _parameters(node.child_by_field_name("parameters"))
             self._own[qual] = local - glob
+            self._any_import[qual] = any_import
             # A closure sees its enclosing functions' names, even through a class between them.
             local = (local | self._closures.get(parent_q or "", set())) - glob
             self._scopes[qual] = (local, glob)
@@ -453,7 +458,7 @@ class _Extractor:
                     self.facts.references.append(ref)
         body = node.child_by_field_name("body")
         if body is not None:
-            local, glob, imported = _bound_names(body)
+            local, glob, imported, _ = _bound_names(body)
             enclosing = self._closures.get(parent_q or "", set())
             self._scopes[qual] = (local | enclosing, glob)
             self._closures[qual] = enclosing  # a class body's own names are not visible in its methods
@@ -665,6 +670,8 @@ class _Extractor:
                     return hit
                 if name in self._scopes[scope][1]:
                     return None  # declared global: the module's name
+                if name in self._any_import.get(scope, ()):
+                    return _IMPORTED
                 if name in self._own[scope]:
                     return _HIDDEN
             scope = scope.rpartition(".")[0]
@@ -691,7 +698,10 @@ class _Extractor:
                 if own and r.name in self._imported_in.get(r.src_qualname, ()):
                     continue  # the owner's own import binds the name: the import tier decides
                 found = self._enclosing(r.src_qualname, r.name)
-                r.local_target = None if found is _HIDDEN else found or self._module_names.get(r.name)
+                if found is _IMPORTED:
+                    continue  # imported, with a fallback assignment too: the import tier decides
+                r.hidden = found is _HIDDEN
+                r.local_target = None if r.hidden else found or self._module_names.get(r.name)
             if r.local_target == r.src_qualname and r.kind == EdgeKind.CALLS:
                 pass  # recursion is a real edge; keep it
 
