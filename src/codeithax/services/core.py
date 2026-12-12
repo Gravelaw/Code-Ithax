@@ -359,6 +359,8 @@ class Services:
                 )
             if done := (job.result or {}).get("retried_by"):  # a second click or tab: retry the retry instead
                 raise CodeIthaxError("conflict", f"job {job_id} was retried already, as job {done}")
+            if job.type == "precise" and (live := self._live_precise(ws)):  # its start would queue onto it
+                raise CodeIthaxError("conflict", f"a precise job is running (job {live}): retry once it has ended")
             with self.jobs.attempt(job.attempt + 1) as created:
                 started = self._restart(wid, job.type, params)
             if started["job_id"] not in created:  # one of its type is running (or still ending): not this work
@@ -367,6 +369,14 @@ class Services:
                 )
             ws.store.update_job(job_id, result={**(job.result or {}), "retried_by": started["job_id"]})
         return {**started, "retry_of": job_id}
+
+    @staticmethod
+    def _live_precise(ws: Workspace) -> str | None:
+        """The precise job that is queued or running, if any: a precise start hands it more work instead
+        of starting another."""
+        with ws.precise_lock:
+            running = ws.store.get_job(ws.precise_job) if ws.precise_job else None
+            return ws.precise_job if running is not None and running.state in ("queued", "running") else None
 
     def _restart(self, wid: str, job_type: str, params: dict[str, Any]) -> dict[str, Any]:
         test_ids = params.get("test_ids")

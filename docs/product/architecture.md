@@ -646,6 +646,7 @@ Code-Ithax runs other people's code (tests and blocks), so the local server is t
 ### Packaging
 
 - **Main install:** `uv tool install codeithax` or `pipx install codeithax`. The Python wheel includes the built frontend.
+- **Release:** pushing a tag `vX.Y.Z` that matches `pyproject.toml`'s version runs `.github/workflows/release.yml`: `scripts/build_release.sh` builds the web app, then the wheel and sdist from the source tree (a wheel built from the sdist would have no web app, which is gitignored), and `scripts/check_wheel.py` refuses a build whose names or tag do not match the version, that lacks the web app, the block harness, the schemas or the licence, or that ships `.env`, `node_modules` or tests. The wheel is then installed into a fresh environment on Linux, macOS and Windows and runs `codeithax doctor` and `codeithax index`, and only then is it attached to a GitHub release (a pre-release while the version is 0.x). Publishing to PyPI comes with the extensions' pre-release builds (Phase 5).
 - **Commands:** `codeithax serve` (UI plus HTTP MCP), `codeithax mcp` (stdio), `codeithax index` (headless, for CI), `codeithax doctor` (checks Node, git, compilers, indexers).
 - **Optional tools:** scip-python and scip-typescript through npm, scip-clang binary download, difftastic. `codeithax doctor` reports what is missing.
 - **Extensions:** the VS Code extension on the VS Code Marketplace and Open VSX; the Jupyter extension as `pip install codeithax-jupyter`. Each checks the server's API version on connect.
