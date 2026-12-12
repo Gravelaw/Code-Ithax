@@ -261,7 +261,7 @@ An error's stack trace shows the path the code actually took; the graph shows wh
 | ID | Requirement | Priority |
 | --- | --- | --- |
 | WS-01 | Manage several workspaces, each with its own index and settings. | Must |
-| WS-02 | Configure per workspace: include and exclude paths, interpreters, test commands, build commands. | Must |
+| WS-02 | Configure per workspace: include and exclude paths, interpreters, test commands, build commands. Exclude paths (skip lines; a `!` line takes a path back in, as include paths) and the test run time limit are settings; the build command is set from the CLI; interpreters come from environment detection and test commands from the framework adapters (ADR-71). | Must |
 | WS-03 | Export the graph as JSON, GraphML, DOT and Mermaid. | Should |
 
 ## UI specification

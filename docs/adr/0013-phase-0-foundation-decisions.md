@@ -2640,3 +2640,39 @@ an object handed to a framework (a test reporter's `onTestResult`).
   now: scip-clang for C++ (a binary download, no Windows build; clangd lookups come with the on-demand
   LSP tier), a nightly schedule, installing the indexers, per-subproject runs in monorepos (one run
   from the workspace root), and an MCP tool for the job (the spec's tool list does not name one).
+
+## ADR-71 Workspace settings over HTTP hold no command; forgetting a workspace keeps its user data
+
+- Status: accepted (2026-12-12)
+- Problem: the web app's workspace settings page needs to show a workspace (its sub-projects, languages,
+  index size, branch and precise state), to remove it, and to change its settings (WS-01, WS-02). The
+  spec lists include and exclude paths, interpreters, test commands and build commands as settings.
+  A command the server will run is chosen only from the CLI (ADR-30 editor, ADR-36 build, ADR-37 agent
+  policy): holding the session token must not be enough to pick a program. Settings that change
+  nothing (run on save, per-test coverage) would mislead.
+- Decision:
+  - `GET /ws/{ws}` adds `indexed_at` (the newest file read), `index_bytes` (`index.db` and its WAL),
+    `languages` (indexed files per language), `subprojects` (what the language adapters recognise at the
+    root and in its top-level folders that are not ignored: root, kind, languages), `precise` (`jedi`,
+    the server's `--precise` flag; `scip_at`, when the last `scip` job finished, while the index still
+    holds SCIP evidence) and `git_branch` (read from `.git/HEAD`, a worktree's `gitdir:` followed; no
+    git program is run). `GET /ws` stays the short entry.
+  - `GET|PUT /ws/{ws}/settings` holds two settings, kept in the workspace's data folder, never in the
+    repository: `skip`, gitignore-style lines that `IgnoreRules` reads after the root `.codeithaxignore`
+    (so the index, the watcher and the history walker all leave those paths out; a change re-reads the
+    watcher's rules and starts a full index pass, which drops newly skipped files and reads unskipped
+    ones; a `!` line takes a path back in, which serves as an include path; a line that is no gitignore pattern, such as a lone `!`, is refused, and one in a file edited by hand is dropped); and `test_run_timeout_s` (30 s to 24 h, default 3600 s), the limit each framework's test or
+    coverage run gets. Both values are checked before either is written. The body refuses any other
+    field (422). The build command is shown read only with the CLI command that sets it
+    (`codeithax build set`); interpreters come from environment detection (TEST-08) and test commands
+    from the framework adapters, so neither is a setting.
+  - `DELETE /ws/{ws}` takes the workspace out of the registry (later requests get 404), stops its
+    watcher, cancels its jobs (a queued one never starts; a running one is waited for up to 30 s, else
+    409 and the workspace stays open and usable), closes its store under the index lock and deletes
+    `index.db`. `state.db` (notes, test runs, approvals) and the settings files stay, so opening the
+    folder again brings them back with a fresh index. `?purge=true` then deletes the whole data folder, after the owner lock is released; files it could not delete are named in a 409. The
+    project folder is never touched. A `workspace.closed` event says so.
+- Consequences: settings that need a command stay on the CLI; the web page shows them with the command
+  to type. Ruled out: run-on-save and per-test-coverage switches until there is behaviour behind them,
+  per-framework test commands (the adapters build their own command lines), and skip patterns in
+  `state.db` (`IgnoreRules` is built from the root alone, in places with no store).

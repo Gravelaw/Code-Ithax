@@ -2071,6 +2071,29 @@ class Store:
         )[0]
         return {k: int(v) for k, v in dict(row).items()}
 
+    def index_overview(self) -> dict[str, Any]:
+        """When the index last read a file, and how many indexed files each language has (WS-01)."""
+        langs = self._read(
+            "SELECT lang, COUNT(*) FROM idx.files WHERE state='indexed' GROUP BY lang ORDER BY COUNT(*) DESC, lang"
+        )
+        row = _first(self._read("SELECT MAX(indexed_at) FROM idx.files"))
+        return {
+            "indexed_at": str(row[0]) if row and row[0] is not None else None,
+            "languages": [{"lang": str(r[0]), "files": int(r[1])} for r in langs],
+        }
+
+    def has_evidence(self, resolver: Resolver) -> bool:
+        """Whether any edge holds evidence from this resolver (a SCIP index was applied, ADR-70)."""
+        return (
+            _first(self._read("SELECT 1 FROM idx.edge_evidence WHERE resolver=? LIMIT 1", (int(resolver),))) is not None
+        )
+
+    def last_job(self, job_type: str, state: str = "done") -> JobRow | None:
+        rows = self._read(
+            "SELECT * FROM jobs WHERE type=? AND state=? ORDER BY finished_at DESC LIMIT 1", (job_type, state)
+        )
+        return self._job(rows[0]) if rows else None
+
     def file_stats(self) -> list[FileStatRow]:
         """Line and symbol counts of every file the index holds facts for (not one that failed before
         it was ever read), sorted by path. Read inside ``snapshot()`` so the two queries see the same index."""

@@ -90,6 +90,7 @@ class Workspace:
     precise_all: bool = False
     precise_job: str | None = None
     precise_lock: threading.Lock = field(default_factory=threading.Lock)
+    closed: bool = False  # set under index_lock when the workspace is forgotten (DELETE /ws/{ws}, ADR-71)
 
     @property
     def trusted(self) -> bool:
@@ -138,6 +139,19 @@ class WorkspaceRegistry:
         if ws is None:
             raise CodeIthaxError("not_found", f"no open workspace {wid!r}")
         return ws
+
+    def detach(self, wid: str) -> Workspace:
+        """Take a workspace out of the registry, so no new request finds it; the caller closes it."""
+        with self._lock:
+            ws = self._by_id.pop(wid, None)
+        if ws is None:
+            raise CodeIthaxError("not_found", f"no open workspace {wid!r}")
+        return ws
+
+    def attach(self, ws: Workspace) -> None:
+        """Put back a workspace that ``detach`` took out and that is still open."""
+        with self._lock:
+            self._by_id.setdefault(ws.id, ws)
 
     def all(self) -> list[Workspace]:
         return list(self._by_id.values())

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import threading
 from collections import Counter
 from dataclasses import asdict
@@ -12,13 +13,14 @@ from pathlib import Path, PurePosixPath
 from typing import Any, ClassVar
 
 from codeithax import API_VERSION, __version__
-from codeithax.core import editor_config
+from codeithax.core import build_config, editor_config, ws_settings
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.events import EventBus
 from codeithax.core.ids import LANGS, SymbolId, SymbolIdError
 from codeithax.core.logging import get_logger
 from codeithax.core.models import Confidence, EdgeKind, Resolver, SymbolKind
 from codeithax.graph import export as graph_export
+from codeithax.index.ignore import IgnoreRules
 from codeithax.index.indexer import IndexReport, default_adapters, index_workspace
 from codeithax.index.upgrade import UpgradeReport, upgrade_calls, upgrade_with_scip
 from codeithax.index.watcher import Watcher
@@ -115,6 +117,11 @@ class Services:
 
     def open_workspace(self, root: Path) -> dict[str, Any]:
         ws = self.workspaces.open(root)
+        self.jobs.resume_workspace(ws.id)
+        self._watch(ws)
+        return self._ws_info(ws)
+
+    def _watch(self, ws: Workspace) -> None:
         if self.watch and ws.id not in self._watchers:
             watcher = Watcher(
                 ws.root,
@@ -123,7 +130,6 @@ class Services:
             )
             self._watchers[ws.id] = watcher
             watcher.start()
-        return self._ws_info(ws)
 
     def _on_files_changed(self, ws: Workspace, paths: set[str] | None) -> None:
         """Called on the watcher's thread. Changed files are re-indexed right here. A full pass (an
@@ -134,7 +140,7 @@ class Services:
             self._submit_full_pass(ws)
             return
         with ws.index_lock:
-            if self._closing:
+            if self._closing or ws.closed:
                 return
             rep = index_workspace(ws.root, ws.store, paths=paths)
         if rep.changed or rep.removed or rep.failed or rep.skipped_large:
@@ -155,7 +161,7 @@ class Services:
             return self._after_index(ws, rep)
 
         with ws.full_pass_lock:
-            if self._closing:
+            if self._closing or ws.closed:
                 return
             if ws.full_pass_job is not None:
                 waiting = ws.store.get_job(ws.full_pass_job)
@@ -170,7 +176,82 @@ class Services:
         return [self._ws_info(w) for w in self.workspaces.all()]
 
     def workspace(self, wid: str) -> dict[str, Any]:
-        return self._ws_info(self.workspaces.get(wid))
+        """The list entry plus what the workspace settings page shows (WS-01, ADR-71)."""
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            overview = ws.store.index_overview()
+        scip = ws.store.last_job("scip")
+        scip_at = scip.finished_at if scip and ws.store.has_evidence(Resolver.SCIP) else None
+        return {
+            **self._ws_info(ws),
+            **overview,
+            "subprojects": _subprojects(ws.root),
+            "index_bytes": sum(
+                f.stat().st_size for n in ("index.db", "index.db-wal") if (f := ws.data_dir / n).is_file()
+            ),
+            "precise": {"jedi": self.precise, "scip_at": scip_at},
+            "git_branch": _git_branch(ws.root),
+        }
+
+    def forget_workspace(self, wid: str, purge: bool = False) -> None:
+        """Close a workspace and delete its index (ADR-71). state.db (notes, test runs, approvals) and the
+        per-user settings stay unless ``purge``, so opening the folder again brings them back."""
+        ws = self.workspaces.detach(wid)  # no new request finds it
+        watcher = self._watchers.pop(wid, None)
+        if watcher is not None:
+            watcher.stop()
+        if not self.jobs.stop_workspace(wid):
+            self.jobs.resume_workspace(wid)
+            self.workspaces.attach(ws)
+            self._watch(ws)
+            raise CodeIthaxError("conflict", "a job of this workspace did not stop within 30 s; try again")
+        with ws.index_lock:  # a watcher pass still running finishes first
+            ws.closed = True
+            ws.store.close()
+        try:
+            for name in ("index.db", "index.db-wal", "index.db-shm"):
+                (ws.data_dir / name).unlink(missing_ok=True)
+        finally:
+            ws.lock.release()
+            self.jobs.resume_workspace(wid)
+        if purge:  # after the owner lock is released: Windows cannot delete a locked, open file
+            left: list[str] = []
+            shutil.rmtree(ws.data_dir, onexc=lambda _f, path, _e: left.append(path))
+            if left:
+                self.bus.publish("workspace.closed", wid, purged=False)
+                raise CodeIthaxError(
+                    "conflict",
+                    "the workspace was closed but some of its data could not be deleted",
+                    {"left": left[:20]},
+                )
+        self.bus.publish("workspace.closed", wid, purged=purge)
+
+    def workspace_settings(self, wid: str) -> dict[str, Any]:
+        """Per-user settings (ADR-71). Commands are read only here: the CLI sets them (ADR-30, ADR-36)."""
+        ws = self.workspaces.get(wid)
+        return {
+            "skip": ws_settings.load_skip(ws.root),
+            "test_run_timeout_s": ws_settings.load_test_timeout(ws.root),
+            "build_command": build_config.load_command(ws.root),
+            "build_command_cli": "codeithax build set",
+        }
+
+    def put_workspace_settings(
+        self, wid: str, skip: list[str] | None = None, test_run_timeout_s: int | None = None
+    ) -> dict[str, Any]:
+        ws = self.workspaces.get(wid)
+        if test_run_timeout_s is not None:
+            ws_settings.check_timeout(test_run_timeout_s)
+        if skip is not None:
+            ws_settings.check_skip(skip)  # check both before writing either
+        if test_run_timeout_s is not None:
+            ws_settings.save_test_timeout(ws.root, test_run_timeout_s)
+        if skip is not None and ws_settings.check_skip(skip) != ws_settings.load_skip(ws.root):
+            ws_settings.save_skip(ws.root, skip)
+            if (watcher := self._watchers.get(wid)) is not None:
+                watcher.reload_rules()
+            self._submit_full_pass(ws)  # newly skipped files leave the index, unskipped ones come in
+        return self.workspace_settings(wid)
 
     def _ws_info(self, ws: Workspace) -> dict[str, Any]:
         return {
@@ -1665,3 +1746,38 @@ class Services:
     def editor_command(self) -> dict[str, Any]:
         """The user's editor command, read only: the CLI sets it (ADR-30)."""
         return {"command": editor_config.load_command()}
+
+
+def _subprojects(root: Path) -> list[dict[str, Any]]:
+    """Projects the language adapters recognise at the root and in its top-level folders (a manifest such
+    as pyproject.toml, package.json, tsconfig.json or CMakeLists.txt), by folder and kind."""
+    rules = IgnoreRules(root)
+    folders = [root]
+    try:
+        folders += sorted(
+            d for d in root.iterdir() if d.is_dir() and not d.is_symlink() and not rules.match(d.name, is_dir=True)
+        )
+    except OSError:
+        pass
+    found: dict[tuple[str, str], set[str]] = {}
+    for adapter in default_adapters():
+        for folder in folders:
+            for sp in adapter.detect_projects(folder):
+                rel = sp.root.relative_to(root).as_posix() if sp.root != root else "."
+                found.setdefault((rel, sp.kind), set()).add(adapter.lang_id)
+    return [{"root": r, "kind": k, "langs": sorted(langs)} for (r, k), langs in sorted(found.items())]
+
+
+def _git_branch(root: Path) -> str | None:
+    """The checked-out branch, read from HEAD without running git; None when detached or not a repository."""
+    dot = root / ".git"
+    try:
+        if dot.is_file():  # a worktree or submodule: "gitdir: <path>"
+            text = dot.read_text("utf-8").strip()
+            if not text.startswith("gitdir:"):
+                return None
+            dot = (root / text[len("gitdir:") :].strip()).resolve()
+        head = (dot / "HEAD").read_text("utf-8").strip()
+    except OSError:
+        return None
+    return head[len("ref: refs/heads/") :] if head.startswith("ref: refs/heads/") else None
