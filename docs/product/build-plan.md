@@ -170,10 +170,13 @@ combined graph and code view in the browser app (ADPT-06, #97).
    snapshot).
 10. Done (#215): index source maps (`sections`, TRACE-02, ADR-50 addendum 6), with the #214 minors
     (unscoped `std::` names; TRACE-02 traceability text).
-11. In review: Phase 4's Python block runs (RUN-01, RUN-03, ADR-57): a harness in the project's
-    interpreter, JSON inputs, limits, `POST /blocks/run` as a job, saved cases (RUN-02); a raised
-    traceback is traced with source `block`, which closes Phase 3's error tracing. With the #215 minors.
-    Next: export a case as a test, MCP `run_block`, then the JavaScript and TypeScript runner.
+11. Done (#216): Phase 4's Python block runs (RUN-01, RUN-03, ADR-57): a harness in the project's
+    interpreter, JSON inputs, limits, `POST /blocks/run` as a job, saved cases; a raised traceback is
+    traced with source `block`, which closes Phase 3's error tracing.
+12. In review: a case turned into a pytest file (RUN-02, ADR-57 addendum), with the #216 minors
+    (stdlib-named modules, failing `__str__`, property phase, lingering processes, redacted results,
+    TRACE-01 row, limits as built). Next: MCP `run_block` (off by default), then the JavaScript and
+    TypeScript runner.
 
 **Frontend lane** (restarted by the owner)
 
@@ -384,7 +387,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 ### Phase 4: Block runner, precise mode and LLM features
 
-- [ ] *In progress.* Python block harness and saved input cases (ADR-57); open: export a case as a test
+- [x] Python block harness; saved input cases; export a case as a test (ADR-57 and its addendum)
 
 - [ ] JS and TS block runner through a generated scratch test
 

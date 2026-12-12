@@ -43,11 +43,9 @@ def _module(file: str) -> tuple[str, str]:
 
 
 def _value(v: object) -> dict[str, Any]:
-    try:
-        shown = repr(v)[:MAX_REPR]
-    except Exception as e:
-        shown = "<repr failed: " + type(e).__name__ + ">"
-    out: dict[str, Any] = {"type": type(v).__module__ + "." + type(v).__qualname__, "repr": shown}
+    out: dict[str, Any] = {"type": type(v).__module__ + "." + type(v).__qualname__, "repr": _shown(repr, v, "repr")}
+    if not _plain(v, 0):  # a tuple or an int key would come back from JSON as something else
+        return out
     try:
         text = json.dumps(v, allow_nan=False)
     except (TypeError, ValueError, RecursionError):
@@ -57,6 +55,26 @@ def _value(v: object) -> dict[str, Any]:
     return out
 
 
+def _plain(v: object, depth: int) -> bool:
+    """Whether ``v`` is made only of JSON's own types, so that it reads back from JSON equal to itself."""
+    if depth > 100:
+        return False
+    if v is None or type(v) in (bool, int, float, str):
+        return True
+    if type(v) is list:
+        return all(_plain(x, depth + 1) for x in v)
+    if type(v) is dict:
+        return all(type(k) is str and _plain(x, depth + 1) for k, x in v.items())
+    return False
+
+
+def _shown(f: Any, v: object, what: str) -> str:
+    try:
+        return str(f(v))[:MAX_REPR]
+    except Exception as e:  # a broken __repr__ or __str__ still leaves the type
+        return "<" + what + " failed: " + type(e).__name__ + ">"
+
+
 def _error(e: BaseException, phase: str) -> dict[str, str]:
     tb: TracebackType | None = e.__traceback__
     while tb is not None and tb.tb_frame.f_code.co_filename == __file__:  # the harness's own frames
@@ -64,7 +82,7 @@ def _error(e: BaseException, phase: str) -> dict[str, str]:
     return {
         "phase": phase,
         "type": type(e).__module__ + "." + type(e).__qualname__,
-        "message": str(e)[:MAX_REPR],
+        "message": _shown(str, e, "str"),
         "traceback": "".join(traceback.format_exception(type(e), e, tb))[-50_000:],
     }
 
@@ -77,6 +95,10 @@ def _call(req: dict[str, Any]) -> dict[str, Any]:
     phase = "import"
     try:
         target: Any = importlib.import_module(name)
+        found = getattr(target, "__file__", None)
+        if not found or not os.path.samefile(found, req["file"]):
+            # a name Python had loaded already, such as scripts/json.py against the standard json
+            raise ImportError("module " + name + " is already loaded from " + str(found) + ", not from this file")
         *owners, last = req["qualname"].split(".")
         for part in owners:
             target = getattr(target, part)
@@ -85,8 +107,8 @@ def _call(req: dict[str, Any]) -> dict[str, Any]:
             if not isinstance(raw, (staticmethod, classmethod)):
                 phase = "init"
                 target = target(*req.get("init_args", []), **req.get("init_kwargs", {}))
+        phase = "call"  # a property runs on this getattr
         fn = getattr(target, last)
-        phase = "call"
         got = fn(*req.get("args", []), **req.get("kwargs", {})) if callable(fn) else fn
         if inspect.iscoroutine(got):
             got = asyncio.run(got)
@@ -104,6 +126,9 @@ def main() -> None:
     sys.stderr.flush()
     with open(sys.argv[2], "w", encoding="utf-8") as f:
         json.dump(out, f)
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0)  # the answer is written: a thread or atexit hook the code left never holds the run open
 
 
 if __name__ == "__main__":

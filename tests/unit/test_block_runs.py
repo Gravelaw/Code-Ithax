@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -45,6 +46,14 @@ class Cart:
     async def later(self):
         await asyncio.sleep(0)
         return [1, 2]
+
+    @property
+    def size(self):
+        return 3
+
+    @property
+    def boom(self):
+        raise KeyError("no boom")
 
     class Line:
         def size(self):
@@ -92,6 +101,26 @@ def loud():
     print("x" * 100_000)
 
 
+def lingering():
+    import threading
+
+    threading.Thread(target=time.sleep, args=(30,)).start()
+    return 1
+
+
+def leaky():
+    print("key sk-abcdefghijklmnopqrstuvwx")
+    raise ValueError("token ghp_abcdefghijklmnopqrstuvwxyz0123")
+
+
+def pair(**kw):
+    return (1, 2)
+
+
+def keyed():
+    return {1: "a"}
+
+
 def mark():
     open("ran", "w").close()
 
@@ -99,6 +128,15 @@ def mark():
 def crlf():
     sys.stdout.buffer.write(b"one\\r\\n")  # these bytes on every platform, as Windows prints a line
     sys.stdout.buffer.flush()
+
+
+class Mute(Exception):
+    def __str__(self):
+        raise RuntimeError("no text")
+
+
+def mute():
+    raise Mute()
 """
 
 
@@ -118,6 +156,8 @@ def project(tmp_path: Path) -> Path:
     (pkg / "money.py").write_text("def rate():\n    return 0.5\n")
     (pkg / "cart.py").write_text(CART)
     (pkg / "bad.py").write_text("raise RuntimeError('no import')\n\n\ndef f():\n    return 1\n")
+    (root / "scripts").mkdir()
+    (root / "scripts" / "json.py").write_text("def dumps(x):\n    return 'mine'\n")
     make_venv(root)
     return root
 
@@ -129,7 +169,7 @@ def _open(services: Services, project: Path) -> str:
 
 
 def _run(services: Services, wid: str, name: str, **kw: Any) -> dict[str, Any]:
-    path = "src/shop/bad.py" if name == "f" else "src/shop/cart.py"
+    path = {"f": "src/shop/bad.py", "dumps": "scripts/json.py"}.get(name, "src/shop/cart.py")
     job = services.start_block_run(wid, f"py:{path}:{name}", **kw)["job_id"]
     services.jobs.wait(job, timeout=60)
     got = services.job_status(wid, job)
@@ -192,6 +232,14 @@ def test_a_raised_error_is_traced_with_its_phase(project: Path, services: Servic
     assert init["error"]["phase"] == "init" and init["error"]["type"] == "builtins.TypeError"
     imported = _run(services, wid, "f")
     assert imported["error"]["phase"] == "import" and imported["error"]["message"] == "no import"
+    # #216 review: an exception whose __str__ fails is still a raised error, traced
+    mute = _run(services, wid, "mute")
+    assert mute["status"] == "raised" and mute["error"]["message"] == "<str failed: RuntimeError>"
+    assert mute["error"]["type"].endswith("Mute") and mute["error"].get("error_id")
+    # #216 review: scripts/json.py is named json, which Python has loaded already: never the standard one
+    shadowed = _run(services, wid, "dumps", inputs={"args": [1]})
+    assert shadowed["status"] == "raised" and shadowed["error"]["phase"] == "import"
+    assert "already loaded" in shadowed["error"]["message"]
 
 
 def test_every_run_has_a_time_and_memory_limit(project: Path, services: Services) -> None:
@@ -257,6 +305,21 @@ def test_rest_routes_for_blocks(project: Path, services: Services) -> None:
         assert c.get(f"/api/v1/ws/{wid}/jobs/{job}").json()["result"]["value"]["json"] == 3.0
         assert c.delete(f"/api/v1/ws/{wid}/blocks/cases/{case['id']}").status_code == 204
         assert "blocks.run" in c.get("/api/v1/hello").json()["capabilities"]
+        # #217 review: the export route, without a body, with write and a run, and over an existing file
+        case = c.post(
+            f"/api/v1/ws/{wid}/blocks/cases", json={"symbol_id": sid, "name": "two", "inputs": {"args": [[2]]}}
+        )
+        cid = case.json()["id"]
+        job = c.post(f"/api/v1/ws/{wid}/blocks/run", json={"symbol_id": sid, "case_id": cid}).json()["job_id"]
+        services.jobs.wait(job, timeout=60)
+        r = c.post(f"/api/v1/ws/{wid}/blocks/cases/{cid}/export")
+        assert r.status_code == 200 and r.json()["written"] is False and "    total([2])\n" in r.json()["text"]
+        r = c.post(f"/api/v1/ws/{wid}/blocks/cases/{cid}/export", json={"job_id": job, "write": True})
+        assert r.json()["written"] and (project / r.json()["path"]).read_text() == r.json()["text"]
+        assert "    assert total([2]) == 3.0\n" in r.json()["text"]
+        r = c.post(f"/api/v1/ws/{wid}/blocks/cases/{cid}/export", json={"job_id": job, "write": True})
+        assert r.status_code == 409 and r.json()["code"] == "conflict"
+        assert c.post(f"/api/v1/ws/{wid}/blocks/cases/nope/export").status_code == 404
 
 
 def test_size_caps_hold(project: Path, services: Services) -> None:
@@ -297,3 +360,97 @@ def test_a_queued_run_checks_trust_again_when_it_starts(project: Path, services:
     set_trusted(project, True)
     assert blocks.run(ws, ctx, "py:src/shop/cart.py:mark", {}, lim)["status"] == "returned"  # type: ignore[arg-type]
     assert (project / "ran").exists()  # the same call runs once trusted: the check is what stopped it
+
+
+def test_a_case_turns_into_a_pytest_file(project: Path, services: Services) -> None:
+    set_trusted(project, True)
+    wid = _open(services, project)
+    (project / "pytest.ini").write_text("[pytest]\npythonpath = src\n")
+    total = services.add_block_case(
+        wid, "py:src/shop/cart.py:total", "Two items!", {"args": [[1, 3]], "kwargs": {"tax": 0.5}}
+    )
+    job = services.start_block_run(wid, total["symbol_id"], case_id=total["id"])["job_id"]
+    services.jobs.wait(job, timeout=60)
+    out = services.export_block_case(wid, total["id"], job, write=True)
+    assert out["path"] == "tests/test_cart_total_two_items.py" and out["written"]
+    assert "from shop.cart import total\n" in out["text"]
+    assert "    assert total([1, 3], tax=0.5) == 8.0\n" in out["text"]
+    with pytest.raises(CodeIthaxError) as e:
+        services.export_block_case(wid, total["id"], job, write=True)
+    assert e.value.code == "conflict"
+
+    greet = services.add_block_case(
+        wid, "py:src/shop/cart.py:Cart.greet", "hi", {"args": ["hi"], "init_kwargs": {"owner": "ann"}}
+    )
+    assert "    Cart(owner='ann').greet('hi')\n" in services.export_block_case(wid, greet["id"])["text"]
+    later = services.add_block_case(wid, "py:src/shop/cart.py:Cart.later", "x", {"init_args": ["x"]})
+    assert "asyncio.run(Cart('x').later())" in services.export_block_case(wid, later["id"])["text"]
+    size = services.add_block_case(wid, "py:src/shop/cart.py:Cart.size", "s", {"init_args": ["x"]})
+    run_size = services.start_block_run(wid, size["symbol_id"], case_id=size["id"])["job_id"]
+    services.jobs.wait(run_size, timeout=60)
+    sized = services.export_block_case(wid, size["id"], run_size, path="tests/test_size.py", write=True)
+    assert "    assert Cart('x').size == 3\n" in sized["text"]  # #217 review: a property is read, not called
+    bad = services.add_block_case(wid, "py:src/shop/cart.py:Cart.size", "args", {"args": [1]})
+    with pytest.raises(CodeIthaxError, match="property takes no"):
+        services.export_block_case(wid, bad["id"])
+    zero = services.add_block_case(wid, "py:src/shop/cart.py:Cart.zero", "z", {})
+    assert "    Cart.zero()\n" in services.export_block_case(wid, zero["id"])["text"]
+    broken = services.add_block_case(wid, "py:src/shop/cart.py:broken", "three", {"args": [3]})
+    run = services.start_block_run(wid, broken["symbol_id"], case_id=broken["id"])["job_id"]
+    services.jobs.wait(run, timeout=60)
+    services.export_block_case(wid, broken["id"], run, path="tests/test_raises.py", write=True)
+    with pytest.raises(CodeIthaxError, match="not of this case"):
+        services.export_block_case(wid, broken["id"], job)
+    for bad in ("../test_x.py", "/tmp/test_x.py", "tests/x.py"):
+        with pytest.raises(CodeIthaxError, match="inside the workspace"):
+            services.export_block_case(wid, zero["id"], path=bad, write=True)
+
+    # the written files are real tests: the project's own pytest runs and passes them
+    discover = services.start_test_discovery(wid)["job_id"]
+    services.jobs.wait(discover, timeout=60)
+    ran = services.start_test_run(
+        wid,
+        [
+            "pytest:tests/test_cart_total_two_items.py::test_total_two_items",
+            "pytest:tests/test_raises.py::test_broken_three",
+            "pytest:tests/test_size.py::test_size_s",
+        ],
+    )["job_id"]
+    services.jobs.wait(ran, timeout=120)
+    assert services.job_status(wid, ran)["result"]["counts"]["passed"] == 3
+
+
+def test_runs_end_when_answered_and_keep_no_secrets(project: Path, services: Services) -> None:
+    """#216 review: a call that returned is not held open by a thread it left; a property's error is a
+    call error; the job's result is redacted as the stored error is."""
+    set_trusted(project, True)
+    wid = _open(services, project)
+    lingering = _run(services, wid, "lingering", timeout_s=20)
+    assert lingering["status"] == "returned" and lingering["value"]["json"] == 1 and lingering["duration_ms"] < 15_000
+    boom = _run(services, wid, "Cart.boom", inputs={"init_args": ["x"]})
+    assert boom["error"]["phase"] == "call" and boom["error"]["type"] == "builtins.KeyError"
+    leaky = _run(services, wid, "leaky")
+    text = json.dumps(leaky)
+    assert "sk-abcdefghijklmnop" not in text and "ghp_abcdefghijklmnop" not in text
+    assert "[redacted]" in leaky["stdout"] and "[redacted]" in leaky["error"]["message"]
+
+
+def test_exports_only_check_values_json_keeps_and_always_compile(project: Path, services: Services) -> None:
+    """#217 review: a tuple or an int-keyed dict has no json (it would read back as something else), so
+    no export checks it; keyword names and odd case names still give a file that compiles; NaN inputs
+    are refused."""
+    set_trusted(project, True)
+    wid = _open(services, project)
+    for name in ("pair", "keyed"):
+        value = _run(services, wid, name)["value"]
+        assert "json" not in value and value["repr"] in ("(1, 2)", "{1: 'a'}")
+    case = services.add_block_case(wid, "py:src/shop/cart.py:pair", 'odd """ \\N name', {"kwargs": {"class": 1}})
+    job = services.start_block_run(wid, case["symbol_id"], case_id=case["id"])["job_id"]
+    services.jobs.wait(job, timeout=60)
+    with pytest.raises(CodeIthaxError, match="returned JSON"):
+        services.export_block_case(wid, case["id"], job)
+    text = services.export_block_case(wid, case["id"])["text"]
+    compile(text, "test_x.py", "exec")
+    assert "pair(**{'class': 1})" in text
+    with pytest.raises(CodeIthaxError, match="no NaN"):
+        services.start_block_run(wid, "py:src/shop/cart.py:total", inputs={"args": [float("nan")]})
