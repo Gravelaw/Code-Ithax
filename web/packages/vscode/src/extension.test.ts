@@ -1,5 +1,5 @@
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { activate } from "./extension.ts";
@@ -40,14 +40,25 @@ const edge = (other: string, path: string, line: number) => ({
 /** A server whose workspace holds pkg/m.py: module m, function f (called from pkg/a.py:9), class C.area. */
 function server(url: URL, request: Request): Response | Promise<Response> {
   const q = url.searchParams;
-  switch (url.pathname) {
+  // A second folder, /proj2, is workspace w2: the same tests, with the opposite results.
+  const second = /^\/api\/v1\/ws\/w2\/(tests|jobs|index)/.test(url.pathname);
+  const path = second ? url.pathname.replace("/api/v1/ws/w2/", "/api/v1/ws/w1/") : url.pathname;
+  if (path === "/api/v1/ws/w1/jobs/j2/cancel") {
+    cancelled.push(second ? "w2:j2" : "w1:j2");
+    return json({ state: "cancelled" });
+  }
+  switch (path) {
     case "/api/v1/hello":
       return json({ version: "0.9", api_version: "1.0" });
     case "/api/v1/ws":
       if (request.method === "GET") return json([{ id: firstWs, name: firstWs === "w1" ? "proj" : "other" }]);
       if (refuseOpen)
         return json({ status: 409, code: "conflict", detail: "another Code-Ithax server owns this workspace" }, 409);
-      return json({ id: "w1", name: "proj", root: "/proj", trusted: false, watch: "on", counts: {} });
+      return request.json().then((body) => {
+        const root = (body as { root: string }).root;
+        const id = root === "/proj2" ? "w2" : "w1";
+        return json({ id, name: id, root, trusted: false, watch: "on", counts: {} });
+      });
     case "/api/v1/ws/w1/index":
       indexed++;
       return json({ job_id: "j1" });
@@ -71,6 +82,30 @@ function server(url: URL, request: Request): Response | Promise<Response> {
       return json({
         items: q.get("id") === "f" ? [{ id: "tests/test_m.py::test_f", file: "tests/test_m.py", line: 2 }] : [],
       });
+    case "/api/v1/ws/w1/tests": {
+      const t = (id: string, line: number, last: string | null, message: string | null = null) => ({
+        id,
+        framework: "pytest",
+        file: "tests/test_m.py",
+        line,
+        state: "runnable",
+        last_status: ran.length ? last : null,
+        last_message: ran.length ? message : null,
+        last_run_at: null,
+        last_duration_ms: ran.length ? 12 : null,
+        collect_error: null,
+        params: {},
+        symbol_id: null,
+      });
+      const all = second
+        ? [t("tests/test_m.py::test_f", 2, "failed", "assert 3 == 4"), t("tests/test_m.py::test_g", 6, "passed")]
+        : [t("tests/test_m.py::test_f", 2, "passed"), t("tests/test_m.py::test_g", 6, "failed", "assert 1 == 2")];
+      const offset = Number(q.get("offset") ?? 0);
+      return json({ total: all.length, offset, items: all.slice(offset, offset + 1) }); // one per page
+    }
+    case "/api/v1/ws/w1/tests/discover":
+      discovered++;
+      return json({ job_id: "j2" });
     case "/api/v1/ws/w1/tests/status":
       return json({ symbols: { f: "failing", area: "passing" } });
     case "/api/v1/ws/w1/tests/unreached":
@@ -81,6 +116,7 @@ function server(url: URL, request: Request): Response | Promise<Response> {
         return json({ job_id: "j2" });
       });
     case "/api/v1/ws/w1/jobs/j2":
+      onJobPoll?.();
       return json({ state: runState });
     case "/api/v1/ws/w1/definition":
       expect([q.get("path"), q.get("line"), q.get("column")]).toEqual(["pkg/a.py", "9", "6"]);
@@ -103,13 +139,19 @@ let runtime: string;
 let refuseOpen = false;
 let ran: string[] = [];
 let firstWs = "w1";
+let discovered = 0;
 let runState = "done";
 let indexed = 0;
 let token = "tok";
+let cancelled: string[] = [];
+let onJobPoll: (() => void) | null = null;
 beforeEach(async () => {
+  cancelled = [];
+  onJobPoll = null;
   refuseOpen = false;
   ran = [];
   firstWs = "w1";
+  discovered = 0;
   runState = "done";
   indexed = 0;
   token = "tok";
@@ -330,6 +372,114 @@ describe("the extension", () => {
     await fake.commands.get("codeithax.runTests")?.();
     expect(ran).toEqual(["tests/test_m.py::test_f"]);
     expect(fake.infos).toEqual(["Code-Ithax: Ran 1 test for f."]);
+  });
+
+  it("lists the server's tests per folder and file in the Testing view", async () => {
+    await serverRuns();
+    activate({ subscriptions: [] } as never);
+    const c = fake.testController;
+    await c?.resolveHandler?.();
+    const root = c?.items.map.get("w1\u0000");
+    const file = root?.children.map.get("w1\u0000file:tests/test_m.py");
+    expect([root?.label, file?.label, file?.uri?.fsPath]).toEqual(["proj", "tests/test_m.py", "/proj/tests/test_m.py"]);
+    expect([...(file?.children.map.values() ?? [])].map((i) => [i.label, i.range?.start.line])).toEqual([
+      ["test_f", 1],
+      ["test_g", 5],
+    ]);
+    expect(discovered).toBe(0); // listing never runs project code; Refresh discovers
+    await c?.refreshHandler?.();
+    expect(discovered).toBe(1);
+  });
+
+  it("runs the chosen tests through the server and reports each result", async () => {
+    await serverRuns();
+    activate({ subscriptions: [] } as never);
+    const c = fake.testController;
+    await c?.resolveHandler?.();
+    const file = c?.items.map.get("w1\u0000")?.children.map.get("w1\u0000file:tests/test_m.py");
+    await c?.runHandler?.({ include: file ? [file] : [] }, { onCancellationRequested: () => ({ dispose() {} }) });
+    expect(ran).toEqual(["tests/test_m.py::test_f", "tests/test_m.py::test_g"]);
+    expect(c?.reported).toEqual([
+      ["started", "w1\u0000tests/test_m.py::test_f"],
+      ["started", "w1\u0000tests/test_m.py::test_g"],
+      ["passed", "w1\u0000tests/test_m.py::test_f"],
+      ["failed", "w1\u0000tests/test_m.py::test_g", "assert 1 == 2"],
+      ["end", ""],
+    ]);
+  });
+
+  it("reports each folder's results on that folder's tests when two folders share test IDs", async () => {
+    await serverRuns();
+    fake.folders.push({ uri: Uri.file("/proj2"), name: "proj2", index: 1 });
+    activate({ subscriptions: [] } as never);
+    const c = fake.testController;
+    await c?.resolveHandler?.();
+    const files = ["w1", "w2"].map((ws) =>
+      c?.items.map.get(`${ws}\u0000`)?.children.map.get(`${ws}\u0000file:tests/test_m.py`),
+    );
+    await c?.runHandler?.(
+      { include: files.flatMap((f) => (f ? [f] : [])) },
+      { onCancellationRequested: () => ({ dispose() {} }) },
+    );
+    expect(c?.reported.filter(([what]) => what !== "started")).toEqual([
+      ["passed", "w1\u0000tests/test_m.py::test_f"],
+      ["failed", "w1\u0000tests/test_m.py::test_g", "assert 1 == 2"],
+      ["failed", "w2\u0000tests/test_m.py::test_f", "assert 3 == 4"],
+      ["passed", "w2\u0000tests/test_m.py::test_g"],
+      ["end", ""],
+    ]);
+  });
+
+  it("cancels the server's job when the run is stopped, and reports no stale results", async () => {
+    await serverRuns();
+    activate({ subscriptions: [] } as never);
+    const c = fake.testController;
+    await c?.resolveHandler?.();
+    const file = c?.items.map.get("w1\u0000")?.children.map.get("w1\u0000file:tests/test_m.py");
+    let stop: (() => void) | null = null;
+    let disposed = 0;
+    const token = {
+      onCancellationRequested: (f: () => void) => {
+        stop = f;
+        return { dispose: () => disposed++ };
+      },
+    };
+    onJobPoll = () => {
+      stop?.(); // the user stops the run while the job runs
+      runState = "cancelled";
+    };
+    await c?.runHandler?.({ include: file ? [file] : [] }, token);
+    expect([cancelled, disposed]).toEqual([["w1:j2"], 1]);
+    expect(c?.reported.filter(([what]) => what !== "started")).toEqual([
+      ["errored", "w1\u0000tests/test_m.py::test_f", "The run was cancelled."],
+      ["errored", "w1\u0000tests/test_m.py::test_g", "The run was cancelled."],
+      ["end", ""],
+    ]);
+  });
+
+  it("drops a removed folder's tests from the Testing view", async () => {
+    await serverRuns();
+    fake.folders.push({ uri: Uri.file("/proj2"), name: "proj2", index: 1 });
+    activate({ subscriptions: [] } as never);
+    const c = fake.testController;
+    await c?.resolveHandler?.();
+    expect([...(c?.items.map.keys() ?? [])]).toEqual(["w1\u0000", "w2\u0000"]);
+    fake.folders.pop();
+    await c?.resolveHandler?.();
+    expect([...(c?.items.map.keys() ?? [])]).toEqual(["w1\u0000"]);
+  });
+
+  it("offers `codeithax mcp` to VS Code's agents with the editor's secrets unset", async () => {
+    vi.stubEnv("SECRET_TOKEN", "s3cret");
+    fake.userSettings["server.command"] = ["uvx", "codeithax"];
+    activate({ subscriptions: [] } as never);
+    const [def] = fake.mcpProvider?.provideMcpServerDefinitions() ?? [];
+    expect([def?.label, def?.command, def?.args]).toEqual(["Code-Ithax", "uvx", ["codeithax", "mcp"]]);
+    expect(def?.env.SECRET_TOKEN).toBeNull();
+    expect(def?.env.PATH).toBe(process.env.PATH);
+    expect(def?.cwd?.fsPath).toBe(homedir()); // never the project's folder (ADR-18)
+    fake.settings["mcp.enabled"] = false;
+    expect(fake.mcpProvider?.provideMcpServerDefinitions()).toEqual([]);
   });
 
   it("never starts a server when starting is turned off", async () => {
