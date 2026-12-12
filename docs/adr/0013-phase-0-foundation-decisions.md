@@ -2186,6 +2186,12 @@ history is slow, so it cannot be redone on every request, and it must not run th
   order taken from execution counts, a block run of a cell (NB-08 is later), and notebooks in other
   languages. Known limits: a line starting with `%` or `!` that continues an expression is blanked like
   a magic; an unclosed bracket at a cell's end runs into the next cell, as in one file.
+- Addendum (#235 review minors): history and uncommitted changes read a notebook's versions up to the
+  same 20 MB (`history.source.blob_limit`; other files keep 2 MB), so a notebook with large outputs keeps
+  its cell history. Open-in-editor links to a notebook symbol name the notebook without a line (line 1),
+  since its lines count the code cells and an editor opens the notebook itself. Known limit: commits walked
+  before this change are not read again (ADR-38 walks each commit once), so a notebook over 2 MB keeps no
+  cell history from those commits until the history is rebuilt; commits walked from now on have it.
 
 ## ADR-62 A failed or cancelled job is retried as a new job through the start it came from
 
@@ -2348,3 +2354,43 @@ history is slow, so it cannot be redone on every request, and it must not run th
   leave out `*.test.*` beside the source never runs it. Rules out, for now: Mocha and node:test as
   block runners (they bring no transform or DOM of their own), a browser runner (Vitest browser mode,
   Playwright), and exporting a JavaScript case as a test file, which can now build on this route.
+
+## ADR-65 The Jupyter server extension forwards the page's API calls to the local server
+
+- Status: accepted (2026-12-12). NB-04 (its server part), NFR-08; Phase 5. Builds on ADR-60 (discovery
+  file, headless start, API version check) and the architecture's "Jupyter extension" section.
+- Problem: JupyterLab and Notebook 7 pages run on Jupyter's origin. The Code-Ithax server accepts only its
+  own origin and its token, and the token must not reach page code, which any notebook output or
+  extension could read. The page still needs the whole API (relations, tests, notes) for the cell panels.
+- Decision:
+  - A separate pip package, `codeithax-jupyter` (`jupyter/`), holds a Jupyter server extension
+    (`codeithax_jupyter`, enabled by its `jupyter_server_config.d` file). It does not depend on codeithax,
+    which may be installed elsewhere (pipx); it reads the same discovery file (`$XDG_RUNTIME_DIR/codeithax`,
+    else `$CODEITHAX_HOME/run` or `~/.codeithax/run`, `server.json`; a test keeps it equal to the server's
+    `runtime_dir`), takes a server as live only when `/hello` answers with its token, and refuses one whose
+    API major version is not its own (`incompatible`).
+  - When no server answers, it starts `<command> serve --headless --quiet` (`c.CodeIthax.command`, default
+    `["codeithax"]`; `[]` never starts one), detached, in the user's home, with the same kept environment as
+    the VS Code extension (Jupyter's tokens and the rest stay out), and waits up to 20 s for its discovery
+    file. One start at a time within the Jupyter server (an asyncio lock).
+  - Routes, all behind Jupyter's own login (`web.authenticated`, and Jupyter's XSRF check on writes)
+    and its authorizer (`authorized`, resource `codeithax`: GET is `read`, other methods `write`, so a
+    deployment can give some users read-only access):
+    `GET /codeithax/hello` (connected, version, api_version, or 503 with `not_running`, `start_failed` or
+    `incompatible`), `POST /codeithax/workspace` (opens Jupyter's root folder, `POST /api/v1/ws`), and
+    `/codeithax/api/v1/<path>` for GET, POST, PUT, PATCH and DELETE, forwarded to
+    `http://127.0.0.1:<port>/api/v1/<path>` with the query (without Jupyter's own `token` and `_xsrf`),
+    body (at most 10 MB) and content type only, and the server's token. A path is forwarded as the page
+    encoded it, and only when every segment is non-empty and not `.` or `..` in any encoding. The answer
+    comes back with its status, content type and body only (a 204 or 304, or an empty body, with none). A refused connection, or a 401 (another
+    server took the port), looks the server up again and sends the request once more; a request sent but
+    not answered (a timeout, a dropped connection) is sent again only when it is a GET, since a write may
+    have been made; otherwise the page gets 502 `unreachable`.
+- Consequences: the page calls the API on its own origin with Jupyter's login, and the token stays in
+  the Jupyter server process. Rules out: the page calling the server directly, another origin allowed on
+  the server, forwarding anything outside `/api/v1/`, forwarding the page's cookies or headers, and for
+  now the events WebSocket (the frontend reads again on its own actions until it is forwarded). The
+  JupyterLab frontend (side panel, cell toolbar, note markers, ui-core panels) comes later. The package
+  is tested with the rest (a dev dependency, `tests/integration/test_jupyter_extension.py` against a real
+  server, with pytest-jupyter's fixtures for that module only); `scripts/check.sh` lints and type-checks
+  `jupyter/src`, which CI's lint job does not yet name (a change to `.github/` is the owner's).

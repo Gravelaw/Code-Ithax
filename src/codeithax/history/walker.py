@@ -20,7 +20,7 @@ from pathlib import Path
 from codeithax.core.ids import SymbolIdError, make_id
 from codeithax.core.logging import get_logger
 from codeithax.core.models import Definition, FileFacts, SymbolKind
-from codeithax.history.source import CommitInfo, GitSource, HistoryError, open_source
+from codeithax.history.source import CommitInfo, GitSource, HistoryError, blob_limit, open_source
 from codeithax.index.ignore import IgnoreRules
 from codeithax.index.indexer import adapter_for
 from codeithax.lang.base import LanguageAdapter
@@ -176,7 +176,7 @@ def _symbols(
     ad = adapter_for(Path(rel).name, list(adapters))
     if ad is None:
         return {}
-    src = source.blob(oid)
+    src = source.blob(oid, blob_limit(rel))
     if src is None:
         return None
     return symbols_of(rel, src, ad)

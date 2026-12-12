@@ -11,6 +11,7 @@ import pygit2
 import pytest
 
 from codeithax.core.models import EdgeKind, SymbolKind
+from codeithax.history import walker as walker_module
 from codeithax.history.walker import walk
 from codeithax.index.indexer import default_adapters, index_workspace
 from codeithax.lang.notebook import NotebookAdapter, read, source_text
@@ -266,3 +267,41 @@ def test_project_health_reads_a_notebook_as_its_code(services: Services, tmp_pat
     ws = services.workspaces.get(wid)
     index_workspace(ws.root, ws.store)
     assert [s["qualname"] for s in services.project_health(wid)["unused"]["items"]] == ["cell[b].unused"]
+
+
+BIG = [{"output_type": "display_data", "data": {"image/png": "A" * 2_500_000}, "metadata": {}}]  # over 2 MB
+
+
+@pytest.mark.parametrize("via", ["pygit2", "git"])
+def test_a_notebook_with_large_outputs_still_has_history(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch, via: str
+) -> None:
+    from codeithax.history import source
+    from codeithax.services import history
+
+    if via == "git":  # the git program, as for a SHA-256 repository
+        monkeypatch.setattr(history, "open_source", lambda root: source._GitProgram(root, "forced"))
+        monkeypatch.setattr(walker_module, "open_source", lambda root: source._GitProgram(root, "forced"))
+    r = Repo(tmp_path)
+    r.commit("first", {"n.ipynb": notebook(cell("def f(x):\n    return x\n", "a", outputs=BIG))})
+    r.commit("edited", {"n.ipynb": notebook(cell("def f(x):\n    return x + 1\n", "a", outputs=BIG))})
+    changes = [
+        (c.message, ch.change, ch.symbol_id) for c in walk(tmp_path, default_adapters(), set(), 10) for ch in c.changes
+    ]
+    assert ("edited", "modified", "py:n.ipynb:cell[a].f") in changes
+    # Uncommitted changes read the large notebook on disk and at HEAD too.
+    (tmp_path / "n.ipynb").write_text(notebook(cell("def f(x):\n    return x + 2\n", "a", outputs=BIG)))
+    wid = str(services.open_workspace(tmp_path)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    got = services.uncommitted_changes(wid)
+    assert {(i["symbol_id"], i["change"]) for i in got["items"]} >= {("py:n.ipynb:cell[a].f", "modified")}
+
+
+def test_editor_links_open_a_notebook_itself(services: Services, tmp_path: Path) -> None:
+    """A notebook symbol's lines count its code cells; an editor opens the notebook, so no line is given."""
+    _project(tmp_path)
+    wid = str(services.open_workspace(tmp_path)["id"])
+    ws = services.workspaces.get(wid)
+    index_workspace(ws.root, ws.store)
+    got = services.editor_links(wid, "py:notebooks/eda.ipynb:cell[use]")
+    assert (got["line"], got["column"]) == (1, 1) and got["links"]["vscode"].endswith("eda.ipynb:1:1")

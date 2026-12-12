@@ -80,7 +80,7 @@ def main() -> int:
         capture_output=True,
         text=True,
     ).stdout
-    shipped = runtime_closure()
+    shipped = runtime_closure() | runtime_closure("codeithax-jupyter")  # both packages we publish
     bad = []
     for pkg in json.loads(out):
         name, lic = pkg["Name"].lower().replace("_", "-"), pkg["License"]
