@@ -77,6 +77,46 @@ export class FakeEditor {
 
 export type WorkspaceFolder = { uri: Uri; name: string; index: number };
 
+export class TestMessage {
+  constructor(readonly message: string) {}
+}
+export const TestRunProfileKind = { Run: 1, Debug: 2, Coverage: 3 };
+
+/** A Testing view item: its id, label, file, line and children. */
+export class FakeTestItem {
+  range?: Range;
+  readonly children = new FakeItems();
+  constructor(
+    readonly id: string,
+    readonly label: string,
+    readonly uri?: Uri,
+  ) {}
+}
+export class FakeItems {
+  readonly map = new Map<string, FakeTestItem>();
+  replace(items: FakeTestItem[]): void {
+    this.map.clear();
+    for (const i of items) this.map.set(i.id, i);
+  }
+  add(item: FakeTestItem): void {
+    this.map.set(item.id, item);
+  }
+  forEach(f: (item: FakeTestItem) => void): void {
+    for (const i of this.map.values()) f(i);
+  }
+}
+/** What a test run reported, as [outcome, item id, message]. */
+export type Reported = [string, string, string?];
+
+export class McpStdioServerDefinition {
+  constructor(
+    readonly label: string,
+    readonly command: string,
+    readonly args: string[],
+    readonly env: Record<string, string | null>,
+  ) {}
+}
+
 /** What the extension registered and showed, for tests to drive and read. */
 export const fake = {
   folders: [] as WorkspaceFolder[],
@@ -91,6 +131,14 @@ export const fake = {
   editors: [] as FakeEditor[],
   active: undefined as FakeEditor | undefined,
   decorationTypes: 0,
+  testController: null as null | {
+    items: FakeItems;
+    resolveHandler?: (item?: FakeTestItem) => Promise<void>;
+    refreshHandler?: () => Promise<void>;
+    runHandler?: (request: { include?: FakeTestItem[]; exclude?: FakeTestItem[] }, token: unknown) => Promise<void>;
+    reported: Reported[];
+  },
+  mcpProvider: null as null | { provideMcpServerDefinitions: () => McpStdioServerDefinition[] },
   status: { text: "", tooltip: "" as string | undefined },
   save: null as null | (() => void),
   configChanged: null as null | ((section: string) => void),
@@ -107,13 +155,48 @@ export const fake = {
     this.editors = [];
     this.active = undefined;
     this.decorationTypes = 0;
+    this.testController = null;
+    this.mcpProvider = null;
     this.save = null;
     this.configChanged = null;
     EventEmitter.all = [];
   },
 };
 
+export const tests = {
+  createTestController: (_id: string, _label: string) => {
+    const reported: Reported[] = [];
+    const c = {
+      items: new FakeItems(),
+      reported,
+      createTestItem: (id: string, label: string, uri?: Uri) => new FakeTestItem(id, label, uri),
+      createRunProfile: (_label: string, _kind: number, handler: never) => {
+        c.runHandler = handler;
+      },
+      createTestRun: () => ({
+        started: (i: FakeTestItem) => reported.push(["started", i.id]),
+        passed: (i: FakeTestItem) => reported.push(["passed", i.id]),
+        skipped: (i: FakeTestItem) => reported.push(["skipped", i.id]),
+        failed: (i: FakeTestItem, m: TestMessage) => reported.push(["failed", i.id, m.message]),
+        errored: (i: FakeTestItem, m: TestMessage) => reported.push(["errored", i.id, m.message]),
+        end: () => reported.push(["end", ""]),
+      }),
+      dispose() {},
+    } as NonNullable<typeof fake.testController> & Record<string, unknown>;
+    fake.testController = c;
+    return c;
+  },
+};
+export const lm = {
+  registerMcpServerDefinitionProvider: (_id: string, provider: NonNullable<typeof fake.mcpProvider>) => {
+    fake.mcpProvider = provider;
+    return { dispose() {} };
+  },
+};
 export const workspace = {
+  get workspaceFolders() {
+    return fake.folders;
+  },
   getWorkspaceFolder(uri: Uri): WorkspaceFolder | undefined {
     return fake.folders.find((f) => uri.fsPath.startsWith(`${f.uri.fsPath}/`));
   },

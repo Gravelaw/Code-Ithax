@@ -2074,31 +2074,37 @@ history is slow, so it cannot be redone on every request, and it must not run th
   the extension. Gutter marks, commands, the Testing view, notes as comment threads and MCP
   registration come next on this connection (build plan); panels wait for the views in ui-core.
 - Addendum (gutter marks, commands, start lock): VS Code windows restored together each find no
-  server, so starting takes a lock first (`server.start.lock` beside `server.json`, created exclusively,
-  taken over when older than the start timeout by renaming it aside, so of two windows only one takes it over, and removed once a server answers); a window that
-  cannot take it waits for the discovery file. Gutter marks (VSC-03), per open editor, on opening and
-  after every index pass or save: a coloured dot at each function, method and class's first line from
+  server, so starting takes a lock first (`server.start.lock` beside `server.json`, created exclusively
+  and holding a nonce of its starter). A lock older than the start timeout plus 5 s is stale: it is
+  moved aside under a name of the taker's own and deleted only when what was moved is the stale lock
+  that was read (else it is put back, never over a newer lock, and the taker waits). The starter gives
+  the lock up when its wait ends, whether a server answered or not. A window that cannot take the
+  lock waits for the discovery file and never starts a server itself; if the starter fails, the next
+  request tries again. Gutter marks (VSC-03), per open editor, on opening and after every index pass,
+  save or change of the setting: a coloured dot at each function, method and class's first line from
   `GET /tests/status` (failing, passing, not run), its open notes counted at the end of that line, and
   a warning bar on each statement line no test reaches (`GET /tests/unreached?prefix=<file>`, from the
   last coverage run); `codeithax.gutter.enabled` turns them off. Commands (VSC-07) act on the symbol at
   the cursor (`/definition`, the name there or the symbol around it): Run tests for symbol runs its
-  linked tests (`POST /tests/run`) and repaints; Show in graph, Show history and Show impact open the
-  browser app's Explorer, Changes and Impact pages through `/launch?token=…&next=<page>`, which now
-  redirects to `next` when it is a path on this server (starts with one `/`, no backslash, printable)
-  and to `/` otherwise, so the redirect never leaves the server. The app opens its first workspace, so
-  for another folder the command says so instead of opening a wrong page; pages for other folders,
-  and Run block, come with the panels (VSC-06). A run that failed or was cancelled is reported so.
-
-- Addendum (#217 minors, export): the decorators that decide how an export calls a block (async,
-  static or class method, property) are read from the file parsed with `ast`, at the def within the
-  symbol's lines, by their last name (`functools.cached_property` and a parenthesized `@(staticmethod)`
-  too). A returned value's repr is redacted, and its JSON is dropped (`redacted: true`) when redaction
-  would change it, so an export never writes a secret: an export against that run is refused, and an
-  export without a run checks only that the call returns. Redaction also takes Python's repr form of a
-  secret key and value (`'password': '...'`), in output and logs too. An
-  export refuses a module whose top name is a standard library module's (the test would import the
-  standard one) and a stored case with NaN or Infinity; test names from a case's name keep ASCII letters
-  and digits only.
+  linked tests (`POST /tests/run`), repaints, and says when the run failed or was cancelled; Show in
+  graph, Show changes since the last commit and Show impact open the browser app's Explorer, Changes
+  and Impact pages through `/launch?token=…&next=<page>`, which redirects to `next` when it is a path
+  on this server (starts with one `/`, no backslash, printable) and to `/` otherwise, so the redirect
+  never leaves the server. The app opens its first workspace, so for another folder the command says
+  so instead of opening a wrong page. A symbol's history timeline, pages for other folders and Run
+  block come with the panels (VSC-06). Rules out: a second window starting a server while a fresh
+  lock stands, and a redirect to any page off the server.
+- Addendum 2 (Testing view, MCP): the Testing view (VSC-04) lists, per workspace folder and file, the
+  tests the server has discovered (`GET /tests`, paged), each at its line; listing runs no project
+  code, and the view's Refresh asks the server to discover again (`POST /tests/discover`, which needs
+  the folder trusted). A run sends the chosen tests to `POST /tests/run`, cancels the job when the user
+  stops it, and reports each test's stored result (passed, failed with its message, skipped, errored
+  for a broken file or no result). VS Code's agents get the MCP server (VSC-09) through
+  `mcpServerDefinitionProviders`: `codeithax mcp` over stdio, the program from the user's own
+  `codeithax.server.command`, with every editor variable but those `serverEnv` keeps set to null, so
+  the editor's tokens do not reach it; `codeithax.mcp.enabled` withdraws it. Tools that run code or
+  write notes stay behind the server's agent policy (ADR-37). Rules out: discovery started by opening
+  the view, and an MCP server reached with the editor's whole environment.
 
 ## ADR-62 A failed or cancelled job is retried as a new job through the start it came from
 

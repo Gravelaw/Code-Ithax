@@ -1,7 +1,7 @@
-import { mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { type ApiClient, createApiClient } from "@codeithax/api-client";
 import { type Discovery, readDiscovery } from "./discovery.ts";
+import { releaseLock, takeLock } from "./lock.ts";
 import { checkApiVersion } from "./version.ts";
 
 /** Starts a program, resolving once it started and rejecting when it could not (not found, say). */
@@ -37,37 +37,6 @@ export class ConnectError extends Error {
 }
 
 const HEADLESS = ["serve", "--headless", "--quiet"];
-
-/**
- * Takes the start lock: true when this caller made the file, or the one there is older than
- * `staleMs` (its starter died), or the folder cannot hold one (then starting goes on, unlocked).
- */
-async function takeLock(path: string, staleMs: number): Promise<boolean> {
-  for (let tries = 0; tries < 2; tries++) {
-    try {
-      await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-      await writeFile(path, String(process.pid), { flag: "wx", mode: 0o600 });
-      return true;
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST") return true;
-      const age = await stat(path).then(
-        (st) => Date.now() - st.mtimeMs,
-        () => Number.POSITIVE_INFINITY,
-      );
-      if (age < staleMs) return false;
-      // Take the stale lock over by moving it aside under a name of our own: of two windows that saw
-      // it stale, only one rename succeeds, so the other cannot remove a lock just taken.
-      const aside = `${path}.${process.pid}.${Date.now()}.stale`;
-      try {
-        await rename(path, aside);
-      } catch {
-        return false;
-      }
-      await rm(aside, { force: true });
-    }
-  }
-  return false;
-}
 
 function isAlive(pid: number): boolean {
   try {
@@ -167,7 +136,8 @@ export class Connection {
     // Windows restored together each find no server: only the one that takes the lock starts one,
     // and the others wait for its discovery file.
     const lock = join(dirname(this.opts.discoveryFile), "server.start.lock");
-    const mine = await takeLock(lock, timeout + 5000);
+    const held = await takeLock(lock, timeout + 5000);
+    const mine = held !== null;
     try {
       if (mine) {
         try {
@@ -187,7 +157,7 @@ export class Connection {
       }
       throw new ConnectError("The Code-Ithax server did not start in time (see ~/.codeithax/logs).");
     } finally {
-      if (mine) await rm(lock, { force: true });
+      if (held) await releaseLock(lock, held);
     }
   }
 

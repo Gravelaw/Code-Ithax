@@ -186,8 +186,10 @@ combined graph and code view in the browser app (ADPT-06, #97).
 
 1. Done (#224): the VS Code extension's connection (discovery file, headless start, API version check),
    CodeLens and hovers (VSC-01, VSC-02; ADR-60); `/outline` nests every symbol of the file.
-2. In review: gutter marks and commands (VSC-03, VSC-07; ADR-60 addendum; `/launch?next=`), with the
-   #224 start lock. Next: the Testing view, notes as comment threads, MCP registration (VSC-04, -05, -09). Then notebooks (NB-01, -02, -03, -07; INDEX_SCHEMA_VERSION 30,
+2. Done (#226): gutter marks and commands (VSC-03, VSC-07; ADR-60 addendum; `/launch?next=`), with the
+   #224 start lock.
+3. In review: the Testing view and MCP registration (VSC-04, VSC-09; ADR-60 addendum 2), with the
+   #226 minors. Next: notes as comment threads (VSC-05). Then notebooks (NB-01, -02, -03, -07; INDEX_SCHEMA_VERSION 30,
    ADR-61), the Jupyter server extension's request forwarding, graph export (WS-03), the first-run
    guide and MCP setup guides. Waiting: VS Code and JupyterLab panels (ui-core views, Phase 0 lane),
    Marketplace pre-releases (owner), the performance pass and security review (after Phase 4).
@@ -425,11 +427,11 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [ ] *In progress.* VS Code extension: connection, CodeLens, gutter marks, hovers, commands (`web/packages/vscode`, ADR-60 and its addendum; Show in graph, history and impact open the browser app until the panels). Open: a Run block command, which comes with the panels
 
-- [ ] VS Code Testing view integration; notes as comment threads
+- [ ] *In progress.* VS Code Testing view integration; notes as comment threads (Testing view: ADR-60 addendum 2). Open: notes as comment threads
 
 - [ ] VS Code panels with ui-core (graph, call tree, test map, stats, and the graph and code view of ADPT-06, all in ui-core) that follow the cursor
 
-- [ ] VS Code MCP server registration; remote setups (SSH, WSL, containers, Codespaces)
+- [ ] *In progress.* VS Code MCP server registration; remote setups (SSH, WSL, containers, Codespaces) (MCP: ADR-60 addendum 2; the extension runs on the workspace side, ADR-60). Open: remote setups checked end to end
 
 - [ ] NotebookAdapter: cells as symbols, magic handling, cross-cell resolution, cell-ID note anchors, cell history
 

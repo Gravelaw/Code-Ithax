@@ -8,7 +8,8 @@ import { discoveryPath } from "./discovery.ts";
 import { dotIcon, gutterMarks, symbolPage } from "./gutter.ts";
 import { hoverMarkdown } from "./hover.ts";
 import { LANGUAGES, type LensInfo, lensSymbols, type Place, symbolLenses } from "./lenses.ts";
-import { makeStarter } from "./starter.ts";
+import { makeStarter, serverEnv } from "./starter.ts";
+import { outcome, type Test, testLabel, testsByFile } from "./testing.ts";
 
 type Where = { folder: vscode.WorkspaceFolder; path: string };
 type SymbolLens = vscode.CodeLens & { symbolId?: string; slot?: number; where?: Where };
@@ -245,7 +246,7 @@ export function activate(context: vscode.ExtensionContext): void {
   }
 
   /** Opens the browser app's page for the symbol at the cursor (until panels come, VSC-06). */
-  async function openPage(view: "graph" | "history" | "impact"): Promise<void> {
+  async function openPage(view: "graph" | "changes" | "impact"): Promise<void> {
     const outcome = await ask(async (client, server) => {
       const found = await symbolAtCursor(client);
       if (!found) return { say: "put the cursor in an indexed symbol first." };
@@ -286,7 +287,125 @@ export function activate(context: vscode.ExtensionContext): void {
     if (outcome) void vscode.window.showInformationMessage(`Code-Ithax: ${outcome}`);
   }
 
+  // Testing view (VSC-04): the server's discovered tests per workspace folder, run through the server.
+  const controller = vscode.tests.createTestController("codeithax", "Code-Ithax");
+  const known = new Map<string, { ws: string; test: Test; item: vscode.TestItem }>();
+  async function loadTests(discover: boolean): Promise<void> {
+    for (const folder of vscode.workspace.workspaceFolders ?? []) {
+      await ask(async (client) => {
+        const ws = await connection.workspace(folder.uri.fsPath);
+        if (discover) {
+          const job = (await client.POST("/api/v1/ws/{ws}/tests/discover", { params: { path: { ws } } })).data?.job_id;
+          if (typeof job === "string") await connection.waitForJob(client, ws, job);
+        }
+        const tests: Test[] = [];
+        for (let total = 1; tests.length < total; ) {
+          const page = (
+            await client.GET("/api/v1/ws/{ws}/tests", {
+              params: { path: { ws }, query: { limit: 1000, offset: tests.length } },
+            })
+          ).data;
+          if (!page?.items.length) break;
+          tests.push(...page.items);
+          total = page.total;
+        }
+        const files = testsByFile(tests).map(([file, list]) => {
+          const uri = file ? vscode.Uri.joinPath(folder.uri, file) : undefined;
+          const parent = controller.createTestItem(`${ws}\u0000file:${file}`, file || "(no file)", uri);
+          parent.children.replace(
+            list.map((test) => {
+              const item = controller.createTestItem(`${ws}\u0000${test.id}`, testLabel(test), uri);
+              if (test.line) item.range = new vscode.Range(test.line - 1, 0, test.line - 1, 0);
+              known.set(item.id, { ws, test, item });
+              return item;
+            }),
+          );
+          return parent;
+        });
+        const root = controller.createTestItem(`${ws}\u0000`, folder.name, folder.uri);
+        root.children.replace(files);
+        controller.items.add(root);
+      });
+    }
+  }
+  controller.resolveHandler = async (item) => {
+    if (!item) await loadTests(false);
+  };
+  controller.refreshHandler = () => loadTests(true);
+  const leaves = (item: vscode.TestItem): vscode.TestItem[] => {
+    const kids: vscode.TestItem[] = [];
+    item.children.forEach((c) => {
+      kids.push(...leaves(c));
+    });
+    return known.has(item.id) ? [item] : kids;
+  };
+  controller.createRunProfile("Run", vscode.TestRunProfileKind.Run, async (request, token) => {
+    const chosen: vscode.TestItem[] = [];
+    if (request.include) for (const i of request.include) chosen.push(...leaves(i));
+    else
+      controller.items.forEach((i) => {
+        chosen.push(...leaves(i));
+      });
+    const skip = new Set((request.exclude ?? []).flatMap(leaves).map((i) => i.id));
+    const run = controller.createTestRun(request);
+    const byWs = new Map<string, string[]>();
+    for (const item of chosen.filter((i) => !skip.has(i.id))) {
+      const k = known.get(item.id);
+      if (!k) continue;
+      run.started(item);
+      byWs.set(k.ws, [...(byWs.get(k.ws) ?? []), k.test.id]);
+    }
+    for (const [ws, ids] of byWs) {
+      await ask(async (client) => {
+        const job = (
+          await client.POST("/api/v1/ws/{ws}/tests/run", { params: { path: { ws } }, body: { test_ids: ids } })
+        ).data?.job_id;
+        if (typeof job !== "string") return;
+        const stop = token.onCancellationRequested(() => {
+          void client.POST("/api/v1/ws/{ws}/jobs/{job_id}/cancel", { params: { path: { ws, job_id: job } } });
+        });
+        await connection.waitForJob(client, ws, job);
+        stop.dispose();
+      });
+    }
+    await loadTests(false);
+    for (const ids of byWs.values()) {
+      for (const id of ids) {
+        const k = [...known.values()].find((v) => v.test.id === id);
+        if (!k) continue;
+        const message = new vscode.TestMessage(k.test.collect_error ?? k.test.last_message ?? "");
+        const took = k.test.last_duration_ms ?? undefined;
+        const result = outcome(k.test);
+        if (result === "passed") run.passed(k.item, took);
+        else if (result === "failed") run.failed(k.item, message, took);
+        else if (result === "skipped") run.skipped(k.item);
+        else
+          run.errored(k.item, result === "errored" ? message : new vscode.TestMessage("The run gave no result."), took);
+      }
+    }
+    run.end();
+  });
+
+  // MCP (VSC-09): VS Code's agents reach the server's tools through `codeithax mcp` over stdio, the
+  // user's own program, with the editor's environment cut to what the server keeps.
+  const mcpChanged = new vscode.EventEmitter<void>();
+  const mcp = vscode.lm.registerMcpServerDefinitionProvider("codeithax", {
+    onDidChangeMcpServerDefinitions: mcpChanged.event,
+    provideMcpServerDefinitions: () => {
+      if (!settings().get<boolean>("mcp.enabled", true)) return [];
+      const [program = "codeithax", ...first] = settings().inspect<string[]>("server.command")?.globalValue ?? [
+        "codeithax",
+      ];
+      const kept = serverEnv(process.env);
+      const env = Object.fromEntries(Object.keys(process.env).map((k) => [k, kept[k] ?? null]));
+      return [new vscode.McpStdioServerDefinition("Code-Ithax", program, [...first, "mcp"], env)];
+    },
+  });
+
   context.subscriptions.push(
+    controller,
+    mcp,
+    mcpChanged,
     status,
     changed,
     vscode.languages.registerCodeLensProvider(LANGUAGES, lenses),
@@ -296,13 +415,14 @@ export function activate(context: vscode.ExtensionContext): void {
       shownError = "";
       refreshAll();
     }),
-    ...(["graph", "history", "impact"] as const).map((view) =>
+    ...(["graph", "changes", "impact"] as const).map((view) =>
       vscode.commands.registerCommand(`codeithax.show.${view}`, () => openPage(view)),
     ),
     vscode.commands.registerCommand("codeithax.runTests", runTests),
     vscode.window.onDidChangeActiveTextEditor((editor) => editor && void paint(editor)),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("codeithax.gutter") || e.affectsConfiguration("codeithax.codeLens")) refreshAll();
+      if (e.affectsConfiguration("codeithax.mcp") || e.affectsConfiguration("codeithax.server")) mcpChanged.fire();
     }),
     ...Object.values(marks),
     // The server re-indexes a saved file within a second (IDX-06); ask for fresh lenses after that,

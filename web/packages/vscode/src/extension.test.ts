@@ -71,6 +71,31 @@ function server(url: URL, request: Request): Response | Promise<Response> {
       return json({
         items: q.get("id") === "f" ? [{ id: "tests/test_m.py::test_f", file: "tests/test_m.py", line: 2 }] : [],
       });
+    case "/api/v1/ws/w1/tests": {
+      const t = (id: string, line: number, last: string | null, message: string | null = null) => ({
+        id,
+        framework: "pytest",
+        file: "tests/test_m.py",
+        line,
+        state: "runnable",
+        last_status: ran.length ? last : null,
+        last_message: ran.length ? message : null,
+        last_run_at: null,
+        last_duration_ms: ran.length ? 12 : null,
+        collect_error: null,
+        params: {},
+        symbol_id: null,
+      });
+      const all = [
+        t("tests/test_m.py::test_f", 2, "passed"),
+        t("tests/test_m.py::test_g", 6, "failed", "assert 1 == 2"),
+      ];
+      const offset = Number(q.get("offset") ?? 0);
+      return json({ total: all.length, offset, items: all.slice(offset, offset + 1) }); // one per page
+    }
+    case "/api/v1/ws/w1/tests/discover":
+      discovered++;
+      return json({ job_id: "j2" });
     case "/api/v1/ws/w1/tests/status":
       return json({ symbols: { f: "failing", area: "passing" } });
     case "/api/v1/ws/w1/tests/unreached":
@@ -103,6 +128,7 @@ let runtime: string;
 let refuseOpen = false;
 let ran: string[] = [];
 let firstWs = "w1";
+let discovered = 0;
 let runState = "done";
 let indexed = 0;
 let token = "tok";
@@ -110,6 +136,7 @@ beforeEach(async () => {
   refuseOpen = false;
   ran = [];
   firstWs = "w1";
+  discovered = 0;
   runState = "done";
   indexed = 0;
   token = "tok";
@@ -330,6 +357,52 @@ describe("the extension", () => {
     await fake.commands.get("codeithax.runTests")?.();
     expect(ran).toEqual(["tests/test_m.py::test_f"]);
     expect(fake.infos).toEqual(["Code-Ithax: Ran 1 test for f."]);
+  });
+
+  it("lists the server's tests per folder and file in the Testing view", async () => {
+    await serverRuns();
+    activate({ subscriptions: [] } as never);
+    const c = fake.testController;
+    await c?.resolveHandler?.();
+    const root = c?.items.map.get("w1\u0000");
+    const file = root?.children.map.get("w1\u0000file:tests/test_m.py");
+    expect([root?.label, file?.label, file?.uri?.fsPath]).toEqual(["proj", "tests/test_m.py", "/proj/tests/test_m.py"]);
+    expect([...(file?.children.map.values() ?? [])].map((i) => [i.label, i.range?.start.line])).toEqual([
+      ["test_f", 1],
+      ["test_g", 5],
+    ]);
+    expect(discovered).toBe(0); // listing never runs project code; Refresh discovers
+    await c?.refreshHandler?.();
+    expect(discovered).toBe(1);
+  });
+
+  it("runs the chosen tests through the server and reports each result", async () => {
+    await serverRuns();
+    activate({ subscriptions: [] } as never);
+    const c = fake.testController;
+    await c?.resolveHandler?.();
+    const file = c?.items.map.get("w1\u0000")?.children.map.get("w1\u0000file:tests/test_m.py");
+    await c?.runHandler?.({ include: file ? [file] : [] }, { onCancellationRequested: () => ({ dispose() {} }) });
+    expect(ran).toEqual(["tests/test_m.py::test_f", "tests/test_m.py::test_g"]);
+    expect(c?.reported).toEqual([
+      ["started", "w1\u0000tests/test_m.py::test_f"],
+      ["started", "w1\u0000tests/test_m.py::test_g"],
+      ["passed", "w1\u0000tests/test_m.py::test_f"],
+      ["failed", "w1\u0000tests/test_m.py::test_g", "assert 1 == 2"],
+      ["end", ""],
+    ]);
+  });
+
+  it("offers `codeithax mcp` to VS Code's agents with the editor's secrets unset", async () => {
+    vi.stubEnv("SECRET_TOKEN", "s3cret");
+    fake.userSettings["server.command"] = ["uvx", "codeithax"];
+    activate({ subscriptions: [] } as never);
+    const [def] = fake.mcpProvider?.provideMcpServerDefinitions() ?? [];
+    expect([def?.label, def?.command, def?.args]).toEqual(["Code-Ithax", "uvx", ["codeithax", "mcp"]]);
+    expect(def?.env.SECRET_TOKEN).toBeNull();
+    expect(def?.env.PATH).toBe(process.env.PATH);
+    fake.settings["mcp.enabled"] = false;
+    expect(fake.mcpProvider?.provideMcpServerDefinitions()).toEqual([]);
   });
 
   it("never starts a server when starting is turned off", async () => {

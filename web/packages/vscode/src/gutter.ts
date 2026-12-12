@@ -50,7 +50,7 @@ export function dotIcon(color: string): string {
 }
 
 /** The app page a command opens for a symbol: its graph, its changes or its impact. */
-export function symbolPage(view: "graph" | "history" | "impact", symbolId: string): string {
-  const path = { graph: "/explorer", history: "/changes", impact: "/impact" }[view];
+export function symbolPage(view: "graph" | "changes" | "impact", symbolId: string): string {
+  const path = { graph: "/explorer", changes: "/changes", impact: "/impact" }[view];
   return `${path}?symbol=${encodeURIComponent(symbolId)}`;
 }
