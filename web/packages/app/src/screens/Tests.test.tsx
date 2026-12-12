@@ -66,6 +66,8 @@ function setup(
     jobFails?: boolean | "cancelled" | "mixed";
     // The workspace starts untrusted: starts are refused as untrusted_workspace until `trust.now` is set.
     untrusted?: boolean;
+    // The server's command for the refused start (a Windows folder name the shells would expand: "trust .").
+    trustCommand?: string;
   } = {},
 ) {
   const trust = { now: !opts.untrusted };
@@ -242,7 +244,7 @@ function setup(
           status: 403,
           code: "untrusted_workspace",
           detail: "test discovery runs project code; trust this workspace first with: codeithax trust /srv/s",
-          command: "codeithax trust /srv/s",
+          command: opts.trustCommand ?? "codeithax trust /srv/s",
         }),
         { status: 403, headers: { "content-type": "application/problem+json" } },
       );
@@ -673,12 +675,24 @@ describe("Tests screen", () => {
     expect(seen.filter((r) => r.url.pathname === "/api/v1/ws").length).toBeGreaterThan(before);
   });
 
+  it("says where to run `codeithax trust .`", async () => {
+    const user = userEvent.setup();
+    setup(undefined, { untrusted: true, trustCommand: "codeithax trust ." });
+    const notice = await screen.findByRole("note", { name: "Trust this workspace" });
+    await user.click(screen.getByRole("button", { name: "Find tests" }));
+    await waitFor(() => expect(within(notice).getByText("codeithax trust .")).toBeTruthy());
+    expect(notice.textContent).toContain("go to /s, run this");
+  });
+
   it("quotes the folder in the trust command as the server does", () => {
     expect(trustCommandFor("/home/me/proj")).toBe("codeithax trust /home/me/proj");
     expect(trustCommandFor("/home/me/my $x")).toBe("codeithax trust '/home/me/my $x'");
     expect(trustCommandFor("/tmp/it's")).toBe(`codeithax trust '/tmp/it'"'"'s'`);
     expect(trustCommandFor("C:\\Users\\me\\a b")).toBe('codeithax trust "C:\\Users\\me\\a b"');
-    expect(trustCommandFor("C:\\proj")).toBe("codeithax trust C:\\proj");
+    expect(trustCommandFor("C:\\proj")).toBe('codeithax trust "C:\\proj"');
+    expect(trustCommandFor("C:\\R&D")).toBe('codeithax trust "C:\\R&D"');
+    expect(trustCommandFor("C:\\100%")).toBe("codeithax trust .");
+    expect(trustCommandFor("C:\\")).toBe('codeithax trust "C:\\\\"');
   });
 
   it("says why a run could not start", async () => {

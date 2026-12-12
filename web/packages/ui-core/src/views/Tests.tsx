@@ -165,7 +165,7 @@ function TestActions({ ws, tests }: { ws: string; tests: TestRow[] }) {
         </p>
       )}
       {shown && !busy && !shown.untrusted && <JobRetry run={shown} />}
-      {trust && <TrustNotice command={trust} what="Finding and running tests" />}
+      {trust && <TrustNotice command={trust} what="Finding and running tests" folder={workspace?.root} />}
     </div>
   );
 }

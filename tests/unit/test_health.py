@@ -148,3 +148,15 @@ def test_overrides_constructors_and_framework_hooks_are_not_unused(tmp_path: Pat
     unused = sorted(i["qualname"] for i in services.project_health(wid, limit=100)["unused"]["items"])
     # Square.area overrides Base.area through Mid; Base.spare and Square.extra override nothing.
     assert unused == ["Base.spare", "Box.unusedMethod", "Square.extra"]
+
+
+def test_a_call_a_parameter_hides_is_no_use_of_a_function_of_that_name(tmp_path: Path, services: Services) -> None:
+    """``key(3)`` calls the parameter: it neither binds to nor keeps alive the module's ``key``."""
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "a.py").write_text(
+        "def key():\n    return 0\n\n\ndef main():\n    return shadow(len)\n\n\ndef shadow(key):\n    return key(3)\n"
+    )
+    wid = _index(services, root)
+    unused = sorted(i["qualname"] for i in services.project_health(wid, limit=100)["unused"]["items"])
+    assert unused == ["key"]
