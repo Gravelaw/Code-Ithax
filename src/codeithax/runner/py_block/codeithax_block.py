@@ -62,9 +62,9 @@ def _plain(v: object, depth: int) -> bool:
     if v is None or type(v) in (bool, int, float, str):
         return True
     if type(v) is list:
-        return all(_plain(x, depth + 1) for x in v)  # type: ignore[attr-defined]
+        return all(_plain(x, depth + 1) for x in v)
     if type(v) is dict:
-        return all(type(k) is str and _plain(x, depth + 1) for k, x in v.items())  # type: ignore[attr-defined]
+        return all(type(k) is str and _plain(x, depth + 1) for k, x in v.items())
     return False
 
 
