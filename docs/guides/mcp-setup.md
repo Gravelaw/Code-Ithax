@@ -90,7 +90,7 @@ answer. Only you can change a policy, from the command line:
 ```bash
 codeithax policy path/to/project                      # show
 codeithax policy path/to/project allow                # run_tests without asking
-codeithax policy path/to/project --tool add_note deny
+codeithax policy --tool add_note path/to/project deny
 codeithax policy path/to/project default              # back to the default
 ```
 
