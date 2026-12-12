@@ -91,6 +91,10 @@ def loud():
     print("x" * 100_000)
 
 
+def mark():
+    open("ran", "w").close()
+
+
 def crlf():
     print("one", end="\\r\\n")
 """
@@ -270,3 +274,24 @@ def test_size_caps_hold(project: Path, services: Services) -> None:
     assert "json" not in large and large["type"] == "builtins.list" and len(large["repr"]) == 10_000
     loud = _run(services, wid, "loud")
     assert len(loud["stdout"]) == 64_000 and set(loud["stdout"]) == {"x"}
+
+
+def test_a_queued_run_checks_trust_again_when_it_starts(project: Path, services: Services) -> None:
+    """#216 review: trust withdrawn between the request and the start fails the job, and nothing runs."""
+    from types import SimpleNamespace
+
+    from codeithax.runner.jobs import JobFailed
+    from codeithax.services import blocks
+
+    set_trusted(project, True)
+    wid = _open(services, project)
+    ws = services.workspaces.get(wid)
+    ctx = SimpleNamespace(job_id="j", cancelled=lambda: False, progress=lambda *a, **k: None)
+    lim = blocks.limits(None, None)
+    set_trusted(project, False)  # withdrawn after the run was asked for
+    with pytest.raises(JobFailed) as e:
+        blocks.run(ws, ctx, "py:src/shop/cart.py:mark", {}, lim)  # type: ignore[arg-type]
+    assert e.value.cause == "untrusted" and not (project / "ran").exists()
+    set_trusted(project, True)
+    assert blocks.run(ws, ctx, "py:src/shop/cart.py:mark", {}, lim)["status"] == "returned"  # type: ignore[arg-type]
+    assert (project / "ran").exists()  # the same call runs once trusted: the check is what stopped it
