@@ -52,6 +52,7 @@ class CppBlock:
     static: bool
     namespace: list[str] = field(default_factory=list)  # the namespaces around it, outermost first
     overloaded: bool = False  # another function of this name in the same scope
+    qualifiers: tuple[str, ...] = ()  # `const`, `volatile`, `&` or `&&` after the parameters
     args: list[Any] = field(default_factory=list)
     init_args: list[Any] = field(default_factory=list)
 
@@ -186,6 +187,12 @@ def stub(block: CppBlock) -> str:
         for i in range(len(block.args))
     )
     init = ", ".join(literal(v) for v in block.init_args)
+    cv = " ".join(q for q in ("const", "volatile") if q in block.qualifiers)
+    ref = "&&" if "&&" in block.qualifiers else "&"
+
+    def obj(owner: str) -> str:  # the object as the method's qualifiers want it, so that overload is called
+        return f"static_cast<{cv + ' ' if cv else ''}{owner}{ref}>(self)" if block.qualifiers else "self"
+
     template = ""
     if block.method and not block.overloaded:
         # The compiler says whether it is static: an out-of-line definition does not repeat `static`.
@@ -195,14 +202,18 @@ def stub(block: CppBlock) -> str:
             f"  if constexpr (std::is_member_function_pointer_v<decltype(&Self::{name})>) {{",
             f"    Self self{{{init}}};",
             '    phase = "call";',
-            f"    return self.{name}({passed});",
+            f"    return {obj('Self')}.{name}({passed});",
             "  } else {",
             '    phase = "call";',
             f"    return Self::{name}({passed});",
             "  }",
         ]
     elif block.method and not block.static:
-        body += [f"  {'::'.join(inner)} self{{{init}}};", '  phase = "call";', f"  return self.{name}({passed});"]
+        body += [
+            f"  {'::'.join(inner)} self{{{init}}};",
+            '  phase = "call";',
+            f"  return {obj('::'.join(inner))}.{name}({passed});",
+        ]
     else:
         body += ['  phase = "call";', f"  return {scoped}({passed});"]
     opening = "".join(f"namespace {n} {{ " for n in block.namespace)

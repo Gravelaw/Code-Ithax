@@ -56,6 +56,7 @@ class Cart {
   void touch() {}
   int peek() { return 1; }
   int peek() const { return 2; }
+  int moved() && { return 7; }
   struct Line {
     int q;
   };
@@ -216,7 +217,11 @@ def test_cpp_functions_and_methods_build_and_run(project: Path, services: Servic
     assert put["value"]["json"] == 6, put.get("build")  # an overload declared only in the header
     # #231 review: const overloads count as overloads; an overloaded static method defined out of line
     peek = _run(services, wid, _id(services, wid, "shop::Cart::peek", "const"), inputs={"init_args": ["x"]})
-    assert peek["status"] == "returned", peek.get("build")
+    assert peek["value"]["json"] == 2, peek.get("build")  # the const overload asked for
+    plain = [r["id"] for r in services.search_symbols(wid, "peek")["items"] if r["signature"] == "int peek()"]
+    assert _run(services, wid, plain[0], inputs={"init_args": ["x"]})["value"]["json"] == 1
+    moved = _run(services, wid, _id(services, wid, "shop::Cart::moved"), inputs={"init_args": ["x"]})
+    assert moved["value"]["json"] == 7, moved.get("build")  # an &&-qualified method gets an rvalue
     dbl = _run(services, wid, _id(services, wid, "K::dbl", path=".cpp"), inputs={"args": [3]})
     assert dbl["value"]["json"] == 6, dbl.get("build")
     one = _run(services, wid, _id(services, wid, "one"))

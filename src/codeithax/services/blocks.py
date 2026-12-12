@@ -199,11 +199,12 @@ def run(ws: Workspace, ctx: JobContext, symbol_id: str, given: dict[str, Any], l
     elif sym.lang == "cpp":
         qualname = sym.qualname.split("#")[0]
         overloaded, declared_static = _overloads(ws, sym, qualname)
+        mine = _overload_key(sym.signature or "", sym.name)
         cpp = CppBlock(
             ws.root / sym.path, qualname, sym.signature or "", method,
             declared_static or bool(re.match(r"\s*static\b", sym.signature or "")),
             args=given.get("args", []), init_args=given.get("init_args", []), namespace=_namespace(ws, sym),
-            overloaded=overloaded,
+            overloaded=overloaded, qualifiers=mine[1] if isinstance(mine, tuple) else (),
         )  # fmt: skip
         try:
             got = run_cpp_block(ws.root, cpp, lim, stop=ctx.cancelled)
