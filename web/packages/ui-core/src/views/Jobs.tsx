@@ -63,7 +63,7 @@ const when = (iso: string) => {
 };
 
 /** The jobs of the open workspace (Screens.md "Jobs"; spec: Jobs): what is queued or running, with its
- * progress and Stop; the last 50 that ended, newest first; and in the inspector the selected job's
+ * progress and Stop; those that ended among the 50 newest (`GET /jobs` lists the 50 newest of any state); and in the inspector the selected job's
  * result, its error, and Retry for one that failed or was cancelled (ADR-62). `?job=<id>` selects one.
  * Read again every second while a job runs here, and when one ends. */
 export function JobsScreen() {
@@ -101,7 +101,7 @@ export function JobsScreen() {
           chosen ? (
             <JobDetails key={chosen.id} ws={ws} job={chosen} onOpen={open} />
           ) : jobs.data ? (
-            <p className="cx-empty">This job is not among the last 50.</p>
+            <p className="cx-empty">This job is not among the 50 newest jobs.</p>
           ) : null
         ) : (
           <p className="cx-faint">Select a job to see its result.</p>
