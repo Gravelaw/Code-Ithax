@@ -300,6 +300,8 @@ def hotspots(ws: Workspace, commits: int = 500, path_prefix: str = "", limit: in
     ended: set[str] = set()  # IDs whose symbol was deleted later: older rows under them are not counted
     for sid, change, old, when, churn in rows:
         if sid in ended:
+            if change in ("renamed", "moved") and old and old not in now:
+                ended.add(old)  # the deleted symbol's earlier ID: its older rows are not another's
             continue
         name = now.get(sid, sid)
         if change == "deleted":

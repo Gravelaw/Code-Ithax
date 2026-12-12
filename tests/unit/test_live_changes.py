@@ -191,6 +191,14 @@ async def test_a_rename_not_yet_committed_is_diffed_with_old_ids(tmp_path: Path,
     assert (d["lines_added"], d["lines_removed"]) == (1, 1)
     with pytest.raises(CodeIthaxError):
         services.diff_symbol(wid, "py:math2.py:add", old_ids=["not an id"])
+    with pytest.raises(CodeIthaxError, match="at most 20"):
+        services.diff_symbol(wid, "py:math2.py:add", old_ids=[f"py:x.py:f{n}" for n in range(21)])
+    assert (
+        services.diff_symbol(wid, "py:math2.py:add", old_ids=[f"py:x.py:f{n}" for n in range(19)] + ["py:calc.py:add"])[
+            "old"
+        ]["path"]
+        == "calc.py"
+    )
 
     port, token = 47130, "t" * 40
     remote = RemoteBackend(f"http://127.0.0.1:{port}", token)
@@ -204,6 +212,11 @@ async def test_a_rename_not_yet_committed_is_diffed_with_old_ids(tmp_path: Path,
         f"/api/v1/ws/{wid}/history/diff", params={"id": "py:math2.py:add", "old_id": ["py:x.py:y", "py:calc.py:add"]}
     )
     assert rest.status_code == 200 and rest.json()["old"]["symbol_id"] == "py:calc.py:add"
+    many = await remote.client.get(
+        f"/api/v1/ws/{wid}/history/diff",
+        params={"id": "py:math2.py:add", "old_id": [f"py:x.py:f{n}" for n in range(21)]},
+    )
+    assert many.status_code == 400
     res = await build_mcp(remote).call_tool(
         "diff_symbol", {"workspace": wid, "symbol_id": "py:math2.py:add", "old_ids": ["py:calc.py:add"]}
     )

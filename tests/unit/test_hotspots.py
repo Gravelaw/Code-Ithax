@@ -145,10 +145,26 @@ def test_the_window_is_the_newest_walked_commits_even_with_a_gap(tmp_path: Path,
     r.commit("edit", {"calc.py": ADD.replace("a + b", "b + a")})
     wid = _index(services, tmp_path)
     services.jobs.wait(services.start_history_walk(wid)["job_id"], timeout=60)
-    for n in range(3):  # three commits on top, of which a limited walk reads only the newest
-        r.commit(f"more {n}", {"calc.py": ADD.replace("a + b", f"b + a + {n}")})
+    for n in range(3):  # three commits on top, of which a limited walk reads only the newest; made in the
+        # object store only, as the open workspace's files cannot be added on every platform (Windows)
+        head = str(r.repo.head.target)
+        r.snapshot(f"more {n}", {"calc.py": ADD.replace("a + b", f"b + a + {n}")}, [head], "HEAD", 1_800_000_000 + n)
     services.jobs.wait(services.start_history_walk(wid, 1)["job_id"], timeout=60)
     # the newest two walked commits are the last one and "edit", though two unread commits lie between
     assert [(i["symbol_id"], i["changes"]) for i in services.hotspots(wid, commits=2)["items"]] == [
         ("py:calc.py:add", 2)
     ]
+
+
+def test_a_deleted_symbols_earlier_id_does_not_count_for_a_later_one(tmp_path: Path, services: Services) -> None:
+    r = Repo(tmp_path)
+    r.commit("first", {"calc.py": ADD + "\n\n" + SUB})
+    r.commit("edit add", {"calc.py": ADD.replace("a + b", "b + a") + "\n\n" + SUB})
+    plus = ADD.replace("a + b", "b + a").replace("def add", "def plus")
+    r.commit("rename add", {"calc.py": plus + "\n\n" + SUB})
+    r.commit("drop plus", {"calc.py": SUB})
+    r.commit("rename sub", {"calc.py": SUB.replace("def sub", "def add")})
+    wid = _index(services, tmp_path)
+    services.jobs.wait(services.start_history_walk(wid)["job_id"], timeout=60)
+    # add now is the old sub: added, renamed (#206 review: it got add's old changes too, 4)
+    assert [(i["symbol_id"], i["changes"]) for i in services.hotspots(wid)["items"]] == [("py:calc.py:add", 2)]
