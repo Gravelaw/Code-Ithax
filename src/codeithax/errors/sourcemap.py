@@ -5,7 +5,9 @@ source, line and column of a generated line and column. Written from the Source 
 format description: ``mappings`` holds one group per generated line (``;``), segments split by
 ``,``, each 1, 4 or 5 Base64 VLQ fields (generated column, source index, original line, original
 column, name index); the generated column starts again at 0 on each line, every other field is
-relative to the previous segment that has it. An index map (``sections``) is not read.
+relative to the previous segment that has it. An index map (``sections``, each an ``offset`` and an
+embedded ``map``) is read as one map: each section's lines start at its offset (its first line's columns
+too), in order; a section with a ``url`` instead of a ``map``, or an index map inside one, is not read.
 """
 
 from __future__ import annotations
@@ -53,10 +55,32 @@ class SourceMap:
     # in column order; segments with no source are left out.
     lines: list[list[tuple[int, int, int, int]]] = field(default_factory=list)
     columns: list[list[int]] = field(default_factory=list)  # each line's generated columns, for bisect
+    # An index map: its sections as (offset line, offset column, map), 0-based, in order. A position is
+    # looked up only in the section that holds it, relative to that section's offset.
+    sections: list[tuple[int, int, SourceMap]] = field(default_factory=list)
+    bases: list[int] = field(default_factory=list)  # where each section's sources start in ``sources``
 
     def find(self, line: int, column: int) -> tuple[str, int, int] | None:
         """The original (source, line, column), all 1-based, of a 1-based generated line and column;
         column 0 (unknown) takes the line's first segment."""
+        if self.sections:
+            at = (line - 1, max(column - 1, 0))
+            i = bisect_right([(sl, sc) for sl, sc, _ in self.sections], at) - 1
+            if i < 0:
+                return None
+            sl, sc, part = self.sections[i]
+            if column > 0 and line - 1 == sl:
+                column -= sc
+            hit = part._locate(line - sl, column)
+            if hit is None:
+                return None
+            # through this map's own sources, which a caller may have placed (relative to the map's folder)
+            return self.sources[self.bases[i] + hit[0]], hit[1], hit[2]
+        hit = self._locate(line, column)
+        return None if hit is None else (self.sources[hit[0]], hit[1], hit[2])
+
+    def _locate(self, line: int, column: int) -> tuple[int, int, int] | None:
+        """A plain map's (source index, original line, original column) for a generated position."""
         if not 1 <= line <= len(self.lines) or not (segs := self.lines[line - 1]):
             return None
         if column <= 0:
@@ -67,7 +91,7 @@ class SourceMap:
                 return None
             seg = segs[i]
         _, src, oline, ocol = seg
-        return self.sources[src], oline + 1, ocol + 1
+        return src, oline + 1, ocol + 1
 
 
 def read(text: str) -> SourceMap:
@@ -78,8 +102,41 @@ def read(text: str) -> SourceMap:
         data: Any = json.loads(text.removeprefix(")]}'"))  # the prefix some servers add against XSSI
     except ValueError as e:
         raise MapError(str(e)) from e
-    if not isinstance(data, dict) or data.get("version") != 3 or "sections" in data:
-        raise MapError("not a version 3 source map (an index map is not read)")
+    if not isinstance(data, dict) or data.get("version") != 3:
+        raise MapError("not a version 3 source map")
+    if "sections" in data:
+        return _index_map(data["sections"])
+    return _plain(data)
+
+
+def _index_map(sections: Any) -> SourceMap:
+    """An index map: its sections kept apart, each with its offset, so memory follows the map's text and
+    not its offsets, and a lookup never runs into a neighbouring section."""
+    if not isinstance(sections, list):
+        raise MapError("sections is not a list")
+    out = SourceMap([])
+    last = (-1, -1)
+    for sec in sections:
+        off = sec.get("offset") if isinstance(sec, dict) else None
+        sub = sec.get("map") if isinstance(sec, dict) else None
+        if not isinstance(off, dict) or not isinstance(sub, dict):
+            raise MapError("a section needs an offset and an embedded map (a url is not read)")
+        line, column = off.get("line"), off.get("column")
+        if type(line) is not int or type(column) is not int or line < 0 or column < 0:
+            raise MapError("a section offset needs a line and a column")
+        if (line, column) <= last:
+            raise MapError("sections out of order")
+        last = (line, column)
+        if sub.get("version") != 3 or "sections" in sub:
+            raise MapError("a section's map is not a plain version 3 map")
+        part = _plain(sub)
+        out.bases.append(len(out.sources))
+        out.sources += part.sources
+        out.sections.append((line, column, part))
+    return out
+
+
+def _plain(data: dict[str, Any]) -> SourceMap:
     sources = data.get("sources")
     if not isinstance(sources, list) or not isinstance(data.get("mappings"), str):
         raise MapError("a source map needs sources and mappings")

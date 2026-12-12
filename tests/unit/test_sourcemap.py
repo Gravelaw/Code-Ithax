@@ -54,7 +54,7 @@ def test_maps_decode_relative_fields_and_find_the_segment_at_a_column() -> None:
     assert m.find(1, 1) is None and m.find(9, 1) is None
     for bad in (
         '{"version": 2}',
-        '{"version": 3, "sections": []}',
+        '{"version": 3, "sections": {}}',
         "nope",
         '{"version": 3, "sources": [], "mappings": "!"}',
     ):
@@ -64,6 +64,50 @@ def test_maps_decode_relative_fields_and_find_the_segment_at_a_column() -> None:
     data = base64.b64encode(b'{"version":3}').decode()
     assert sourcemap.inline(f"data:application/json;charset=utf-8;base64,{data}") == '{"version":3}'
     assert sourcemap.inline("calc.js.map") is None
+
+
+def test_index_maps_place_each_section_at_its_offset() -> None:
+    first = json.loads(_map(["a.ts"], [[(0, 0, 0, 0)], [(0, 0, 1, 0)]], sourceRoot="src"))
+    second = json.loads(_map(["b.ts"], [[(0, 0, 0, 0)], [(0, 0, 2, 0)]]))
+    index = {
+        "version": 3,
+        "sections": [
+            {"offset": {"line": 0, "column": 0}, "map": first},
+            {"offset": {"line": 1, "column": 10}, "map": second},  # starts on the first section's last line
+        ],
+    }
+    m = sourcemap.read(json.dumps(index))
+    assert m.sources == ["src/a.ts", "b.ts"]
+    assert m.find(1, 1) == ("src/a.ts", 1, 1)
+    assert m.find(2, 5) == ("src/a.ts", 2, 1)  # before the second section's column
+    assert m.find(2, 11) == ("b.ts", 1, 1)  # its first line is shifted by the offset's column
+    assert m.find(3, 1) == ("b.ts", 3, 1)  # its later lines are not
+    assert sourcemap.read('{"version": 3, "sections": []}').find(1, 1) is None
+    # #215 review: a position in a section, before that section's first segment on the shared line, is
+    # not mapped through the previous section's segments
+    late = json.loads(_map(["c.ts"], [[(10, 0, 4, 0)]]))
+    two = {
+        "version": 3,
+        "sections": [
+            {"offset": {"line": 0, "column": 0}, "map": first},
+            {"offset": {"line": 0, "column": 20}, "map": late},
+        ],
+    }
+    m2 = sourcemap.read(json.dumps(two))
+    assert m2.find(1, 5) == ("src/a.ts", 1, 1)
+    assert m2.find(1, 25) is None  # column 24 is 4 into c.ts's section, before its segment at 10
+    assert m2.find(1, 31) == ("c.ts", 5, 1)
+    assert m2.find(2, 1) is None  # after the last section's offset, its map has no second line
+    # #215 review: a huge offset costs nothing (memory follows the text, not the offsets)
+    far = {"version": 3, "sections": [{"offset": {"line": 10**12, "column": 0}, "map": first}]}
+    m3 = sourcemap.read(json.dumps(far))
+    assert m3.find(10**12 + 1, 1) == ("src/a.ts", 1, 1) and m3.find(1, 1) is None
+    url = {"offset": {"line": 0, "column": 0}, "url": "a.js.map"}
+    nested = {"offset": {"line": 0, "column": 0}, "map": index}
+    backwards = [index["sections"][1], index["sections"][0]]
+    for bad in ([url], [nested], backwards, [{"offset": {"line": -1, "column": 0}, "map": first}]):
+        with pytest.raises(sourcemap.MapError):
+            sourcemap.read(json.dumps({"version": 3, "sections": bad}))
 
 
 CALC_TS = """\
@@ -117,17 +161,26 @@ def test_frames_in_compiled_javascript_map_to_their_sources(tmp_path: Path, serv
     (root / "dist" / "escape.js").write_text(CALC_JS + "//# sourceMappingURL=../../outside.map\n")
     (root / "dist" / "packed.js").write_text(CALC_JS + "//# sourceMappingURL=packed.js.map\n")
     (root / "dist" / "packed.js.map").write_text(_map(["webpack://app/./src/calc.ts"], LINES))
+
+    def index_map(source: str) -> str:  # #215 review: one section, its sources placed like a plain map's
+        section = {"offset": {"line": 0, "column": 0}, "map": json.loads(_map([source], LINES))}
+        return json.dumps({"version": 3, "sections": [section]})
+
+    (root / "dist" / "sections.js").write_text(CALC_JS + "//# sourceMappingURL=sections.js.map\n")
+    (root / "dist" / "sections.js.map").write_text(index_map("../src/calc.ts"))
+    (root / "dist" / "packedsec.js").write_text(CALC_JS + "//# sourceMappingURL=packedsec.js.map\n")
+    (root / "dist" / "packedsec.js.map").write_text(index_map("webpack://app/./src/calc.ts"))
     wid = str(services.open_workspace(root)["id"])
     services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
     price, total = make_id("ts", "src/calc.ts", "price"), make_id("ts", "src/calc.ts", "total")
     assert node.parse(_stack(root, "calc.js")) is not None
 
-    for js, error in (("calc.js", "TypeError"), ("inline.js", "RangeError")):
+    for js, error in (("calc.js", "TypeError"), ("inline.js", "RangeError"), ("sections.js", "SyntaxError")):
         err = services.trace_error(wid, _stack(root, js).replace("TypeError", error))
         got = [(f["path"], f["line"], f["symbol_id"]) for f in err["frames"]]
         assert got[1:] == [("src/calc.ts", 6, total), ("src/calc.ts", 2, price)], js
     # A map outside the workspace is never read, and a source with a URL scheme stays compiled.
-    for js, error in (("escape.js", "EvalError"), ("packed.js", "URIError")):
+    for js, error in (("escape.js", "EvalError"), ("packed.js", "URIError"), ("packedsec.js", "Error")):
         err = services.trace_error(wid, _stack(root, js).replace("TypeError", error))
         assert [(f["file"], f["line"]) for f in err["frames"][1:]] == [
             (str(root / "dist" / js), 4), (str(root / "dist" / js), 3)

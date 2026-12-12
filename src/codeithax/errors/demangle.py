@@ -102,6 +102,7 @@ def function_name(symbol: str) -> str | None:
                 last, i = _source_name(text, i)
             elif text.startswith("St", i):
                 i += 2
+                continue  # std:: before the name, nested or not: "_ZSt9terminatev"
             elif (m := _SUBST.match(text, i)) is not None:
                 i = m.end()
                 last = None  # a substitution's own name is not spelled out here

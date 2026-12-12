@@ -1565,7 +1565,7 @@ history is slow, so it cannot be redone on every request, and it must not run th
   line when that line starts before them (a long inline map; a file read whole only when it is at most
   4/3 of 50 MB plus that tail, the Base64 of a map within the limit, which is checked on the decoded map). Maps are read before the index lock is
   taken, after a trace deeper than `MAX_FRAMES` is cut, and once per file and version for all the
-  failures of one test run. Rules out: index maps (`sections`), maps fetched over the network, a map found by
+  failures of one test run. Rules out: maps fetched over the network, a map found by
   name only (`x.js.map` with no comment), and maps for a trace from another machine whose compiled files
   are not in this workspace.
 - Addendum 5 (2026-12-12, demangling): a C++ frame whose name is an Itanium ABI mangled symbol
@@ -1579,6 +1579,14 @@ history is slow, so it cannot be redone on every request, and it must not run th
   (`_ZZ`), special names (`_ZT...`) and anything it cannot follow keep the name as printed. Rules out:
   printing full demangled signatures, and MSVC mangling (`?f@@...`), which Windows debuggers are not
   read yet anyway.
+- Addendum 6 (2026-12-12, index maps): an index map (`sections`, each an `offset` and an embedded `map`)
+  is read as one map: a position is looked up only in the section that holds it (the last offset at or
+  before it), relative to that offset (its column only on the offset's own line); sections are kept
+  apart, so memory follows the map's text and not its offsets. Sources keep their own `sourceRoot` and
+  are placed from the map's folder as before (a section's source is returned through the index map's
+  own source list, which the caller places). Sections must come in order. A section that names a `url` instead of embedding its map, or embeds an
+  index map, makes the whole map unread (the frame stays compiled), as the format's current revision
+  allows only embedded maps. This replaces addendum 4's "rules out index maps".
 
 ## ADR-51 Entry points are index facts; execution flows are walked over call edges on request
 

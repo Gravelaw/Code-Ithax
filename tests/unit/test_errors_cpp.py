@@ -440,6 +440,8 @@ def test_mangled_frame_names_are_read_for_their_function() -> None:
         ("_ZNSt5arrayIiLm3EE4fillERKi", "fill"),
         ("_ZN1a1bILb1EE1cEv", "c"),
         ("_ZNKSt14default_deleteIZ3usevE5LocalEclEPS0_", None),  # an operator, after a local type
+        ("_ZSt9terminatev", "terminate"),  # #214 review: an unscoped std:: name
+        ("_ZSt20__throw_length_errorPKc", "__throw_length_error"),
         ("_ZZ4mainE1x", None),  # a local entity
         ("_ZTV3Foo", None),  # a vtable, no function
         ("_ZN3fooplERKS_", None),  # an operator
