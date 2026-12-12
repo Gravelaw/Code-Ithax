@@ -202,8 +202,10 @@ combined graph and code view in the browser app (ADPT-06, #97).
 6. Done (#238): the Jupyter server extension (`jupyter/`, package codeithax-jupyter): discovery, start,
    API version check and request forwarding (NB-04's server part; ADR-65), with the #235 minors (ADR-61
    addendum).
-7. In review: graph export as JSON, GraphML, DOT and Mermaid over REST and MCP (WS-03, ADR-67), with the
-   #238 minors (ADR-65 addendum). Next: the first-run guide and MCP setup guides; the JupyterLab
+7. Done (#242): graph export as JSON, GraphML, DOT and Mermaid over REST and MCP (WS-03, ADR-67), with
+   the #238 minors (ADR-65 addendum).
+8. In review: the first-run guide and MCP setup guides (`docs/guides/`), checked by a test that every
+   command parses and every MCP tool named exists. Next: nothing left that is independent; the JupyterLab
    frontend waits for the ui-core panels. Waiting: VS Code and JupyterLab panels (ui-core views, Phase 0 lane),
    Marketplace pre-releases (owner), the performance pass and security review (after Phase 4).
 
@@ -462,7 +464,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [ ] Security review of the sandbox, token flow, MCP approval paths and LLM data handling (redaction, what is sent)
 
-- [ ] *In progress.* codeithax doctor, first-run guide, docs site, MCP setup guides for common agent clients (`codeithax doctor` runs in CI). Open: the first-run guide, docs site and MCP setup guides
+- [ ] *In progress.* codeithax doctor, first-run guide, docs site, MCP setup guides for common agent clients (`codeithax doctor` runs in CI). Done: the first-run guide and MCP setup guides (`docs/guides/`). Open: the docs site
 
 - [ ] *In progress.* Export: JSON, GraphML, DOT, Mermaid. Done: the focus and module graphs over REST and MCP (ADR-67). Open: the web app's download and copy buttons (frontend)
 
