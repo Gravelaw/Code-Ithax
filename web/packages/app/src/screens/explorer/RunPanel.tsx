@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { useJobRun } from "../jobs.ts";
+import { CaseExport } from "./CaseExport.tsx";
 
 /** What a block run gives back (ADR-57), as the `blocks.run` job's result. */
 export type BlockResult = {
@@ -115,6 +116,9 @@ export function RunPanel({ ws, id, method }: { ws: string; id: string; method: b
   const [name, setName] = useState("");
   // A case waiting for "Delete this case" to be pressed.
   const [deleting, setDeleting] = useState<string>();
+  // The case whose export is open, and the case the latest run was started from.
+  const [exporting, setExporting] = useState<string>();
+  const [caseRun, setCaseRun] = useState<string>();
   // What the next start sends: typed inputs, or a saved case.
   const body = useRef<{ inputs?: Inputs; case_id?: string }>({});
   // The limits of the run shown, for its words.
@@ -168,6 +172,7 @@ export function RunPanel({ ws, id, method }: { ws: string; id: string; method: b
   });
   const start = (next: { inputs?: Inputs; case_id?: string }) => {
     body.current = next;
+    setCaseRun(next.case_id);
     setLimits({ timeout, memory });
     run.run();
   };
@@ -177,6 +182,8 @@ export function RunPanel({ ws, id, method }: { ws: string; id: string; method: b
     return typeof parsed === "string" ? undefined : parsed;
   };
   const result = run.job?.result as BlockResult | null | undefined;
+  // A finished run of a case, whose result an exported test can check.
+  const checked = (c: string) => (caseRun === c && run.job?.state === "done" && result?.status ? run.id : undefined);
   const field = (key: keyof Fields, label: string, hint: string) => (
     <label className="cx-field-label">
       {label}
@@ -273,43 +280,62 @@ export function RunPanel({ ws, id, method }: { ws: string; id: string; method: b
           {cases.data?.items.map((c) => {
             const i = c.inputs as Inputs;
             return (
-              <li key={c.id} className="cx-run-case">
-                <span className="cx-mono">{c.name}</span>{" "}
-                <Button
-                  className="cx-button"
-                  aria-label={`Load ${c.name}`}
-                  onPress={() =>
-                    setFields({
-                      args: show(i.args),
-                      kwargs: show(i.kwargs),
-                      init_args: show(i.init_args),
-                      init_kwargs: show(i.init_kwargs),
-                    })
-                  }
-                >
-                  Load
-                </Button>
-                <Button
-                  className="cx-button"
-                  aria-label={`Run ${c.name}`}
-                  isDisabled={run.running}
-                  onPress={() => start({ case_id: c.id })}
-                >
-                  Run
-                </Button>
-                {deleting === c.id ? (
-                  <>
-                    <Button className="cx-button" isDisabled={remove.isPending} onPress={() => remove.mutate(c.id)}>
-                      Delete this case
-                    </Button>
-                    <Button className="cx-button" onPress={() => setDeleting(undefined)}>
-                      Keep it
-                    </Button>
-                  </>
-                ) : (
-                  <Button className="cx-button" aria-label={`Delete ${c.name}`} onPress={() => setDeleting(c.id)}>
-                    Delete
+              <li key={c.id}>
+                <div className="cx-run-case">
+                  <span className="cx-mono">{c.name}</span>{" "}
+                  <Button
+                    className="cx-button"
+                    aria-label={`Load ${c.name}`}
+                    onPress={() =>
+                      setFields({
+                        args: show(i.args),
+                        kwargs: show(i.kwargs),
+                        init_args: show(i.init_args),
+                        init_kwargs: show(i.init_kwargs),
+                      })
+                    }
+                  >
+                    Load
                   </Button>
+                  <Button
+                    className="cx-button"
+                    aria-label={`Run ${c.name}`}
+                    isDisabled={run.running}
+                    onPress={() => start({ case_id: c.id })}
+                  >
+                    Run
+                  </Button>
+                  <Button
+                    className="cx-button"
+                    aria-label={`Export ${c.name} as a test`}
+                    onPress={() => setExporting(exporting === c.id ? undefined : c.id)}
+                  >
+                    Export
+                  </Button>
+                  {deleting === c.id ? (
+                    <>
+                      <Button className="cx-button" isDisabled={remove.isPending} onPress={() => remove.mutate(c.id)}>
+                        Delete this case
+                      </Button>
+                      <Button className="cx-button" onPress={() => setDeleting(undefined)}>
+                        Keep it
+                      </Button>
+                    </>
+                  ) : (
+                    <Button className="cx-button" aria-label={`Delete ${c.name}`} onPress={() => setDeleting(c.id)}>
+                      Delete
+                    </Button>
+                  )}
+                </div>
+                {exporting === c.id && (
+                  <CaseExport
+                    key={`${c.id}:${checked(c.id) ?? ""}`}
+                    ws={ws}
+                    caseId={c.id}
+                    name={c.name}
+                    job={checked(c.id)}
+                    onClose={() => setExporting(undefined)}
+                  />
                 )}
               </li>
             );
