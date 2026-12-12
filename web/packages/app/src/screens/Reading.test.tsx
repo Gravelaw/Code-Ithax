@@ -184,6 +184,34 @@ describe("Reading mode", () => {
     expect(new URLSearchParams(history.location.search).get("symbol")).toBe(ID);
   });
 
+  it("goes back on G too", async () => {
+    const user = userEvent.setup();
+    const { history } = setup(`/read?symbol=${encodeURIComponent(ID)}`);
+    await screen.findByRole("article", { name: "Reading compute_total" });
+    await user.keyboard("g");
+    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
+    expect(new URLSearchParams(history.location.search).get("symbol")).toBe(ID);
+  });
+
+  it("opens from the palette while a symbol is open on the Explorer, and only then", async () => {
+    const user = userEvent.setup();
+    const { history } = setup(`/explorer?symbol=${encodeURIComponent(ID)}`);
+    await screen.findByRole("complementary", { name: "Inspector" });
+    await user.keyboard("{Control>}k{/Control}");
+    let dialog = await screen.findByRole("dialog", { name: "Command palette" });
+    await user.keyboard(">read");
+    await user.click(within(dialog).getByRole("menuitem", { name: "Read the open symbol in Reading mode" }));
+    expect(await screen.findByRole("article", { name: "Reading compute_total" })).toBeTruthy();
+    expect(new URLSearchParams(history.location.search).get("symbol")).toBe(ID);
+    cleanup();
+    setup("/explorer");
+    await screen.findByRole("complementary", { name: "Inspector" });
+    await user.keyboard("{Control>}k{/Control}");
+    dialog = await screen.findByRole("dialog", { name: "Command palette" });
+    await user.keyboard(">read");
+    expect(within(dialog).queryByRole("menuitem", { name: /Reading mode/ })).toBeNull();
+  });
+
   it("says when the symbol is gone", async () => {
     setup(`/read?symbol=${encodeURIComponent(ID)}`, 404);
     expect(await screen.findByText(/This symbol is not in the index any more\./)).toBeTruthy();

@@ -49,6 +49,10 @@ export function modeWords(p: WorkspaceDetail["precise"]): string {
   return by.length ? `precise · ${by.join(", ")}` : "structural";
 }
 
+/** How many times the facts are read while waiting for a re-index (2 s apart): a pass that fails or is
+ * stopped never moves the index time, so the waiting ends after about 10 minutes. */
+export const REINDEX_POLLS = 300;
+
 function useDetail(id: string | undefined, until?: string | null) {
   const api = useApi();
   return useQuery({
@@ -58,7 +62,11 @@ function useDetail(id: string | undefined, until?: string | null) {
     // After Re-index, read again every 2 s until the index time moves on from `until` (events reach this
     // window only for the workspace it shows).
     refetchInterval: (q) =>
-      until !== undefined && (q.state.data as WorkspaceDetail | undefined)?.indexed_at === until ? 2000 : false,
+      until !== undefined &&
+      (q.state.data as WorkspaceDetail | undefined)?.indexed_at === until &&
+      q.state.dataUpdateCount < REINDEX_POLLS
+        ? 2000
+        : false,
     queryFn: async () =>
       must((await api.GET("/api/v1/ws/{ws}", { params: { path: { ws: id ?? "" } } })).data) as WorkspaceDetail,
   });

@@ -79,7 +79,9 @@
   background: var(--pass);
 }
 .cx-reading-failing {
-  background: var(--fail);
+  /* Not colour alone: a failing line's bar is striped. */
+  background: repeating-linear-gradient(180deg, var(--fail) 0 3px, transparent 3px 5px);
+  outline: 1px solid var(--fail);
 }
 .cx-reading-missed {
   box-sizing: border-box;
