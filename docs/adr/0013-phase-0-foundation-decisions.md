@@ -1561,7 +1561,10 @@ history is slow, so it cannot be redone on every request, and it must not run th
   (`data:` Base64) or a file, both only inside the workspace (links resolved), at most 50 MB. A source is
   placed relative to the map's folder after `sourceRoot`; a source with a URL scheme (`webpack://`) names
   no file, and its frame stays compiled. The frame keeps its function name; the stored raw trace keeps the
-  compiled locations. Rules out: index maps (`sections`), maps fetched over the network, a map found by
+  compiled locations. The comment is looked for in the file's last 200,000 bytes, or in the whole file
+  when its last line starts before them (a long inline map). Maps are read before the index lock is
+  taken, after a trace deeper than `MAX_FRAMES` is cut, and once per file and version for all the
+  failures of one test run. Rules out: index maps (`sections`), maps fetched over the network, a map found by
   name only (`x.js.map` with no comment), and maps for a trace from another machine whose compiled files
   are not in this workspace.
 

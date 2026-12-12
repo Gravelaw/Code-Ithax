@@ -104,8 +104,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
    (TRACE-04 server side, ADR-53; the screen is the frontend's) and the #190 minors (#194). Runtime
    edges from traces (TRACE-08, ADR-53 addendum) and the #194 minors (#196). Errors captured
    from failing tests (TRACE-01, ADR-50 addendum 3, state.db version 15) and the #196 minors (#199).
-   In review: Node source maps (TRACE-02, ADR-50 addendum 4) and the #199 minor. Errors from block runs
-   wait for the block runner (Phase 4). Calls seen in JS and C++ runs stay optional (G2 asks
+   Node source maps (TRACE-02, ADR-50 addendum 4) and the #199 minor (#202). In review: the #202 minors
+   (long inline maps, links out of the workspace, one map read per run). Errors from block runs wait for
+   the block runner (Phase 4). Calls seen in JS and C++ runs stay optional (G2 asks
    only for pytest's). The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 6. Module clusters on the server (ADPT-01; C++ lane). Done (#155, ADR-43): Louvain clusters per
    sub-project stored in `index.db` (INDEX_SCHEMA_VERSION 26) and computed again only when a

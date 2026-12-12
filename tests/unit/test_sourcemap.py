@@ -11,6 +11,7 @@ import pytest
 
 from codeithax.core.ids import make_id
 from codeithax.errors import node, sourcemap
+from codeithax.services import errors
 from codeithax.services.core import Services
 
 _B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
@@ -131,3 +132,46 @@ def test_frames_in_compiled_javascript_map_to_their_sources(tmp_path: Path, serv
         assert [(f["file"], f["line"]) for f in err["frames"][1:]] == [
             (str(root / "dist" / js), 4), (str(root / "dist" / js), 3)
         ], js  # fmt: skip
+
+
+def test_long_inline_maps_links_out_of_the_workspace_and_one_read_per_run(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = (tmp_path / "proj").resolve()
+    (root / "src").mkdir(parents=True)
+    (root / "dist").mkdir()
+    (root / "src" / "calc.ts").write_text(CALC_TS)
+    (root / "main.js").write_text("require('./dist/calc');\n")
+    # an inline map whose comment starts more than 200 KB before the end (sourcesContent makes it long)
+    big = _map(["../src/calc.ts"], LINES, sourcesContent=["x" * 300_000])
+    payload = base64.b64encode(big.encode()).decode()
+    (root / "dist" / "big.js").write_text(CALC_JS + f"//# sourceMappingURL=data:application/json;base64,{payload}\n")
+    # a map, and a compiled file, that are links inside the workspace to files outside it
+    (tmp_path / "out.map").write_text(_map(["../src/calc.ts"], LINES))
+    (tmp_path / "out.js").write_text(CALC_JS + "//# sourceMappingURL=out.js.map\n")
+    (tmp_path / "out.js.map").write_text(_map(["../src/calc.ts"], LINES))
+    (root / "dist" / "linked.js").write_text(CALC_JS + "//# sourceMappingURL=linked.js.map\n")
+    try:
+        (root / "dist" / "linked.js.map").symlink_to(tmp_path / "out.map")
+        (root / "dist" / "out.js").symlink_to(tmp_path / "out.js")
+    except OSError:
+        pytest.skip("symbolic links are not available here")
+    wid = str(services.open_workspace(root)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+    ws = services.workspaces.get(wid)
+    price = make_id("ts", "src/calc.ts", "price")
+
+    err = services.trace_error(wid, _stack(root, "big.js"))
+    assert [(f["path"], f["line"]) for f in err["frames"][1:]] == [("src/calc.ts", 6), ("src/calc.ts", 2)]
+    assert err["frames"][2]["symbol_id"] == price
+    for js, error in (("linked.js", "EvalError"), ("out.js", "URIError")):
+        got = services.trace_error(wid, _stack(root, js).replace("TypeError", error))
+        assert [f["line"] for f in got["frames"][1:]] == [4, 3], js  # left compiled: nothing outside is read
+
+    # the failures of one test run read each map once
+    reads: list[Path] = []
+    real = errors._map_of
+    monkeypatch.setattr(errors, "_map_of", lambda r, js: reads.append(js) or real(r, js))
+    stack = _stack(root, "big.js").split("\n", 1)[1]
+    stored = errors.capture_failures(ws, "run1", [("t1", "TypeError: a", stack), ("t2", "RangeError: b", stack)])
+    assert len(stored) == 2 and sorted(reads) == [root / "dist" / "big.js", root / "main.js"]
