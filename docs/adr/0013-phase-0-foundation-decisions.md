@@ -2366,9 +2366,11 @@ history is slow, so it cannot be redone on every request, and it must not run th
   gate fails when they are skipped; CI does not install the runners. A JavaScript or TypeScript case
   turns into a test file for the runner its block runs in (`services/js_export.py`): by default beside
   the block as `<stem>.<name>-<case slug>.test<suffix>` (`.cjs` and `.cts` blocks get `.js` and `.ts`),
-  any other path must be a `*.test.*` or `*.spec.*` file in the workspace, never over a file. It
-  imports the block's file (Jest's tests for a plain `.js` file use `require`, as a Jest project with no
-  transform reads CommonJS), calls the block as the harness does (a getter read, a method called, an
+  any other path must be a `*.test<suffix>` or `*.spec<suffix>` file with that same suffix (#241 review:
+  a `.js` test cannot import a `.tsx` block, and Jest never takes a `.test.mjs`), in the workspace, never
+  over a file. It imports the block's file (Jest's tests for a plain `.js` file use `require`, as a Jest
+  project with no transform reads CommonJS, and take what it gives as `import()` would: a Babel
+  `__esModule` module as its namespace, any other `module.exports` as the default export), calls the block as the harness does (a getter read, a method called, an
   own field called only when it is a function, a static member on the class), awaits it, and checks the
   run's JSON value (`toEqual`) or the type of what it raised in the call, by the harness's rule (an
   `Error`'s `name`, else the constructor's name); without a run, only that the call

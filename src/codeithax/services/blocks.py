@@ -532,6 +532,9 @@ def _export_js(
     expect = _expected(ws, case, job_id) if job_id else {}
     slug = re.sub(r"[^a-z0-9]+", "_", case["name"].lower()).strip("_") or "case"
     rel = path or js_export.default_path(sym.path, sym.name, slug)
+    want = js_export.TEST_SUFFIX[PurePosixPath(sym.path).suffix]
+    if PurePosixPath(rel).suffix != want:  # #241 review: a test the runner could not load or would never take
+        raise CodeIthaxError("bad_request", f"a test of this block is a *.test{want} or *.spec{want} file")
     text = js_export.test_text(
         found[0], sym.path, rel, sym.qualname, method, case["inputs"], expect, case["name"], sym.id
     )  # fmt: skip

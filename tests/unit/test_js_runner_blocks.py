@@ -222,7 +222,8 @@ def test_blocks_run_in_the_projects_runner(
     assert (chat["stdout"], chat["value"]["json"]) == ("n is 7\nbuf\n", 7), chat
     assert chat["stderr"].startswith("raw\nTrace: here\n    at "), chat  # #241 review: as Node's console has it
     loud = _run(services, wid, "js:web/src/calc.js:loud")  # #241 review: the block's output is capped
-    assert loud["value"]["json"] == 1 and len(loud["stdout"]) == runner_blocks.MAX_OUTPUT, len(loud["stdout"])
+    lines = "".join(f"line {i}\n" for i in range(20000))  # the first lines, whole up to the cap (#241 review)
+    assert loud["value"]["json"] == 1 and loud["stdout"] == lines[: runner_blocks.MAX_OUTPUT], len(loud["stdout"])
     if package == "vitest":  # run from web/, the folder whose package.json names the runner
         assert args[0] == "run" and args[1].startswith("src/calc.codeithax-block-") and args[1].endswith(".test.js")
         assert "--coverage.enabled=false" in args
@@ -473,6 +474,26 @@ def test_cases_export_as_tests_for_the_runner(
         services.export_block_case(wid, case_ids[0], path=paths[2], write=True)
     with pytest.raises(CodeIthaxError, match="test"):
         services.export_block_case(wid, case_ids[0], path="web/src/notatest.js", write=True)
+    # #241 review: the test is in the block's own dialect, one the runner takes (.test.js for a .js block)
+    for bad in ("web/src/x.test.mjs", "web/src/x.test.ts", "web/src/x.spec.cjs", "web/src/x.test.jsx"):
+        with pytest.raises(CodeIthaxError, match=r"\*\.test\.js or \*\.spec\.js"):
+            services.export_block_case(wid, case_ids[0], path=bad)
+    jsx = services.add_block_case(wid, "js:web/src/view.jsx:View", "v", {})
+    with pytest.raises(CodeIthaxError, match=r"\*\.test\.jsx"):
+        services.export_block_case(wid, jsx["id"], path="web/src/view.test.js")
+    assert services.export_block_case(wid, jsx["id"], path="web/src/view.spec.jsx")["path"].endswith(".spec.jsx")
+    # #241 review: the REST answer names the runner
+    from fastapi.testclient import TestClient
+
+    from codeithax.api.app import create_app
+
+    port, token = 47126, "t" * 40
+    with TestClient(create_app(services, token, port), base_url=f"http://127.0.0.1:{port}") as c:
+        c.headers["Authorization"] = f"Bearer {token}"
+        r = c.post(f"/api/v1/ws/{wid}/blocks/cases/{case_ids[0]}/export")
+        assert r.status_code == 200 and r.json()["runner"] == package and not r.json()["written"], r.json()
+        r = c.post(f"/api/v1/ws/{wid}/blocks/cases/{case_ids[0]}/export", json={"path": "web/src/x.test.mjs"})
+        assert r.status_code == 400 and r.json()["code"] == "bad_request", r.json()
 
 
 def test_a_case_of_a_block_that_runs_in_node_has_no_test_to_export(tmp_path: Path, services: Services) -> None:

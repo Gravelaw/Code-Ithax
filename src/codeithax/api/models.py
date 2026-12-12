@@ -401,8 +401,9 @@ class BlockCasesOut(BaseModel):
 
 class BlockExportOut(BaseModel):
     path: str  # relative to the workspace root
-    text: str  # the pytest file
+    text: str  # the test file: pytest, or the project's Vitest or Jest
     written: bool
+    runner: str | None = None  # "vitest" or "jest" for a JavaScript or TypeScript case; None for Python
 
 
 class ErrorFrameOut(BaseModel):
