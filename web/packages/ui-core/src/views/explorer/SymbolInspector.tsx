@@ -241,16 +241,55 @@ function SourceView({ ws, symbol, onSelect }: { ws: string; symbol: SymbolDetail
   );
 }
 
-/** The tests linked to a symbol (TEST-02, TEST-03), with each one's last result and how sure the link
- * is; a test opens on the Tests screen. */
-function LinkedTests({ ws, id }: { ws: string; id: string }) {
+/** A qualified name that may break after each dot, never inside a word (the header is 360 px wide). */
+export function breakable(qualname: string): ReactNode[] {
+  const [first = "", ...rest] = qualname.split(".");
+  const out: ReactNode[] = [first];
+  let at = first.length;
+  for (const part of rest) {
+    out.push(<wbr key={at} />, `.${part}`);
+    at += part.length + 1;
+  }
+  return out;
+}
+
+/** A docstring's first paragraph, shown under the name, and the rest, shown above the code. */
+export function splitDocstring(doc: string | null | undefined): [string, string] {
+  const text = (doc ?? "").trim();
+  const at = text.search(/\n\s*\n/);
+  if (at < 0) return [text.replace(/\s+/g, " "), ""];
+  return [text.slice(0, at).replace(/\s+/g, " "), text.slice(at).trim()];
+}
+
+/** An attention line when a linked test failed on its last run, opening the Tests tab. */
+function FailingBanner({ ws, id, onOpen }: { ws: string; id: string; onOpen: () => void }) {
+  const tests = useLinkedTests(ws, id);
+  const failing = (tests.data ?? []).filter((t) => t.last_status === "failed" || t.last_status === "error").length;
+  if (failing === 0) return null;
+  return (
+    <p className="cx-attention">
+      <span>{failing === 1 ? "1 linked test" : `${failing} linked tests`} failed on the last run.</span>
+      <button type="button" className="cx-button cx-ghost" onClick={onOpen}>
+        Show tests
+      </button>
+    </p>
+  );
+}
+
+function useLinkedTests(ws: string, id: string) {
   const api = useApi();
-  const navigate = useNavigate();
-  const tests = useQuery({
+  return useQuery({
     queryKey: ["tests-for", ws, id],
     queryFn: async () =>
       must((await api.GET("/api/v1/ws/{ws}/tests/for", { params: { path: { ws }, query: { id } } })).data).items,
   });
+}
+
+/** The tests linked to a symbol (TEST-02, TEST-03), with each one's last result and how sure the link
+ * is; a test opens on the Tests screen. */
+function LinkedTests({ ws, id }: { ws: string; id: string }) {
+  const navigate = useNavigate();
+  const tests = useLinkedTests(ws, id);
   if (tests.isError) return <p className="cx-empty">Could not load the tests. {tests.error.message}</p>;
   if (!tests.data) return <p className="cx-empty">Loading the tests.</p>;
   if (tests.data.length === 0)
@@ -296,6 +335,10 @@ export function SymbolInspector({
   const navigate = useNavigate();
   const disputed = disputedParam(filters);
   const styles = useNodeStyles(ws);
+  // The open tab: the asked one (`?tab=`) until the person picks another; a new ask opens it again, also
+  // on the symbol already shown.
+  const [picked, setPicked] = useState<{ asked?: string; key: string }>({ asked: tab, key: tab ?? "code" });
+  if (picked.asked !== tab) setPicked({ asked: tab, key: tab ?? "code" });
   const detail = useQuery({
     queryKey: ["symbol", ws, id, disputed],
     enabled: Boolean(id),
@@ -320,6 +363,7 @@ export function SymbolInspector({
   }
   if (!detail.data) return <p className="cx-empty">Loading.</p>;
   const s = detail.data;
+  const [summary, more] = splitDocstring(s.docstring);
   // A Python, JavaScript or TypeScript function or method can be called on its own (RUN-01, ADR-57,
   // ADR-59); the server refuses one it cannot reach, such as a function inside another.
   const canRun = runnable(s);
@@ -337,26 +381,34 @@ export function SymbolInspector({
   ];
   return (
     <div className="cx-symbol">
-      <p className="cx-faint">
-        <span className="cx-tag">{KIND_TAG[s.kind] ?? s.kind}</span> {s.path}:{s.start_line}–{s.end_line}
-      </p>
-      <div className="cx-symbol-head">
+      <header className="cx-symbol-header">
+        <p className="cx-faint">
+          <span className="cx-tag">{KIND_TAG[s.kind] ?? s.kind}</span> {s.path}:{s.start_line}–{s.end_line}
+        </p>
         <h2 className="cx-symbol-name">
-          {s.qualname}
+          {breakable(s.qualname)}
           <StyleLabel style={styles.get(s.id)} />
         </h2>
-        <BookmarkButton key={s.id} ws={ws} id={s.id} />
-        <OpenInEditor ws={ws} target={{ id: s.id }} />
-        <button
-          type="button"
-          className="cx-button"
-          onClick={() => navigate({ to: "/impact", search: { symbol: s.id } })}
-        >
-          Impact
-        </button>
-      </div>
-      {/* Keyed by the asked tab, so a new link opens it on the symbol already shown. */}
-      <Tabs key={tab ?? ""} className="cx-tabs" defaultSelectedKey={tab && tabs.includes(tab) ? tab : "code"}>
+        {s.signature && <p className="cx-symbol-sig">{s.signature}</p>}
+        {summary && <p className="cx-symbol-summary">{summary}</p>}
+        <FailingBanner ws={ws} id={s.id} onOpen={() => setPicked({ asked: tab, key: "tests" })} />
+        <div className="cx-symbol-actions">
+          <BookmarkButton key={s.id} ws={ws} id={s.id} />
+          <OpenInEditor ws={ws} target={{ id: s.id }} />
+          <button
+            type="button"
+            className="cx-button"
+            onClick={() => navigate({ to: "/impact", search: { symbol: s.id } })}
+          >
+            Impact
+          </button>
+        </div>
+      </header>
+      <Tabs
+        className="cx-tabs"
+        selectedKey={tabs.includes(picked.key) ? picked.key : "code"}
+        onSelectionChange={(key) => setPicked({ asked: tab, key: String(key) })}
+      >
         <TabList aria-label="Symbol views" className="cx-tablist">
           <Tab id="code" className="cx-tab">
             Code
@@ -392,7 +444,7 @@ export function SymbolInspector({
           </Tab>
         </TabList>
         <TabPanel id="code">
-          {s.docstring && <p className="cx-reading">{s.docstring}</p>}
+          {more && <p className="cx-reading">{more}</p>}
           <SourceView key={s.id} ws={ws} symbol={s} onSelect={onSelect} />
         </TabPanel>
         <TabPanel id="references">

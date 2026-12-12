@@ -8,7 +8,7 @@ import { NO_FILTERS } from "@codeithax/ui-core/views/explorer/FocusFilters.tsx";
 import { changeWords, HISTORY_LIMIT, localDate } from "@codeithax/ui-core/views/explorer/History.tsx";
 import { showCommand } from "@codeithax/ui-core/views/explorer/OpenInEditor.tsx";
 import { References } from "@codeithax/ui-core/views/explorer/References.tsx";
-import { IDENT } from "@codeithax/ui-core/views/explorer/SymbolInspector.tsx";
+import { breakable, IDENT, splitDocstring } from "@codeithax/ui-core/views/explorer/SymbolInspector.tsx";
 import { countMarks } from "@codeithax/ui-core/views/notes/marks.tsx";
 import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -795,6 +795,24 @@ describe("explorer", () => {
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     expect(await within(inspector).findByText("total_area")).toBeTruthy();
     expect(within(inspector).getByText("Area of a rectangle.")).toBeTruthy();
+  });
+
+  it("heads the inspector with the signature, the summary and a failing-test line that opens Tests", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await within(inspector).findByText("total_area");
+    expect(within(inspector).getByText("def total_area(w, h)").className).toBe("cx-symbol-sig");
+    // The one-paragraph docstring is the summary, so the Code tab does not repeat it.
+    expect(
+      within(inspector)
+        .getAllByText("Area of a rectangle.")
+        .map((p) => p.className),
+    ).toEqual(["cx-symbol-summary"]);
+    expect(await within(inspector).findByText("1 linked test failed on the last run.")).toBeTruthy();
+    await user.click(within(inspector).getByRole("button", { name: "Show tests" }));
+    expect(within(inspector).getByRole("tab", { name: "Tests" }).getAttribute("aria-selected")).toBe("true");
+    expect(await within(inspector).findByRole("button", { name: /test_total.*Failed/ })).toBeTruthy();
   });
 
   it("lists the flows that reach a symbol, a chosen number of calls deep, each opening on Flows (ADPT-02)", async () => {
@@ -2084,5 +2102,22 @@ describe("buildCallTree", () => {
     expect(tree[0]?.children[0]?.node.id).toBe("a");
     expect(tree[0]?.children[0]?.seen).toBe(true);
     expect(tree[0]?.children[0]?.children).toEqual([]);
+  });
+});
+
+describe("inspector header helpers", () => {
+  it("breaks a qualified name only after its dots", () => {
+    const { container } = render(<h2>{breakable("billing.Invoice.apply")}</h2>);
+    expect(container.innerHTML).toBe("<h2>billing<wbr>.Invoice<wbr>.apply</h2>");
+    cleanup();
+  });
+
+  it("splits a docstring into its first paragraph and the rest", () => {
+    expect(splitDocstring("Sums the lines,\n  then tax.\n\nArgs:\n  x: y")).toEqual([
+      "Sums the lines, then tax.",
+      "Args:\n  x: y",
+    ]);
+    expect(splitDocstring(null)).toEqual(["", ""]);
+    expect(splitDocstring("One line.")).toEqual(["One line.", ""]);
   });
 });
