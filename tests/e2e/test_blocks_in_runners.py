@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -76,4 +77,35 @@ def test_tsx_blocks_run_in_the_real_runner(framework: str, tmp_path: Path, servi
     err = boom["error"]
     assert err["phase"] == "call" and err["type"] == "TypeError" and err["message"] == "no badge", boom
     assert "view.tsx:38" in err["traceback"] and "codeithax-block" not in err["traceback"]  # source-mapped
+    chatty = _run(services, wid, "ts:src/view.tsx:chatty", inputs={"args": [4]})  # #239 review: its own output
+    assert (chatty["stdout"], chatty["stderr"], chatty["value"]["json"]) == ("made 4\n", "careful\n", 4), chatty
     assert sorted(p.name for p in (root / "src").iterdir()) == ["util.ts", "view.tsx"]
+
+
+@pytest.mark.parametrize("framework", ["vitest", "jest"])
+def test_cases_export_as_tests_the_runner_passes(framework: str, tmp_path: Path, services: Services) -> None:
+    """RUN-02 for JavaScript and TypeScript (ADR-64 addendum): cases turn into test files beside the
+    block, and the real runner passes them: a value, a raise by name, a method and a getter-free call."""
+    root = _sample(framework, tmp_path)
+    wid = str(services.open_workspace(root)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    written = []
+    for symbol, inputs, name in [
+        ("ts:src/view.tsx:title", {"args": [3]}, "three"),
+        ("ts:src/view.tsx:Badge", {"args": [{"n": 2}]}, "two"),
+        ("ts:src/view.tsx:Counter.bump", {"args": [5]}, "five"),
+        ("ts:src/view.tsx:boom", {}, "boom"),
+    ]:
+        case = services.add_block_case(wid, symbol, name, inputs)
+        job = services.start_block_run(wid, symbol, case_id=case["id"], timeout_s=120, max_rss_mb=2048)["job_id"]
+        services.jobs.wait(job, timeout=180)
+        out = services.export_block_case(wid, case["id"], job_id=job, write=True)
+        assert out["written"] and out["runner"] == framework, out
+        written.append(out["path"])
+    assert written[0] == "src/view.title-three.test.tsx" and 'toBe("TypeError")' in (root / written[3]).read_text()
+    entry = {"vitest": "vitest/vitest.mjs", "jest": "jest/bin/jest.js"}[framework]
+    argv = ["node", str(root / "node_modules" / entry)]
+    argv += ["run", *written] if framework == "vitest" else ["--ci", "--runTestsByPath", *written]
+    res = subprocess.run(argv, cwd=root, capture_output=True, text=True, timeout=300, check=False)
+    assert res.returncode == 0, res.stdout[-3000:] + res.stderr[-3000:]
+    assert "4 passed" in res.stdout + res.stderr

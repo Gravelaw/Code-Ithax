@@ -2354,6 +2354,25 @@ history is slow, so it cannot be redone on every request, and it must not run th
   leave out `*.test.*` beside the source never runs it. Rules out, for now: Mocha and node:test as
   block runners (they bring no transform or DOM of their own), a browser runner (Vitest browser mode,
   Playwright), and exporting a JavaScript case as a test file, which can now build on this route.
+- Addendum (#239 review minors; RUN-02): a block's `stdout` and `stderr` in a runner are its own: the
+  scratch test takes console calls (`log`, `info`, `debug`, `dir`, `dirxml`, `table` to stdout;
+  `warn`, `error`, `trace` with its stack and a failed `assert` to stderr, formatted as Node's console
+  does) and writes to `process.stdout` and `process.stderr` while
+  the call runs, and puts them in the answer; the runner's own report is kept only for `crashed`. In a
+  Jest project whose nearest package.json says `"type": "module"`, `.js` blocks run in Node, since Jest
+  runs ES modules only behind `--experimental-vm-modules`, which is not passed; Jest reads that field
+  for `.js` only, so `.ts`, `.tsx` and `.jsx` stay in Jest (#241 review).
+  `scripts/g2_check.sh` also runs the real-runner tests (`tests/e2e/test_blocks_in_runners.py`), so the
+  gate fails when they are skipped; CI does not install the runners. A JavaScript or TypeScript case
+  turns into a test file for the runner its block runs in (`services/js_export.py`): by default beside
+  the block as `<stem>.<name>-<case slug>.test<suffix>` (`.cjs` and `.cts` blocks get `.js` and `.ts`),
+  any other path must be a `*.test.*` or `*.spec.*` file in the workspace, never over a file. It
+  imports the block's file (Jest's tests for a plain `.js` file use `require`, as a Jest project with no
+  transform reads CommonJS), calls the block as the harness does (a getter read, a method called, an
+  own field called only when it is a function, a static member on the class), awaits it, and checks the
+  run's JSON value (`toEqual`) or the type of what it raised in the call, by the harness's rule (an
+  `Error`'s `name`, else the constructor's name); without a run, only that the call
+  returns. A case whose block runs in Node has no test to write (`bad_request`).
 
 ## ADR-65 The Jupyter server extension forwards the page's API calls to the local server
 
