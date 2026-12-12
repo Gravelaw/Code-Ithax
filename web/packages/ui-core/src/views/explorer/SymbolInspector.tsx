@@ -45,19 +45,8 @@ function EdgeRow({ edge, showKind, onSelect }: { edge: Edge; showKind: boolean; 
 const relationShown = (filters: Filters) => (e: Edge) =>
   passes(filters, e.kind, e.confidence) && showsSymbol(filters, e.other_kind, e.other_id);
 
-/** How many edges Relations lists under these filters (`contains` is shown by nesting, not listed). */
-export const relationCount = (s: SymbolDetail, filters: Filters) =>
-  [...s.callers, ...s.callees].filter((e) => e.kind !== "contains" && relationShown(filters)(e)).length;
-
-function Relations({
-  detail,
-  filters,
-  onSelect,
-}: {
-  detail: SymbolDetail;
-  filters: Filters;
-  onSelect: (id: string) => void;
-}) {
+/** The groups Relations lists under these filters, in reading order, empty ones left out. */
+function relationGroups(detail: SymbolDetail, filters: Filters) {
   const shown = relationShown(filters);
   const callers = detail.callers.filter(shown);
   const callees = detail.callees.filter(shown);
@@ -71,7 +60,23 @@ function Relations({
     ...callers.filter((e) => !known.has(e.kind)).map((e) => ({ ...e, kind: `${e.kind} (in)` })),
     ...callees.filter((e) => !known.has(e.kind)).map((e) => ({ ...e, kind: `${e.kind} (out)` })),
   ];
-  const groups = [...grouped, { label: "Other", edges: other }].filter((g) => g.edges.length > 0);
+  return [...grouped, { label: "Other", edges: other }].filter((g) => g.edges.length > 0);
+}
+
+/** How many rows Relations lists under these filters: the Relations tab's count. */
+export const relationCount = (s: SymbolDetail, filters: Filters) =>
+  relationGroups(s, filters).reduce((n, g) => n + g.edges.length, 0);
+
+function Relations({
+  detail,
+  filters,
+  onSelect,
+}: {
+  detail: SymbolDetail;
+  filters: Filters;
+  onSelect: (id: string) => void;
+}) {
+  const groups = relationGroups(detail, filters);
   // Each group folds to its heading and count (Screens.md "Explorer": Sections); all start open.
   const [closed, setClosed] = useState(new Set<string>());
   const flip = (label: string) =>

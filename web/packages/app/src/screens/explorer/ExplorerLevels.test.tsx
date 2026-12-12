@@ -360,18 +360,23 @@ describe("Explorer code view and inspector sections", () => {
     expect(tab("History").textContent).toBe("History");
   });
 
-  it("opens every relation group again for the next symbol", async () => {
+  it("opens every relation group again when another symbol shows, also one already loaded", async () => {
     const user = userEvent.setup();
+    const B = encodeURIComponent("py:billing/tax.py:tax_for");
     const { history } = setup(`/explorer?symbol=${encodeURIComponent(ID)}&tab=relations`);
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await within(inspector).findByRole("button", { name: /Called by/ });
+    history.push(`/explorer?symbol=${B}&tab=relations`);
+    await waitFor(() => expect(history.location.search).toContain("tax_for"));
     await user.click(await within(inspector).findByRole("button", { name: /Called by/ }));
     expect(
       within(inspector)
         .getByRole("button", { name: /Called by/ })
         .getAttribute("aria-expanded"),
     ).toBe("false");
-    history.push(`/explorer?symbol=${encodeURIComponent("py:billing/tax.py:tax_for")}&tab=relations`);
-    await waitFor(() => expect(history.location.search).toContain("tax_for"));
+    // Back to the first symbol, whose detail is cached, so the inspector switches without a Loading step.
+    history.push(`/explorer?symbol=${encodeURIComponent(ID)}&tab=relations`);
+    await waitFor(() => expect(history.location.search).toContain("compute_total"));
     await waitFor(() =>
       expect(
         within(inspector)
@@ -381,10 +386,25 @@ describe("Explorer code view and inspector sections", () => {
     );
   });
 
-  it("counts on the Relations tab only the relations the filters leave", () => {
+  it("counts on the Relations tab only the relations the filters leave", async () => {
+    const user = userEvent.setup();
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}`);
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const tab = () => within(inspector).getByRole("tab", { name: "Relations" });
+    await waitFor(() => expect(tab().textContent).toBe("Relations16"));
+    await user.click(screen.getByRole("button", { name: /^Confidence/ }));
+    await user.click(screen.getByRole("radio", { name: "High only" }));
+    await user.keyboard("{Escape}"); // close the filter's popover, which hides the rest of the page
+    await waitFor(() => expect(tab().textContent).toBe("Relations15")); // the low guess is left out
+  });
+
+  it("counts only the rows Relations lists", () => {
     const s = { callers: CALLERS, callees: CALLEES } as unknown as SymbolDetail;
     expect(relationCount(s, NO_FILTERS)).toBe(16);
     expect(relationCount(s, { ...NO_FILTERS, minConfidence: "high" })).toBe(15); // the low guess is left out
+    // A test's own edges to the code it tests are listed in no group, so they are not counted.
+    const test = { callers: [], callees: [edge("compute_total", "billing/invoice.py", "tests", 3, null)] };
+    expect(relationCount(test as unknown as SymbolDetail, NO_FILTERS)).toBe(0);
   });
 });
 
