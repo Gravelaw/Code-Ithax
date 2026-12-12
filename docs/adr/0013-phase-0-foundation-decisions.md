@@ -2661,7 +2661,7 @@ an object handed to a framework (a test reporter's `onTestResult`).
     repository: `skip`, gitignore-style lines that `IgnoreRules` reads after the root `.codeithaxignore`
     (so the index, the watcher and the history walker all leave those paths out; a change re-reads the
     watcher's rules and starts a full index pass, which drops newly skipped files and reads unskipped
-    ones); and `test_run_timeout_s` (30 s to 24 h, default 3600 s), the limit each framework's test or
+    ones; a line that is no gitignore pattern, such as a lone `!`, is refused, and one in a file edited by hand is dropped); and `test_run_timeout_s` (30 s to 24 h, default 3600 s), the limit each framework's test or
     coverage run gets. Both values are checked before either is written. The body refuses any other
     field (422). The build command is shown read only with the CLI command that sets it
     (`codeithax build set`); interpreters come from environment detection (TEST-08) and test commands
@@ -2670,7 +2670,7 @@ an object handed to a framework (a test reporter's `onTestResult`).
     watcher, cancels its jobs (a queued one never starts; a running one is waited for up to 30 s, else
     409 and the workspace stays open and usable), closes its store under the index lock and deletes
     `index.db`. `state.db` (notes, test runs, approvals) and the settings files stay, so opening the
-    folder again brings them back with a fresh index. `?purge=true` deletes the whole data folder. The
+    folder again brings them back with a fresh index. `?purge=true` then deletes the whole data folder, after the owner lock is released; files it could not delete are named in a 409. The
     project folder is never touched. A `workspace.closed` event says so.
 - Consequences: settings that need a command stay on the CLI; the web page shows them with the command
   to type. Ruled out: run-on-save and per-test-coverage switches until there is behaviour behind them,

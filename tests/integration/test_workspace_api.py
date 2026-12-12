@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import threading
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+import watchfiles
 from fastapi.testclient import TestClient
 
 from codeithax.api.app import create_app
@@ -119,6 +121,13 @@ def test_settings_skip_folders_and_keep_commands_cli_only(client: TestClient, se
     assert r.status_code == 400 and r.json()["code"] == "bad_request"
     assert client.get(url).json()["skip"] == ["gen/"]
     assert client.put(url, json={"skip": ["a\nb"]}).status_code == 400
+    for bad in ("!", "\\"):  # lines pathspec refuses: taking one would break every pass and this page
+        r = client.put(url, json={"skip": ["src/", bad]})
+        assert r.status_code == 400 and "gitignore pattern" in r.json()["detail"], bad
+    assert client.get(url).json()["skip"] == ["gen/"]
+    # A skip file edited by hand keeps its good lines and drops the others.
+    (workspace_data_dir(root) / "skip.json").write_text(json.dumps({"skip": ["gen/", "!", 3]}))
+    assert client.get(url).json()["skip"] == ["gen/"] and client.get(f"/api/v1/ws/{wid}").status_code == 200
 
     got = client.put(url, json={"skip": []}).json()
     assert got["skip"] == [] and got["test_run_timeout_s"] == 600
@@ -190,3 +199,19 @@ def test_forget_gives_up_on_a_job_that_will_not_stop(services: Services, root: P
     job = services.start_index(wid)["job_id"]  # and takes jobs again
     services.jobs.wait(job, timeout=30)
     assert services.job_status(wid, job)["state"] == "done"
+
+
+def test_a_skip_change_reaches_the_watcher(services: Services, root: Path) -> None:
+    """The watcher's own rules are read again, so a file saved in a newly skipped folder stays out."""
+    services.watch = True
+    wid = str(services.open_workspace(root)["id"])
+    ws = services.workspaces.get(wid)
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+    watcher = services._watchers[wid]
+    services.put_workspace_settings(wid, skip=["gen/"])
+    if ws.full_pass_job:
+        services.jobs.wait(ws.full_pass_job, timeout=30)
+    (root / "gen" / "h.py").write_text("def h():\n    return 4\n")
+    (root / "b.py").write_text("def b():\n    return 5\n")
+    assert not watcher._wanted(watchfiles.Change.added, str(root / "gen" / "h.py"))
+    assert watcher._wanted(watchfiles.Change.added, str(root / "b.py"))

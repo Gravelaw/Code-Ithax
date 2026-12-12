@@ -13,6 +13,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
+import pathspec
+
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.paths import workspace_data_dir
 
@@ -46,16 +48,28 @@ def check_skip(globs: Any) -> list[str]:
         raise CodeIthaxError("bad_request", f"skip takes at most {MAX_SKIP} patterns of {MAX_PATTERN} characters")
     if any(c in g for g in out for c in "\0\r\n"):
         raise CodeIthaxError("bad_request", "a skip pattern holds a line break or NUL character")
+    for g in out:
+        if not _compiles(g):
+            raise CodeIthaxError("bad_request", f"not a gitignore pattern: {g!r}")
     return out
+
+
+def _compiles(line: str) -> bool:
+    try:
+        pathspec.GitIgnoreSpec.from_lines([line])
+    except ValueError:  # pathspec's GitIgnorePatternError, e.g. a lone "!"
+        return False
+    return True
 
 
 def load_skip(root: Path) -> list[str]:
     """The user's skip patterns; [] when none are set or the file is unreadable."""
     raw = _read(root, "skip.json")
-    try:
-        return check_skip(raw.get("skip") if isinstance(raw, dict) else None)
-    except CodeIthaxError:
+    lines = raw.get("skip") if isinstance(raw, dict) else None
+    if not isinstance(lines, list):
         return []
+    # A file edited by hand may hold a line that is no pattern: it is dropped, never the whole index broken.
+    return [g for g in lines[:MAX_SKIP] if isinstance(g, str) and g.strip() and _compiles(g) and len(g) <= MAX_PATTERN]
 
 
 def save_skip(root: Path, globs: Any) -> list[str]:

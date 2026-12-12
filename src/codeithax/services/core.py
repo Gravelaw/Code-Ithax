@@ -161,7 +161,7 @@ class Services:
             return self._after_index(ws, rep)
 
         with ws.full_pass_lock:
-            if self._closing:
+            if self._closing or ws.closed:
                 return
             if ws.full_pass_job is not None:
                 waiting = ws.store.get_job(ws.full_pass_job)
@@ -211,11 +211,18 @@ class Services:
         try:
             for name in ("index.db", "index.db-wal", "index.db-shm"):
                 (ws.data_dir / name).unlink(missing_ok=True)
-            if purge:
-                shutil.rmtree(ws.data_dir, ignore_errors=True)
         finally:
             ws.lock.release()
             self.jobs.resume_workspace(wid)
+        if purge:  # after the owner lock is released: Windows cannot delete a locked, open file
+            left: list[str] = []
+            shutil.rmtree(ws.data_dir, onexc=lambda _f, path, _e: left.append(path))
+            if left:
+                raise CodeIthaxError(
+                    "conflict",
+                    "the workspace was closed but some of its data could not be deleted",
+                    {"left": left[:20]},
+                )
         self.bus.publish("workspace.closed", wid, purged=purge)
 
     def workspace_settings(self, wid: str) -> dict[str, Any]:
