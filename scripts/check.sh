@@ -12,9 +12,9 @@ for arg in "$@"; do
   esac
 done
 run() { echo "+ $*" >&2; "$@"; }
-run uv run ruff check src tests scripts
-run uv run ruff format --check src tests scripts
-run uv run mypy src
+run uv run ruff check src tests scripts jupyter/src
+run uv run ruff format --check src tests scripts jupyter/src
+run uv run mypy src jupyter/src
 run uv run python scripts/check_licenses.py
 run uv run python scripts/check_traceability.py
 if [[ "$lint_only" == false ]]; then

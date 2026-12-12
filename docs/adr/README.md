@@ -57,3 +57,4 @@ checks in AGENTS.md "Code Review Rules" (ADR-26).
 | 60 | The VS Code extension is a thin client in the web workspace that finds or starts one server | [0013](0013-phase-0-foundation-decisions.md#adr-60-the-vs-code-extension-is-a-thin-client-in-the-web-workspace-that-finds-or-starts-one-server) |
 | 61 | Notebooks are indexed as Python through a virtual file of their code cells | [0013](0013-phase-0-foundation-decisions.md#adr-61-notebooks-are-indexed-as-python-through-a-virtual-file-of-their-code-cells) |
 | 62 | A failed or cancelled job is retried as a new job through the start it came from | [0013](0013-phase-0-foundation-decisions.md#adr-62-a-failed-or-cancelled-job-is-retried-as-a-new-job-through-the-start-it-came-from) |
+| 64 | The Jupyter server extension forwards the page's API calls to the local server | [0013](0013-phase-0-foundation-decisions.md#adr-64-the-jupyter-server-extension-forwards-the-pages-api-calls-to-the-local-server) |

@@ -1,0 +1,180 @@
+"""The ``/codeithax/*`` routes of the Jupyter server (ADR-64).
+
+The page stays on Jupyter's origin and signs in with Jupyter's own login (and its XSRF check on writes);
+these handlers call the Code-Ithax server with its token, which never reaches the page. Only
+``/api/v1/...`` is forwarded, to ``127.0.0.1`` on the port the discovery file names, with the request's
+method, query, body and content type and nothing else of it (no cookies, Origin or Jupyter headers); the
+answer comes back with its status, content type and body only.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+from jupyter_server.base.handlers import APIHandler
+from jupyter_server.utils import url_path_join
+from tornado import web
+from tornado.httpclient import AsyncHTTPClient, HTTPRequest, HTTPResponse
+from traitlets import List, Unicode
+from traitlets.config import Configurable
+
+from codeithax_jupyter.discovery import Connection, NotConnected, Server
+
+MAX_BODY = 10_000_000  # the largest request body forwarded
+TIMEOUT_S = 60.0
+# A forwarded path: percent-encoded segments as the page sent them (workspace IDs may hold %2F).
+_PATH = re.compile(r"[A-Za-z0-9._~%:@!$&'()*+,;=-]+(/[A-Za-z0-9._~%:@!$&'()*+,;=-]+)*")
+_DOT = re.compile(r"^(\.|%2e){1,2}$", re.IGNORECASE)
+
+
+def forwardable(path: str) -> bool:
+    """Whether a path (percent-encoded) is one the extension forwards: under ``/api/v1/``, with no empty,
+    ``.`` or ``..`` segment however it is encoded, so it can never climb out to another route."""
+    rest = path.removeprefix("/api/v1/")
+    return (
+        path.startswith("/api/v1/") and bool(_PATH.fullmatch(rest)) and not any(_DOT.match(s) for s in rest.split("/"))
+    )
+
+
+class CodeIthax(Configurable):
+    """Settings, read from Jupyter's config as ``c.CodeIthax.<name>``."""
+
+    command = List(
+        Unicode(),
+        default_value=["codeithax"],
+        help="The program started (with `serve --headless --quiet`) when no server answers; [] never starts one.",
+    ).tag(config=True)
+
+
+class _Base(APIHandler):
+    @property
+    def connection(self) -> Connection:
+        conn: Connection = self.settings["codeithax_connection"]
+        return conn
+
+    def refuse(self, e: NotConnected) -> None:
+        self.set_status(503)
+        self.finish({"code": e.code, "detail": e.detail})
+
+    async def call(self, method: str, path: str, body: bytes | None, content_type: str | None) -> HTTPResponse | None:
+        """The server's answer to one request, found again once if it stopped answering; None when refused."""
+        for attempt in (1, 2):
+            try:
+                server = await self.connection.get()
+            except NotConnected as e:
+                self.refuse(e)
+                return None
+            response = await _fetch(server, method, path, body, content_type)
+            # No answer (stopped, or restarted on another port), or 401: another server took the port.
+            if response is not None and (response.code != 401 or attempt == 2):
+                return response
+            self.connection.forget()
+        self.set_status(502)
+        self.finish({"code": "unreachable", "detail": "Code-Ithax did not answer."})
+        return None
+
+
+async def _fetch(
+    server: Server, method: str, path: str, body: bytes | None, content_type: str | None
+) -> HTTPResponse | None:
+    """The server's answer, whatever its status; None when it did not answer at all."""
+    headers = {"Authorization": f"Bearer {server.token}", "Accept": "application/json"}
+    if content_type:
+        headers["Content-Type"] = content_type
+    request = HTTPRequest(
+        f"{server.base}{path}",
+        method=method,
+        headers=headers,
+        body=body if method in {"POST", "PUT", "PATCH"} else None,
+        request_timeout=TIMEOUT_S,
+        follow_redirects=False,
+        allow_nonstandard_methods=True,
+    )
+    try:
+        response: HTTPResponse = await AsyncHTTPClient().fetch(request, raise_error=False)
+    except OSError:  # refused or reset: nothing listens on that port any more
+        return None
+    return None if response.code == 599 else response
+
+
+class HelloHandler(_Base):
+    """Whether a server is there and speaks this extension's API version (starting it if needed)."""
+
+    @web.authenticated
+    async def get(self) -> None:
+        try:
+            server = await self.connection.get()
+        except NotConnected as e:
+            self.refuse(e)
+            return
+        self.finish({"connected": True, "version": server.version, "api_version": server.api_version})
+
+
+class WorkspaceHandler(_Base):
+    """Opens Jupyter's root folder as a Code-Ithax workspace (``POST /api/v1/ws``) and returns it."""
+
+    @web.authenticated
+    async def post(self) -> None:
+        body = json.dumps({"root": str(self.settings["codeithax_root"])}).encode()
+        response = await self.call("POST", "/api/v1/ws", body, "application/json")
+        if response is not None:
+            self.answer(response)
+
+    def answer(self, response: HTTPResponse) -> None:
+        self.set_status(response.code)
+        self.set_header("Content-Type", response.headers.get("Content-Type", "application/json"))
+        self.finish(response.body or b"")
+
+
+class ForwardHandler(WorkspaceHandler):
+    """``/codeithax/api/v1/<path>`` to the server's ``/api/v1/<path>``."""
+
+    async def forward(self, method: str) -> None:
+        prefix = url_path_join(self.base_url, "codeithax")
+        path = self.request.path[len(prefix) :]  # still percent-encoded, as the page sent it
+        if not forwardable(path):
+            raise web.HTTPError(404)
+        if len(self.request.body) > MAX_BODY:
+            raise web.HTTPError(413)
+        query = f"?{self.request.query}" if self.request.query else ""
+        response = await self.call(method, path + query, self.request.body, self.request.headers.get("Content-Type"))
+        if response is not None:
+            self.answer(response)
+
+    @web.authenticated
+    async def get(self, _: str) -> None:
+        await self.forward("GET")
+
+    @web.authenticated
+    async def post(self, _: str = "") -> None:
+        await self.forward("POST")
+
+    @web.authenticated
+    async def put(self, _: str) -> None:
+        await self.forward("PUT")
+
+    @web.authenticated
+    async def patch(self, _: str) -> None:
+        await self.forward("PATCH")
+
+    @web.authenticated
+    async def delete(self, _: str) -> None:
+        await self.forward("DELETE")
+
+
+def setup_handlers(server_app: Any) -> None:
+    config = CodeIthax(config=server_app.config)
+    app = server_app.web_app
+    app.settings["codeithax_connection"] = Connection(list(config.command))
+    app.settings["codeithax_root"] = server_app.root_dir
+    base = app.settings["base_url"]
+    app.add_handlers(
+        ".*$",
+        [
+            (url_path_join(base, "codeithax", "hello"), HelloHandler),
+            (url_path_join(base, "codeithax", "workspace"), WorkspaceHandler),
+            (url_path_join(base, "codeithax", "api", "v1", "(.*)"), ForwardHandler),
+        ],
+    )

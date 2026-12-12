@@ -48,7 +48,13 @@ dev = [
   "packaging>=24",
   "pip-licenses>=5.0",
   "coverage>=7.6",
+  "codeithax-jupyter",
+  "pytest-jupyter[server]>=0.10",
 ]
+
+[tool.uv.sources]
+# The Jupyter server extension (jupyter/, its own package) is tested with the rest (ADR-64).
+codeithax-jupyter = { path = "jupyter", editable = true }
 
 [build-system]
 requires = ["hatchling>=1.27"]
@@ -88,3 +94,4 @@ testpaths = ["tests"]
 addopts = "-q"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+markers = ["starts: the Jupyter extension test lets the extension start a server"]
