@@ -1964,16 +1964,19 @@ history is slow, so it cannot be redone on every request, and it must not run th
     output and traceback with `job_status`. REST: `POST /blocks/agent-run`, where `codeithax mcp` over
     stdio sends it. Saving, deleting or exporting cases stays off MCP.
 - Consequences: an agent cannot call project functions at all until the user acts on the command line,
-  and then, by default, not without the user's yes per call. The approvals prompt in the UI shows the
-  tool and its arguments as it does for `run_tests`; showing the symbol and inputs in a friendlier form
-  is the frontend's. Rules out: `run_block` on by default or turned on from the UI or over REST, and an
+  and then, by default, not without the user's yes per call. Until the frontend renders them (its next
+  PR, build plan), the web app's Agent requests prompt shows only the tool name for `run_block`, not the
+  symbol, inputs or limits: until then the user reads them in `GET /approvals` before allowing a call,
+  or keeps `run_block` off. Rules out: `run_block` on by default or turned on from the UI or over REST, and an
   approval that covers a symbol for any inputs. The ADR-37 limits hold: a holder of the session token can
   call `POST /blocks/run` directly.
 - Addendum (#217 minors, export): the decorators that decide how an export calls a block (async,
   static or class method, property) are read from the file parsed with `ast`, at the def within the
   symbol's lines, by their last name (`functools.cached_property` and a parenthesized `@(staticmethod)`
   too). A returned value's repr is redacted, and its JSON is dropped (`redacted: true`) when redaction
-  would change it, so an export never writes a secret and then checks only that the call returns. An
+  would change it, so an export never writes a secret: an export against that run is refused, and an
+  export without a run checks only that the call returns. Redaction also takes Python's repr form of a
+  secret key and value (`'password': '...'`), in output and logs too. An
   export refuses a module whose top name is a standard library module's (the test would import the
   standard one) and a stored case with NaN or Infinity; test names from a case's name keep ASCII letters
   and digits only.

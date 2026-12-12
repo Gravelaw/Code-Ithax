@@ -153,6 +153,11 @@ def mute():
 
 def secret():
     return {"key": "sk-abcdefghijklmnopqrstuvwx"}
+
+
+def password():
+    print({"password": "hunter2xyz"})
+    return {"password": "hunter2xyz", "api_key": "abcdef123456"}
 """
 
 
@@ -483,6 +488,9 @@ def test_review_minors_of_217(project: Path, services: Services) -> None:
     assert "sk-abcdefghijklmnop" not in json.dumps(secret)
     assert "json" not in secret["value"] and secret["value"]["redacted"] is True
     assert "[redacted]" in secret["value"]["repr"]
+    pw = _run(services, wid, "password")  # #220 review: Python's repr form of a secret is redacted too
+    assert "hunter2xyz" not in json.dumps(pw) and "abcdef123456" not in json.dumps(pw)
+    assert "json" not in pw["value"] and "[redacted]" in pw["value"]["repr"] and "[redacted]" in pw["stdout"]
     case = services.add_block_case(wid, "py:src/shop/cart.py:secret", "s", {})
     job = services.start_block_run(wid, case["symbol_id"], case_id=case["id"])["job_id"]
     services.jobs.wait(job, timeout=60)

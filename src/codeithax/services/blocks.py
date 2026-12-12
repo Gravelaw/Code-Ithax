@@ -108,7 +108,8 @@ def run(ws: Workspace, ctx: JobContext, symbol_id: str, given: dict[str, Any], l
 
 def _redacted_value(value: dict[str, Any]) -> dict[str, Any]:
     """The value with its repr redacted; its JSON is dropped when it holds anything redaction would hide,
-    so an export never writes a secret into a test (it then checks only that the call returns)."""
+    so an export never writes a secret into a test: an export against that run is refused, and one
+    without a run checks only that the call returns."""
     out = {**value, "repr": redact(value.get("repr", ""))}
     if "json" in value:
         text = json.dumps(value["json"])
