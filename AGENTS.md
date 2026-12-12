@@ -120,7 +120,9 @@ What the reviewer does:
    shared checkout, and in one shell with the GitHub tokens unset:
    `env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN GH_CONFIG_DIR=<empty tmpdir> sh -c '<commands>'`,
    where `<commands>` is `uv run pytest -q <path>`, or for `web/`
-   `cd web && pnpm install --frozen-lockfile && pnpm tokens && pnpm api && pnpm --filter @codeithax/app exec vitest run <path>`.
+   `cd web && pnpm install --frozen-lockfile && pnpm tokens && pnpm api && pnpm --filter <package> exec vitest run <path>`,
+   with `<package>` the package that holds the test (`@codeithax/app`, `@codeithax/ui-core`,
+   `@codeithax/vscode` or `@codeithax/api-client`) and `<path>` relative to that package.
    This hides the tokens from the environment only; it is not a sandbox. It changes no tracked file,
    commits or pushes nothing, and posts, comments or changes nothing on GitHub (fetching is its only
    use of GitHub).
