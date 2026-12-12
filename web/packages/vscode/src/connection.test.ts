@@ -121,10 +121,18 @@ describe("Connection", () => {
     const old = new Date(Date.now() - 60_000);
     await utimes(join(dir, "server.start.lock"), old, old);
     const { fetch } = fakeServer();
-    // The server comes up when started: a window that took the lock late (after the other's
-    // start and release) finds it on its second look and starts none.
-    const start = vi.fn(running);
-    const sleep = async () => {};
+    // The server comes up only if started, and some 50 ms (five real 10 ms waits) later, well after
+    // the other window's lock calls are done: two windows that both took the lock would both start,
+    // and a window that took it late (after the other's start and release) finds the server on its
+    // second look and starts none.
+    let ticks = -1;
+    const start = vi.fn(async () => {
+      if (ticks < 0) ticks = 0;
+    });
+    const sleep = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      if (ticks >= 0 && ++ticks === 5) await running();
+    };
     const opts = { discoveryFile: file, startCommand: () => ["codeithax"], start, fetch, sleep };
     await Promise.all([new Connection(opts).connect(), new Connection(opts).connect()]);
     expect(start).toHaveBeenCalledTimes(1);
