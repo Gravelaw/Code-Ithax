@@ -42,7 +42,7 @@ type Seen = { method: string; url: URL; body: unknown };
 /** Holds the next "slow" start's POST until it is let go. */
 let letGo: () => void = () => {};
 
-type Answer = BlockResult | "untrusted" | "hold" | "slow" | "failed";
+type Answer = BlockResult | "untrusted" | "norunner" | "hold" | "slow" | "failed";
 
 function app(id: string, kind: string, results: Answer[] = [], lang = "py", search = "") {
   const seen: Seen[] = [];
@@ -69,6 +69,12 @@ function app(id: string, kind: string, results: Answer[] = [], lang = "py", sear
       const r = results[runs++];
       if (r === "slow") await new Promise<void>((go) => (letGo = go));
       if (r === "untrusted") return json(403, { status: 403, detail: "this workspace is not trusted to run its code" });
+      if (r === "norunner")
+        return json(400, {
+          status: 400,
+          code: "bad_request",
+          detail: "a .tsx or .jsx file runs in the project's Vitest or Jest, and this project has neither",
+        });
       const job = `job${runs}`;
       jobs[job] = r === "slow" ? RETURNED : (r as BlockResult | "hold" | "failed");
       return json(202, { job_id: job });
@@ -392,22 +398,44 @@ describe("block runs", () => {
       cleanup();
     };
     await noRun("py:app/area.py:Shape", "class", "py");
-    // Node runs no JSX or TSX file.
-    await noRun("ts:app/view.tsx:area", "function", "ts");
-    await noRun("js:app/view.jsx:area", "function", "js");
     app("ts:app/area.mts:area", "function", [], "ts");
     expect(await runTab()).toBeTruthy();
+  });
+
+  it("runs a TSX or JSX block in the project's test runner, says which ran it, and shows a refusal (ADR-64)", async () => {
+    app(
+      "ts:app/view.tsx:label",
+      "function",
+      [{ ...RETURNED, value: { type: "string", repr: "'Hi'", json: "Hi" }, runner: "vitest" }, "norunner"],
+      "ts",
+    );
+    const { user, panel } = await runTab();
+    expect(within(panel).getByText(/project's Vitest or Jest when it has one, otherwise in Node/)).toBeTruthy();
+    await user.click(within(panel).getByRole("button", { name: "Run" }));
+    expect(await within(panel).findByText("Returned string in 41 ms.")).toBeTruthy();
+    expect(within(panel).getByText("Ran in the project's Vitest.")).toBeTruthy();
+    await user.click(within(panel).getByRole("button", { name: "Run" }));
+    expect(
+      await within(panel).findByText(
+        "Could not start the block run. a .tsx or .jsx file runs in the project's Vitest or Jest, and this project has neither",
+      ),
+    ).toBeTruthy();
+    cleanup();
+    app("js:app/view.jsx:label", "function", [{ ...RETURNED, runner: "jest" }], "js");
+    const jsx = await runTab();
+    await jsx.user.click(within(jsx.panel).getByRole("button", { name: "Run" }));
+    expect(await within(jsx.panel).findByText("Ran in the project's Jest.")).toBeTruthy();
   });
 
   it("runs a JavaScript method with arguments only, in Node, and keeps no export for its cases (ADR-59)", async () => {
     const { seen } = app(
       "js:app/area.mjs:Shape.area",
       "method",
-      [{ ...RETURNED, value: { type: "number", repr: "12", json: 12 } }],
+      [{ ...RETURNED, value: { type: "number", repr: "12", json: 12 }, runner: "node" }],
       "js",
     );
     const { user, panel } = await runTab();
-    expect(within(panel).getByText(/project's Node/)).toBeTruthy();
+    expect(within(panel).getByText(/otherwise in Node/)).toBeTruthy();
     const boxes = within(panel)
       .getAllByRole("textbox")
       .map((b) => b.getAttribute("aria-label") ?? b.closest("label")?.textContent?.split("[")[0]?.split("{")[0]);
@@ -416,6 +444,7 @@ describe("block runs", () => {
     await user.type(within(panel).getByRole("textbox", { name: "Arguments" }), "[[4]");
     await user.click(within(panel).getByRole("button", { name: "Run" }));
     expect(await within(panel).findByText("Returned number in 41 ms.")).toBeTruthy();
+    expect(within(panel).getByText("Ran in Node.")).toBeTruthy();
     expect(seen.find((x) => x.url.pathname.endsWith("/blocks/run"))?.body).toEqual({
       symbol_id: "js:app/area.mjs:Shape.area",
       inputs: { init_args: [3], args: [4] },

@@ -26,6 +26,8 @@ export type BlockResult = {
   stderr: string;
   duration_ms: number;
   exit_code: number | null;
+  // Where a JavaScript or TypeScript block ran (ADR-64): the project's Vitest or Jest, or plain Node.
+  runner?: "vitest" | "jest" | "node" | null;
 };
 
 type Inputs = {
@@ -36,14 +38,17 @@ type Inputs = {
 };
 type Fields = { args: string; kwargs: string; init_args: string; init_kwargs: string };
 
+const RUNNER: Record<string, string> = { vitest: "the project's Vitest", jest: "the project's Jest", node: "Node" };
+
 const PHASE = { import: "importing its module", init: "making the instance", call: "the call" } as const;
 
-/** The source files a block can run from, by language (ADR-57, ADR-59, ADR-63): Node runs JavaScript and
- * TypeScript, but not JSX or TSX files; C++ runs from source files, not headers. */
+/** The source files a block can run from, by language (ADR-57, ADR-59, ADR-63, ADR-64): JSX and TSX
+ * files run only in the project's Vitest or Jest, and the server says so when it has neither; C++ runs
+ * from source files, not headers. */
 const SUFFIXES: Record<string, string[]> = {
   py: [".py"],
-  js: [".js", ".mjs", ".cjs"],
-  ts: [".ts", ".mts", ".cts"],
+  js: [".js", ".mjs", ".cjs", ".jsx"],
+  ts: [".ts", ".mts", ".cts", ".tsx"],
   cpp: [".cpp", ".cc", ".cxx", ".c++"],
 };
 
@@ -124,6 +129,7 @@ export function RunResult({ r, timeout, memory }: { r: BlockResult; timeout: num
         {r.status === "crashed" && `The run's process ended without an answer (exit code ${r.exit_code ?? "unknown"}).`}
         {r.status === "build_failed" && "It did not build, so nothing ran. The compiler said:"}
       </p>
+      {r.runner && <p className="cx-faint">Ran in {RUNNER[r.runner] ?? r.runner}.</p>}
       {r.build && <Out label="Build output" text={r.build} />}
       {r.value && <Out label="Value" text={r.value.repr} />}
       {r.value?.redacted && (
@@ -153,7 +159,9 @@ export function RunPanel({ ws, id, method, lang = "py" }: { ws: string; id: stri
   const where =
     lang === "cpp"
       ? "Builds a small program with the project's C++ compiler and calls it"
-      : `Calls it in the project's ${python ? "Python" : "Node"}`;
+      : python
+        ? "Calls it in the project's Python"
+        : "Calls it in the project's Vitest or Jest when it has one, otherwise in Node";
   const api = useApi();
   const client = useQueryClient();
   const [fields, setFields] = useState<Fields>({ args: "", kwargs: "", init_args: "", init_kwargs: "" });
