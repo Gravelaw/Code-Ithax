@@ -219,3 +219,26 @@ def test_a_running_job_of_the_type_is_not_the_retry(py_small: Path, services: Se
     got = services.retry_job(wid, old)
     services.jobs.wait(got["job_id"], timeout=60)
     assert store.job_params(got["job_id"]) == {"limit": 7}
+
+
+def test_a_precise_retry_while_one_runs_queues_nothing(py_small: Path, services: Services) -> None:
+    """#227 review: a precise start hands a running precise job more work; a refused retry must not."""
+    wid = services.open_workspace(py_small)["id"]
+    ws = services.workspaces.get(wid)
+    started, release = threading.Event(), threading.Event()
+
+    def blocker(ctx: JobContext) -> None:
+        started.set()
+        release.wait(10)
+
+    ws.precise_job = services.jobs.submit(wid, ws.store, "precise", blocker, {}, exclusive=False)
+    assert started.wait(5)
+    old = _left(services, wid, "precise", {})
+    with pytest.raises(CodeIthaxError, match=f"job {ws.precise_job}") as e:
+        services.retry_job(wid, old)
+    assert e.value.code == "conflict" and not ws.precise_all and not ws.precise_paths
+    release.set()
+    services.jobs.wait(ws.precise_job, timeout=10)
+    got = services.retry_job(wid, old)
+    services.jobs.wait(got["job_id"], timeout=120)
+    assert services.job_status(wid, got["job_id"])["attempt"] == 2
