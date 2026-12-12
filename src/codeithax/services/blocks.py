@@ -22,6 +22,8 @@ from typing import Any
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.logging import redact
 from codeithax.runner.blocks import PyBlock, module_of, run_js_block, run_python_block
+from codeithax.runner.cpp_blocks import CppBlock, run_cpp_block
+from codeithax.runner.cpp_blocks import literal as cpp_literal
 from codeithax.runner.jobs import JobContext, JobFailed
 from codeithax.runner.limits import Limits, safe_env
 from codeithax.services import errors as errors_service
@@ -36,7 +38,10 @@ MAX_INPUTS = 64_000  # characters of a block's inputs as JSON
 MAX_NAME = 200
 _PARTS = {"args": list, "kwargs": dict, "init_args": list, "init_kwargs": dict}
 #: The files a block can run from, by symbol language (ADR-57, ADR-59).
-SUFFIXES = {"py": (".py",), "js": (".js", ".mjs", ".cjs"), "ts": (".ts", ".mts", ".cts")}
+SUFFIXES = {
+    "py": (".py",), "js": (".js", ".mjs", ".cjs"), "ts": (".ts", ".mts", ".cts"),
+    "cpp": (".cpp", ".cc", ".cxx", ".c++"),
+}  # fmt: skip
 NO_NODE = "no Node.js found on PATH: install Node 22.6 or later to run JavaScript and TypeScript blocks"
 
 
@@ -49,14 +54,37 @@ def target(ws: Workspace, symbol_id: str) -> tuple[SymbolRow, bool]:
         raise CodeIthaxError("bad_request", "a .tsx file needs a build to run; run a block in a .ts or .js file")
     if sym.kind not in {"function", "method"} or not sym.path.endswith(SUFFIXES.get(sym.lang, ())):
         raise CodeIthaxError(
-            "bad_request", "only a Python, JavaScript or TypeScript function or method can run as a block"
+            "bad_request", "only a Python, JavaScript, TypeScript or C++ function or method can run as a block"
+        )
+    if sym.lang in {"js", "ts"} and sym.name.startswith("#"):
+        raise CodeIthaxError("bad_request", "a private #method cannot be reached from outside its class")
+    parts = sym.qualname.split("#")[0].split("::")
+    if sym.lang == "cpp" and parts == ["main"]:
+        raise CodeIthaxError("bad_request", "main is the program itself, not a block: run the code it calls")
+    if sym.lang == "cpp" and sym.kind == "method" and len(parts) > 1 and sym.name.lstrip("~") == parts[-2]:
+        raise CodeIthaxError(
+            "bad_request", "a constructor or destructor is not a block: give init_args to a method instead"
         )
     owner = ws.store.get_symbol(sym.parent_id) if sym.parent_id else None
-    while owner is not None and owner.kind == "class":
+    while owner is not None and owner.kind in {"class", "struct", "namespace"}:
         owner = ws.store.get_symbol(owner.parent_id) if owner.parent_id else None
     if owner is not None and owner.kind != "module":
         raise CodeIthaxError("bad_request", "a function defined inside another function cannot be reached to run")
     return sym, sym.kind == "method"
+
+
+def _namespace(ws: Workspace, sym: SymbolRow) -> list[str]:
+    """The namespaces a C++ symbol is in, outermost first: the leading parts of its qualified name that
+    its enclosing namespace symbols account for (``namespace a::b`` is one symbol of two parts)."""
+    chain = []
+    owner = ws.store.get_symbol(sym.parent_id) if sym.parent_id else None
+    while owner is not None and owner.kind in {"class", "struct", "namespace"}:
+        chain.append(owner)
+        owner = ws.store.get_symbol(owner.parent_id) if owner.parent_id else None
+    for o in chain:  # innermost first: the first namespace met holds every part before it
+        if o.kind == "namespace":
+            return o.qualname.split("#")[0].split("::")
+    return []
 
 
 def inputs(given: dict[str, Any] | None) -> dict[str, Any]:
@@ -80,7 +108,13 @@ def check(ws: Workspace, symbol_id: str, given: dict[str, Any]) -> None:
     """The symbol can run as a block with these inputs: JavaScript has no keyword arguments."""
     sym, _ = target(ws, symbol_id)
     if sym.lang != "py" and (given.get("kwargs") or given.get("init_kwargs")):
-        raise CodeIthaxError("bad_request", "JavaScript and TypeScript take no kwargs or init_kwargs; use args")
+        raise CodeIthaxError("bad_request", "only Python takes kwargs or init_kwargs; use args and init_args")
+    if sym.lang == "cpp":
+        for v in [*given.get("args", []), *given.get("init_args", [])]:
+            try:
+                cpp_literal(v)
+            except ValueError as e:
+                raise CodeIthaxError("bad_request", str(e)) from e
 
 
 def limits(timeout_s: float | None, max_rss_mb: int | None) -> Limits:
@@ -106,6 +140,21 @@ def run(ws: Workspace, ctx: JobContext, symbol_id: str, given: dict[str, Any], l
             raise JobFailed(NO_PYTHON, "environment")
         runtime = {"python": str(env.python)}
         got = run_python_block(env.python, ws.root, block, lim, stop=ctx.cancelled)
+    elif sym.lang == "cpp":
+        qualname = sym.qualname.split("#")[0]
+        cpp = CppBlock(
+            ws.root / sym.path, qualname, sym.signature or "", method,
+            bool(re.match(r"\s*static\b", sym.signature or "")),
+            args=given.get("args", []), init_args=given.get("init_args", []), namespace=_namespace(ws, sym),
+            overloaded=sum(s.qualname.split("#")[0] == qualname for s in ws.store.symbols_in_file(sym.path)) > 1,
+        )  # fmt: skip
+        try:
+            got = run_cpp_block(ws.root, cpp, lim, stop=ctx.cancelled)
+        except (LookupError, ValueError) as e:
+            raise JobFailed(str(e), "environment") from e
+        runtime = {}
+        if build := got.get("build"):
+            got["build"] = redact(build)
     else:
         node = shutil.which("node", path=safe_env().get("PATH"))
         if node is None:

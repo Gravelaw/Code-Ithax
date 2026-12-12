@@ -1,0 +1,287 @@
+"""Run one C++ function or method through a generated stub (RUN-01, RUN-03, RUN-04, ADR-63)."""
+
+from __future__ import annotations
+
+import json
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from codeithax.core.errors import CodeIthaxError
+from codeithax.core.trust import set_trusted
+from codeithax.runner import cpp_blocks
+from codeithax.services.core import Services
+
+CXX = cpp_blocks.default_compiler()
+needs_cxx = pytest.mark.skipif(CXX is None, reason="no C++ compiler on PATH")
+
+SHOP = r"""#include <cstdio>
+#include <cstring>
+#include <map>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+std::string echo(std::string_view s) { return std::string(s) + "!"; }
+size_t clen(const char* s) { return std::strlen(s); }
+int unnamed(std::string, const int) { return 7; }
+std::string raw() { return "\xff\xfe"; }
+int take(std::vector<int>&& v) { return static_cast<int>(v.size()); }
+int sum(int n, ...) { return n; }
+
+namespace shop {
+int add(int a, int b) {
+  std::printf("adding\n");
+  return a + b;
+}
+double add(double a, double b) { return a + b + 0.5; }
+struct Item {
+  int n;
+};
+int price(const Item& i) { return i.n * 10; }
+
+class Cart {
+ public:
+  explicit Cart(std::string owner) : owner_(owner) {}
+  std::string greet(const std::string& word) const { return word + ", " + owner_; }
+  static int zero() { return 0; }
+  void touch() {}
+  struct Line {
+    int q;
+  };
+  int count(Line l) const { return l.q; }
+  int total(std::vector<int> prices, int tax = 0) const { int t = tax; for (int p : prices) t += p; return t; }
+
+ private:
+  std::string owner_;
+};
+}  // namespace shop
+
+static int checked(int x) {
+  if (x < 0) throw std::invalid_argument("negative");
+  return x * LEVEL;
+}
+
+std::map<std::string, int> counts() { return {{"a", 1}}; }
+int crash() {
+  volatile int* p = nullptr;
+  return *p;
+}
+void spin() {
+  for (volatile int i = 0;; i = i + 1) {
+  }
+}
+
+int main() { return 0; }
+"""
+
+
+@pytest.fixture
+def services() -> Iterator[Services]:
+    s = Services(workers=2)
+    yield s
+    s.close()
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    root = tmp_path / "pröj"  # a folder name an #include must spell as it is
+    (root / "src").mkdir(parents=True)
+    (root / "src" / "shop.cpp").write_text(SHOP)
+    (root / "build").mkdir()
+    entry = {
+        "directory": str(root / "build"),
+        "file": "../src/shop.cpp",
+        "arguments": [
+            CXX or "c++",
+            "-DLEVEL=2",
+            "-std=c++11",
+            "-c",
+            "../src/shop.cpp",
+            "-o",
+            "shop.o",
+            "-MD",
+            "-MF",
+            "shop.d",
+        ],
+    }
+    token = "ghp_" + "abcdefghijklmnopqrstuvwxyz0123"
+    (root / "src" / "bad.cpp").write_text(f'int broken() {{ return undefined_name + sizeof("{token}"); }}\n')
+    (root / "src" / "msvc.cpp").write_text("int m() { return 1; }\n")
+    # A call into another file, and a function beside it that needs nothing else
+    (root / "src" / "link.cpp").write_text(
+        "int other();\nint linked() { return other(); }\nint alone() { return 1; }\n"
+    )
+    msvc = {"directory": str(root), "file": "src/msvc.cpp", "command": "cl.exe /c src/msvc.cpp"}
+    (root / "build" / "compile_commands.json").write_text(json.dumps([entry, msvc]))
+    set_trusted(root, True)
+    return root
+
+
+def _open(services: Services, project: Path) -> str:
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    return wid
+
+
+def _id(services: Services, wid: str, qualname: str, signature: str = "") -> str:
+    found = [
+        r["id"]
+        for r in services.search_symbols(wid, qualname.rsplit("::", 1)[-1])["items"]
+        if r["qualname"] == qualname and signature in (r["signature"] or "")
+    ]
+    assert len(found) == 1, found
+    return str(found[0])
+
+
+def _run(services: Services, wid: str, symbol: str, **kw: Any) -> dict[str, Any]:
+    job = services.start_block_run(wid, symbol, **kw)["job_id"]
+    services.jobs.wait(job, timeout=300)
+    got = services.job_status(wid, job)
+    assert got["state"] == "done", got
+    return dict(got["result"])
+
+
+@needs_cxx
+def test_cpp_functions_and_methods_build_and_run(project: Path, services: Services) -> None:
+    wid = _open(services, project)
+    add_int = _run(services, wid, _id(services, wid, "shop::add", "int add"), inputs={"args": [1, 2]})
+    assert add_int["status"] == "returned", add_int.get("build")
+    assert add_int["value"] == {"type": "int", "repr": "3", "json": 3}
+    assert add_int["stdout"] == "adding\n"
+    add_double = _run(services, wid, _id(services, wid, "shop::add", "double add"), inputs={"args": [1, 2]})
+    assert add_double["value"]["json"] == 3.5  # the overload asked for, by its parameter types
+    greet = _run(services, wid, _id(services, wid, "shop::Cart::greet"), inputs={"args": ["hi"], "init_args": ["ann"]})
+    assert greet["value"]["json"] == "hi, ann"
+    assert _run(services, wid, _id(services, wid, "shop::Cart::zero"))["value"]["json"] == 0  # static
+    touch = _run(services, wid, _id(services, wid, "shop::Cart::touch"), inputs={"init_args": ["x"]})
+    assert touch["value"] == {"type": "void", "repr": "void"}
+    total = _run(services, wid, _id(services, wid, "shop::Cart::total"), inputs={"args": [[1, 2]], "init_args": ["x"]})
+    assert total["value"]["json"] == 3  # a default argument left out; an array as a std::vector
+    assert _run(services, wid, _id(services, wid, "checked"), inputs={"args": [3]})["value"]["json"] == 6  # -DLEVEL
+    # #225 review: views and C strings see live text; any UTF-8; unnamed qualified parameters
+    long = "x" * 100 + " 😀"
+    assert _run(services, wid, _id(services, wid, "echo"), inputs={"args": [long]})["value"]["json"] == long + "!"
+    assert _run(services, wid, _id(services, wid, "clen"), inputs={"args": ['a\tb"?']})["value"]["json"] == 5
+    assert _run(services, wid, _id(services, wid, "unnamed"), inputs={"args": ["s", 1]})["value"]["json"] == 7
+    raw = _run(services, wid, _id(services, wid, "raw"))
+    assert raw["status"] == "returned" and raw["value"]["type"].startswith("std::")
+    counts = _run(services, wid, _id(services, wid, "counts"))["value"]
+    assert "json" not in counts and counts["repr"] == '[("a", 1)]'
+    # #225 second review: parameter types of the block's namespace and class; T&& parameters; C varargs
+    assert _run(services, wid, _id(services, wid, "shop::price"), inputs={"args": [[3]]})["value"]["json"] == 30
+    line = _run(services, wid, _id(services, wid, "shop::Cart::count"), inputs={"args": [[4]], "init_args": ["x"]})
+    assert line["value"]["json"] == 4
+    assert _run(services, wid, _id(services, wid, "take"), inputs={"args": [[1, 2, 3]]})["value"]["json"] == 3
+    assert _run(services, wid, _id(services, wid, "sum"), inputs={"args": [5]})["value"]["json"] == 5
+
+
+@needs_cxx
+def test_cpp_raises_crashes_limits_and_refusals(project: Path, services: Services) -> None:
+    wid = _open(services, project)
+    checked = _run(services, wid, _id(services, wid, "checked"), inputs={"args": [-1]})
+    assert checked["status"] == "raised", checked.get("build")
+    assert checked["error"] == {
+        "phase": "call",
+        "type": "std::invalid_argument",
+        "message": "negative",
+        "traceback": "",
+    }
+    assert _run(services, wid, _id(services, wid, "crash"))["status"] == "crashed"
+    assert _run(services, wid, _id(services, wid, "spin"), timeout_s=1)["status"] == "timeout"
+    linked = _run(services, wid, _id(services, wid, "linked"))
+    assert linked["status"] == "build_failed" and "other()" in linked["build"]
+    alone = _run(services, wid, _id(services, wid, "alone"))
+    if sys.platform == "win32":  # PE linkers resolve every reference before dropping unused code (ADR-63)
+        assert alone["status"] == "build_failed" and "other()" in alone["build"]
+    else:
+        assert alone["status"] == "returned" and alone["value"]["json"] == 1
+
+    bad = _run(services, wid, _id(services, wid, "broken"))  # #225 review: compiler output is redacted
+    assert bad["status"] == "build_failed" and "undefined_name" in bad["build"]
+    assert "ghp_abcdefghijklmnop" not in json.dumps(bad) and "[redacted]" in bad["build"]
+    job = services.start_block_run(wid, _id(services, wid, "m"))["job_id"]
+    services.jobs.wait(job, timeout=60)
+    msvc = services.job_status(wid, job)
+    assert msvc["state"] == "failed" and "MSVC" in json.dumps(msvc)
+    with pytest.raises(CodeIthaxError, match="NUL"):
+        services.start_block_run(wid, _id(services, wid, "clen"), inputs={"args": ["a\u0000b"]})
+    with pytest.raises(CodeIthaxError, match="not objects"):
+        services.start_block_run(wid, _id(services, wid, "checked"), inputs={"args": [{"a": 1}]})
+    with pytest.raises(CodeIthaxError, match="kwargs"):
+        services.start_block_run(wid, _id(services, wid, "checked"), inputs={"kwargs": {"x": 1}})
+    with pytest.raises(CodeIthaxError, match="main is the program"):
+        services.start_block_run(wid, _id(services, wid, "main"))
+    with pytest.raises(CodeIthaxError, match="constructor"):
+        services.start_block_run(wid, _id(services, wid, "shop::Cart::Cart"), inputs={"args": ["x"]})
+
+
+def test_no_compiler_fails_the_job(project: Path, services: Services, monkeypatch: pytest.MonkeyPatch) -> None:
+    (project / "build" / "compile_commands.json").unlink()
+    monkeypatch.setattr(cpp_blocks, "default_compiler", lambda: None)
+    wid = _open(services, project)
+    job = services.start_block_run(wid, _id(services, wid, "counts"))["job_id"]
+    services.jobs.wait(job, timeout=60)
+    got = services.job_status(wid, job)
+    assert got["state"] == "failed" and "no C++ compiler" in json.dumps(got)
+
+
+def test_stub_parts() -> None:
+    p = cpp_blocks.parameters
+    assert p("int add(int a, int b)", "add") == ["int", "int"]
+    assert p("std::string greet(const std::string& w) const", "greet") == ["const std::string&"]
+    assert p("int f(unsigned int, std::map<int, long> m = {}, char)", "f") == [
+        "unsigned int",
+        "std::map<int, long>",
+        "char",
+    ]
+    assert p("void g()", "g") == [] and p("void g(void)", "g") == []
+    assert p("int u(unsigned n, signed s, unsigned int k, unsigned long)", "u") == [
+        "unsigned",
+        "signed",
+        "unsigned int",
+        "unsigned long",
+    ]  # #225 review
+    assert p("int h(int (*cb)(int))", "h") is None and p("int v(int n, ...)", "v") is None
+    assert p("int f(std::string, const Foo, ns::T<int> t, int xs[])", "f") is None  # an array: auto
+    assert p("int f(std::string, const Foo, ns::T<int> t, Bar* b)", "f") == [
+        "std::string",
+        "const Foo",
+        "ns::T<int>",
+        "Bar*",
+    ]
+    lit = cpp_blocks.literal
+    assert lit([1, "a", True, None, 2.5]) == '{1, "a", true, nullptr, 2.5}'
+    assert lit('q"\\?\n😀') == '"q\\"\\\\\\?\\012😀"'
+    with pytest.raises(ValueError):
+        lit({"a": 1})
+
+
+def test_compile_command_keeps_flags_and_drops_outputs(tmp_path: Path) -> None:
+    (tmp_path / "src").mkdir()
+    src = tmp_path / "src" / "a.cpp"
+    src.write_text("int f() { return 1; }\n")
+    entry = {"directory": str(tmp_path), "command": "g++ -Iinc -DX=1 -c -o a.o -MF a.d src/a.cpp", "file": "src/a.cpp"}
+    (tmp_path / "compile_commands.json").write_text(json.dumps([entry]))
+    got = cpp_blocks.compile_command(tmp_path, src)
+    assert got == (["g++", "-Iinc", "-DX=1"], tmp_path)
+    assert cpp_blocks.compile_command(tmp_path, tmp_path / "src" / "other.cpp") is None
+
+
+def test_build_command_sets_cpp17_only_when_needed(tmp_path: Path) -> None:
+    """#225 review: no standard or an old one gets -std=c++17 after it; a newer one is kept."""
+    src = tmp_path / "a.cpp"
+    src.write_text("int f() { return 1; }\n")
+    for flags, added in (([], True), (["-std=c++11"], True), (["-std=gnu++20"], False), (["-std=c++17"], False)):
+        entry = {"directory": str(tmp_path), "arguments": ["g++", *flags, "-c", "a.cpp"], "file": "a.cpp"}
+        (tmp_path / "compile_commands.json").write_text(json.dumps([entry]))
+        cmd, _ = cpp_blocks.build_command(tmp_path, src)
+        assert cmd == ["g++", *flags, *(["-std=c++17"] if added else [])]
+    entry = {"directory": str(tmp_path), "arguments": ["C:\\VS\\bin\\clang-cl.exe", "/c", "a.cpp"], "file": "a.cpp"}
+    (tmp_path / "compile_commands.json").write_text(json.dumps([entry]))
+    with pytest.raises(LookupError, match="MSVC"):
+        cpp_blocks.build_command(tmp_path, src)

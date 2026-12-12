@@ -176,11 +176,13 @@ combined graph and code view in the browser app (ADPT-06, #97).
 12. Done (#217): a case turned into a pytest file (RUN-02, ADR-57 addendum), with the #216 minors.
 13. Done (#220): MCP `run_block` (ADR-58), off until the user turns it on per folder, with the #217
     minors.
-14. In review: JavaScript and TypeScript blocks in Node (RUN-01, RUN-03, ADR-59): a harness loads the
-    file with `import()`, calls the exported function or method with JSON `args`, and returns the
-    value, output and V8 stack (traced as a block error); TypeScript through Node's type stripping; with
-    the #220 minors. Next: the project's runner route (Vitest or Jest scratch test) for `.tsx`, browser
-    code and TypeScript that needs a transform, then the C++ block runner (RUN-04).
+14. Done (#223): JavaScript and TypeScript blocks in Node (RUN-01, RUN-03, ADR-59), with the #220
+    minors.
+15. In review: C++ blocks (RUN-04, ADR-63): a generated stub includes the block's file, declares each
+    argument with the parameter's type, and is built with the file's flags from the compilation
+    database (only what the call reaches is linked); with the #223 minor (private `#methods`, setters).
+    Next: linking a block that needs other files against the project's built target, sanitizer traces
+    for crashes, then the project's Vitest or Jest route for `.tsx`, DOM code and TypeScript transforms.
 
 **Phase 5 and 6 lane** (parallel to the others; tasks that need neither Phase 4's block runner nor the ui-core views)
 
@@ -410,7 +412,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [ ] *In progress.* JS and TS block runner. Done: plain Node for `.js`, `.mjs`, `.cjs` and type-stripped `.ts` (ADR-59). Open: a generated scratch test for the project's runner (Vitest or Jest) for `.tsx`, DOM code and TypeScript that needs a transform
 
-- [ ] C++ block runner through a generated GoogleTest or Catch2 stub target
+- [ ] *In progress.* C++ block runner. Done: a generated stub built from the block's own file with its compilation-database flags (ADR-63). Open: linking against the project's built target for blocks that call other files; sanitizer reports for crashes
 
 - [ ] SCIP jobs for Python, TypeScript and C++; edge upgrade and dispute rules
 
