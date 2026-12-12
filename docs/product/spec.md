@@ -367,7 +367,7 @@ The same views appear in three places: the browser app, VS Code panels and Jupyt
 
 ## MCP server
 
-The MCP server gives agents the same index the UI uses, through 28 tools, 4 resources and 3 prompts. It runs over stdio for local agent clients and over Streamable HTTP inside the main app. Tool names follow the style agents already know from [Sourcegraph's MCP server](https://sourcegraph.com/docs/api/mcp).
+The MCP server gives agents the same index the UI uses, through 29 tools, 4 resources and 3 prompts. It runs over stdio for local agent clients and over Streamable HTTP inside the main app. Tool names follow the style agents already know from [Sourcegraph's MCP server](https://sourcegraph.com/docs/api/mcp).
 
 ### Tools
 
@@ -389,7 +389,8 @@ The MCP server gives agents the same index the UI uses, through 28 tools, 4 reso
 | coverage\_gaps | path\_prefix?, limit, offset | Functions and methods with no test link, with how many there are and how many are tested | None |
 | untested\_lines | path\_prefix?, limit, offset | Per measured file, the statement lines no test reaches, under the function around them, with statement and reached counts (ADR-39) | None |
 | get\_history | symbol\_id, limit | Commits and live edits for the symbol | None |
-| diff\_symbol | symbol\_id, from\_rev, to\_rev | Structural diff | None |
+| diff\_symbol | symbol\_id, from\_rev (default HEAD), to\_rev (default the working folder) | The symbol's text at both versions (found by its ID or the IDs its timeline had before) and a unified line diff of just its lines (ADR-54) | None |
+| uncommitted\_changes | path\_prefix?, limit | Symbols the working folder added, modified, deleted, renamed or moved since HEAD, with lines added and removed (ADR-54) | None |
 | list\_notes | symbol\_id? or tag? | Notes with anchor state | None |
 | add\_note | symbol\_id, body, tags?, approval\_id? | state `added` with the note, or `pending` with an approval ID | Writes a note under the folder's agent policy (allow, ask, deny; ADR-37 addendum). block\_path not yet |
 | run\_tests | test\_ids or symbol\_id (neither: every test), with\_coverage, approval\_id? | Job ID, or a pending request with its approval ID to call again with once the user allows it; results by job\_status | Runs code. Follows the folder's agent policy: allow, ask (default) or deny, set with `codeithax policy` (ADR-37) |

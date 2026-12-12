@@ -85,6 +85,8 @@ class RemoteBackend:
         "coverage_gaps": ("GET", "/api/v1/ws/{workspace}/tests/gaps"),
         "start_history_walk": ("POST", "/api/v1/ws/{workspace}/history/walk"),
         "get_history": ("GET", "/api/v1/ws/{workspace}/history"),
+        "diff_symbol": ("GET", "/api/v1/ws/{workspace}/history/diff"),
+        "uncommitted_changes": ("GET", "/api/v1/ws/{workspace}/history/uncommitted"),
         "untested_lines": ("GET", "/api/v1/ws/{workspace}/tests/unreached"),
         "test_summary": ("GET", "/api/v1/ws/{workspace}/tests/summary"),
         "test_history": ("GET", "/api/v1/ws/{workspace}/tests/history"),
@@ -583,6 +585,25 @@ def build_mcp(backend: Backend) -> MCPServer:
     )
     async def get_history(workspace: str, symbol_id: str, limit: int = 200) -> Any:
         return await backend.call("get_history", workspace=workspace, symbol_id=symbol_id, limit=limit)
+
+    @mcp.tool(
+        description="A symbol's code at two versions and the line diff between them: from_rev and to_rev are "
+        "HEAD, HEAD~N or a commit id; leave to_rev out for the working folder (uncommitted edits). The symbol "
+        "is found by its ID, then by the IDs its history says it had (renames, moves); a version where it is "
+        "not found has symbol_id null. Reads git and the files only."
+    )
+    async def diff_symbol(workspace: str, symbol_id: str, from_rev: str = "HEAD", to_rev: str | None = None) -> Any:
+        return await backend.call(
+            "diff_symbol", workspace=workspace, symbol_id=symbol_id, from_rev=from_rev, to_rev=to_rev
+        )
+
+    @mcp.tool(
+        description="What the working folder changed against HEAD, per symbol: added, modified, renamed, moved "
+        "or deleted functions, methods and classes, with lines added and removed, under path_prefix. Reads git "
+        "and the files only."
+    )
+    async def uncommitted_changes(workspace: str, path_prefix: str = "", limit: int = 1000) -> Any:
+        return await backend.call("uncommitted_changes", workspace=workspace, path_prefix=path_prefix, limit=limit)
 
     @mcp.tool(
         description="Run tests: by id (test_ids), the tests linked to a symbol (symbol_id), or every test "

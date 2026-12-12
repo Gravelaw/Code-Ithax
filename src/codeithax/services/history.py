@@ -1,5 +1,6 @@
 """Symbol history (HIST-01, HIST-04; ADR-38): walk the workspace's git history into ``state.db`` and read
-one symbol's timeline back, across renames and moves.
+one symbol's timeline back, across renames and moves. Uncommitted changes per symbol and a symbol's diff
+between two versions (HIST-02, HIST-03; ADR-54).
 
 The walk reads git objects only and runs nothing of the project, so it needs no workspace trust. A
 commit read once is never read again: each walk goes on from where the last one stopped.
@@ -7,12 +8,16 @@ commit read once is never read again: each walk goes on from where the last one 
 
 from __future__ import annotations
 
+import difflib
+from pathlib import Path
 from typing import Any
 
 from codeithax.core.errors import CodeIthaxError
-from codeithax.history.source import HistoryError
-from codeithax.history.walker import Commit, first_parents, walk
-from codeithax.index.indexer import default_adapters
+from codeithax.core.ids import SymbolId, SymbolIdError
+from codeithax.history.source import MAX_BLOB, GitSource, HistoryError, blob_id, open_source
+from codeithax.history.walker import Commit, compare, first_parents, folder_prefix, symbols_of, walk
+from codeithax.index.ignore import IgnoreRules
+from codeithax.index.indexer import adapter_for, default_adapters
 from codeithax.runner.jobs import JobContext, JobFailed
 from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import now
@@ -98,4 +103,154 @@ def timeline(ws: Workspace, symbol_id: str, limit: int) -> dict[str, Any]:
             }
             for r in rows
         ],
+    }
+
+
+MAX_CHANGES = 5000  # uncommitted symbol changes one answer lists
+
+
+def _on_disk(root: Path, rel: str) -> bytes | None:
+    """A workspace file as it is now; None when it is gone, not a regular file, or too large to parse."""
+    path = root / rel
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_BLOB:
+            return None
+        return path.read_bytes()
+    except OSError:
+        return None
+
+
+def _same(a: bytes, b: bytes) -> bool:
+    """One content, whatever line endings checkout gave it (``core.autocrlf``)."""
+    return a == b or a.replace(b"\r\n", b"\n") == b.replace(b"\r\n", b"\n")
+
+
+def uncommitted(ws: Workspace, path_prefix: str = "", limit: int = 1000) -> dict[str, Any]:
+    """What the working folder changed against HEAD, per symbol (HIST-02, ADR-54): each file the index
+    reads or HEAD holds under ``path_prefix`` whose content differs from HEAD's, both versions parsed and
+    their symbols compared as the walker compares a commit's. Reads git objects and the files only:
+    never ``git status``, which can run a repository's filters."""
+    if not 1 <= limit <= MAX_CHANGES:
+        raise CodeIthaxError("bad_request", f"limit must be 1 to {MAX_CHANGES}")
+    adapters = default_adapters()
+    rules = IgnoreRules(ws.root)
+    try:
+        source = open_source(ws.root)
+    except HistoryError as e:
+        raise CodeIthaxError("bad_request", str(e)) from e
+    try:
+        head = source.head()
+        prefix = folder_prefix(ws.root, source)
+        tree = (source.tree("HEAD") or {}) if head else {}
+        committed = {p[len(prefix) :]: oid for p, oid in tree.items() if p.startswith(prefix)}
+        paths = sorted(
+            p
+            for p in set(committed) | ws.store.indexed_paths()
+            if p.startswith(path_prefix) and not rules.ignored(p) and adapter_for(Path(p).name, adapters)
+        )
+        items: list[dict[str, Any]] = []
+        files = 0
+        for rel in paths:
+            now_ = _on_disk(ws.root, rel)
+            oid = committed.get(rel)
+            if oid is not None and now_ is not None and blob_id(now_, oid) == oid:
+                continue  # unchanged: no git object read, nothing parsed
+            then = source.blob(oid) if oid is not None else b""
+            if then is None or (now_ is not None and _same(then, now_)):
+                continue  # HEAD's side cannot be read (too large, binary), or only line endings differ
+            ad = adapter_for(Path(rel).name, adapters)
+            assert ad is not None
+            before = symbols_of(rel, then, ad) if oid is not None else {}
+            after = symbols_of(rel, now_, ad) if now_ is not None else {}
+            if before is None or after is None:
+                continue
+            changes = compare(before, after)
+            files += bool(changes)
+            items += [
+                {
+                    "symbol_id": c.symbol_id,
+                    "path": rel,
+                    "change": c.change,
+                    "old_symbol_id": c.old_symbol_id,
+                    "lines_added": c.lines_added,
+                    "lines_removed": c.lines_removed,
+                }
+                for c in changes
+            ]
+    except HistoryError as e:
+        raise CodeIthaxError("bad_request", str(e)) from e
+    finally:
+        source.close()
+    return {"head": head, "files": files, "total": len(items), "truncated": len(items) > limit, "items": items[:limit]}
+
+
+def _version(ws: Workspace, source: GitSource, prefix: str, rev: str | None, ids: list[str]) -> dict[str, Any] | None:
+    """The first of ``ids`` (the symbol's ID, then the ones it had before) found in its file at ``rev``
+    (None: the working folder): its ID, path, first line and lines."""
+    tree = None if rev is None else source.tree(rev)
+    if rev is not None and tree is None:
+        raise CodeIthaxError("bad_request", f"no commit {rev}")
+    adapters = default_adapters()
+    for sid in ids:
+        try:
+            path = SymbolId.parse(sid).path
+        except SymbolIdError:
+            continue
+        ad = adapter_for(Path(path).name, adapters)
+        if ad is None:
+            continue
+        if tree is None:
+            data = _on_disk(ws.root, path)
+        else:
+            oid = tree.get(prefix + path)
+            data = source.blob(oid) if oid is not None else None
+        syms = symbols_of(path, data, ad) if data is not None else None
+        if syms and sid in syms:
+            s = syms[sid]
+            return {"symbol_id": sid, "path": path, "start_line": s.start_line, "lines": list(s.lines)}
+    return None
+
+
+def _side(version: dict[str, Any] | None, rev: str | None) -> dict[str, Any]:
+    if version is None:
+        return {"rev": rev, "symbol_id": None, "path": None, "start_line": None, "text": None}
+    keep = {k: version[k] for k in ("symbol_id", "path", "start_line")}
+    return {"rev": rev, **keep, "text": "\n".join(version["lines"])}
+
+
+def diff(ws: Workspace, symbol_id: str, from_rev: str = "HEAD", to_rev: str | None = None) -> dict[str, Any]:
+    """A symbol's text at two versions and the line diff between them (HIST-03, ADR-54): ``from_rev`` and
+    ``to_rev`` are HEAD, HEAD~N or a commit id; ``to_rev`` None is the working folder. At each version
+    the symbol is looked up by its ID, then by the IDs its timeline says it had before (renames and
+    moves). A side where it is not found is empty: the diff then adds or removes it whole."""
+    try:
+        SymbolId.parse(symbol_id)
+    except SymbolIdError as e:
+        raise CodeIthaxError("bad_request", str(e)) from e
+    ids = [symbol_id]
+    for row in ws.store.symbol_history(symbol_id, 200):
+        for sid in (row.symbol_id, row.old_symbol_id):
+            if sid and sid not in ids:
+                ids.append(sid)
+    try:
+        source = open_source(ws.root)
+    except HistoryError as e:
+        raise CodeIthaxError("bad_request", str(e)) from e
+    try:
+        prefix = folder_prefix(ws.root, source)
+        old = _version(ws, source, prefix, from_rev, ids)
+        new = _version(ws, source, prefix, to_rev, ids)
+    except HistoryError as e:
+        raise CodeIthaxError("bad_request", str(e)) from e
+    finally:
+        source.close()
+    a, b = (old or {}).get("lines", []), (new or {}).get("lines", [])
+    text = list(difflib.unified_diff(a, b, f"{from_rev}", to_rev or "working", lineterm="", n=3))
+    return {
+        "symbol_id": symbol_id,
+        "old": _side(old, from_rev),
+        "new": _side(new, to_rev),
+        "diff": "\n".join(text),
+        "lines_added": sum(1 for x in text if x.startswith("+") and not x.startswith("+++")),
+        "lines_removed": sum(1 for x in text if x.startswith("-") and not x.startswith("---")),
     }

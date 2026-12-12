@@ -160,6 +160,40 @@ class HistoryOut(BaseModel):
     items: list[HistoryChangeOut]
 
 
+class UncommittedChangeOut(BaseModel):
+    symbol_id: str  # its ID in the working folder (in HEAD, for a deletion)
+    path: str
+    change: str  # added|modified|renamed|moved|deleted
+    old_symbol_id: str | None  # renamed or moved: its ID in HEAD
+    lines_added: int
+    lines_removed: int
+
+
+class UncommittedOut(BaseModel):
+    head: str | None  # HEAD's commit id; None before the first commit
+    files: int  # files with a symbol changed
+    total: int
+    truncated: bool
+    items: list[UncommittedChangeOut]
+
+
+class SymbolVersionOut(BaseModel):
+    rev: str | None  # None: the working folder
+    symbol_id: str | None  # the ID it had there; None: not found at that version
+    path: str | None
+    start_line: int | None
+    text: str | None
+
+
+class SymbolDiffOut(BaseModel):
+    symbol_id: str
+    old: SymbolVersionOut  # at from_rev
+    new: SymbolVersionOut  # at to_rev
+    diff: str  # unified diff of the symbol's lines, 3 lines of context
+    lines_added: int
+    lines_removed: int
+
+
 class CoverageGapsOut(BaseModel):
     path_prefix: str
     functions: int  # functions and methods of application code under the prefix

@@ -147,11 +147,14 @@ combined graph and code view in the browser app (ADPT-06, #97).
    pygit2, renames and moves paired by fingerprint, `history_commits` in state.db (version 7), `POST /history/walk`, `GET /history`, MCP
    `walk_history` and `get_history`; with the #130 minors (unittest in G2; V8 line-form coverage of
    `static` and TypeScript-modifier headers and of a line where an uncalled callback ends).
-3. In review: history of SHA-256 repositories (Code-Ithax's own is one; libgit2 cannot open them)
+3. Done: history of SHA-256 repositories (Code-Ithax's own is one; libgit2 cannot open them)
    through the `git` program (`log`, `diff-tree`, `cat-file --batch`; ADR-38), with the #138 minors:
    a file unreadable on one side is left out, and a shallow clone's oldest commit waits for its
-   parent. Next: live uncommitted changes per symbol (HIST-02), structural diffs (HIST-03), hotspots
-   (HIST-05).
+   parent.
+4. In review: uncommitted changes per symbol (HIST-02) and symbol diffs between two versions (HIST-03),
+   computed on request from git objects and the files (ADR-54): `GET /history/uncommitted`,
+   `GET /history/diff`, MCP `uncommitted_changes` and `diff_symbol`; with the #204 source-map minors.
+   Next: hotspots (HIST-05), graph changes between commits (HIST-06).
 
 **Frontend lane** (restarted by the owner)
 
@@ -346,11 +349,11 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 - [x] History walker with pygit2; rename and move detection by fingerprint (ADR-38: `history.walk` job,
   `/history`, MCP `walk_history` and `get_history`; state.db version 7)
 
-- [ ] Live uncommitted changes per symbol; structural diff with difftastic
+- [x] Live uncommitted changes per symbol; symbol diff between versions (ADR-54: `/history/uncommitted`, `/history/diff`, MCP `uncommitted_changes`; a line diff of the symbol's own lines, difftastic left out for now)
 
-- [ ] *In progress.* Changes screen, impact analysis, hotspots (impact: `POST /impact` and the Impact screen, ADR-51 addendum). Open: the Changes screen, hotspots
+- [ ] *In progress.* Changes screen, impact analysis, hotspots (impact: `POST /impact` and the Impact screen, ADR-51 addendum). Open: the Changes screen (its data: `/history/uncommitted`, `/history/diff`), hotspots
 
-- [ ] *In progress.* MCP tools: list_notes, add_note, get_history, diff_symbol, impact. Open: diff_symbol
+- [x] MCP tools: list_notes, add_note, get_history, diff_symbol, impact (diff_symbol: ADR-54)
 
 - [x] Adopted features, part 2 (clean-room): execution flows with framework entry points and coverage confirmation (done: ADR-51, `GET /flows`, `GET /flows/trace`, MCP `list_entry_points` and `trace_flow`; entry points are the tool `list_entry_points`, not a resource), flow-aware change detection (done: `POST /impact`, MCP `impact`, ADR-51 addendum), read-only query_graph MCP tool (done: `POST /query`, MCP `query_graph`, ADR-51 addendum 2); clusters through the `list_clusters` tool (ADR-47)
 

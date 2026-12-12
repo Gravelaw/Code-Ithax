@@ -356,8 +356,8 @@ If no step matches with confidence, the note's state becomes needs\_review. It i
 ### Change tracking
 
 - **Committed history.** A `history.walk` job walks commits with pygit2 along HEAD's first-parent line (newest first, each against its first parent, up to a limit; a commit read once is never read again, and one rewritten or reset away is forgotten; files the index ignores are left out). For each commit it re-parses only touched files on both sides, computes symbols and body hashes, and writes rows to symbol\_history: added, modified, moved, renamed or deleted. A symbol that leaves and one that appears in the same commit are paired by fingerprint (same body hash, the same tokens with their own names set aside, or tokens at least 0.8 alike), so a timeline survives a rename or a move; the timeline query follows `old_symbol_id` back. The walk runs no project code, so it needs no trust. libgit2 cannot open SHA-256 repositories yet; for those the walker reads the same facts through the `git` program's plumbing (`log`, `diff-tree`, `cat-file --batch`), with a filtered environment and no global configuration (ADR-38).
-- **Live edits.** Every index event compares new body hashes with the last committed ones. Changed symbols get an "uncommitted" entry.
-- **Diffs.** A symbol diff takes the symbol's text at two revisions and runs difftastic on just those spans.
+- **Live edits.** On request, each file under a prefix that HEAD holds or the index reads is compared with HEAD's blob by git blob id (no `git status`, which can run filters); a changed file's two versions are parsed and compared as the walker compares a commit, giving per-symbol uncommitted changes. Nothing is stored (ADR-54).
+- **Diffs.** A symbol diff takes the symbol's text at two revisions (HEAD, HEAD~N or a commit id; or the working folder), found by its ID or the IDs its timeline had before, and diffs just those lines (difflib, unified). difftastic is not used for now (ADR-54).
 - **Hotspots.** Change count over a window multiplied by symbol size (lines) or branch count gives a hotspot score.
 - **Impact.** For a diff, map changed lines to symbols, then walk callers (depth limit) and collect linked tests.
 
@@ -441,6 +441,7 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/symbol/blocks?id= | A symbol's inner blocks in source order, each with its block path (`if[2]/for[1]`), kind and first and last line, read from the file now: what a note on a block can be put on (ADR-49 addendum) |
 | GET, PUT /ws/{ws}/notes/sharing, POST /ws/{ws}/notes/sync | Git sharing of notes as `.codeithax/notes/<id>.json`: read or set the setting (`enabled`; turning it on syncs at once), and read a pull now, deleting notes whose files it removed (counts `read`, `written`, `deleted`, `skipped`, `missing`; `note.deleted` event; notes read from files publish `note.updated`) (NOTE-04, ADR-46) |
 | POST /ws/{ws}/history/walk?limit=, GET /ws/{ws}/history?id=&limit= | Read commits not read before into per-symbol changes, as a `history.walk` job (no trust needed); one symbol's timeline, newest first, followed back past renames and moves, with `walked` (commits read so far) (ADR-38; MCP `walk_history`, `get_history`) |
+| GET /ws/{ws}/history/uncommitted?prefix=&limit=, GET /ws/{ws}/history/diff?id=&from_rev=&to_rev= | Per-symbol changes in the working folder since HEAD (`head`, `files`, `total`, `truncated`, items); a symbol's text at two versions and their line diff (ADR-54; MCP `uncommitted_changes`, `diff_symbol`) |
 | GET /ws/{ws}/diff/{id}?from=&to= | Symbol diff |
 | POST /ws/{ws}/impact | Impact for a symbol or a diff |
 | GET /jobs/{id} | Job status |

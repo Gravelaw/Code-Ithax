@@ -1082,6 +1082,17 @@ class Services:
         with ws.store.snapshot():
             return history.timeline(ws, symbol_id, limit)
 
+    def uncommitted_changes(self, wid: str, path_prefix: str = "", limit: int = 1000) -> dict[str, Any]:
+        """What the working folder changed against HEAD, per symbol (HIST-02, ADR-54)."""
+        return history.uncommitted(self.workspaces.get(wid), path_prefix, limit)
+
+    def diff_symbol(
+        self, wid: str, symbol_id: str, from_rev: str = "HEAD", to_rev: str | None = None
+    ) -> dict[str, Any]:
+        """A symbol's text at two versions and the diff between them (HIST-03, ADR-54)."""
+        ws = self.workspaces.get(wid)
+        return history.diff(ws, symbol_id, from_rev, to_rev)
+
     def _for_tests(self, wid: str, started_by: str, action: str) -> Workspace:
         if started_by not in {"user", "agent"}:
             raise CodeIthaxError("bad_request", "started_by must be user or agent")

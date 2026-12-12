@@ -283,6 +283,17 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         """One symbol's changes, newest first, followed back past renames and moves."""
         return await call(services.get_history, ws, id, limit)
 
+    @app.get("/api/v1/ws/{ws}/history/uncommitted", response_model=m.UncommittedOut)
+    async def uncommitted(ws: str, prefix: str = "", limit: int = 1000) -> dict[str, Any]:
+        """What the working folder changed against HEAD, per symbol, under ``prefix`` (HIST-02, ADR-54)."""
+        return await call(services.uncommitted_changes, ws, prefix, limit)
+
+    @app.get("/api/v1/ws/{ws}/history/diff", response_model=m.SymbolDiffOut)
+    async def symbol_diff(ws: str, id: str, from_rev: str = "HEAD", to_rev: str | None = None) -> dict[str, Any]:
+        """A symbol's text at two versions (HEAD, HEAD~N or a commit id; ``to_rev`` left out: the working
+        folder) and the line diff between them (HIST-03, ADR-54)."""
+        return await call(services.diff_symbol, ws, id, from_rev, to_rev)
+
     @app.get("/api/v1/ws/{ws}/tests/status", response_model=m.TestStatusOut)
     async def test_status(ws: str) -> dict[str, Any]:
         """Test status of each code symbol a test is linked to: failing, passing or not_run. A symbol left
