@@ -60,6 +60,7 @@ function setup(
     flaky?: string[]; // ids the server calls flaky
     historyError?: boolean;
     flakyError?: boolean;
+    jobFails?: boolean; // the first job fails; its retry (j2) ends well
   } = {},
 ) {
   const tests = opts.tests ?? TESTS;
@@ -112,7 +113,11 @@ function setup(
         if (fail) return undefined;
         return { job_id: "j1" };
       }
+      if (url.pathname === "/api/v1/ws/w1/jobs/j1" && opts.jobFails)
+        return { state: "failed", result: { error: "pytest crashed" } };
       if (url.pathname === "/api/v1/ws/w1/jobs/j1") return { state: opts.running ? "running" : "done", result: {} };
+      if (url.pathname === "/api/v1/ws/w1/jobs/j1/retry") return { job_id: "j2", retry_of: "j1" };
+      if (url.pathname === "/api/v1/ws/w1/jobs/j2") return { state: "done", result: {} };
       if (url.pathname === "/api/v1/ws/w1/tests/links") {
         const test = url.searchParams.get("test") ?? "";
         // test_scale has no symbol of its own: its class TestShape links it to Shape (ADR-33).
@@ -324,6 +329,18 @@ describe("Tests screen", () => {
     await user.click(screen.getByRole("radio", { name: "Flaky" }));
     expect((await screen.findByRole("alert")).textContent).toContain("Could not load the flaky tests. no such symbol");
     expect(screen.queryByText(/No flaky tests/)).toBeNull();
+  });
+
+  it("retries a test job that failed", async () => {
+    const user = userEvent.setup();
+    const { posts } = setup(undefined, { jobFails: true });
+    await screen.findByRole("region", { name: "tests/test_area.py" });
+    await user.click(screen.getByRole("button", { name: "Find tests" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("The test discovery failed: pytest crashed");
+    await user.click(screen.getByRole("button", { name: "Retry the test discovery" }));
+    await waitFor(() => expect(posts("/jobs/j1/retry")).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(screen.queryByRole("button", { name: "Retry the test discovery" })).toBeNull();
   });
 
   it("finds tests, runs all, runs only the failed ones, and runs one from its inspector", async () => {

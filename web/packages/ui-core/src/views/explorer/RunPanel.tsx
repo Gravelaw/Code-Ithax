@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
+import { JobRetry } from "../JobRetry.tsx";
 import { useJobRun } from "../jobs.ts";
 import { CaseExport } from "./CaseExport.tsx";
 
@@ -35,20 +36,35 @@ type Fields = { args: string; kwargs: string; init_args: string; init_kwargs: st
 
 const PHASE = { import: "importing its module", init: "making the instance", call: "the call" } as const;
 
-/** The typed fields as inputs, or what is wrong with them: each is JSON, an array or an object. */
-export function parseInputs(f: Fields, method: boolean): Inputs | string {
-  const out: Inputs = {};
-  const parts: [keyof Fields, "array" | "object", string][] = [
-    ["args", "array", "Arguments"],
-    ["kwargs", "object", "Keyword arguments"],
-    ...(method
-      ? ([
-          ["init_args", "array", "Constructor arguments"],
-          ["init_kwargs", "object", "Constructor keyword arguments"],
-        ] as [keyof Fields, "array" | "object", string][])
-      : []),
+/** The source files a block can run from, by language (ADR-57, ADR-59): Node runs JavaScript and
+ * TypeScript, but not JSX or TSX files. */
+const SUFFIXES: Record<string, string[]> = {
+  py: [".py"],
+  js: [".js", ".mjs", ".cjs"],
+  ts: [".ts", ".mts", ".cts"],
+};
+
+/** Whether a symbol can be run on its own: a function or method in a file of a language blocks run. */
+export function runnable(s: { lang: string; kind: string; path: string }): boolean {
+  return (s.kind === "function" || s.kind === "method") && (SUFFIXES[s.lang] ?? []).some((x) => s.path.endsWith(x));
+}
+
+/** The input fields a run takes: keyword arguments only in Python, a constructor's only for a method. */
+function partsOf(method: boolean, python: boolean): [keyof Fields, "array" | "object", string][] {
+  const all: [keyof Fields, "array" | "object", string, boolean][] = [
+    ["init_args", "array", "Constructor arguments", method],
+    ["init_kwargs", "object", "Constructor keyword arguments", method && python],
+    ["args", "array", "Arguments", true],
+    ["kwargs", "object", "Keyword arguments", python],
   ];
-  for (const [key, kind, label] of parts) {
+  return all.filter(([, , , on]) => on).map(([key, kind, label]) => [key, kind, label]);
+}
+
+/** The typed fields as inputs, or what is wrong with them: each is JSON, an array or an object. Fields the
+ * language does not take are left out. */
+export function parseInputs(f: Fields, method: boolean, python = true): Inputs | string {
+  const out: Inputs = {};
+  for (const [key, kind, label] of partsOf(method, python)) {
     const text = f[key].trim();
     if (!text) continue;
     let value: unknown;
@@ -114,10 +130,12 @@ export function RunResult({ r, timeout, memory }: { r: BlockResult; timeout: num
   );
 }
 
-/** Run a Python function or method with JSON inputs (RUN-01..03, ADR-57; Screens.md "Run"): arguments,
- * keyword arguments and, for a method, the constructor's; a time and a memory limit; the result as it
- * comes back; named cases to keep inputs and run them again. Runs only in a trusted workspace. */
-export function RunPanel({ ws, id, method }: { ws: string; id: string; method: boolean }) {
+/** Run a Python, JavaScript or TypeScript function or method with JSON inputs (RUN-01..03, ADR-57, ADR-59;
+ * Screens.md "Run"): arguments, keyword arguments in Python and, for a method, the constructor's; a time
+ * and a memory limit; the result as it comes back; named cases to keep inputs and run them again, and,
+ * in Python, to export as a test. Runs only in a trusted workspace. */
+export function RunPanel({ ws, id, method, lang = "py" }: { ws: string; id: string; method: boolean; lang?: string }) {
+  const python = lang === "py";
   const api = useApi();
   const client = useQueryClient();
   const [fields, setFields] = useState<Fields>({ args: "", kwargs: "", init_args: "", init_kwargs: "" });
@@ -190,7 +208,7 @@ export function RunPanel({ ws, id, method }: { ws: string; id: string; method: b
     run.run();
   };
   const typed = () => {
-    const parsed = parseInputs(fields, method);
+    const parsed = parseInputs(fields, method, python);
     setInvalid(typeof parsed === "string" ? parsed : undefined);
     return typeof parsed === "string" ? undefined : parsed;
   };
@@ -199,7 +217,7 @@ export function RunPanel({ ws, id, method }: { ws: string; id: string; method: b
   const checked = (c: string) =>
     caseRun === c && run.job?.state === "done" && result && checkable(result) ? run.id : undefined;
   const field = (key: keyof Fields, label: string, hint: string) => (
-    <label className="cx-field-label">
+    <label key={key} className="cx-field-label">
       {label}
       <input
         className="cx-input cx-mono"
@@ -212,8 +230,8 @@ export function RunPanel({ ws, id, method }: { ws: string; id: string; method: b
   return (
     <section aria-label="Run" className="cx-run">
       <p className="cx-faint">
-        Calls it in the project's Python with these inputs, as JSON. This runs the project's code: only in a trusted
-        workspace.
+        Calls it in the project's {python ? "Python" : "Node"} with these inputs, as JSON. This runs the project's code:
+        only in a trusted workspace.
       </p>
       <form
         className="cx-note-form"
@@ -223,10 +241,9 @@ export function RunPanel({ ws, id, method }: { ws: string; id: string; method: b
           if (inputs) start({ inputs });
         }}
       >
-        {method && field("init_args", "Constructor arguments", "[] (JSON array)")}
-        {method && field("init_kwargs", "Constructor keyword arguments", "{} (JSON object)")}
-        {field("args", "Arguments", "[] (JSON array)")}
-        {field("kwargs", "Keyword arguments", "{} (JSON object)")}
+        {partsOf(method, python).map(([key, kind, label]) =>
+          field(key, label, kind === "array" ? "[] (JSON array)" : "{} (JSON object)"),
+        )}
         <div className="cx-note-fields">
           <label className="cx-field-label">
             Time limit (s)
@@ -264,6 +281,7 @@ export function RunPanel({ ws, id, method }: { ws: string; id: string; method: b
       </form>
       {invalid && <p role="alert">{invalid}</p>}
       {run.error && <p className="cx-empty">{run.error}</p>}
+      <JobRetry run={run} />
       {stop.isError && <p className="cx-empty">Could not stop the run. {stop.error.message}</p>}
       {result?.status && <RunResult r={result} timeout={limits.timeout} memory={limits.memory} />}
       <section aria-label="Cases">
@@ -319,13 +337,16 @@ export function RunPanel({ ws, id, method }: { ws: string; id: string; method: b
                   >
                     Run
                   </Button>
-                  <Button
-                    className="cx-button"
-                    aria-label={`Export ${c.name} as a test`}
-                    onPress={() => setExporting(exporting === c.id ? undefined : c.id)}
-                  >
-                    Export
-                  </Button>
+                  {/* A pytest file: Python cases only. */}
+                  {python && (
+                    <Button
+                      className="cx-button"
+                      aria-label={`Export ${c.name} as a test`}
+                      onPress={() => setExporting(exporting === c.id ? undefined : c.id)}
+                    >
+                      Export
+                    </Button>
+                  )}
                   {deleting === c.id ? (
                     <>
                       <Button className="cx-button" isDisabled={remove.isPending} onPress={() => remove.mutate(c.id)}>
@@ -341,7 +362,7 @@ export function RunPanel({ ws, id, method }: { ws: string; id: string; method: b
                     </Button>
                   )}
                 </div>
-                {exporting === c.id && (
+                {python && exporting === c.id && (
                   <CaseExport
                     key={`${c.id}:${checked(c.id) ?? ""}`}
                     ws={ws}
