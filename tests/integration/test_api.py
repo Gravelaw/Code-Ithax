@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -541,3 +542,80 @@ async def test_trace_error_over_rest_and_mcp(services: Services, py_small: Path)
         assert c.get(f"/api/v1/ws/{wid}/errors/{err['id']}/graph", params={"around": 21}).status_code == 400
         assert c.delete(f"/api/v1/ws/{wid}/errors/{err['id']}").status_code == 204
         assert c.get(f"/api/v1/ws/{wid}/errors/{err['id']}").status_code == 404
+
+
+async def test_mcp_resources_and_prompts_over_both_backends(services: Services, py_small: Path) -> None:
+    """ADR-69: the 4 resources and 3 prompts of the spec, the same through the service layer and through
+    the REST proxy; a missing workspace is the read's error."""
+    import httpx
+    from mcp.server.mcpserver.exceptions import ResourceError
+    from mcp.shared.exceptions import MCPError
+
+    from codeithax.mcp.server import RemoteBackend
+
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-C", str(py_small)]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "add", "."], check=True)
+    subprocess.run([*git, "commit", "-qm", "base"], check=True)
+    geometry = py_small / "pkg" / "geometry.py"
+    geometry.write_text(geometry.read_text().replace("def area(self):", "def area(self):  # changed"))
+    app = create_app(services, TOKEN, PORT)
+    wid = services.open_workspace(py_small)["id"]
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+    remote = RemoteBackend(BASE, TOKEN)
+    await remote.client.aclose()
+    remote.client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url=BASE, headers={"Authorization": f"Bearer {TOKEN}"}
+    )
+    try:
+        for mcp in (build_mcp(LocalBackend(services)), build_mcp(remote)):
+            assert [r.uri for r in await mcp.list_resources()] == ["codeithax://schema"]
+            assert sorted(t.uri_template for t in await mcp.list_resource_templates()) == [
+                "codeithax://workspace/{workspace}/index-status",
+                "codeithax://workspace/{workspace}/modules",
+                "codeithax://workspace/{workspace}/summary",
+            ]
+            assert sorted(p.name for p in await mcp.list_prompts()) == [
+                "explain_symbol", "review_change", "write_tests_for",
+            ]  # fmt: skip
+
+            async def read(uri: str, mcp: Any = mcp) -> Any:
+                got = list(await mcp.read_resource(uri))
+                assert len(got) == 1 and got[0].mime_type == "application/json"
+                return json.loads(got[0].content)
+
+            schema = await read("codeithax://schema")
+            assert schema["edge_kinds"][:3] == ["contains", "imports", "calls"] and "covers" in schema["edge_kinds"]
+            assert schema["confidences"] == ["low", "medium", "high"] and "py" in schema["symbol_id"]["langs"]
+            assert "method" in schema["symbol_kinds"] and schema["resolvers"][0] == "naming"
+            summary = await read(f"codeithax://workspace/{wid}/summary")
+            assert summary["workspace"]["id"] == wid and summary["workspace"]["counts"]["symbols"] > 0
+            assert summary["stats"]["group_by"] == "language" and summary["stats"]["languages"][0]["lang"] == "py"
+            modules = await read(f"codeithax://workspace/{wid}/modules")
+            assert any(n["id"] == "pkg" or n.get("path") == "pkg" for n in modules["nodes"]), modules["nodes"]
+            status = await read(f"codeithax://workspace/{wid}/index-status")
+            assert status["counts"]["fresh"] >= 3 and status["failed"] == [] and set(status["counts"]) == {
+                "fresh", "stale", "failed", "skipped",
+            }  # fmt: skip
+            with pytest.raises(ResourceError, match="not_found"):
+                await mcp.read_resource("codeithax://workspace/nope/summary")
+
+            sid = "py:pkg/geometry.py:Circle.area"
+            explained = await mcp.get_prompt("explain_symbol", {"workspace": wid, "symbol_id": sid})
+            text = explained.messages[0].content.text
+            assert explained.messages[0].role == "user" and f"Explain `{sid}`" in text
+            assert "def area" in text and "get_callers" in text  # the source, fetched, and where to look next
+            tests = await mcp.get_prompt("write_tests_for", {"workspace": wid, "symbol_id": sid})
+            assert (
+                "Tests linked to it now" in tests.messages[0].content.text
+                and "def area" in tests.messages[0].content.text
+            )
+            review = await mcp.get_prompt("review_change", {"workspace": wid})
+            assert (
+                "call impact" in review.messages[0].content.text
+                and "Changed symbols" in review.messages[0].content.text
+            )
+            with pytest.raises(MCPError, match="bad_symbol_id"):
+                await mcp.get_prompt("explain_symbol", {"workspace": wid, "symbol_id": "bad"})
+    finally:
+        await remote.client.aclose()
