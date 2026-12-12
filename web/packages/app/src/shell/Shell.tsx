@@ -39,12 +39,13 @@ const COUNT_TITLE: Record<Counted, (n: number) => string> = {
   notes: (n) => `${n} open ${n === 1 ? "note" : "notes"}`,
 };
 
-/** A count beside a rail entry: traced errors, tests found, open notes. Keyed under each screen's own
- * query key, so the events that refresh the screen refresh its count. */
+/** A count beside a rail entry: traced errors, tests found, open notes. Errors and notes are keyed under
+ * their screens' keys, so what refreshes the screen refreshes the count; the tests count has a key of its
+ * own (`tests-count`, read again when a job ends), since live results patch `["tests", ws]` rows in place. */
 function useCount(ws: string | undefined, what: Counted): number | undefined {
   const api = useApi();
   const q = useQuery({
-    queryKey: [what, ws, "count"],
+    queryKey: what === "tests" ? ["tests-count", ws] : [what, ws, "count"],
     enabled: Boolean(ws),
     queryFn: async (): Promise<number> => {
       const path = { ws: ws ?? "" };
@@ -151,6 +152,7 @@ export function Shell() {
   );
   const live = useWorkspaceLive(ws);
   const router = useRouter();
+  const onExplorer = useRouterState({ select: (s) => s.location.pathname === "/explorer" });
   const trail = useTrail((t) => (ws ? t.trails[ws.id] : undefined)) ?? [];
   const counts: Record<Counted, number | undefined> = {
     errors: useCount(ws?.id, "errors"),
@@ -289,9 +291,11 @@ export function Shell() {
         <span>
           <kbd className="cx-kbd">{paletteKey}</kbd> Commands
         </span>
-        <span>
-          <kbd className="cx-kbd">F</kbd> Filters
-        </span>
+        {onExplorer && (
+          <span>
+            <kbd className="cx-kbd">F</kbd> Filters
+          </span>
+        )}
       </footer>
       {workspaces && hello.isSuccess && <Approvals workspaces={workspaces} />}
       <CommandPalette isOpen={paletteOpen} onOpenChange={setPaletteOpen} />

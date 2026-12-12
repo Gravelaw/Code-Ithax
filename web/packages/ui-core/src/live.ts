@@ -197,19 +197,22 @@ export function applyEvent(
     // A test finished: its row shows the result at once; the job's end reloads the list with the message.
     const id = String(d.test_id ?? "");
     if (!id || !ws) return;
+    // Only lists of rows: another query under this prefix holds something else, and is left alone.
     client.setQueriesData<TestRow[]>({ queryKey: ["tests", ws] }, (rows) =>
-      rows?.map((t) =>
-        t.id === id
-          ? {
-              ...t,
-              last_status: d.status as TestRow["last_status"],
-              last_duration_ms: typeof d.duration_ms === "number" ? d.duration_ms : t.last_duration_ms,
-              last_run_at: new Date().toISOString(),
-              // The event carries no message: an older one would read as this run's until the reload.
-              last_message: null,
-            }
-          : t,
-      ),
+      !Array.isArray(rows)
+        ? rows
+        : rows.map((t) =>
+            t.id === id
+              ? {
+                  ...t,
+                  last_status: d.status as TestRow["last_status"],
+                  last_duration_ms: typeof d.duration_ms === "number" ? d.duration_ms : t.last_duration_ms,
+                  last_run_at: new Date().toISOString(),
+                  // The event carries no message: an older one would read as this run's until the reload.
+                  last_message: null,
+                }
+              : t,
+          ),
     );
   } else if (ev.type.startsWith("job.")) {
     const id = String(d.id ?? "");
@@ -236,6 +239,8 @@ export function applyEvent(
       for (const key of [
         "files",
         "tests",
+        // The rail's count of tests found (the shell).
+        "tests-count",
         "test-status",
         "tests-for",
         "test-links",
