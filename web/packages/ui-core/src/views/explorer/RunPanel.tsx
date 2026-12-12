@@ -162,6 +162,9 @@ export function RunResult({ r, timeout, memory }: { r: BlockResult; timeout: num
  * in Python, to export as a test. Runs only in a trusted workspace. */
 export function RunPanel({ ws, id, method, lang = "py" }: { ws: string; id: string; method: boolean; lang?: string }) {
   const python = lang === "py";
+  // Cases turn into a pytest file, or for JavaScript and TypeScript a test for the project's Vitest or
+  // Jest; the server refuses a block that runs in Node, and says why.
+  const exportable = python || lang === "js" || lang === "ts";
   const where =
     lang === "cpp"
       ? "Builds a small program with the project's C++ compiler and calls it"
@@ -372,8 +375,8 @@ export function RunPanel({ ws, id, method, lang = "py" }: { ws: string; id: stri
                   >
                     Run
                   </Button>
-                  {/* A pytest file: Python cases only. */}
-                  {python && (
+                  {/* A pytest file, or a Vitest or Jest test (ADR-64 addendum): no C++. */}
+                  {exportable && (
                     <Button
                       className="cx-button"
                       aria-label={`Export ${c.name} as a test`}
@@ -397,8 +400,9 @@ export function RunPanel({ ws, id, method, lang = "py" }: { ws: string; id: stri
                     </Button>
                   )}
                 </div>
-                {python && exporting === c.id && (
+                {exportable && exporting === c.id && (
                   <CaseExport
+                    python={python}
                     key={`${c.id}:${checked(c.id) ?? ""}`}
                     ws={ws}
                     caseId={c.id}
