@@ -1,4 +1,4 @@
-import type { components } from "@codeithax/api-client";
+import { ApiError, type components } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -18,13 +18,27 @@ const KIND: Record<string, string> = {
   inherits: "inherits from",
 };
 
-/** An edge as a sentence: "area calls Shape.scale", the target by the name the code uses when it is not
- * resolved to a symbol. */
+/** An edge as a sentence: "area calls Shape.scale", the target by the name the code uses when no symbol
+ * is known for it. */
 export const edgeWords = (e: Edge) =>
-  `${parentLabel(e.source)} ${KIND[e.kind] ?? e.kind} ${e.target ? parentLabel(e.target) : e.name}`;
+  `${symbolLabel(e.source)} ${KIND[e.kind] ?? e.kind} ${e.target ? symbolLabel(e.target) : e.name}`;
 
-function EdgeList({ label, sign, edges }: { label: string; sign: "+" | "−"; edges: Edge[] }) {
-  const navigate = useNavigate();
+/** A symbol's name, or for a module (qualified name `<module>`) its file, unescaped. */
+export function symbolLabel(id: string): string {
+  const name = parentLabel(id);
+  if (name !== "<module>") return name;
+  const first = id.indexOf(":");
+  const path = id.slice(first + 1, id.indexOf(":", first + 1));
+  return path.replace(/%([0-9A-Fa-f]{2})/g, (_, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)));
+}
+
+/** How sure the target is (ADR-56): none known, or the one indexed symbol of that name (a guess, as a
+ * name-only call edge is low confidence); resolved in the file or through an import says nothing. */
+export const targetNote = (e: Edge) =>
+  e.target === null ? " · no symbol known" : e.resolved === "name" ? " · matched by name only" : "";
+
+function EdgeList(props: { label: string; sign: "+" | "−"; edges: Edge[]; open: (e: Edge) => void }) {
+  const { label, sign, edges, open } = props;
   if (edges.length === 0) return null;
   return (
     <ul className="cx-rel-list" aria-label={label}>
@@ -34,12 +48,12 @@ function EdgeList({ label, sign, edges }: { label: string; sign: "+" | "−"; ed
             type="button"
             className={`cx-edge-row ${sign === "+" ? "cx-diff-add" : "cx-diff-del"}`}
             title={`${e.source} → ${e.target ?? e.name}`}
-            onClick={() => navigate({ to: "/explorer", search: { symbol: e.source } })}
+            onClick={() => void open(e)}
           >
             <span aria-hidden="true">{sign}</span> <span className="cx-mono">{edgeWords(e)}</span>{" "}
             <span className="cx-faint">
               {`line ${e.line}`}
-              {e.resolved === "name" || e.resolved === null ? " · by name only" : ""}
+              {targetNote(e)}
             </span>
           </button>
         </li>
@@ -53,6 +67,23 @@ function EdgeList({ label, sign, edges }: { label: string; sign: "+" | "−"; ed
  * parsed. */
 export function GraphChanges({ ws, prefix }: { ws: string; prefix: string }) {
   const api = useApi();
+  const navigate = useNavigate();
+  // A source that is not in the index now (deleted since, or only in an older revision) cannot open.
+  const [gone, setGone] = useState<string>();
+  const [openError, setOpenError] = useState<string>();
+  const open = async (e: Edge) => {
+    setGone(undefined);
+    setOpenError(undefined);
+    try {
+      // The client throws on an error answer: a 404 means the index has no such symbol.
+      await api.GET("/api/v1/ws/{ws}/symbol", { params: { path: { ws }, query: { id: e.source } } });
+    } catch (err) {
+      if (err instanceof ApiError && err.problem.status === 404) setGone(e.source);
+      else setOpenError(`Could not open ${symbolLabel(e.source)}. ${err instanceof Error ? err.message : ""}`);
+      return;
+    }
+    void navigate({ to: "/explorer", search: { symbol: e.source } });
+  };
   const [draft, setDraft] = useState({ from: "HEAD", to: "" });
   const [asked, setAsked] = useState<{ from: string; to: string }>();
   const graph = useQuery({
@@ -121,8 +152,14 @@ export function GraphChanges({ ws, prefix }: { ws: string; prefix: string }) {
               : `${g.added.length} added and ${g.removed.length} removed between ${between}${where}, in ${g.files} ${g.files === 1 ? "file" : "files"} compared.`}
             {g.truncated && " Not all are shown: choose a folder to see the rest."}
           </p>
-          <EdgeList label="Edges added" sign="+" edges={g.added} />
-          <EdgeList label="Edges removed" sign="−" edges={g.removed} />
+          {gone && (
+            <p className="cx-empty" role="status">
+              {`${symbolLabel(gone)} is not in the index now, so it cannot open on the graph.`}
+            </p>
+          )}
+          {openError && <p className="cx-empty">{openError}</p>}
+          <EdgeList label="Edges added" sign="+" edges={g.added} open={open} />
+          <EdgeList label="Edges removed" sign="−" edges={g.removed} open={open} />
         </>
       )}
     </section>
