@@ -22,7 +22,7 @@ from typing import Any
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.logging import redact
 from codeithax.runner.blocks import PyBlock, module_of, run_js_block, run_python_block
-from codeithax.runner.cpp_blocks import CppBlock, run_cpp_block
+from codeithax.runner.cpp_blocks import CppBlock, parameters, run_cpp_block
 from codeithax.runner.cpp_blocks import literal as cpp_literal
 from codeithax.runner.jobs import JobContext, JobFailed
 from codeithax.runner.limits import Limits, safe_env
@@ -59,6 +59,10 @@ def target(ws: Workspace, symbol_id: str) -> tuple[SymbolRow, bool]:
     if sym.lang in {"js", "ts"} and sym.name.startswith("#"):
         raise CodeIthaxError("bad_request", "a private #method cannot be reached from outside its class")
     parts = sym.qualname.split("#")[0].split("::")
+    if sym.lang == "cpp" and _is_template(ws, sym):
+        raise CodeIthaxError(
+            "bad_request", "a function template needs its template arguments: run a function that calls it"
+        )
     if sym.lang == "cpp" and parts == ["main"]:
         raise CodeIthaxError("bad_request", "main is the program itself, not a block: run the code it calls")
     if sym.lang == "cpp" and sym.kind == "method" and len(parts) > 1 and sym.name.lstrip("~") == parts[-2]:
@@ -71,6 +75,29 @@ def target(ws: Workspace, symbol_id: str) -> tuple[SymbolRow, bool]:
     if owner is not None and owner.kind != "module":
         raise CodeIthaxError("bad_request", "a function defined inside another function cannot be reached to run")
     return sym, sym.kind == "method"
+
+
+def _overloaded(ws: Workspace, sym: SymbolRow, qualname: str) -> bool:
+    """Whether a C++ name has more than one parameter list anywhere in the index: a declaration in a
+    header counts, so ``decltype`` is never asked for the address of an overload set."""
+    lists = set()
+    for s in ws.store.search_symbols(sym.name, limit=500, langs=["cpp"]):
+        if s.qualname.split("#")[0] == qualname and s.kind in {"function", "method"}:
+            types = parameters(s.signature or "", sym.name)
+            lists.add(tuple(t.replace(" ", "") for t in types) if types is not None else s.signature)
+    return len(lists) > 1
+
+
+def _is_template(ws: Workspace, sym: SymbolRow) -> bool:
+    """Whether a C++ symbol is a template: its definition starts at the ``template`` keyword."""
+    try:
+        with (ws.root / sym.path).open("rb") as f:
+            for _ in range(sym.start_line - 1):
+                f.readline()
+            line = f.readline()
+    except OSError:
+        return False
+    return re.match(rb"template\b", line[sym.start_col :]) is not None
 
 
 def _namespace(ws: Workspace, sym: SymbolRow) -> list[str]:
@@ -146,7 +173,7 @@ def run(ws: Workspace, ctx: JobContext, symbol_id: str, given: dict[str, Any], l
             ws.root / sym.path, qualname, sym.signature or "", method,
             bool(re.match(r"\s*static\b", sym.signature or "")),
             args=given.get("args", []), init_args=given.get("init_args", []), namespace=_namespace(ws, sym),
-            overloaded=sum(s.qualname.split("#")[0] == qualname for s in ws.store.symbols_in_file(sym.path)) > 1,
+            overloaded=_overloaded(ws, sym, qualname),
         )  # fmt: skip
         try:
             got = run_cpp_block(ws.root, cpp, lim, stop=ctx.cancelled)
