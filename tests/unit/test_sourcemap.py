@@ -83,6 +83,25 @@ def test_index_maps_place_each_section_at_its_offset() -> None:
     assert m.find(2, 11) == ("b.ts", 1, 1)  # its first line is shifted by the offset's column
     assert m.find(3, 1) == ("b.ts", 3, 1)  # its later lines are not
     assert sourcemap.read('{"version": 3, "sections": []}').find(1, 1) is None
+    # #215 review: a position in a section, before that section's first segment on the shared line, is
+    # not mapped through the previous section's segments
+    late = json.loads(_map(["c.ts"], [[(10, 0, 4, 0)]]))
+    two = {
+        "version": 3,
+        "sections": [
+            {"offset": {"line": 0, "column": 0}, "map": first},
+            {"offset": {"line": 0, "column": 20}, "map": late},
+        ],
+    }
+    m2 = sourcemap.read(json.dumps(two))
+    assert m2.find(1, 5) == ("src/a.ts", 1, 1)
+    assert m2.find(1, 25) is None  # column 24 is 4 into c.ts's section, before its segment at 10
+    assert m2.find(1, 31) == ("c.ts", 5, 1)
+    assert m2.find(2, 1) is None  # after the last section's offset, its map has no second line
+    # #215 review: a huge offset costs nothing (memory follows the text, not the offsets)
+    far = {"version": 3, "sections": [{"offset": {"line": 10**12, "column": 0}, "map": first}]}
+    m3 = sourcemap.read(json.dumps(far))
+    assert m3.find(10**12 + 1, 1) == ("src/a.ts", 1, 1) and m3.find(1, 1) is None
     url = {"offset": {"line": 0, "column": 0}, "url": "a.js.map"}
     nested = {"offset": {"line": 0, "column": 0}, "map": index}
     backwards = [index["sections"][1], index["sections"][0]]

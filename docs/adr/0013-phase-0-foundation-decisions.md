@@ -1580,9 +1580,10 @@ history is slow, so it cannot be redone on every request, and it must not run th
   printing full demangled signatures, and MSVC mangling (`?f@@...`), which Windows debuggers are not
   read yet anyway.
 - Addendum 6 (2026-12-12, index maps): an index map (`sections`, each an `offset` and an embedded `map`)
-  is read as one map: each section's mappings start at its offset line, and its first line's columns at
-  the offset column; sources keep their own `sourceRoot` and are placed from the map's folder as before.
-  Sections must come in order. A section that names a `url` instead of embedding its map, or embeds an
+  is read as one map: a position is looked up only in the section that holds it (the last offset at or
+  before it), relative to that offset (its column only on the offset's own line); sections are kept
+  apart, so memory follows the map's text and not its offsets. Sources keep their own `sourceRoot` and
+  are placed from the map's folder as before. Sections must come in order. A section that names a `url` instead of embedding its map, or embeds an
   index map, makes the whole map unread (the frame stays compiled), as the format's current revision
   allows only embedded maps. This replaces addendum 4's "rules out index maps".
 

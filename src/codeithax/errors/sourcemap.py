@@ -55,10 +55,23 @@ class SourceMap:
     # in column order; segments with no source are left out.
     lines: list[list[tuple[int, int, int, int]]] = field(default_factory=list)
     columns: list[list[int]] = field(default_factory=list)  # each line's generated columns, for bisect
+    # An index map: its sections as (offset line, offset column, map), 0-based, in order. A position is
+    # looked up only in the section that holds it, relative to that section's offset.
+    sections: list[tuple[int, int, SourceMap]] = field(default_factory=list)
 
     def find(self, line: int, column: int) -> tuple[str, int, int] | None:
         """The original (source, line, column), all 1-based, of a 1-based generated line and column;
         column 0 (unknown) takes the line's first segment."""
+        if self.sections:
+            at = (line - 1, max(column - 1, 0))
+            i = bisect_right([(sl, sc) for sl, sc, _ in self.sections], at) - 1
+            if i < 0:
+                return None
+            sl, sc, part = self.sections[i]
+            first = line - 1 == sl
+            if column > 0:
+                column -= sc if first else 0
+            return part.find(line - sl, column)
         if not 1 <= line <= len(self.lines) or not (segs := self.lines[line - 1]):
             return None
         if column <= 0:
@@ -88,7 +101,8 @@ def read(text: str) -> SourceMap:
 
 
 def _index_map(sections: Any) -> SourceMap:
-    """An index map's sections as one map, each placed at its offset; sections must come in order."""
+    """An index map: its sections kept apart, each with its offset, so memory follows the map's text and
+    not its offsets, and a lookup never runs into a neighbouring section."""
     if not isinstance(sections, list):
         raise MapError("sections is not a list")
     out = SourceMap([])
@@ -99,7 +113,7 @@ def _index_map(sections: Any) -> SourceMap:
         if not isinstance(off, dict) or not isinstance(sub, dict):
             raise MapError("a section needs an offset and an embedded map (a url is not read)")
         line, column = off.get("line"), off.get("column")
-        if not isinstance(line, int) or not isinstance(column, int) or line < 0 or column < 0:
+        if type(line) is not int or type(column) is not int or line < 0 or column < 0:
             raise MapError("a section offset needs a line and a column")
         if (line, column) <= last:
             raise MapError("sections out of order")
@@ -107,19 +121,8 @@ def _index_map(sections: Any) -> SourceMap:
         if sub.get("version") != 3 or "sections" in sub:
             raise MapError("a section's map is not a plain version 3 map")
         part = _plain(sub)
-        base = len(out.sources)
         out.sources += part.sources
-        for i, segs in enumerate(part.lines):
-            if not segs:
-                continue
-            at = line + i
-            while len(out.lines) <= at:
-                out.lines.append([])
-            shift = column if i == 0 else 0
-            out.lines[at] += [(c + shift, src + base, ol, oc) for c, src, ol, oc in segs]
-    for segs in out.lines:
-        segs.sort()
-    out.columns = [[seg[0] for seg in segs] for segs in out.lines]
+        out.sections.append((line, column, part))
     return out
 
 
