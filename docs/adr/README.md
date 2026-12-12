@@ -55,4 +55,5 @@ checks in AGENTS.md "Code Review Rules" (ADR-26).
 | 58 | Agents run blocks over MCP only once the user turns run_block on for a folder | [0013](0013-phase-0-foundation-decisions.md#adr-58-agents-run-blocks-over-mcp-only-once-the-user-turns-run_block-on-for-a-folder) |
 | 59 | JavaScript and TypeScript blocks run in Node through a harness module | [0013](0013-phase-0-foundation-decisions.md#adr-59-javascript-and-typescript-blocks-run-in-node-through-a-harness-module) |
 | 60 | The VS Code extension is a thin client in the web workspace that finds or starts one server | [0013](0013-phase-0-foundation-decisions.md#adr-60-the-vs-code-extension-is-a-thin-client-in-the-web-workspace-that-finds-or-starts-one-server) |
+| 61 | Notebooks are indexed as Python through a virtual file of their code cells | [0013](0013-phase-0-foundation-decisions.md#adr-61-notebooks-are-indexed-as-python-through-a-virtual-file-of-their-code-cells) |
 | 62 | A failed or cancelled job is retried as a new job through the start it came from | [0013](0013-phase-0-foundation-decisions.md#adr-62-a-failed-or-cancelled-job-is-retried-as-a-new-job-through-the-start-it-came-from) |

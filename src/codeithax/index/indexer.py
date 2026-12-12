@@ -22,6 +22,7 @@ from codeithax.index.resolver import resolve_imports
 from codeithax.lang.base import LanguageAdapter
 from codeithax.lang.cpp.adapter import CppAdapter
 from codeithax.lang.javascript.adapter import JavaScriptAdapter, TypeScriptAdapter
+from codeithax.lang.notebook import NotebookAdapter
 from codeithax.lang.python.adapter import PythonAdapter
 from codeithax.store.repo import Store
 
@@ -40,7 +41,7 @@ def content_hash(data: bytes) -> bytes:
 
 
 def default_adapters() -> list[LanguageAdapter]:
-    return [PythonAdapter(), JavaScriptAdapter(), TypeScriptAdapter(), CppAdapter()]
+    return [PythonAdapter(), NotebookAdapter(), JavaScriptAdapter(), TypeScriptAdapter(), CppAdapter()]
 
 
 @dataclass
@@ -68,11 +69,12 @@ def _extract(ad: LanguageAdapter, rel: str, src: bytes) -> FileFacts | str:
 _worker_adapters: dict[str, LanguageAdapter] = {}
 
 
-def _extract_in_worker(lang: str, rel: str, src: bytes) -> FileFacts | str:
-    """Runs in a pool process, with the default adapters (the pool is used only with those)."""
+def _extract_in_worker(kind: str, rel: str, src: bytes) -> FileFacts | str:
+    """Runs in a pool process, with the default adapters (the pool is used only with those), named by
+    class: two adapters can share a language (Python files and notebooks)."""
     if not _worker_adapters:
-        _worker_adapters.update({a.lang_id: a for a in default_adapters()})
-    return _extract(_worker_adapters[lang], rel, src)
+        _worker_adapters.update({type(a).__name__: a for a in default_adapters()})
+    return _extract(_worker_adapters[kind], rel, src)
 
 
 class _Extraction:
@@ -96,7 +98,7 @@ class _Extraction:
             self.pool = ProcessPoolExecutor(self.workers, mp_context=multiprocessing.get_context("spawn"))
         if self.pool is not None:
             try:
-                return self.pool.submit(_extract_in_worker, ad.lang_id, rel, src)
+                return self.pool.submit(_extract_in_worker, type(ad).__name__, rel, src)
             except RuntimeError:  # the pool broke (BrokenProcessPool): parse the rest in this process
                 log.warning("the parse pool stopped; parsing in this process instead", exc_info=True)
                 self.close()
@@ -225,8 +227,9 @@ def index_workspace(
             known.discard(rel)
             try:
                 st = path.stat()
-                if st.st_size > MAX_FILE_BYTES:
-                    limit = f"larger than {MAX_FILE_BYTES // 1_000_000} MB"
+                most = int(getattr(ad, "max_bytes", MAX_FILE_BYTES))  # notebooks: outputs are not read
+                if st.st_size > most:
+                    limit = f"larger than {most // 1_000_000} MB"
                     store.mark_file(rel, ad.lang_id, "skipped", limit, st.st_size, st.st_mtime_ns)
                     report.skipped_large += 1
                     continue
