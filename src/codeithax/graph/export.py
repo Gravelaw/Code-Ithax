@@ -65,8 +65,13 @@ def _keys(items: Sequence[Mapping[str, Any]], skip: set[str]) -> dict[str, str]:
     return out
 
 
+_NOT_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+
+
 def _xml_value(v: Any) -> str:
-    return ("true" if v else "false") if isinstance(v, bool) else str(v)
+    """A value as XML 1.0 text: characters XML cannot hold (control characters a file name may have)
+    become U+FFFD."""
+    return ("true" if v else "false") if isinstance(v, bool) else _NOT_XML.sub("\ufffd", str(v))
 
 
 def to_graphml(graph: Graph) -> str:
@@ -87,12 +92,14 @@ def to_graphml(graph: Graph) -> str:
     g = ET.SubElement(root, f"{ns}graph", {"edgedefault": "directed"})
     ET.SubElement(g, f"{ns}data", {"key": "g_truncated"}).text = _xml_value(bool(graph.get("truncated")))
     for n in nodes:
-        el = ET.SubElement(g, f"{ns}node", {"id": str(n["id"])})
+        el = ET.SubElement(g, f"{ns}node", {"id": _xml_value(n["id"])})
         for name, v in {"label": _label(n), **n}.items():
             if name in node_keys and v is not None:
                 ET.SubElement(el, f"{ns}data", {"key": f"n_{name}"}).text = _xml_value(v)
     for i, e in enumerate(edges):
-        el = ET.SubElement(g, f"{ns}edge", {"id": f"e{i}", "source": str(e["src"]), "target": str(e["dst"])})
+        el = ET.SubElement(
+            g, f"{ns}edge", {"id": f"e{i}", "source": _xml_value(e["src"]), "target": _xml_value(e["dst"])}
+        )
         for name, v in e.items():
             if name in edge_keys and v is not None:
                 ET.SubElement(el, f"{ns}data", {"key": f"e_{name}"}).text = _xml_value(v)

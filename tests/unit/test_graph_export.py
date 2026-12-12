@@ -135,6 +135,14 @@ def test_names_from_the_code_cannot_break_out_of_any_format() -> None:
     assert [e["dst"] for e in json.loads(export.to_json(g))["edges"]] == ["py:b.py:z"]
 
 
+def test_graphml_holds_file_names_with_control_characters() -> None:
+    g = {"truncated": False, "nodes": [{"id": "d/a\x01b.py", "files": 1}, {"id": "d/c.py", "files": 1}],
+         "edges": [{"src": "d/a\x01b.py", "dst": "d/c.py", "kind": "imports", "count": 2}]}  # fmt: skip
+    back = nx.read_graphml(io.BytesIO(export.to_graphml(g).encode()))
+    assert set(back.nodes) == {"d/a\ufffdb.py", "d/c.py"} and back.nodes["d/c.py"]["label"] == "d/c.py"
+    assert list(back.edges(data="count")) == [("d/a\ufffdb.py", "d/c.py", 2)]
+
+
 def test_the_same_graph_gives_the_same_text_whatever_the_order() -> None:
     a, b = _hand_built(), _hand_built()
     b["nodes"].reverse()

@@ -13,7 +13,7 @@ import json
 import re
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qsl, urlencode
+from urllib.parse import parse_qsl, unquote, urlencode
 
 from jupyter_server.auth.decorator import authorized
 from jupyter_server.base.handlers import APIHandler
@@ -31,10 +31,11 @@ TIMEOUT_S = 60.0
 _PATH = re.compile(r"[A-Za-z0-9._~%:@!$&'()*+,;=-]+(/[A-Za-z0-9._~%:@!$&'()*+,;=-]+)*")
 _JUPYTER_PARAMS = frozenset({"token", "_xsrf"})
 _DOT = re.compile(r"^(\.|%2e){1,2}$", re.IGNORECASE)
-# Writes that run project code or a program on this machine: Jupyter's "execute", not "write".
+# Writes that run project code or a program on this machine: Jupyter's "execute", not "write". Matched
+# against the decoded path, the form the server routes on (an ID part may hold anything).
 _EXECUTE = re.compile(
-    r"/api/v1/ws/[^/]+/(tests/(discover|run|coverage|agent-run)|blocks/(run|agent-run)|precise"
-    r"|approvals/[^/]+|jobs/[^/]+/retry|editor/open)"
+    r"/api/v1/ws/.+/(tests/(discover|run|coverage|agent-run)|blocks/(run|agent-run)|precise"
+    r"|approvals/.+|jobs/.+/retry|editor/open)"
 )
 
 
@@ -167,12 +168,13 @@ class ForwardHandler(WorkspaceHandler):
             raise web.HTTPError(404)
         if len(self.request.body) > MAX_BODY:
             raise web.HTTPError(413)
-        if method != "GET" and _EXECUTE.fullmatch(path):
+        routed = unquote(path)  # what the server routes on: it decodes the path before matching routes
+        if method != "GET" and _EXECUTE.fullmatch(routed):
             user = self.current_user
             allowed = await ensure_async(self.authorizer.is_authorized(self, user, "execute", self.auth_resource))
             if not allowed:
                 raise web.HTTPError(403, "User is not authorized to execute on resource: codeithax.")
-        if method == "POST" and path == "/api/v1/ws" and not self._inside_root():
+        if method == "POST" and routed == "/api/v1/ws" and not self._inside_root():
             raise web.HTTPError(403, "Only a folder inside Jupyter's root can be opened from here.")
         # Jupyter's own sign-in parameters stay in Jupyter (a page may sign in with ?token=).
         kept = [(k, v) for k, v in parse_qsl(self.request.query, keep_blank_values=True) if k not in _JUPYTER_PARAMS]
@@ -183,12 +185,21 @@ class ForwardHandler(WorkspaceHandler):
 
     def _inside_root(self) -> bool:
         """Whether the body of ``POST /api/v1/ws`` names a folder inside Jupyter's root (the page can
-        open its own folders, not the rest of the disk)."""
+        open its own folders, not the rest of the disk). A relative folder is refused: the server would
+        resolve it against its own working folder, not Jupyter's."""
         try:
             root = json.loads(self.request.body or b"{}")["root"]
-            folder = Path(str(root)).expanduser().resolve()
-        except (ValueError, KeyError, TypeError, OSError):
-            return True  # not a folder: the server refuses it itself
+        except (ValueError, KeyError, TypeError):
+            return True  # no folder named: the server refuses the body itself
+        if not isinstance(root, str):
+            return True
+        try:
+            folder = Path(root).expanduser()
+            if not folder.is_absolute():
+                return False
+            folder = folder.resolve()
+        except (OSError, RuntimeError, ValueError):
+            return False
         return folder.is_relative_to(Path(self.settings["codeithax_root"]).expanduser().resolve())
 
     @web.authenticated

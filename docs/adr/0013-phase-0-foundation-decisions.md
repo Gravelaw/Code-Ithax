@@ -2399,8 +2399,10 @@ history is slow, so it cannot be redone on every request, and it must not run th
   instead of shown as connected. A forwarded write that runs project code or a program on this machine
   (`tests/discover`, `tests/run`, `tests/coverage`, `tests/agent-run`, `blocks/run`, `blocks/agent-run`,
   `precise`, `approvals/<id>`, `jobs/<id>/retry`, `editor/open`) also needs Jupyter's `execute` on
-  `codeithax`, as running a kernel does. `POST /api/v1/ws` through the extension opens only a folder
-  inside Jupyter's root (403 otherwise). Known limit: the server is the user's own, so workspaces opened
+  `codeithax`, as running a kernel does. `POST /api/v1/ws` through the extension opens only an absolute
+  folder inside Jupyter's root (403 otherwise; a relative one would be resolved in the server's own
+  working folder). Both checks match the decoded path, the form the server routes on, so an encoded
+  path cannot get around them. Known limit: the server is the user's own, so workspaces opened
   elsewhere (from VS Code or the browser) are listed and readable through it by the same user.
 
 ## ADR-67 The focus and module graphs are exported as JSON, GraphML, DOT and Mermaid text

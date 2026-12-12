@@ -307,6 +307,57 @@ async def test_only_folders_inside_jupyters_root_are_opened(
     assert [Path(w["root"]) for w in live.services.list_workspaces()] == [(jp_root_dir / "sub").resolve()]
 
 
+@pytest.mark.parametrize(
+    "rest",
+    ["ws/w1/tests/%72un", "ws/w1/tests%2Frun", "ws/w1/blocks/r%75n", "ws/w1/jobs/j1/r%65try", "ws/a%2Fb/precise"],
+)
+@on_jupyter_loop
+async def test_an_encoded_path_does_not_get_around_execute(
+    http_server_client: Any,
+    jp_serverapp: Any,
+    jp_base_url: str,
+    jp_auth_header: dict[str, str],
+    live: Live,
+    monkeypatch: pytest.MonkeyPatch,
+    rest: str,
+) -> None:
+    monkeypatch.setitem(jp_serverapp.web_app.settings, "authorizer", _NoExecute())
+    url = f"{jp_base_url}codeithax/api/v1/{rest}"
+    r = await http_server_client.fetch(url, method="POST", body=b"{}", headers=jp_auth_header, raise_error=False)
+    assert r.code == 403
+
+
+@on_jupyter_loop
+async def test_an_encoded_path_or_a_relative_folder_does_not_get_around_the_root(
+    http_server_client: Any,
+    jp_serverapp: Any,
+    jp_base_url: str,
+    jp_auth_header: dict[str, str],
+    jp_root_dir: Path,
+    tmp_path: Path,
+    live: Live,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (tmp_path / "elsewhere").mkdir()
+    (jp_root_dir / "inner").mkdir()
+    # Relative folders are refused even when Jupyter would find them inside its root: the server resolves
+    # them against its own working folder, which may be anywhere.
+    monkeypatch.chdir(jp_root_dir)
+    headers = {**jp_auth_header, "Content-Type": "application/json"}
+    for url, root in (
+        ("codeithax/api/v1/w%73", str(tmp_path / "elsewhere")),
+        ("codeithax/api/v1/%77s", str(tmp_path / "elsewhere")),
+        ("codeithax/api/v1/ws", "inner"),
+        ("codeithax/api/v1/ws", "../elsewhere"),
+    ):
+        body = json.dumps({"root": root}).encode()
+        r = await http_server_client.fetch(
+            f"{jp_base_url}{url}", method="POST", body=body, headers=headers, raise_error=False
+        )
+        assert r.code == 403, (url, root)
+    assert live.services.list_workspaces() == []
+
+
 @on_jupyter_loop
 async def test_hello_notices_a_server_that_stopped(jp_fetch: Fetch, jp_serverapp: Any, live: Live) -> None:
     assert (await _json(jp_fetch, "codeithax", "hello"))[0] == 200
