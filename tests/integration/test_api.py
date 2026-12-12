@@ -56,6 +56,25 @@ def test_launch_moves_token_into_cookie(services: Services) -> None:
         assert c.get("/api/v1/hello").status_code == 200  # cookie now carries the token
 
 
+@pytest.mark.parametrize(
+    ("next_page", "location"),
+    [
+        ("/explorer?symbol=py%3Apkg%2Fm.py%3Af", "/explorer?symbol=py%3Apkg%2Fm.py%3Af"),
+        ("/impact?symbol=x", "/impact?symbol=x"),
+        ("//evil.example/x", "/"),
+        ("/\\evil.example", "/"),
+        ("/a\\b", "/"),
+        ("https://evil.example", "/"),
+        ("/x\r\nSet-Cookie: a=b", "/"),
+    ],
+)
+def test_launch_opens_only_a_page_of_this_server(services: Services, next_page: str, location: str) -> None:
+    with TestClient(create_app(services, TOKEN, PORT), base_url=BASE, follow_redirects=False) as c:
+        r = c.get("/launch", params={"token": TOKEN, "next": next_page})
+        assert r.status_code == 303 and r.headers["location"] == location
+        assert c.get("/launch", params={"token": "wrong", "next": "/tests"}).status_code == 401
+
+
 @pytest.mark.parametrize("host", ["evil.example", f"127.0.0.1:{PORT + 1}", "127.0.0.1.nip.io"])
 def test_bad_host_rejected(client: TestClient, host: str) -> None:
     assert client.get("/api/v1/hello", headers={"Host": host}).status_code == 403

@@ -9878,7 +9878,7 @@
     },
     "/launch": {
       "get": {
-        "description": "The UI is opened with ?token=\u2026; move it into a cookie and drop it from the URL.",
+        "description": "The UI is opened with ?token=\u2026; move it into a cookie and drop it from the URL. ``next`` is\nthe app's page to open (an editor's \"Show in graph\", ADR-60 addendum): a path on this server\nonly, so the redirect can never leave it.",
         "operationId": "launch_launch_get",
         "parameters": [
           {
@@ -9886,6 +9886,15 @@
             "name": "token",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "next",
+            "required": false,
+            "schema": {
+              "default": "/",
               "type": "string"
             }
           }
