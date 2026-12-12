@@ -97,8 +97,12 @@ class Connection:
     def forget(self) -> None:
         self._server = None
 
-    async def get(self) -> Server:
+    async def get(self, recheck: bool = False) -> Server:
+        """The server; with ``recheck``, the one known is asked again first (and forgotten when the
+        discovery file no longer names it or it no longer answers), as ``/codeithax/hello`` does."""
         async with self._lock:
+            if recheck and self._server is not None and await read_server(discovery_file(self.env)) != self._server:
+                self._server = None
             if self._server is None:
                 self._server = await self._find()
             return self._server

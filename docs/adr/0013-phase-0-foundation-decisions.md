@@ -2413,3 +2413,42 @@ history is slow, so it cannot be redone on every request, and it must not run th
   is tested with the rest (a dev dependency, `tests/integration/test_jupyter_extension.py` against a real
   server, with pytest-jupyter's fixtures for that module only); `scripts/check.sh` lints and type-checks
   `jupyter/src`, which CI's lint job does not yet name (a change to `.github/` is the owner's).
+- Addendum (#238 review minors): `/codeithax/hello` asks the known server again (the discovery file and
+  `/api/v1/hello`) and forgets it when it is gone, so a stopped server is reported (or started again)
+  instead of shown as connected. A forwarded write that runs project code or a program on this machine
+  (`tests/discover`, `tests/run`, `tests/coverage`, `tests/agent-run`, `blocks/run`, `blocks/agent-run`,
+  `precise`, `approvals/<id>`, `jobs/<id>/retry`, `editor/open`) also needs Jupyter's `execute` on
+  `codeithax`, as running a kernel does. `POST /api/v1/ws` through the extension opens only an absolute
+  folder inside Jupyter's root (403 otherwise; a relative one would be resolved in the server's own
+  working folder). Both checks match the decoded path, the form the server routes on, so an encoded
+  path cannot get around them. Known limit: the server is the user's own, so workspaces opened
+  elsewhere (from VS Code or the browser) are listed and readable through it by the same user.
+
+## ADR-67 The focus and module graphs are exported as JSON, GraphML, DOT and Mermaid text
+
+- Status: accepted (2026-12-12). WS-03; Phase 6.
+- Problem: people want a graph in a document, a review comment or another tool (Graphviz, Gephi, yEd,
+  Markdown that renders Mermaid), and agents want one they can paste into an answer. The two graphs the
+  app draws (the focus graph of a symbol, VIEW-02, and the module graph of folders, files or clusters,
+  VIEW-01) are the useful units; the whole symbol graph of a real project is too large to read in any of
+  these formats.
+- Decision: `GET /api/v1/ws/{ws}/graph/export?view=focus|modules&format=json|graphml|dot|mermaid` takes
+  the graph's own parameters (`id`, `hops`, `kinds` for focus; `prefix`, `level`, `cluster` for modules;
+  `min_confidence`, `limit`, `include_disputed` for both) and answers JSON like every API route:
+  `text`, a suggested `filename` (the symbol's or folder's name made safe, with `.json`, `.graphml`,
+  `.dot` or `.mmd`), `media_type`, node and edge counts and `truncated`. The MCP tool `export_graph`
+  (default format Mermaid) returns the same. The writers are pure functions (`graph/export.py`) over the
+  graph the services already return, so an export holds exactly what the view shows. Nodes are sorted
+  by ID and edges by source, target and kind, so the same graph gives the same text; an edge to a node
+  the graph does not list is left out. Labels: a symbol's name (a module's path), or the folder, file or
+  cluster. Every field of a node and an edge is kept in JSON and GraphML (typed `key`s); DOT and Mermaid
+  carry the label, the edge kind (with its count in the module graph) and a dashed line for a disputed
+  edge, and a comment when the limit cut the graph short. Text from the code is escaped for each
+  format: DOT double-quoted strings, Mermaid labels with every quote, bracket, pipe, angle bracket,
+  backslash, backtick and `#` as an entity code and Mermaid node names `n0, n1, ...`, GraphML through an
+  XML writer.
+- Consequences: the web app's download button and an editor's "copy as Mermaid" are thin (they save or
+  copy `text`). Ruled out for now: SVG or PNG rendering (it needs Graphviz or a browser; the app's own
+  SVG can be saved by the frontend), exporting the whole symbol graph, node styles (labels and colours,
+  ADR-48) in exports, which wait for saved views to be shared through git.
+

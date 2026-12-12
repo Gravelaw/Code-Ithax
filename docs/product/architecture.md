@@ -425,6 +425,7 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /settings/editor | The user's editor command, read only; `codeithax editor set` sets it (ADR-30; not in MCP) |
 | GET /ws/{ws}/graph/overview?level=module | Aggregated overview graph |
 | GET /ws/{ws}/graph/focus?id=&hops=2&min_confidence=&limit=&kinds= | Neighbourhood graph: 1 to 3 hops both ways, capped at 2,000 nodes; each node names its `parent` (the class, namespace, function or module it is in) (MCP `focus_graph`) |
+| GET /ws/{ws}/graph/export?view=focus\|modules&format=json\|graphml\|dot\|mermaid | The focus graph (`id`, `hops`, `kinds`) or module graph (`prefix`, `level`, `cluster`) as a file's `text`, with `filename`, `media_type`, node and edge counts and `truncated`; MCP `export_graph` (WS-03, ADR-67) |
 | GET /ws/{ws}/graph/calltree/{id}?dir=out | Layered call tree |
 | GET /ws/{ws}/tests, GET /ws/{ws}/tests/for?id=, GET /ws/{ws}/tests/links?test=, GET /ws/{ws}/tests/status | Tests with their last result (`last=` filters on it); tests linked to a symbol, with each link's best confidence and its types (`static`, `naming`, `coverage`); the symbols one test is linked to (from the test, its test class or its file's module; the inverse of `/tests/for`); status of every linked symbol (failing, passing, not\_run; the rest are untested) |
 | POST /ws/{ws}/tests/discover | Discover tests with the project's interpreter, as a job (trusted workspaces) |

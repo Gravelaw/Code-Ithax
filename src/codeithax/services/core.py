@@ -18,6 +18,7 @@ from codeithax.core.events import EventBus
 from codeithax.core.ids import SymbolId, SymbolIdError
 from codeithax.core.logging import get_logger
 from codeithax.core.models import Confidence, EdgeKind, SymbolKind
+from codeithax.graph import export as graph_export
 from codeithax.index.indexer import IndexReport, default_adapters, index_workspace
 from codeithax.index.upgrade import UpgradeReport, upgrade_calls
 from codeithax.index.watcher import Watcher
@@ -901,6 +902,50 @@ class Services:
     ) -> dict[str, Any]:
         """Rename, pin or unpin a module cluster (ADPT-01, ADR-47)."""
         return clusters.update(self.workspaces.get(wid).store, cluster_id, name, pinned)
+
+    def export_graph(
+        self,
+        wid: str,
+        view: str = "focus",
+        fmt: str = "json",
+        symbol_id: str = "",
+        hops: int = 2,
+        kinds: str = "",
+        path_prefix: str = "",
+        level: str = "folder",
+        cluster: str | None = None,
+        min_confidence: str = "low",
+        limit: int | None = None,
+        include_disputed: bool = False,
+    ) -> dict[str, Any]:
+        """The focus graph of ``symbol_id`` or the module graph under ``path_prefix`` as a file (WS-03,
+        ADR-67): JSON, GraphML, DOT or Mermaid text, with the graph's own filters and limit."""
+        if fmt not in graph_export.FORMATS:
+            raise CodeIthaxError("bad_request", f"format must be one of {', '.join(graph_export.FORMATS)}")
+        if view == "focus":
+            if not symbol_id:
+                raise CodeIthaxError("bad_request", "the focus view needs a symbol id")
+            graph = self.focus_graph(
+                wid, symbol_id, hops, min_confidence, 500 if limit is None else limit, kinds, include_disputed
+            )
+            name = symbol_id.rsplit(":", 1)[-1]
+        elif view == "modules":
+            graph = self.module_graph(
+                wid, path_prefix, level, min_confidence, 200 if limit is None else limit, include_disputed, cluster
+            )
+            name = path_prefix.strip("/").rsplit("/", 1)[-1] or "modules"
+        else:
+            raise CodeIthaxError("bad_request", "view must be focus or modules")
+        stem = re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._") or "graph"
+        return {
+            "format": fmt,
+            "media_type": graph_export.MEDIA_TYPES[fmt],
+            "filename": f"{stem}.{graph_export.EXTENSIONS[fmt]}",
+            "nodes": len(graph["nodes"]),
+            "edges": len(graph["edges"]),
+            "truncated": bool(graph["truncated"]),
+            "text": graph_export.export(graph, fmt),
+        }
 
     def clusters(self, wid: str, path_prefix: str = "") -> dict[str, Any]:
         """The module clusters (ADPT-01) with a file under ``path_prefix``, largest first, with their

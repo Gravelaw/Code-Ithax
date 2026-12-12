@@ -284,7 +284,8 @@ def test_a_notebook_with_large_outputs_still_has_history(
         monkeypatch.setattr(walker_module, "open_source", lambda root: source._GitProgram(root, "forced"))
     r = Repo(tmp_path)
     r.commit("first", {"n.ipynb": notebook(cell("def f(x):\n    return x\n", "a", outputs=BIG))})
-    r.commit("edited", {"n.ipynb": notebook(cell("def f(x):\n    return x + 1\n", "a", outputs=BIG))})
+    edited = "def g():\n    return 1\n\ndef f(x):\n    return x + g()\n"
+    r.commit("edited", {"n.ipynb": notebook(cell(edited, "a", outputs=BIG))})
     changes = [
         (c.message, ch.change, ch.symbol_id) for c in walk(tmp_path, default_adapters(), set(), 10) for ch in c.changes
     ]
@@ -295,6 +296,13 @@ def test_a_notebook_with_large_outputs_still_has_history(
     services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
     got = services.uncommitted_changes(wid)
     assert {(i["symbol_id"], i["change"]) for i in got["items"]} >= {("py:n.ipynb:cell[a].f", "modified")}
+    # A symbol's versions and the graph's changes between commits read it as well.
+    diff = services.diff_symbol(wid, "py:n.ipynb:cell[a].f", "HEAD~1", "HEAD")
+    assert "+    return x + g()" in diff["diff"].splitlines()
+    added = services.graph_changes(wid, "HEAD~1", "HEAD")["added"]
+    assert [(e["source"], e["kind"], e["target"]) for e in added] == [
+        ("py:n.ipynb:cell[a].f", "calls", "py:n.ipynb:cell[a].g")
+    ]
 
 
 def test_editor_links_open_a_notebook_itself(services: Services, tmp_path: Path) -> None:
