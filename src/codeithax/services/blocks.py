@@ -90,12 +90,13 @@ JEST_IN_NODE = (".mjs", ".cjs", ".mts", ".cts")
 
 def _jest_in_node(file: Path, project: Path) -> bool:
     """Whether a block in a Jest project runs in Node instead (ADR-64): an `.mjs`, `.cjs`, `.mts` or
-    `.cts` file, whose scratch test Jest's default patterns never take; or, in a package whose nearest
-    package.json says `"type": "module"`, any file but `.jsx` and `.tsx`, since Jest runs ES modules only
-    behind a Node flag that Code-Ithax does not pass (#239 review)."""
+    `.cts` file, whose scratch test Jest's default patterns never take; or a `.js` file in a package whose
+    nearest package.json says `"type": "module"`, since Jest runs ES modules only behind a Node flag that
+    Code-Ithax does not pass (#239 review). Jest reads that field for `.js` only: `.ts`, `.tsx` and `.jsx`
+    are ES modules to it only when its config says so, so they stay in Jest (#241 review)."""
     if file.suffix in JEST_IN_NODE:
         return True
-    if file.suffix in {".jsx", ".tsx"}:
+    if file.suffix != ".js":
         return False
     for d in [file.parent, *file.parent.parents]:
         pkg = package_json(d) if (d / "package.json").is_file() else None

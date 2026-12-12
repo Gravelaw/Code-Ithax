@@ -71,7 +71,12 @@ CALC = """export function add(a, b) {
 export function chat(n) {
   console.log("n is", n);
   process.stderr.write("raw\\n");
+  console.trace("here");
   return n;
+}
+
+export function odd() {
+  throw { code: 7 };
 }
 
 export function fail() {
@@ -89,11 +94,14 @@ export class Box {
   twice() {
     return this.n * 2;
   }
+  get half() {
+    return this.n / 2;
+  }
 }
 """
 # The same in CommonJS, as a Jest project with no transform has it.
 CALC_CJS = CALC.replace("export function", "function").replace("export class", "class")
-CALC_CJS += "\nmodule.exports = { add, chat, fail, Box };\n"
+CALC_CJS += "\nmodule.exports = { add, chat, odd, fail, Box };\n"
 
 
 def _install(root: Path, package: str) -> None:
@@ -167,7 +175,8 @@ def test_blocks_run_in_the_projects_runner(
     bins = [p for p in seen_run["path"].split(os.pathsep) if p.endswith(".bin")]  # nearest first (TEST-08)
     assert bins == [str(root / "web" / "node_modules" / ".bin"), str(root / "node_modules" / ".bin")], bins
     chat = _run(services, wid, "js:web/src/calc.js:chat", inputs={"args": [7]})
-    assert (chat["stdout"], chat["stderr"], chat["value"]["json"]) == ("n is 7\n", "raw\n", 7), chat
+    assert (chat["stdout"], chat["value"]["json"]) == ("n is 7\n", 7), chat
+    assert chat["stderr"].startswith("raw\nTrace: here\n    at "), chat  # #241 review: as Node's console has it
     if package == "vitest":  # run from web/, the folder whose package.json names the runner
         assert args[0] == "run" and args[1].startswith("src/calc.codeithax-block-") and args[1].endswith(".test.js")
         assert "--coverage.enabled=false" in args
@@ -311,7 +320,14 @@ def test_an_es_module_jest_project_runs_js_in_node(tmp_path: Path, services: Ser
     wid = _open(services, root)
     got = _run(services, wid, "js:web/src/calc.js:add", inputs={"args": [2, 2]})
     assert got["value"]["json"] == 4 and got["runner"] == "node", got
-    assert _jest_in_node(web / "src" / "a.ts", web) and not _jest_in_node(web / "src" / "v.tsx", web)
+    # #241 review: Jest reads "type" for .js only; .ts, .tsx and .jsx stay in Jest
+    assert not any(_jest_in_node(web / "src" / f, web) for f in ("a.ts", "v.tsx", "v.jsx"))
+    case = services.add_block_case(wid, "js:web/src/calc.js:add", "x", {"args": [1, 2]})
+    with pytest.raises(CodeIthaxError, match="runs in Node"):  # a Jest project's Node block: no test
+        services.export_block_case(wid, case["id"])
+    mjs = services.add_block_case(wid, "js:web/src/esm.mjs:mul", "y", {"args": [1, 2]})
+    with pytest.raises(CodeIthaxError, match="runs in Node"):
+        services.export_block_case(wid, mjs["id"])
     (web / "src" / "package.json").write_text("{}")  # a nearer package.json without "type" is CommonJS
     assert not _jest_in_node(web / "src" / "a.js", web) and _jest_in_node(web / "src" / "a.cjs", web)
 
@@ -332,6 +348,8 @@ def test_cases_export_as_tests_for_the_runner(
         ("js:web/src/calc.js:add", {"args": [2, 3]}, "Two and three"),
         ("js:web/src/calc.js:fail", {}, "fails"),
         ("js:web/src/calc.js:Box.twice", {"init_args": [4]}, "twice"),
+        ("js:web/src/calc.js:odd", {}, "odd"),  # #241 review: a thrown non-Error is "Object", as the run says
+        ("js:web/src/calc.js:Box.half", {"init_args": [4]}, "half"),  # a getter is read
     ]:
         case = services.add_block_case(wid, symbol, name, inputs)
         job = services.start_block_run(wid, symbol, case_id=case["id"])["job_id"]
@@ -345,6 +363,7 @@ def test_cases_export_as_tests_for_the_runner(
     text = (root / paths[0]).read_text()
     assert ('require("./calc.js")' in text) == (package == "jest") and "toEqual(5)" in text
     assert 'toBe("RangeError")' in (root / paths[1]).read_text()
+    assert 'toBe("Object")' in (root / paths[3]).read_text()
     entry = root / "node_modules" / package / "bin" / "run.mjs"
     for rel in paths:
         argv = ["run", rel[len("web/") :]] if package == "vitest" else ["--runTestsByPath", str(root / rel)]
