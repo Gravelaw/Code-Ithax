@@ -81,6 +81,8 @@ function app(
     changes?: Uncommitted | 500;
     diffs?: Record<string, SymbolDiff | 400>;
     graph?: (url: URL) => GraphChanges | 400;
+    // Holds the symbol check of py:app/area.py:area until it settles.
+    symbolGate?: Promise<void>;
   } = {},
 ) {
   const seen: Seen[] = [];
@@ -111,8 +113,10 @@ function app(
       return d ? json(200, d) : json(404, { status: 404, detail: "no symbol" });
     }
     // Only symbols of the working folder are in the index.
-    if (p === "/api/v1/ws/w1/symbol" && url.searchParams.get("id") === "py:app/area.py:area")
+    if (p === "/api/v1/ws/w1/symbol" && url.searchParams.get("id") === "py:app/area.py:area") {
+      await opts.symbolGate;
       return json(200, { id: "py:app/area.py:area" });
+    }
     if (p === "/api/v1/ws/w1/symbol" && url.searchParams.get("id") === "py:app/area.py:<module>")
       return json(503, { status: 503, detail: "index busy" });
     if (p === "/api/v1/ws/w1/history/graph" && opts.graph) {
@@ -435,6 +439,8 @@ describe("changes", () => {
       ),
     ).toBeTruthy();
     expect(seen.at(-1)?.url.searchParams.get("to_rev")).toBe("HEAD");
+    // A message about an edge of the last comparison is gone with it.
+    expect(within(block).queryByText(/Could not open/)).toBeNull();
     await user.clear(within(block).getByRole("textbox", { name: "From" }));
     await user.type(within(block).getByRole("textbox", { name: "From" }), "nope");
     await user.click(within(block).getByRole("button", { name: "Compare edges" }));
@@ -450,6 +456,44 @@ describe("changes", () => {
     await user.click(await within(block).findByRole("button", { name: /area calls Shape\.scale line 3/ }));
     await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
     expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:app/area.py:area");
+  });
+
+  it("opens or explains only the edge clicked last", async () => {
+    const user = userEvent.setup();
+    let release = () => {};
+    const symbolGate = new Promise<void>((r) => {
+      release = r;
+    });
+    const edge = (source: string, name: string) => ({
+      source,
+      kind: "calls",
+      target: null,
+      name,
+      line: 2,
+      resolved: null,
+    });
+    const { history } = app("/changes", {
+      symbolGate,
+      graph: () => ({
+        from_rev: "HEAD",
+        to_rev: null,
+        files: 1,
+        total: 2,
+        truncated: false,
+        added: [edge("py:app/area.py:area", "scale")],
+        removed: [edge("py:app/geo.py:helpers", "hypot")],
+      }),
+    });
+    const block = await screen.findByRole("region", { name: "Edges changed" });
+    await user.click(within(block).getByRole("button", { name: "Compare edges" }));
+    // area's check is held; helpers' answers at once that it is gone.
+    await user.click(await within(block).findByRole("button", { name: /area calls scale/ }));
+    await user.click(within(block).getByRole("button", { name: /helpers calls hypot/ }));
+    expect((await within(block).findByRole("status")).textContent).toContain("helpers is not in the index now");
+    release();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(history.location.pathname).toBe("/changes");
+    expect(within(block).getByRole("status").textContent).toContain("helpers");
   });
 
   it("starts another workspace with no folder, and asks it for all of its changes", async () => {

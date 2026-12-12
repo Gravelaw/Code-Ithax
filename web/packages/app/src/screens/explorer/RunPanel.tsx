@@ -1,0 +1,321 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useRef, useState } from "react";
+import { Button } from "react-aria-components";
+import { must, useApi } from "../../api.tsx";
+import { useJobRun } from "../jobs.ts";
+
+/** What a block run gives back (ADR-57), as the `blocks.run` job's result. */
+export type BlockResult = {
+  status: "returned" | "raised" | "timeout" | "memory" | "stopped" | "crashed";
+  value?: { type: string; repr: string; json?: unknown } | null;
+  error?: {
+    phase: "import" | "init" | "call";
+    type: string;
+    message: string;
+    traceback: string;
+    error_id?: string | null;
+    repeated?: boolean | null;
+  } | null;
+  stdout: string;
+  stderr: string;
+  duration_ms: number;
+  exit_code: number | null;
+};
+
+type Inputs = {
+  args?: unknown[];
+  kwargs?: Record<string, unknown>;
+  init_args?: unknown[];
+  init_kwargs?: Record<string, unknown>;
+};
+type Fields = { args: string; kwargs: string; init_args: string; init_kwargs: string };
+
+const PHASE = { import: "importing its module", init: "making the instance", call: "the call" } as const;
+
+/** The typed fields as inputs, or what is wrong with them: each is JSON, an array or an object. */
+export function parseInputs(f: Fields, method: boolean): Inputs | string {
+  const out: Inputs = {};
+  const parts: [keyof Fields, "array" | "object", string][] = [
+    ["args", "array", "Arguments"],
+    ["kwargs", "object", "Keyword arguments"],
+    ...(method
+      ? ([
+          ["init_args", "array", "Constructor arguments"],
+          ["init_kwargs", "object", "Constructor keyword arguments"],
+        ] as [keyof Fields, "array" | "object", string][])
+      : []),
+  ];
+  for (const [key, kind, label] of parts) {
+    const text = f[key].trim();
+    if (!text) continue;
+    let value: unknown;
+    try {
+      value = JSON.parse(text);
+    } catch {
+      return `${label} are not valid JSON.`;
+    }
+    const ok =
+      kind === "array" ? Array.isArray(value) : typeof value === "object" && value !== null && !Array.isArray(value);
+    if (!ok) return `${label} must be a JSON ${kind === "array" ? "array, like [1, 2]" : 'object, like {"x": 1}'}.`;
+    (out as Record<string, unknown>)[key] = value;
+  }
+  return out;
+}
+
+/** Text as the run wrote it, in a labelled block. */
+const Out = ({ label, text }: { label: string; text: string }) => (
+  <figure className="cx-run-figure" aria-label={label}>
+    <pre className="cx-run-out cx-mono">{text}</pre>
+  </figure>
+);
+
+const show = (v: unknown) => (v === undefined ? "" : JSON.stringify(v));
+
+/** A finished run in words: what came back or what stopped it, then its output. */
+export function RunResult({ r, timeout, memory }: { r: BlockResult; timeout: number; memory: number }) {
+  return (
+    <section aria-label="Run result">
+      <p className={r.status === "returned" ? undefined : "cx-empty"}>
+        {r.status === "returned" && `Returned ${r.value?.type ?? "a value"} in ${r.duration_ms} ms.`}
+        {r.status === "raised" &&
+          r.error &&
+          `Raised ${r.error.type} while ${PHASE[r.error.phase] ?? r.error.phase}: ${r.error.message}`}
+        {r.status === "timeout" && `Stopped at the time limit of ${timeout} s.`}
+        {r.status === "memory" && `Stopped: it used more than the memory limit of ${memory} MB.`}
+        {r.status === "stopped" && "Stopped before it finished."}
+        {r.status === "crashed" && `The run's process ended without an answer (exit code ${r.exit_code ?? "unknown"}).`}
+      </p>
+      {r.value && <Out label="Value" text={r.value.repr} />}
+      {r.error?.traceback && <Out label="Traceback" text={r.error.traceback} />}
+      {r.error?.error_id && (
+        <p className="cx-faint">
+          {r.error.repeated ? "Seen before: " : "Traced as an error: "}
+          <Link to="/errors" search={{ error: r.error.error_id }} className="cx-link">
+            open it on Errors
+          </Link>
+        </p>
+      )}
+      {r.stdout && <Out label="Output" text={r.stdout} />}
+      {r.stderr && <Out label="Error output" text={r.stderr} />}
+    </section>
+  );
+}
+
+/** Run a Python function or method with JSON inputs (RUN-01..03, ADR-57; Screens.md "Run"): arguments,
+ * keyword arguments and, for a method, the constructor's; a time and a memory limit; the result as it
+ * comes back; named cases to keep inputs and run them again. Runs only in a trusted workspace. */
+export function RunPanel({ ws, id, method }: { ws: string; id: string; method: boolean }) {
+  const api = useApi();
+  const client = useQueryClient();
+  const [fields, setFields] = useState<Fields>({ args: "", kwargs: "", init_args: "", init_kwargs: "" });
+  const [timeout, setTimeLimit] = useState(10);
+  const [memory, setMemory] = useState(512);
+  const [invalid, setInvalid] = useState<string>();
+  const [name, setName] = useState("");
+  // A case waiting for "Delete this case" to be pressed.
+  const [deleting, setDeleting] = useState<string>();
+  // What the next start sends: typed inputs, or a saved case.
+  const body = useRef<{ inputs?: Inputs; case_id?: string }>({});
+  // The limits of the run shown, for its words.
+  const [limits, setLimits] = useState({ timeout: 10, memory: 512 });
+  const run = useJobRun(
+    ws,
+    async () =>
+      must(
+        (
+          await api.POST("/api/v1/ws/{ws}/blocks/run", {
+            params: { path: { ws } },
+            body: { symbol_id: id, ...body.current, timeout_s: timeout, max_rss_mb: memory },
+          })
+        ).data,
+      ),
+    "block run",
+    ["errors"],
+  );
+  const stop = useMutation({
+    mutationFn: async (job: string) =>
+      must((await api.POST("/api/v1/ws/{ws}/jobs/{job_id}/cancel", { params: { path: { ws, job_id: job } } })).data),
+  });
+  const cases = useQuery({
+    queryKey: ["block-cases", ws, id],
+    queryFn: async () =>
+      must((await api.GET("/api/v1/ws/{ws}/blocks/cases", { params: { path: { ws }, query: { id } } })).data),
+  });
+  const save = useMutation({
+    mutationFn: async (inputs: Inputs) =>
+      must(
+        (
+          await api.POST("/api/v1/ws/{ws}/blocks/cases", {
+            params: { path: { ws } },
+            body: { symbol_id: id, name: name.trim(), inputs },
+          })
+        ).data,
+      ),
+    onSuccess: () => {
+      setName("");
+      return client.invalidateQueries({ queryKey: ["block-cases", ws, id] });
+    },
+  });
+  const remove = useMutation({
+    mutationFn: async (caseId: string) => {
+      await api.DELETE("/api/v1/ws/{ws}/blocks/cases/{case_id}", { params: { path: { ws, case_id: caseId } } });
+    },
+    onSuccess: () => {
+      setDeleting(undefined);
+      return client.invalidateQueries({ queryKey: ["block-cases", ws, id] });
+    },
+  });
+  const start = (next: { inputs?: Inputs; case_id?: string }) => {
+    body.current = next;
+    setLimits({ timeout, memory });
+    run.run();
+  };
+  const typed = () => {
+    const parsed = parseInputs(fields, method);
+    setInvalid(typeof parsed === "string" ? parsed : undefined);
+    return typeof parsed === "string" ? undefined : parsed;
+  };
+  const result = run.job?.result as BlockResult | null | undefined;
+  const field = (key: keyof Fields, label: string, hint: string) => (
+    <label className="cx-field-label">
+      {label}
+      <input
+        className="cx-input cx-mono"
+        value={fields[key]}
+        placeholder={hint}
+        onChange={(e) => setFields({ ...fields, [key]: e.target.value })}
+      />
+    </label>
+  );
+  return (
+    <section aria-label="Run" className="cx-run">
+      <p className="cx-faint">
+        Calls it in the project's Python with these inputs, as JSON. This runs the project's code: only in a trusted
+        workspace.
+      </p>
+      <form
+        className="cx-note-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const inputs = typed();
+          if (inputs) start({ inputs });
+        }}
+      >
+        {method && field("init_args", "Constructor arguments", "[] (JSON array)")}
+        {method && field("init_kwargs", "Constructor keyword arguments", "{} (JSON object)")}
+        {field("args", "Arguments", "[] (JSON array)")}
+        {field("kwargs", "Keyword arguments", "{} (JSON object)")}
+        <div className="cx-note-fields">
+          <label className="cx-field-label">
+            Time limit (s)
+            <input
+              className="cx-input"
+              type="number"
+              min={1}
+              max={600}
+              value={timeout}
+              onChange={(e) => setTimeLimit(Number(e.target.value))}
+            />
+          </label>
+          <label className="cx-field-label">
+            Memory limit (MB)
+            <input
+              className="cx-input"
+              type="number"
+              min={64}
+              max={8192}
+              value={memory}
+              onChange={(e) => setMemory(Number(e.target.value))}
+            />
+          </label>
+        </div>
+        <div className="cx-actions">
+          <Button type="submit" className="cx-button" isDisabled={run.running}>
+            {run.running ? "Running" : "Run"}
+          </Button>
+          {run.running && run.id && (
+            <Button className="cx-button" onPress={() => stop.mutate(run.id ?? "")} isDisabled={stop.isPending}>
+              Stop
+            </Button>
+          )}
+        </div>
+      </form>
+      {invalid && <p role="alert">{invalid}</p>}
+      {run.error && <p className="cx-empty">{run.error}</p>}
+      {stop.isError && <p className="cx-empty">Could not stop the run. {stop.error.message}</p>}
+      {result?.status && <RunResult r={result} timeout={limits.timeout} memory={limits.memory} />}
+      <section aria-label="Cases">
+        <h3 className="cx-rel-head">Cases</h3>
+        <form
+          className="cx-note-fields"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const inputs = typed();
+            if (inputs && name.trim()) save.mutate(inputs);
+          }}
+        >
+          <label className="cx-field-label">
+            Case name
+            <input className="cx-input" value={name} onChange={(e) => setName(e.target.value)} />
+          </label>
+          <Button type="submit" className="cx-button" isDisabled={!name.trim() || save.isPending}>
+            Save these inputs
+          </Button>
+        </form>
+        {save.isError && <p className="cx-empty">Could not save the case. {save.error.message}</p>}
+        {cases.isError && <p className="cx-empty">Could not load the cases. {cases.error.message}</p>}
+        {cases.data && cases.data.items.length === 0 && (
+          <p className="cx-faint">No cases yet: name the inputs above to keep them.</p>
+        )}
+        {remove.isError && <p className="cx-empty">Could not delete the case. {remove.error.message}</p>}
+        <ul className="cx-rel-list" aria-label="Saved cases">
+          {cases.data?.items.map((c) => {
+            const i = c.inputs as Inputs;
+            return (
+              <li key={c.id} className="cx-run-case">
+                <span className="cx-mono">{c.name}</span>{" "}
+                <Button
+                  className="cx-button"
+                  aria-label={`Load ${c.name}`}
+                  onPress={() =>
+                    setFields({
+                      args: show(i.args),
+                      kwargs: show(i.kwargs),
+                      init_args: show(i.init_args),
+                      init_kwargs: show(i.init_kwargs),
+                    })
+                  }
+                >
+                  Load
+                </Button>
+                <Button
+                  className="cx-button"
+                  aria-label={`Run ${c.name}`}
+                  isDisabled={run.running}
+                  onPress={() => start({ case_id: c.id })}
+                >
+                  Run
+                </Button>
+                {deleting === c.id ? (
+                  <>
+                    <Button className="cx-button" isDisabled={remove.isPending} onPress={() => remove.mutate(c.id)}>
+                      Delete this case
+                    </Button>
+                    <Button className="cx-button" onPress={() => setDeleting(undefined)}>
+                      Keep it
+                    </Button>
+                  </>
+                ) : (
+                  <Button className="cx-button" aria-label={`Delete ${c.name}`} onPress={() => setDeleting(c.id)}>
+                    Delete
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    </section>
+  );
+}

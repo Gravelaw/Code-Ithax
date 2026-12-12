@@ -17,6 +17,7 @@ import { disputedParam, type Filters, isNarrowed, passes, showsSymbol } from "./
 import { History } from "./History.tsx";
 import { OpenInEditor } from "./OpenInEditor.tsx";
 import { References } from "./References.tsx";
+import { RunPanel } from "./RunPanel.tsx";
 
 function EdgeRow({ edge, showKind, onSelect }: { edge: Edge; showKind: boolean; onSelect: (id: string) => void }) {
   return (
@@ -316,6 +317,9 @@ export function SymbolInspector({
   }
   if (!detail.data) return <p className="cx-empty">Loading.</p>;
   const s = detail.data;
+  // A Python function or method can be called on its own (RUN-01, ADR-57); the server refuses one it
+  // cannot reach, such as a function inside another.
+  const runnable = s.lang === "py" && (s.kind === "function" || s.kind === "method");
   return (
     <div className="cx-symbol">
       <p className="cx-faint">
@@ -356,6 +360,11 @@ export function SymbolInspector({
           <Tab id="flows" className="cx-tab">
             Flows
           </Tab>
+          {runnable && (
+            <Tab id="run" className="cx-tab">
+              Run
+            </Tab>
+          )}
           <Tab id="history" className="cx-tab">
             History
           </Tab>
@@ -382,6 +391,11 @@ export function SymbolInspector({
         <TabPanel id="flows">
           <SymbolFlows key={s.id} ws={ws} id={s.id} />
         </TabPanel>
+        {runnable && (
+          <TabPanel id="run">
+            <RunPanel key={s.id} ws={ws} id={s.id} method={s.kind === "method"} />
+          </TabPanel>
+        )}
         <TabPanel id="history">
           <History ws={ws} id={s.id} />
         </TabPanel>
