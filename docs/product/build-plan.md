@@ -193,7 +193,8 @@ combined graph and code view in the browser app (ADPT-06, #97).
    dash-dotted, suspects marked). A break marks frames left out between two steps (`gaps`, TRACE-08), and an error
    from a failing test names the test and run (TRACE-01 web). The Changes screen (HIST-02, -03 web) lists
    the symbols changed since HEAD and shows a symbol's diff between any two versions, across uncommitted
-   renames and moves, and a Hotspots block on Project stats (HIST-05 web) ranks symbols by changes times lines. Next: what the backend serves next.
+   renames and moves, and a Hotspots block on Project stats (HIST-05 web) ranks symbols by changes times lines; the edges added and
+   removed between two versions (HIST-06 web) are listed there too. Next: what the backend serves next.
 
 ## Repository layout
 
