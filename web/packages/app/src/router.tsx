@@ -24,9 +24,12 @@ const explorer = createRoute({
   getParentRoute: () => root,
   path: "/explorer",
   component: ExplorerScreen,
-  // ?symbol=<id> is the selected symbol, so a selection is a deep link.
-  validateSearch: (s: Record<string, unknown>): { symbol?: string } =>
-    typeof s.symbol === "string" ? { symbol: s.symbol } : {},
+  // ?symbol=<id> is the selected symbol, so a selection is a deep link; ?tab= opens one of its inspector
+  // tabs (history, say), for links from an editor.
+  validateSearch: (s: Record<string, unknown>): { symbol?: string; tab?: string } => ({
+    ...(typeof s.symbol === "string" ? { symbol: s.symbol } : {}),
+    ...(typeof s.tab === "string" ? { tab: s.tab } : {}),
+  }),
 });
 const overview = createRoute({ getParentRoute: () => root, path: "/overview", component: OverviewScreen });
 const stats = createRoute({ getParentRoute: () => root, path: "/stats", component: StatsScreen });
