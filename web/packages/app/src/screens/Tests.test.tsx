@@ -355,6 +355,19 @@ describe("Tests screen", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Retry the test run" })).toBeNull());
   });
 
+  it("retries a test's own run from its inspector when it was cancelled", async () => {
+    const user = userEvent.setup();
+    const { posts } = setup(undefined, { jobFails: "cancelled" });
+    await screen.findByRole("region", { name: "tests/test_area.py" });
+    await user.click(screen.getByRole("button", { name: /test_scale/ }));
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    await user.click(within(inspector).getByRole("button", { name: "Run this test" }));
+    await user.click(await within(inspector).findByRole("button", { name: "Retry the test run" }));
+    expect(within(inspector).queryByRole("alert")).toBeNull();
+    await waitFor(() => expect(posts("/jobs/j1/retry")).toHaveLength(1));
+    await waitFor(() => expect(within(inspector).queryByRole("button", { name: "Retry the test run" })).toBeNull());
+  });
+
   it("finds tests, runs all, runs only the failed ones, and runs one from its inspector", async () => {
     const user = userEvent.setup();
     const { posts, seen } = setup();
