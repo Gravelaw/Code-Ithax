@@ -5,7 +5,7 @@ import { ApiError, type components } from "@codeithax/api-client";
 import * as vscode from "vscode";
 import { ConnectError, Connection, type Server } from "./connection.ts";
 import { discoveryPath } from "./discovery.ts";
-import { dotIcon, gutterMarks, symbolPage } from "./gutter.ts";
+import { dotIcon, gutterMarks, type Page, symbolPage } from "./gutter.ts";
 import { hoverMarkdown } from "./hover.ts";
 import { LANGUAGES, type LensInfo, lensSymbols, type Place, symbolLenses } from "./lenses.ts";
 import { listen } from "./live.ts";
@@ -245,6 +245,9 @@ export function activate(context: vscode.ExtensionContext): void {
   // Notes as comment threads (VSC-05): each note of a file on its block's or symbol's first line, read
   // again when the file is shown, after an index pass or save, and when the server says notes changed.
   type NoteComment = vscode.Comment & { noteId: string; ws: string; saved: string; thread?: vscode.CommentThread };
+  function noteOf(thread: vscode.CommentThread): NoteComment | undefined {
+    return thread.comments[0] as NoteComment | undefined;
+  }
   const notesController = vscode.comments.createCommentController("codeithax-notes", "Code-Ithax notes");
   const threads = new Map<string, vscode.CommentThread[]>();
   async function readOutline(uri: vscode.Uri) {
@@ -278,9 +281,16 @@ export function activate(context: vscode.ExtensionContext): void {
           ).data?.items,
       ));
     if (!file || !notes) return; // the server is away: the threads shown stay
-    for (const t of threads.get(uri.toString()) ?? []) t.dispose();
-    const made: vscode.CommentThread[] = [];
+    // A note being edited keeps its thread, and the text typed so far, until it is saved or cancelled.
+    const editing = new Map<string, vscode.CommentThread>();
+    for (const t of threads.get(uri.toString()) ?? []) {
+      const n = noteOf(t);
+      if (n && n.mode === vscode.CommentMode.Editing) editing.set(n.noteId, t);
+      else t.dispose();
+    }
+    const made: vscode.CommentThread[] = [...editing.values()];
     for (const note of notes) {
+      if (editing.has(note.id)) continue;
       const line = noteLine(note, file.symbols);
       if (line === null) continue;
       const comment: NoteComment = {
@@ -304,13 +314,13 @@ export function activate(context: vscode.ExtensionContext): void {
     }
     threads.set(uri.toString(), made);
   }
-  /** Runs a change to a note, then reads the file's notes, marks and lenses again. */
-  async function changeNote(uri: vscode.Uri, work: (client: Server["client"]) => Promise<unknown>): Promise<void> {
-    await ask(work);
+  /** Runs a change to a note, then reads the file's notes, marks and lenses again; true when it was made. */
+  async function changeNote(uri: vscode.Uri, work: (client: Server["client"]) => Promise<unknown>): Promise<boolean> {
+    const done = (await ask(work)) !== null;
     refreshAll();
     await syncNotes(uri);
+    return done;
   }
-  const noteOf = (thread: vscode.CommentThread) => thread.comments[0] as NoteComment | undefined;
   const setMode = (comment: NoteComment, mode: vscode.CommentMode) => {
     comment.mode = mode;
     if (comment.thread) comment.thread.comments = [...comment.thread.comments];
@@ -324,13 +334,14 @@ export function activate(context: vscode.ExtensionContext): void {
         void vscode.window.showInformationMessage("Code-Ithax: a note goes on an indexed symbol; put it inside one.");
         return;
       }
-      reply.thread.dispose();
-      await changeNote(reply.thread.uri, (client) =>
+      const added = await changeNote(reply.thread.uri, (client) =>
         client.POST("/api/v1/ws/{ws}/notes", {
           params: { path: { ws: file.ws } },
           body: { symbol_id: symbol.id, body: reply.text, author: "", tags: [] },
         }),
       );
+      if (added) reply.thread.dispose();
+      else void vscode.window.showInformationMessage("Code-Ithax: the note was not added; its draft is kept.");
     },
     edit: (comment: NoteComment) => setMode(comment, vscode.CommentMode.Editing),
     cancel: (comment: NoteComment) => {
@@ -400,7 +411,7 @@ export function activate(context: vscode.ExtensionContext): void {
   }
 
   /** Opens the browser app's page for the symbol at the cursor (until panels come, VSC-06). */
-  async function openPage(view: "graph" | "changes" | "impact"): Promise<void> {
+  async function openPage(view: Page): Promise<void> {
     const outcome = await ask(async (client, server) => {
       const found = await symbolAtCursor(client);
       if (!found) return { say: "put the cursor in an indexed symbol first." };
@@ -620,7 +631,7 @@ export function activate(context: vscode.ExtensionContext): void {
       shownError = "";
       refreshAll();
     }),
-    ...(["graph", "changes", "impact"] as const).map((view) =>
+    ...(["graph", "history", "changes", "impact"] as const).map((view) =>
       vscode.commands.registerCommand(`codeithax.show.${view}`, () => openPage(view)),
     ),
     vscode.commands.registerCommand("codeithax.runTests", runTests),

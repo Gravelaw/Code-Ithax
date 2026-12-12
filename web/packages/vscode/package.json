@@ -41,6 +41,11 @@
         "category": "Code-Ithax"
       },
       {
+        "command": "codeithax.show.history",
+        "title": "Show history",
+        "category": "Code-Ithax"
+      },
+      {
         "command": "codeithax.show.changes",
         "title": "Show changes since the last commit",
         "category": "Code-Ithax"
@@ -144,12 +149,16 @@
           "group": "codeithax@1"
         },
         {
-          "command": "codeithax.show.changes",
+          "command": "codeithax.show.history",
           "group": "codeithax@2"
         },
         {
-          "command": "codeithax.show.impact",
+          "command": "codeithax.show.changes",
           "group": "codeithax@3"
+        },
+        {
+          "command": "codeithax.show.impact",
+          "group": "codeithax@4"
         }
       ],
       "commandPalette": [

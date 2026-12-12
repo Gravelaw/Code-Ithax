@@ -66,6 +66,7 @@ const note = (id: string, symbol: string, status: string, extra: Record<string, 
 });
 let notes = [note("n1", "area", "open", { tags: ["units"] })];
 let noteCalls: [string, string, unknown][] = [];
+let refuseNotes = false;
 
 /** A server whose workspace holds pkg/m.py: module m, function f (called from pkg/a.py:9), class C.area. */
 function server(url: URL, request: Request): Response | Promise<Response> {
@@ -101,6 +102,8 @@ function server(url: URL, request: Request): Response | Promise<Response> {
         items: [sym("m", "module", 1, [sym("f", "function", 3), sym("C", "class", 8, [sym("area", "method", 9)])])],
       });
     case "/api/v1/ws/w1/notes": {
+      if (request.method === "POST" && refuseNotes)
+        return json({ status: 404, code: "not_found", detail: "no such symbol" }, 404);
       if (request.method === "POST")
         return request.json().then((body) => {
           noteCalls.push(["POST", "", body]);
@@ -204,6 +207,7 @@ beforeEach(async () => {
   untrusted = false;
   notes = [note("n1", "area", "open", { tags: ["units"] })];
   noteCalls = [];
+  refuseNotes = false;
   staleRunAt = null;
   deselected = [];
   onJobPoll = null;
@@ -400,9 +404,11 @@ describe("the extension", () => {
       "tok",
       "/explorer?symbol=f",
     ]);
+    await fake.commands.get("codeithax.show.history")?.();
+    expect(new URL(fake.opened[1] ?? "").searchParams.get("next")).toBe("/explorer?symbol=f&tab=history");
     fake.active = undefined;
     await fake.commands.get("codeithax.show.impact")?.();
-    expect(fake.opened).toHaveLength(1);
+    expect(fake.opened).toHaveLength(2);
     expect(fake.infos).toEqual(["Code-Ithax: put the cursor in an indexed symbol first."]);
   });
 
@@ -605,6 +611,28 @@ describe("the extension", () => {
     ]);
     // Each change reads the file's notes again: the old threads go, new ones come.
     expect(thread.disposed).toBe(true);
+  });
+
+  it("keeps a note being edited, and a refused new note's draft, when notes are read again", async () => {
+    await serverRuns();
+    fake.editors = [new FakeEditor(doc("/proj/pkg/m.py"), { active: new Position(0, 0) })];
+    activate({ subscriptions: [] } as never);
+    await vi.waitFor(() => expect(live()).toHaveLength(1));
+    const run = (name: string, arg: unknown) => (fake.commands.get(name) as unknown as (a: unknown) => unknown)(arg);
+    const thread = live()[0] as FakeThread;
+    const comment = thread.comments[0] as FakeThread["comments"][number];
+    run("codeithax.notes.edit", comment);
+    comment.body = "half typed";
+    notes.push(note("n2", "f", "open"));
+    // Adding a note on a symbol the server no longer has is refused: the draft stays.
+    const draft = new FakeThread(Uri.file("/proj/pkg/m.py"), new Range(3, 0, 3, 0), []);
+    refuseNotes = true;
+    await run("codeithax.notes.add", { thread: draft, text: "why?" });
+    expect([draft.disposed, fake.infos]).toEqual([false, ["Code-Ithax: the note was not added; its draft is kept."]]);
+    // The read that followed kept the note being edited and showed the new one.
+    expect(thread.disposed).toBe(false);
+    expect(comment.body).toBe("half typed");
+    expect(live().map((t) => t.comments[0]?.noteId)).toEqual(["n1", "n2"]);
   });
 
   it("reads notes, marks and lenses again when the server says notes changed", async () => {

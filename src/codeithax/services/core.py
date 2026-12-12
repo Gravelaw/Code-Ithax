@@ -1163,6 +1163,7 @@ class Services:
                 ws.store.log_agent_activity(client, "add_note", json.dumps(args, sort_keys=True), f"not added: {why}")
                 raise
             notes_share.export(ws, note["id"])  # after the note exists: never gives the approval back
+        self.bus.publish("note.updated", ws.id, notes=[note["id"]])
         how = f" with approval {go.approval_id}" if go.approval_id else ""
         ws.store.log_agent_activity(client, "add_note", json.dumps(args, sort_keys=True), f"note {note['id']}{how}")
         return {"state": "added", "note": note}
@@ -1354,6 +1355,7 @@ class Services:
         with ws.notes_lock:
             note = notes.add(ws, symbol_id, body, tags or [], author, author_kind)
             notes_share.export(ws, note["id"])
+        self.bus.publish("note.updated", ws.id, notes=[note["id"]])  # open editors show it (VSC-05)
         return note
 
     def symbol_blocks(self, wid: str, symbol_id: str) -> dict[str, Any]:
@@ -1377,6 +1379,8 @@ class Services:
             notes_share.export(ws, note_id)
         if symbol_id is not None:
             self.bus.publish("note.anchor_changed", ws.id, notes=[note_id])
+        else:
+            self.bus.publish("note.updated", ws.id, notes=[note_id])
         return note
 
     def delete_note(self, wid: str, note_id: str) -> None:
@@ -1384,6 +1388,7 @@ class Services:
         with ws.notes_lock:
             notes.delete(ws, note_id)
             notes_share.export(ws, note_id)  # removes its file
+        self.bus.publish("note.deleted", ws.id, notes=[note_id])
 
     def notes_sharing(self, wid: str) -> dict[str, Any]:
         """Whether notes are shared through git as `.codeithax/notes/<id>.json` files (NOTE-04, ADR-46)."""

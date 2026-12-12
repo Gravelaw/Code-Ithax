@@ -2119,7 +2119,12 @@ history is slow, so it cannot be redone on every request, and it must not run th
   deleted (after a modal confirmation) through the notes API, with no replies, since a note is one
   text. Threads are read again when the file is shown or saved, after an index pass, after each change
   the extension makes, and on the server's `note.*`, `index.updated` and `tests.result` events, which
-  also repaint marks and lenses (once for a burst). Events come over `/api/v1/events` (ADR-19), opened
+  also repaint marks and lenses (once for a burst). So that others' changes arrive, the server now
+  publishes `note.updated` for each note added (by REST or an agent), edited or resolved or reopened,
+  and `note.deleted` for each note deleted, besides the existing move, re-anchoring and sharing
+  events. A note being edited keeps its thread and the text typed across a read, and a new note the
+  server refuses keeps its draft. Show history opens the Explorer's History tab
+  (`/explorer?symbol=…&tab=history`). Events come over `/api/v1/events` (ADR-19), opened
   only to a server the extension is already connected to (never starting one), signed in with the
   token in an `Authorization` header (Node's WebSocket takes headers; no Origin is sent, as for other
   local clients), and opened again 5 s after it closes; a `hello` after a reconnect reads everything
