@@ -1,5 +1,5 @@
 """Which files the index leaves out: built-in folders, dot folders, a block run's scratch tests,
-`.gitignore` files at any depth and the root `.codeithaxignore`."""
+`.gitignore` files at any depth, the root `.codeithaxignore` and the workspace's skip setting (ADR-71)."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Any
 
 import pathspec
+
+from codeithax.core.ws_settings import load_skip
 
 ALWAYS_SKIP = frozenset(
     {
@@ -54,6 +56,8 @@ class IgnoreRules:
                     lines += f.read_text("utf-8", "replace").splitlines()
                 except OSError:
                     continue
+            if folder == "":
+                lines += load_skip(self.root)  # the user's skip setting (ADR-71), after the files: it wins
             self._specs[folder] = pathspec.GitIgnoreSpec.from_lines(lines) if lines else None
         return self._specs[folder]
 

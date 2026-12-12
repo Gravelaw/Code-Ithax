@@ -17,6 +17,7 @@ from typing import Any, Protocol
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.events import EventBus
 from codeithax.core.ids import SymbolIdError, make_id
+from codeithax.core.ws_settings import load_test_timeout
 from codeithax.index.indexer import content_hash
 from codeithax.lang.base import CoverageData, RunOptions, SubProject, TestCase, TestResult
 from codeithax.runner.jobs import JobContext, JobFailed
@@ -202,7 +203,7 @@ def run(ws: Workspace, ctx: JobContext, bus: EventBus, test_ids: list[str] | Non
     started, counts, done = now(), dict.fromkeys(LAST[:4], 0), 0
     code_rev = ws.store.code_rev()  # the code these results are on (ADR-40)
     errors: dict[str, str] = {"build": built} if built and test_ids is None else {}
-    opts = RunOptions(timeout_s=3600, cancelled=ctx.cancelled)
+    opts = RunOptions(timeout_s=load_test_timeout(ws.root), cancelled=ctx.cancelled)
     failures: list[tuple[str, str | None, str]] = []  # (test ID, message, stack) of each failing test
 
     def record(test_id: str, status: str, ms: int, message: str | None, stack: str | None) -> None:
@@ -317,7 +318,7 @@ def coverage(ws: Workspace, ctx: JobContext, test_ids: list[str] | None) -> dict
         }
         if not plan and known[PYTEST] is None and not built:
             raise JobFailed(NO_PYTHON, "environment")
-    opts = RunOptions(timeout_s=3600, cancelled=ctx.cancelled)
+    opts = RunOptions(timeout_s=load_test_timeout(ws.root), cancelled=ctx.cancelled)
     errors: dict[str, str] = {"build": built} if built else {}
     measured = links = calls = 0
     executable: dict[str, set[int]] = {}  # statement lines per file, joined across this job's frameworks

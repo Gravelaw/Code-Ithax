@@ -244,9 +244,24 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
     async def open_ws(body: OpenWorkspace) -> dict[str, Any]:
         return await call(services.open_workspace, Path(body.root).expanduser())
 
-    @app.get("/api/v1/ws/{ws}", response_model=m.WorkspaceOut)
+    @app.get("/api/v1/ws/{ws}", response_model=m.WorkspaceDetailOut)
     async def get_ws(ws: str) -> dict[str, Any]:
         return await call(services.workspace, ws)
+
+    @app.delete("/api/v1/ws/{ws}", status_code=204)
+    async def forget_ws(ws: str, purge: bool = False) -> Response:
+        """Close the workspace and delete its index; with purge, its notes, test runs and settings too (ADR-71)."""
+        await call(services.forget_workspace, ws, purge)
+        return Response(status_code=204)
+
+    @app.get("/api/v1/ws/{ws}/settings", response_model=m.WorkspaceSettingsOut)
+    async def get_ws_settings(ws: str) -> dict[str, Any]:
+        return await call(services.workspace_settings, ws)
+
+    @app.put("/api/v1/ws/{ws}/settings", response_model=m.WorkspaceSettingsOut)
+    async def put_ws_settings(ws: str, body: m.WorkspaceSettingsIn) -> dict[str, Any]:
+        """Set skip patterns (a full index pass follows) and the test run time limit; commands stay CLI-only."""
+        return await call(services.put_workspace_settings, ws, body.skip, body.test_run_timeout_s)
 
     @app.post("/api/v1/ws/{ws}/index")
     async def index(ws: str, started_by: str = "user") -> dict[str, Any]:

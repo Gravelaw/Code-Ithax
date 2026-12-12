@@ -188,6 +188,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
     with the #236 minors.
 17. In review: a JavaScript or TypeScript case exported as a Vitest or Jest test (RUN-02, ADR-64
     addendum), with the #239 minors. Next: linking C++ blocks against the project's built target.
+18. In review: the workspace settings page's API (WS-01, WS-02, ADR-71): more detail on `GET /ws/{ws}`,
+    `DELETE /ws/{ws}` (keeps `state.db` unless `purge`), `GET|PUT /ws/{ws}/settings` (skip patterns,
+    test run time limit; commands stay CLI-only). Next: PR 259's SCIP minors, on-demand LSP lookup.
 
 **Phase 5 and 6 lane** (parallel to the others; tasks that need neither Phase 4's block runner nor the ui-core views)
 
