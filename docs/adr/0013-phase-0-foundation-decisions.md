@@ -2525,7 +2525,9 @@ history is slow, so it cannot be redone on every request, and it must not run th
     `error_id`) as a raise is. When the sanitized build fails (no sanitizer runtime for the compiler) or
     its run shows no report, the first answer stands with `sanitized` false.
 - Consequences: a crash points at the line and symbol of the block's code that caused it, and joins the
-  project's traced errors. It costs one more build and run, for crashes only. Ruled out, for now:
+  project's traced errors. It costs one more build and run, for crashes only, and the block's code runs
+  twice: what it did before the crash (files written, requests sent) is done again by the sanitized
+  run (#249 review). Ruled out, for now:
   memory errors that do not crash an unsanitized run (they are only found if they crash; running every
   block sanitized doubles each build), sanitizers on Windows and MSVC, MemorySanitizer and
   ThreadSanitizer, and stack traces for exceptions that are raised (`raised` keeps type and `what()`).

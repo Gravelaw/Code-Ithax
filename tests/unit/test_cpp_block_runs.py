@@ -408,6 +408,7 @@ def _cmake_project(root: Path, generator: str = "Ninja") -> None:
     (root / "src" / "calc.cpp").write_text(
         "int helper(int);\nint ext_bonus();\nint calc(int x) { return helper(x) * 2 + ext_bonus(); }\n"
         "int with_hook(int);\nint via_hook(int x) { return with_hook(x); }\n"
+        "int crash_after(int x) {\n  volatile int* p = nullptr;\n  return helper(x) + *p;\n}\n"
     )
     (root / "src" / "main.cpp").write_text("int calc(int);\nint main() { return calc(1) == 104 ? 0 : 1; }\n")
     # a library from outside the project: in the target's link.txt, not in the compilation database
@@ -440,6 +441,14 @@ def test_a_block_that_calls_other_files_links_the_projects_code(
     assert got["linked"] == 5  # main.cpp's, hooks.cpp's, core.cpp's and the fake's two; calc.cpp's is the stub's
     hooked = _run(services, wid, _id(services, wid, "via_hook", path="calc.cpp"), inputs={"args": [1]})
     assert hooked["status"] == "returned" and hooked["value"]["json"] == 6, hooked.get("build")
+    # #249 review: a crash in a block that links the project's code is sanitized with that code linked
+    crash_id = _id(services, wid, "crash_after", path="calc.cpp")
+    crashed = _run(services, wid, crash_id, inputs={"args": [1]})
+    assert crashed["status"] == "crashed" and crashed["linked"] == 5, crashed
+    assert crashed["sanitized"] or sys.platform != "linux", crashed
+    if crashed["sanitized"]:
+        frames = services.get_error(wid, crashed["error"]["error_id"])["frames"]
+        assert frames[-1]["symbol_id"] == crash_id, frames
     # the build runs first, so a changed file in another target is what the block calls
     (root / "src" / "core.cpp").write_text(CORE.replace("x + 1;", "x + 10;"))
     again = _run(services, wid, _id(services, wid, "calc", path="calc.cpp"), inputs={"args": [3]})
@@ -619,3 +628,33 @@ def test_sanitizer_reports_lose_the_stub_frames_and_a_failed_sanitized_build_kee
         monkeypatch.setattr(blocks_service, "run_cpp_block", lambda *a, again=again, **k: again)
         got = blocks_service._sanitized(ws, ctx, None, None, crash)  # type: ignore[arg-type]
         assert got == {**crash, "sanitized": False}, got
+
+
+def test_a_stopped_crash_is_not_run_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#249 review: after a stop, a crash is not built and run again with the sanitizers (ADR-68)."""
+    from codeithax.services import blocks as blocks_service
+
+    calls: list[bool] = []
+
+    def run(*a: Any, sanitize: bool = False, **k: Any) -> dict[str, Any]:
+        calls.append(sanitize)
+        return {"status": "crashed", "stdout": "", "stderr": "", "duration_ms": 1, "exit_code": -11}
+
+    monkeypatch.setattr(blocks_service, "run_cpp_block", run)
+    root = tmp_path / "p"
+    (root / "src").mkdir(parents=True)
+    (root / "src" / "a.cpp").write_text("int f() { return *(volatile int*)0; }\n")
+    set_trusted(root, True)
+    s = Services(workers=1)
+    try:
+        wid = _open(s, root)
+        job = s.start_block_run(wid, _id(s, wid, "f"))["job_id"]
+        s.jobs.wait(job, timeout=60)
+        assert s.job_status(wid, job)["result"]["sanitized"] is False or sys.platform == "win32"
+        assert calls == ([False, True] if sys.platform != "win32" else [False])
+        calls.clear()
+        ctx = type("Ctx", (), {"cancelled": lambda self: True, "progress": lambda self, *a: None})()
+        got = blocks_service.run(s.workspaces.get(wid), ctx, _id(s, wid, "f"), {}, Limits())  # type: ignore[arg-type]
+        assert calls == [False] and "sanitized" not in got, got
+    finally:
+        s.close()
