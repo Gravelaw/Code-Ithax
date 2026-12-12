@@ -148,6 +148,9 @@ export class Connection {
     const mine = held !== null;
     try {
       if (mine) {
+        // Another window may have started a server and given the lock up after this one's probe.
+        const late = await this.probe(2000);
+        if (late) return late;
         try {
           await this.opts.start(program, [...first, ...HEADLESS]);
         } catch (e) {

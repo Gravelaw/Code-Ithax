@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -120,14 +121,34 @@ describe("Connection", () => {
     const old = new Date(Date.now() - 60_000);
     await utimes(join(dir, "server.start.lock"), old, old);
     const { fetch } = fakeServer();
-    const start = vi.fn(async () => {});
-    let ticks = 0;
+    // The server comes up only if started, and some 50 ms (five real 10 ms waits) later, well after
+    // the other window's lock calls are done: two windows that both took the lock would both start,
+    // and a window that took it late (after the other's start and release) finds the server on its
+    // second look and starts none.
+    let ticks = -1;
+    const start = vi.fn(async () => {
+      if (ticks < 0) ticks = 0;
+    });
     const sleep = async () => {
-      if (++ticks === 6) await running();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      if (ticks >= 0 && ++ticks === 5) await running();
     };
     const opts = { discoveryFile: file, startCommand: () => ["codeithax"], start, fetch, sleep };
     await Promise.all([new Connection(opts).connect(), new Connection(opts).connect()]);
     expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not start a server that another window started after the first look", async () => {
+    const { fetch } = fakeServer();
+    const start = vi.fn(async () => {});
+    // The other window starts its server and gives the lock up between this one's probe and lock.
+    const startCommand = () => {
+      writeFileSync(file, JSON.stringify({ pid: 1, port: 5123, token: "tok", version: "0.9" }));
+      return ["codeithax"];
+    };
+    const c = new Connection({ discoveryFile: file, startCommand, start, fetch, alive: () => false });
+    expect((await c.connect()).port).toBe(5123);
+    expect(start).not.toHaveBeenCalled();
   });
 
   it("ignores a discovery file left by a server that is gone", async () => {

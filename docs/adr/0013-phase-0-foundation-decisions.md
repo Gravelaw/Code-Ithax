@@ -2082,7 +2082,9 @@ history is slow, so it cannot be redone on every request, and it must not run th
   that was read (else it is put back, never over a newer lock, and the taker waits). The starter gives
   the lock up when its wait ends, whether a server answered or not. A window that cannot take the
   lock waits for the discovery file and never starts a server itself; if the starter fails, the next
-  request tries again. One race is left: while a taker has a fresh lock aside, a third window can
+  request tries again. A window that takes the lock looks for a server once more before starting
+  one, since another window may have started one and given the lock up after this one's first
+  look. One race is left: while a taker has a fresh lock aside, a third window can
   create its own lock, and the fresh lock's starter then loses it while still starting; that needs
   three windows within milliseconds, and the cost is one extra server that finds the port taken.
   Gutter marks (VSC-03), per open editor, on opening and after every index pass,
