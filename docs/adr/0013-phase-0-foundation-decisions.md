@@ -1538,8 +1538,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
   or by a `./` path, is counted as library unless an indexed file has its name. lldb prints a bare file name (`b.cpp`): for every language a bare name now
   maps to the one indexed file of that name, and to none when two share it. This replaces "guessing a
   frame's file by its name alone" in the consequences above for that one case: the name must be
-  unique in the index. Errors from these reports have `lang` `cpp`. Not yet: demangling with
-  llvm-cxxfilt, sanitizer frames whose paths hold spaces, Windows debuggers (WinDbg, Visual Studio).
+  unique in the index. Errors from these reports have `lang` `cpp`. Not yet: sanitizer frames
+  whose paths hold spaces, Windows debuggers (WinDbg, Visual Studio); demangling: addendum 5.
 - Addendum 3 (errors from failing tests, TRACE-01): a test run stores the error of each failing test
   whose result carries a stack, with source `test` and the test's ID and the run's job ID (`errors.test_id`
   and `run_id`, state.db version 15; a repeat takes the latest test and run). A pytest result's stack is
@@ -1568,6 +1568,17 @@ history is slow, so it cannot be redone on every request, and it must not run th
   failures of one test run. Rules out: index maps (`sections`), maps fetched over the network, a map found by
   name only (`x.js.map` with no comment), and maps for a trace from another machine whose compiled files
   are not in this workspace.
+- Addendum 5 (2026-12-12, demangling): a C++ frame whose name is an Itanium ABI mangled symbol
+  (`_Z...`, which gdb prints with `set print demangle off` and some tools print when no symbolizer ran)
+  is read for its function name by `errors/demangle.py`: the last component of the name, a constructor
+  as its class and a destructor as `~` and its class; scopes, template arguments and parameter types
+  are skipped; every construct that ends with `E` (template arguments, nested and local names,
+  argument packs, literals, closures) is counted, so an inner one never ends an outer one. It is
+  written from the ABI's grammar and runs no program (no `c++filt` or
+  `llvm-cxxfilt`, so nothing outside the process and nothing to trust). Operators, local entities
+  (`_ZZ`), special names (`_ZT...`) and anything it cannot follow keep the name as printed. Rules out:
+  printing full demangled signatures, and MSVC mangling (`?f@@...`), which Windows debuggers are not
+  read yet anyway.
 
 ## ADR-51 Entry points are index facts; execution flows are walked over call edges on request
 

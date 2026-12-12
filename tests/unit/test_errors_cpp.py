@@ -222,7 +222,8 @@ def test_debugger_backtraces_give_signal_frames_and_names() -> None:
         ("shop::Box<int>::operator<(shop::Box<int> const&) const", "operator<"),
         ("std::vector<int>::push_back<int>", "push_back"),
         ("_start + 37", "_start"),
-        ("_ZN4shop5priceEi", "_ZN4shop5priceEi"),
+        ("_ZN4shop5priceEi", "price"),  # mangled: read for its name (ADR-50 addendum 5)
+        ("_ZN4shopplERKNS_4CartES2_", "_ZN4shopplERKNS_4CartES2_"),  # an operator is kept as printed
     ],
 )
 def test_names_lose_scope_templates_and_parameters(raw: str, name: str) -> None:
@@ -394,3 +395,60 @@ def test_cpp_library_rule_is_not_applied_to_other_languages(tmp_path: Path, serv
     js = "TypeError: t\n    at go (internal/run.ts:3:1)\n"
     for text in (py, js):
         assert [f["state"] for f in services.trace_error(wid, text)["frames"]] == ["unmapped"]
+
+
+# gdb 15 with "set print demangle off" and "set print asm-demangle off", GCC 13 -g -O0
+GDB_MANGLED = """\
+Program received signal SIGSEGV, Segmentation fault.
+0x0000555555555397 in _ZN4shop4Cart5totalERKSt6vectorIiSaIiEEPi (this=0x7fffffffa5e7, v=std::vector of length 1, capacity 1 = {...}, p=0x0) at crash.cpp:4
+4\t  int total(const std::vector<int>& v, int* p) { return v.at(0) + *p; }
+#0  0x0000555555555397 in _ZN4shop4Cart5totalERKSt6vectorIiSaIiEEPi (this=0x7fffffffa5e7, v=std::vector of length 1, capacity 1 = {...}, p=0x0) at crash.cpp:4
+#1  0x00005555555552c0 in _ZN4shop8checkoutEPi (p=0x0) at crash.cpp:9
+#2  0x0000555555555364 in main () at crash.cpp:12
+"""
+
+
+def test_mangled_frame_names_are_read_for_their_function() -> None:
+    got = cpp.parse(GDB_MANGLED)
+    assert got is not None
+    assert [(f.file, f.line, f.name) for f in got.frames] == [
+        ("crash.cpp", 12, "main"),
+        ("crash.cpp", 9, "checkout"),
+        ("crash.cpp", 4, "total"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("mangled", "name"),  # c++filt (GNU binutils 2.42) gives each the full name ending in this one
+    [
+        ("_Z3fooi", "foo"),
+        ("_ZN4shop4CartC2Ev", "Cart"),
+        ("_ZN4shop4CartD1Ev", "~Cart"),
+        ("_ZNK3geo3Vec6lengthEv", "length"),
+        ("_ZN3geo4areaIdEET_S1_", "area"),
+        ("_Z3maxIiET_S0_S0_", "max"),
+        ("_ZNSt6vectorIiSaIiEE9push_backERKi", "push_back"),
+        ("_ZL6helperv", "helper"),
+        ("_Z3fooi.cold", "foo"),
+        ("_ZN5shape4areaB5cxx11Ev", "area"),
+        ("_ZNKSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE4sizeEv", "size"),
+        ("_ZNSt5tupleIJiN3app4ItemEEE4swapERS2_", "swap"),  # #214 review: an argument pack in the scope
+        ("_ZN1a1bIJiiEE1cEv", "c"),
+        ("_ZN3app3runIZ4mainE1sEEvv", "run"),  # a local type as a template argument
+        ("_ZN1a1bIZ1fvE1sE1cEv", "c"),
+        ("_ZN4shop4Cart2atILi7EEEiv", "at"),  # integer and bool template arguments
+        ("_ZNSt5arrayIiLm3EE4fillERKi", "fill"),
+        ("_ZN1a1bILb1EE1cEv", "c"),
+        ("_ZNKSt14default_deleteIZ3usevE5LocalEclEPS0_", None),  # an operator, after a local type
+        ("_ZZ4mainE1x", None),  # a local entity
+        ("_ZTV3Foo", None),  # a vtable, no function
+        ("_ZN3fooplERKS_", None),  # an operator
+        ("_ZN3foo", None),  # cut short
+        ("_Z99x", None),  # a length past the end
+        ("main", None),
+    ],
+)
+def test_demangle_reads_the_function_name(mangled: str, name: str | None) -> None:
+    from codeithax.errors.demangle import function_name
+
+    assert function_name(mangled) == name
