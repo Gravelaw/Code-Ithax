@@ -304,6 +304,8 @@ describe("index pass", () => {
       ["clusters", "w1"],
       // Bookmarks may follow their code or lose it in a pass (ADPT-08).
       ["bookmarks", "w1", {}],
+      // The Workspaces inspector's counts and index time.
+      ["workspace", "w1"],
       // A symbol's inner blocks are read from its file now (ADR-49).
       ["symbol-blocks", "w1", "py:a.py:f"],
       // What a change affects is worked out from the index (ADPT-03).

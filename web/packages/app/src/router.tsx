@@ -8,6 +8,7 @@ import { IndexStatusScreen } from "@codeithax/ui-core/views/IndexStatus.tsx";
 import { JobsScreen } from "@codeithax/ui-core/views/Jobs.tsx";
 import { NotesScreen } from "@codeithax/ui-core/views/Notes.tsx";
 import { OverviewScreen } from "@codeithax/ui-core/views/Overview.tsx";
+import { ReadingScreen } from "@codeithax/ui-core/views/Reading.tsx";
 import { SettingsScreen } from "@codeithax/ui-core/views/Settings.tsx";
 import { StatsScreen } from "@codeithax/ui-core/views/Stats.tsx";
 import { TestsScreen } from "@codeithax/ui-core/views/Tests.tsx";
@@ -115,6 +116,14 @@ const workspaces = createRoute({
   // ?ws=<id> is the workspace shown in the inspector.
   validateSearch: (s: Record<string, unknown>): { ws?: string } => (typeof s.ws === "string" ? { ws: s.ws } : {}),
 });
+const read = createRoute({
+  getParentRoute: () => root,
+  path: "/read",
+  component: ReadingScreen,
+  // ?symbol=<id> is the symbol read; the shell's chrome is hidden here.
+  validateSearch: (s: Record<string, unknown>): { symbol?: string } =>
+    typeof s.symbol === "string" ? { symbol: s.symbol } : {},
+});
 const settings = createRoute({ getParentRoute: () => root, path: "/settings", component: SettingsScreen });
 
 export const routeTree = root.addChildren([
@@ -133,6 +142,7 @@ export const routeTree = root.addChildren([
   jobs,
   workspaces,
   settings,
+  read,
 ]);
 
 export function makeRouter(history?: RouterHistory) {

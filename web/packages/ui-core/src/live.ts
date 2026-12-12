@@ -145,6 +145,8 @@ export function applyEvent(
       "symbol",
       "search",
       "workspaces",
+      // The Workspaces inspector's counts, size and index time.
+      "workspace",
       "stats",
       "stats-trend",
       "stats-health",

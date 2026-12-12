@@ -45,9 +45,20 @@ const DETAIL = {
 type Seen = { method: string; url: URL; body?: unknown };
 
 /** The app with two workspaces; `remove` is how DELETE /ws/w1 answers, `put` how PUT /settings does. */
-function setup(path: string, opts: { remove?: 204 | 409 | "left"; put?: 200 | 400; indexFails?: boolean } = {}) {
+function setup(
+  path: string,
+  opts: {
+    remove?: 204 | 409 | "left";
+    put?: 200 | 400;
+    indexFails?: boolean;
+    empty?: boolean;
+    listFails?: boolean;
+    listHangs?: boolean;
+  } = {},
+) {
   const seen: Seen[] = [];
   let list = [W1, W2];
+  let reindexed = false;
   let settings = {
     skip: ["build/"],
     test_run_timeout_s: 3600,
@@ -56,6 +67,8 @@ function setup(path: string, opts: { remove?: 204 | 409 | "left"; put?: 200 | 40
   };
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
+    // A list that never answers: the screen waits.
+    if (opts.listHangs && url.pathname === "/api/v1/ws") return new Promise<Response>(() => {});
     const text = await req.clone().text();
     const body = text ? JSON.parse(text) : undefined;
     seen.push({ method: req.method, url, body });
@@ -64,14 +77,21 @@ function setup(path: string, opts: { remove?: 204 | 409 | "left"; put?: 200 | 40
       if (p === "/api/v1/hello") return [200, { version: "0.1.0" }];
       if (p === "/api/v1/ws" && req.method === "POST")
         return [200, { ...W2, id: "w3", name: "new", root: String((body as { root: string }).root) }];
-      if (p === "/api/v1/ws") return [200, list];
+      if (p === "/api/v1/ws")
+        return opts.listFails ? [500, { status: 500, title: "boom" }] : [200, opts.empty ? [] : list];
       if (p === "/api/v1/ws/w1" && req.method === "DELETE") {
         if (opts.remove === 409) return [409, { status: 409, detail: "a job did not stop" }];
         list = list.filter((w) => w.id !== "w1");
         if (opts.remove === "left") return [409, { status: 409, left: ["state.db"] }];
         return [204, null];
       }
-      if (p === "/api/v1/ws/w1") return [200, DETAIL];
+      if (p === "/api/v1/ws/w1")
+        return [
+          200,
+          reindexed
+            ? { ...DETAIL, indexed_at: "2026-12-12T00:00:00Z", counts: { files: 2500, symbols: 32000 } }
+            : DETAIL,
+        ];
       if (p === "/api/v1/ws/w2")
         return [200, { ...DETAIL, ...W2, git_branch: null, subprojects: [], precise: { jedi: false, scip_at: null } }];
       if (p === "/api/v1/ws/w1/settings" && req.method === "PUT") {
@@ -81,6 +101,7 @@ function setup(path: string, opts: { remove?: 204 | 409 | "left"; put?: 200 | 40
       }
       if (p === "/api/v1/ws/w1/settings") return [200, settings];
       if (p === "/api/v1/settings/editor") return [200, { command: ["code", "--goto", "{path}:{line}"] }];
+      if (p.endsWith("/index") && !opts.indexFails) reindexed = true;
       if (p.endsWith("/index"))
         return opts.indexFails ? [409, { status: 409, detail: "a pass is running" }] : [200, { job_id: "j1" }];
       return [200, { items: [], total: 0, counts: {} }];
@@ -187,6 +208,15 @@ describe("Workspaces screen", () => {
     expect(seen.some((s) => s.method === "POST" && s.url.pathname === "/api/v1/ws/w3/index")).toBe(true);
   });
 
+  it("reads the facts again after Re-index until the index time moves on", async () => {
+    const user = userEvent.setup();
+    setup("/workspaces?ws=w1");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await within(inspector).findByText("2,418");
+    await user.click(within(inspector).getByRole("button", { name: "Re-index" }));
+    expect(await within(inspector).findByText("2,500", {}, { timeout: 4000 })).toBeTruthy();
+  });
+
   it("adds a folder even when its index pass does not start, and says so", async () => {
     const user = userEvent.setup();
     const { history } = setup("/workspaces", { indexFails: true });
@@ -251,6 +281,23 @@ describe("Settings screen", () => {
     expect(screen.getByText(/The default: CMake configures/)).toBeTruthy();
     expect(screen.getByText("codeithax build set -- CMD")).toBeTruthy();
     expect(screen.getByText("code --goto {path}:{line}")).toBeTruthy();
+  });
+
+  it("says no workspace is open only once the list has loaded empty", async () => {
+    setup("/settings", { empty: true });
+    expect(await screen.findByText("No workspace is open, so there are no workspace settings to set.")).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "Skip, one per line" })).toBeNull();
+  });
+
+  it("says it is loading while the workspace list has not answered", async () => {
+    setup("/settings", { listHangs: true });
+    expect(await screen.findByText("Loading the workspace.")).toBeTruthy();
+  });
+
+  it("says when the workspace list could not load, not that none is open", async () => {
+    setup("/settings", { listFails: true });
+    expect(await screen.findByText("Could not load the workspaces, so their settings are not shown.")).toBeTruthy();
+    expect(screen.queryByText(/No workspace is open/)).toBeNull();
   });
 
   it("says why a value was refused, and discards changes", async () => {
