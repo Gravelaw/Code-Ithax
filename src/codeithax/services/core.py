@@ -231,14 +231,14 @@ class Services:
         if marks:
             self.bus.publish("bookmark.anchor_changed", ws.id, bookmarks=marks)
 
-    def start_precise(self, wid: str, started_by: str = "user") -> dict[str, Any]:
+    def start_precise(self, wid: str, started_by: str = "user", fresh_only: bool = False) -> dict[str, Any]:
         """Upgrade every Python file's call edges with Jedi, as a background job (IDX-07)."""
         if started_by not in {"user", "agent"}:
             raise CodeIthaxError("bad_request", "started_by must be user or agent")
         ws = self.workspaces.get(wid)
         if not self._precise_allowed(ws):
             ws.require_trust("The Jedi upgrade (this workspace overlaps the server's own import path)")
-        return {"job_id": self._submit_precise(ws, None, started_by)}
+        return {"job_id": self._submit_precise(ws, None, started_by, fresh_only)}
 
     @staticmethod
     def _precise_allowed(ws: Workspace) -> bool:
@@ -246,7 +246,11 @@ class Services:
         that path needs trust first (ADR-18); any other workspace is only read."""
         return ws.trusted or safe_for(ws.root)
 
-    def _submit_precise(self, ws: Workspace, paths: list[str] | None, started_by: str) -> str:
+    def _submit_precise(self, ws: Workspace, paths: list[str] | None, started_by: str, fresh_only: bool = False) -> str:
+        """Queue the precise upgrade of ``paths`` (None: every file) onto the precise job that is queued or
+        running, or start one. With ``fresh_only`` (a retry, ADR-62), a live job is ``conflict`` and is
+        handed nothing: the check and the queueing are one hold of the lock."""
+
         def run(ctx: JobContext) -> dict[str, Any]:
             total = UpgradeReport()
             while not ctx.cancelled():
@@ -279,6 +283,12 @@ class Services:
             return asdict(total)
 
         with ws.precise_lock:
+            if fresh_only and ws.precise_job is not None:
+                live = ws.store.get_job(ws.precise_job)
+                if live is not None and live.state in ("queued", "running"):
+                    raise CodeIthaxError(
+                        "conflict", f"a precise job is running (job {ws.precise_job}): retry once it has ended"
+                    )
             if paths is None:
                 ws.precise_all = True
             else:
@@ -373,7 +383,7 @@ class Services:
         if job_type == "index":
             return self.start_index(wid)
         if job_type == "precise":
-            return self.start_precise(wid)
+            return self.start_precise(wid, fresh_only=True)
         if job_type == "tests.discover":
             return self.start_test_discovery(wid)
         if job_type == "tests.run":

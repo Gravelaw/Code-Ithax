@@ -314,7 +314,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 ### Phase 0: Foundations
 
-- [ ] *In progress.* Repo under the MIT license with a dependency license check in CI, CI (lint, type check, unit tests on Linux, macOS, Windows), release pipeline for wheel plus bundled frontend. Open: the release pipeline
+- [x] Repo under the MIT license with a dependency license check in CI, CI (lint, type check, unit tests on Linux, macOS, Windows), release pipeline for wheel plus bundled frontend (`release.yml` on a `v*` tag: build and check, install on three systems, GitHub release; PyPI with the Phase 5 pre-releases)
 
 - [x] Symbol ID module with round-trip tests for all four languages, including C++ overload tags and block paths
 

@@ -2147,6 +2147,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
   back a job already running (a type that runs one at a time, with other test IDs or another limit, or the
   failed job itself in the moment it ends), the retry is `conflict` naming that job, and the failed job
   stays retryable: `retried_by` is never set to work that is not its own.
+  A precise retry while a precise job is queued or running is `conflict` before its start queues
+  anything, checked under the same hold of the precise lock (#227 and #228 review minors).
 
 ## ADR-63 A C++ block runs as a generated stub built from its own file with the file's flags
 
