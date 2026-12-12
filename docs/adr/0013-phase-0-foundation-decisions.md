@@ -1874,3 +1874,44 @@ history is slow, so it cannot be redone on every request, and it must not run th
   never resolves across languages. This replaces the first addendum's path matching. Bare specifiers
   that tsconfig paths or workspace packages map to project files are not followed here.
 
+
+## ADR-57 A Python block runs in the project's interpreter through a harness script, as a limited job
+
+- Status: accepted (2026-12-12). Builds on ADR-18 (workspace trust) and ADR-32 (the project's own
+  interpreter) (RUN-01 to RUN-03; Phase 4).
+- Problem: RUN-01 asks to call one function or method with the user's arguments and show what it
+  returns, prints and raises; RUN-03 asks for a time and a memory limit on every run; RUN-02 asks to
+  keep named input sets. The function must run with the project's own packages, never in the server's
+  interpreter, and project code may hang, eat memory or end the process.
+- Decision:
+  - A block is a Python function at the top of its module, or a method of a class reachable from there
+    (nested classes too), in a `.py` file. A function inside another function cannot be reached and is
+    refused, as are other languages until their runners come.
+  - `runner/py_block/codeithax_block.py`, a standard-library script that keeps to Python 3.8, runs in
+    the interpreter `find_python` picks (ADR-32), through `run_limited` (filtered environment, scratch
+    folder, whole tree killed on a limit). Its own folder is taken off `sys.path`. It imports the module
+    by name from its source root (the nearest folder above the file that is not a package), with the
+    project root next on `sys.path`; builds a method's instance from `init_args` and `init_kwargs` (a
+    static or class method is called on the class); runs a coroutine to its end; and writes its answer
+    to a file in the scratch folder, so the function's stdout and stderr stay its own.
+  - Inputs are JSON: `args`, `kwargs`, `init_args`, `init_kwargs`, at most 64,000 characters. The answer
+    is `returned` with the value's type, repr (10,000 characters) and the value itself when it is JSON
+    (100,000 characters), or `raised` with the phase (`import`, `init`, `call`), type, message and the
+    traceback without the harness's frames; else `timeout`, `memory`, `stopped` (cancelled) or
+    `crashed` (no answer, with the exit code). stdout and stderr are kept to 64,000 bytes each.
+  - Limits: 10 s and 512 MB unless the request asks for others, at most 600 s and 8,192 MB.
+  - A run is a `blocks.run` job (not exclusive), trusted workspaces only, checked again when it starts.
+    A raised traceback is traced as an error with source `block` (ADR-50), so its frames, calls and
+    suspects come as for a pasted one, and `error.traced` is published.
+  - Saved cases (RUN-02) are rows of `block_cases` in state.db (the table was in the schema since
+    Phase 0, so no migration): an id, the symbol ID, a name and the inputs. A run takes inputs or a case
+    of the same symbol, never both.
+  - Served as `POST /blocks/run` (`symbol_id`, `inputs` or `case_id`, `timeout_s`, `max_rss_mb`) and
+    `GET`, `POST /blocks/cases`, `DELETE /blocks/cases/{id}`.
+- Consequences: arguments are JSON values only, so an object argument must be built by the function or
+  an `__init__` from JSON; a block that needs fixtures is a test's job. Cases are kept by symbol ID and
+  not re-anchored as notes are: a renamed function leaves its cases under the old ID. There is no network
+  or file-system isolation yet (the network namespace that architecture names for Linux is open), as for
+  tests. Rules out: running a block in the server's interpreter, pickled or code-built arguments, and
+  blocks in untrusted workspaces. Turning a case into a test file, the JavaScript, TypeScript and C++
+  runners, and MCP `run_block` (off by default) come later in Phase 4.

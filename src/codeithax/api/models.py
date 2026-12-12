@@ -387,6 +387,18 @@ class BookmarksOut(BaseModel):
     categories: list[str]  # every category in use, sorted
 
 
+class BlockCaseOut(BaseModel):
+    id: str
+    symbol_id: str
+    name: str
+    inputs: dict[str, Any]  # args, kwargs, init_args, init_kwargs: each optional
+    created_at: str
+
+
+class BlockCasesOut(BaseModel):
+    items: list[BlockCaseOut]
+
+
 class ErrorFrameOut(BaseModel):
     idx: int  # 0 is the outermost call; the last frame raised the error
     file: str  # as the trace names it

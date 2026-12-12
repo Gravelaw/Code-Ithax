@@ -78,6 +78,7 @@ def test_index_maps_place_each_section_at_its_offset() -> None:
     }
     m = sourcemap.read(json.dumps(index))
     assert m.sources == ["src/a.ts", "b.ts"]
+    assert m.starts == [(0, 0), (1, 10)]  # #215 review: the offsets to bisect are built once, at read
     assert m.find(1, 1) == ("src/a.ts", 1, 1)
     assert m.find(2, 5) == ("src/a.ts", 2, 1)  # before the second section's column
     assert m.find(2, 11) == ("b.ts", 1, 1)  # its first line is shifted by the offset's column

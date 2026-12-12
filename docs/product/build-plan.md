@@ -168,9 +168,12 @@ combined graph and code view in the browser app (ADPT-06, #97).
 9. Done (#214): mangled C++ names in traces read for their function name (TRACE-02, ADR-50 addendum 5;
    `errors/demangle.py`, no program run); with the #212 minor (names and module files read in one
    snapshot).
-10. In review: index source maps (`sections`, TRACE-02, ADR-50 addendum 6), with the #214 minors
-    (unscoped `std::` names; TRACE-02 traceability text). Phase 3 error tracing then has only errors
-    from block runs left, which come with Phase 4.
+10. Done (#215): index source maps (`sections`, TRACE-02, ADR-50 addendum 6), with the #214 minors
+    (unscoped `std::` names; TRACE-02 traceability text).
+11. In review: Phase 4's Python block runs (RUN-01, RUN-03, ADR-57): a harness in the project's
+    interpreter, JSON inputs, limits, `POST /blocks/run` as a job, saved cases (RUN-02); a raised
+    traceback is traced with source `block`, which closes Phase 3's error tracing. With the #215 minors.
+    Next: export a case as a test, MCP `run_block`, then the JavaScript and TypeScript runner.
 
 **Frontend lane** (restarted by the owner)
 
@@ -376,11 +379,11 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] Adopted features, part 2 (clean-room): execution flows with framework entry points and coverage confirmation (done: ADR-51, `GET /flows`, `GET /flows/trace`, MCP `list_entry_points` and `trace_flow`; entry points are the tool `list_entry_points`, not a resource), flow-aware change detection (done: `POST /impact`, MCP `impact`, ADR-51 addendum), read-only query_graph MCP tool (done: `POST /query`, MCP `query_graph`, ADR-51 addendum 2); clusters through the `list_clusters` tool (ADR-47)
 
-- [ ] *In progress.* Error tracing: trace parsers (Python, Node with source maps, C++ sanitizers and debuggers), frame-to-symbol mapping, error path on the graph, runtime edges from traces, suspect ranking (coverage, changes, data writes, missing tests), Errors screen, trace_error MCP tool, secret redaction (ADR-50 and its addenda, suspects ADR-52, error path ADR-53). Open: errors from block runs (Phase 4)
+- [x] Error tracing: trace parsers (Python, Node with source maps, C++ sanitizers and debuggers), frame-to-symbol mapping, error path on the graph, runtime edges from traces, suspect ranking (coverage, changes, data writes, missing tests), Errors screen, trace_error MCP tool, secret redaction (ADR-50 and its addenda, suspects ADR-52, error path ADR-53); errors from block runs (ADR-57)
 
 ### Phase 4: Block runner, precise mode and LLM features
 
-- [ ] Python block harness; saved input cases; export a case as a test
+- [ ] *In progress.* Python block harness and saved input cases (ADR-57); open: export a case as a test
 
 - [ ] JS and TS block runner through a generated scratch test
 

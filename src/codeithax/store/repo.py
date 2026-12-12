@@ -2702,6 +2702,27 @@ class Store:
         )
         return [self._bookmark(r) for r in rows]
 
+    # ------------------------------------------------------------------ block cases (state.db, RUN-02)
+    def add_block_case(self, case_id: str, symbol_id: str, name: str, inputs: dict[str, Any], at: str) -> None:
+        with self.tx() as c:
+            c.execute(
+                "INSERT INTO block_cases(id, symbol_id, name, inputs, created_at) VALUES (?,?,?,?,?)",
+                (case_id, symbol_id, name, json.dumps(inputs), at),
+            )
+
+    def block_cases(self, symbol_id: str = "", case_id: str = "") -> list[dict[str, Any]]:
+        """Saved inputs of blocks, oldest first, narrowed to one symbol or one case when given."""
+        rows = self._read(
+            """SELECT id, symbol_id, name, inputs, created_at FROM block_cases
+               WHERE (?='' OR symbol_id=?) AND (?='' OR id=?) ORDER BY created_at, rowid""",
+            (symbol_id, symbol_id, case_id, case_id),
+        )
+        return [{**dict(r), "inputs": json.loads(r["inputs"])} for r in rows]
+
+    def delete_block_case(self, case_id: str) -> bool:
+        with self.tx() as c:
+            return c.execute("DELETE FROM block_cases WHERE id=?", (case_id,)).rowcount > 0
+
     # ------------------------------------------------------------------ node styles (state.db, ADPT-07)
     def node_styles(self) -> list[dict[str, Any]]:
         """Every custom label, colour and tooltip, by symbol ID."""
