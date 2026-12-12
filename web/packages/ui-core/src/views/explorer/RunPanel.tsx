@@ -28,6 +28,9 @@ export type BlockResult = {
   exit_code: number | null;
   // Where a JavaScript or TypeScript block ran (ADR-64): the project's Vitest or Jest, or plain Node.
   runner?: "vitest" | "jest" | "node" | null;
+  // How many of the project's built object files and libraries a C++ block was linked against, when
+  // its call needed other files' code (ADR-66).
+  linked?: number | null;
 };
 
 type Inputs = {
@@ -136,6 +139,12 @@ export function RunResult({ r, timeout, memory }: { r: BlockResult; timeout: num
         {r.status === "build_failed" && "It did not build, so nothing ran. The compiler said:"}
       </p>
       {r.runner && <p className="cx-faint">Ran in {RUNNER[r.runner] ?? r.runner}.</p>}
+      {r.linked != null && (
+        <p className="cx-faint">
+          Its call needed other files' code, so it was built again against the project's build: {r.linked}{" "}
+          {r.linked === 1 ? "object file or library" : "object files and libraries"} linked.
+        </p>
+      )}
       {r.build && <Out label="Build output" text={r.build} />}
       {r.value && <Out label="Value" text={r.value.repr} />}
       {r.value?.redacted && (
