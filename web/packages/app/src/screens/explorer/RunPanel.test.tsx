@@ -332,6 +332,43 @@ describe("block runs", () => {
     expect(within(exp).getByText(/Run this case first/)).toBeTruthy();
   });
 
+  it("offers the check only for a checkable run of the same case that the server started", async () => {
+    const TIMEOUT: BlockResult = { ...RETURNED, status: "timeout", value: null, stdout: "" };
+    const SECRET: BlockResult = { ...RETURNED, value: { type: "str", repr: "'[redacted]'", redacted: true } };
+    app("py:app/area.py:area", "function", [RETURNED, "untrusted", TIMEOUT, SECRET]);
+    const { user, panel } = await runTab();
+    const cases = within(panel).getByRole("region", { name: "Cases" });
+    const list = within(cases).getByRole("list", { name: "Saved cases" });
+    for (const name of ["a", "b"]) {
+      await user.type(within(cases).getByRole("textbox", { name: "Case name" }), name);
+      await user.click(within(cases).getByRole("button", { name: "Save these inputs" }));
+      await within(list).findByText(name);
+    }
+    const exportOf = async (name: string) => {
+      await user.click(within(list).getByRole("button", { name: `Export ${name} as a test` }));
+      const exp = within(list).getByRole("region", { name: `Export ${name}` });
+      const box = within(exp).queryByRole("checkbox");
+      await user.click(within(exp).getByRole("button", { name: "Close" }));
+      return box;
+    };
+    await user.click(within(list).getByRole("button", { name: "Run a" }));
+    await within(panel).findByText("Returned int in 41 ms.");
+    expect(await exportOf("a")).toBeTruthy();
+    // A refused start of b keeps the run of a on screen, which is not b's to check.
+    await user.click(within(list).getByRole("button", { name: "Run b" }));
+    expect(await within(panel).findByText(/Could not start the block run/)).toBeTruthy();
+    expect(await exportOf("b")).toBeNull();
+    expect(await exportOf("a")).toBeTruthy();
+    // A run stopped at its limit has nothing to check.
+    await user.click(within(list).getByRole("button", { name: "Run a" }));
+    await within(panel).findByText("Stopped at the time limit of 10 s.");
+    expect(await exportOf("a")).toBeNull();
+    // Nor has a value that held a secret: its JSON is gone.
+    await user.click(within(list).getByRole("button", { name: "Run a" }));
+    expect(await within(panel).findByText(/The value held a secret/)).toBeTruthy();
+    expect(await exportOf("a")).toBeNull();
+  });
+
   it("offers Run only for a Python function or method", async () => {
     app("py:app/area.py:Shape", "class");
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
