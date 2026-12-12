@@ -45,7 +45,7 @@ const DETAIL = {
 type Seen = { method: string; url: URL; body?: unknown };
 
 /** The app with two workspaces; `remove` is how DELETE /ws/w1 answers, `put` how PUT /settings does. */
-function setup(path: string, opts: { remove?: 204 | 409 | "left"; put?: 200 | 400 } = {}) {
+function setup(path: string, opts: { remove?: 204 | 409 | "left"; put?: 200 | 400; indexFails?: boolean } = {}) {
   const seen: Seen[] = [];
   let list = [W1, W2];
   let settings = {
@@ -81,7 +81,8 @@ function setup(path: string, opts: { remove?: 204 | 409 | "left"; put?: 200 | 40
       }
       if (p === "/api/v1/ws/w1/settings") return [200, settings];
       if (p === "/api/v1/settings/editor") return [200, { command: ["code", "--goto", "{path}:{line}"] }];
-      if (p.endsWith("/index")) return [200, { job_id: "j1" }];
+      if (p.endsWith("/index"))
+        return opts.indexFails ? [409, { status: 409, detail: "a pass is running" }] : [200, { job_id: "j1" }];
       return [200, { items: [], total: 0, counts: {} }];
     })();
     return status === 204
@@ -184,6 +185,17 @@ describe("Workspaces screen", () => {
     });
     // The new folder is indexed at once, as the screen says.
     expect(seen.some((s) => s.method === "POST" && s.url.pathname === "/api/v1/ws/w3/index")).toBe(true);
+  });
+
+  it("adds a folder even when its index pass does not start, and says so", async () => {
+    const user = userEvent.setup();
+    const { history } = setup("/workspaces", { indexFails: true });
+    await user.type(await screen.findByRole("textbox", { name: "Add folder" }), "~/code/new");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Added, but indexing did not start: a pass is running. Re-index starts it.",
+    );
+    expect(new URLSearchParams(history.location.search).get("ws")).toBe("w3");
   });
 
   it("removes a workspace after asking, purging only when asked", async () => {

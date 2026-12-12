@@ -55,7 +55,9 @@ function useCount(ws: string | undefined, what: Counted): number | undefined {
         return must((await api.GET("/api/v1/ws/{ws}/errors", { params: { path, query: { limit: 1 } } })).data).total;
       if (what === "tests")
         return must((await api.GET("/api/v1/ws/{ws}/tests", { params: { path, query: { limit: 1 } } })).data).total;
-      return must((await api.GET("/api/v1/ws/{ws}/notes", { params: { path, query: { status: "open" } } })).data).total;
+      return must(
+        (await api.GET("/api/v1/ws/{ws}/notes", { params: { path, query: { status: "open", limit: 0 } } })).data,
+      ).total;
     },
   });
   return q.data;

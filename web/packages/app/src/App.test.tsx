@@ -263,7 +263,8 @@ describe("shell chrome", () => {
     expect((await within(nav).findByTitle("412 tests found")).textContent).toBe("412");
     expect((await within(nav).findByTitle("18 open notes")).textContent).toBe("18");
     const notes = asked.filter((u) => u.pathname === "/api/v1/ws/w1/notes");
-    expect(notes.map((u) => u.searchParams.get("status"))).toContain("open");
+    // Only the total: limit=0 sends no notes.
+    expect(notes.map((u) => `${u.searchParams.get("status")} ${u.searchParams.get("limit")}`)).toContain("open 0");
     expect(within(nav).getByRole("link", { name: "Overview" }).textContent).toBe("Overview");
     const marks = within(nav).getByRole("region", { name: "Bookmarks" });
     expect(within(marks).getByRole("link", { name: "TAX_RATES" })).toBeTruthy();

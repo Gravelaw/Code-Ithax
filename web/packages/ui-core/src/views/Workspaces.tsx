@@ -71,17 +71,21 @@ export function WorkspacesScreen() {
   const selected = route.useSearch().ws;
   const [root, setRoot] = useState("");
   const [removed, setRemoved] = useState<{ name: string; left: string[] }>();
+  const [indexError, setIndexError] = useState<string>();
   const add = useMutation({
-    mutationFn: async (path: string) => {
-      const w = must((await api.POST("/api/v1/ws", { body: { root: path } })).data);
-      // Opening a folder starts no index pass (the CLI starts one after it), so start it here.
-      await api.POST("/api/v1/ws/{ws}/index", { params: { path: { ws: w.id } } });
-      return w;
-    },
+    mutationFn: async (path: string) => must((await api.POST("/api/v1/ws", { body: { root: path } })).data),
     onSuccess: async (w) => {
       setRoot("");
+      setIndexError(undefined);
       await client.invalidateQueries({ queryKey: ["workspaces"] });
       navigate({ to: "/workspaces", search: { ws: w.id } });
+      // Opening a folder starts no index pass (the CLI starts one after it), so start it here; the folder
+      // is added whether or not this starts.
+      try {
+        await api.POST("/api/v1/ws/{ws}/index", { params: { path: { ws: w.id } } });
+      } catch (e) {
+        setIndexError(e instanceof Error ? e.message : String(e));
+      }
     },
   });
   const chosen = (all ?? []).find((w) => w.id === selected);
@@ -163,6 +167,11 @@ export function WorkspacesScreen() {
           {add.isPending ? "Adding" : "Add"}
         </Button>
       </form>
+      {indexError !== undefined && (
+        <p className="cx-empty" role="alert">
+          Added, but indexing did not start: {indexError}. Re-index starts it.
+        </p>
+      )}
       {add.isError && (
         <p className="cx-empty" role="alert">
           Could not add the folder. {add.error.message}
