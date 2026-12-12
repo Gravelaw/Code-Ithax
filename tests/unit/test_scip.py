@@ -176,6 +176,12 @@ def test_sites_are_placed_on_the_first_occurrence_of_their_name() -> None:
     later = {"a.py": ENGINE_SRC, "d.py": "obj = make\nmake()\n"}
     d = read_index(index(_a_doc(), doc("d.py", occ(1, 0, 4, MAKE))))[1]
     assert resolve(d, later["d.py"].encode(), [Site(10, 1, 6, "make")], _defs(docs, later)) == ([], set())
+    # a chain that resumes after a closing bracket, arguments in between
+    chain = {"a.py": ENGINE_SRC, "f.py": "q(\n    x,\n).make()\n"}
+    f = read_index(index(_a_doc(), doc("f.py", occ(2, 2, 6, MAKE))))[1]
+    assert resolve(f, chain["f.py"].encode(), [Site(12, 1, 0, "make")], _defs(docs, chain))[0] == [
+        scip_index.Answer(12, "a.py", 6, "make")
+    ]
     # a symbol of the project's own package that the index does not define (a file the indexer left
     # out) was not looked at: the site stays unanswered and unchecked
     own = {"a.py": ENGINE_SRC, "e.py": "z.start()\n"}

@@ -157,6 +157,7 @@ class JobManager:
         with self._lock:
             self._stopped.add(workspace)
             mine = [(ctx, fut) for ctx, fut in self._running.values() if ctx.workspace == workspace]
+            asked = {ctx.job_id for ctx, _ in mine if ctx._cancel.is_set()}  # cancelled before: stays so
             for ctx, _ in mine:
                 ctx._cancel.set()
         deadline = time.monotonic() + timeout
@@ -176,7 +177,7 @@ class JobManager:
             except FutureTimeout:
                 # Giving up: the workspace stays open, so a job not yet ended is not asked to stop.
                 for other, other_fut in mine:
-                    if not other_fut.done():
+                    if not other_fut.done() and other.job_id not in asked:
                         other._cancel.clear()
                 return False
             except Exception:  # noqa: S110 - _run records every failure itself

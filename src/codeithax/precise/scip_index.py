@@ -213,9 +213,10 @@ def _package(symbol: str) -> tuple[str, str, str] | None:
 
 
 def _continues(above: bytes, line: bytes) -> bool:
-    """Whether a line continues the expression above it: it starts with ``.`` or ``?.``
-    (``obj\n    .method()``), or the line above ends in ``.`` or a backslash."""
-    return line.lstrip().startswith((b".", b"?.")) or above.rstrip().endswith((b".", b"\\"))
+    """Whether a line continues the expression above it: it starts with ``.`` or ``?.``, maybe after
+    closing brackets (``obj\n    .method()``, ``q(\n  x,\n).filter()``), or the line above ends in ``.``
+    or a backslash."""
+    return line.lstrip().lstrip(b")]}").lstrip().startswith((b".", b"?.")) or above.rstrip().endswith((b".", b"\\"))
 
 
 def _callable(symbol: str, read: bool) -> bool:
@@ -282,7 +283,7 @@ def resolve(doc: Document, data: bytes, sites: list[Site], defs: Definitions) ->
         row = site.line - 1
         for r in range(row, row + _LOOK_AHEAD + 1):
             if r > row and not (0 < r < len(lines) and _continues(lines[r - 1], lines[r])):
-                break  # a later line holds the site's name only when it continues the expression
+                continue  # a later line holds the site's name only when it continues the expression
             hits = sorted(
                 (col, o) for col, o in by_line.get(r, ()) if (r > row or col >= site.col)
                 and _text(lines, o, doc.encoding) == site.name

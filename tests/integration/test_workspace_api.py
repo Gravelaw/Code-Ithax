@@ -289,3 +289,44 @@ def test_a_not_line_in_skip_takes_back_what_gitignore_leaves_out(services: Servi
     services.put_workspace_settings(wid, skip=["!gen/"])
     assert not IgnoreRules(root).ignored("gen/g.py")
     assert IgnoreRules(root).ignored("node_modules/dep/package.json")  # built-in folders stay out
+
+
+def test_a_failed_delete_still_lets_the_folder_open_again(
+    services: Services, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wid = str(services.open_workspace(root)["id"])
+    real = Path.unlink
+
+    def unlink(self: Path, missing_ok: bool = False) -> None:
+        if self.name == "index.db":
+            raise PermissionError(13, "in use", str(self))
+        real(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+    with pytest.raises(PermissionError):
+        services.forget_workspace(wid)
+    monkeypatch.undo()
+    assert services.open_workspace(root)["id"] == wid
+    job = services.start_index(wid)["job_id"]  # and its jobs run
+    services.jobs.wait(job, timeout=30)
+    assert services.job_status(wid, job)["state"] == "done"
+
+
+def test_giving_up_keeps_a_cancel_the_user_asked_for(services: Services, root: Path) -> None:
+    wid = str(services.open_workspace(root)["id"])
+    ws = services.workspaces.get(wid)
+    release, started = threading.Event(), threading.Event()
+
+    def stuck(ctx: JobContext) -> dict[str, object]:
+        started.set()
+        release.wait(10)
+        return {"cancelled": ctx.cancelled()}
+
+    job = services.jobs.submit(wid, ws.store, "stuck", stuck)
+    assert started.wait(5)
+    services.jobs.cancel(job)  # the user's Cancel, before the delete
+    assert not services.jobs.stop_workspace(wid, timeout=0.2)
+    services.jobs.resume_workspace(wid)
+    release.set()
+    services.jobs.wait(job, timeout=10)
+    assert services.job_status(wid, job)["state"] == "cancelled"

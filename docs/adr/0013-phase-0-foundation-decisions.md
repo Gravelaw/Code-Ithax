@@ -2641,7 +2641,8 @@ an object handed to a framework (a test reporter's `onTestResult`).
   LSP tier), a nightly schedule, installing the indexers, per-subproject runs in monorepos (one run
   from the workspace root), and an MCP tool for the job (the spec's tool list does not name one).
 - Addendum (2026-12-12, the PR 259 minors): a site is placed on a later line only when that line
-  continues its expression (it starts with `.` or `?.`, or the line above ends in `.` or a backslash), so
+  continues its expression (it starts with `.` or `?.`, maybe after closing brackets, or the line above
+  ends in `.` or a backslash; argument lines in between are passed over), so
   a same-name occurrence on another statement is no longer taken for it. A symbol of the project's own
   package (the package the index's own definitions are in: `codeithax-workspace 0` for scip-python, the
   `package.json` name and version for scip-typescript) that the index does not define (a file the
