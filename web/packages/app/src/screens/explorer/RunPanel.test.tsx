@@ -410,7 +410,9 @@ describe("block runs", () => {
       "ts",
     );
     const { user, panel } = await runTab();
-    expect(within(panel).getByText(/project's Vitest or Jest when it has one, otherwise in Node/)).toBeTruthy();
+    expect(
+      within(panel).getByText(/project's Vitest or Jest when it has one, otherwise in Node with these/),
+    ).toBeTruthy();
     await user.click(within(panel).getByRole("button", { name: "Run" }));
     expect(await within(panel).findByText("Returned string in 41 ms.")).toBeTruthy();
     expect(within(panel).getByText("Ran in the project's Vitest.")).toBeTruthy();
@@ -435,7 +437,7 @@ describe("block runs", () => {
       "js",
     );
     const { user, panel } = await runTab();
-    expect(within(panel).getByText(/otherwise in Node/)).toBeTruthy();
+    expect(within(panel).getByText(/otherwise in Node \(Jest runs no \.mjs, \.cjs, \.mts or \.cts file/)).toBeTruthy();
     const boxes = within(panel)
       .getAllByRole("textbox")
       .map((b) => b.getAttribute("aria-label") ?? b.closest("label")?.textContent?.split("[")[0]?.split("{")[0]);
