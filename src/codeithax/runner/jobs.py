@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import contextvars
 import threading
+import time
 import traceback
 import uuid
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
 from codeithax.core import logging as clog
+from codeithax.core.errors import CodeIthaxError
 from codeithax.core.events import EventBus
 from codeithax.store.repo import Store, now
 
@@ -59,6 +62,7 @@ class JobManager:
         self._running: dict[str, tuple[JobContext, Future[None]]] = {}
         self._exclusive: dict[tuple[str, str], str] = {}
         self._lock = threading.Lock()
+        self._stopped: set[str] = set()  # workspaces being forgotten: no job of theirs starts
 
     def submit(
         self,
@@ -72,6 +76,8 @@ class JobManager:
     ) -> str:
         """Start a job. With ``exclusive``, a second job of the same type in a workspace returns the first one's id."""
         with self._lock:
+            if workspace in self._stopped:
+                raise CodeIthaxError("not_found", f"no open workspace {workspace!r}")
             key = (workspace, job_type)
             if exclusive and key in self._exclusive:
                 return self._exclusive[key]
@@ -144,6 +150,39 @@ class JobManager:
             entry = self._running.get(job_id)
         if entry is not None:
             entry[1].result(timeout=timeout)
+
+    def stop_workspace(self, workspace: str, timeout: float = 30.0) -> bool:
+        """Cancel every job of one workspace: a queued one never starts, a running one is asked to stop
+        and waited for. False when one is still running after ``timeout`` seconds."""
+        with self._lock:
+            self._stopped.add(workspace)
+            mine = [(ctx, fut) for ctx, fut in self._running.values() if ctx.workspace == workspace]
+            for ctx, _ in mine:
+                ctx._cancel.set()
+        deadline = time.monotonic() + timeout
+        for ctx, fut in mine:
+            if fut.cancel():  # still queued: record it, as shutdown does
+                with self._lock:
+                    self._running.pop(ctx.job_id, None)
+                    for key, jid in list(self._exclusive.items()):
+                        if jid == ctx.job_id:
+                            del self._exclusive[key]
+                ctx.store.update_job(ctx.job_id, state="cancelled", finished_at=now())
+                job = ctx.store.get_job(ctx.job_id)
+                self._bus.publish("job.cancelled", ctx.workspace, id=ctx.job_id, type=job.type if job else None)
+                continue
+            try:
+                fut.result(timeout=max(0.0, deadline - time.monotonic()))
+            except FutureTimeout:
+                return False
+            except Exception:  # noqa: S110 - _run records every failure itself
+                pass
+        return True
+
+    def resume_workspace(self, workspace: str) -> None:
+        """Let jobs of a workspace start again (it was opened again, or forgetting it failed)."""
+        with self._lock:
+            self._stopped.discard(workspace)
 
     def shutdown(self) -> None:
         with self._lock:

@@ -1,0 +1,192 @@
+"""Workspace details, forgetting a workspace and its per-user settings (WS-01, WS-02, ADR-71)."""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from codeithax.api.app import create_app
+from codeithax.core.build_config import save_command
+from codeithax.core.paths import workspace_data_dir
+from codeithax.index.ignore import IgnoreRules
+from codeithax.runner.jobs import JobContext
+from codeithax.services.core import Services, _git_branch
+
+PORT = 47123
+TOKEN = "t" * 40
+BASE = f"http://127.0.0.1:{PORT}"
+
+
+@pytest.fixture
+def services() -> Iterator[Services]:
+    s = Services(workers=1)
+    yield s
+    s.close()
+
+
+@pytest.fixture
+def client(services: Services) -> Iterator[TestClient]:
+    with TestClient(create_app(services, TOKEN, PORT), base_url=BASE) as c:
+        c.headers["Authorization"] = f"Bearer {TOKEN}"
+        yield c
+
+
+@pytest.fixture
+def root(tmp_path: Path) -> Path:
+    r = tmp_path / "proj"
+    (r / "pkg").mkdir(parents=True)
+    (r / "gen").mkdir()
+    (r / "node_modules" / "dep").mkdir(parents=True)
+    (r / "pyproject.toml").write_text("[project]\nname = 'p'\n")
+    (r / "a.py").write_text("def f():\n    return 1\n")
+    (r / "gen" / "g.py").write_text("def g():\n    return 2\n")
+    (r / "pkg" / "package.json").write_text("{}\n")
+    (r / "pkg" / "x.js").write_text("function x() { return 3; }\n")
+    (r / "node_modules" / "dep" / "package.json").write_text("{}\n")  # an ignored folder: no sub-project
+    (r / ".git").mkdir()
+    (r / ".git" / "HEAD").write_text("ref: refs/heads/feature/x\n")
+    return r
+
+
+def _open_and_index(client: TestClient, services: Services, root: Path) -> str:
+    wid = str(client.post("/api/v1/ws", json={"root": str(root)}).json()["id"])
+    job = client.post(f"/api/v1/ws/{wid}/index").json()["job_id"]
+    services.jobs.wait(job, timeout=30)
+    return wid
+
+
+def _paths(client: TestClient, wid: str) -> set[str]:
+    return {f["path"] for f in client.get(f"/api/v1/ws/{wid}/files").json()["items"]}
+
+
+def test_workspace_details(client: TestClient, services: Services, root: Path) -> None:
+    wid = _open_and_index(client, services, root)
+    ws = client.get(f"/api/v1/ws/{wid}").json()
+    assert ws["id"] == wid and ws["counts"]["files"] == 3
+    assert {(s["root"], s["kind"]) for s in ws["subprojects"]} == {(".", "python"), ("pkg", "node")}
+    assert next(s for s in ws["subprojects"] if s["kind"] == "python")["langs"] == ["py"]
+    assert ws["languages"] == [{"lang": "py", "files": 2}, {"lang": "js", "files": 1}]
+    assert ws["indexed_at"] and ws["index_bytes"] > 0
+    assert ws["precise"] == {"jedi": False, "scip_at": None}
+    assert ws["git_branch"] == "feature/x"
+    assert "subprojects" not in client.get("/api/v1/ws").json()[0]  # the list stays cheap
+
+
+def test_git_branch_is_read_from_head(tmp_path: Path) -> None:
+    assert _git_branch(tmp_path) is None  # not a repository
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "HEAD").write_text("0123456789abcdef\n")
+    assert _git_branch(tmp_path) is None  # detached
+    wt = tmp_path / "wt"
+    wt.mkdir()
+    (tmp_path / "gitdir").mkdir()
+    (tmp_path / "gitdir" / "HEAD").write_text("ref: refs/heads/main\n")
+    (wt / ".git").write_text("gitdir: ../gitdir\n")  # a worktree points at its own git folder
+    assert _git_branch(wt) == "main"
+
+
+def test_settings_skip_folders_and_keep_commands_cli_only(client: TestClient, services: Services, root: Path) -> None:
+    wid = _open_and_index(client, services, root)
+    url = f"/api/v1/ws/{wid}/settings"
+    assert client.get(url).json() == {
+        "skip": [],
+        "test_run_timeout_s": 3600,
+        "build_command": None,
+        "build_command_cli": "codeithax build set",
+    }
+    assert "gen/g.py" in _paths(client, wid)
+
+    got = client.put(url, json={"skip": ["gen/", "  "], "test_run_timeout_s": 600}).json()
+    assert got["skip"] == ["gen/"] and got["test_run_timeout_s"] == 600
+    for job in services.jobs._running.copy():  # the full pass the skip change started
+        services.jobs.wait(job, timeout=30)
+    assert "gen/g.py" not in _paths(client, wid) and "a.py" in _paths(client, wid)
+    assert IgnoreRules(root).ignored("gen/g.py")
+
+    # Commands are set from the CLI only (ADR-30, ADR-36): the endpoint shows the build command, never takes one.
+    save_command(root, ["make", "all"])
+    assert client.get(url).json()["build_command"] == ["make", "all"]
+    r = client.put(url, json={"build_command": ["sh", "-c", "evil"]})
+    assert r.status_code == 422
+    assert client.get(url).json()["build_command"] == ["make", "all"]
+
+    # A bad value of one setting writes neither.
+    r = client.put(url, json={"skip": ["src/"], "test_run_timeout_s": 5})
+    assert r.status_code == 400 and r.json()["code"] == "bad_request"
+    assert client.get(url).json()["skip"] == ["gen/"]
+    assert client.put(url, json={"skip": ["a\nb"]}).status_code == 400
+
+    got = client.put(url, json={"skip": []}).json()
+    assert got["skip"] == [] and got["test_run_timeout_s"] == 600
+    for job in services.jobs._running.copy():
+        services.jobs.wait(job, timeout=30)
+    assert "gen/g.py" in _paths(client, wid)  # unskipped files come back
+
+
+def test_forget_keeps_state_and_purge_deletes_it(client: TestClient, services: Services, root: Path) -> None:
+    wid = _open_and_index(client, services, root)
+    data = workspace_data_dir(root)
+    r = client.post(f"/api/v1/ws/{wid}/notes", json={"symbol_id": "py:a.py:f", "body": "keep me"})
+    assert r.status_code == 201
+    client.put(f"/api/v1/ws/{wid}/settings", json={"test_run_timeout_s": 900})
+
+    assert client.delete(f"/api/v1/ws/{wid}").status_code == 204
+    assert client.get(f"/api/v1/ws/{wid}").status_code == 404
+    assert client.delete(f"/api/v1/ws/{wid}").status_code == 404
+    assert not (data / "index.db").exists() and (data / "state.db").exists()
+
+    again = _open_and_index(client, services, root)  # the folder opens again: notes and settings are back
+    assert again == wid and client.get(f"/api/v1/ws/{wid}").json()["counts"]["files"] == 3
+    assert [n["body"] for n in client.get(f"/api/v1/ws/{wid}/notes").json()["items"]] == ["keep me"]
+    assert client.get(f"/api/v1/ws/{wid}/settings").json()["test_run_timeout_s"] == 900
+
+    assert client.delete(f"/api/v1/ws/{wid}", params={"purge": "true"}).status_code == 204
+    assert not data.exists()
+    assert root.joinpath("a.py").exists()  # the project itself is never touched
+
+
+def test_forget_stops_the_workspaces_jobs(services: Services, root: Path) -> None:
+    wid = str(services.open_workspace(root)["id"])
+    ws = services.workspaces.get(wid)
+    started = threading.Event()
+
+    def runs(ctx: JobContext) -> dict[str, object]:
+        started.set()
+        while not ctx.cancelled():
+            threading.Event().wait(0.01)
+        return {}
+
+    running = services.jobs.submit(wid, ws.store, "slow", runs)
+    queued = services.jobs.submit(wid, ws.store, "later", lambda ctx: {})
+    assert started.wait(5)
+    services.forget_workspace(wid)
+    reopened = str(services.open_workspace(root)["id"])
+    assert services.job_status(reopened, running)["state"] == "cancelled"
+    assert services.job_status(reopened, queued)["state"] == "cancelled"
+
+
+def test_forget_gives_up_on_a_job_that_will_not_stop(services: Services, root: Path) -> None:
+    wid = str(services.open_workspace(root)["id"])
+    ws = services.workspaces.get(wid)
+    release, started = threading.Event(), threading.Event()
+
+    def stuck(ctx: JobContext) -> dict[str, object]:
+        started.set()
+        release.wait(10)
+        return {}
+
+    services.jobs.submit(wid, ws.store, "stuck", stuck)
+    assert started.wait(5)
+    stop = services.jobs.stop_workspace
+    services.jobs.stop_workspace = lambda w, timeout=30.0: stop(w, timeout=0.2)  # type: ignore[method-assign]
+    with pytest.raises(Exception, match="did not stop"):
+        services.forget_workspace(wid)
+    release.set()
+    assert services.workspace(wid)["id"] == wid  # still open and usable
+    job = services.start_index(wid)["job_id"]  # and takes jobs again
+    services.jobs.wait(job, timeout=30)
+    assert services.job_status(wid, job)["state"] == "done"

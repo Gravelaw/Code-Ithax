@@ -2602,6 +2602,21 @@
         ],
         "type": "object"
       },
+      "LanguageFilesOut": {
+        "properties": {
+          "files": {
+            "type": "integer"
+          },
+          "lang": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "lang",
+          "files"
+        ],
+        "type": "object"
+      },
       "LanguageShareOut": {
         "properties": {
           "code": {
@@ -3542,6 +3557,28 @@
         ],
         "type": "object"
       },
+      "PreciseOut": {
+        "properties": {
+          "jedi": {
+            "type": "boolean"
+          },
+          "scip_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "jedi",
+          "scip_at"
+        ],
+        "type": "object"
+      },
       "ProjectHealthOut": {
         "properties": {
           "cycles": {
@@ -3979,6 +4016,28 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "SubprojectOut": {
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "langs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "root": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "root",
+          "kind",
+          "langs"
         ],
         "type": "object"
       },
@@ -5233,6 +5292,91 @@
         ],
         "type": "object"
       },
+      "WorkspaceDetailOut": {
+        "description": "GET /ws/{ws}: the list entry plus what the workspace settings page shows (ADR-71).",
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "git_branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "index_bytes": {
+            "type": "integer"
+          },
+          "indexed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "languages": {
+            "items": {
+              "$ref": "#/components/schemas/LanguageFilesOut"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "precise": {
+            "$ref": "#/components/schemas/PreciseOut"
+          },
+          "root": {
+            "type": "string"
+          },
+          "subprojects": {
+            "items": {
+              "$ref": "#/components/schemas/SubprojectOut"
+            },
+            "type": "array"
+          },
+          "trusted": {
+            "type": "boolean"
+          },
+          "watch": {
+            "enum": [
+              "off",
+              "watching",
+              "polling",
+              "stopped"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "root",
+          "name",
+          "trusted",
+          "counts",
+          "watch",
+          "indexed_at",
+          "index_bytes",
+          "languages",
+          "subprojects",
+          "precise",
+          "git_branch"
+        ],
+        "type": "object"
+      },
       "WorkspaceOut": {
         "properties": {
           "counts": {
@@ -5270,6 +5414,72 @@
           "trusted",
           "counts",
           "watch"
+        ],
+        "type": "object"
+      },
+      "WorkspaceSettingsIn": {
+        "additionalProperties": false,
+        "description": "Only these two can be set over HTTP; a command can't (ADR-30, ADR-36, ADR-71).",
+        "properties": {
+          "skip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "test_run_timeout_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "WorkspaceSettingsOut": {
+        "properties": {
+          "build_command": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "build_command_cli": {
+            "type": "string"
+          },
+          "skip": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "test_run_timeout_s": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "skip",
+          "test_run_timeout_s",
+          "build_command",
+          "build_command_cli"
         ],
         "type": "object"
       }
@@ -5377,6 +5587,45 @@
       }
     },
     "/api/v1/ws/{ws}": {
+      "delete": {
+        "description": "Close the workspace and delete its index; with purge, its notes, test runs and settings too (ADR-71).",
+        "operationId": "forget_ws_api_v1_ws__ws__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "purge",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Forget Ws"
+      },
       "get": {
         "operationId": "get_ws_api_v1_ws__ws__get",
         "parameters": [
@@ -5394,7 +5643,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WorkspaceOut"
+                  "$ref": "#/components/schemas/WorkspaceDetailOut"
                 }
               }
             },
@@ -8835,6 +9084,91 @@
           }
         },
         "summary": "References"
+      }
+    },
+    "/api/v1/ws/{ws}/settings": {
+      "get": {
+        "operationId": "get_ws_settings_api_v1_ws__ws__settings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Ws Settings"
+      },
+      "put": {
+        "description": "Set skip patterns (a full index pass follows) and the test run time limit; commands stay CLI-only.",
+        "operationId": "put_ws_settings_api_v1_ws__ws__settings_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceSettingsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Ws Settings"
       }
     },
     "/api/v1/ws/{ws}/source": {

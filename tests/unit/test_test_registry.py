@@ -33,6 +33,7 @@ class FakeVitest:
     missing: ClassVar[bool] = False  # node cannot start
     runs: ClassVar[list[list[str]]] = []
     remembered: ClassVar[list[list[str]]] = []
+    timeouts: ClassVar[list[float]] = []
 
     def __init__(self, top: Path | None = None) -> None:
         self.top = top
@@ -59,6 +60,7 @@ class FakeVitest:
         if self.broken:
             raise RuntimeError("vitest could not run the tests (exit 1): config is broken")
         FakeVitest.runs.append([t.id for t in tests])
+        FakeVitest.timeouts.append(opts.timeout_s)
         for c in tests or self.discover(project, opts):
             yield Result(c.id, "failed" if c.file == "test/b.test.ts" else "passed", 2)
 
@@ -112,6 +114,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(FakeVitest, "broken", False)
     monkeypatch.setattr(FakeVitest, "runs", [])
     monkeypatch.setattr(FakeVitest, "remembered", [])
+    monkeypatch.setattr(FakeVitest, "timeouts", [])
     monkeypatch.setattr(FakeVitest, "missing", False)
     root = tmp_path / "proj"
     root.mkdir()
@@ -400,3 +403,12 @@ def test_the_project_is_built_before_its_cpp_tests_and_a_failed_build_keeps_them
     assert missing["result"]["error"].startswith("build: build command cannot start")
     seen = {e.data["test_id"].split(":")[0] for e in services.bus.since(mark) or [] if e.type == "tests.result"}
     assert seen == {"pytest", "vitest"}  # the other frameworks still ran
+
+
+def test_a_test_run_gets_the_workspaces_time_limit(project: Path, services: Services) -> None:
+    """The test_run_timeout_s setting (ADR-71) is the limit each framework's run is given."""
+    wid = str(services.open_workspace(project)["id"])
+    _done(services, wid, services.start_test_run(wid)["job_id"])
+    services.put_workspace_settings(wid, test_run_timeout_s=120)
+    _done(services, wid, services.start_test_run(wid)["job_id"])
+    assert FakeVitest.timeouts == [3600, 120]

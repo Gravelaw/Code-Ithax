@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class WorkspaceOut(BaseModel):
@@ -17,6 +17,48 @@ class WorkspaceOut(BaseModel):
     # off: not watched (serve --no-watch); polling: the OS refused more watches, so the folder is
     # scanned every second instead; stopped: watching failed, so saved files are not re-indexed.
     watch: Literal["off", "watching", "polling", "stopped"]
+
+
+class SubprojectOut(BaseModel):
+    root: str  # "." or a top-level folder
+    kind: str  # python | node | typescript | cmake | compile_commands | ...
+    langs: list[str]
+
+
+class LanguageFilesOut(BaseModel):
+    lang: str
+    files: int
+
+
+class PreciseOut(BaseModel):
+    jedi: bool  # the server upgrades Python calls with Jedi after each pass (serve --precise)
+    scip_at: str | None  # when the SCIP index now in the index was applied (ADR-70)
+
+
+class WorkspaceDetailOut(WorkspaceOut):
+    """GET /ws/{ws}: the list entry plus what the workspace settings page shows (ADR-71)."""
+
+    indexed_at: str | None
+    index_bytes: int
+    languages: list[LanguageFilesOut]
+    subprojects: list[SubprojectOut]
+    precise: PreciseOut
+    git_branch: str | None
+
+
+class WorkspaceSettingsOut(BaseModel):
+    skip: list[str]  # gitignore-style lines, added after the root .codeithaxignore
+    test_run_timeout_s: int
+    build_command: list[str] | None  # read only: None = the default (CMake), [] = no build
+    build_command_cli: str  # the CLI command that sets it (ADR-36)
+
+
+class WorkspaceSettingsIn(BaseModel):
+    """Only these two can be set over HTTP; a command can't (ADR-30, ADR-36, ADR-71)."""
+
+    model_config = ConfigDict(extra="forbid")
+    skip: list[str] | None = None
+    test_run_timeout_s: int | None = None
 
 
 class SymbolOut(BaseModel):

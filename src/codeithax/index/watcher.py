@@ -77,6 +77,10 @@ class Watcher:
         self._thread.start()
         self._ready.wait(timeout)
 
+    def reload_rules(self) -> None:
+        """Read the ignore rules again (the skip setting changed, ADR-71)."""
+        self.rules = IgnoreRules(self.root)
+
     def stop(self) -> None:
         self._stop.set()
         if self._thread.is_alive():
