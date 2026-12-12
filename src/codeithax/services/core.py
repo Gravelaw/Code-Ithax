@@ -45,7 +45,7 @@ from codeithax.services import (
 )
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
 from codeithax.store import query as query_views
-from codeithax.store.repo import FileRow
+from codeithax.store.repo import FileRow, SymbolRow
 
 _DRIVE = re.compile(r"[A-Za-z]:")
 _NAME = re.compile(r"[^\W\d]\w*")  # an identifier  # a Windows drive letter; other colons are legal in POSIX names
@@ -943,15 +943,20 @@ class Services:
         return ws.store.query(sql, limit)
 
     def file_outline(self, wid: str, path: str) -> dict[str, Any]:
+        """A file's top-level symbols, each with its children nested to any depth (a class's methods
+        under the class under the module), so an editor finds every symbol of the file (VSC-02). A
+        child defined in another file (a C++ namespace's members elsewhere) is listed, not opened."""
         store = self.workspaces.get(wid).store
+
+        def node(s: SymbolRow) -> dict[str, Any]:
+            kids = store.children(s.id) if s.path == path else []
+            return {**asdict(s), "children": [node(c) for c in kids]}
+
         with store.snapshot():
             top = store.file_symbols(path)
             if not top:
                 raise CodeIthaxError("not_found", f"no indexed file {path}")
-            return {
-                "path": path,
-                "items": [{**asdict(s), "children": [asdict(c) for c in store.children(s.id)]} for s in top],
-            }
+            return {"path": path, "items": [node(s) for s in top]}
 
     # -- stats -----------------------------------------------------------------------
     def project_stats(

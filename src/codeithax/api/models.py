@@ -67,7 +67,7 @@ class EdgesOut(BaseModel):
 
 
 class OutlineItemOut(SymbolOut):
-    children: list[SymbolOut]
+    children: list[OutlineItemOut]
 
 
 class OutlineOut(BaseModel):
