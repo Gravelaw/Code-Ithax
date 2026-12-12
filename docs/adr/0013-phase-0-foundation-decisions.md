@@ -2187,7 +2187,9 @@ history is slow, so it cannot be redone on every request, and it must not run th
 - Addendum (#235 review minors): history and uncommitted changes read a notebook's versions up to the
   same 20 MB (`history.source.blob_limit`; other files keep 2 MB), so a notebook with large outputs keeps
   its cell history. Open-in-editor links to a notebook symbol name the notebook without a line (line 1),
-  since its lines count the code cells and an editor opens the notebook itself.
+  since its lines count the code cells and an editor opens the notebook itself. Known limit: commits walked
+  before this change are not read again (ADR-38 walks each commit once), so a notebook over 2 MB keeps no
+  cell history from those commits until the history is rebuilt; commits walked from now on have it.
 
 ## ADR-62 A failed or cancelled job is retried as a new job through the start it came from
 
@@ -2307,14 +2309,16 @@ history is slow, so it cannot be redone on every request, and it must not run th
     `["codeithax"]`; `[]` never starts one), detached, in the user's home, with the same kept environment as
     the VS Code extension (Jupyter's tokens and the rest stay out), and waits up to 20 s for its discovery
     file. One start at a time within the Jupyter server (an asyncio lock).
-  - Routes, all behind Jupyter's own login (`web.authenticated`, and Jupyter's XSRF check on writes):
+  - Routes, all behind Jupyter's own login (`web.authenticated`, and Jupyter's XSRF check on writes)
+    and its authorizer (`authorized`, resource `codeithax`: GET is `read`, other methods `write`, so a
+    deployment can give some users read-only access):
     `GET /codeithax/hello` (connected, version, api_version, or 503 with `not_running`, `start_failed` or
     `incompatible`), `POST /codeithax/workspace` (opens Jupyter's root folder, `POST /api/v1/ws`), and
     `/codeithax/api/v1/<path>` for GET, POST, PUT, PATCH and DELETE, forwarded to
     `http://127.0.0.1:<port>/api/v1/<path>` with the query (without Jupyter's own `token` and `_xsrf`),
     body (at most 10 MB) and content type only, and the server's token. A path is forwarded as the page
     encoded it, and only when every segment is non-empty and not `.` or `..` in any encoding. The answer
-    comes back with its status, content type and body only. A refused connection, or a 401 (another
+    comes back with its status, content type and body only (a 204 or 304, or an empty body, with none). A refused connection, or a 401 (another
     server took the port), looks the server up again and sends the request once more; a request sent but
     not answered (a timeout, a dropped connection) is sent again only when it is a GET, since a write may
     have been made; otherwise the page gets 502 `unreachable`.

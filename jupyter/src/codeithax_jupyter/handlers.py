@@ -14,6 +14,7 @@ import re
 from typing import Any
 from urllib.parse import parse_qsl, urlencode
 
+from jupyter_server.auth.decorator import authorized
 from jupyter_server.base.handlers import APIHandler
 from jupyter_server.utils import url_path_join
 from tornado import web
@@ -51,6 +52,9 @@ class CodeIthax(Configurable):
 
 
 class _Base(APIHandler):
+    # Jupyter's authorizer sees every route as this resource: reads (GET) as "read", the rest as "write".
+    auth_resource = "codeithax"
+
     @property
     def connection(self) -> Connection:
         conn: Connection = self.settings["codeithax_connection"]
@@ -115,6 +119,7 @@ class HelloHandler(_Base):
     """Whether a server is there and speaks this extension's API version (starting it if needed)."""
 
     @web.authenticated
+    @authorized
     async def get(self) -> None:
         try:
             server = await self.connection.get()
@@ -128,6 +133,7 @@ class WorkspaceHandler(_Base):
     """Opens Jupyter's root folder as a Code-Ithax workspace (``POST /api/v1/ws``) and returns it."""
 
     @web.authenticated
+    @authorized
     async def post(self) -> None:
         body = json.dumps({"root": str(self.settings["codeithax_root"])}).encode()
         response = await self.call("POST", "/api/v1/ws", body, "application/json")
@@ -136,8 +142,13 @@ class WorkspaceHandler(_Base):
 
     def answer(self, response: HTTPResponse) -> None:
         self.set_status(response.code)
+        if response.code in (204, 304) or not response.body:
+            # No body at all: tornado refuses to finish a 204 that wrote even an empty chunk (and drops the
+            # content type of a 204 or 304 itself).
+            self.finish()
+            return
         # APIHandler.finish sets its own content type unless told which: the server's, as it sent it.
-        self.finish(response.body or b"", set_content_type=response.headers.get("Content-Type", "application/json"))
+        self.finish(response.body, set_content_type=response.headers.get("Content-Type", "application/json"))
 
 
 class ForwardHandler(WorkspaceHandler):
@@ -158,22 +169,27 @@ class ForwardHandler(WorkspaceHandler):
             self.answer(response)
 
     @web.authenticated
+    @authorized
     async def get(self, _: str) -> None:
         await self.forward("GET")
 
     @web.authenticated
+    @authorized
     async def post(self, _: str = "") -> None:
         await self.forward("POST")
 
     @web.authenticated
+    @authorized
     async def put(self, _: str) -> None:
         await self.forward("PUT")
 
     @web.authenticated
+    @authorized
     async def patch(self, _: str) -> None:
         await self.forward("PATCH")
 
     @web.authenticated
+    @authorized
     async def delete(self, _: str) -> None:
         await self.forward("DELETE")
 

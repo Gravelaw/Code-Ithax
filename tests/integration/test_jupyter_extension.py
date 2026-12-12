@@ -31,6 +31,11 @@ from codeithax.services.core import Services
 TOKEN = "t" * 40
 
 
+def json_type() -> dict[str, str]:
+    """A fresh header dict each time: jp_fetch adds its sign-in header to the one it is given."""
+    return {"Content-Type": "application/json"}
+
+
 class Live:
     """A real Code-Ithax server on a socket, and its discovery file."""
 
@@ -189,6 +194,67 @@ async def test_a_server_of_another_api_version_is_refused(
     assert (code, out["code"]) == (503, "incompatible")
 
 
+@on_jupyter_loop
+async def test_edits_and_deletes_go_through(jp_fetch: Fetch, jp_serverapp: Any, jp_root_dir: Path, live: Live) -> None:
+    (jp_root_dir / "a.py").write_text("def f():\n    return 1\n")
+    ws = (await _json(jp_fetch, "codeithax", "workspace", method="POST", body=""))[1]["id"]
+    job = (await _json(jp_fetch, "codeithax", "api", "v1", "ws", ws, "index", method="POST", body=""))[1]
+    live.services.jobs.wait(job["job_id"], timeout=30)
+    notes = ("codeithax", "api", "v1", "ws", ws, "notes")
+    code, note = await _json(
+        jp_fetch, *notes, method="POST", body=json.dumps({"symbol_id": "py:a.py:f", "body": "x"}), headers=json_type()
+    )
+    assert code == 201
+    code, note = await _json(
+        jp_fetch, *notes, note["id"], method="PATCH", body=json.dumps({"body": "y"}), headers=json_type()
+    )
+    assert (code, note["body"]) == (200, "y")
+    code, sharing = await _json(
+        jp_fetch, *notes, "sharing", method="PUT", body=json.dumps({"enabled": False}), headers=json_type()
+    )
+    assert (code, sharing["enabled"]) == (200, False)
+    # A 204 comes back as a 204 with no body (not as Jupyter's 500), and the note is gone.
+    r = await jp_fetch(*notes, note["id"], method="DELETE")
+    assert (r.code, r.body) == (204, b"")
+    assert (await _json(jp_fetch, *notes, note["id"]))[0] == 404
+
+
+@on_jupyter_loop
+async def test_a_refused_write_is_sent_to_the_restarted_server(
+    jp_fetch: Fetch, jp_serverapp: Any, jp_root_dir: Path, live: Live, runtime: Path
+) -> None:
+    assert (await _json(jp_fetch, "codeithax", "api", "v1", "ws"))[0] == 200
+    second = Live(runtime)
+    try:
+        live.stop()
+        second.publish()
+        body = json.dumps({"root": str(jp_root_dir)})
+        code, ws = await _json(jp_fetch, "codeithax", "api", "v1", "ws", method="POST", body=body, headers=json_type())
+        assert code == 200 and Path(ws["root"]) == jp_root_dir.resolve()
+        assert [w["id"] for w in second.services.list_workspaces()] == [ws["id"]]
+    finally:
+        second.stop()
+
+
+class _ReadOnly:
+    """A Jupyter authorizer that lets a signed-in user read the extension's routes but not write."""
+
+    def is_authorized(self, handler: Any, user: Any, action: str, resource: str) -> bool:
+        return resource != "codeithax" or action == "read"
+
+
+@on_jupyter_loop
+async def test_jupyters_authorizer_decides_who_may_write(
+    jp_fetch: Fetch, jp_serverapp: Any, live: Live, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(jp_serverapp.web_app.settings, "authorizer", _ReadOnly())
+    assert (await _json(jp_fetch, "codeithax", "api", "v1", "ws"))[0] == 200
+    assert (await _json(jp_fetch, "codeithax", "hello"))[0] == 200
+    for parts in (("codeithax", "workspace"), ("codeithax", "api", "v1", "ws")):
+        r = await jp_fetch(*parts, method="POST", body="{}", raise_error=False)
+        assert r.code == 403, parts
+
+
 @pytest.fixture
 def starter(tmp_path: Path) -> list[str]:
     """A stand-in for `codeithax`: records how it was run, then publishes a staged discovery file."""
@@ -259,7 +325,8 @@ def test_paths_that_could_leave_the_api_are_not_forwarded() -> None:
 
 class Stub:
     """A stand-in server that answers /hello, records each request line, and per path answers
-    problem+json (`/api/v1/echo`) or drops the connection unanswered (anything else)."""
+    problem+json (`/api/v1/echo`), 401 (`/api/v1/denied`) or drops the connection unanswered (anything
+    else)."""
 
     def __init__(self, runtime: Path) -> None:
         self.lines: list[str] = []
@@ -291,10 +358,18 @@ class Stub:
                     kind = b"application/json"
                 else:
                     self.lines.append(line)
-                    if " /api/v1/echo" not in line:
+                    if " /api/v1/denied" in line:
+                        body, kind = b'{"code":"unauthorized"}', b"application/json"
+                    elif " /api/v1/echo" in line:
+                        body, kind = json.dumps({"line": line}).encode(), b"application/problem+json"
+                    else:
                         continue  # dropped unanswered
-                    body, kind = json.dumps({"line": line}).encode(), b"application/problem+json"
-                head = b"HTTP/1.1 400 Bad Request\r\n" if kind != b"application/json" else b"HTTP/1.1 200 OK\r\n"
+                head = {
+                    b"application/problem+json": b"HTTP/1.1 400 Bad Request\r\n",
+                    b"application/json": b"HTTP/1.1 401 Unauthorized\r\n"
+                    if "/denied" in line
+                    else b"HTTP/1.1 200 OK\r\n",
+                }[kind]
                 conn.sendall(
                     head
                     + b"Content-Type: "
@@ -335,3 +410,14 @@ async def test_a_lost_answer_is_asked_again_only_for_a_read(
         r = await http_server_client.fetch(url, method=method, body=body, headers=jp_auth_header, raise_error=False)
         assert (r.code, json.loads(r.body)["code"]) == (502, "unreachable")
         assert len(stub.lines) == sent, method  # a write that may have been made is not sent twice
+
+
+@on_jupyter_loop
+async def test_a_401_looks_the_server_up_again_and_resends_once(
+    http_server_client: Any, jp_serverapp: Any, jp_base_url: str, jp_auth_header: dict[str, str], stub: Stub
+) -> None:
+    url = f"{jp_base_url}codeithax/api/v1/denied"
+    r = await http_server_client.fetch(url, method="POST", body=b"{}", headers=jp_auth_header, raise_error=False)
+    # Another server on the port (here the same stub, found again) still refuses: its answer comes back.
+    assert (r.code, json.loads(r.body)["code"]) == (401, "unauthorized")
+    assert stub.lines == ["POST /api/v1/denied HTTP/1.1"] * 2
