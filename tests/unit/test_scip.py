@@ -150,7 +150,7 @@ def test_sites_are_placed_on_the_first_occurrence_of_their_name() -> None:
                 occ(2, 8, 12, MAKE),
                 occ(3, 0, 3, "scip-python python python-stdlib 3.11 builtins/len()."),
                 occ(4, 4, 9, "local 2"),
-                occ(5, 2, 7, START + "x"),  # defined nowhere: from outside the project
+                occ(5, 2, 7, "scip-python python other 1.0 `o`/Z#start()."),  # from another package
             ),
         )
     )
@@ -172,6 +172,15 @@ def test_sites_are_placed_on_the_first_occurrence_of_their_name() -> None:
     ]
     # len and z.start are from outside the project, local a local: looked at, nowhere in it
     assert checked == {1, 2, 3, 4, 5, 6}
+    # a same-name occurrence on a later line that does not continue the site's expression is not it
+    later = {"a.py": ENGINE_SRC, "d.py": "obj = make\nmake()\n"}
+    d = read_index(index(_a_doc(), doc("d.py", occ(1, 0, 4, MAKE))))[1]
+    assert resolve(d, later["d.py"].encode(), [Site(10, 1, 6, "make")], _defs(docs, later)) == ([], set())
+    # a symbol of the project's own package that the index does not define (a file the indexer left
+    # out) was not looked at: the site stays unanswered and unchecked
+    own = {"a.py": ENGINE_SRC, "e.py": "z.start()\n"}
+    e = read_index(index(_a_doc(), doc("e.py", occ(0, 2, 7, START + "x"))))[1]
+    assert resolve(e, own["e.py"].encode(), [Site(11, 1, 0, "start")], _defs(docs, own)) == ([], set())
     # two sites on one occurrence cannot be told apart: neither counts
     both = [Site(8, 3, 0, "make"), Site(9, 3, 0, "make")]
     assert resolve(c, files["c.py"].encode(), both, _defs(docs, files)) == ([], set())
@@ -267,6 +276,9 @@ def test_files_changed_since_and_unreadable_indexes_are_left_alone(tmp_path: Pat
     assert stopped.cancelled and stopped.files == 0
     failed = upgrade_with_scip(root, store, threading.Lock(), lambda lang: ScipRun(lang, None, "exit 1: boom"))
     assert failed.errors == {"py": "exit 1: boom"} and failed.missing == []
+    elsewhere = doc("src/a.py", occ(0, 6, 12, ENGINE, roles=1))  # paths relative to another folder
+    lost = upgrade_with_scip(root, store, threading.Lock(), lambda lang: ScipRun(lang, index(elsewhere)))
+    assert lost.langs == [] and lost.files == 0 and "match no indexed file" in lost.errors["py"]
 
 
 def test_the_indexer_commands(tmp_path: Path) -> None:

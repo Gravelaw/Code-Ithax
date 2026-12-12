@@ -174,6 +174,10 @@ class JobManager:
             try:
                 fut.result(timeout=max(0.0, deadline - time.monotonic()))
             except FutureTimeout:
+                # Giving up: the workspace stays open, so a job not yet ended is not asked to stop.
+                for other, other_fut in mine:
+                    if not other_fut.done():
+                        other._cancel.clear()
                 return False
             except Exception:  # noqa: S110 - _run records every failure itself
                 pass

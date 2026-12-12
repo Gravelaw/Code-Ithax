@@ -458,11 +458,20 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
 
     @app.get("/api/v1/ws/{ws}/notes", response_model=m.NotesOut)
     async def list_notes(
-        ws: str, id: str = "", status: str = "", state: str = "", author: str = "", tag: str = "", prefix: str = ""
+        ws: str,
+        id: str = "",
+        status: str = "",
+        state: str = "",
+        author: str = "",
+        tag: str = "",
+        prefix: str = "",
+        limit: int | None = None,
+        offset: int = 0,
     ) -> dict[str, Any]:
         """Notes, newest first, narrowed by symbol, status (open, resolved), anchor state (attached, moved,
-        needs_review), author, tag and folder or file (NOTE-06)."""
-        return await call(services.list_notes, ws, id, status, state, author, tag, prefix)
+        needs_review), author, tag and folder or file (NOTE-06). `limit` and `offset` give one page;
+        `limit=0` gives only `total`, which always counts every match."""
+        return await call(services.list_notes, ws, id, status, state, author, tag, prefix, limit, offset)
 
     @app.post("/api/v1/ws/{ws}/notes", response_model=m.NoteOut, status_code=201)
     async def add_note(ws: str, body: NoteIn) -> dict[str, Any]:

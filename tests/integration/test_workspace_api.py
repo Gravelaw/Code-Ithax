@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -13,10 +13,12 @@ from fastapi.testclient import TestClient
 
 from codeithax.api.app import create_app
 from codeithax.core.build_config import save_command
+from codeithax.core.errors import CodeIthaxError
 from codeithax.core.models import Resolver
 from codeithax.core.paths import workspace_data_dir
 from codeithax.index.ignore import IgnoreRules
 from codeithax.runner.jobs import JobContext
+from codeithax.services import core
 from codeithax.services.core import Services, _git_branch
 
 PORT = 47123
@@ -190,12 +192,16 @@ def test_forget_gives_up_on_a_job_that_will_not_stop(services: Services, root: P
         return {}
 
     services.jobs.submit(wid, ws.store, "stuck", stuck)
+    queued = services.jobs.submit(wid, ws.store, "behind", lambda ctx: {"cancelled": ctx.cancelled()})
     assert started.wait(5)
     stop = services.jobs.stop_workspace
     services.jobs.stop_workspace = lambda w, timeout=30.0: stop(w, timeout=0.2)  # type: ignore[method-assign]
     with pytest.raises(Exception, match="did not stop"):
         services.forget_workspace(wid)
     release.set()
+    services.jobs.wait(queued, timeout=10)
+    behind = services.job_status(wid, queued)  # the workspace stayed open: its other jobs are not stopped
+    assert behind["state"] == "done" and behind["result"] == {"cancelled": False}
     assert services.workspace(wid)["id"] == wid  # still open and usable
     job = services.start_index(wid)["job_id"]  # and takes jobs again
     services.jobs.wait(job, timeout=30)
@@ -230,13 +236,56 @@ def test_scip_at_is_the_last_scip_job_while_its_evidence_is_in_the_index(service
     assert services.workspace(wid)["precise"]["scip_at"] is None  # no SCIP evidence in the index
 
     with store.tx() as c:
-        edge = c.execute("SELECT id FROM idx.edges LIMIT 1").fetchone()[0]
+        edge, file_id = c.execute("SELECT e.id, f.id FROM idx.edges e, idx.files f LIMIT 1").fetchone()
         c.execute(
-            "INSERT INTO idx.edge_evidence(edge_id, resolver, confidence, recorded_at) VALUES (?,?,?,?)",
-            (edge, int(Resolver.SCIP), 2, "2026-12-02T00:00:00Z"),
+            "INSERT INTO idx.edge_evidence(edge_id, resolver, confidence, file_id, recorded_at) VALUES (?,?,?,?,?)",
+            (edge, int(Resolver.SCIP), 2, file_id, "2026-12-02T00:00:00Z"),
         )
     assert services.workspace(wid)["precise"]["scip_at"] == "2026-12-02T00:00:00Z"  # the newest done job
 
     with store.tx() as c:
         c.execute("DELETE FROM idx.edge_evidence WHERE resolver=?", (int(Resolver.SCIP),))
     assert services.workspace(wid)["precise"]["scip_at"] is None  # the index lost it (a re-index)
+
+
+def test_a_request_that_found_the_workspace_before_it_closed_gets_not_found(services: Services, root: Path) -> None:
+    wid = str(services.open_workspace(root)["id"])
+    stale = services.workspaces.get(wid)
+    services.forget_workspace(wid)
+    with pytest.raises(CodeIthaxError) as e:
+        stale.store.counts()
+    assert e.value.code == "not_found"
+
+
+def test_a_purge_keeps_the_folder_closed_and_names_what_it_left(
+    services: Services, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wid = str(services.open_workspace(root)["id"])
+    events: list[dict[str, object]] = []
+    seen_open: list[str] = []
+
+    def rmtree(path: Path, onexc: Callable[..., None]) -> None:
+        try:
+            services.open_workspace(root)  # another request for the folder while it is deleted
+        except CodeIthaxError as err:
+            seen_open.append(err.code)
+        onexc(None, str(path / "state.db"), OSError("in use"))
+
+    monkeypatch.setattr(core.shutil, "rmtree", rmtree)
+    mark = services.bus.seq
+    with pytest.raises(CodeIthaxError) as e:
+        services.forget_workspace(wid, purge=True)
+    assert e.value.code == "conflict" and e.value.extra["left"] == [str(workspace_data_dir(root) / "state.db")]
+    assert seen_open == ["conflict"]
+    events = [ev.data for ev in services.bus.since(mark) or [] if ev.type == "workspace.closed"]
+    assert events == [{"purged": False}]
+    assert services.open_workspace(root)["id"] == wid  # once done, the folder opens again
+
+
+def test_a_not_line_in_skip_takes_back_what_gitignore_leaves_out(services: Services, root: Path) -> None:
+    (root / ".gitignore").write_text("gen/\n")
+    assert IgnoreRules(root).ignored("gen/g.py")
+    wid = str(services.open_workspace(root)["id"])
+    services.put_workspace_settings(wid, skip=["!gen/"])
+    assert not IgnoreRules(root).ignored("gen/g.py")
+    assert IgnoreRules(root).ignored("node_modules/dep/package.json")  # built-in folders stay out

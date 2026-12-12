@@ -8309,7 +8309,7 @@
     },
     "/api/v1/ws/{ws}/notes": {
       "get": {
-        "description": "Notes, newest first, narrowed by symbol, status (open, resolved), anchor state (attached, moved,\nneeds_review), author, tag and folder or file (NOTE-06).",
+        "description": "Notes, newest first, narrowed by symbol, status (open, resolved), anchor state (attached, moved,\nneeds_review), author, tag and folder or file (NOTE-06). `limit` and `offset` give one page;\n`limit=0` gives only `total`, which always counts every match.",
         "operationId": "list_notes_api_v1_ws__ws__notes_get",
         "parameters": [
           {
@@ -8372,6 +8372,30 @@
             "schema": {
               "default": "",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "type": "integer"
             }
           }
         ],
