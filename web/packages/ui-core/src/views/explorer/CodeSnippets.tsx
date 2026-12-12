@@ -135,7 +135,7 @@ export function CodeSnippets({
         <p className="cx-empty">
           {isNarrowed(filters)
             ? "No uses match these filters. Clear filters to see them all."
-            : "Nothing in the index uses this symbol."}
+            : "Nothing in the index uses this symbol, so there is no calling code to show. Its own code is in the inspector."}
         </p>
       );
     const snippets = snippetWindows(sites);
@@ -173,7 +173,7 @@ export function CodeSnippets({
   return (
     <section className="cx-code-beside" aria-labelledby="cx-code-title">
       <h2 id="cx-code-title" className="cx-focus-title">
-        Code
+        Where it is used
       </h2>
       {body}
     </section>

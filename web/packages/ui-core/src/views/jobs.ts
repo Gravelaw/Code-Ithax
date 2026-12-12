@@ -2,6 +2,7 @@ import { ApiError } from "@codeithax/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { must, useApi } from "../api.tsx";
+import { untrustedCommand } from "./TrustNotice.tsx";
 
 const ENDED = ["done", "failed", "cancelled"];
 type JobState = { state: string; progress?: number; detail?: string | null; result?: Record<string, unknown> | null };
@@ -74,6 +75,8 @@ export function useJobRun(
     what,
     running,
     error,
+    /** The `codeithax trust` command, when the start was refused because the workspace is not trusted. */
+    untrusted: begin.isError ? untrustedCommand(begin.error) : undefined,
     job: running ? undefined : state.data,
     id: begin.isPending || again.isPending ? undefined : run?.job,
   };

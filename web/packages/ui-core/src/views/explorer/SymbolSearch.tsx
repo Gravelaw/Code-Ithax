@@ -80,8 +80,22 @@ export function SymbolSearch(props: {
         <Label className="cx-field-label">Find a symbol</Label>
         <Input className="cx-input" placeholder="Name or qualified name" />
       </SearchField>
-      <Facets label="Kind" values={SEARCH_KINDS} selected={kinds} onChange={setKinds} />
-      {props.langs.length > 1 && <Facets label="Language" values={props.langs} selected={langs} onChange={setLangs} />}
+      {/* The facets narrow the results, so they show once there is something to narrow (or one is on). */}
+      {(text.trim() || kinds.size > 0 || langs.size > 0) && (
+        <fieldset className="cx-search-narrow">
+          <legend className="cx-faint">Narrow the results</legend>
+          <Facets label="Kind" values={SEARCH_KINDS} selected={kinds} onChange={setKinds} />
+          {props.langs.length > 1 && (
+            <Facets label="Language" values={props.langs} selected={langs} onChange={setLangs} />
+          )}
+        </fieldset>
+      )}
+      {!text.trim() && (
+        <p className="cx-faint">
+          Type a function, class or other name to open its code, callers and tests here. The folder tree on the left
+          lists every file and its symbols. For the map of folders and files, see Overview.
+        </p>
+      )}
       {q && (
         <div className="cx-results-wrap" aria-busy={results.isFetching} data-testid="results">
           <ListBox

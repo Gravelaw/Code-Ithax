@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { getRouteApi } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
@@ -19,6 +20,10 @@ type Confidence = "low" | "medium" | "high";
 const PAD = 24;
 /** A folder opened from its box lists its own files: up to the server cap, then filtered to direct children. */
 const DIRECT_LIMIT = 2000;
+/** Past this many dependencies the lines are drawn faint until a box is hovered or selected. */
+const BUSY = 40;
+
+const route = getRouteApi("/overview");
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -67,8 +72,20 @@ export function OverviewScreen() {
   const [minConfidence, setMinConfidence] = useState<Confidence>("low");
   const [asTable, setAsTable] = useState(false);
   const [selected, setSelected] = useState<string>();
+  // The box under the pointer or keyboard focus: its dependencies are drawn on top of the rest.
+  const [hovered, setHovered] = useState<string>();
   const [pathInput, setPathInput] = useState("");
   const [cluster, setCluster] = useState<OpenCluster>();
+  // ?path= (Explorer's "Show in Overview") opens that folder's own files, as clicking its box does.
+  const { path: asked } = route.useSearch();
+  useEffect(() => {
+    if (asked === undefined) return;
+    setPrefix(asked.replace(/^\/+|\/+$/g, ""));
+    setLevel("file");
+    setDirect(true);
+    setCluster(undefined);
+    setSelected(undefined);
+  }, [asked]);
   const graph = useQuery({
     queryKey: ["modules", ws, prefix, level, direct, minConfidence, cluster?.id],
     enabled: Boolean(ws),
@@ -150,6 +167,8 @@ export function OverviewScreen() {
   const folderOf = new Map((graph.data?.nodes ?? []).map((n) => [n.id, n.folder ?? ""]));
   const label = (id: string) => names.get(id) ?? relative(id, prefix);
   const at = new Map((drawn?.placed ?? []).map((p) => [p.id, p]));
+  const focus = hovered !== undefined && at.has(hovered) ? hovered : selected;
+  const touches = (l: { src: string; dst: string }) => focus !== undefined && (l.src === focus || l.dst === focus);
   const open = (n: Placed) => {
     if (level === "cluster") {
       setCluster({ id: n.id.replace(/^cluster:/, ""), name: names.get(n.id) ?? n.id, from: prefix });
@@ -200,12 +219,18 @@ export function OverviewScreen() {
           <p className="cx-empty">
             {level === "cluster"
               ? "Clusters group files that use each other most. Click a cluster to see its files."
-              : "Click a folder to see its files."}{" "}
-            Edge width grows with the number of uses.
+              : level === "folder"
+                ? "Click a folder to see its files."
+                : "Click a file to keep its dependencies highlighted."}{" "}
+            Point at a box to highlight what it uses and what uses it. Edge width grows with the number of uses.
           </p>
         )
       }
     >
+      <p className="cx-intro">
+        The map of the project: folders, files or clusters, and which ones use which. To read one function or class, its
+        code, callers and tests, find it in Explorer.
+      </p>
       <nav aria-label="Path" className="cx-crumbs">
         <button type="button" className="cx-link" onClick={() => goTo("")}>
           Project
@@ -309,39 +334,58 @@ export function OverviewScreen() {
                 : `Only the ${graph.data.nodes.length} files with the most symbols are shown. Switch to Folders, or type a folder path above, and open a folder box to see the files in it.`}
         </p>
       )}
+      {drawn && drawn.links.length > BUSY && !asTable && focus === undefined && (
+        <p className="cx-faint">
+          {drawn.links.length} dependencies are drawn faint: point at a box to see its own, open a folder, or choose
+          Show as table.
+        </p>
+      )}
       {drawn && drawn.placed.length > 0 && !asTable && (
         <figure className="cx-overview-canvas" aria-label={`Dependencies between ${noun}`}>
           <svg width={drawn.width + PAD * 2} height={drawn.height + PAD * 2}>
             <title>{`${drawn.placed.length} ${noun} and ${drawn.links.length} dependencies; the table view lists them`}</title>
             <defs>
-              <marker id="cx-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+              {/* In user units, so a wide edge keeps a small head. */}
+              <marker
+                id="cx-arrow"
+                viewBox="0 0 8 8"
+                refX="7"
+                refY="4"
+                markerUnits="userSpaceOnUse"
+                markerWidth="8"
+                markerHeight="8"
+                orient="auto"
+              >
                 <path d="M0 0 L8 4 L0 8 z" className="cx-mk" />
               </marker>
             </defs>
             <g transform={`translate(${PAD} ${PAD})`}>
-              {drawn.links.map((l) => {
-                const a = at.get(l.src);
-                const b = at.get(l.dst);
-                if (!a || !b) return null;
-                const x1 = a.x + BOX.w;
-                const y1 = a.y + BOX.h / 2;
-                const x2 = b.x;
-                const y2 = b.y + BOX.h / 2;
-                const bend = l.back ? BOX.h * 2 : 0; // backwards edges curve below the row
-                const d = `M${x1} ${y1} C${x1 + 60} ${y1 + bend}, ${x2 - 60} ${y2 + bend}, ${x2} ${y2}`;
-                const hot = selected !== undefined && (l.src === selected || l.dst === selected);
-                return (
-                  <path
-                    key={`${l.src}>${l.dst}`}
-                    d={d}
-                    className={hot ? "cx-mod-edge cx-mod-edge-sel" : "cx-mod-edge"}
-                    strokeWidth={edgeWidth(l.count)}
-                    markerEnd="url(#cx-arrow)"
-                  >
-                    <title>{`${label(l.src)} uses ${label(l.dst)}: ${l.count} (${l.kinds.join(", ")})`}</title>
-                  </path>
-                );
-              })}
+              {[...drawn.links]
+                .sort((x, y) => Number(touches(x)) - Number(touches(y))) // highlighted ones drawn on top
+                .map((l) => {
+                  const a = at.get(l.src);
+                  const b = at.get(l.dst);
+                  if (!a || !b) return null;
+                  const x1 = a.x + BOX.w;
+                  const y1 = a.y + BOX.h / 2;
+                  const x2 = b.x;
+                  const y2 = b.y + BOX.h / 2;
+                  const bend = l.back ? BOX.h * 2 : 0; // backwards edges curve below the row
+                  const d = `M${x1} ${y1} C${x1 + 60} ${y1 + bend}, ${x2 - 60} ${y2 + bend}, ${x2} ${y2}`;
+                  const hot = touches(l);
+                  const faint = focus !== undefined ? !hot : drawn.links.length > BUSY;
+                  return (
+                    <path
+                      key={`${l.src}>${l.dst}`}
+                      d={d}
+                      className={`cx-mod-edge${hot ? " cx-mod-edge-sel" : ""}${faint ? " cx-mod-edge-faint" : ""}`}
+                      strokeWidth={edgeWidth(l.count)}
+                      markerEnd="url(#cx-arrow)"
+                    >
+                      <title>{`${label(l.src)} uses ${label(l.dst)}: ${l.count} (${l.kinds.join(", ")})`}</title>
+                    </path>
+                  );
+                })}
               {drawn.placed.map((n) => (
                 <foreignObject key={n.id} x={n.x} y={n.y} width={BOX.w} height={BOX.h}>
                   <button
@@ -353,6 +397,10 @@ export function OverviewScreen() {
                       names.has(n.id) ? `${names.get(n.id)}, in ${folderOf.get(n.id) || "the project root"}` : n.id
                     }
                     onClick={() => open(n)}
+                    onPointerEnter={() => setHovered(n.id)}
+                    onPointerLeave={() => setHovered((h) => (h === n.id ? undefined : h))}
+                    onFocus={() => setHovered(n.id)}
+                    onBlur={() => setHovered((h) => (h === n.id ? undefined : h))}
                   >
                     <span className="cx-mod-name">{label(n.id)}</span>
                     <span className="cx-mod-meta">

@@ -118,7 +118,8 @@ CREATE TABLE IF NOT EXISTS refs (
   line INTEGER, col INTEGER, args TEXT,
   dst INTEGER,                                   -- resolved target sid, NULL while unresolved
   how TEXT,                                      -- local|import|name|precise: how dst was found;
-                                                 -- external: names an import whose target is not indexed
+                                                 -- external: names an import whose target is not indexed;
+                                                 -- hidden: a local binding hides the name (no name guess)
   lookup TEXT,                                   -- C++ calls the file left: scopes to look in (JSON)
   nargs INTEGER                                  -- and their argument count
 );

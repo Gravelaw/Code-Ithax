@@ -25,6 +25,21 @@ const KINDS = [
 const KIND_WORD: Record<string, string> = { main: "main", cli: "command", route: "route", test: "test" };
 const PAGE = 100;
 
+const KIND_WORDS: [string, string, string][] = [
+  ["main", "main", "mains"],
+  ["cli", "command", "commands"],
+  ["route", "route", "routes"],
+  ["test", "test", "tests"],
+];
+
+/** ": 9 mains, 87 routes, 891 tests", from the counts of each kind (test fixtures are listed last). */
+export function kindWords(byKind: Record<string, number> | undefined): string {
+  const parts = KIND_WORDS.filter(([k]) => (byKind?.[k] ?? 0) > 0).map(
+    ([k, one, many]) => `${byKind?.[k]} ${byKind?.[k] === 1 ? one : many}`,
+  );
+  return parts.length > 1 ? `: ${parts.join(", ")}` : "";
+}
+
 /** One symbol can be several entry points (two routes on one view), each declared at its own line. */
 export const entryKey = (e: Entry) =>
   `${e.id}|${e.declared_at ? `${e.declared_at.path}:${e.declared_at.line}` : ""}|${e.detail ?? ""}`;
@@ -203,7 +218,7 @@ export function FlowsScreen() {
   return (
     <Panes
       title="Flows"
-      meta={entries.data ? `${total} entry points` : undefined}
+      meta={entries.data ? `${total} entry points${kindWords(entries.data.pages[0]?.by_kind)}` : undefined}
       inspector={
         ws ? (
           selected ? (

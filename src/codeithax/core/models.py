@@ -111,6 +111,9 @@ class Reference:
     # tier (index/cpp_scope.py), and the argument count.
     lookup: str | None = None
     nargs: int | None = None
+    # A name the referring function or one around it binds itself (a parameter, an assignment): nothing
+    # outside is its target, so no tier but the precise one binds it (stored as refs.how 'hidden').
+    hidden: bool = False
 
 
 @dataclass(slots=True)

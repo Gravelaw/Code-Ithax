@@ -14,6 +14,7 @@ import { Panes } from "./Panes.tsx";
 import { TestGaps } from "./TestGaps.tsx";
 import { TestRuns, useFlakyTests } from "./TestRuns.tsx";
 import { TestUnreached } from "./TestUnreached.tsx";
+import { TrustNotice, trustCommandFor } from "./TrustNotice.tsx";
 import "./explorer/explorer.css";
 import "./tests.css";
 
@@ -127,7 +128,14 @@ function TestActions({ ws, tests }: { ws: string; tests: TestRow[] }) {
   // A run with a problem to show comes first; a cancelled one has none but can still be retried.
   const runs = [discover, runAll, runFailed];
   const shown = runs.find((r) => r.error) ?? runs.find((r) => r.retry);
-  const error = shown?.error;
+  // Untrusted: say how to trust it, up front and in place of the refusal, until the workspace is trusted.
+  const { workspace } = useWorkspace();
+  const refused = runs.find((r) => r.untrusted)?.untrusted;
+  const trust =
+    workspace?.trusted === true
+      ? undefined
+      : (refused ?? (workspace?.trusted === false ? trustCommandFor(workspace.root) : undefined));
+  const error = shown?.untrusted ? undefined : shown?.error;
   return (
     <div className="cx-tests-actions">
       <Button className="cx-button" onPress={discover.run} isDisabled={busy}>
@@ -156,7 +164,8 @@ function TestActions({ ws, tests }: { ws: string; tests: TestRow[] }) {
           {error}
         </p>
       )}
-      {shown && !busy && <JobRetry run={shown} />}
+      {shown && !busy && !shown.untrusted && <JobRetry run={shown} />}
+      {trust && <TrustNotice command={trust} what="Finding and running tests" />}
     </div>
   );
 }
