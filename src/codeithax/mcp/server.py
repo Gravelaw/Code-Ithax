@@ -685,9 +685,10 @@ def build_mcp(backend: Backend) -> MCPServer:
         )
 
     @mcp.tool(
-        description="Run one Python function or method with JSON inputs (args, kwargs, and init_args, "
-        "init_kwargs to build a method's instance), or a saved case's (case_id), in the project's own "
-        "interpreter under a time and memory limit (timeout_s, default 10; max_rss_mb, default 512). It "
+        description="Run one Python, JavaScript or TypeScript function or method with JSON inputs (args, kwargs, "
+        "and init_args, init_kwargs to build a method's instance; JavaScript takes args and init_args only), "
+        "or a saved case's (case_id), in the project's own Python or in Node, under a time and memory "
+        "limit (timeout_s, default 10; max_rss_mb, default 512). It "
         "runs any project code, so it is off unless the user turns it on for the folder; when off the "
         "answer is policy_denied. By default once on, the user must allow each call in Code-Ithax: the "
         "answer is state 'pending' with an approval_id; tell the user, and once they allow it call "

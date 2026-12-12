@@ -1939,6 +1939,16 @@ history is slow, so it cannot be redone on every request, and it must not run th
   A value carries `json` only when it is made of JSON's own types (lists, dicts with string keys,
   strings, numbers, booleans, None), so a tuple or an int-keyed dict, which would read back as something
   else, is never checked by an export; inputs with NaN or Infinity are refused, having no literal.
+- Addendum 2 (#217 minors, export; built in #220): the decorators that decide how an export calls a block (async,
+  static or class method, property) are read from the file parsed with `ast`, at the def within the
+  symbol's lines, by their last name (`functools.cached_property` and a parenthesized `@(staticmethod)`
+  too). A returned value's repr is redacted, and its JSON is dropped (`redacted: true`) when redaction
+  would change it, so an export never writes a secret: an export against that run is refused, and an
+  export without a run checks only that the call returns. Redaction also takes Python's repr form of a
+  secret key and value (`'password': '...'`), in output and logs too. An
+  export refuses a module whose top name is a standard library module's (the test would import the
+  standard one) and a stored case with NaN or Infinity; test names from a case's name keep ASCII letters
+  and digits only.
 
 ## ADR-58 Agents run blocks over MCP only once the user turns run_block on for a folder
 
@@ -1969,6 +1979,50 @@ history is slow, so it cannot be redone on every request, and it must not run th
   call is never allowed unseen. Rules out: `run_block` on by default or turned on from the UI or over REST, and an
   approval that covers a symbol for any inputs. The ADR-37 limits hold: a holder of the session token can
   call `POST /blocks/run` directly.
+
+## ADR-59 JavaScript and TypeScript blocks run in Node through a harness module
+
+- Status: accepted (2026-12-12). Extends ADR-57 to JavaScript and TypeScript (RUN-01, RUN-03; Phase 4).
+  Changes the architecture's plan for JS and TS blocks (a generated scratch test for Vitest or Jest)
+  for code plain Node can load; that plan stays for the rest.
+- Problem: RUN-01 asks to call one function with the user's arguments in every supported language. A
+  scratch test for the project's runner brings that runner's transforms and simulated DOM, but needs
+  Vitest or Jest installed and configured, adds the runner's start-up to every call, and reports through
+  a test reporter. Most functions in `.js`, `.mjs`, `.cjs` and plain `.ts` files load in Node as they
+  are.
+- Decision:
+  - `runner/js_block/codeithax_block.mjs`, a module that uses only Node's own modules, runs with the
+    `node` on the filtered `PATH`, through `run_limited` (same limits, filtered environment, scratch
+    folder and tree kill as ADR-57). It loads the file with `import()`, so ES modules and CommonJS load
+    as Node loads them, and finds the top-level name among the file's exports, its default export (by
+    function name) or the properties of `module.exports`. A name the file does not export cannot be
+    reached: the run is `raised` in phase `import` with a `ReferenceError` that says so.
+  - Inputs are `args` and `init_args` only: JavaScript has no keyword arguments, so `kwargs` and
+    `init_kwargs` are refused (`bad_request`). A method runs on `new Class(...init_args)`, a static
+    method on the class, a getter is read; a promise is awaited.
+  - The answer has the same shape as Python's: the value's type (`typeof`, or the constructor's name),
+    a repr from `util.inspect` and `json` only for values that read back from JSON equal (no
+    `undefined`, `-0`, `NaN`, `Map` or class instances); an error's `type` is its `name`, its
+    traceback the V8 stack without the harness's frames, traced with source `block` as Node stacks are
+    (ADR-50). The process exits once the answer is written, so a timer left open never turns a return
+    into a timeout. The job result names the `node` that ran it.
+  - TypeScript (`.ts`, `.mts`, `.cts`) loads through Node's type stripping: on from Node 22.18 and
+    23.6, behind `--experimental-strip-types` from 22.6; an older Node fails the job (`environment`)
+    with the reason. `.tsx` is refused (it needs a build). TypeScript that needs a transform (enums,
+    namespaces, parameter properties) or extensionless and path-alias imports fail to load and come
+    back as `raised` in phase `import`, with Node's message.
+  - No Node on `PATH` fails the job (`environment`). Export as a test file stays Python only (pytest);
+    a JavaScript case is refused there.
+- Consequences: functions in ordinary Node code run without a test runner installed, in about 0.1 s.
+  Rules out, for now: browser code (no simulated DOM), `.tsx`, TypeScript transforms and the project's
+  module aliases, keyword-style arguments, and exporting a JavaScript case as a test. Those come with the
+  architecture's scratch-test route for the project's Vitest or Jest (build plan, Phase 4), which keeps
+  the spec's "Node only, browser code against a simulated DOM". Same limits as ADR-57: no network or
+  file-system isolation yet.
+- Addendum (#220 minors): `codeithax policy FOLDER allow --tool run_block` warns on stderr that agents
+  may then call any function without asking. The export addendum that #220 filed under ADR-58 now
+  stands under ADR-57 as its addendum 2.
+
 - Addendum (#217 minors, export): the decorators that decide how an export calls a block (async,
   static or class method, property) are read from the file parsed with `ast`, at the def within the
   symbol's lines, by their last name (`functools.cached_property` and a parenthesized `@(staticmethod)`

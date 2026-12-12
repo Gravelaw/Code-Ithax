@@ -66,3 +66,8 @@ def test_policy_command_sets_and_shows(tmp_path: Path, capsys: pytest.CaptureFix
     assert json.loads(capsys.readouterr().out)["run_tests"] == "deny"
     assert main(["policy", str(tmp_path), "default"]) == 0
     assert json.loads(capsys.readouterr().out)["run_tests"] == "ask"
+    assert main(["policy", str(tmp_path), "allow", "--tool", "run_block"]) == 0
+    got = capsys.readouterr()
+    assert json.loads(got.out)["run_block"] == "allow" and "any function" in got.err  # #220 review
+    assert main(["policy", str(tmp_path), "ask", "--tool", "run_block"]) == 0
+    assert capsys.readouterr().err == ""

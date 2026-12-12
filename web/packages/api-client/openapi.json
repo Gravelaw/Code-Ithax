@@ -5720,7 +5720,7 @@
     },
     "/api/v1/ws/{ws}/blocks/run": {
       "post": {
-        "description": "Call one Python function or method with JSON inputs, or a saved case's, as a blocks.run job\n(trusted workspaces only, RUN-01, RUN-03); the job's result has the value, output and traceback.",
+        "description": "Call one Python, JavaScript or TypeScript function or method with JSON inputs, or a saved\ncase's, as a blocks.run job (trusted workspaces only, RUN-01, RUN-03, ADR-59); the job's result\nhas the value, output and traceback.",
         "operationId": "run_block_api_v1_ws__ws__blocks_run_post",
         "parameters": [
           {

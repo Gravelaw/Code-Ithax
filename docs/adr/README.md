@@ -53,4 +53,5 @@ checks in AGENTS.md "Code Review Rules" (ADR-26).
 | 56 | Graph changes between two versions are computed on request from the files that differ | [0013](0013-phase-0-foundation-decisions.md#adr-56-graph-changes-between-two-versions-are-computed-on-request-from-the-files-that-differ) |
 | 57 | A Python block runs in the project's interpreter through a harness script, as a limited job | [0013](0013-phase-0-foundation-decisions.md#adr-57-a-python-block-runs-in-the-projects-interpreter-through-a-harness-script-as-a-limited-job) |
 | 58 | Agents run blocks over MCP only once the user turns run_block on for a folder | [0013](0013-phase-0-foundation-decisions.md#adr-58-agents-run-blocks-over-mcp-only-once-the-user-turns-run_block-on-for-a-folder) |
+| 59 | JavaScript and TypeScript blocks run in Node through a harness module | [0013](0013-phase-0-foundation-decisions.md#adr-59-javascript-and-typescript-blocks-run-in-node-through-a-harness-module) |
 | 62 | A failed or cancelled job is retried as a new job through the start it came from | [0013](0013-phase-0-foundation-decisions.md#adr-62-a-failed-or-cancelled-job-is-retried-as-a-new-job-through-the-start-it-came-from) |
