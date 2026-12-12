@@ -2,7 +2,7 @@ import { must, useApi } from "@codeithax/ui-core/api.tsx";
 import { type ThemeChoice, useTheme } from "@codeithax/ui-core/theme.ts";
 import { useWorkspace } from "@codeithax/ui-core/workspace.ts";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import {
   Autocomplete,
@@ -47,6 +47,10 @@ function useSettled(value: string, ms = 150): string {
 export function CommandPalette({ isOpen, onOpenChange }: { isOpen: boolean; onOpenChange: (open: boolean) => void }) {
   const api = useApi();
   const navigate = useNavigate();
+  const openSymbol = useRouterState({
+    select: (s) =>
+      s.location.pathname === "/explorer" ? (s.location.search as { symbol?: string }).symbol : undefined,
+  });
   const setTheme = useTheme((s) => s.setChoice);
   const { workspace } = useWorkspace();
   const ws = workspace?.id;
@@ -86,6 +90,15 @@ export function CommandPalette({ isOpen, onOpenChange }: { isOpen: boolean; onOp
     { id: "go-jobs", label: "Go to Jobs", run: () => navigate({ to: "/jobs" }) },
     { id: "go-workspaces", label: "Go to Workspaces", run: () => navigate({ to: "/workspaces" }) },
     { id: "go-settings", label: "Go to Settings", run: () => navigate({ to: "/settings" }) },
+    ...(openSymbol
+      ? [
+          {
+            id: "read",
+            label: "Read the open symbol in Reading mode",
+            run: () => navigate({ to: "/read", search: { symbol: openSymbol } }),
+          },
+        ]
+      : []),
     theme("paper", "Use the Paper theme (light)"),
     theme("ink", "Use the Ink theme (dark)"),
     theme("system", "Follow the system theme"),

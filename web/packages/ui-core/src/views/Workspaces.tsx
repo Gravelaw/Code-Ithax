@@ -49,12 +49,16 @@ export function modeWords(p: WorkspaceDetail["precise"]): string {
   return by.length ? `precise · ${by.join(", ")}` : "structural";
 }
 
-function useDetail(id: string | undefined) {
+function useDetail(id: string | undefined, until?: string | null) {
   const api = useApi();
   return useQuery({
     queryKey: ["workspace", id],
     enabled: Boolean(id),
     retry: false,
+    // After Re-index, read again every 2 s until the index time moves on from `until` (events reach this
+    // window only for the workspace it shows).
+    refetchInterval: (q) =>
+      until !== undefined && (q.state.data as WorkspaceDetail | undefined)?.indexed_at === until ? 2000 : false,
     queryFn: async () =>
       must((await api.GET("/api/v1/ws/{ws}", { params: { path: { ws: id ?? "" } } })).data) as WorkspaceDetail,
   });
@@ -206,11 +210,14 @@ function WorkspaceDetails({
   const client = useQueryClient();
   const navigate = useNavigate();
   const choose = useChosenWorkspace((s) => s.choose);
-  const detail = useDetail(ws.id);
+  // The index time Re-index started from; undefined when no re-index is being waited for.
+  const [reindexedFrom, setReindexedFrom] = useState<string | null>();
+  const detail = useDetail(ws.id, reindexedFrom);
   const [confirm, setConfirm] = useState(false);
   const [purge, setPurge] = useState(false);
   const reindex = useMutation({
     mutationFn: async () => must((await api.POST("/api/v1/ws/{ws}/index", { params: { path: { ws: ws.id } } })).data),
+    onSuccess: () => setReindexedFrom(detail.data?.indexed_at ?? null),
   });
   const remove = useMutation({
     mutationFn: async (): Promise<string[]> => {

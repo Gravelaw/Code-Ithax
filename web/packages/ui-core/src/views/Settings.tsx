@@ -32,15 +32,19 @@ export function buildWords(cmd: string[] | null): string {
  * /ws/{ws}/settings`, ADR-71), the build and editor commands, which are set in a terminal (ADR-30,
  * ADR-36), and the theme, kept in this browser. */
 export function SettingsScreen() {
-  const { workspace } = useWorkspace();
+  const { workspace, isError, isSuccess } = useWorkspace();
   const ws = workspace?.id;
   return (
     <Panes title="Settings" meta={workspace ? `For ${workspace.name}, saved in its state on this machine` : undefined}>
       <div className="cx-settings">
         {ws ? (
           <WorkspaceSettingsForm key={ws} ws={ws} />
+        ) : isError ? (
+          <p className="cx-empty">Could not load the workspaces, so their settings are not shown.</p>
+        ) : isSuccess ? (
+          <p className="cx-empty">No workspace is open, so there are no workspace settings to set.</p>
         ) : (
-          <p className="cx-empty">No workspace is open, so only the theme can be set.</p>
+          <p className="cx-empty">Loading the workspace.</p>
         )}
         <EditorSection />
         <ThemeSection />

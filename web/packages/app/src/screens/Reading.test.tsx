@@ -1,0 +1,208 @@
+import { createApiClient } from "@codeithax/api-client";
+import { lineMarks, noteLine } from "@codeithax/ui-core/views/Reading.tsx";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it } from "vitest";
+import { App } from "../App.tsx";
+
+const ID = "py:billing/invoice.py:compute_total";
+const SYMBOL = {
+  id: ID,
+  kind: "function",
+  name: "compute_total",
+  qualname: "compute_total",
+  path: "billing/invoice.py",
+  lang: "py",
+  start_line: 10,
+  end_line: 14,
+  signature: "def compute_total(invoice)",
+  docstring: "Sums line items, then adds tax.\n\nArgs: invoice.",
+  parent_id: null,
+  is_test: false,
+  children: [],
+  callers: [{ other_id: "py:api.py:checkout", other_name: "checkout" }],
+  callees: [],
+};
+const test = (id: string, last_status: string) => ({
+  id,
+  symbol_id: null,
+  framework: "pytest",
+  file: "tests/test_invoice.py",
+  line: 1,
+  params: {},
+  state: "runnable",
+  collect_error: null,
+  last_status,
+  last_duration_ms: 3,
+  last_message: null,
+  last_run_at: null,
+  link_confidence: "high",
+  link_types: ["coverage"],
+});
+
+function setup(path: string, symbolStatus = 200) {
+  const fetch = (async (req: Request) => {
+    const url = new URL(req.url);
+    const [status, body] = ((): [number, unknown] => {
+      switch (url.pathname) {
+        case "/api/v1/hello":
+          return [200, { version: "0.1.0" }];
+        case "/api/v1/ws":
+          return [200, [{ id: "w1", name: "billing", root: "/b", watch: "off", counts: {}, trusted: true }]];
+        case "/api/v1/ws/w1/symbol":
+          return symbolStatus === 200 ? [200, SYMBOL] : [symbolStatus, { status: symbolStatus, title: "Not found" }];
+        case "/api/v1/ws/w1/source":
+          return [
+            200,
+            {
+              path: "billing/invoice.py",
+              lang: "py",
+              start_line: 10,
+              end_line: 14,
+              total_lines: 40,
+              lines: [
+                "def compute_total(invoice):",
+                "    sub = sum(invoice)",
+                "    if invoice.eu:",
+                "        sub += 1",
+                "    return sub",
+              ],
+              stale: false,
+            },
+          ];
+        case "/api/v1/ws/w1/tests/for":
+          return [200, { items: [test("t-pass", "passed"), test("t-fail", "failed")] }];
+        case "/api/v1/ws/w1/tests/coverage": {
+          const t = url.searchParams.get("test");
+          const lines = t === "t-pass" ? [10, 11, 12, 14] : [10, 11];
+          return [
+            200,
+            {
+              test_id: t,
+              run_id: "r",
+              measured: true,
+              items: [{ symbol_id: ID, lines, line_ratio: 0.5, stale: false }],
+            },
+          ];
+        }
+        case "/api/v1/ws/w1/tests/unreached":
+          return [
+            200,
+            {
+              path_prefix: "billing/invoice.py",
+              files: 1,
+              executable: 5,
+              reached: 4,
+              total: 1,
+              offset: 0,
+              items: [{ path: "billing/invoice.py", executable: 5, reached: 4, missing: [13, 30], symbols: [] }],
+            },
+          ];
+        case "/api/v1/ws/w1/notes":
+          return [
+            200,
+            {
+              items: [
+                {
+                  id: "n1",
+                  body: "Tax goes after the discount.",
+                  tags: [],
+                  status: "open",
+                  visibility: "shared",
+                  author: "Priya",
+                  author_kind: "human",
+                  created_at: "",
+                  updated_at: "",
+                  anchor_symbol: ID,
+                  anchor_state: "attached",
+                  block_path: "if[1]",
+                  block_lines: [12, 13],
+                },
+              ],
+              total: 1,
+            },
+          ];
+        case "/api/v1/ws/w1/files":
+          return [200, { items: [], counts: {}, limit: 500, offset: 0 }];
+        default:
+          // The Explorer's other panels (graph, approvals) say they could not load; enough here.
+          return [404, { status: 404, title: "Not found" }];
+      }
+    })();
+    return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  }) as unknown as typeof globalThis.fetch;
+  const history = createMemoryHistory({ initialEntries: [path] });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <App api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })} history={history} />
+    </QueryClientProvider>,
+  );
+  return { history };
+}
+
+afterEach(cleanup);
+
+describe("Reading mode", () => {
+  it("shows one symbol with nothing else: meta, name, summary, code with coverage marks and notes beside their lines", async () => {
+    setup(`/read?symbol=${encodeURIComponent(ID)}`);
+    const page = await screen.findByRole("article", { name: "Reading compute_total" });
+    expect(screen.queryByRole("navigation", { name: "Screens" })).toBeNull();
+    expect(within(page).getByText("Function · 1 caller · 2 tests")).toBeTruthy();
+    expect(within(page).getByRole("heading", { level: 1, name: "compute_total" })).toBeTruthy();
+    expect(within(page).getByText("Sums line items, then adds tax.")).toBeTruthy();
+    const code = within(page).getByRole("list", { name: "billing/invoice.py, lines 10 to 14" });
+    await waitFor(() => expect(within(code).getAllByRole("img").length).toBe(5));
+    const marks = within(code)
+      .getAllByRole("listitem")
+      .map((li) => li.querySelector("[role=img]")?.getAttribute("aria-label") ?? "none");
+    // 10 and 11 ran in the failing test; 12 and 14 only in the passing one; 13 is a statement no test ran.
+    expect(marks).toEqual([
+      "a failing test runs here",
+      "a failing test runs here",
+      "covered",
+      "not covered",
+      "covered",
+    ]);
+    const notes = within(code).getByRole("complementary", { name: "Notes on line 12" });
+    expect(notes.textContent).toBe("Line 12 · PriyaTax goes after the discount.");
+  });
+
+  it("goes back to the Explorer on Esc, and R opens it from the Explorer", async () => {
+    const user = userEvent.setup();
+    const { history } = setup(`/explorer?symbol=${encodeURIComponent(ID)}`);
+    await screen.findByRole("complementary", { name: "Inspector" });
+    await screen.findByText("Reading mode");
+    // Typing in the search box is not a shortcut, so leave it first.
+    await user.click(document.body);
+    await user.keyboard("r");
+    expect(await screen.findByRole("article", { name: "Reading compute_total" })).toBeTruthy();
+    expect(history.location.pathname).toBe("/read");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
+    expect(new URLSearchParams(history.location.search).get("symbol")).toBe(ID);
+  });
+
+  it("says when the symbol is gone", async () => {
+    setup(`/read?symbol=${encodeURIComponent(ID)}`, 404);
+    expect(await screen.findByText(/This symbol is not in the index any more\./)).toBeTruthy();
+  });
+});
+
+describe("reading helpers", () => {
+  it("ranks a line's marks failing over covered over not covered", () => {
+    const m = lineMarks(new Set([1, 2]), new Set([2]), new Set([2, 3]));
+    expect([...m.entries()].sort()).toEqual([
+      [1, "covered"],
+      [2, "failing"],
+      [3, "missed"],
+    ]);
+  });
+
+  it("puts a note beside its block's first line, else the symbol's", () => {
+    const n = { block_lines: null } as unknown as Parameters<typeof noteLine>[0];
+    expect(noteLine(n, 10)).toBe(10);
+    expect(noteLine({ ...n, block_lines: [12, 13] }, 10)).toBe(12);
+  });
+});

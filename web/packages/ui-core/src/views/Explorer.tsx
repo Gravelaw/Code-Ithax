@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { must, useApi } from "../api.tsx";
 import type { FileItem } from "../model.ts";
 import { useWorkspace } from "../workspace.ts";
@@ -61,6 +61,9 @@ export function ExplorerScreen() {
   });
   const applied: Filters = status.data ? { ...filters, status: status.data } : filters;
   const select = (id: string) => navigate({ to: "/explorer", search: { symbol: id } });
+  // The key handler below is set up once; it reads the open symbol from here.
+  const symbolRef = useRef(symbol);
+  symbolRef.current = symbol;
   // A folder or file row's summary shows while no symbol is selected; a picked symbol keeps its graph,
   // so opening folders to reach another symbol does not lose it. Picked from a summary, the tree opens
   // down to it.
@@ -82,9 +85,16 @@ export function ExplorerScreen() {
   // F moves to the filter bar (Screens.md "Filter bar"), unless the person is typing somewhere.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "f" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+      if ((e.key !== "f" && e.key !== "r") || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.closest("input, textarea, select, [contenteditable='true']") || t.isContentEditable)) return;
+      // R reads the open symbol in Reading mode (spec: Core shortcuts).
+      if (e.key === "r") {
+        if (!symbolRef.current) return;
+        e.preventDefault();
+        navigate({ to: "/read", search: { symbol: symbolRef.current } });
+        return;
+      }
       const first = document.querySelector<HTMLElement>(".cx-filterbar button");
       if (!first) return;
       e.preventDefault();
@@ -92,7 +102,7 @@ export function ExplorerScreen() {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, []);
+  }, [navigate]);
   return (
     <Panes
       title="Explorer"

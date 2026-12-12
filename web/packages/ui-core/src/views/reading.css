@@ -1,0 +1,122 @@
+/* Reading mode: the shell is hidden; one symbol in a centred column, notes in the right margin. */
+.cx-reading-mode {
+  box-sizing: border-box;
+  height: 100vh;
+  overflow: auto;
+  padding: var(--space-6) var(--space-7) var(--space-8);
+  background: var(--ground);
+}
+.cx-reading-empty {
+  padding: var(--space-8);
+}
+.cx-reading-top {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  max-width: 1120px;
+  margin: 0 auto var(--space-6);
+  font-size: var(--type-meta-size);
+}
+.cx-reading-meta,
+.cx-reading-name,
+.cx-reading-summary,
+.cx-reading-body,
+.cx-reading-legend {
+  max-width: 720px;
+  margin-left: auto;
+  margin-right: auto;
+}
+.cx-reading-meta {
+  margin-bottom: var(--space-1);
+}
+.cx-reading-name {
+  margin-top: 0;
+  font-family: var(--font-mono);
+  font-size: var(--type-title-lg-size, 22px);
+  overflow-wrap: break-word;
+}
+.cx-reading-summary {
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+.cx-reading-body {
+  position: relative;
+}
+.cx-reading-code {
+  margin: var(--space-4) 0;
+  padding: var(--space-3) 0;
+  list-style: none;
+  border-radius: var(--radius-lg);
+  background: var(--code-bg);
+  font-family: var(--font-mono);
+  font-size: var(--type-code-size);
+  line-height: 1.7;
+}
+.cx-reading-line {
+  position: relative;
+  display: grid;
+  grid-template-columns: 6px 3.5em minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-2);
+  padding-right: var(--space-3);
+}
+.cx-reading-no {
+  color: var(--text-faint);
+  text-align: right;
+  user-select: none;
+}
+.cx-reading-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cx-reading-mark {
+  display: inline-block;
+  width: 6px;
+  height: 1.2em;
+  border-radius: 2px;
+}
+.cx-reading-covered {
+  background: var(--pass);
+}
+.cx-reading-failing {
+  background: var(--fail);
+}
+.cx-reading-missed {
+  box-sizing: border-box;
+  border: 1px solid var(--text-faint);
+}
+/* Notes sit in the margin to the right of the column, beside their line. */
+.cx-reading-notes {
+  position: absolute;
+  top: 0;
+  left: calc(100% + var(--space-6));
+  width: 260px;
+  font-family: var(--font-sans, inherit);
+  font-size: var(--type-meta-size);
+  line-height: 1.5;
+}
+.cx-reading-note {
+  margin-bottom: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--accent);
+  background: var(--surface);
+}
+.cx-reading-note p {
+  margin: 0;
+}
+.cx-reading-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: center;
+  font-size: var(--type-meta-size);
+}
+/* Too narrow for a margin: notes go under their line. */
+@media (max-width: 1280px) {
+  .cx-reading-notes {
+    position: static;
+    grid-column: 2 / -1;
+    width: auto;
+    margin: var(--space-1) 0 var(--space-2);
+  }
+}

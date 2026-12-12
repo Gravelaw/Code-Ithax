@@ -162,6 +162,7 @@ export function Shell() {
   const live = useWorkspaceLive(ws);
   const router = useRouter();
   const onExplorer = useRouterState({ select: (s) => s.location.pathname === "/explorer" });
+  const reading = useRouterState({ select: (s) => s.location.pathname === "/read" });
   // Read on every navigation (the location key changes), so Back turns on once there is a step to undo.
   useRouterState({ select: (s) => s.location.state.key });
   const canGoBack = router.history.canGoBack();
@@ -199,6 +200,14 @@ export function Shell() {
     );
   }
 
+  // Reading mode hides the shell's chrome: only the symbol, and agent requests that wait on the person.
+  if (reading)
+    return (
+      <>
+        {hello.isSuccess ? <Outlet /> : null}
+        {workspaces && hello.isSuccess && <Approvals workspaces={workspaces} />}
+      </>
+    );
   return (
     <div className="cx-shell">
       <header className="cx-topbar">
@@ -308,6 +317,11 @@ export function Shell() {
         {onExplorer && (
           <span>
             <kbd className="cx-kbd">F</kbd> Filters
+          </span>
+        )}
+        {onExplorer && (
+          <span>
+            <kbd className="cx-kbd">R</kbd> Reading mode
           </span>
         )}
       </footer>
