@@ -91,6 +91,29 @@ def test_add_edit_filter_and_delete(tmp_path: Path, services: Services) -> None:
     assert e.value.code == "not_found"
 
 
+def test_each_change_to_a_note_is_an_event(tmp_path: Path, services: Services) -> None:
+    """Open editors keep their notes current from events (VSC-05): adding, editing, resolving,
+    moving and deleting a note, by the user or by an agent, each publish one."""
+    root = _project(tmp_path)
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    weigh, helper = make_id("py", "pkg/calc.py", "weigh"), make_id("py", "pkg/util.py", "helper")
+    seq = services.bus.seq
+    a = services.add_note(wid, weigh, "Why?")
+    services.update_note(wid, a["id"], body="Why this weight?")
+    services.update_note(wid, a["id"], status="resolved")
+    services.update_note(wid, a["id"], symbol_id=helper)
+    services.delete_note(wid, a["id"])
+    seen = [(e.type, e.workspace, e.data["notes"]) for e in services.bus.since(seq) or [] if e.type.startswith("note.")]
+    assert seen == [
+        ("note.updated", wid, [a["id"]]),
+        ("note.updated", wid, [a["id"]]),
+        ("note.updated", wid, [a["id"]]),
+        ("note.anchor_changed", wid, [a["id"]]),
+        ("note.deleted", wid, [a["id"]]),
+    ]
+
+
 def test_notes_follow_edits_moves_and_renames(tmp_path: Path, services: Services) -> None:
     root = _project(tmp_path)
     wid = str(services.open_workspace(root)["id"])
@@ -573,6 +596,8 @@ async def test_agent_notes_follow_the_folder_policy(tmp_path: Path, services: Se
     note = added["note"]
     assert isinstance(note, dict) and note["author_kind"] == "agent" and note["author"] == "mcp"
     assert note["tags"] == ["a", "b"] and services.list_notes(wid)["total"] == 1
+    added_events = [e.data["notes"] for e in services.bus.since(seq) or [] if e.type == "note.updated"]
+    assert added_events == [[note["id"]]]  # open editors show an agent's note too (VSC-05)
     with pytest.raises(CodeIthaxError) as e:
         services.agent_add_note(wid, weigh, "Check the units", ["a", "b"], approval_id=aid)  # used once
     assert e.value.code == "not_approved"
