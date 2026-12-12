@@ -86,8 +86,9 @@ codeithax editor set -- code -g {path}:{line}:{column}
 
 - **VS Code:** the extension finds the running server, or starts one, and adds CodeLens, hovers, gutter
   marks, the Testing view and notes as comment threads.
-- **JupyterLab and Notebook 7:** install the `codeithax-jupyter` server extension next to Jupyter
-  (`pip install codeithax-jupyter`). Notebooks are indexed cell by cell.
+- **JupyterLab and Notebook 7:** install the `codeithax-jupyter` server extension into Jupyter's own
+  environment. Until it is on PyPI, install it from a checkout with `pip install ./jupyter`. Notebooks are
+  indexed cell by cell.
 - **Coding agents:** see [MCP setup](mcp-setup.md).
 
 ## Where things are kept
