@@ -5,8 +5,9 @@ from projects to functions, notes pinned to code, tests mapped to code, and an M
 can ask the same questions. The repo to help you understand projects written by agents or insane valve
 programmers.
 
-**Status: Phase 0 (foundations).** Python structural indexing, the store, the local server (REST,
-WebSocket, MCP over HTTP and stdio) and the CLI work. The UI starts in Phase 2.
+**Status: in development, not yet released.** Indexing (Python, JavaScript, TypeScript, C++, notebooks),
+the web app, tests and coverage, history, error tracing, the MCP server and the VS Code and Jupyter
+extensions work; the build plan in [docs/product](docs/product/build-plan.md) tracks what is left.
 
 ```bash
 uv sync
@@ -15,10 +16,11 @@ uv run codeithax index path/to/project       # one-shot, prints counts
 uv run codeithax serve --open path/to/project
 ```
 
-Use it from an MCP client (Claude Code, Cursor, …):
+Start with the [first-run guide](docs/guides/first-run.md). To use it from a coding agent (Claude Code,
+VS Code, Cursor, Codex, …), see [MCP setup](docs/guides/mcp-setup.md); from a checkout:
 
 ```json
-{ "mcpServers": { "code-ithax": { "command": "uv", "args": ["run", "codeithax", "mcp"] } } }
+{ "mcpServers": { "code-ithax": { "command": "uv", "args": ["run", "--directory", "/path/to/Code-Ithax", "codeithax", "mcp"] } } }
 ```
 
 Planning documents: [docs/product](docs/product/README.md) (spec, architecture, build plan). Design:
