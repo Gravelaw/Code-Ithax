@@ -1935,3 +1935,6 @@ history is slow, so it cannot be redone on every request, and it must not run th
   network namespace yet. A file in a folder without `__init__.py` (a PEP 420 namespace package) is
   imported as a top-level module of that folder, so its relative imports fail: such code runs as a test
   for now.
+  A value carries `json` only when it is made of JSON's own types (lists, dicts with string keys,
+  strings, numbers, booleans, None), so a tuple or an int-keyed dict, which would read back as something
+  else, is never checked by an export; inputs with NaN or Infinity are refused, having no literal.

@@ -10,6 +10,7 @@ ID: a case is one person's, and a renamed function leaves its cases under the ol
 from __future__ import annotations
 
 import json
+import keyword
 import re
 import uuid
 from pathlib import Path, PurePosixPath
@@ -56,7 +57,11 @@ def inputs(given: dict[str, Any] | None) -> dict[str, Any]:
     for key, kind in _PARTS.items():
         if key in given and not isinstance(given[key], kind):
             raise CodeIthaxError("bad_request", f"inputs.{key} must be a JSON {'array' if kind is list else 'object'}")
-    if len(json.dumps(given)) > MAX_INPUTS:
+    try:
+        text = json.dumps(given, allow_nan=False)
+    except ValueError as e:  # NaN and Infinity have no literal to write a test with
+        raise CodeIthaxError("bad_request", "inputs are plain JSON: no NaN or Infinity") from e
+    if len(text) > MAX_INPUTS:
         raise CodeIthaxError("bad_request", f"inputs have at most {MAX_INPUTS} characters of JSON")
     return {k: given[k] for k in _PARTS if k in given}
 
@@ -131,7 +136,7 @@ def _literal(v: Any) -> str:
 
 def _call_text(args: list[Any], kwargs: dict[str, Any]) -> str:
     parts = [_literal(a) for a in args]
-    named = {k: v for k, v in kwargs.items() if k.isidentifier()}
+    named = {k: v for k, v in kwargs.items() if k.isidentifier() and not keyword.iskeyword(k)}
     parts += [f"{k}={_literal(v)}" for k, v in named.items()]
     if rest := {k: v for k, v in kwargs.items() if k not in named}:
         parts.append(f"**{_literal(rest)}")
@@ -188,7 +193,7 @@ def export_case(ws: Workspace, case_id: str, job_id: str | None, path: str | Non
     expect = _expected(ws, case, job_id) if job_id else {}
     slug = re.sub(r"\W+", "_", case["name"].lower()).strip("_") or "case"
     imports = (["import asyncio"] if is_async else []) + (["import pytest"] if "raises" in expect else [])
-    lines = [f'"""Made by Code-Ithax from the block case {case["name"]!r} of {sym.id}."""', ""]
+    lines = [f"# Made by Code-Ithax from the block case {case['name']!r} of {sym.id!r}.", ""]
     lines += [*imports, ""] if imports else []
     lines += [f"from {module} import {top}", "", "", f"def test_{sym.name}_{slug}():"]
     if "raises" in expect:

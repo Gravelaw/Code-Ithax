@@ -109,6 +109,14 @@ def leaky():
     raise ValueError("token ghp_abcdefghijklmnopqrstuvwxyz0123")
 
 
+def pair(**kw):
+    return (1, 2)
+
+
+def keyed():
+    return {1: "a"}
+
+
 def mark():
     open("ran", "w").close()
 
@@ -397,3 +405,24 @@ def test_runs_end_when_answered_and_keep_no_secrets(project: Path, services: Ser
     text = json.dumps(leaky)
     assert "sk-abcdefghijklmnop" not in text and "ghp_abcdefghijklmnop" not in text
     assert "[redacted]" in leaky["stdout"] and "[redacted]" in leaky["error"]["message"]
+
+
+def test_exports_only_check_values_json_keeps_and_always_compile(project: Path, services: Services) -> None:
+    """#217 review: a tuple or an int-keyed dict has no json (it would read back as something else), so
+    no export checks it; keyword names and odd case names still give a file that compiles; NaN inputs
+    are refused."""
+    set_trusted(project, True)
+    wid = _open(services, project)
+    for name in ("pair", "keyed"):
+        value = _run(services, wid, name)["value"]
+        assert "json" not in value and value["repr"] in ("(1, 2)", "{1: 'a'}")
+    case = services.add_block_case(wid, "py:src/shop/cart.py:pair", 'odd """ \\N name', {"kwargs": {"class": 1}})
+    job = services.start_block_run(wid, case["symbol_id"], case_id=case["id"])["job_id"]
+    services.jobs.wait(job, timeout=60)
+    with pytest.raises(CodeIthaxError, match="returned JSON"):
+        services.export_block_case(wid, case["id"], job)
+    text = services.export_block_case(wid, case["id"])["text"]
+    compile(text, "test_x.py", "exec")
+    assert "pair(**{'class': 1})" in text
+    with pytest.raises(CodeIthaxError, match="no NaN"):
+        services.start_block_run(wid, "py:src/shop/cart.py:total", inputs={"args": [float("nan")]})

@@ -44,6 +44,8 @@ def _module(file: str) -> tuple[str, str]:
 
 def _value(v: object) -> dict[str, Any]:
     out: dict[str, Any] = {"type": type(v).__module__ + "." + type(v).__qualname__, "repr": _shown(repr, v, "repr")}
+    if not _plain(v, 0):  # a tuple or an int key would come back from JSON as something else
+        return out
     try:
         text = json.dumps(v, allow_nan=False)
     except (TypeError, ValueError, RecursionError):
@@ -51,6 +53,19 @@ def _value(v: object) -> dict[str, Any]:
     if len(text) <= MAX_JSON:
         out["json"] = v
     return out
+
+
+def _plain(v: object, depth: int) -> bool:
+    """Whether ``v`` is made only of JSON's own types, so that it reads back from JSON equal to itself."""
+    if depth > 100:
+        return False
+    if v is None or type(v) in (bool, int, float, str):
+        return True
+    if type(v) is list:
+        return all(_plain(x, depth + 1) for x in v)  # type: ignore[attr-defined]
+    if type(v) is dict:
+        return all(type(k) is str and _plain(x, depth + 1) for k, x in v.items())  # type: ignore[attr-defined]
+    return False
 
 
 def _shown(f: Any, v: object, what: str) -> str:
