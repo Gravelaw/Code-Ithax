@@ -136,7 +136,19 @@ class FileStatusOut(BaseModel):
     offset: int
 
 
-class TestOut(BaseModel):
+class CoverSymbolOut(BaseModel):
+    id: str
+    name: str
+
+
+class CoversOut(BaseModel):
+    count: int  # indexed code symbols the test is linked to (static, naming or its own coverage)
+    first: list[CoverSymbolOut]  # the strongest two links: best confidence, then most link types
+
+
+class TestFields(BaseModel):
+    """What every listing of tests gives about a test."""
+
     id: str
     symbol_id: str | None
     framework: str
@@ -151,6 +163,13 @@ class TestOut(BaseModel):
     last_run_at: str | None
 
 
+class TestOut(TestFields):
+    """A test in GET /tests, with what it covers (TEST-02) for the Tests table. GET /tests always fills
+    ``covers``; it is optional in the schema so a client built before it still type-checks its data."""
+
+    covers: CoversOut | None = None
+
+
 class TestsOut(BaseModel):
     total: int
     offset: int
@@ -161,7 +180,7 @@ class TestStatusOut(BaseModel):
     symbols: dict[str, Literal["failing", "passing", "not_run"]]
 
 
-class LinkedTestOut(TestOut):
+class LinkedTestOut(TestFields):
     link_confidence: Literal["high", "medium", "low"]
     link_types: list[Literal["static", "naming", "coverage"]]
 
