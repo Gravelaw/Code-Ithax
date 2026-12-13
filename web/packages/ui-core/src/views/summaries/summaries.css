@@ -1,0 +1,20 @@
+/* Summaries (DOC-03): the drafts table and the review beside it. */
+.cx-summaries-table {
+  margin-top: var(--space-3);
+}
+.cx-summaries-table tr.cx-summaries-chosen td {
+  background: var(--soft);
+}
+.cx-summaries-table .cx-tag {
+  margin-left: var(--space-2);
+}
+.cx-summary .cx-diff {
+  max-height: 60vh;
+}
+.cx-summary label.cx-field-label {
+  display: flex;
+  margin: var(--space-3) 0;
+}
+.cx-summary textarea.cx-input {
+  width: 100%;
+}

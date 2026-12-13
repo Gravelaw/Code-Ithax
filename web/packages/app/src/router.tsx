@@ -12,6 +12,7 @@ import { OverviewScreen } from "@codeithax/ui-core/views/Overview.tsx";
 import { ReadingScreen } from "@codeithax/ui-core/views/Reading.tsx";
 import { SettingsScreen } from "@codeithax/ui-core/views/Settings.tsx";
 import { StatsScreen } from "@codeithax/ui-core/views/Stats.tsx";
+import { SummariesScreen } from "@codeithax/ui-core/views/Summaries.tsx";
 import { TestsScreen } from "@codeithax/ui-core/views/Tests.tsx";
 import { WorkspacesScreen } from "@codeithax/ui-core/views/Workspaces.tsx";
 import { createRootRoute, createRoute, createRouter, type RouterHistory, redirect } from "@tanstack/react-router";
@@ -110,6 +111,14 @@ const jobs = createRoute({
   // ?job=<id> is the job shown in the inspector.
   validateSearch: (s: Record<string, unknown>): { job?: string } => (typeof s.job === "string" ? { job: s.job } : {}),
 });
+const summaries = createRoute({
+  getParentRoute: () => root,
+  path: "/summaries",
+  component: SummariesScreen,
+  // ?summary=<id> is the summary under review in the inspector.
+  validateSearch: (s: Record<string, unknown>): { summary?: string } =>
+    typeof s.summary === "string" ? { summary: s.summary } : {},
+});
 
 const workspaces = createRoute({
   getParentRoute: () => root,
@@ -142,6 +151,7 @@ export const routeTree = root.addChildren([
   bookmarks,
   indexStatus,
   jobs,
+  summaries,
   workspaces,
   settings,
   read,
