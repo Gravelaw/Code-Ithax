@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { proofFor } from "./connection.ts";
 import { activate } from "./extension.ts";
 import {
   type CodeLens,
@@ -227,6 +228,8 @@ beforeEach(async () => {
     vi.fn(async (input: Request) => {
       const url = new URL(input.url);
       if (url.port !== "5123") throw new TypeError("fetch failed");
+      if (url.pathname === "/api/v1/prove")
+        return json({ proof: proofFor(token, url.searchParams.get("challenge") ?? "") });
       if (input.headers.get("Authorization") !== `Bearer ${token}`) return json({ status: 401 }, 401);
       return server(url, input);
     }),

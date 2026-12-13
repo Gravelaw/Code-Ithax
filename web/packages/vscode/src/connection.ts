@@ -1,3 +1,4 @@
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { dirname, join } from "node:path";
 import { type ApiClient, createApiClient } from "@codeithax/api-client";
 import { type Discovery, readDiscovery } from "./discovery.ts";
@@ -134,6 +135,14 @@ export class Connection {
     if (info !== null && info.pid > 0 && (this.opts.alive ?? isAlive)(info.pid)) {
       const slow = await this.probe(10_000);
       if (slow) return slow;
+      // A live server from before `/prove` cannot prove itself: starting another beside it would leave
+      // two servers holding workspace locks, so say so instead (as the CLI does).
+      if (await this.olderServer(info)) {
+        throw new ConnectError(
+          `A Code-Ithax server of an older version is running (process ${info.pid}, port ${info.port}). ` +
+            "Stop it, then reconnect.",
+        );
+      }
     }
     const command = this.opts.startCommand();
     if (command === null || command.length === 0 || !command[0]) {
@@ -176,6 +185,9 @@ export class Connection {
   private async probe(timeoutMs: number): Promise<Server | null> {
     const info = await readDiscovery(this.opts.discoveryFile);
     if (info === null) return null;
+    // The server proves it holds the token before the token is sent, so a program that took a dead
+    // server's port never sees it (security review 2026-12).
+    if (!(await this.proves(info, timeoutMs))) return null;
     const client = this.client(info);
     let hello: Record<string, unknown> | undefined;
     try {
@@ -202,6 +214,41 @@ export class Connection {
     };
   }
 
+  /** Whether the server on the file's port answers a fresh challenge with the token's HMAC (`/api/v1/prove`),
+   * asked without the token and compared in constant time. */
+  private async proves(info: Discovery, timeoutMs: number): Promise<boolean> {
+    const challenge = randomBytes(24).toString("base64url");
+    const expected = Buffer.from(proofFor(info.token, challenge));
+    try {
+      const r = await this.fetch(
+        new Request(`http://127.0.0.1:${info.port}/api/v1/prove?${new URLSearchParams({ challenge }).toString()}`, {
+          signal: AbortSignal.timeout(timeoutMs),
+        }),
+      );
+      if (!r.ok) return false;
+      const proof = Buffer.from(String(((await r.json()) as { proof?: unknown }).proof ?? ""));
+      return proof.length === expected.length && timingSafeEqual(proof, expected);
+    } catch {
+      return false; // a file left by a server that is gone, or another program on its port
+    }
+  }
+
+  /** Whether the file's port holds a Code-Ithax server from before `/prove`: it refuses `/prove` (401 or
+   * 404) and refuses `/hello` without the token the way Code-Ithax does (`unauthorized`). */
+  private async olderServer(info: Discovery): Promise<boolean> {
+    const base = `http://127.0.0.1:${info.port}/api/v1`;
+    try {
+      const prove = await this.fetch(
+        new Request(`${base}/prove?challenge=${"c".repeat(16)}`, { signal: AbortSignal.timeout(2000) }),
+      );
+      if (prove.status !== 401 && prove.status !== 404) return false;
+      const hello = await this.fetch(new Request(`${base}/hello`, { signal: AbortSignal.timeout(2000) }));
+      return hello.status === 401 && ((await hello.json()) as { code?: unknown }).code === "unauthorized";
+    } catch {
+      return false;
+    }
+  }
+
   private client(info: Discovery): ApiClient {
     const base = this.fetch;
     const authed = (input: RequestInfo | URL, init?: RequestInit) => {
@@ -211,4 +258,9 @@ export class Connection {
     };
     return createApiClient({ baseUrl: `http://127.0.0.1:${info.port}`, fetch: authed as typeof fetch });
   }
+}
+
+/** The answer only a holder of `token` can give to `challenge` (the server's `prove_token`). */
+export function proofFor(token: string, challenge: string): string {
+  return createHmac("sha256", token).update(`codeithax-prove:${challenge}`).digest("hex");
 }
