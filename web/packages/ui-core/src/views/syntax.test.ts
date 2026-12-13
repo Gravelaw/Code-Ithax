@@ -45,3 +45,20 @@ describe("syntax colour", () => {
     expect(highlight(["def x"], undefined)).toEqual([[{ t: "def x" }]]);
   });
 });
+
+describe("syntax colour misreads", () => {
+  it("leaves contextual JS words plain, so names like type stay links", () => {
+    const [toks] = highlight(["const type = get(); use(type, of, from)"], "js");
+    expect(kinds(toks)).toEqual(["kw:const"]);
+  });
+
+  it("skips a regex literal and reads an unclosed quote as text", () => {
+    const js = highlight(["s.replace(/`/g, x);", "next(line)", "<p>Don't stop</p>", "return 'a'"], "js");
+    expect(kinds(js[0])).toEqual([]);
+    expect(kinds(js[1])).toEqual([]);
+    expect(kinds(js[2])).toEqual([]);
+    expect(kinds(js[3])).toEqual(["kw:return", "str:'a'"]);
+    expect(kinds(highlight(["x = a / b / c  # half"], "py")[0])).toEqual(["com:# half"]);
+    expect(kinds(highlight(["const r = /a'b/; f('c')"], "js")[0])).toEqual(["kw:const", "str:'c'"]);
+  });
+});
