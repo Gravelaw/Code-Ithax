@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import hmac
 import importlib.util
 import json
 import os
 import secrets
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -15,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from codeithax import API_VERSION, __version__
-from codeithax.core.paths import home, logs_dir, runtime_dir
+from codeithax.core.paths import RuntimeFolderError, home, logs_dir, prove_token, runtime_dir
 from codeithax.core.policy import GATED_TOOLS
 from codeithax.store.db import MIN_SQLITE, sqlite_capabilities
 
@@ -25,21 +27,58 @@ def _discovery_file() -> Path:
 
 
 def _read_discovery() -> dict[str, Any] | None:
+    """The running server named by the discovery file, or None. The server must first prove it holds the
+    file's token (`/api/v1/prove`); only then is the token sent, so a program listening on a dead server's
+    port never receives it (security review, 2026-12)."""
     try:
-        info = json.loads(_discovery_file().read_text("utf-8"))
-    except (OSError, ValueError):
+        f = _discovery_file()
+        st = os.lstat(f)
+        if not stat.S_ISREG(st.st_mode) or (os.name == "posix" and st.st_uid != os.getuid()):
+            return None
+        info = json.loads(f.read_text("utf-8"))
+        port, token = int(info["port"]), str(info["token"])
+    except (OSError, ValueError, KeyError, TypeError, RuntimeFolderError):
         return None
     try:
         import httpx
 
-        r = httpx.get(
-            f"http://127.0.0.1:{info['port']}/api/v1/hello",
-            headers={"Authorization": f"Bearer {info['token']}"},
-            timeout=2,
-        )
+        base = f"http://127.0.0.1:{port}/api/v1"
+        challenge = secrets.token_urlsafe(24)
+        r = httpx.get(f"{base}/prove", params={"challenge": challenge}, timeout=2)
+        if r.status_code != 200 or not hmac.compare_digest(
+            str(r.json().get("proof", "")).encode(), prove_token(token, challenge).encode()
+        ):
+            return None
+        r = httpx.get(f"{base}/hello", headers={"Authorization": f"Bearer {token}"}, timeout=2)
         return info if r.status_code == 200 else None
     except Exception:
         return None
+
+
+def _older_server() -> str | None:
+    """A message when the discovery file names a live server from before `/api/v1/prove`: starting another
+    beside it would leave two servers holding workspace locks (PR 308 review). It answers 401 or 404 there,
+    where a server of this version answers 200 or 422."""
+    try:
+        info = json.loads(_discovery_file().read_text("utf-8"))
+        pid, port = int(info["pid"]), int(info["port"])
+        if os.name == "posix":
+            os.kill(pid, 0)
+        import httpx
+
+        base = f"http://127.0.0.1:{port}/api/v1"
+        r = httpx.get(f"{base}/prove", params={"challenge": "c" * 16}, timeout=2)
+        # Only a Code-Ithax answer counts: its token refusal is problem+json with code `unauthorized`. Any
+        # other program on a stale file's port is not named, and a new server starts (PR 308 review 2).
+        h = httpx.get(f"{base}/hello", timeout=2)
+        ours = h.status_code == 401 and h.json().get("code") == "unauthorized"
+    except Exception:
+        return None
+    if r.status_code in (401, 404) and ours:
+        return (
+            f"a Code-Ithax server of an older version is running (process {pid}, port {port}); stop it, then try again"
+        )
+    return None
 
 
 def _write_discovery(port: int, token: str) -> None:
@@ -67,8 +106,12 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
     setup_logging(logs_dir(), args.log_level, to_stderr=not args.quiet)
     log = get_logger("cli")
+    runtime_dir()  # a refused runtime folder stops us before anything starts
     if (existing := _read_discovery()) is not None:
         print(f"Code-Ithax is already running on port {existing['port']}", file=sys.stderr)
+        return 1
+    if (older := _older_server()) is not None:
+        print(older, file=sys.stderr)
         return 1
     port = args.port or _free_port()
     token = secrets.token_urlsafe(32)
@@ -96,9 +139,12 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 
 def _ensure_server() -> dict[str, Any]:
+    runtime_dir()  # a refused runtime folder is said at once, not after a server fails to start
     info = _read_discovery()
     if info is not None:
         return info
+    if (older := _older_server()) is not None:
+        raise SystemExit(older)
     # Start a headless owner server; never write to our stdout (it carries MCP).
     subprocess.Popen(
         # -P: the server never has the caller's folder (often the project) on its import path (ADR-18).
@@ -181,6 +227,11 @@ def doctor_checks() -> list[dict[str, Any]]:
         {"check": "websocket library", "ok": ws_ok, "fix": None if ws_ok else "reinstall codeithax (websockets)"}
     )
     checks.append({"check": "home", "ok": True, "value": str(home())})
+    try:
+        run: dict[str, Any] = {"check": "runtime folder", "ok": True, "value": str(runtime_dir())}
+    except RuntimeFolderError as e:
+        run = {"check": "runtime folder", "ok": False, "value": str(e), "fix": "remove that folder or link"}
+    checks.append(run)
     checks.append({"check": "server", "ok": True, "value": "running" if _read_discovery() else "not running"})
     return checks
 
@@ -386,7 +437,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    return int(args.fn(args))
+    try:
+        return int(args.fn(args))
+    except RuntimeFolderError as e:  # a message, not a traceback (PR 308 review)
+        print(f"codeithax: {e}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

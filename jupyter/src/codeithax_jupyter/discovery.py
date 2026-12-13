@@ -2,15 +2,19 @@
 
 The discovery file is the server's ``server.json`` in the user's runtime folder (``$XDG_RUNTIME_DIR/codeithax``,
 else ``$CODEITHAX_HOME/run`` or ``~/.codeithax/run``): its port, token, version and process ID. A file is
-live only when ``/hello`` answers 200 with its token. This package does not import codeithax: the server may
-be installed in another environment.
+live only when the server proves it holds the token (``/prove``) and ``/hello`` then answers 200 with it.
+This package does not import codeithax: the server may be installed in another environment.
 """
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import json
 import os
+import secrets
+import stat
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -66,20 +70,30 @@ def server_env(env: dict[str, str]) -> dict[str, str]:
 
 
 async def read_server(path: Path) -> Server | None:
-    """The server the discovery file names, if it answers ``/hello`` with its token."""
+    """The server the discovery file names, if it proves it holds the token and answers ``/hello`` with it.
+    The token is sent only after the proof, so a program on a dead server's port never receives it."""
     try:
+        st = os.lstat(path)  # ours and a plain file, as the CLI reads it: another user's file names their server
+        if not stat.S_ISREG(st.st_mode) or (os.name == "posix" and st.st_uid != os.getuid()):
+            return None
         info = json.loads(path.read_text("utf-8"))
         port, token = int(info["port"]), str(info["token"])
     except (OSError, ValueError, KeyError, TypeError):
         return None
     if not 0 < port < 65536:
         return None
-    request = HTTPRequest(
-        f"http://127.0.0.1:{port}/api/v1/hello", headers={"Authorization": f"Bearer {token}"}, request_timeout=2.0
-    )
+    base = f"http://127.0.0.1:{port}/api/v1"
+    challenge = secrets.token_urlsafe(24)
+    expected = hmac.new(token.encode(), b"codeithax-prove:" + challenge.encode(), hashlib.sha256).hexdigest()
     try:
+        proof = json.loads(
+            (await AsyncHTTPClient().fetch(f"{base}/prove?challenge={challenge}", request_timeout=2.0)).body
+        )
+        if not hmac.compare_digest(str(proof.get("proof", "")).encode(), expected.encode()):
+            return None
+        request = HTTPRequest(f"{base}/hello", headers={"Authorization": f"Bearer {token}"}, request_timeout=2.0)
         hello = json.loads((await AsyncHTTPClient().fetch(request)).body)
-    except (HTTPClientError, OSError, ValueError):
+    except (HTTPClientError, OSError, ValueError, AttributeError):
         return None
     return Server(port, token, str(hello.get("version", "")), str(hello.get("api_version", "")))
 

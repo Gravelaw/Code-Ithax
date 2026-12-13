@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import inspect
 import json
@@ -16,7 +17,7 @@ from typing import Any
 
 import pytest
 import uvicorn
-from codeithax_jupyter.discovery import discovery_file, server_env
+from codeithax_jupyter.discovery import discovery_file, read_server, server_env
 from codeithax_jupyter.handlers import forwardable
 
 # pytest-jupyter's fixtures for this module only: loaded as a plugin, its call hook would run every test of
@@ -433,8 +434,52 @@ def test_paths_that_could_leave_the_api_are_not_forwarded() -> None:
         assert not forwardable(path), path
 
 
+@pytest.mark.parametrize("proof", [b'"0"', b'"\\u00e9"'])
+def test_a_program_on_a_stale_port_never_receives_the_token(runtime: Path, proof: bytes) -> None:
+    """The extension asks for the proof first; a program answering 200 to all never gets the token."""
+    seen: list[bytes] = []
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    sock.listen()
+
+    def answer() -> None:
+        while True:
+            try:
+                conn, _ = sock.accept()
+            except OSError:
+                return
+            with conn:
+                seen.append(conn.recv(65536))
+                body = b'{"proof":' + proof + b"}"
+                head = b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % len(body)
+                conn.sendall(head + body)
+
+    threading.Thread(target=answer, daemon=True).start()
+    info = {"pid": os.getpid(), "port": int(sock.getsockname()[1]), "token": TOKEN, "version": "9"}
+    (runtime / "codeithax").mkdir(parents=True, exist_ok=True)
+    (runtime / "codeithax" / "server.json").write_text(json.dumps(info))
+    try:
+        assert asyncio.run(read_server(runtime / "codeithax" / "server.json")) is None
+    finally:
+        sock.close()
+    assert seen and all(TOKEN.encode() not in s for s in seen)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX links")
+def test_a_discovery_file_that_is_a_link_is_not_read(live: Live, runtime: Path) -> None:
+    """Only a plain file of ours names the server: a link (or another user's file) could name theirs."""
+    real = runtime / "codeithax" / "server.json"
+    moved = runtime / "elsewhere.json"
+    real.rename(moved)
+    real.symlink_to(moved)
+    assert asyncio.run(read_server(real)) is None
+    real.unlink()
+    moved.rename(real)
+    assert asyncio.run(read_server(real)) is not None
+
+
 class Stub:
-    """A stand-in server that answers /hello, records each request line, and per path answers
+    """A stand-in server that answers /prove and /hello, records each request line, and per path answers
     problem+json (`/api/v1/echo`), 401 (`/api/v1/denied`) or drops the connection unanswered (anything
     else)."""
 
@@ -479,6 +524,10 @@ class Stub:
                 line = data.split(b"\r\n", 1)[0].decode()
                 if " /api/v1/hello " in line:
                     body = json.dumps({"version": "9", "api_version": "1.0"}).encode()
+                    kind = b"application/json"
+                elif " /api/v1/prove?challenge=" in line:  # it holds the token, as a real server does
+                    challenge = line.split("challenge=", 1)[1].split(" ", 1)[0]
+                    body = json.dumps({"proof": paths.prove_token(TOKEN, challenge)}).encode()
                     kind = b"application/json"
                 else:
                     self.lines.append(line)
