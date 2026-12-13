@@ -190,7 +190,7 @@ function app(
     graph?: ErrorGraph | 500;
     llm?: Record<string, unknown>;
     hypotheses?: unknown[];
-    explain?: "done" | "busy" | "cancelled" | "deleted" | "failed";
+    explain?: "done" | "busy" | "cancelled" | "deleted" | "failed" | "untrusted";
     llmFails?: boolean;
     check?: "confirmed" | "ruled_out" | "inconclusive" | "untrusted";
   } = {},
@@ -218,6 +218,13 @@ function app(
     const guessed = p.match(/^\/api\/v1\/ws\/w1\/errors\/([^/]+)\/(hypotheses|explain)$/);
     if (guessed?.[2] === "hypotheses") return json(200, { error_id: guessed[1], items: hypotheses });
     if (guessed?.[2] === "explain") {
+      if (opts.explain === "untrusted")
+        return json(403, {
+          status: 403,
+          code: "untrusted_workspace",
+          detail: "this workspace is not trusted",
+          command: "codeithax trust /s",
+        });
       if (opts.explain === "busy")
         return json(409, {
           status: 409,
@@ -395,6 +402,13 @@ describe("errors", () => {
       "The explanation failed: the model gave no hypotheses. See Jobs for its result.",
     );
     expect(within(failed).getByRole("button", { name: "Retry the explanation" })).toBeTruthy();
+    cleanup();
+    app("/errors?error=e1", { llm: LLM, explain: "untrusted" });
+    const untrusted = await screen.findByRole("region", { name: "Possible causes" });
+    await user.click(await within(untrusted).findByRole("button", { name: "Explain with claude-x" }));
+    expect((await within(untrusted).findByRole("note", { name: "Trust this workspace" })).textContent).toMatch(
+      /^Explaining an error sends what the index knows of the project to the model, so .*codeithax trust \/s/,
+    );
     cleanup();
     app("/errors?error=e1", { llmFails: true });
     const unread = await screen.findByRole("region", { name: "Possible causes" });
