@@ -60,6 +60,18 @@ def test_trust_is_inherited(tmp_path: Path) -> None:
     assert not is_trusted(sub)
 
 
+def test_a_folder_revoked_inside_a_trusted_one_stays_untrusted(tmp_path: Path) -> None:
+    """The nearest setting wins (security review, 2026-12): revoking a cloned folder inside a trusted
+    parent used to leave it trusted."""
+    clone, inner = tmp_path / "code" / "clone", tmp_path / "code" / "clone" / "pkg"
+    inner.mkdir(parents=True)
+    set_trusted(tmp_path / "code", True)
+    set_trusted(clone, False)
+    assert is_trusted(tmp_path / "code") and not is_trusted(clone) and not is_trusted(inner)
+    set_trusted(inner, True)  # trusting a folder inside the revoked one trusts it again
+    assert is_trusted(inner) and not is_trusted(clone)
+
+
 def test_untrusted_workspace_blocks_code_runs(py_small: Path) -> None:
     reg = WorkspaceRegistry()
     ws = reg.open(py_small)
@@ -166,6 +178,46 @@ def test_a_secret_keyword_inside_a_longer_name_is_redacted(text: str, secret: st
     from codeithax.core.logging import redact
 
     assert secret not in redact(text) and "[redacted]" in redact(text)
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "max_tokens: Optional[int] = None",
+        "self.tokens = tokenize(text)",
+        "tokenizer = AutoTokenizer.from_pretrained(name)",
+        "secret_santa_list = load()",
+        "max_tokens=100000",
+        "token_count: 123456",
+    ],
+)
+def test_code_that_names_a_secret_word_is_not_redacted(code: str) -> None:
+    from codeithax.core.logging import redact
+
+    assert redact(code) == code  # PR 301 review: calls, subscripts, types and plain numbers are code
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "DB_PASSWORD=Xk9(aB3!qZ",
+        "PASSWORD=[s3cr3tPass]",
+        "secret: abc[def]ghij",
+        "export TOKEN=tok(en)value123",
+        "API_KEY=12345678901234",
+    ],
+)
+def test_a_secret_with_brackets_or_digits_is_still_redacted(line: str) -> None:
+    from codeithax.core.logging import redact
+
+    assert redact(line).endswith("[redacted]")  # PR 306 review
+
+
+def test_a_quoted_number_or_call_is_still_taken_for_a_secret() -> None:
+    from codeithax.core.logging import redact
+
+    assert redact('password = "123456789"') == 'password = "[redacted]"'
+    assert "hunter2(" not in redact("password: 'hunter2(x)'")
 
 
 def test_redaction_takes_linear_time() -> None:

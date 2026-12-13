@@ -231,12 +231,17 @@ combined graph and code view in the browser app (ADPT-06, #97).
     the full index at a million lines (87 s) and its query times are recorded, not budgeted.
 31. Done (#301): security review, part 1 (NFR-08, NFR-09): the stdio MCP proxy checks and percent-encodes
     every id it puts in a REST path; every string of a summary's LLM context is redacted.
-32. In review: security review, part 2 (NFR-08): the history walker's `git` fallback never reaches a
+32. Done (#303): security review, part 2 (NFR-08): the history walker's `git` fallback never reaches a
     remote (every transport off; promisor remotes found through included config) and runs `git` by
     absolute path; `codeithax mcp` starts the server in the home folder; a run's leftover processes
     (double-forked daemons, children after a normal exit) are killed by a per-run marker (ADR-24
-    addendum). Next: LLM jobs and workspace trust, trust revoke under a trusted parent, framing
-    headers, discovery hardening, redaction over-matching (PR 301 minors), then a written report.
+    addendum).
+33. In review: security review, part 3 (NFR-08, NFR-09): LLM requests need a trusted workspace,
+    checked again when the job starts (ADR-18 addendum); a folder untrusted inside a trusted one stays
+    untrusted; every response forbids framing; redaction leaves code such as `max_tokens: Optional[int]`
+    alone (PR 301 minors); ftp and ftps off in the git fallback (PR 303 minor). Next: discovery
+    hardening, approval client identity, MCP open-folder limits, WebSocket Host/Origin and discovery
+    file permission tests, then a written report.
 
 **Phase 5 and 6 lane** (parallel to the others; tasks that need neither Phase 4's block runner nor the ui-core views)
 

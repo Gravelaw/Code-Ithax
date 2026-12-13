@@ -193,6 +193,15 @@ def _origin_ok(origin: str | None, port: int) -> bool:
     return origin in {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
 
 
+def _framed(resp: Response) -> Response:
+    """No page may frame ours: a page on another port of 127.0.0.1 is same-site for the cookie, so it could
+    load the UI in a frame and lure clicks onto an approval (security review, 2026-12)."""
+    resp.headers["x-frame-options"] = "DENY"
+    resp.headers["content-security-policy"] = "frame-ancestors 'none'"
+    resp.headers["x-content-type-options"] = "nosniff"
+    return resp
+
+
 def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -> FastAPI:
     mcp = build_mcp(LocalBackend(services))
     mcp_app = mcp.streamable_http_app(
@@ -221,19 +230,22 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         rid = request.headers.get("x-request-id") or uuid.uuid4().hex[:12]
         tok = clog.request_id.set(rid)
         try:
-            if not _host_ok(request.headers.get("host"), port):
-                return JSONResponse(CodeIthaxError("forbidden_origin", "bad Host header").problem(), 403)
-            if not _origin_ok(request.headers.get("origin"), port):
-                return JSONResponse(CodeIthaxError("forbidden_origin", "bad Origin").problem(), 403)
-            if request.url.path == "/launch":
-                return await call_next(request)
-            if not token_ok(request_token(request.headers, request.cookies)):
-                return JSONResponse(CodeIthaxError("unauthorized").problem(), 401)
-            resp = await call_next(request)
-            resp.headers["x-request-id"] = rid
-            return resp
+            return _framed(await checked(request, call_next, rid))
         finally:
             clog.request_id.reset(tok)
+
+    async def checked(request: Request, call_next: Callable[[Request], Awaitable[Response]], rid: str) -> Response:
+        if not _host_ok(request.headers.get("host"), port):
+            return JSONResponse(CodeIthaxError("forbidden_origin", "bad Host header").problem(), 403)
+        if not _origin_ok(request.headers.get("origin"), port):
+            return JSONResponse(CodeIthaxError("forbidden_origin", "bad Origin").problem(), 403)
+        if request.url.path == "/launch":
+            return await call_next(request)
+        if not token_ok(request_token(request.headers, request.cookies)):
+            return JSONResponse(CodeIthaxError("unauthorized").problem(), 401)
+        resp = await call_next(request)
+        resp.headers["x-request-id"] = rid
+        return resp
 
     @app.exception_handler(CodeIthaxError)
     async def on_error(request: Request, exc: CodeIthaxError) -> JSONResponse:
