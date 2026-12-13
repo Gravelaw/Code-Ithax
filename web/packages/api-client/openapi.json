@@ -872,6 +872,21 @@
         ],
         "type": "object"
       },
+      "CoverSymbolOut": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
       "CoverageGapsOut": {
         "properties": {
           "functions": {
@@ -929,6 +944,24 @@
           "lines",
           "line_ratio",
           "stale"
+        ],
+        "type": "object"
+      },
+      "CoversOut": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "first": {
+            "items": {
+              "$ref": "#/components/schemas/CoverSymbolOut"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "first"
         ],
         "type": "object"
       },
@@ -2834,6 +2867,16 @@
               }
             ]
           },
+          "covers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CoversOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "file": {
             "anyOf": [
               {
@@ -4622,6 +4665,16 @@
             "anyOf": [
               {
                 "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "covers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CoversOut"
               },
               {
                 "type": "null"

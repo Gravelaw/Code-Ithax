@@ -327,3 +327,10 @@ def test_references_by_test_state_and_links_of_a_test(project: Path, services: S
         # name: Shape, low, below the call's medium) and its file's module (by file name). Not test_hyp's hyp.
         assert linked == {f"{G}Shape": "medium", f"{G}Shape.size": "low", f"{G}area": "low", f"{G}<module>": "low"}
         assert c.get(f"/api/v1/ws/{wid}/tests/links", params={"test": "pytest:nope"}).status_code == 404
+        # The Tests table's Covers column: the same links, counted, the strongest two named
+        listed = {t["id"]: t["covers"] for t in c.get(f"/api/v1/ws/{wid}/tests").json()["items"]}
+        size = listed[rows[2].id]
+        assert size["count"] == 4 and len(size["first"]) == 2
+        assert size["first"][0] == {"id": f"{G}Shape", "name": "Shape"}  # medium beats low
+        assert size["first"][1]["id"] in {f"{G}Shape.size", f"{G}area", f"{G}<module>"}
+        assert all(cov["count"] == len(services.test_links(wid, tid)["items"]) for tid, cov in listed.items())

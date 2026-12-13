@@ -136,6 +136,16 @@ class FileStatusOut(BaseModel):
     offset: int
 
 
+class CoverSymbolOut(BaseModel):
+    id: str
+    name: str
+
+
+class CoversOut(BaseModel):
+    count: int  # indexed code symbols the test is linked to (static, naming or its own coverage)
+    first: list[CoverSymbolOut]  # the strongest two links: best confidence, then most link types
+
+
 class TestOut(BaseModel):
     id: str
     symbol_id: str | None
@@ -149,6 +159,7 @@ class TestOut(BaseModel):
     last_duration_ms: int | None
     last_message: str | None
     last_run_at: str | None
+    covers: CoversOut | None = None  # GET /tests only: what the test is linked to (TEST-02)
 
 
 class TestsOut(BaseModel):
