@@ -39,7 +39,8 @@ const summary = (id: string, more: Partial<Summary> = {}): Summary => ({
 type Seen = { method: string; url: URL; body: unknown };
 
 /** A server holding summaries in memory; `conflict` makes accepts without force answer 409. */
-function setup(start: Summary[], path = "/summaries", opts: { conflict?: boolean } = {}) {
+/** `decided` makes the first accept find the summary discarded meanwhile (409, no longer a draft). */
+function setup(start: Summary[], path = "/summaries", opts: { conflict?: boolean; decided?: boolean } = {}) {
   const items = [...start];
   const seen: Seen[] = [];
   const sockets: FakeSocket[] = [];
@@ -69,6 +70,10 @@ function setup(start: Summary[], path = "/summaries", opts: { conflict?: boolean
       const s = items[i] as Summary;
       if (m[2] === "accept") {
         const b = body as { force?: boolean; markdown?: string };
+        if (opts.decided) {
+          items[i] = { ...s, status: "discarded", decided_at: "2026-12-13T07:04:00Z", doc_changed: false };
+          return json(409, { status: 409, code: "conflict", detail: `summary ${s.id} is no longer a draft` });
+        }
         if (opts.conflict && !b.force)
           return json(409, {
             status: 409,
@@ -145,6 +150,9 @@ describe("Summaries screen (DOC-03, DOC-05)", () => {
     await user.clear(box);
     await user.type(box, "# Geo{Enter}{Enter}Edited.");
     expect(within(review).getByText(/1 line added, 1 removed/)).toBeTruthy();
+    await waitFor(() =>
+      expect([...diff.children].map((l) => l.textContent)).toEqual(["  # Geo", "  ", "- Old text.", "+ Edited."]),
+    );
     await user.click(within(review).getByRole("button", { name: "Accept your edit" }));
     await waitFor(() => expect(posts().at(-1)?.body).toEqual({ force: false, markdown: "# Geo\n\nEdited." }));
     expect(posts().at(-1)?.url.pathname).toBe("/api/v1/ws/w1/summaries/s1/accept");
@@ -177,6 +185,18 @@ describe("Summaries screen (DOC-03, DOC-05)", () => {
     await user.click(within(alert).getByRole("button", { name: "Replace it anyway" }));
     await waitFor(() => expect(posts().at(-1)?.body).toEqual({ force: true }));
     expect(await within(review).findByText(/^Accepted/)).toBeTruthy();
+    expect(within(review).queryByRole("alert")).toBeNull();
+  });
+
+  it("offers no replace when the draft was decided meanwhile", async () => {
+    const user = userEvent.setup();
+    const { posts } = setup([summary("s1", { doc_changed: true })], "/summaries?summary=s1", { decided: true });
+    const review = await screen.findByRole("region", { name: "Summary of app/geo" });
+    await user.click(within(review).getByRole("button", { name: "Accept" }));
+    expect(await within(review).findByText(/^Discarded/)).toBeTruthy();
+    expect(posts()).toHaveLength(1);
+    expect(within(review).queryByRole("alert")).toBeNull();
+    expect(within(review).queryByRole("button", { name: "Replace it anyway" })).toBeNull();
   });
 
   it("discards a draft, shows the other statuses on their tabs, and reads the list again on summary.updated", async () => {

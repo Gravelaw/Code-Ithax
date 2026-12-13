@@ -71,6 +71,8 @@ Version 1.0 supports four languages, eight test tools and three operating system
 | TypeScript | tree-sitter | scip-typescript | Jest, Vitest, Mocha | V8 coverage, one snapshot per test | tsconfig.json (paths, project references), workspaces |
 | C++ | tree-sitter | scip-clang or clangd (needs compile\_commands.json) | GoogleTest, Catch2 3.7+, CTest | LLVM source-based coverage; gcov and gcovr as fallback | CMakeLists.txt, Makefile with Bear |
 
+**C.** Plain C sources (.c) are read by the C++ parser and indexed as C++, like the .h headers they share (ADR-74). A C name that is a C++ keyword (`new`, `class`) is a parse error in that spot only. C functions cannot run as blocks.
+
 **Notebooks.** Jupyter notebooks (.ipynb) are indexed as Python. Each code cell is parsed by the Python adapter and becomes a symbol. Notebooks are not test targets.
 
 **Editors.** VS Code and editors that install extensions from Open VSX (such as Cursor and VSCodium), JupyterLab 4 and Jupyter Notebook 7.

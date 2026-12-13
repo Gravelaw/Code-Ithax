@@ -19,6 +19,10 @@ the one whose parameter count fits the arguments. A call the file cannot bind ke
 for the C++ scope tier, which looks in the files the file includes (``index/cpp_scope.py``, ADR-41). Calls into
 ``std`` are never project code and are not recorded. An include is named as written (``geo/vec.hpp`` or
 ``<vector>``); the import tier binds it to a project file (``index/resolver.py``).
+
+Plain C sources (``.c``) are read with the same grammar and stored as language ``cpp``, as ``.h`` headers
+already are (ADR-74). A C name that is a C++ keyword (``new``, ``class``, ``this``) is a parse error there;
+the rest of the file still gives its facts.
 """
 
 from __future__ import annotations
@@ -41,7 +45,7 @@ from codeithax.lang.entries import cpp_entries
 _CPP = Language(tree_sitter_cpp.language())
 _TEXT = Query(_CPP, "(comment) @comment (raw_string_literal) @string")
 HEADER_EXTENSIONS = (".h", ".hh", ".hpp", ".hxx", ".h++", ".ipp", ".inl", ".tpp", ".tcc")
-SOURCE_EXTENSIONS = (".cpp", ".cc", ".cxx", ".c++")
+SOURCE_EXTENSIONS = (".cpp", ".cc", ".cxx", ".c++", ".c")  # C is read as C++ (ADR-74)
 _CLASSES = {
     "class_specifier": SymbolKind.CLASS,
     "struct_specifier": SymbolKind.STRUCT,

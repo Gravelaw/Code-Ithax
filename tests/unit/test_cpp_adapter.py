@@ -719,3 +719,83 @@ def test_a_changed_compilation_database_forces_a_full_pass(tmp_path: Path) -> No
     db = root / "build" / "compile_commands.json"
     assert w._wanted(watchfiles.Change.modified, str(db))  # though build/ is ignored
     assert w._batch({(watchfiles.Change.modified, str(db))}) is None
+
+
+def test_c_files_are_indexed_as_cpp(tmp_path: Path) -> None:
+    """Plain C sources (ADR-74): functions, structs, calls across files through a header, and main."""
+    store = _index(
+        tmp_path,
+        {
+            "src/vec.h": "struct vec { double x, y; };\ndouble vec_dot(const struct vec *a, const struct vec *b);\n",
+            "src/vec.c": (
+                '#include "vec.h"\n\n'
+                "static double sq(double v) { return v * v; }\n\n"
+                "double vec_dot(const struct vec *a, const struct vec *b) { return sq(a->x) + a->y * b->y; }\n"
+            ),
+            "src/main.c": (
+                '#include "vec.h"\n\n'
+                "int main(void) {\n    struct vec a = {1, 2};\n    return (int)vec_dot(&a, &a);\n}\n"
+            ),
+            # a C++ keyword used as a C name: a parse error there, but the file is still indexed
+            "src/old.c": "int new_count(int new) { return new + 1; }\n\nint other(void) { return 2; }\n",
+        },
+    )
+    try:
+        langs = dict(
+            store._own("SELECT p.s, f.lang FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid")  # type: ignore[arg-type]
+        )
+        ids = {str(r[0]) for r in store._own("SELECT s.s FROM idx.symbols sy JOIN idx.strs s ON s.id=sy.sid")}
+        edges = {(s, d, k) for s, d, k, _ in store.edge_snapshot()}
+        entries = [
+            tuple(r) for r in store._own("SELECT s.s, ep.kind FROM idx.entry_points ep JOIN idx.strs s ON s.id=ep.sid")
+        ]
+    finally:
+        store.close()
+    assert langs["src/vec.c"] == langs["src/main.c"] == langs["src/old.c"] == "cpp"
+    assert "cpp:src/vec.h:vec" in ids
+    dot = next(i for i in ids if i.startswith("cpp:src/vec.c:vec_dot"))
+    sq = next(i for i in ids if i.startswith("cpp:src/vec.c:sq"))
+    main = next(i for i in ids if i.startswith("cpp:src/main.c:main"))
+    assert (dot, sq, "calls") in edges
+    assert ("cpp:src/main.c:<module>", "cpp:src/vec.h:<module>", "imports") in edges
+    assert any(
+        s == main and k == "calls" and d.startswith("cpp:src/vec.") and d.split(":")[2].startswith("vec_dot")
+        for s, d, k in edges
+    )
+    assert any(e[0] == main for e in entries), entries
+    assert any(i.startswith("cpp:src/old.c:other") for i in ids)
+
+
+def test_an_index_made_before_c_files_picks_them_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An index built before ``.c`` was read (no ``*.c`` glob) gains the C files on its next pass, as new
+    files, so adding the extension needs no schema bump (ADR-74)."""
+    root = tmp_path / "p"
+    (root / "src").mkdir(parents=True)
+    (root / "src" / "a.c").write_text("int one(void) { return 1; }\n")
+    (root / "src" / "b.cpp").write_text("int two() { return 2; }\n")
+    store = Store(tmp_path / "data")
+    try:
+        globs = CppAdapter.file_globs
+        monkeypatch.setattr(CppAdapter, "file_globs", tuple(g for g in globs if g != "*.c"))
+        index_workspace(root, store)
+        paths = {str(r[0]) for r in store._own("SELECT p.s FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid")}
+        assert paths == {"src/b.cpp"}
+        monkeypatch.setattr(CppAdapter, "file_globs", globs)
+        index_workspace(root, store)
+        paths = {str(r[0]) for r in store._own("SELECT p.s FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid")}
+        assert paths == {"src/a.c", "src/b.cpp"}
+    finally:
+        store.close()
+
+
+def test_a_c_function_cannot_run_as_a_block() -> None:
+    """C is indexed as C++ (ADR-74) but the block runner builds C++ only, and says so for a .c file."""
+    from types import SimpleNamespace
+
+    from codeithax.core.errors import CodeIthaxError
+    from codeithax.services.blocks import target
+
+    sym = SimpleNamespace(kind="function", lang="cpp", path="src/vec.c", name="vec_dot", qualname="vec_dot#a1")
+    ws = SimpleNamespace(store=SimpleNamespace(get_symbol=lambda _id: sym), root=Path("."))
+    with pytest.raises(CodeIthaxError, match=r"\.c file \(C\) cannot run as a block"):
+        target(ws, "cpp:src/vec.c:vec_dot#a1")  # type: ignore[arg-type]
