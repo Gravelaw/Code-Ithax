@@ -3290,6 +3290,60 @@ class Store:
             )
             return cur.rowcount == 1
 
+    def weak_calls(self, symbol_id: str) -> list[dict[str, Any]]:
+        """The calls a symbol makes that the index bound only by a bare name (low confidence) or could not
+        bind at all, in source order: name, qualifier, line, args, the bound target ID (None when unbound)
+        and its confidence. Calls to a library or through a local binding are not among them (TRACE-09)."""
+        rows = self._read(
+            """SELECT n.s AS name, r.qualifier, r.line, r.args, ds.s AS target, r.how,
+                      (SELECT MAX(ev.confidence) FROM idx.edge_evidence ev WHERE ev.ref_id=r.id) AS confidence
+               FROM idx.refs r INDEXED BY refs_src JOIN idx.strs n ON n.id=r.name_sid
+               LEFT JOIN idx.strs ds ON ds.id=r.dst
+               WHERE r.src=(SELECT id FROM idx.strs WHERE s=?) AND r.kind=? ORDER BY r.line, r.col""",
+            (symbol_id, int(EdgeKind.CALLS)),
+        )
+        return [
+            {"name": r["name"], "qualifier": r["qualifier"], "line": r["line"], "args": r["args"],
+             "target": r["target"], "confidence": "low" if r["target"] else None}
+            for r in rows
+            if (r["target"] is None and r["how"] is None)
+            or (r["target"] is not None and r["confidence"] == int(Confidence.LOW))
+        ]  # fmt: skip
+
+    def callables_named(self, name: str, lang: str) -> list[SymbolRow]:
+        """Functions, methods and classes with exactly this name in ``lang`` or a language its calls reach
+        (JavaScript and TypeScript call each other), stubs and tests left out."""
+        langs = _LANG_FAMILY.get(lang, (lang,))
+        kinds = (SymbolKind.FUNCTION, SymbolKind.METHOD, SymbolKind.CLASS, SymbolKind.STRUCT)
+        rows = self._read(
+            self._SYMBOL_SELECT
+            + f""" WHERE n.s=? AND f.lang IN ({",".join("?" * len(langs))})
+                   AND sy.kind IN ({",".join("?" * len(kinds))}) AND NOT {_STUB_FILE}
+                   ORDER BY fp.s, sy.start_line""",
+            (name, *langs, *(int(k) for k in kinds)),
+        )
+        return [s for s in (self._symbol(r) for r in rows) if not s.is_test]
+
+    _CALL_SUGGESTION_COLS = "id, src, name, line, target, why, batch, author, route, created_at"
+
+    def add_call_suggestions(self, rows: list[dict[str, Any]]) -> None:
+        """Store one answer's suggested call targets (ADR-78); they never touch an edge."""
+        cols = [c.strip() for c in self._CALL_SUGGESTION_COLS.split(",")]
+        with self.tx() as c:
+            c.executemany(
+                f"INSERT INTO call_suggestions({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                [[r[k] for k in cols] for r in rows],
+            )
+
+    def call_suggestions(self, symbol_id: str, limit: int = 100) -> list[dict[str, Any]]:
+        """A symbol's suggested call targets, newest answer first, then in source order."""
+        rows = self._read(
+            f"""SELECT {self._CALL_SUGGESTION_COLS} FROM call_suggestions WHERE src=?
+                ORDER BY created_at DESC, batch DESC, line, rowid LIMIT ?""",
+            (symbol_id, limit),
+        )
+        return [dict(r) for r in rows]
+
     def hypotheses(self, error_id: str, limit: int = 100) -> list[dict[str, Any]]:
         """An error's hypotheses, newest explanation first, each in the order the model gave them."""
         rows = self._read(

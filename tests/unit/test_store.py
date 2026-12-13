@@ -528,6 +528,29 @@ def test_state_v18_adds_the_check_of_a_hypothesis_and_keeps_every_one(tmp_path: 
     assert list(data.glob("state.v17.*.bak"))
 
 
+def test_state_v19_adds_call_suggestions_and_keeps_every_hypothesis(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    open_workspace_db(data).close()
+    raw = sqlite3.connect(data / "state.db")
+    with raw:  # back to a version 18 store, with an error and a hypothesis in it
+        raw.execute("DROP TABLE call_suggestions")
+        raw.execute("UPDATE meta SET value='18' WHERE key='schema_version'")
+        raw.execute("INSERT INTO errors(id, source, first_seen, last_seen) VALUES ('e', 'paste', 't', 't')")
+        raw.execute("INSERT INTO hypotheses(id, error_id, text, batch, title) VALUES ('h', 'e', 'why', 'b', 'T')")
+    raw.close()
+    st = Store(data)
+    st.add_call_suggestions(
+        [{"id": "s", "src": "py:a.py:f", "name": "g", "line": 2, "target": "py:b.py:g", "why": "w", "batch": "b",
+          "author": "local:m", "route": "local", "created_at": "t"}]
+    )  # fmt: skip
+    assert [r["target"] for r in st.call_suggestions("py:a.py:f")] == ["py:b.py:g"]
+    st.close()
+    raw = sqlite3.connect(data / "state.db")
+    assert raw.execute("SELECT id, text, batch, title FROM hypotheses").fetchall() == [("h", "why", "b", "T")]
+    raw.close()
+    assert list(data.glob("state.v18.*.bak"))
+
+
 def test_newer_state_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     data = tmp_path / "data"
     open_workspace_db(data).close()

@@ -35,6 +35,7 @@ from codeithax.services import (
     approvals,
     blocks,
     bookmarks,
+    call_suggest,
     clusters,
     editor,
     error_graph,
@@ -1633,8 +1634,9 @@ class Services:
         ws = self._for_tests(wid, "user", "Running a check")
         with ws.store.snapshot():
             case, error_type = explain.case_for(ws, hypothesis_id, error_id, inputs)
+            last = (ws.store.get_hypothesis(hypothesis_id) or {}).get("checked_at")
         lim = blocks.limits(None, None)
-        started = explain.stamp()  # of two overlapping checks, the one asked for last decides
+        started = explain.stamp(last)  # of two overlapping checks, the one asked for last decides
 
         def run(ctx: JobContext) -> dict[str, Any]:
             out = blocks.run(ws, ctx, case["symbol_id"], case["inputs"], lim)
@@ -1646,14 +1648,49 @@ class Services:
                 inside = explain.reached(ws, case["symbol_id"], out)
             found = explain.verdict(error_type, out, inside)
             # An inconclusive run leaves the hypothesis as the deciding run left it; the job result has it.
-            if found and ws.store.set_hypothesis_check(
-                hypothesis_id, found, str(out.get("status")), ctx.job_id, started
-            ):
+            # `decided` is false too when a check asked for later has decided, or the hypothesis is gone.
+            decided = bool(found) and ws.store.set_hypothesis_check(
+                hypothesis_id, str(found), str(out.get("status")), ctx.job_id, started
+            )
+            if decided:
                 self.bus.publish("hypothesis.checked", ws.id, error=error_id, hypothesis=hypothesis_id, verdict=found)
-            return {"hypothesis_id": hypothesis_id, "verdict": found or "inconclusive", "run": out}
+            return {"hypothesis_id": hypothesis_id, "verdict": found or "inconclusive", "decided": decided, "run": out}
 
         params = {"error_id": error_id, "hypothesis_id": hypothesis_id, **case}
         return {"job_id": self.jobs.submit(ws.id, ws.store, "hypothesis.check", run, params, "user", exclusive=False)}
+
+    def suggest_calls(self, wid: str, symbol_id: str) -> dict[str, Any]:
+        """Ask the LLM the user set up which function each of a symbol's low-confidence or unresolved calls
+        reaches, as a ``suggest_calls`` job (TRACE-09, ADR-78). On the user's request only: the model gets
+        the symbol's redacted code and, per call, the indexed candidates of that name. Its picks are stored
+        as suggestions apart from the graph; no edge is added or changed."""
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            if ws.store.get_symbol(symbol_id) is None:
+                raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
+        cfg, key = self._llm()
+        with ws.store.snapshot():
+            context = call_suggest.context(ws, symbol_id)
+
+        def run(ctx: JobContext) -> dict[str, Any]:
+            answer = self._ask_llm(cfg, key, *call_suggest.prompt(context), ctx)
+            if answer is None:
+                return {"symbol_id": symbol_id}
+            items = call_suggest.parse(answer, context)
+            out: dict[str, Any] = {"symbol_id": symbol_id, "calls": len(context["calls"]), "model": cfg.model}
+            if items:
+                author = f"{cfg.provider or 'local'}:{cfg.model}"
+                out["batch"] = call_suggest.save(ws, symbol_id, items, author, cfg.route)
+                self.bus.publish("calls.suggested", ws.id, symbol=symbol_id, batch=out["batch"])
+            return {**out, "suggestions": len(items)}
+
+        return self._submit_llm(ws, "suggest_calls", symbol_id, run, "user")
+
+    def call_suggestions(self, wid: str, symbol_id: str, limit: int = 100) -> dict[str, Any]:
+        """A symbol's suggested call targets from the LLM, newest answer first; each a suggestion (TRACE-09)."""
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return call_suggest.listing(ws, symbol_id, limit)
 
     def error_hypotheses(self, wid: str, error_id: str, limit: int = 100) -> dict[str, Any]:
         """An error's hypotheses from the LLM, newest explanation first; each a suggestion (TRACE-06)."""

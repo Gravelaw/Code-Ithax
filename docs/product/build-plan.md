@@ -216,9 +216,11 @@ combined graph and code view in the browser app (ADPT-06, #97).
 26. Done (#294): LLM error assist, part B (TRACE-06; ADR-77): a hypothesis's case runs as a block run
     (`POST /errors/{id}/hypotheses/{hid}/check`, state.db v18) and confirms or rules it out; PR 292
     minors.
-27. In review: PR 294 minors: the check asked for last decides, an inconclusive run (or a returned
-    generator) changes nothing, cancel and delete during a check. Next: LLM suggestion edges for
-    low-confidence calls (TRACE-09).
+27. Done (#296): PR 294 minors: the check asked for last decides, an inconclusive run (or a returned
+    generator) changes nothing, cancel and delete during a check.
+28. In review: LLM suggested targets for low-confidence calls (TRACE-09; ADR-78): `POST
+    /symbol/suggest-calls`, `GET /symbol/call-suggestions`, state.db v19, kept apart from edges; PR 296
+    minors (`decided` on a check's result, stamps after the stored one). Showing them is the frontend's.
 
 **Phase 5 and 6 lane** (parallel to the others; tasks that need neither Phase 4's block runner nor the ui-core views)
 
@@ -479,7 +481,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [ ] LLM summaries on request: provider settings (subscription through MCP sampling or VS Code, own API key, or local model), context builder, README and module drafts with review, get_summary_context and save_summary MCP tools (context builder, drafts with review, the Summaries review screen and the two MCP tools done, ADR-73; API-key and local routes with generation as a job done, ADR-75; subscription route to do)
 
-- [ ] LLM error assist: explanations and cause hypotheses on request, each turned into a block-runner case or test and run to confirm or rule out; LLM suggestion edges kept separate (explanations with hypotheses stored as suggestions done, ADR-76; checks as block runs done, ADR-77; suggestion edges to do)
+- [ ] LLM error assist: explanations and cause hypotheses on request, each turned into a block-runner case or test and run to confirm or rule out; LLM suggestion edges kept separate (explanations with hypotheses stored as suggestions done, ADR-76; checks as block runs done, ADR-77; suggested call targets kept apart from edges done, ADR-78)
 
 ### Phase 5: VS Code and Jupyter extensions
 

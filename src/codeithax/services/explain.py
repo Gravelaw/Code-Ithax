@@ -59,16 +59,17 @@ def now() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds")
 
 
-def stamp() -> str:
-    """A time that orders checks: microseconds, strictly after any this process gave before, so two checks
-    asked for in the same instant still have an order (ADR-77)."""
+def stamp(after: str | None = None) -> str:
+    """A time that orders checks: microseconds, strictly after any this process gave before and after
+    ``after`` (the stored stamp of the hypothesis's deciding check), so two checks asked for in the same
+    instant still have an order, and a clock set back since a restart cannot leave new checks behind an
+    old one (ADR-77)."""
     global _last_stamp
     with _stamp_lock:
-        t = datetime.now(UTC)
-        got = t.isoformat(timespec="microseconds")
-        while got <= _last_stamp:
-            t += timedelta(microseconds=1)
-            got = t.isoformat(timespec="microseconds")
+        got = datetime.now(UTC).isoformat(timespec="microseconds")
+        floor = max(_last_stamp, after or "")
+        if got <= floor:
+            got = (datetime.fromisoformat(floor) + timedelta(microseconds=1)).isoformat(timespec="microseconds")
         _last_stamp = got
         return got
 

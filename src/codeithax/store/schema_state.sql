@@ -141,9 +141,19 @@ CREATE TABLE IF NOT EXISTS hypotheses (
   batch TEXT, title TEXT, symbol_id TEXT,         -- one explanation's id; the suspect it names (ADR-76)
   author TEXT, route TEXT, created_at TEXT,       -- the model and LLM route that suggested it
   check_case TEXT,                                -- JSON {symbol_id, inputs}: a block run that tests it (ADR-77)
-  check_status TEXT, checked_at TEXT              -- how its check's last run ended (status of the block run)
+  check_status TEXT, checked_at TEXT              -- the deciding check's run status and when it was asked
 );
 CREATE INDEX IF NOT EXISTS hypotheses_by_error ON hypotheses(error_id, created_at);
+
+-- The LLM's suggested targets of a symbol's low-confidence or unresolved calls (ADR-78). Never edges:
+-- nothing here changes an edge or its confidence. Symbols by their text ID, so a rebuild keeps them.
+CREATE TABLE IF NOT EXISTS call_suggestions (
+  id TEXT PRIMARY KEY, src TEXT NOT NULL,        -- the calling symbol
+  name TEXT NOT NULL, line INTEGER,              -- the call as written, and where
+  target TEXT NOT NULL, why TEXT,                -- the symbol the model picked from the candidates shown
+  batch TEXT NOT NULL, author TEXT, route TEXT, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS call_suggestions_by_src ON call_suggestions(src, created_at);
 
 CREATE TABLE IF NOT EXISTS summaries (
   id TEXT PRIMARY KEY, target TEXT NOT NULL, kind TEXT NOT NULL,   -- symbol|module|readme

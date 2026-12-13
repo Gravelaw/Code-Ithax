@@ -2944,9 +2944,44 @@ an object handed to a framework (a test reporter's `onTestResult`).
     type decides nothing. The deciding run's status, job and start time are kept on the hypothesis
     (`check_status`, `check_job_id`, `checked_at`); `hypothesis.checked` announces it. An inconclusive run
     changes nothing on the hypothesis; its job result says so. Of two checks, the one asked for later
-    decides, whichever ends last (start times are strictly increasing microseconds). A raised error is traced as any block run's.
+    decides, whichever ends last (start times are strictly increasing microseconds, and after the
+    hypothesis's stored one, so a clock set back cannot leave new checks behind); the job result's
+    `decided` says whether that run set the status. A raised error is traced as any block run's.
 - Consequences: a hypothesis can be confirmed or ruled out in one click when the model gave a case, or
   with the user's own inputs. A same-type error from another cause also confirms: the verdict says the
   error reproduces with those inputs, not why. Ruled out, for now: generated tests as checks (a case can
   be exported as a test with ADR-57's export), checks for hypotheses that blame no runnable function, and
   an MCP tool (agents run blocks with `run_block`).
+
+## ADR-78 A low-confidence call's suggested target is the LLM's pick among the indexed candidates, kept apart from edges
+
+- Problem: TRACE-09 asks for the LLM's view of calls the index cannot place for sure: a call bound
+  only by a bare name defined once elsewhere (low confidence), and a call it could not bind at all (the
+  name is defined more than once, or only as a method). ADR-12 says LLM output is a suggestion until
+  evidence confirms it, and ADR-14 put such suggestions in `edge_suggestions` in `index.db`. But
+  `index.db` is disposable (ADR-13): a rebuild or a schema bump would drop answers the user paid for.
+- Decision:
+  - On the user's request only, for one symbol: `POST /ws/{ws}/symbol/suggest-calls?id=` starts a
+    cancellable `suggest_calls` job through the route set with `codeithax llm` (ADR-75), one LLM job at a
+    time on the server (ADR-75 addendum). The model gets the symbol's code (redacted, capped as ADR-76's
+    suspect code) and up to 30 of its calls, in source order, that are low confidence or unbound with no
+    library or local binding, each with its name, qualifier, line, argument text, the target it is
+    bound to (if any) and up to 8 candidates: the indexed functions, methods and classes of that name in
+    the caller's language family (JavaScript and TypeScript together), stubs and tests left out, those
+    sharing the caller's folders first. A call with no candidate is not sent; with none left the request
+    is `bad_request` and nothing leaves the machine.
+  - The model answers, per call number, one candidate's ID or null. Only an ID among that call's
+    candidates is kept, at most one per call; anything else is dropped. Picks are stored in `state.db`
+    (v19) `call_suggestions` by text symbol IDs (caller, target), with the call's name and line, the
+    model's reason, the batch, model and route. `calls.suggested` announces a batch.
+  - `GET /ws/{ws}/symbol/call-suggestions?id=&limit=` lists them newest answer first, each with
+    `suggestion: true` and `target_exists` (false once the index no longer has the target).
+  - Nothing here writes to `index.db`: no edge is added, none changes confidence, and graph queries never
+    read the suggestions. `edge_suggestions` in `index.db` stays unused (this replaces ADR-14's
+    placement of LLM suggestions).
+- Consequences: a reader can ask which `helper` a call means and see the model's pick and why beside the
+  call, while the graph keeps only evidence. A pick for a low-confidence call that names its one candidate
+  is the model agreeing with the name tier, still no evidence. Ruled out, for now: suggestions for a whole
+  folder or project in one request (cost; one symbol at a time), candidates outside the index (library
+  functions), an MCP tool, and turning a pick into an edge after a check (a runtime trace or precise
+  indexer already adds evidence on its own).
