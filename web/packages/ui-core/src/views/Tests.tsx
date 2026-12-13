@@ -531,13 +531,41 @@ export function TestsScreen() {
           </p>
         )}
       {groups.map((g) => (
-        <TestFile key={g.file} file={g.file} tests={g.tests} flaky={flaky} selected={selected} onSelect={setSelected} />
+        <TestFile
+          key={g.file}
+          file={g.file}
+          tests={g.tests}
+          flaky={flaky}
+          selected={selected}
+          onSelect={setSelected}
+          onOpen={(symbol) => navigate({ to: "/explorer", search: { symbol } })}
+        />
       ))}
     </Panes>
   );
 }
 
-/** One file's tests as a table (Screens.md "Tests"): name, result, time and when it last ran. A file that
+/** What a test covers (TEST-02, `covers` on GET /tests): its strongest two linked symbols, each opening on
+ * the Explorer, then how many more. */
+function Covers({ test, onOpen }: { test: TestRow; onOpen: (symbol: string) => void }) {
+  const c = test.covers;
+  // A server from before `covers` sends none: say nothing rather than "Nothing linked".
+  if (!c) return null;
+  if (c.count === 0) return <span className="cx-faint">Nothing linked</span>;
+  const more = c.count - c.first.length;
+  return (
+    <span className="cx-tests-covers">
+      {c.first.map((s) => (
+        <button key={s.id} type="button" className="cx-link cx-mono" title={s.id} onClick={() => onOpen(s.id)}>
+          {s.name}
+        </button>
+      ))}
+      {more > 0 && <span className="cx-faint">{`+${more} more`}</span>}
+    </span>
+  );
+}
+
+/** One file's tests as a table (Screens.md "Tests"): name, result, what it covers, time and when it last ran. A file that
  * could not be collected is one row with its collect error. */
 function TestFile(props: {
   file: string;
@@ -545,8 +573,9 @@ function TestFile(props: {
   flaky: Set<string>;
   selected?: string;
   onSelect: (id: string) => void;
+  onOpen: (symbol: string) => void;
 }) {
-  const { file, tests, flaky, selected, onSelect } = props;
+  const { file, tests, flaky, selected, onSelect, onOpen } = props;
   return (
     <section className="cx-tests-file" aria-label={file}>
       <table className="cx-table cx-tests-table">
@@ -557,6 +586,7 @@ function TestFile(props: {
           <tr>
             <th>Test</th>
             <th>Result</th>
+            <th>Covers</th>
             <th className="cx-num">Time</th>
             <th>Last run</th>
           </tr>
@@ -581,6 +611,7 @@ function TestFile(props: {
               <td>
                 <StatusDot test={t} />
               </td>
+              <td>{!broken(t) && <Covers test={t} onOpen={onOpen} />}</td>
               <td className="cx-num">{duration(t.last_duration_ms)}</td>
               <td className="cx-faint">{t.last_run_at ? <When iso={t.last_run_at} /> : ""}</td>
             </tr>

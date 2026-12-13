@@ -497,7 +497,10 @@ describe("errors", () => {
         "function area in app/area.py:3, step 2 of 2, raised the error, suspect 1",
       ]),
     );
-    expect(screen.getByText(/^2 steps from where the trace enters the project to the raise\./)).toBeTruthy();
+    // The path alone says nothing of what was left out beside each step: none of it is shown.
+    expect(
+      screen.getByText(/^2 steps from where the trace enters the project to the raise\./).textContent,
+    ).not.toContain("Only the strongest few");
     await user.click(screen.getByRole("button", { name: "Show what calls, uses and tests each step" }));
     const figure = await screen.findByRole("figure", { name: /^Error path/ });
     const labels = () =>
