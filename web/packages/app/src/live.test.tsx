@@ -305,6 +305,16 @@ describe("job end", () => {
       data: { id: "x1", type: "explain" },
     });
     expect(stale(e2)).toBe(true);
+    // A check's verdict, from here or an agent (ADR-77).
+    for (const k of [e1, e2]) client.setQueryData(k, {});
+    applyEvent(client, {
+      seq: 3,
+      at: "2026-12-13T00:00:00Z",
+      type: "hypothesis.checked",
+      workspace: "w1",
+      data: { error: "e2", hypothesis: "h1", verdict: "confirmed" },
+    });
+    expect([stale(e1), stale(e2)]).toEqual([false, true]);
   });
 });
 

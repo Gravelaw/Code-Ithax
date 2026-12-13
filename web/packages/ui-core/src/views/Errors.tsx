@@ -190,7 +190,12 @@ export function ErrorView(props: {
         onMore={props.onMoreSuspects}
         onOpen={(symbol) => navigate({ to: "/explorer", search: { symbol } })}
       />
-      <Hypotheses ws={ws} id={e.id} onOpen={(symbol) => navigate({ to: "/explorer", search: { symbol } })} />
+      <Hypotheses
+        ws={ws}
+        id={e.id}
+        errorType={e.error_type}
+        onOpen={(symbol) => navigate({ to: "/explorer", search: { symbol } })}
+      />
       <h3>Frames</h3>
       <p className="cx-faint">{`${mapped} of ${e.frames.length} frames mapped to symbols, outermost first.`}</p>
       <ol className="cx-rel-list" aria-label="Frames">
