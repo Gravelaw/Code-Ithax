@@ -339,9 +339,10 @@ through the app, then fix what they hit)
 4. Done (#314): a learner's Start here on the Overview (ADR-80: the files and folders the folder's README
    links to, in its order); switching workspace from the name in the location; Errors shows the code the
    trace printed on the failing line; #309 and #312 minors (VIEW-01, WS-01, TRACE-02, STATS-06, STATS-07).
-5. This PR: Jedi runs in a worker process of its own (ADR-81), so a long check no longer slows the
+5. Done (#315): Jedi runs in a worker process of its own (ADR-81), so a long check no longer slows the
    server's other requests (IDX-07); the #314 minor (a wrapped sentence is no generated mark, STATS-06).
-   The Journeys lane ends with it.
+   Then its review minors (a worker that stops is restarted and the file skipped; the worker checks its
+   own import path; a title line above no longer hides a generated mark). The Journeys lane ends with them.
 
 ## Repository layout
 

@@ -3110,3 +3110,12 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   takes Jedi long still cannot be cut off mid-file: cancelling stops before the next file. Ruled out:
   `multiprocessing` (it passes the server's whole environment and would re-import the server's main
   module) and a long-lived shared worker (a crash or a stale site setup would outlive the check).
+- Addendum (2026-12-13 review of #315). This amends ADR-18's guard in two ways. The `.pth` fingerprint
+  is taken when each worker starts, not when the server starts; and because a worker started after an
+  editable install can have the workspace on its own import path where the server does not, the worker
+  checks `safe_for` against its own `sys.path` and, for an untrusted workspace, answers nothing ("not
+  checked: trust it") for the rest of that check. A worker that stops on a file is started again, at most
+  twice, and that file is skipped with a warning: it never runs in the server, where it could hit the
+  server the same way; only a worker that cannot start at all leaves the check to the server's process.
+  The worker's log records (the guards' "not importing" lines among them) travel back with each answer
+  and are written to the server's log, which redacts them; the worker writes no log of its own.

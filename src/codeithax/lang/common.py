@@ -31,7 +31,8 @@ def _goes_on(body: bytes) -> bool:
 
 def generated_comments(comments: list[Node]) -> bool:
     """Whether a comment in the first 1024 bytes marks the file generated (STATS-06): ``GENERATED_MARK``,
-    or a line of a comment that starts with ``GENERATED_PHRASE`` and does not go on from the line above."""
+    or a line of a comment that starts with ``GENERATED_PHRASE`` and does not carry on a sentence from the line
+    above (a lowercase "this" after a line that goes on)."""
     above: tuple[int, bytes] | None = None  # the last comment line read: its row and its text
     for c in sorted(comments, key=lambda n: n.start_byte):
         if c.start_byte >= 1024:
@@ -43,7 +44,10 @@ def generated_comments(comments: list[Node]) -> bool:
             row = c.start_point[0] + k
             raw = line.lstrip()
             body = b"!" + raw[2:] if raw.startswith(b"#!") else _MARKERS.sub(b"", line, count=1)
-            after_sentence = above is not None and above[0] == row - 1 and _goes_on(above[1])
+            # A wrapped sentence goes on with a lowercase "this"; "This" starts a sentence of its own.
+            after_sentence = (
+                body.startswith(b"this") and above is not None and above[0] == row - 1 and _goes_on(above[1])
+            )
             if GENERATED_PHRASE.match(body) and not after_sentence:
                 return True
             above = (row, body)
