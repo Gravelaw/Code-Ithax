@@ -3253,12 +3253,16 @@ class Store:
             )
             return cur.rowcount == 1
 
-    _HYPOTHESIS_COLS = "id, error_id, batch, title, text, check_spec, symbol_id, status, author, route, created_at"
+    _HYPOTHESIS_COLS = (
+        "id, error_id, batch, title, text, check_spec, symbol_id, status, author, route, created_at, check_case,"
+        " check_status, check_job_id, checked_at"
+    )
 
     def add_hypotheses(self, rows: list[dict[str, Any]]) -> bool:
-        """Store one explanation's hypotheses; each row holds every column of ``_HYPOTHESIS_COLS``. False,
+        """Store one explanation's hypotheses; each row holds the columns of ``_HYPOTHESIS_COLS`` up to
+        ``check_case``. False,
         and nothing stored, when their error was deleted meanwhile."""
-        cols = [c.strip() for c in self._HYPOTHESIS_COLS.split(",")]
+        cols = [c.strip() for c in self._HYPOTHESIS_COLS.split(",")][:12]  # the check's run is not set yet
         with self.tx() as c:
             if rows and c.execute("SELECT 1 FROM errors WHERE id=?", (rows[0]["error_id"],)).fetchone() is None:
                 return False
@@ -3267,6 +3271,23 @@ class Store:
                 [[r[k] for k in cols] for r in rows],
             )
         return True
+
+    def get_hypothesis(self, hypothesis_id: str) -> dict[str, Any] | None:
+        row = _first(self._read(f"SELECT {self._HYPOTHESIS_COLS} FROM hypotheses WHERE id=?", (hypothesis_id,)))
+        return dict(row) if row else None
+
+    def set_hypothesis_check(
+        self, hypothesis_id: str, status: str | None, check_status: str, job_id: str, checked_at: str
+    ) -> bool:
+        """Record how a check ran; ``status`` None keeps the hypothesis's status (an inconclusive run).
+        False when the hypothesis was deleted with its error meanwhile."""
+        with self.tx() as c:
+            cur = c.execute(
+                """UPDATE hypotheses SET status=COALESCE(?, status), check_status=?, check_job_id=?, checked_at=?
+                   WHERE id=?""",
+                (status, check_status, job_id, checked_at, hypothesis_id),
+            )
+            return cur.rowcount == 1
 
     def hypotheses(self, error_id: str, limit: int = 100) -> list[dict[str, Any]]:
         """An error's hypotheses, newest explanation first, each in the order the model gave them."""

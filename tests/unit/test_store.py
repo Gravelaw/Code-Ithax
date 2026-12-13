@@ -509,6 +509,25 @@ def test_state_v17_adds_the_explanation_columns_of_a_hypothesis_and_keeps_every_
     assert list(data.glob("state.v16.*.bak"))
 
 
+def test_state_v18_adds_the_check_of_a_hypothesis_and_keeps_every_one(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    open_workspace_db(data).close()
+    raw = sqlite3.connect(data / "state.db")
+    with raw:  # back to a version 17 store, with an error and a hypothesis in it
+        for col in ("check_case", "check_status", "checked_at"):
+            raw.execute(f"ALTER TABLE hypotheses DROP COLUMN {col}")
+        raw.execute("UPDATE meta SET value='17' WHERE key='schema_version'")
+        raw.execute("INSERT INTO errors(id, source, first_seen, last_seen) VALUES ('e', 'paste', 't', 't')")
+        raw.execute("INSERT INTO hypotheses(id, error_id, text, batch, title) VALUES ('h', 'e', 'why', 'b', 'T')")
+    raw.close()
+    open_workspace_db(data).close()
+    raw = sqlite3.connect(data / "state.db")
+    got = raw.execute("SELECT id, text, status, batch, title, check_case, check_status, checked_at FROM hypotheses")
+    assert got.fetchall() == [("h", "why", "pending", "b", "T", None, None, None)]
+    raw.close()
+    assert list(data.glob("state.v17.*.bak"))
+
+
 def test_newer_state_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     data = tmp_path / "data"
     open_workspace_db(data).close()

@@ -853,6 +853,17 @@
         ],
         "type": "object"
       },
+      "CheckJobOut": {
+        "properties": {
+          "job_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "type": "object"
+      },
       "ClusterOut": {
         "properties": {
           "auto_name": {
@@ -2548,6 +2559,23 @@
         ],
         "type": "object"
       },
+      "HypothesisCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "inputs": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
       "HypothesisOut": {
         "properties": {
           "author": {
@@ -2570,7 +2598,48 @@
               }
             ]
           },
+          "case": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "check": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "check_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "check_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "checked_at": {
             "anyOf": [
               {
                 "type": "string"
@@ -7804,6 +7873,71 @@
           }
         },
         "summary": "Error Hypotheses"
+      }
+    },
+    "/api/v1/ws/{ws}/errors/{error_id}/hypotheses/{hypothesis_id}/check": {
+      "post": {
+        "description": "Run a hypothesis's check as a block run of the suspect it blames: its stored case, or the given\ninputs (TRACE-06, ADR-77). A cancellable ``hypothesis.check`` job: the hypothesis becomes confirmed\nwhen the run raises the error's type, ruled_out when it returns or raises another, and stays as it\nwas when the run never reached the code. Runs project code, so the workspace must be trusted.",
+        "operationId": "check_hypothesis_api_v1_ws__ws__errors__error_id__hypotheses__hypothesis_id__check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "error_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "hypothesis_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HypothesisCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckJobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Hypothesis"
       }
     },
     "/api/v1/ws/{ws}/errors/{error_id}/suspects": {

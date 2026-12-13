@@ -71,3 +71,4 @@ checks in AGENTS.md "Code Review Rules" (ADR-26).
 | 74 | Plain C files are read by the C++ adapter and indexed as C++ | [0013](0013-phase-0-foundation-decisions.md#adr-74-plain-c-files-are-read-by-the-c-adapter-and-indexed-as-c) |
 | 75 | Summaries are written by the LLM route set from the CLI, with the API key in the OS keychain | [0013](0013-phase-0-foundation-decisions.md#adr-75-summaries-are-written-by-the-llm-route-set-from-the-cli-with-the-api-key-in-the-os-keychain) |
 | 76 | Error explanations are hypotheses from the user's LLM route, stored as suggestions | [0013](0013-phase-0-foundation-decisions.md#adr-76-error-explanations-are-hypotheses-from-the-users-llm-route-stored-as-suggestions) |
+| 77 | A hypothesis is checked by running its case as a block, and only a run that reaches the code decides | [0013](0013-phase-0-foundation-decisions.md#adr-77-a-hypothesis-is-checked-by-running-its-case-as-a-block-and-only-a-run-that-reaches-the-code-decides) |

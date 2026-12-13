@@ -17,11 +17,13 @@ from typing import Any
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.logging import redact
 from codeithax.lang.notebook import source_text
-from codeithax.services import history, suspects
+from codeithax.services import blocks, history, suspects
 from codeithax.services.workspaces import Workspace
 
 TOP_SUSPECTS = 5  # suspects whose code the model sees
 MAX_CODE_LINES = 80  # lines of one suspect's code
+MAX_LINE = 500  # characters of one line of it
+MAX_CODE = 8000  # characters of one suspect's code
 MAX_FILE_BYTES = 1_000_000  # a larger file's code is left out
 MAX_DIFF = 3000  # characters of one suspect's latest change
 MAX_FRAMES = 40  # path frames sent, the innermost kept
@@ -38,11 +40,14 @@ SYSTEM = (
     f"{MAX_HYPOTHESES} items, likeliest first, each with 'title' (one line), 'why' (what in the code or "
     "the error points to it), 'symbol_id' (the suspect it blames, one of the given ids, or null) and "
     "'check' (a concrete way to confirm or rule it out, such as an input to try or an assertion to add). "
+    "When calling the blamed suspect with JSON inputs should raise the same error if the hypothesis holds, "
+    "add 'case': {'args': [...], 'kwargs': {...}, 'init_args': [...], 'init_kwargs': {...}} (each part "
+    "optional; kwargs only for Python; init_args and init_kwargs build the instance a method is called on). "
     "Do not invent code you were not shown."
 )
 
 
-def _now() -> str:
+def now() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds")
 
 
@@ -62,7 +67,8 @@ def _code(ws: Workspace, path: str, start: int, end: int) -> str | None:
         return None
     lines = source_text(path, data).decode("utf-8", errors="replace").split("\n")
     span = "\n".join(s.removesuffix("\r") for s in lines[max(start, 1) - 1 : end])
-    return "\n".join(redact(span).split("\n")[:MAX_CODE_LINES])  # redacted before it is cut
+    lines = [line[:MAX_LINE] for line in redact(span).split("\n")[:MAX_CODE_LINES]]  # redacted before it is cut
+    return "\n".join(lines)[:MAX_CODE]
 
 
 def _latest_change(ws: Workspace, sid: str) -> str | None:
@@ -141,7 +147,7 @@ def parse(answer: str, known: set[str]) -> list[dict[str, Any]]:
     items = data.get("hypotheses") if isinstance(data, dict) else data if isinstance(data, list) else None
     if not isinstance(items, list):
         body = _clip(answer, MAX_TEXT)
-        return [{"title": "Explanation", "text": body, "check": None, "symbol_id": None}] if body else []
+        return [{"title": "Explanation", "text": body, "check": None, "symbol_id": None, "case": None}] if body else []
     out = []
     for h in items[:MAX_HYPOTHESES]:
         if not isinstance(h, dict):
@@ -153,19 +159,35 @@ def parse(answer: str, known: set[str]) -> list[dict[str, Any]]:
         out.append(
             {"title": title or why.split("\n")[0][:MAX_TITLE], "text": why,
              "check": _clip(h.get("check"), MAX_TEXT) or None,
-             "symbol_id": sid if isinstance(sid, str) and sid in known else None}
+             "symbol_id": sid if isinstance(sid, str) and sid in known else None,
+             "case": h.get("case") if isinstance(h.get("case"), dict) else None}
         )  # fmt: skip
     return out
+
+
+def checkable(ws: Workspace, items: list[dict[str, Any]]) -> None:
+    """Keep a hypothesis's case only when it can run as a block of the suspect it blames (ADR-77): inputs
+    the block runner takes, for a symbol it can run. Anything else leaves the hypothesis without one."""
+    for h in items:
+        case, h["case"] = h.get("case"), None
+        if case is None or h["symbol_id"] is None:
+            continue
+        try:
+            given = blocks.inputs(case)
+            blocks.check(ws, h["symbol_id"], given)
+        except CodeIthaxError:
+            continue
+        h["case"] = {"symbol_id": h["symbol_id"], "inputs": given}
 
 
 def save(ws: Workspace, error_id: str, items: list[dict[str, Any]], author: str, route: str) -> str | None:
     """Store one explanation's hypotheses as suggestions; its batch id, or None when the error was deleted
     meanwhile."""
-    batch, when = uuid.uuid4().hex[:16], _now()
+    batch, when = uuid.uuid4().hex[:16], now()
     rows = [
         {"id": uuid.uuid4().hex[:16], "error_id": error_id, "batch": batch, "title": h["title"], "text": h["text"],
          "check_spec": h["check"], "symbol_id": h["symbol_id"], "status": "pending", "author": author,
-         "route": route, "created_at": when}
+         "route": route, "created_at": when, "check_case": json.dumps(h["case"]) if h.get("case") else None}
         for h in items
     ]  # fmt: skip
     return batch if ws.store.add_hypotheses(rows) else None
@@ -181,7 +203,49 @@ def listing(ws: Workspace, error_id: str, limit: int = 100) -> dict[str, Any]:
     items = [
         {"id": r["id"], "batch": r["batch"], "title": r["title"] or "", "text": r["text"], "check": r["check_spec"],
          "symbol_id": r["symbol_id"], "status": r["status"], "author": r["author"], "route": r["route"],
-         "created_at": r["created_at"], "suggestion": True}
+         "created_at": r["created_at"], "suggestion": True,
+         "case": json.loads(r["check_case"]) if r["check_case"] else None, "check_status": r["check_status"],
+         "check_job_id": r["check_job_id"], "checked_at": r["checked_at"]}
         for r in ws.store.hypotheses(error_id, limit)
     ]  # fmt: skip
     return {"error_id": error_id, "items": items}
+
+
+def _short(error_type: str | None) -> str:
+    """An error type without its module or namespace: ``builtins.TypeError`` and ``TypeError`` match."""
+    return re.split(r"[.:]+", error_type or "")[-1]
+
+
+def verdict(error_type: str | None, run: dict[str, Any]) -> str | None:
+    """What a check's block run says of its hypothesis (ADR-77): ``confirmed`` when the call raised (or
+    crashed with) an error of the traced error's type, ``ruled_out`` when it returned or raised another
+    type, None (inconclusive) when it never got to call the code: a failed import or build, a timeout, the
+    memory limit, a stop, or a crash with no error read."""
+    status, error = run.get("status"), run.get("error") or {}
+    if status == "returned":
+        return "ruled_out"
+    if status in ("raised", "crashed") and error.get("type") and error.get("phase", "call") in ("init", "call"):
+        return "confirmed" if _short(error["type"]) == _short(error_type) else "ruled_out"
+    return None
+
+
+def case_for(
+    ws: Workspace, hypothesis_id: str, error_id: str, inputs: dict[str, Any] | None
+) -> tuple[dict[str, Any], str]:
+    """The block run a check makes, and the error type it must reproduce: the user's inputs if given, else
+    the stored case, for the suspect the hypothesis blames."""
+    h = ws.store.get_hypothesis(hypothesis_id)
+    if h is None or h["error_id"] != error_id:
+        raise CodeIthaxError("not_found", f"no hypothesis {hypothesis_id} of error {error_id}")
+    err = ws.store.get_error(error_id)
+    if err is None:
+        raise CodeIthaxError("not_found", f"no error {error_id}")
+    stored = json.loads(h["check_case"]) if h["check_case"] else None
+    sid = stored["symbol_id"] if stored else h["symbol_id"]
+    if sid is None:
+        raise CodeIthaxError("bad_request", "this hypothesis blames no symbol to call")
+    if inputs is None and stored is None:
+        raise CodeIthaxError("bad_request", "this hypothesis has no case to run: give inputs")
+    given = blocks.inputs(stored["inputs"] if inputs is None and stored else inputs)
+    blocks.check(ws, sid, given)
+    return {"symbol_id": sid, "inputs": given}, str(err["error_type"] or "")

@@ -139,7 +139,9 @@ CREATE TABLE IF NOT EXISTS hypotheses (
   text TEXT NOT NULL, check_spec TEXT, check_job_id TEXT,
   status TEXT NOT NULL DEFAULT 'pending',         -- pending|confirmed|ruled_out
   batch TEXT, title TEXT, symbol_id TEXT,         -- one explanation's id; the suspect it names (ADR-76)
-  author TEXT, route TEXT, created_at TEXT        -- the model and LLM route that suggested it
+  author TEXT, route TEXT, created_at TEXT,       -- the model and LLM route that suggested it
+  check_case TEXT,                                -- JSON {symbol_id, inputs}: a block run that tests it (ADR-77)
+  check_status TEXT, checked_at TEXT              -- how its check's last run ended (status of the block run)
 );
 CREATE INDEX IF NOT EXISTS hypotheses_by_error ON hypotheses(error_id, created_at);
 
