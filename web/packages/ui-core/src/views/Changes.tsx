@@ -33,6 +33,13 @@ const CHANGE: Record<string, string> = {
  * or a block path, unescaped ("py:app/a.py:Shape.area" is "Shape.area"). */
 export const qualName = (id: string) => parentLabel(id);
 
+/** Changed symbols by file, files in name order, each file's symbols in the order the server lists them. */
+export function byFile<T extends { path: string }>(items: T[]): [string, T[]][] {
+  const files = new Map<string, T[]>();
+  for (const x of items) files.set(x.path, [...(files.get(x.path) ?? []), x]);
+  return [...files].sort(([a], [b]) => a.localeCompare(b));
+}
+
 /** A diff's lines, each marked: `+` added, `-` removed, `@` a hunk header, ` ` context. Headers of the
  * whole diff (`---`, `+++` before the first hunk) are left out: the panel names both sides. */
 export function diffLines(diff: string): { at: number; sign: "+" | "-" | "@" | " "; text: string }[] {
@@ -319,21 +326,47 @@ export function ChangesScreen() {
             ` Only the first ${c.items.length} of ${c.total} are listed: choose a folder to see the rest.`}
         </p>
       )}
-      <ul className="cx-rel-list" aria-label="Changed symbols">
-        {c?.items.map((x) => (
-          <li key={x.symbol_id}>
-            <button
-              type="button"
-              className="cx-edge-row"
-              aria-pressed={x.symbol_id === selected}
-              title={x.symbol_id}
-              onClick={() => navigate({ to: "/changes", search: { symbol: x.symbol_id } })}
-            >
-              <span className="cx-tag">{CHANGE[x.change] ?? x.change}</span>{" "}
-              <span className="cx-mono">{qualName(x.symbol_id)}</span>{" "}
-              <span className="cx-faint">{`${x.path} · +${x.lines_added} −${x.lines_removed}`}</span>
-              {x.old_symbol_id && <span className="cx-faint">{` · was ${x.old_symbol_id}`}</span>}
-            </button>
+      {/* Grouped by file, each a table: Symbol, Change, What changed (the mockup's Changes board). */}
+      <ul className="cx-changes-files" aria-label="Changed symbols">
+        {byFile(c?.items ?? []).map(([path, rows]) => (
+          <li key={path}>
+            <table className="cx-table cx-changes-table">
+              <caption className="cx-rel-head">
+                <span className="cx-mono">{path}</span> <span className="cx-faint">{rows.length}</span>
+              </caption>
+              <thead>
+                <tr>
+                  <th>Symbol</th>
+                  <th>Change</th>
+                  <th>What changed</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((x) => {
+                  const what = `+${x.lines_added} −${x.lines_removed}${x.old_symbol_id ? ` · was ${x.old_symbol_id}` : ""}`;
+                  return (
+                    <tr key={x.symbol_id} className={x.symbol_id === selected ? "cx-changes-chosen" : undefined}>
+                      <td>
+                        <button
+                          type="button"
+                          className="cx-link cx-mono"
+                          aria-label={`${CHANGE[x.change] ?? x.change} ${qualName(x.symbol_id)} ${x.path} · ${what}`}
+                          aria-current={x.symbol_id === selected ? "true" : undefined}
+                          title={x.symbol_id}
+                          onClick={() => navigate({ to: "/changes", search: { symbol: x.symbol_id } })}
+                        >
+                          {qualName(x.symbol_id)}
+                        </button>
+                      </td>
+                      <td>
+                        <span className="cx-tag">{CHANGE[x.change] ?? x.change}</span>
+                      </td>
+                      <td className="cx-faint">{what}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </li>
         ))}
       </ul>

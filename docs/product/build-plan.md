@@ -191,8 +191,10 @@ combined graph and code view in the browser app (ADPT-06, #97).
 18. Done (#261): the workspace settings page's API (WS-01, WS-02, ADR-71): more detail on `GET /ws/{ws}`,
     `DELETE /ws/{ws}` (keeps `state.db` unless `purge`), `GET|PUT /ws/{ws}/settings` (skip patterns,
     test run time limit; commands stay CLI-only).
-19. In review: the PR 259 and PR 261 minors (ADR-70 and ADR-71 addenda) and paging on `GET /notes`
+19. Done (#264): the PR 259 and PR 261 minors (ADR-70 and ADR-71 addenda) and paging on `GET /notes`
     (a count-only call for the frontend's rail). Next: on-demand LSP lookup.
+20. In review: `covers` on `GET /tests` for the Tests table's Covers column (TEST-02, frontend ask).
+    Next: the PR 264 minors, on-demand LSP lookup.
 
 **Phase 5 and 6 lane** (parallel to the others; tasks that need neither Phase 4's block runner nor the ui-core views)
 
