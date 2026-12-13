@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -82,13 +83,58 @@ def test_owner_lock_is_exclusive(py_small: Path) -> None:
     b.close_all()
 
 
+def _gone(pid_file: Path) -> bool:
+    import psutil
+
+    deadline = time.monotonic() + 5
+    while not pid_file.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    pid = int(pid_file.read_text())
+    while time.monotonic() < deadline:
+        try:
+            if psutil.Process(pid).status() == psutil.STATUS_ZOMBIE:
+                return True
+        except psutil.NoSuchProcess:
+            return True
+        time.sleep(0.05)
+    return False
+
+
 def test_limits_timeout_kills_tree(tmp_path: Path) -> None:
+    pid = tmp_path / "grandchild.pid"
     code = (
         "import subprocess,sys,time; "
-        "subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']); time.sleep(60)"
+        "p=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']); "
+        f"open({str(pid)!r},'w').write(str(p.pid)); time.sleep(60)"
     )
     res = run_limited([sys.executable, "-c", code], tmp_path, Limits(timeout_s=1.0))
     assert res.timed_out and res.duration_s < 10
+    assert _gone(pid)  # the grandchild too, not only the child run_limited waits on
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="double fork and setsid are POSIX")
+@pytest.mark.parametrize("timed_out", [True, False])
+def test_a_daemon_that_left_the_tree_does_not_outlive_the_run(tmp_path: Path, timed_out: bool) -> None:
+    """A double-forked, setsid daemon is reparented out of the tree and its group; the run then times out,
+    or exits normally and leaves it behind. Either way it is killed when the run ends (security review)."""
+    pid = tmp_path / "daemon.pid"
+    daemon = (
+        "import os,sys,time\n"
+        "if os.fork(): sys.exit(0)\n"
+        "os.setsid()\n"
+        "if os.fork(): sys.exit(0)\n"
+        f"open({str(pid)!r},'w').write(str(os.getpid())); time.sleep(120)\n"
+    )
+    wait = 60 if timed_out else 0.2
+    code = (  # the run goes on until the daemon has written its pid, so it is surely running
+        "import os,subprocess,sys,time\n"
+        f"subprocess.run([sys.executable,'-c',{daemon!r}])\n"
+        f"while not os.path.exists({str(pid)!r}): time.sleep(0.02)\n"
+        f"time.sleep({wait})\n"
+    )
+    res = run_limited([sys.executable, "-c", code], tmp_path, Limits(timeout_s=3.0 if timed_out else 30.0))
+    assert res.timed_out == timed_out
+    assert _gone(pid)
 
 
 def test_limits_env_allowlist(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -131,3 +177,19 @@ def test_redaction_takes_linear_time() -> None:
     for text in ("a" * 1_000_000, "token" * 200_000, "x_" * 500_000):
         redact(text)
     assert time.perf_counter() - t0 < 10  # a quadratic pattern takes minutes on these
+
+
+def test_the_mcp_proxy_starts_its_server_in_the_home_folder(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Not in the caller's folder, often the project: Windows looks for programs there first (security
+    review, 2026-12); and with -P, so that folder is not on the server's import path (ADR-18)."""
+    import subprocess
+
+    from codeithax import cli
+
+    started: list[dict[str, object]] = []
+    answers = iter([None, {"port": 1, "token": "t"}])
+    monkeypatch.setattr(cli, "_read_discovery", lambda: next(answers))
+    monkeypatch.setattr(cli.time, "sleep", lambda s: None)
+    monkeypatch.setattr(subprocess, "Popen", lambda argv, **kw: started.append({"argv": argv, **kw}))
+    assert cli._ensure_server() == {"port": 1, "token": "t"}
+    assert len(started) == 1 and started[0]["cwd"] == Path.home() and "-P" in started[0]["argv"]  # type: ignore[operator]

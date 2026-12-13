@@ -106,6 +106,8 @@ def _ensure_server() -> dict[str, Any]:
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
+        # Not the caller's folder (often the project): Windows looks for programs there first.
+        cwd=Path.home(),
         start_new_session=(sys.platform != "win32"),
     )
     deadline = time.monotonic() + 20
