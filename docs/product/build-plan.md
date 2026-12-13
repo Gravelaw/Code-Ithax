@@ -321,15 +321,18 @@ through the app, then fix what they hit)
    screen stalled behind it (the inherited-member check now walks bases by index); a bare Python call to
    a built-in (`len`, `range`) no longer counts as a call the index could not follow; a Jedi upgrade cut
    off by a server that stopped runs again after the next whole pass (STATS-07, VIEW-02, IDX-07).
-2. This PR (web): a test function says it is a test instead of "No test is linked to it"; while no test
-   has been found in the folder, "Covered by", Impact's tests and the Errors suspects say so and how to
-   find them; Impact names a caller's distance plainly ("calls it directly", "2 calls away"); Errors shows
-   the failing line's code and a one-line meaning of common Python exceptions (VIEW-05, ADPT-03, TRACE-02).
-3. Then, from the same walks: `.c` files labelled C, not C++, on Project stats; f2c and other generated
-   C headers ("translated by f2c") counted as generated; framework entry points such as asv benchmark
-   methods (`time_*`, `peakmem_*` under `benchmarks/`) not called unused; a learner's "start here"
-   (the project's README and the reading order it gives) on the Overview; switching workspace from the
-   breadcrumb; and Jedi run outside the server process so a long upgrade cannot slow every request.
+2. Done (#309, web): a test function says it is a test instead of "No test is linked to it"; while no
+   test has been found in the folder, "Covered by" and Impact's tests say so and how to find them; Impact
+   names a caller's distance plainly ("calls it directly", "2 calls away"); Errors shows the failing
+   line's code and a one-line meaning of common Python exceptions (VIEW-02, ADPT-03, TRACE-02).
+3. This PR (backend): `.c` files counted as C, not C++, on Project stats and the workspace page; f2c and
+   other sources whose top comment says "This is generated code" or "This file was generated" counted as
+   generated; asv benchmarks (`time_*`, `peakmem_*` and the rest, with their `setup`, in a `benchmarks`
+   folder) not called unused; a test on an error's path no longer called "untested" among the suspects
+   (STATS-01, STATS-06, STATS-07, TRACE-05).
+4. Then (web): a learner's "start here" (the project's README and the reading order it gives) on the
+   Overview; switching workspace from the breadcrumb; the #309 minors. Then Jedi run outside the server
+   process so a long upgrade cannot slow every request.
 
 ## Repository layout
 
