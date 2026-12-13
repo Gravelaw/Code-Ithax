@@ -406,6 +406,32 @@ describe("Explorer code view and inspector sections", () => {
     await waitFor(() => expect(tab().textContent).toBe("Relations15")); // the low guess is left out
   });
 
+  it("shows the daily tabs and keeps the rest under More, one picked there shown after them", async () => {
+    const user = userEvent.setup();
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}`);
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const names = () =>
+      within(inspector)
+        .getAllByRole("tab")
+        .map((t) => t.textContent?.replace(/\d+$/, ""));
+    await waitFor(() => expect(names()).toEqual(["Code", "Relations", "Tests", "Notes", "History"]));
+    await user.click(within(inspector).getByRole("button", { name: /^More/ }));
+    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
+      "References",
+      "Call tree",
+      "Flows",
+      "Run",
+      "Style",
+    ]);
+    await user.click(screen.getByRole("menuitem", { name: "Call tree" }));
+    const picked = within(inspector).getByRole("tab", { name: "Call tree" });
+    expect(picked.getAttribute("aria-selected")).toBe("true");
+    expect(names()).toEqual(["Code", "Relations", "Tests", "Notes", "History", "Call tree"]);
+    // Back on a daily tab, the extra one leaves the row.
+    await user.click(within(inspector).getByRole("tab", { name: /^Notes/ }));
+    expect(names()).toEqual(["Code", "Relations", "Tests", "Notes", "History"]);
+  });
+
   it("counts only the rows Relations lists", () => {
     const s = { callers: CALLERS, callees: CALLEES } as unknown as SymbolDetail;
     expect(relationCount(s, NO_FILTERS)).toBe(16);

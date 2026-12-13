@@ -2,7 +2,7 @@ import { ApiError } from "@codeithax/api-client";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Tab, TabList, TabPanel, Tabs } from "react-aria-components";
+import { Button, Menu, MenuItem, MenuTrigger, Popover, Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { type Edge, KIND_TAG, RELATIONS, type SymbolDetail } from "../../model.ts";
 import { useTrail } from "../../trail.ts";
@@ -304,8 +304,32 @@ export function breakable(qualname: string): ReactNode[] {
   return out;
 }
 
+/** The inspector's tabs in view (Screens.md "Explorer"); the others are under More. */
+const DAILY_TABS = ["code", "relations", "tests", "notes", "history"];
+const MORE_TABS: [string, string][] = [
+  ["references", "References"],
+  ["calls", "Call tree"],
+  ["flows", "Flows"],
+  ["run", "Run"],
+  ["style", "Style"],
+];
+
 /** A summary longer than this may be cut by the header's three lines, so the Code tab shows the whole docstring. */
 export const SUMMARY_SHOWN = 160;
+
+/** Inline code in a docstring (reST ``x`` and `x`, Markdown `x`, with or without a role such as
+ * :func:`x`) shown as code, so a reader sees the name and not the quoting marks. */
+export function withCode(text: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  let at = 0;
+  for (const m of text.matchAll(/(?<!`)(?:(?::[\w.-]+)+:)?(``?)([^`\n]+?)\1(?!`)/g)) {
+    if (m.index > at) out.push(text.slice(at, m.index));
+    out.push(<code key={m.index}>{m[2]}</code>);
+    at = m.index + m[0].length;
+  }
+  if (at < text.length) out.push(text.slice(at));
+  return out;
+}
 
 /** A docstring's first paragraph, shown under the name, and the rest, shown above the code. */
 export function splitDocstring(doc: string | null | undefined): [string, string] {
@@ -444,18 +468,11 @@ export function SymbolInspector({
   // A Python, JavaScript or TypeScript function or method can be called on its own (RUN-01, ADR-57,
   // ADR-59); the server refuses one it cannot reach, such as a function inside another.
   const canRun = runnable(s);
-  const tabs = [
-    "code",
-    "relations",
-    "references",
-    "calls",
-    "tests",
-    "flows",
-    ...(canRun ? ["run"] : []),
-    "history",
-    "notes",
-    "style",
-  ];
+  // The daily tabs show; the rest wait under More, and one picked from there shows after them while open.
+  const moreTabs = MORE_TABS.filter(([key]) => key !== "run" || canRun);
+  const tabs = [...DAILY_TABS, ...moreTabs.map(([key]) => key)];
+  const selected = tabs.includes(picked.key) ? picked.key : "code";
+  const extra = moreTabs.find(([key]) => key === selected);
   return (
     <div className="cx-symbol">
       <header className="cx-symbol-header">
@@ -466,10 +483,14 @@ export function SymbolInspector({
           {breakable(s.qualname)}
           <StyleLabel style={styles.get(s.id)} />
         </h2>
-        {s.signature && <p className="cx-symbol-sig">{s.signature}</p>}
+        {s.signature && (
+          <p className="cx-symbol-sig" title={s.signature}>
+            {s.signature}
+          </p>
+        )}
         {summary && (
           <p className="cx-symbol-summary" title={summary}>
-            {summary}
+            {withCode(summary)}
           </p>
         )}
         <FailingBanner ws={ws} id={s.id} onOpen={() => setPicked({ asked: tab, key: "tests" })} />
@@ -487,49 +508,55 @@ export function SymbolInspector({
       </header>
       <Tabs
         className="cx-tabs"
-        selectedKey={tabs.includes(picked.key) ? picked.key : "code"}
+        selectedKey={selected}
         onSelectionChange={(key) => setPicked({ asked: tab, key: String(key) })}
       >
-        <TabList aria-label="Symbol views" className="cx-tablist">
-          <Tab id="code" className="cx-tab">
-            Code
-          </Tab>
-          <Tab id="relations" className="cx-tab">
-            Relations
-            <TabCount n={relationCount(s, filters)} />
-          </Tab>
-          <Tab id="references" className="cx-tab">
-            References
-          </Tab>
-          <Tab id="calls" className="cx-tab">
-            Call tree
-          </Tab>
-          <Tab id="tests" className="cx-tab">
-            Tests
-            <TabCount n={linked.data?.length} />
-          </Tab>
-          <Tab id="flows" className="cx-tab">
-            Flows
-          </Tab>
-          {canRun && (
-            <Tab id="run" className="cx-tab">
-              Run
+        <div className="cx-tabrow">
+          <TabList aria-label="Symbol views" className="cx-tablist">
+            <Tab id="code" className="cx-tab">
+              Code
             </Tab>
-          )}
-          <Tab id="history" className="cx-tab">
-            History
-          </Tab>
-          <Tab id="notes" className="cx-tab">
-            Notes
-            <TabCount n={notes.data?.total} />
-          </Tab>
-          <Tab id="style" className="cx-tab">
-            Style
-          </Tab>
-        </TabList>
+            <Tab id="relations" className="cx-tab">
+              Relations
+              <TabCount n={relationCount(s, filters)} />
+            </Tab>
+            <Tab id="tests" className="cx-tab">
+              Tests
+              <TabCount n={linked.data?.length} />
+            </Tab>
+            <Tab id="notes" className="cx-tab">
+              Notes
+              <TabCount n={notes.data?.total} />
+            </Tab>
+            <Tab id="history" className="cx-tab">
+              History
+            </Tab>
+            {extra && (
+              <Tab key={extra[0]} id={extra[0]} className="cx-tab">
+                {extra[1]}
+              </Tab>
+            )}
+          </TabList>
+          <MenuTrigger>
+            <Button className="cx-tab cx-tab-more">More ▾</Button>
+            <Popover className="cx-popover" placement="bottom end">
+              <Menu
+                aria-label="More symbol views"
+                className="cx-menu"
+                onAction={(key) => setPicked({ asked: tab, key: String(key) })}
+              >
+                {moreTabs.map(([key, label]) => (
+                  <MenuItem key={key} id={key} className="cx-menu-item">
+                    {label}
+                  </MenuItem>
+                ))}
+              </Menu>
+            </Popover>
+          </MenuTrigger>
+        </div>
         <TabPanel id="code">
           {(summary.length > SUMMARY_SHOWN ? s.docstring : more) && (
-            <p className="cx-reading">{summary.length > SUMMARY_SHOWN ? s.docstring : more}</p>
+            <p className="cx-reading">{withCode(summary.length > SUMMARY_SHOWN ? (s.docstring ?? "") : more)}</p>
           )}
           <SourceView key={s.id} ws={ws} symbol={s} onSelect={onSelect} />
         </TabPanel>
