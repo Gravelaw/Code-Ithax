@@ -404,7 +404,9 @@ export function OverviewScreen() {
                     onFocus={() => setHovered(n.id)}
                     onBlur={() => setHovered((h) => (h === n.id ? undefined : h))}
                   >
-                    <span className="cx-mod-name">{label(n.id)}</span>
+                    <span className="cx-mod-name">
+                      <bdi>{label(n.id)}</bdi>
+                    </span>
                     <span className="cx-mod-meta">
                       {plural(n.files, "file")} · {plural(n.symbols, "symbol")}
                       <NoteMark mark={notesIn(n.id)} />

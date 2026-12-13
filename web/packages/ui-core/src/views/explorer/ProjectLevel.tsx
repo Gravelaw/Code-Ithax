@@ -95,7 +95,9 @@ export function ProjectLevel({ ws, path, onOpen }: { ws: string; path: string; o
                     aria-current={n.id === path ? "true" : undefined}
                     onClick={() => onOpen(n.id)}
                   >
-                    <span className="cx-mod-name">{name(n.id)}</span>
+                    <span className="cx-mod-name">
+                      <bdi>{name(n.id)}</bdi>
+                    </span>
                     <span className="cx-mod-meta">{plural(n.symbols, "symbol")}</span>
                   </button>
                 </foreignObject>

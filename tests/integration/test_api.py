@@ -628,3 +628,39 @@ async def test_mcp_resources_and_prompts_over_both_backends(services: Services, 
                 await mcp.get_prompt("explain_symbol", {"workspace": wid, "symbol_id": "bad"})
     finally:
         await remote.client.aclose()
+
+
+async def test_mcp_tools_take_the_one_open_workspace(services: Services, py_small: Path, tmp_path: Path) -> None:
+    """A tool call that names no workspace uses the only open one, through both backends; with none or two
+    open it fails and says what to give (the NumPy journey: an agent's first call failed validation)."""
+    import httpx
+
+    from codeithax.mcp.server import RemoteBackend
+
+    app = create_app(services, TOKEN, PORT)
+    remote = RemoteBackend(BASE, TOKEN)
+    await remote.client.aclose()
+    remote.client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url=BASE, headers={"Authorization": f"Bearer {TOKEN}"}
+    )
+    try:
+        backends = (build_mcp(LocalBackend(services)), build_mcp(remote))
+        for mcp in backends:
+            with pytest.raises(ToolError, match="no workspace is open"):
+                await mcp.call_tool("search_symbols", {"query": "total"})
+        wid = services.open_workspace(py_small)["id"]
+        services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+        for mcp in backends:
+            found = await _tool(mcp, "search_symbols", {"query": "total"})
+            assert found["items"][0]["id"] == "py:pkg/app.py:total_area"
+            callers = await _tool(mcp, "get_callers", {"symbol_id": "py:pkg/geometry.py:square"})
+            assert callers["root"] == "py:pkg/geometry.py:square"
+        other = tmp_path / "other"
+        other.mkdir()
+        services.open_workspace(other)
+        for mcp in backends:
+            with pytest.raises(ToolError, match=f"2 workspaces are open; give workspace, one of: .*{wid}"):
+                await mcp.call_tool("search_symbols", {"query": "total"})
+            assert (await _tool(mcp, "search_symbols", {"workspace": wid, "query": "total"}))["items"]
+    finally:
+        await remote.client.aclose()
