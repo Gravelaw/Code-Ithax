@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from codeithax.core.logging import get_logger
-from codeithax.core.models import EdgeKind, Resolver
+from codeithax.core.models import Confidence, EdgeKind, Resolver
 from codeithax.precise import lsp
 from codeithax.precise.jedi_upgrade import CallSite, JediResolver
 from codeithax.precise.scip_index import Definitions, ScipError, Site, read_index, resolve
@@ -252,6 +252,8 @@ def upgrade_with_lsp(
     if cancelled and cancelled():
         report.cancelled = True
         return report
+    if symbol.lang == "cpp" and found:
+        found = _definitions_kept(store, symbol, found)
     for ref_id, path, line, name in list(found):
         if not any(s.name == name for s in store.symbols_around(path, line)):
             # Not a definition the index holds (the import a server stops at, say): not looked at, so
@@ -267,3 +269,25 @@ def upgrade_with_lsp(
     report.confirmed_reads = sum(r in read_ids for r in done)
     report.confirmed = len(done) - report.confirmed_reads
     return report
+
+
+def _definitions_kept(
+    store: Store, symbol: SymbolRow, found: list[tuple[int, str, int, str]]
+) -> list[tuple[int, str, int, str]]:
+    """clangd without a project index answers with the declaration a header gives, not the definition
+    in another file. An answer on a declaration of the function the call is already bound to (the same
+    qualified name and overload, ADR-29) confirms that binding instead of moving it to the header."""
+    bound: dict[str, SymbolRow] = {}
+    for _, edge in store.edges_of([symbol.id], "out", (EdgeKind.CALLS, EdgeKind.READS), Confidence.LOW, True):
+        target = store.get_symbol(edge.other_id)
+        if target is not None:
+            bound[edge.other_id.split(":", 2)[-1]] = target  # the ID without its language and file
+    kept = []
+    for ref_id, path, line, name in found:
+        at = [s for s in store.symbols_around(path, line) if s.name == name]
+        same = bound.get(at[-1].id.split(":", 2)[-1]) if at else None
+        if same is not None and same.path != path:
+            kept.append((ref_id, same.path, same.start_line, same.name))
+        else:
+            kept.append((ref_id, path, line, name))
+    return kept

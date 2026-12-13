@@ -10,6 +10,7 @@ over its memory cap, or when the workspace closes.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -84,6 +85,11 @@ def path_of(u: str) -> Path | None:
     return Path(raw)
 
 
+def _key(path: Path) -> str:
+    """One spelling of a file's path, however a server writes its URI (drive letter case, links)."""
+    return os.path.normcase(str(path.resolve()))
+
+
 def utf16(line: bytes, col: int) -> int:
     """The UTF-16 character position (LSP's default) of a byte column."""
     return len(line[:col].decode("utf-8", "replace").encode("utf-16-le")) // 2
@@ -101,6 +107,7 @@ class LspClient:
         self._write = threading.Lock()  # the byte stream to the server only
         self._state = threading.Lock()  # ids, pending answers, checked files: never held while writing
         self._opened: dict[str, int] = {}
+        self._deaf = False  # the reader stopped: no answer will come, so the pool starts another server
         self._checked: dict[str, threading.Event] = {}  # uri -> the server published its diagnostics
         kwargs: dict[str, Any] = {}
         if sys.platform == "win32":
@@ -126,7 +133,8 @@ class LspClient:
 
     @property
     def alive(self) -> bool:
-        return self._proc.poll() is None
+        """The process runs and its answers are still read (a reader that stopped leaves it deaf)."""
+        return self._proc.poll() is None and not self._deaf
 
     def too_big(self) -> bool:
         return _tree_rss(self._proc.pid) > MAX_RSS_MB * 1024 * 1024
@@ -183,8 +191,9 @@ class LspClient:
                     continue  # not a message this client reads
                 if msg.get("method") == "textDocument/publishDiagnostics":
                     where = path_of(str(msg.get("params", {}).get("uri", "")))
-                    with self._state:
-                        self._checked.setdefault(str(where), threading.Event()).set()
+                    if where is not None:
+                        with self._state:
+                            self._checked.setdefault(_key(where), threading.Event()).set()
                 elif "method" in msg and "id" in msg:  # the server asks: answer what a plain client would
                     items = msg.get("params", {}).get("items", [])
                     result = [None] * len(items) if msg["method"] == "workspace/configuration" else None
@@ -200,6 +209,7 @@ class LspClient:
         except (OSError, ValueError, AttributeError, TypeError, LspError):
             pass
         finally:
+            self._deaf = True
             with self._state:
                 waiting = list(self._pending.values())
             for fut in waiting:
@@ -216,7 +226,7 @@ class LspClient:
         if key in self._opened:
             self.notify("textDocument/didClose", {"textDocument": {"uri": key}})
         with self._state:
-            ready = self._checked[str(path.resolve())] = threading.Event()
+            ready = self._checked[_key(path)] = threading.Event()
         lang = LANGUAGE_IDS.get(path.suffix.lower(), "javascript" if lang_of(path.name) == "ts" else "cpp")
         self.notify(
             "textDocument/didOpen", {"textDocument": {"uri": key, "languageId": lang, "version": 1, "text": text}}
@@ -265,7 +275,12 @@ def _word(byte: int) -> bool:
 
 def _chain(between: bytes) -> bool:
     """Whether text between a call's start and its name is only the call's receiver: names, member
-    operators and balanced brackets (``self.items[0].``, ``make().``), with no space or comma."""
+    operators (``?.`` too) and balanced brackets (``self.items[0].``, ``make().``), with no space or
+    comma; or the ``new`` keyword before a constructor's name."""
+    if between.startswith(b"new") and between[3:4].isspace():  # a constructor call: `new Foo()`, `new a.Foo()`
+        between = between[3:].lstrip()
+        if not between:
+            return True
     if not between.endswith((b".", b"->", b"::")):
         return False
     depth = 0
@@ -276,7 +291,7 @@ def _chain(between: bytes) -> bool:
             depth -= 1
             if depth < 0:
                 return False
-        elif not (_word(byte) or byte in b".-:>"):
+        elif not (_word(byte) or byte in b".-:>?"):  # `?.` too
             return False
     return depth == 0
 
@@ -317,7 +332,13 @@ def answers(
     checked: set[int] = set()
     top = root.resolve()
     taken: set[tuple[int, int]] = set()  # two sites on one name: only the first is asked about
+    starts: dict[tuple[int, int, str], int] = {}
     for site in sites:
+        if not site.read:
+            starts[(site.line, site.col, site.name)] = starts.get((site.line, site.col, site.name), 0) + 1
+    for site in sites:
+        if not site.read and starts[(site.line, site.col, site.name)] > 1:
+            continue  # `a.get(k).get(j)`: two calls that start alike cannot be told apart
         if cancelled and cancelled():
             break
         text = lines[site.line - 1] if 0 < site.line <= len(lines) else b""
@@ -358,8 +379,11 @@ IDLE_S = 600.0  # a server unused this long is closed
 class LspPool:
     """The running servers, one per (workspace, language), each used by one lookup at a time."""
 
-    def __init__(self, start: Callable[[list[str], Path], LspClient] = LspClient) -> None:
+    def __init__(
+        self, start: Callable[[list[str], Path], LspClient] = LspClient, keep: Callable[[str], bool] | None = None
+    ) -> None:
         self._start = start
+        self._keep = keep  # whether a workspace may still run its servers (trusted, open)
         self._lock = threading.Lock()
         self._clients: dict[tuple[str, str], tuple[LspClient, threading.Lock]] = {}
         self._reaper: threading.Thread | None = None
@@ -399,6 +423,17 @@ class LspPool:
     def _reap(self) -> None:
         while not self._done.wait(min(30.0, IDLE_S / 4)):
             self.close_idle(time.monotonic() - IDLE_S)
+            self.close_unwanted()
+
+    def close_unwanted(self) -> None:
+        """Close the servers of workspaces that may no longer run them (trust withdrawn from the CLI)."""
+        if self._keep is None:
+            return
+        with self._lock:
+            wids = {k[0] for k in self._clients}
+        for wid in wids:
+            if not self._keep(wid):
+                self.close_workspace(wid)
 
     def close_idle(self, before: float) -> None:
         with self._lock:

@@ -276,7 +276,7 @@ def test_the_lsp_job_needs_trust_and_a_symbol_and_runs(tmp_path: Path, monkeypat
 
 @pytest.mark.skipif(
     not os.environ.get("CODEITHAX_E2E_LSP_BIN"),
-    reason="set CODEITHAX_E2E_LSP_BIN to a folder with pyright-langserver and typescript-language-server",
+    reason="set CODEITHAX_E2E_LSP_BIN to a folder with pyright-langserver, typescript-language-server (and clangd)",
 )
 def test_real_servers_confirm_calls_across_files(tmp_path: Path, store: Store) -> None:
     """With npm pyright and typescript-language-server (TypeScript 5: TypeScript 7 has no tsserver)."""
@@ -305,6 +305,22 @@ def test_real_servers_confirm_calls_across_files(tmp_path: Path, store: Store) -
     assert edges[("py:b.py:run", "py:c.py:gone")][:2] == ("high", "lsp")
     assert edges[("ts:x.ts:g", "ts:y.ts:f")][:2] == ("high", "lsp")  # through the import, once loaded
     assert edges[("ts:x.ts:g", "ts:x.ts:h")][:2] == ("high", "lsp")
+    if (bin_ / "clangd").exists():  # C and C++: answers on header declarations keep the definitions
+        cpp = _cpp(tmp_path)
+        cstore = Store(tmp_path / "cdata")
+        try:
+            index_workspace(cpp, cstore)
+            client = lsp.LspClient([str(bin_ / "clangd"), "--background-index=false", "--log=error"], cpp)
+            try:
+                symbol = cstore.get_symbol(_run_id(cstore))
+                assert symbol is not None
+                upgrade_with_lsp(cpp, cstore, threading.Lock(), client, symbol)
+            finally:
+                client.close()
+            got = {dst.split("#")[0]: v[:2] for (src, dst), v in _edges(cstore).items() if src == symbol.id}
+            assert got == {"cpp:geo.cpp:area": ("high", "lsp"), "cpp:geo.cpp:Shape::size": ("high", "lsp")}
+        finally:
+            cstore.close()
 
 
 def test_a_site_is_placed_on_its_whole_name_after_a_member_access() -> None:
@@ -329,7 +345,7 @@ def test_two_sites_on_one_name_are_asked_about_once(tmp_path: Path) -> None:
     argv, log = _server(tmp_path, {"b.py:1:8": _loc(root, "a.py", 0, 4)})
     client = lsp.LspClient(argv, root)
     try:
-        sites = [lsp.Site(1, 2, 8, "helper"), lsp.Site(2, 2, 8, "helper")]
+        sites = [lsp.Site(1, 2, 8, "helper"), lsp.Site(2, 2, 8, "helper", read=True)]  # a call and a read
         found, checked = lsp.answers(client, root, "b.py", B.encode(), sites, lambda _p: True)
     finally:
         client.close()
@@ -386,3 +402,158 @@ def test_a_malformed_message_is_skipped(tmp_path: Path) -> None:
         assert client.alive and client.definition(root / "b.py", 0, 0) == []  # the reader still reads
     finally:
         client.close()
+
+
+def _variant(tmp_path: Path, name: str, old: str, new: str) -> list[str]:
+    """The fake server with one line of it changed."""
+    assert old in FAKE
+    script = tmp_path / name
+    script.write_text(FAKE.replace(old, new))
+    _server(tmp_path, {})
+    return [sys.executable, str(script), str(tmp_path / "table.json"), str(tmp_path / "lsp.log")]
+
+
+def test_a_reader_that_stops_leaves_no_deaf_server_in_the_pool(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    garbled = _variant(  # a frame that is not JSON once a file is opened
+        tmp_path, "garbled.py", "        threading.Timer(0.3, load).start()",
+        "        out.write(b'Content-Length: 3\\r\\n\\r\\n{x}'); out.flush()",
+    )  # fmt: skip
+    started: list[lsp.LspClient] = []
+
+    def start(_argv: list[str], where: Path) -> lsp.LspClient:
+        started.append(lsp.LspClient(garbled, where))
+        return started[-1]
+
+    pool = lsp.LspPool(start)
+    saved = lsp.find_server
+    lsp.find_server = lambda _root, _lang: garbled  # type: ignore[assignment]
+    try:
+        with pool.lease("w", root, "py") as first:
+            first.open(root / "b.py", B, ready_s=2)
+            deadline = time.monotonic() + 5
+            while first.alive and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert not first.alive and first._proc.poll() is None  # running, but nothing is read
+        with pool.lease("w", root, "py") as second:
+            assert second is not first
+        assert first._proc.poll() is not None  # the deaf one was closed
+    finally:
+        lsp.find_server = saved  # type: ignore[assignment]
+        pool.close_all()
+
+
+def test_readiness_is_seen_however_the_server_spells_the_uri(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    (root / "sub").mkdir()
+    argv = _variant(  # the diagnostics name the file through `sub/..` and a percent-encoded letter
+        tmp_path, "spelled.py", "            params = {\"uri\": u, \"diagnostics\": []}",
+        "            params = {\"uri\": u.replace(\"/b.py\", \"/sub/../%62.py\"), \"diagnostics\": []}",
+    )  # fmt: skip
+    client = lsp.LspClient(argv, root)
+    try:
+        begun = time.monotonic()
+        client.open(root / "b.py", B, ready_s=10)
+        assert time.monotonic() - begun < 5  # seen, not waited out
+    finally:
+        client.close()
+
+
+def test_calls_that_start_alike_are_not_asked_about(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    argv, log = _server(tmp_path, {})
+    client = lsp.LspClient(argv, root)
+    try:
+        sites = [lsp.Site(1, 2, 8, "helper"), lsp.Site(2, 2, 8, "helper")]  # `a.get(k).get(j)`: both start at `a`
+        found, checked = lsp.answers(client, root, "b.py", B.encode(), sites, lambda _p: True)
+    finally:
+        client.close()
+    assert found == [] and checked == set()
+    assert "textDocument/definition" not in log.read_text().split()
+
+
+def test_constructor_and_optional_calls_are_placed() -> None:
+    def at(text: str, col: int, name: str) -> int | None:
+        return lsp.place(text.encode(), lsp.Site(1, 1, col, name))
+
+    assert at("  return new Shape(1)", 9, "Shape") == 13
+    assert at("  return new geo.Shape(1)", 9, "Shape") == 17
+    assert at("  a?.run()", 2, "run") == 5
+    assert at("  new_shape(Shape)", 2, "Shape") is None  # `new` only as the keyword
+
+
+def test_servers_of_a_workspace_no_longer_wanted_are_closed(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    argv, _ = _server(tmp_path, {})
+    wanted = {"w": True}
+    pool = lsp.LspPool(lambda _a, where: lsp.LspClient(argv, where), keep=lambda wid: wanted.get(wid, False))
+    saved = lsp.find_server
+    lsp.find_server = lambda _root, _lang: argv  # type: ignore[assignment]
+    try:
+        with pool.lease("w", root, "py") as client:
+            pass
+        pool.close_unwanted()
+        assert client.alive
+        wanted["w"] = False  # trust withdrawn from the CLI
+        pool.close_unwanted()
+        assert not client.alive
+    finally:
+        lsp.find_server = saved  # type: ignore[assignment]
+        pool.close_all()
+
+
+def test_the_server_pool_keeps_only_trusted_open_workspaces(tmp_path: Path) -> None:
+    from codeithax.services.core import Services
+
+    root = _root(tmp_path)
+    s = Services(workers=1)
+    try:
+        wid = s.open_workspace(root)["id"]
+        assert not s._may_run_servers(wid)
+        set_trusted(root, True)
+        assert s._may_run_servers(wid)
+        s.forget_workspace(wid)
+        assert not s._may_run_servers(wid)  # closed
+    finally:
+        s.close()
+
+
+GEO_H = "int area(int w, int h);\nstruct Shape { int size() const; };\n"
+GEO_CPP = '#include "geo.h"\nint area(int w, int h) { return w * h; }\nint Shape::size() const { return 1; }\n'
+MAIN_CPP = '#include "geo.h"\nint run() {\n    Shape s;\n    return area(2, 3) + s.size();\n}\n'
+
+
+def _cpp(tmp_path: Path) -> Path:
+    root = tmp_path / "c"
+    root.mkdir()
+    for name, text in (("geo.h", GEO_H), ("geo.cpp", GEO_CPP), ("main.cpp", MAIN_CPP)):
+        (root / name).write_text(text)
+    commands = [{"directory": str(root), "file": str(root / f), "command": f"c++ -std=c++17 -c {f}"}
+                for f in ("geo.cpp", "main.cpp")]  # fmt: skip
+    (root / "compile_commands.json").write_text(json.dumps(commands))
+    return root
+
+
+def _run_id(store: Store) -> str:
+    return next(s.id for s in store.symbols_named("run", "cpp"))
+
+
+def test_a_header_declaration_confirms_the_definition_a_call_is_bound_to(tmp_path: Path, store: Store) -> None:
+    root = _cpp(tmp_path)
+    index_workspace(root, store)
+    run = _run_id(store)
+    area = next(s.id for s in store.symbols_named("area", "cpp") if s.path == "geo.cpp")
+    assert _edges(store)[(run, area)][0] == "medium"
+    # clangd with no project index answers with the header's declaration
+    argv, _ = _server(tmp_path, {"main.cpp:3:11": _loc(root, "geo.h", 0, 4)})
+    client = lsp.LspClient(argv, root)
+    try:
+        symbol = store.get_symbol(run)
+        assert symbol is not None
+        rep = upgrade_with_lsp(root, store, threading.Lock(), client, symbol)
+    finally:
+        client.close()
+    assert rep.confirmed == 1
+    edges = _edges(store)
+    assert edges[(run, area)] == ("high", "lsp", "active")  # kept on the definition in geo.cpp
+    assert not any(dst.startswith("cpp:geo.h:area") for src, dst in edges if src == run)
