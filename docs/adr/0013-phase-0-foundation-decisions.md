@@ -68,6 +68,11 @@ workspace as trusted, in the UI or with `codeithax trust <path>`. Agents cannot 
 subprocess runs through `runner.sandbox` with a clean environment, wall-time and memory limits, and
 its working directory inside the workspace. The full threat model is in `docs/security/threat-model.md`.
 
+Addendum (security review, 2026-12): LLM calls are enforced too. Summaries, error explanations and
+call-target suggestions refuse an untrusted workspace (`untrusted_workspace`), and the job checks trust
+again when it starts, so a workspace untrusted while a job waits sends nothing. Trust settings are read
+nearest first: a folder marked untrusted inside a trusted one stays untrusted.
+
 ## ADR-19 Two-way messages on the WebSocket
 
 The `/api/v1/events` WebSocket carries server events and server-to-client requests. On connect, a
@@ -1008,8 +1013,9 @@ history is slow, so it cannot be redone on every request, and it must not run th
   ignored, as libgit2 ignores them; and a partial clone's missing objects are not fetched
   (`GIT_NO_LAZY_FETCH`, git 2.45 or later; an older git refuses a partial clone, found also through
   included config files), so a missing blob is not read. Every transport is turned off for these calls
-  (`GIT_ALLOW_PROTOCOL=none`, which overrides every `protocol.*.allow` and covers remote helpers, plus
-  `protocol.allow=never`, each `protocol.<name>.allow` and `core.sshCommand=false`), so even a git that
+  (`GIT_ALLOW_PROTOCOL=none`, the complete layer: it overrides every `protocol.*.allow` and covers remote
+  helpers; under it, `protocol.allow=never`, each built-in transport's `protocol.<name>.allow` and
+  `core.sshCommand=false`), so even a git that
   ignores `GIT_NO_LAZY_FETCH` cannot reach a remote or run its upload-pack or ssh command. `git` is run
   by its absolute path, looked up in PATH's absolute entries only, never in the workspace (security
   review, 2026-12). No hook, filter, text conversion or external diff runs. Both paths give the same rows,

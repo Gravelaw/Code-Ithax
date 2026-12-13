@@ -301,11 +301,11 @@ class _GitProgram:
             "gpg.program=false",
             "gpg.ssh.program=false",
             "gpg.x509.program=false",
-            # Never reach a remote while reading, whatever the repository's config says: no lazy fetch of a
-            # partial clone's objects, so no uploadpack or ssh command of its choosing runs. A per-protocol
-            # setting in the repository would override protocol.allow, so each protocol is named.
+            # A second layer under GIT_ALLOW_PROTOCOL=none (the complete one, remote helpers included): the
+            # built-in transports are off here too, so a repository's per-protocol setting, which would
+            # override protocol.allow, cannot turn one back on.
             "protocol.allow=never",
-            *(f"protocol.{p}.allow=never" for p in ("file", "git", "ssh", "http", "https", "ext")),
+            *(f"protocol.{p}.allow=never" for p in ("file", "git", "ssh", "http", "https", "ftp", "ftps", "ext")),
             "core.sshCommand=false",
         ]
         return [self.git, "--no-pager", *(a for o in off for a in ("-c", o)), *args]

@@ -86,6 +86,34 @@ def test_foreign_origin_rejected(client: TestClient) -> None:
     assert client.get("/api/v1/hello", headers={"Origin": f"http://localhost:{PORT}"}).status_code == 200
 
 
+@pytest.mark.parametrize("origin", ["https://evil.example", "null", f"http://127.0.0.1:{PORT + 1}", "http://localhost"])
+def test_a_foreign_origin_cannot_change_anything(client: TestClient, origin: str) -> None:
+    """POST, PUT and DELETE are refused like GET for any origin but our own, `null` (a sandboxed frame or a
+    file page) and another port of 127.0.0.1 included (security review, 2026-12)."""
+    for method, path in (("POST", "/api/v1/ws"), ("PUT", "/api/v1/ws/w/notes/n"), ("DELETE", "/api/v1/ws/w")):
+        r = client.request(method, path, headers={"Origin": origin}, json={"root": "/"})
+        assert r.status_code == 403 and r.json()["code"] == "forbidden_origin", (method, origin)
+
+
+def test_no_page_may_frame_ours(services: Services, tmp_path: Path) -> None:
+    """Every response says it may not be framed: a page on another port of 127.0.0.1 is same-site for the
+    cookie and could otherwise frame the UI and lure clicks onto an approval (security review, 2026-12)."""
+    (tmp_path / "index.html").write_text("<div id=root></div>", "utf-8")
+    with TestClient(create_app(services, TOKEN, PORT, webui=tmp_path), base_url=BASE, follow_redirects=False) as c:
+        responses = [
+            c.get("/"),
+            c.get(f"/launch?token={TOKEN}"),
+            c.get("/api/v1/hello"),
+            c.get("/", headers={"Host": "evil"}),
+        ]
+        responses.append(c.get("/", headers={"Authorization": f"Bearer {TOKEN}"}))
+    assert [r.status_code for r in responses] == [401, 303, 200, 403, 200]
+    for r in responses:
+        assert r.headers["x-frame-options"] == "DENY"
+        assert r.headers["x-content-type-options"] == "nosniff"
+        assert r.headers["content-security-policy"] == "frame-ancestors 'none'"
+
+
 def test_search_symbol_and_edges(client: TestClient, services: Services, py_small: Path) -> None:
     wid = _open_and_index(client, services, py_small)
     hits = client.get(f"/api/v1/ws/{wid}/symbols", params={"q": "area"}).json()["items"]
