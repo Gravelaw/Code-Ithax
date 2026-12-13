@@ -2877,7 +2877,9 @@ an object handed to a framework (a test reporter's `onTestResult`).
 ## ADR-76 Error explanations are hypotheses from the user's LLM route, stored as suggestions
 
 - Status: accepted (2026-12-13). Builds on ADR-75 (the LLM route), ADR-52 (suspects) and ADR-53 (the
-  error path).
+  error path). Amends ADR-75's consequences: code also leaves the machine on an explain request, and an
+  explanation sends source excerpts and diffs of the suspects, which ADR-75 (and ADR-73) ruled out for
+  summaries. Summaries still send no file bodies.
 - Problem: TRACE-06 asks for an explanation of a traced error on request, through the route the user
   chose, with all LLM output labelled as suggestions. The model needs enough of the error and the code
   to say something specific, and nothing it says may count as fact.
@@ -2905,3 +2907,5 @@ an object handed to a framework (a test reporter's `onTestResult`).
   score, edge or file. Ruled out, for now: running a hypothesis's check (TRACE-06's confirm step, which
   needs a block-runner case or generated test), LLM-proposed edges for low-confidence calls (TRACE-09),
   sending whole files or more than five suspects, and the subscription route.
+- Secrets: the code and the diff are redacted (the patterns of ADR-50) before they are cut to their
+  caps, so a secret is never cut into a shape the patterns miss.

@@ -8,6 +8,7 @@ import shutil
 import threading
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -159,3 +160,13 @@ def test_one_llm_job_at_a_time_on_the_server(
     assert _finish(services, first, job)["state"] == "done"
     monkeypatch.setattr(llm_client, "complete", lambda *a, **kw: "It broke.")
     assert _finish(services, second, services.explain_error(second, err)["job_id"])["state"] == "done"
+
+
+def test_secrets_are_redacted_before_the_diff_is_cut(monkeypatch: pytest.MonkeyPatch) -> None:
+    secret = "ghp_" + "a1B2" * 9  # a GitHub token
+    text = "x" * (explain.MAX_DIFF - 20) + f"\n+url = {secret}\n"  # the cut falls inside the token
+    monkeypatch.setattr(explain.history, "diff", lambda *a, **kw: {"diff": text})
+    ws: Any = SimpleNamespace(store=SimpleNamespace(symbol_history=lambda sid, limit: []))
+    got = explain._latest_change(ws, "py:pkg/app.py:main")
+    assert got is not None and len(got) <= explain.MAX_DIFF
+    assert "ghp_" not in got and "a1B2" not in got

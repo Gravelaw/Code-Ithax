@@ -61,8 +61,8 @@ def _code(ws: Workspace, path: str, start: int, end: int) -> str | None:
     if len(data) > MAX_FILE_BYTES:
         return None
     lines = source_text(path, data).decode("utf-8", errors="replace").split("\n")
-    chunk = lines[max(start, 1) - 1 : min(end, start + MAX_CODE_LINES - 1)]
-    return redact("\n".join(s.removesuffix("\r") for s in chunk))
+    span = "\n".join(s.removesuffix("\r") for s in lines[max(start, 1) - 1 : end])
+    return "\n".join(redact(span).split("\n")[:MAX_CODE_LINES])  # redacted before it is cut
 
 
 def _latest_change(ws: Workspace, sid: str) -> str | None:
@@ -78,7 +78,7 @@ def _latest_change(ws: Workspace, sid: str) -> str | None:
         except CodeIthaxError:
             continue
         if text:
-            return redact(text[:MAX_DIFF])
+            return redact(text)[:MAX_DIFF]
     return None
 
 
