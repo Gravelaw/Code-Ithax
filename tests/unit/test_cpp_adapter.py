@@ -722,7 +722,7 @@ def test_a_changed_compilation_database_forces_a_full_pass(tmp_path: Path) -> No
 
 
 def test_c_files_are_indexed_as_cpp(tmp_path: Path) -> None:
-    """Plain C sources (ADR-73): functions, structs, calls across files through a header, and main."""
+    """Plain C sources (ADR-74): functions, structs, calls across files through a header, and main."""
     store = _index(
         tmp_path,
         {
@@ -768,7 +768,7 @@ def test_c_files_are_indexed_as_cpp(tmp_path: Path) -> None:
 
 def test_an_index_made_before_c_files_picks_them_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """An index built before ``.c`` was read (no ``*.c`` glob) gains the C files on its next pass, as new
-    files, so adding the extension needs no schema bump (ADR-73)."""
+    files, so adding the extension needs no schema bump (ADR-74)."""
     root = tmp_path / "p"
     (root / "src").mkdir(parents=True)
     (root / "src" / "a.c").write_text("int one(void) { return 1; }\n")
@@ -789,7 +789,7 @@ def test_an_index_made_before_c_files_picks_them_up(tmp_path: Path, monkeypatch:
 
 
 def test_a_c_function_cannot_run_as_a_block() -> None:
-    """C is indexed as C++ (ADR-73) but the block runner builds C++ only, and says so for a .c file."""
+    """C is indexed as C++ (ADR-74) but the block runner builds C++ only, and says so for a .c file."""
     from types import SimpleNamespace
 
     from codeithax.core.errors import CodeIthaxError

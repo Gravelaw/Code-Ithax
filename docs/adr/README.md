@@ -67,4 +67,4 @@ checks in AGENTS.md "Code Review Rules" (ADR-26).
 | 70 | SCIP indexers upgrade and dispute edges as a job, read with our own decoder | [0013](0013-phase-0-foundation-decisions.md#adr-70-scip-indexers-upgrade-and-dispute-edges-as-a-job-read-with-our-own-decoder) |
 | 71 | Workspace settings over HTTP hold no command; forgetting a workspace keeps its user data | [0013](0013-phase-0-foundation-decisions.md#adr-71-workspace-settings-over-http-hold-no-command-forgetting-a-workspace-keeps-its-user-data) |
 | 72 | A language server answers for one symbol's calls on request, and is kept running while used | [0013](0013-phase-0-foundation-decisions.md#adr-72-a-language-server-answers-for-one-symbols-calls-on-request-and-is-kept-running-while-used) |
-| 73 | Plain C files are read by the C++ adapter and indexed as C++ | [0013](0013-phase-0-foundation-decisions.md#adr-73-plain-c-files-are-read-by-the-c-adapter-and-indexed-as-c) |
+| 74 | Plain C files are read by the C++ adapter and indexed as C++ | [0013](0013-phase-0-foundation-decisions.md#adr-74-plain-c-files-are-read-by-the-c-adapter-and-indexed-as-c) |

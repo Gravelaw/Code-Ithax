@@ -2755,7 +2755,7 @@ an object handed to a framework (a test reporter's `onTestResult`).
   instead of moving it to the header. With this, C++ calls are checked by clangd on demand, and the
   scip-clang indexer stays left out (ADR-70).
 
-## ADR-73 Plain C files are read by the C++ adapter and indexed as C++
+## ADR-74 Plain C files are read by the C++ adapter and indexed as C++
 
 - Status: accepted (2026-12-13, owner's choice in the NumPy journey thread). Extends ADR-29 (IDX-02,
   IDX-03).
