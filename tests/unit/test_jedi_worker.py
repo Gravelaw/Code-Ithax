@@ -90,3 +90,59 @@ def test_the_worker_loop_reads_and_writes_one_line_each(tmp_path: Path) -> None:
     serve(io.StringIO(json.dumps(req) + "\n" + json.dumps(req) + "\n"), out)
     lines = out.getvalue().splitlines()
     assert len(lines) == 2 and json.loads(lines[0]) == {"targets": [[1, "lib.py", 1, "helper"]], "checked": [1]}
+
+
+def test_an_upgrade_closes_its_worker_when_cancelled_or_failed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codeithax.index import upgrade
+    from codeithax.index.indexer import index_workspace
+    from codeithax.store.repo import Store
+
+    root = _project(tmp_path)
+    store = Store(tmp_path / "data")
+    index_workspace(root, store)
+    made: list[JediProcess] = []
+    closed: list[JediProcess] = []
+
+    class Spy(JediProcess):
+        def __init__(self, r: Path) -> None:
+            super().__init__(r)
+            made.append(self)
+
+        def close(self) -> None:
+            closed.append(self)
+            super().close()
+
+    monkeypatch.setattr(upgrade, "JediProcess", Spy)
+    import threading
+
+    lock = threading.Lock()
+    assert upgrade.upgrade_calls(root, store, lock, cancelled=lambda: True).cancelled
+    monkeypatch.setattr(store, "apply_precise", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("disk")))
+    with pytest.raises(RuntimeError, match="disk"):
+        upgrade.upgrade_calls(root, store, lock)
+    assert len(made) == 2 and closed == made
+    assert all(w._proc is None for w in made)  # each worker was stopped
+    store.close()
+
+
+def test_a_print_in_the_worker_goes_to_stderr_not_into_the_answers(tmp_path: Path) -> None:
+    root = _project(tmp_path)
+    import base64
+
+    req = {
+        "root": str(root),
+        "path": "m.py",
+        "data": base64.b64encode(CODE).decode(),
+        "sites": [[1, 5, 11, "helper", False]],
+    }
+    script = (
+        "import builtins, codeithax.precise.jedi_worker as w\n"
+        "real = w.serve\n"
+        "def noisy(a, b):\n    print('stray')\n    real(a, b)\n"
+        "w.serve = noisy\nw.main()\n"
+    )
+    out = subprocess.run(
+        [sys.executable, "-P", "-c", script], input=json.dumps(req) + "\n", capture_output=True, text=True, timeout=120
+    )
+    assert out.stdout.splitlines() == [json.dumps({"targets": [[1, "lib.py", 1, "helper"]], "checked": [1]})]
+    assert "stray" in out.stderr
