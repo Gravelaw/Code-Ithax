@@ -115,7 +115,8 @@ function server(start: Note[]) {
           (!q.get("state") || n.anchor_state === q.get("state")) &&
           (!q.get("tag") || n.tags.includes(q.get("tag") ?? "")),
       );
-      return json(200, { items, total: items.length });
+      // limit=0 asks only for the total.
+      return json(200, { items: q.get("limit") === "0" ? [] : items, total: items.length });
     }
     const id = p.split("/").at(-1) ?? "";
     if (req.method === "GET" && broken.has(id)) return json(500, { status: 500, detail: "disk full" });
@@ -171,24 +172,34 @@ describe("notes", () => {
     ]);
     const list = await screen.findByRole("list", { name: "Notes" });
     await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(2));
-    expect(within(list).getByRole("button", { name: /Note n2.*Needs review/ })).toBeTruthy();
+    // Each tab says how many notes it holds.
+    const group = screen.getByRole("radiogroup", { name: "Show" });
+    await waitFor(() => expect(group.textContent).toBe("Open 2Needs review 1Resolved 1All 3"));
+    // A card shows the first line, then symbol, place, author, when and sharing.
+    const n2 = within(list).getByRole("button", { name: /Note n2.*Needs review/ });
+    expect(n2.textContent).toContain("Shape.area");
+    expect(n2.textContent).toContain("app/a.py");
+    expect(n2.textContent).toContain("Ann");
+    expect(n2.textContent).toContain("Shared");
+    expect(n2.querySelector("time")?.getAttribute("datetime")).toBe("2026-12-11T09:00:00+00:00");
     // Only the first line of a note is listed.
     expect(list.textContent).not.toContain("more lines");
-    await user.click(screen.getByRole("button", { name: "Needs review only" }));
+    await user.click(screen.getByRole("radio", { name: /Needs review/ }));
     await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(1));
-    expect(seen.at(-1)?.url.searchParams.get("state")).toBe("needs_review");
-    await user.click(screen.getByRole("button", { name: "Needs review only" }));
-    await user.type(screen.getByRole("textbox", { name: "Tag" }), "todo");
-    await user.type(screen.getByRole("textbox", { name: "Author" }), "Ann");
-    await user.click(screen.getByRole("button", { name: "Filter" }));
+    const asked = seen.filter((s) => s.url.pathname.endsWith("/notes") && !s.url.searchParams.has("limit")).at(-1)
+      ?.url.searchParams;
+    expect([asked?.get("status"), asked?.get("state")]).toEqual(["open", "needs_review"]);
+    await user.click(screen.getByRole("radio", { name: /Open/ }));
+    // One search over text, tags, author, symbol and file.
+    const search = screen.getByRole("searchbox", { name: "Search notes" });
+    await user.type(search, "TODO");
     await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(1));
-    const asked = seen.filter((s) => s.url.pathname.endsWith("/notes")).at(-1)?.url.searchParams;
-    expect([asked?.get("status"), asked?.get("tag"), asked?.get("author"), asked?.get("prefix")]).toEqual([
-      "open",
-      "todo",
-      "Ann",
-      null,
-    ]);
+    expect(within(list).getByRole("button", { name: /Note n1/ })).toBeTruthy();
+    await user.clear(search);
+    await user.type(search, "nowhere");
+    expect(await screen.findByText("No note here holds “nowhere”.")).toBeTruthy();
+    await user.clear(search);
+    await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(2));
     await user.click(within(list).getByRole("button", { name: /Note n1/ }));
     expect(history.location.search).toContain("note=n1");
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
@@ -209,7 +220,7 @@ describe("notes", () => {
     await waitFor(() => expect(within(inspector).queryByRole("article")).toBeNull());
     expect(history.location.search).not.toContain("note=");
     expect(within(inspector).getByText(/Select a note to read it/)).toBeTruthy();
-    await user.click(screen.getByRole("radio", { name: "All" }));
+    await user.click(screen.getByRole("radio", { name: /^All/ }));
     await waitFor(() => expect(within(list).queryByRole("button", { name: /Note n1/ })).toBeNull());
   });
 

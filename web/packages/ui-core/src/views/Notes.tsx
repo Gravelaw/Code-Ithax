@@ -2,17 +2,78 @@ import { ApiError } from "@codeithax/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { Button, ToggleButton, ToggleButtonGroup } from "react-aria-components";
+import { Button, Input, SearchField, ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
-import { ANCHOR, type NoteFilters, NoteView, symbolName, useNotes } from "./notes/NoteParts.tsx";
+import { ANCHOR, type Note, type NoteFilters, NoteView, symbolName, useNotes } from "./notes/NoteParts.tsx";
 import "./notes/notes.css";
-import { useFolderHint } from "./folderHint.ts";
 import { Panes } from "./Panes.tsx";
+import { When } from "./time.tsx";
 
 const route = getRouteApi("/notes");
 
-type Status = "open" | "resolved" | "all";
+type Show = "open" | "review" | "resolved" | "all";
+
+/** What each tab asks the server for. */
+const SHOW: Record<Show, NoteFilters> = {
+  open: { status: "open" },
+  review: { status: "open", state: "needs_review" },
+  resolved: { status: "resolved" },
+  all: {},
+};
+const SHOW_WORDS: [Show, string][] = [
+  ["open", "Open"],
+  ["review", "Needs review"],
+  ["resolved", "Resolved"],
+  ["all", "All"],
+];
+
+/** Whether a note holds every word of a search, in its text, tags, author, symbol or file (any case). */
+export function noteMatches(n: Note, search: string): boolean {
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  const hay = [n.body, n.tags.join(" "), n.author ?? "", n.anchor_symbol ?? ""].join("\n").toLowerCase();
+  return words.every((w) => hay.includes(w));
+}
+
+/** The file of a note's symbol (`py:app/a.py:Shape.area` is in `app/a.py`) and its line, when known. */
+function placeOf(n: Note): string {
+  if (!n.anchor_symbol) return "no symbol";
+  const file = n.anchor_symbol.split(":")[1] ?? "";
+  const line = n.block_lines?.[0];
+  return `${file}${line ? `:${line}` : ""}`;
+}
+
+/** One note in the list, as a card: its first line, then its symbol and place, author, when, and whether
+ * it is shared. */
+function NoteCard({ n }: { n: Note }) {
+  return (
+    <>
+      <span className="cx-note-line">{n.body.split("\n")[0]}</span>
+      <span className="cx-note-meta cx-faint">
+        {n.anchor_symbol && <span className="cx-mono">{symbolName(n.anchor_symbol)}</span>}
+        <span className="cx-mono">{placeOf(n)}</span>
+        <span>{n.author ?? (n.author_kind === "agent" ? "an agent" : "no author")}</span>
+        <When iso={n.updated_at} />
+        <span>{n.visibility === "private" ? "Private" : "Shared"}</span>
+        {n.status === "resolved" && <span>Resolved</span>}
+      </span>
+      {(n.tags.length > 0 || n.anchor_state === "needs_review") && (
+        <span className="cx-note-tags">
+          {n.tags.map((t) => (
+            <span key={t} className="cx-tag">
+              {t}
+            </span>
+          ))}
+          {n.anchor_state === "needs_review" && (
+            <span className="cx-tag" title={ANCHOR.needs_review}>
+              Needs review
+            </span>
+          )}
+        </span>
+      )}
+    </>
+  );
+}
 
 /** Sharing notes through git as `.codeithax/notes/<id>.json` (NOTE-04, ADR-46): on or off, and a sync
  * after a pull that says what it read, wrote and deleted. */
@@ -75,20 +136,20 @@ function Sharing({ ws }: { ws: string }) {
 export function NotesScreen() {
   const { workspace } = useWorkspace();
   const ws = workspace?.id ?? "";
-  const folderHint = useFolderHint(ws);
   const navigate = useNavigate();
   const selected = route.useSearch().note;
-  const [status, setStatus] = useState<Status>("open");
-  const [review, setReview] = useState(false);
-  const [draft, setDraft] = useState({ tag: "", author: "", prefix: "" });
-  const [applied, setApplied] = useState(draft);
-  const filters: NoteFilters = {
-    ...(status === "all" ? {} : { status }),
-    ...(review ? { state: "needs_review" } : {}),
-    ...Object.fromEntries(Object.entries(applied).filter(([, v]) => v)),
+  const [show, setShow] = useState<Show>("open");
+  const [search, setSearch] = useState("");
+  const notes = useNotes(ws, SHOW[show]);
+  // Each tab's count: `limit=0` asks only for the total.
+  const counts = {
+    open: useNotes(ws, { ...SHOW.open, limit: 0 }, Boolean(ws)).data?.total,
+    review: useNotes(ws, { ...SHOW.review, limit: 0 }, Boolean(ws)).data?.total,
+    resolved: useNotes(ws, { ...SHOW.resolved, limit: 0 }, Boolean(ws)).data?.total,
+    all: useNotes(ws, { ...SHOW.all, limit: 0 }, Boolean(ws)).data?.total,
   };
-  const notes = useNotes(ws, filters);
-  const items = notes.data?.items ?? [];
+  // The server sends every match (no limit), so searching them here misses none.
+  const items = (notes.data?.items ?? []).filter((n) => noteMatches(n, search));
   // A note that leaves the list (resolved under Open, say) stays in the inspector.
   const api = useApi();
   const one = useQuery({
@@ -104,17 +165,6 @@ export function NotesScreen() {
   const gone = one.error instanceof ApiError && one.error.problem.status === 404;
   const fetched = gone ? undefined : one.data;
   const chosen = items.find((n) => n.id === selected) ?? (fetched?.id === selected ? fetched : undefined);
-  const field = (key: keyof typeof draft, label: string, hint: string) => (
-    <label className="cx-field-label">
-      {label}
-      <input
-        className="cx-input"
-        value={draft[key]}
-        placeholder={hint}
-        onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
-      />
-    </label>
-  );
   return (
     <Panes
       title="Notes"
@@ -151,65 +201,42 @@ export function NotesScreen() {
       {ws && <Sharing ws={ws} />}
       <div className="cx-note-filters">
         <ToggleButtonGroup
-          aria-label="Status"
+          aria-label="Show"
           className="cx-segmented"
           selectionMode="single"
           disallowEmptySelection
-          selectedKeys={[status]}
-          onSelectionChange={(keys) => setStatus([...keys][0] as Status)}
+          selectedKeys={[show]}
+          onSelectionChange={(keys) => setShow([...keys][0] as Show)}
         >
-          <ToggleButton id="open" className="cx-seg-item">
-            Open
-          </ToggleButton>
-          <ToggleButton id="resolved" className="cx-seg-item">
-            Resolved
-          </ToggleButton>
-          <ToggleButton id="all" className="cx-seg-item">
-            All
-          </ToggleButton>
+          {SHOW_WORDS.map(([id, label]) => (
+            <ToggleButton key={id} id={id} className="cx-seg-item">
+              {label}
+              {counts[id] !== undefined && <span className="cx-seg-count">{` ${counts[id]}`}</span>}
+            </ToggleButton>
+          ))}
         </ToggleButtonGroup>
-        <ToggleButton isSelected={review} onChange={setReview} className="cx-button">
-          Needs review only
-        </ToggleButton>
-        <form
-          className="cx-note-fields"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setApplied({ tag: draft.tag.trim(), author: draft.author.trim(), prefix: draft.prefix.trim() });
-          }}
-        >
-          {field("tag", "Tag", "for example todo")}
-          {field("author", "Author", "a name")}
-          {field("prefix", "Folder or file", folderHint)}
-          <Button type="submit" className="cx-button">
-            Filter
-          </Button>
-        </form>
+        <SearchField aria-label="Search notes" className="cx-field cx-note-search" value={search} onChange={setSearch}>
+          <Input className="cx-input" placeholder="Search text, tags, authors, symbols and files" />
+        </SearchField>
       </div>
       {notes.isError && <p className="cx-empty">Could not load the notes. {notes.error.message}</p>}
       {notes.data && items.length === 0 && (
-        <p className="cx-empty">No notes match. Add one from a symbol's Notes tab in the Explorer.</p>
+        <p className="cx-empty">
+          {search.trim()
+            ? `No note here holds “${search.trim()}”.`
+            : "No notes match. Add one from a symbol's Notes tab in the Explorer."}
+        </p>
       )}
-      <ul className="cx-rel-list" aria-label="Notes">
+      <ul className="cx-note-cards" aria-label="Notes">
         {items.map((n) => (
           <li key={n.id}>
             <button
               type="button"
-              className="cx-edge-row"
-              aria-pressed={n.id === selected}
+              className="cx-note-card"
+              aria-current={n.id === selected ? "true" : undefined}
               onClick={() => navigate({ to: "/notes", search: { note: n.id } })}
             >
-              <span className="cx-note-line">{n.body.split("\n")[0]}</span>
-              <span className="cx-faint">
-                {n.anchor_symbol ? symbolName(n.anchor_symbol) : "no symbol"}
-                {n.status === "resolved" ? " · resolved" : ""}
-                {n.tags.length ? ` · ${n.tags.join(", ")}` : ""}
-              </span>
-              {n.anchor_state === "needs_review" && (
-                <span className="cx-tag" title={ANCHOR.needs_review}>
-                  Needs review
-                </span>
-              )}
+              <NoteCard n={n} />
             </button>
           </li>
         ))}
