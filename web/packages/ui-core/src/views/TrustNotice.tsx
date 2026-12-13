@@ -2,6 +2,7 @@ import { ApiError } from "@codeithax/api-client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "react-aria-components";
+import { useWorkspace } from "../workspace.ts";
 
 /** The `codeithax trust` command an `untrusted_workspace` refusal names, if `error` is one (ADR-18). */
 export function untrustedCommand(error: unknown): string | undefined {
@@ -36,14 +37,17 @@ export function TrustNotice({
   because?: string;
 }) {
   const client = useQueryClient();
+  // `codeithax trust .` runs in the folder: name it, from the open workspace when the caller did not.
+  const { workspace } = useWorkspace(folder === undefined);
+  const where = folder ?? workspace?.root;
   const [copied, setCopied] = useState(false);
   return (
     <div className="cx-trust" role="note" aria-label="Trust this workspace">
       <p>
         {what} {because}, so Code-Ithax first needs you to trust this folder.{" "}
-        {command.endsWith(" .") && folder ? (
+        {command.endsWith(" .") && where ? (
           <>
-            In a terminal on this computer, go to <code className="cx-mono">{folder}</code>, run this, then try again:
+            In a terminal on this computer, go to <code className="cx-mono">{where}</code>, run this, then try again:
           </>
         ) : (
           "Run this in a terminal on this computer, then try again:"
@@ -66,7 +70,9 @@ export function TrustNotice({
           Check again
         </Button>
       </div>
-      <p className="cx-faint">Trust lets tests, builds and block runs start here. Indexing never needs it.</p>
+      <p className="cx-faint">
+        Trust lets tests, builds, block runs and model requests start here. Indexing never needs it.
+      </p>
     </div>
   );
 }
