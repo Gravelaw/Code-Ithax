@@ -82,7 +82,7 @@ INDEX_SCHEMA_VERSION = 35
 # 34: no table change. The Python adapter records `from m import *` as an import binding (alias '*m')
 #     and an import of m, which the import tier follows for names the file or package does not bind.
 # 35: no table change. A star import after an explicit `from a import f` binds f (Python's last binding).
-STATE_SCHEMA_VERSION = 16  # 2: index on test_runs(test_id), for each test's last result
+STATE_SCHEMA_VERSION = 17  # 2: index on test_runs(test_id), for each test's last result
 # 3: index on coverage_links(symbol_id), for the tests that cover one symbol (/tests/for)
 # 4: observed_calls, the calls seen during test runs (ADR-35)
 # 5: coverage_runs, each test's last coverage run, also one that covered nothing
@@ -103,6 +103,8 @@ STATE_SCHEMA_VERSION = 16  # 2: index on test_runs(test_id), for each test's las
 #     ADR-50 addendum 3)
 # 16: summaries.author and doc_hash, and summaries_by_target, for summary drafts and their review (DOC-03,
 #     ADR-73)
+# 17: hypotheses.batch, title, symbol_id, author, route and created_at, and hypotheses_by_error, for the
+#     LLM's suggested causes of an error (TRACE-06, ADR-76)
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete
 
 # Ordered migrations for state.db: version -> function. Version 1 is the base schema.
@@ -225,10 +227,18 @@ def _state_v16(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS summaries_by_target ON summaries(target, created_at)")
 
 
+def _state_v17(conn: sqlite3.Connection) -> None:
+    have = {r[1] for r in conn.execute("PRAGMA table_info(hypotheses)")}
+    for col in ("batch", "title", "symbol_id", "author", "route", "created_at"):
+        if col not in have:
+            conn.execute(f"ALTER TABLE hypotheses ADD COLUMN {col} TEXT")  # NULL: none was ever written
+    conn.execute("CREATE INDEX IF NOT EXISTS hypotheses_by_error ON hypotheses(error_id, created_at)")
+
+
 STATE_MIGRATIONS: dict[int, StateMigration] = {
     2: _state_v2, 3: _state_v3, 4: _state_v4, 5: _state_v5, 6: _state_v6, 7: _state_v7, 8: _state_v8,
     9: _state_v9, 10: _state_v10, 11: _state_v11, 12: _state_v12, 13: _state_v13,
-    14: _state_v14, 15: _state_v15, 16: _state_v16,
+    14: _state_v14, 15: _state_v15, 16: _state_v16, 17: _state_v17,
 }  # fmt: skip
 
 

@@ -3248,6 +3248,30 @@ class Store:
             )
             return cur.rowcount == 1
 
+    _HYPOTHESIS_COLS = "id, error_id, batch, title, text, check_spec, symbol_id, status, author, route, created_at"
+
+    def add_hypotheses(self, rows: list[dict[str, Any]]) -> bool:
+        """Store one explanation's hypotheses; each row holds every column of ``_HYPOTHESIS_COLS``. False,
+        and nothing stored, when their error was deleted meanwhile."""
+        cols = [c.strip() for c in self._HYPOTHESIS_COLS.split(",")]
+        with self.tx() as c:
+            if rows and c.execute("SELECT 1 FROM errors WHERE id=?", (rows[0]["error_id"],)).fetchone() is None:
+                return False
+            c.executemany(
+                f"INSERT INTO hypotheses({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                [[r[k] for k in cols] for r in rows],
+            )
+        return True
+
+    def hypotheses(self, error_id: str, limit: int = 100) -> list[dict[str, Any]]:
+        """An error's hypotheses, newest explanation first, each in the order the model gave them."""
+        rows = self._read(
+            f"""SELECT {self._HYPOTHESIS_COLS} FROM hypotheses WHERE error_id=?
+                ORDER BY created_at DESC, batch DESC, rowid LIMIT ?""",
+            (error_id, limit),
+        )
+        return [dict(r) for r in rows]
+
 
 def pack_lines(lines: Iterable[int]) -> bytes:
     """Sorted line numbers as little-endian unsigned 32-bit integers (ADR-34)."""

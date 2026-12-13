@@ -1870,6 +1870,17 @@
         ],
         "type": "object"
       },
+      "ExplainJobOut": {
+        "properties": {
+          "job_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "type": "object"
+      },
       "FileStatusItemOut": {
         "properties": {
           "error": {
@@ -2516,6 +2527,122 @@
           "commits",
           "total",
           "items"
+        ],
+        "type": "object"
+      },
+      "HypothesesOut": {
+        "properties": {
+          "error_id": {
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HypothesisOut"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "error_id",
+          "items"
+        ],
+        "type": "object"
+      },
+      "HypothesisOut": {
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "batch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "check": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "route": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "confirmed",
+              "ruled_out"
+            ],
+            "type": "string"
+          },
+          "suggestion": {
+            "type": "boolean"
+          },
+          "symbol_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "batch",
+          "title",
+          "text",
+          "check",
+          "symbol_id",
+          "status",
+          "author",
+          "route",
+          "created_at",
+          "suggestion"
         ],
         "type": "object"
       },
@@ -7502,6 +7629,53 @@
         "summary": "Get Error"
       }
     },
+    "/api/v1/ws/{ws}/errors/{error_id}/explain": {
+      "post": {
+        "description": "Ask the LLM set by `codeithax llm` for hypotheses about an error's cause, as a cancellable\n``explain`` job (TRACE-06, ADR-76). The model gets the redacted error, its path and the top\nsuspects' code and latest change. ``unsupported`` when no LLM or key is set up; ``busy`` (409)\nwhile the model works on another request.",
+        "operationId": "explain_error_api_v1_ws__ws__errors__error_id__explain_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "error_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplainJobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explain Error"
+      }
+    },
     "/api/v1/ws/{ws}/errors/{error_id}/graph": {
       "get": {
         "description": "An error's path on the graph (TRACE-04, ADR-53): its mapped symbols from where the trace enters\nthe project to the one that raised it, joined by the index's call edges or, where the index has\nnone, by a call only the trace shows; and up to ``around`` (0 to 20) callers, data and tests beside\neach path symbol.",
@@ -7574,6 +7748,62 @@
           }
         },
         "summary": "Error Graph"
+      }
+    },
+    "/api/v1/ws/{ws}/errors/{error_id}/hypotheses": {
+      "get": {
+        "description": "An error's hypotheses from the LLM, newest explanation first. Each is a suggestion, pending\nuntil a check confirms or rules it out (TRACE-06, ADR-76).",
+        "operationId": "error_hypotheses_api_v1_ws__ws__errors__error_id__hypotheses_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "error_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HypothesesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Error Hypotheses"
       }
     },
     "/api/v1/ws/{ws}/errors/{error_id}/suspects": {
@@ -10322,7 +10552,7 @@
         "summary": "List Summaries"
       },
       "post": {
-        "description": "Write a summary of a folder (path '' for the project) with the LLM set by `codeithax llm`, as a\ncancellable ``summary`` job whose result names the draft (DOC-01, DOC-04, DOC-07; ADR-75).\n``unsupported`` when no LLM or key is set up.",
+        "description": "Write a summary of a folder (path '' for the project) with the LLM set by `codeithax llm`, as a\ncancellable ``summary`` job whose result names the draft (DOC-01, DOC-04, DOC-07; ADR-75).\n``unsupported`` when no LLM or key is set up; ``busy`` (409) while the model works on another\nrequest (one LLM job at a time on the server); the same folder again gets the running job.",
         "operationId": "start_summary_api_v1_ws__ws__summaries_post",
         "parameters": [
           {

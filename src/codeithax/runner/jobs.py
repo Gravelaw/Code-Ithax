@@ -147,6 +147,11 @@ class JobManager:
             entry[0]._cancel.set()
         return True
 
+    def active(self, job_id: str) -> bool:
+        """True while the job is queued or running."""
+        with self._lock:
+            return job_id in self._running
+
     def wait(self, job_id: str, timeout: float | None = None) -> None:
         with self._lock:
             entry = self._running.get(job_id)

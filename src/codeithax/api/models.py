@@ -741,6 +741,29 @@ class SummaryJobOut(BaseModel):
     job_id: str  # a `summary` job; its result's summary_id names the draft
 
 
+class ExplainJobOut(BaseModel):
+    job_id: str  # an `explain` job; its result's batch names the stored hypotheses
+
+
+class HypothesisOut(BaseModel):
+    id: str
+    batch: str | None  # one explanation: the hypotheses one answer gave
+    title: str
+    text: str
+    check: str | None  # how to confirm or rule it out
+    symbol_id: str | None  # the suspect it blames, one of those the model was shown
+    status: Literal["pending", "confirmed", "ruled_out"]
+    author: str | None  # provider:model
+    route: str | None
+    created_at: str | None
+    suggestion: bool  # always true: LLM output, to be labelled as a suggestion (TRACE-06)
+
+
+class HypothesesOut(BaseModel):
+    error_id: str
+    items: list[HypothesisOut]
+
+
 class LlmOut(BaseModel):
     route: Literal["api_key", "local"] | None  # None: no LLM set up
     model: str | None = None
