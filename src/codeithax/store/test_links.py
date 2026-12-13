@@ -36,7 +36,7 @@ _HAS_TEST = f"""EXISTS (SELECT 1 FROM idx.symbols t JOIN idx.files tf ON tf.id=t
                        WHERE t.file_id=s.file_id AND {_IS_TEST})"""
 _TESTS_SQL = f"""
     SELECT s.sid, s.file_id, s.kind, n.s, f.lang, p.s
-    FROM idx.symbols s JOIN idx.files f ON f.id=s.file_id JOIN idx.strs n ON n.id=s.name_sid
+    FROM idx.files f CROSS JOIN idx.symbols s ON s.file_id=f.id JOIN idx.strs n ON n.id=s.name_sid
     JOIN idx.strs p ON p.id=f.path_sid
     WHERE f.is_test_file=1 AND (
       EXISTS (SELECT 1 FROM idx.symbols t JOIN idx.files tf ON tf.id=t.file_id WHERE t.sid=s.sid AND {_IS_TEST})
@@ -92,7 +92,9 @@ def _one(matches: list[tuple[int, str]]) -> list[int]:
 
 
 def wanted_links(c: sqlite3.Connection) -> set[tuple[int, int, int, int, int]]:
-    """Every link the index implies now, as (test, code, resolver, confidence, test's file)."""
+    """Every link the index implies now, as (test, code, resolver, confidence, test's file). The test
+    queries start from the test files (CROSS JOIN keeps that order), so a pass reads the symbols of test
+    files only, not every symbol (NFR-02)."""
     tests = c.execute(_TESTS_SQL).fetchall()
     file_of = {int(t[0]): int(t[1]) for t in tests}
     links: set[tuple[int, int, int, int, int]] = set()
@@ -105,7 +107,7 @@ def wanted_links(c: sqlite3.Connection) -> set[tuple[int, int, int, int, int]]:
         for want in code_names(name, kind):
             names[(family, want)].append(int(sid))
     for sid, file_id, lang, path in c.execute(
-        f"""SELECT s.sid, s.file_id, f.lang, p.s FROM idx.symbols s JOIN idx.files f ON f.id=s.file_id
+        f"""SELECT s.sid, s.file_id, f.lang, p.s FROM idx.files f CROSS JOIN idx.symbols s ON s.file_id=f.id
             JOIN idx.strs p ON p.id=f.path_sid WHERE f.is_test_file=1 AND s.kind={int(SymbolKind.MODULE)}
               AND (f.lang IN ('js', 'ts', 'cpp') OR {_HAS_TEST})"""  # a Python helper module names nothing
     ):

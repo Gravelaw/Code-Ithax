@@ -220,3 +220,91 @@ def test_a_racy_file_is_trusted_once_checked(tmp_path: Path, monkeypatch: pytest
     index_workspace(root, store)
     assert reads == []
     store.close()
+
+
+def test_a_saved_file_reads_only_the_imports_it_reaches(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _project(tmp_path / "p", 60)
+    store = Store(tmp_path / "data")
+    index_workspace(root, store)
+    asked: list[object] = []
+    original = Store.import_bindings
+
+    def spy(self: Store, file_ids: object = None) -> dict[int, dict[str, tuple[str, str | None]]]:
+        asked.append(None if file_ids is None else sorted(file_ids))  # type: ignore[call-overload]
+        return original(self, file_ids)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Store, "import_bindings", spy)
+    target = root / "pkg" / "m30.py"
+    target.write_text(target.read_text() + "\n\ndef f30_9(x):\n    return f29_0(x)\n")
+    index_workspace(root, store, paths=["pkg/m30.py"])
+    # file by file, and only m30, the files whose refs depend on it, and the modules their imports go
+    # through: never every file's bindings
+    assert asked and None not in asked and 0 < len(asked) < 15
+    assert store.edge_snapshot() == _fresh(root, tmp_path / "full")
+    store.close()
+
+
+def _fresh(root: Path, data: Path) -> set[tuple[str, str, str, str]]:
+    full = Store(data)
+    index_workspace(root, full)
+    snap = full.edge_snapshot()
+    full.close()
+    return snap
+
+
+def test_the_module_table_is_kept_until_the_file_layout_changes(tmp_path: Path) -> None:
+    from codeithax.index.resolver import module_index
+
+    root = _project(tmp_path / "p", 10)
+    store = Store(tmp_path / "data")
+    index_workspace(root, store)
+    table, gen = module_index(store, ("py",)), store.layout_gen()
+    target = root / "pkg" / "m5.py"
+    target.write_text(target.read_text() + "\n\ndef extra(x):\n    return x\n")
+    index_workspace(root, store, paths=["pkg/m5.py"])
+    assert store.layout_gen() == gen and module_index(store, ("py",)) is table  # same files, same modules
+    (root / "pkg" / "m10.py").write_text("def f10_0(x):\n    return x\n")
+    index_workspace(root, store)
+    assert store.layout_gen() != gen  # a new file: a new table, which knows it
+    assert module_index(store, ("py",)).find("pkg.m10") is not None
+    gen = store.layout_gen()
+    (root / "pkg" / "m10.py").unlink()
+    index_workspace(root, store)
+    assert store.layout_gen() != gen and module_index(store, ("py",)).find("pkg.m10") is None
+    gen = store.layout_gen()
+    store.mark_file("pkg/m9.py", "py", "failed", "unreadable", 1, 1)  # same language: same module
+    assert store.layout_gen() == gen
+    store.mark_file("pkg/m9.py", "js", "failed", "read as another language", 1, 1)
+    assert store.layout_gen() != gen
+    store.close()
+
+
+def test_indexed_paths_under_a_file_or_folder(tmp_path: Path) -> None:
+    root = tmp_path / "p"
+    for rel in ("pkg/a.py", "pkg/sub/b.py", "pkg2/c.py", "pkg.py", "pkg-x/d.py"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text("X = 1\n")
+    store = Store(tmp_path / "data")
+    index_workspace(root, store)
+    assert store.indexed_paths(["pkg"]) == {"pkg/a.py", "pkg/sub/b.py"}  # not pkg2/, pkg.py or pkg-x/
+    assert store.indexed_paths(["pkg/a.py", "pkg2"]) == {"pkg/a.py", "pkg2/c.py"}
+    assert store.indexed_paths(["nothing"]) == set()
+    assert store.indexed_paths() == {"pkg/a.py", "pkg/sub/b.py", "pkg2/c.py", "pkg.py", "pkg-x/d.py"}
+    store.close()
+
+
+def test_link_sync_reads_only_its_own_rows(tmp_path: Path) -> None:
+    from codeithax.core.models import EdgeKind, Resolver
+
+    store = Store(tmp_path / "data")
+    index_workspace(_project(tmp_path / "p", 3), store)
+    with store.tx() as c:
+        plans = []
+        for kind, only in ((EdgeKind.TESTS, None), (EdgeKind.COVERS, None), (EdgeKind.CALLS, Resolver.RUNTIME)):
+            store._sync_edges(c, kind, set(), only)  # runs: each query's partial index exists
+        with pytest.raises(ValueError):
+            store._sync_edges(c, EdgeKind.CALLS, set())  # every call edge: no index, refused
+        for name in ("edges_tests", "edges_covers", "edge_evidence_runtime"):
+            plans.append(c.execute("SELECT sql FROM idx.sqlite_master WHERE name=?", (name,)).fetchone()[0])
+    assert all("WHERE" in p for p in plans)  # partial: they hold only those rows
+    store.close()

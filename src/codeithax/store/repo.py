@@ -37,6 +37,9 @@ def words(*names: str) -> str:
     return " ".join(out)
 
 
+_RARE_EDGES = {EdgeKind.TESTS: "edges_tests", EdgeKind.COVERS: "edges_covers"}  # their partial indexes
+
+
 def _first(rows: list[sqlite3.Row]) -> sqlite3.Row | None:
     return rows[0] if rows else None
 
@@ -546,12 +549,15 @@ class Store:
             raise ValueError(f"bad file state {state!r}")
         with self.tx() as c:
             psid = self._intern(c, path)
+            if _first(c.execute("SELECT 1 FROM idx.files WHERE path_sid=? AND lang<>?", (psid, lang)).fetchall()):
+                self._bump_layout(c)  # a file now read as another language: its module moves to another table
             done = c.execute(
                 """UPDATE idx.files SET lang=?, state=?, error=?, size=?, mtime_ns=?, indexed_at=?
                    WHERE path_sid=?""",
                 (lang, state, error, size, mtime_ns, now(), psid),
             )
             if done.rowcount == 0:
+                self._bump_layout(c)
                 c.execute(
                     """INSERT INTO idx.files(path_sid, lang, content_hash, size, mtime_ns, indexed_at, state, error)
                        VALUES (?,?,?,?,?,?,?,?)""",
@@ -574,9 +580,22 @@ class Store:
         row = _first(self._read(self._FILE_SELECT + " WHERE p.s=?", (path,)))
         return self._file(row) if row else None
 
-    def indexed_paths(self) -> set[str]:
-        rows = self._own("SELECT p.s FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid")
-        return {r[0] for r in rows}
+    def indexed_paths(self, under: Collection[str] | None = None) -> set[str]:
+        """The indexed files' paths; with ``under``, only those named there or inside a folder named there,
+        read through the index on strs, so a saved file does not list every file (NFR-02)."""
+        if under is None:
+            rows = self._own("SELECT p.s FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid")
+            return {r[0] for r in rows}
+        out: set[str] = set()
+        for p in set(under):
+            # A folder's files sort between "p/" and "p0" ("0" follows "/"); the strs index finds them.
+            for (path,) in self._own(
+                """SELECT p.s FROM idx.strs p JOIN idx.files f ON f.path_sid=p.id
+                   WHERE p.s=? OR (p.s>=? AND p.s<?)""",
+                (p, p + "/", p + "0"),
+            ):
+                out.add(path)
+        return out
 
     def remove_file(self, path: str) -> None:
         with self.tx() as c:
@@ -587,6 +606,7 @@ class Store:
             if row:
                 self._delete_file_facts(c, int(row[0]), keep=set())
                 c.execute("DELETE FROM idx.files WHERE id=?", (row[0],))
+                self._bump_layout(c)
                 self._refresh_edges(c)
 
     def _unresolve(self, c: sqlite3.Connection, where: str, params: tuple[Any, ...]) -> None:
@@ -695,9 +715,15 @@ class Store:
                 d.key: self._intern(c, make_id(facts.lang, facts.path, d.qualname, d.overload))
                 for d in facts.definitions
             }
-            old = c.execute("SELECT id FROM idx.files WHERE path_sid=?", (psid,)).fetchone()
+            old = c.execute("SELECT id, lang FROM idx.files WHERE path_sid=?", (psid,)).fetchone()
+            modules = {new_sids[d.key] for d in facts.definitions if d.kind == SymbolKind.MODULE}
             if old:
                 file_id = int(old[0])
+                had = c.execute(
+                    "SELECT sid FROM idx.symbols WHERE file_id=? AND kind=?", (file_id, int(SymbolKind.MODULE))
+                ).fetchall()
+                if old[1] != facts.lang or {int(r[0]) for r in had} != modules:
+                    self._bump_layout(c)
                 self._delete_file_facts(c, file_id, keep=set(new_sids.values()))
                 c.execute(
                     """UPDATE idx.files SET lang=?, subproject_sid=?, content_hash=?, size=?, loc_code=?,
@@ -743,6 +769,7 @@ class Store:
                     ),
                 )
                 file_id = int(cur.lastrowid or 0)
+                self._bump_layout(c)
 
             new_names: set[int] = set()
             for d in facts.definitions:
@@ -904,21 +931,20 @@ class Store:
         one of them (``ref_deps``) are returned. Either way only changed answers are written, which
         keeps an incremental index equal to a full one.
         """
-        sql = """SELECT r.id, r.file_id, r.src, f.lang, n.s AS name, r.qualifier, r.kind, r.dst, r.how
-               FROM idx.refs r JOIN idx.files f ON f.id=r.file_id JOIN idx.strs n ON n.id=r.name_sid
+        cols = """SELECT r.id, r.file_id, r.src, f.lang, n.s AS name, r.qualifier, r.kind, r.dst, r.how
+               FROM {refs} JOIN idx.files f ON f.id=r.file_id JOIN idx.strs n ON n.id=r.name_sid
                WHERE ((r.dst IS NULL AND (r.how IS NULL OR r.how='external')) OR r.how IN ('import', 'name'))"""
-        params: list[str] = []
-        if changed is not None:
-            params = list(changed)
-            marks = ",".join("?" * len(params))
-            sql = (
-                f"""WITH ch(id) AS (SELECT f.id FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid
-                                    WHERE p.s IN ({marks}))
-                """
-                + sql
-                + """ AND (r.file_id IN (SELECT id FROM ch)
-                           OR r.id IN (SELECT d.ref_id FROM idx.ref_deps d WHERE d.file_id IN (SELECT id FROM ch)))"""
-            )
+        if changed is None:
+            return [dict(r) for r in self._own(cols.format(refs="idx.refs r"))]
+        # From the changed files' own refs and their dependents' (refs_file, ref_deps_file), not from every
+        # ref the condition matches: a saved file must not cost a scan of the whole index (NFR-02).
+        params = list(changed)
+        marks = ",".join("?" * len(params))
+        sql = f"""WITH ch(id) AS (SELECT f.id FROM idx.strs p JOIN idx.files f ON f.path_sid=p.id
+                                WHERE p.s IN ({marks})),
+                    ids(id) AS (SELECT r.id FROM ch JOIN idx.refs r ON r.file_id=ch.id
+                                UNION SELECT d.ref_id FROM ch JOIN idx.ref_deps d ON d.file_id=ch.id)
+            """ + cols.format(refs="ids JOIN idx.refs r ON r.id=ids.id")
         return [dict(r) for r in self._own(sql, params)]
 
     def cpp_scope_refs(self, files: Collection[int] | None, names: Collection[str]) -> list[dict[str, Any]]:
@@ -1067,17 +1093,37 @@ class Store:
         with self.tx() as c:
             c.execute("INSERT OR REPLACE INTO idx.meta(key, value) VALUES (?, ?)", (key, value))
 
-    def import_bindings(self) -> dict[int, dict[str, tuple[str, str | None]]]:
-        """file_id -> {alias: (module, name)}; the last binding of an alias in a file wins, and the
-        aliases are in the order of their last binding (a star import after an explicit one rebinds)."""
+    def import_bindings(self, file_ids: Collection[int] | None = None) -> dict[int, dict[str, tuple[str, str | None]]]:
+        """file_id -> {alias: (module, name)}, of every file or of ``file_ids``; the last binding of an alias in
+        a file wins, and the aliases are in the order of their last binding (a star import after an explicit
+        one rebinds)."""
         out: dict[int, dict[str, tuple[str, str | None]]] = {}
-        for fid, alias, module, name in self._own(
-            "SELECT file_id, alias, module, name FROM idx.imports ORDER BY file_id, line, id"
-        ):
-            file = out.setdefault(int(fid), {})
-            file.pop(alias, None)
-            file[alias] = (module, name)
+        sql = "SELECT file_id, alias, module, name FROM idx.imports"
+        groups: list[list[int]] = [[]] if file_ids is None else []
+        if file_ids is not None:
+            ids = sorted(set(file_ids))
+            groups = [ids[i : i + 500] for i in range(0, len(ids), 500)]
+        for chunk in groups:
+            where = f" WHERE file_id IN ({','.join('?' * len(chunk))})" if file_ids is not None else ""
+            for fid, alias, module, name in self._own(f"{sql}{where} ORDER BY file_id, line, id", chunk):
+                file = out.setdefault(int(fid), {})
+                file.pop(alias, None)
+                file[alias] = (module, name)
         return out
+
+    def layout_gen(self) -> int:
+        """A number that changes whenever the set of files a language's modules come from changes (a file
+        added, removed, or changing language or module symbol), so a module table built from
+        ``module_symbols`` can be kept until it does."""
+        row = _first(self._own("SELECT value FROM idx.meta WHERE key='layout_gen'"))
+        return int(row[0]) if row else 0
+
+    @staticmethod
+    def _bump_layout(c: sqlite3.Connection) -> None:
+        c.execute(
+            """INSERT INTO idx.meta(key, value) VALUES ('layout_gen', abs(random() % 1000000000000))
+               ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1"""
+        )
 
     def module_symbols(self, lang: str) -> list[tuple[str, int, int]]:
         """(file path, sid of its module symbol, file id) for every indexed file of a language."""
@@ -1317,13 +1363,18 @@ class Store:
     ) -> None:
         """Make the evidence of ``kind`` edges (of resolver ``only``, else all of it) exactly ``want``."""
         have: dict[tuple[int, int, int, int, int], int] = {}
-        sql = """SELECT ev.rowid, e.src, e.dst, ev.resolver, ev.confidence, ev.file_id FROM idx.edges e
-                 JOIN idx.edge_evidence ev ON ev.edge_id=e.id WHERE e.kind=?"""
-        params: tuple[int, ...] = (int(kind),)
-        if only is not None:
-            sql += " AND ev.resolver=?"
-            params += (int(only),)
-        for rowid, *key in c.execute(sql, params):
+        cols = "SELECT ev.rowid, e.src, e.dst, ev.resolver, ev.confidence, ev.file_id"
+        # Through the partial indexes (schema_index.sql), which hold only these rows; INDEXED BY fails
+        # loudly if one is missing, and its WHERE must be matched by a literal, hence the constants.
+        if only is Resolver.RUNTIME:
+            sql = f"""{cols} FROM idx.edge_evidence ev INDEXED BY edge_evidence_runtime CROSS JOIN idx.edges e
+                      WHERE e.id=ev.edge_id AND ev.resolver={int(Resolver.RUNTIME)} AND e.kind={int(kind)}"""
+        elif only is None and kind in _RARE_EDGES:
+            sql = f"""{cols} FROM idx.edges e INDEXED BY {_RARE_EDGES[kind]} CROSS JOIN idx.edge_evidence ev
+                      WHERE ev.edge_id=e.id AND e.kind={int(kind)}"""
+        else:
+            raise ValueError(f"no index for syncing {kind.name} edges of {only}")
+        for rowid, *key in c.execute(sql):
             have[(int(key[0]), int(key[1]), int(key[2]), int(key[3]), int(key[4] or 0))] = int(rowid)
         c.executemany("DELETE FROM idx.edge_evidence WHERE rowid=?", [(r,) for k, r in have.items() if k not in want])
         for src, dst, resolver, conf, file_id in want - have.keys():
