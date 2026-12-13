@@ -28,6 +28,7 @@ from starlette.routing import Match
 from codeithax.api import models as m
 from codeithax.core import logging as clog
 from codeithax.core.errors import CodeIthaxError
+from codeithax.core.paths import prove_token
 from codeithax.mcp.server import LocalBackend, build_mcp
 from codeithax.services.core import Services
 
@@ -239,7 +240,7 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
             return JSONResponse(CodeIthaxError("forbidden_origin", "bad Host header").problem(), 403)
         if not _origin_ok(request.headers.get("origin"), port):
             return JSONResponse(CodeIthaxError("forbidden_origin", "bad Origin").problem(), 403)
-        if request.url.path == "/launch":
+        if request.url.path in ("/launch", "/api/v1/prove"):
             return await call_next(request)
         if not token_ok(request_token(request.headers, request.cookies)):
             return JSONResponse(CodeIthaxError("unauthorized").problem(), 401)
@@ -265,6 +266,15 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         resp = RedirectResponse(next_page if local and next_page.isprintable() else "/", status_code=303)
         resp.set_cookie(COOKIE, token, httponly=True, samesite="strict", secure=False, path="/")
         return resp
+
+    @app.get("/api/v1/prove")
+    async def prove(
+        challenge: str = Query(min_length=16, max_length=128, pattern=r"^[A-Za-z0-9_-]+$"),
+    ) -> dict[str, str]:
+        """Show that this server holds the discovery file's token without anyone sending it: a client checks
+        the answer before it sends the token, so a program that took a stale port never sees the token
+        (security review, 2026-12)."""
+        return {"proof": prove_token(token, challenge)}
 
     @app.get("/api/v1/hello")
     async def hello() -> dict[str, Any]:

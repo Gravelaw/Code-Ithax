@@ -205,6 +205,11 @@ def test_code_that_names_a_secret_word_is_not_redacted(code: str) -> None:
         "secret: abc[def]ghij",
         "export TOKEN=tok(en)value123",
         "API_KEY=12345678901234",
+        "DB_PASSWORD=Hunter2(x)",
+        "PASSWORD=MyPa55word[1]",
+        "GITHUB_TOKEN=Abcdef(ghi)",
+        "password: P4ss.w0rd()",
+        "password = Abc(1)",
     ],
 )
 def test_a_secret_with_brackets_or_digits_is_still_redacted(line: str) -> None:
@@ -245,3 +250,61 @@ def test_the_mcp_proxy_starts_its_server_in_the_home_folder(monkeypatch: pytest.
     monkeypatch.setattr(subprocess, "Popen", lambda argv, **kw: started.append({"argv": argv, **kw}))
     assert cli._ensure_server() == {"port": 1, "token": "t"}
     assert len(started) == 1 and started[0]["cwd"] == Path.home() and "-P" in started[0]["argv"]  # type: ignore[operator]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX owners and modes")
+def test_the_discovery_file_is_private(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The runtime folder is 0700 (tightened if it was opened up), the discovery file 0600, and a link in
+    the folder's place is refused (threat model: another local user reads the token)."""
+    import stat as st
+
+    from codeithax import cli
+    from codeithax.core import paths
+
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    d = paths.runtime_dir()
+    assert st.S_IMODE(d.stat().st_mode) == 0o700
+    d.chmod(0o755)
+    assert st.S_IMODE(paths.runtime_dir().stat().st_mode) == 0o700
+    cli._write_discovery(1, "tok")
+    assert st.S_IMODE((d / "server.json").stat().st_mode) == 0o600
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(other))
+    (other / "codeithax").symlink_to(d, target_is_directory=True)
+    with pytest.raises(RuntimeError, match="not a folder of this user"):
+        paths.runtime_dir()
+
+
+def test_a_stale_port_never_receives_the_token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A program that took a dead server's port and answers 200 to everything is not taken for the server,
+    and never sees the token: the proof comes first (security review, 2026-12)."""
+    import http.server
+    import threading
+
+    from codeithax import cli
+
+    seen: list[str] = []
+
+    class Squatter(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen.append(f"{self.path} {self.headers.get('Authorization')}")
+            body = b'{"proof": "0", "version": "x", "api_version": "1"}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Squatter)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+        cli._write_discovery(srv.server_address[1], "the-secret-token")
+        assert cli._read_discovery() is None
+    finally:
+        srv.shutdown()
+    assert seen and all("the-secret-token" not in s for s in seen)
+    assert all(s.startswith("/api/v1/prove?challenge=") for s in seen)

@@ -236,12 +236,14 @@ combined graph and code view in the browser app (ADPT-06, #97).
     absolute path; `codeithax mcp` starts the server in the home folder; a run's leftover processes
     (double-forked daemons, children after a normal exit) are killed by a per-run marker (ADR-24
     addendum).
-33. In review: security review, part 3 (NFR-08, NFR-09): LLM requests need a trusted workspace,
+33. Done (#306): security review, part 3 (NFR-08, NFR-09): LLM requests need a trusted workspace,
     checked again when the job starts (ADR-18 addendum); a folder untrusted inside a trusted one stays
     untrusted; every response forbids framing; redaction leaves code such as `max_tokens: Optional[int]`
-    alone (PR 301 minors); ftp and ftps off in the git fallback (PR 303 minor). Next: discovery
-    hardening, approval client identity, MCP open-folder limits, WebSocket Host/Origin and discovery
-    file permission tests, then a written report.
+    alone (PR 301 minors); ftp and ftps off in the git fallback (PR 303 minor).
+34. In review: security review, part 4 (NFR-08): clients check the server's proof of the token before
+    sending it (ADR-18 addendum 2); the runtime folder must be the user's own; MCP refuses non-project
+    folders; WebSocket and discovery-file tests; the review's report (`docs/security/review-2026-12.md`).
+    The security review is done with this item.
 
 **Phase 5 and 6 lane** (parallel to the others; tasks that need neither Phase 4's block runner nor the ui-core views)
 

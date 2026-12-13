@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import hmac
 import importlib.util
 import json
 import os
 import secrets
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -15,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from codeithax import API_VERSION, __version__
-from codeithax.core.paths import home, logs_dir, runtime_dir
+from codeithax.core.paths import home, logs_dir, prove_token, runtime_dir
 from codeithax.core.policy import GATED_TOOLS
 from codeithax.store.db import MIN_SQLITE, sqlite_capabilities
 
@@ -25,18 +27,29 @@ def _discovery_file() -> Path:
 
 
 def _read_discovery() -> dict[str, Any] | None:
+    """The running server named by the discovery file, or None. The server must first prove it holds the
+    file's token (`/api/v1/prove`); only then is the token sent, so a program listening on a dead server's
+    port never receives it (security review, 2026-12)."""
+    f = _discovery_file()
     try:
-        info = json.loads(_discovery_file().read_text("utf-8"))
-    except (OSError, ValueError):
+        st = os.lstat(f)
+        if not stat.S_ISREG(st.st_mode) or (os.name == "posix" and st.st_uid != os.getuid()):
+            return None
+        info = json.loads(f.read_text("utf-8"))
+        port, token = int(info["port"]), str(info["token"])
+    except (OSError, ValueError, KeyError, TypeError):
         return None
     try:
         import httpx
 
-        r = httpx.get(
-            f"http://127.0.0.1:{info['port']}/api/v1/hello",
-            headers={"Authorization": f"Bearer {info['token']}"},
-            timeout=2,
-        )
+        base = f"http://127.0.0.1:{port}/api/v1"
+        challenge = secrets.token_urlsafe(24)
+        r = httpx.get(f"{base}/prove", params={"challenge": challenge}, timeout=2)
+        if r.status_code != 200 or not hmac.compare_digest(
+            str(r.json().get("proof", "")), prove_token(token, challenge)
+        ):
+            return None
+        r = httpx.get(f"{base}/hello", headers={"Authorization": f"Bearer {token}"}, timeout=2)
         return info if r.status_code == 200 else None
     except Exception:
         return None

@@ -731,3 +731,72 @@ async def test_the_stdio_proxy_keeps_agent_values_out_of_the_route(services: Ser
         await remote.call("job_status", workspace=wid, job_id="0123456789ab")
     assert sent == [f"GET /api/v1/ws/{wid}/jobs/0123456789ab"]
     await remote.client.aclose()
+
+
+@pytest.mark.parametrize(
+    ("headers", "code"),
+    [
+        ({"Host": "evil.example"}, 4403),
+        ({"Origin": "https://evil.example"}, 4403),
+        ({"Origin": "null"}, 4403),
+        ({"Authorization": "Bearer wrong"}, 4401),
+    ],
+)
+def test_the_event_socket_checks_host_origin_and_token(services: Services, headers: dict[str, str], code: int) -> None:
+    """The WebSocket is closed before it opens for a foreign Host or Origin or a wrong token (threat model)."""
+    from starlette.websockets import WebSocketDisconnect
+
+    with TestClient(create_app(services, TOKEN, PORT), base_url=BASE) as c:
+        sent = {"Authorization": f"Bearer {TOKEN}", **headers}
+        with (
+            pytest.raises(WebSocketDisconnect) as closed,
+            c.websocket_connect(f"ws://127.0.0.1:{PORT}/api/v1/events", headers=sent) as ws,
+        ):
+            ws.receive_json()
+    assert closed.value.code == code
+
+
+def test_the_server_proves_its_token_without_one(client: TestClient) -> None:
+    """`/api/v1/prove` answers an HMAC of the challenge under the token, with no token sent: a client checks
+    it before trusting a port with the token (security review, 2026-12)."""
+    from codeithax.core.paths import prove_token
+
+    del client.headers["Authorization"]
+    challenge = "c" * 32
+    r = client.get("/api/v1/prove", params={"challenge": challenge})
+    assert r.status_code == 200 and r.json() == {"proof": prove_token(TOKEN, challenge)}
+    assert prove_token("other" * 8, challenge) != r.json()["proof"]
+    assert client.get("/api/v1/prove", params={"challenge": "short"}).status_code == 422
+    assert client.get("/api/v1/prove", params={"challenge": "x" * 20 + "/.."}).status_code == 422
+    assert client.get("/api/v1/hello").status_code == 401  # nothing else is open without the token
+    assert client.get("/api/v1/prove", params={"challenge": challenge}, headers={"Host": "evil"}).status_code == 403
+
+
+@pytest.mark.parametrize("folder", ["/", "~", "home-parent", "data", "data-child"])
+def test_an_agent_cannot_open_a_folder_that_is_no_project(
+    services: Services, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder: str
+) -> None:
+    """Over MCP, the file system root, the home folder and those above it, and Code-Ithax's data folder are
+    refused; a project folder under home still opens (security review, 2026-12)."""
+    from codeithax.mcp.server import agent_folder
+
+    user = tmp_path / "users" / "me"
+    (user / "proj").mkdir(parents=True)
+    data = tmp_path / "data"
+    (data / "workspaces").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(user))
+    monkeypatch.setenv("USERPROFILE", str(user))
+    monkeypatch.setenv("CODEITHAX_HOME", str(data))
+    given = {
+        "/": "/",
+        "~": "~",
+        "home-parent": str(user.parent),
+        "data": str(data),
+        "data-child": str(data / "workspaces"),
+    }[folder]
+    with pytest.raises(ToolError, match="bad_request"):
+        agent_folder(given)
+    with pytest.raises(ToolError, match="bad_request"):
+        LocalBackend(services)._ws(given)
+    assert agent_folder("~/proj") == (user / "proj").resolve()
+    assert LocalBackend(services)._ws("~/proj")

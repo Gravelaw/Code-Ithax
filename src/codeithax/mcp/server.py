@@ -48,6 +48,22 @@ def only_workspace(workspaces: list[dict[str, Any]]) -> str:
     raise ToolError(f"bad_request: {len(workspaces)} workspaces are open; give workspace, one of: {listed}")
 
 
+def agent_folder(workspace: str) -> Path:
+    """The folder an agent asks to open, refused when it is the file system root, the home folder or one
+    above it, or Code-Ithax's own data folder: none is a project, and indexing one reads far more than the
+    agent asked for (security review, 2026-12)."""
+    from codeithax.core.paths import home
+
+    folder = Path(workspace).expanduser().resolve()
+    data = home().resolve()
+    user = Path.home().resolve()
+    if folder == Path(folder.anchor) or folder == user or folder in user.parents:
+        raise ToolError(f"bad_request: {folder} is not a project folder; give the project's own folder")
+    if folder == data or data in folder.parents:
+        raise ToolError("bad_request: Code-Ithax's data folder cannot be opened as a workspace")
+    return folder
+
+
 class LocalBackend:
     def __init__(self, services: Services) -> None:
         self.s = services
@@ -56,7 +72,7 @@ class LocalBackend:
         if not workspace:
             return only_workspace(self.s.list_workspaces())
         if workspace.startswith(("/", "~")) or (len(workspace) > 2 and workspace[1] == ":"):
-            return str(self.s.open_workspace(Path(workspace).expanduser())["id"])
+            return str(self.s.open_workspace(agent_folder(workspace))["id"])
         return workspace
 
     async def call(self, method: str, **params: Any) -> Any:
@@ -174,7 +190,7 @@ class RemoteBackend:
         if workspace in self._ids:
             return self._ids[workspace]
         if workspace.startswith(("/", "~")) or (len(workspace) > 2 and workspace[1] == ":"):
-            r = await self.client.post("/api/v1/ws", json={"root": str(Path(workspace).expanduser())})
+            r = await self.client.post("/api/v1/ws", json={"root": str(agent_folder(workspace))})
             self._raise(r)
             self._ids[workspace] = str(r.json()["id"])
             return self._ids[workspace]
