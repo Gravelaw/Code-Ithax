@@ -264,6 +264,76 @@
         },
         "type": "object"
       },
+      "AgentSaveSummary": {
+        "properties": {
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "markdown": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "markdown"
+        ],
+        "type": "object"
+      },
+      "AgentSummaryOut": {
+        "properties": {
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "enum": [
+              "saved",
+              "pending"
+            ],
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SummaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
       "ApprovalOut": {
         "properties": {
           "arguments": {
@@ -4079,6 +4149,466 @@
           "root",
           "kind",
           "langs"
+        ],
+        "type": "object"
+      },
+      "SummariesOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SummaryOut"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "SummaryAccept": {
+        "additionalProperties": false,
+        "properties": {
+          "force": {
+            "default": false,
+            "type": "boolean"
+          },
+          "markdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "SummaryContextOut": {
+        "properties": {
+          "doc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "doc_is_link": {
+            "type": "boolean"
+          },
+          "doc_path": {
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/SummaryFileOut"
+            },
+            "type": "array"
+          },
+          "files_total": {
+            "type": "integer"
+          },
+          "key_symbols": {
+            "items": {
+              "$ref": "#/components/schemas/SummaryKeySymbolOut"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "module",
+              "readme"
+            ],
+            "type": "string"
+          },
+          "outline_truncated": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "relationships": {
+            "$ref": "#/components/schemas/SummaryRelationsOut"
+          },
+          "source_hash": {
+            "type": "string"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/SummaryStatsOut"
+          },
+          "tests": {
+            "$ref": "#/components/schemas/TestSummaryOut"
+          }
+        },
+        "required": [
+          "path",
+          "kind",
+          "doc_path",
+          "doc",
+          "doc_is_link",
+          "files",
+          "files_total",
+          "outline_truncated",
+          "key_symbols",
+          "relationships",
+          "tests",
+          "stats",
+          "source_hash"
+        ],
+        "type": "object"
+      },
+      "SummaryFileOut": {
+        "properties": {
+          "code_lines": {
+            "type": "integer"
+          },
+          "lang": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "symbols": {
+            "items": {
+              "$ref": "#/components/schemas/SummaryOutlineSymbolOut"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "lang",
+          "code_lines",
+          "symbols"
+        ],
+        "type": "object"
+      },
+      "SummaryFolderLinkOut": {
+        "properties": {
+          "folder": {
+            "type": "string"
+          },
+          "links": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "folder",
+          "links"
+        ],
+        "type": "object"
+      },
+      "SummaryKeySymbolOut": {
+        "properties": {
+          "docstring": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "signature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tests": {
+            "enum": [
+              "failing",
+              "passing",
+              "not_run",
+              "untested"
+            ],
+            "type": "string"
+          },
+          "uses": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "path",
+          "line",
+          "signature",
+          "docstring",
+          "uses",
+          "tests"
+        ],
+        "type": "object"
+      },
+      "SummaryOut": {
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "doc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "doc_changed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "doc_path": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "module",
+              "readme"
+            ],
+            "type": "string"
+          },
+          "markdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "route": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "accepted",
+              "discarded"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "kind",
+          "status",
+          "author",
+          "route",
+          "doc_path",
+          "created_at",
+          "decided_at",
+          "stale"
+        ],
+        "type": "object"
+      },
+      "SummaryOutlineSymbolOut": {
+        "properties": {
+          "doc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "signature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "line",
+          "signature",
+          "parent",
+          "doc"
+        ],
+        "type": "object"
+      },
+      "SummaryPairOut": {
+        "properties": {
+          "links": {
+            "type": "integer"
+          },
+          "source": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "target",
+          "links"
+        ],
+        "type": "object"
+      },
+      "SummaryRelationsOut": {
+        "properties": {
+          "inside": {
+            "items": {
+              "$ref": "#/components/schemas/SummaryPairOut"
+            },
+            "type": "array"
+          },
+          "used_by": {
+            "items": {
+              "$ref": "#/components/schemas/SummaryFolderLinkOut"
+            },
+            "type": "array"
+          },
+          "uses": {
+            "items": {
+              "$ref": "#/components/schemas/SummaryFolderLinkOut"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "inside",
+          "uses",
+          "used_by"
+        ],
+        "type": "object"
+      },
+      "SummaryStatsOut": {
+        "properties": {
+          "app": {
+            "$ref": "#/components/schemas/LineTotalsOut"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/StatsGroupOut"
+            },
+            "type": "array"
+          },
+          "languages": {
+            "items": {
+              "$ref": "#/components/schemas/LanguageShareOut"
+            },
+            "type": "array"
+          },
+          "symbol_kinds": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "tests": {
+            "$ref": "#/components/schemas/LineTotalsOut"
+          }
+        },
+        "required": [
+          "app",
+          "tests",
+          "languages",
+          "groups",
+          "symbol_kinds"
         ],
         "type": "object"
       },
@@ -9587,6 +10117,332 @@
           }
         },
         "summary": "Stats Trend"
+      }
+    },
+    "/api/v1/ws/{ws}/summaries": {
+      "get": {
+        "description": "Summary drafts and their outcomes, newest first, each with ``stale`` (DOC-05).",
+        "operationId": "list_summaries_api_v1_ws__ws__summaries_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummariesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Summaries"
+      }
+    },
+    "/api/v1/ws/{ws}/summaries/agent-save": {
+      "post": {
+        "description": "An agent's summary draft under the folder's agent policy (ADR-73): saved, refused (policy_denied,\nnot_approved), or pending until the user allows it; `codeithax mcp` sends save_summary here. A saved\ndraft is still written to the repository only when the user accepts it.",
+        "operationId": "agent_save_summary_api_v1_ws__ws__summaries_agent_save_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentSaveSummary"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Agent Save Summary"
+      }
+    },
+    "/api/v1/ws/{ws}/summaries/context": {
+      "get": {
+        "description": "What a summary of a folder (or the project, path '') is written from, read from the index:\noutline, most used symbols, links, tests, stats and the README it would replace (DOC-02).",
+        "operationId": "summary_context_api_v1_ws__ws__summaries_context_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryContextOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Summary Context"
+      }
+    },
+    "/api/v1/ws/{ws}/summaries/{summary_id}": {
+      "get": {
+        "description": "One summary with its markdown and the README as it is now, for review as a diff (DOC-03).",
+        "operationId": "get_summary_api_v1_ws__ws__summaries__summary_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "summary_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Summary"
+      }
+    },
+    "/api/v1/ws/{ws}/summaries/{summary_id}/accept": {
+      "post": {
+        "description": "Write a draft, or the user's edit of it, to its README and mark it accepted (DOC-03); conflict\nwhen the README changed since the draft was saved, unless ``force``.",
+        "operationId": "accept_summary_api_v1_ws__ws__summaries__summary_id__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "summary_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SummaryAccept"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Accept Summary"
+      }
+    },
+    "/api/v1/ws/{ws}/summaries/{summary_id}/discard": {
+      "post": {
+        "description": "Mark a draft discarded; nothing is written.",
+        "operationId": "discard_summary_api_v1_ws__ws__summaries__summary_id__discard_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "summary_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Discard Summary"
       }
     },
     "/api/v1/ws/{ws}/symbol": {

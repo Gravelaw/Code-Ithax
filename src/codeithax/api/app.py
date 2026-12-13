@@ -22,7 +22,7 @@ from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.routing import APIRoute
 from mcp.server.transport_security import TransportSecuritySettings
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from starlette.routing import Match
 
 from codeithax.api import models as m
@@ -144,6 +144,18 @@ class AgentRunBlock(BaseModel):
     timeout_s: float | None = None
     max_rss_mb: int | None = None
     approval_id: str | None = None
+
+
+class AgentSaveSummary(BaseModel):
+    path: str
+    markdown: str
+    approval_id: str | None = None
+
+
+class SummaryAccept(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    markdown: str | None = None  # the user's edit of the draft; None: the draft as saved
+    force: bool = False  # write even though the doc changed since the draft was saved
 
 
 class AgentAddNote(BaseModel):
@@ -351,6 +363,43 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         (policy_denied, not_approved), or pending until the user allows it; `codeithax mcp` sends add_note
         here."""
         return await call(services.agent_add_note, ws, body.symbol_id, body.body, body.tags, body.approval_id)
+
+    @app.post(
+        "/api/v1/ws/{ws}/summaries/agent-save", response_model=m.AgentSummaryOut, response_model_exclude_none=True
+    )
+    async def agent_save_summary(ws: str, body: AgentSaveSummary) -> dict[str, Any]:
+        """An agent's summary draft under the folder's agent policy (ADR-73): saved, refused (policy_denied,
+        not_approved), or pending until the user allows it; `codeithax mcp` sends save_summary here. A saved
+        draft is still written to the repository only when the user accepts it."""
+        return await call(services.agent_save_summary, ws, body.path, body.markdown, body.approval_id)
+
+    @app.get("/api/v1/ws/{ws}/summaries/context", response_model=m.SummaryContextOut)
+    async def summary_context(ws: str, path: str = "") -> dict[str, Any]:
+        """What a summary of a folder (or the project, path '') is written from, read from the index:
+        outline, most used symbols, links, tests, stats and the README it would replace (DOC-02)."""
+        return await call(services.summary_context, ws, path)
+
+    @app.get("/api/v1/ws/{ws}/summaries", response_model=m.SummariesOut)
+    async def list_summaries(ws: str, path: str | None = None, status: str = "", limit: int = 100) -> dict[str, Any]:
+        """Summary drafts and their outcomes, newest first, each with ``stale`` (DOC-05)."""
+        return await call(services.list_summaries, ws, path, status, limit)
+
+    @app.get("/api/v1/ws/{ws}/summaries/{summary_id}", response_model=m.SummaryOut)
+    async def get_summary(ws: str, summary_id: str) -> dict[str, Any]:
+        """One summary with its markdown and the README as it is now, for review as a diff (DOC-03)."""
+        return await call(services.get_summary, ws, summary_id)
+
+    @app.post("/api/v1/ws/{ws}/summaries/{summary_id}/accept", response_model=m.SummaryOut)
+    async def accept_summary(ws: str, summary_id: str, body: SummaryAccept | None = None) -> dict[str, Any]:
+        """Write a draft, or the user's edit of it, to its README and mark it accepted (DOC-03); conflict
+        when the README changed since the draft was saved, unless ``force``."""
+        b = body or SummaryAccept()
+        return await call(services.accept_summary, ws, summary_id, b.markdown, b.force)
+
+    @app.post("/api/v1/ws/{ws}/summaries/{summary_id}/discard", response_model=m.SummaryOut)
+    async def discard_summary(ws: str, summary_id: str) -> dict[str, Any]:
+        """Mark a draft discarded; nothing is written."""
+        return await call(services.discard_summary, ws, summary_id)
 
     @app.get("/api/v1/ws/{ws}/approvals", response_model=m.ApprovalsOut)
     async def list_approvals(ws: str, state: str | None = None, limit: int = 100) -> dict[str, Any]:

@@ -2755,6 +2755,53 @@ an object handed to a framework (a test reporter's `onTestResult`).
   instead of moving it to the header. With this, C++ calls are checked by clangd on demand, and the
   scip-clang indexer stays left out (ADR-70).
 
+## ADR-73 A summary is written from the index's facts, stored as a draft and written to a README only when accepted
+
+- Status: accepted (2026-12-13). Implements DOC-02, DOC-03, DOC-05 and DOC-06 (UC-14) and the
+  Architecture's "LLM features (on request)" steps 1, 3 and 4; the provider adapter and generation job
+  (DOC-01, DOC-04, DOC-07, step 2) come next and store their drafts the same way.
+- Problem: a README written by an LLM is only as good as what it is told, and it must never land in the
+  repository unseen. An agent can already write the text with its own model, but it needs the same
+  facts the UI would give a provider, and its draft is the user's data, like a note. The user must be
+  able to compare the draft with the README it replaces, and to know when the code has moved on.
+- Decision:
+  - A summary is of a folder (kind `module`, written to `<folder>/README.md`) or of the project (path
+    `''`, kind `readme`, written to `README.md`); not of one file. The path is relative to the root,
+    with no `.`, `..` or backslash, and must hold indexed files.
+  - The context (`GET /ws/{ws}/summaries/context?path=`, MCP `get_summary_context`, no approval) is read
+    from the index only, in one snapshot, and bounded: the folder's application files (no test or
+    generated files, at most 200) with their top-level symbols and the members of top-level classes,
+    with signatures and first docstring lines (at most 600); the 25 symbols that application code in
+    other files uses most (calls, reads, imports, references and bases; tests don't count), with their
+    docstrings (800 characters) and test status as the Tests filter gives it; links at medium
+    confidence or above between its parts (sub-folders or files one level down), to folders outside
+    it and from them (test files left out), 20 each; test stats as `GET /tests/summary`; line stats as
+    `GET /stats` by folder without tests; the README as it is (64,000 characters), or `doc_is_link` when it or a folder on the way to it is a link, which is not followed; and `source_hash`.
+  - `source_hash` is one SHA-256 over the ids and body hashes of the application symbols under the
+    folder. A summary stores it when saved; it is `stale` when the hash changes (a symbol added,
+    removed or with a changed body; tests and generated files don't count). It is never regenerated
+    by itself.
+  - Drafts live in state.db `summaries` (state.db v16 adds `author` and `doc_hash`, the SHA-256 of the
+    README when the draft was saved). MCP `save_summary` (`POST /summaries/agent-save` for the stdio
+    proxy) is gated like `add_note`: a new tool `save_summary` in the agent policy, `ask` by default,
+    the approval naming the exact path and Markdown (at most 200,000 characters). A saved draft is
+    authored by the agent's client, route `agent`.
+  - Review: `GET /summaries?path=&status=` lists them newest first with `stale`; `GET /summaries/{id}`
+    adds the Markdown, the README as it is now (for the diff) and `doc_changed`. `POST
+    /summaries/{id}/accept` (body `markdown` for the user's edit, `force`) writes the README and marks
+    the draft accepted; it is refused with `conflict` when the README changed since the draft was saved
+    (unless `force`), when the draft was already decided, or when the README or any folder on the way to
+    it is a link. The file is written whole through a new temporary file and a rename, so a link put
+    there is replaced, never written through; it keeps the replaced README's permission bits (a new one gets 0o666 less the umask). An agent's save through a link is refused before the user is asked. `POST /summaries/{id}/discard` writes nothing. Accept and
+    discard take one lock, so only one decides a draft. Each save, accept and discard publishes
+    `summary.updated`.
+- Consequences: an agent can write a README now, with the user's review, and the UI can show any draft
+  as a diff against the README. Accepting needs no trust: it writes a file the user saw and runs
+  nothing. Ruled out, for now: summaries of a single file or symbol (the table's `symbol` kind stays
+  unused), writing anywhere but `README.md`, source excerpts in the context (the provider adapter
+  chooses what to send, DOC-04), regenerating stale summaries without being asked, and deleting
+  summaries over REST.
+
 ## ADR-74 Plain C files are read by the C++ adapter and indexed as C++
 
 - Status: accepted (2026-12-13, owner's choice in the NumPy journey thread). Extends ADR-29 (IDX-02,
