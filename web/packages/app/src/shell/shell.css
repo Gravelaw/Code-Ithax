@@ -141,6 +141,30 @@
 .cx-nav-item[aria-current="page"] {
   font-weight: 500;
 }
+.cx-nav-group + .cx-nav-group {
+  margin-top: var(--space-3);
+}
+.cx-nav-links {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.cx-nav-fold {
+  display: inline-flex;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.cx-nav-fold:hover {
+  color: var(--text);
+}
+.cx-nav-fold:disabled {
+  cursor: default;
+}
 .cx-rail {
   margin-top: var(--space-4);
   border-top: 1px solid var(--soft);
@@ -326,6 +350,14 @@
   }
   .cx-nav {
     flex-direction: row;
+    flex-wrap: wrap;
+  }
+  .cx-nav-group,
+  .cx-nav-links {
+    display: contents;
+  }
+  .cx-nav-group .cx-rail-heading:not(:has(button)) {
+    display: none;
   }
   .cx-inspector-edge,
   .cx-inspector-widen {
@@ -578,4 +610,7 @@ label.cx-field-label {
   display: inline-flex;
   flex-direction: column;
   gap: var(--space-1);
+}
+.cx-nav-links[hidden] {
+  display: none;
 }
