@@ -14,6 +14,7 @@ import { SyntaxText } from "../Syntax.tsx";
 import { StyleLabel, StylePanel, useNodeStyles } from "../styles/NodeStyles.tsx";
 import { highlight, langOf, type Tok } from "../syntax.ts";
 import { StatusDot, testName } from "../Tests.tsx";
+import { CallSuggestions } from "./CallSuggestions.tsx";
 import { CallTree } from "./CallTree.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
 import { disputedParam, type Filters, isNarrowed, passes, showsSymbol } from "./FocusFilters.tsx";
@@ -589,6 +590,7 @@ export function SymbolInspector({
         <TabPanel id="relations">
           <LspCheck key={`lsp-${s.id}`} ws={ws} id={s.id} path={s.path} />
           <Relations key={s.id} detail={s} filters={filters} onSelect={onSelect} />
+          <CallSuggestions key={`suggest-${s.id}`} ws={ws} id={s.id} onSelect={onSelect} />
         </TabPanel>
       </Tabs>
     </div>

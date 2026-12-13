@@ -316,6 +316,32 @@ describe("job end", () => {
     });
     expect([stale(e1), stale(e2)]).toEqual([false, true]);
   });
+
+  it("reads a symbol's suggested call targets again when the model answers (TRACE-09)", () => {
+    const client = new QueryClient();
+    const a = ["call-suggestions", "w1", "py:a.py:f"];
+    const b = ["call-suggestions", "w1", "py:a.py:g"];
+    const edges = ["symbol", "w1", "py:a.py:f", false];
+    for (const k of [a, b, edges]) client.setQueryData(k, {});
+    const stale = (k: unknown[]) => client.getQueryState(k)?.isInvalidated;
+    applyEvent(client, {
+      seq: 1,
+      at: "2026-12-13T00:00:00Z",
+      type: "calls.suggested",
+      workspace: "w1",
+      data: { symbol: "py:a.py:f", batch: "b1" },
+    });
+    // Suggestions change no edge.
+    expect([stale(a), stale(b), stale(edges)]).toEqual([true, false, false]);
+    applyEvent(client, {
+      seq: 2,
+      at: "2026-12-13T00:00:00Z",
+      type: "job.done",
+      workspace: "w1",
+      data: { id: "s1", type: "suggest_calls" },
+    });
+    expect([stale(b), stale(edges)]).toEqual([true, false]);
+  });
 });
 
 describe("test results", () => {
