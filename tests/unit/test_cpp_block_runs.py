@@ -253,9 +253,13 @@ def test_cpp_raises_crashes_limits_and_refusals(project: Path, services: Service
     if sys.platform == "win32":  # ADR-68: no sanitized run on Windows
         assert "sanitized" not in crashed, crashed
     assert crashed.get("sanitized") or sys.platform != "linux", crashed  # GCC and Clang there carry the runtimes
-    if crashed.get("sanitized"):  # ADR-68: the sanitizers' report is the error (UBSan sees the null load first)
+    if crashed.get("sanitized"):  # ADR-68: the sanitizers' report is the error
         err = crashed["error"]
-        assert err["type"] == "UndefinedBehaviorSanitizer: load of null pointer of type 'volatile int'", err
+        ubsan = "UndefinedBehaviorSanitizer: load of null pointer of type 'volatile int'"
+        if sys.platform == "linux":  # GCC and LLVM Clang: UBSan sees the null load first
+            assert err["type"] == ubsan, err
+        else:  # Apple Clang leaves the null load to ASan, which reports the fault
+            assert err["type"] in (ubsan, "AddressSanitizer: SEGV"), err
         assert err["phase"] == "call", err
         assert "shop.cpp" in err["traceback"] and err.get("error_id"), err
         frames = services.get_error(wid, err["error_id"])["frames"]
@@ -619,6 +623,33 @@ def test_sanitizer_reports_lose_the_stub_frames_and_a_failed_sanitized_build_kee
     kept = cpp_blocks._without_stub_frames(report, folder)
     assert "stub.cpp" not in kept and "codeithax_block.hpp" not in kept
     assert "/p/src/a.cpp:3" in kept and "libc-start.c" in kept and kept.startswith("src/a.cpp:3:5: runtime error")
+    # PR 302: Apple's atos prints a frame's file without its folder, so the stub's frames go by function;
+    # the block's own main (renamed) and a user function that merely mentions main stay
+    apple = (
+        "==1==ERROR: AddressSanitizer: SEGV on unknown address 0x000000000000\n"
+        "    #0 0x100a in crash() shop.cpp:58\n"
+        "    #1 0x100b in codeithax_block_user_main() shop.cpp:70\n"
+        "    #2 0x100c in mainline(int) shop.cpp:80\n"
+        "    #3 0x100d in auto codeithax_block_call(char const*&) stub.cpp:8\n"
+        "    #4 0x100e in shop::codeithax_block_call(char const*&) stub.cpp:8\n"
+        "    #5 0x100f in codeithax_block::Answer::returned(int) codeithax_block.hpp:127\n"
+        "    #6 0x1010 in main stub.cpp:12\n"
+        "    #7 0x1011 in main+0x40 (a.out:arm64+0x1)\n"
+        "    #8 0x1012 in start+0x1b4c (dyld:arm64e+0xfffffffffff3a)\n"
+    )
+    kept = cpp_blocks._without_stub_frames(apple, folder)
+    assert "crash() shop.cpp:58" in kept and "codeithax_block_user_main" in kept and "mainline" in kept, kept
+    assert (
+        "stub.cpp" not in kept
+        and "codeithax_block.hpp" not in kept
+        and "in main " not in kept
+        and "in main+" not in kept
+    ), kept
+    assert "start+0x1b4c" in kept, kept
+    linked = tmp_path / "link"
+    linked.symlink_to(tmp_path, target_is_directory=True)
+    via = f"    #0 0x1 in helper() {tmp_path / 'codeithax-cppblock-x' / 'extra.cpp'}:3\n"
+    assert cpp_blocks._without_stub_frames(via, linked / "codeithax-cppblock-x") == ""  # /var vs /private/var
 
     from codeithax.services import blocks as blocks_service
 
