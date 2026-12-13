@@ -197,6 +197,22 @@ def test_code_that_names_a_secret_word_is_not_redacted(code: str) -> None:
     assert redact(code) == code  # PR 301 review: calls, subscripts, types and plain numbers are code
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        "DB_PASSWORD=Xk9(aB3!qZ",
+        "PASSWORD=[s3cr3tPass]",
+        "secret: abc[def]ghij",
+        "export TOKEN=tok(en)value123",
+        "API_KEY=12345678901234",
+    ],
+)
+def test_a_secret_with_brackets_or_digits_is_still_redacted(line: str) -> None:
+    from codeithax.core.logging import redact
+
+    assert redact(line).endswith("[redacted]")  # PR 306 review
+
+
 def test_a_quoted_number_or_call_is_still_taken_for_a_secret() -> None:
     from codeithax.core.logging import redact
 

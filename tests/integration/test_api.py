@@ -110,6 +110,7 @@ def test_no_page_may_frame_ours(services: Services, tmp_path: Path) -> None:
     assert [r.status_code for r in responses] == [401, 303, 200, 403, 200]
     for r in responses:
         assert r.headers["x-frame-options"] == "DENY"
+        assert r.headers["x-content-type-options"] == "nosniff"
         assert r.headers["content-security-policy"] == "frame-ancestors 'none'"
 
 
