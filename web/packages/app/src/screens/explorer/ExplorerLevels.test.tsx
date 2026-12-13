@@ -10,6 +10,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../../App.tsx";
+import { filter } from "./filterBar.ts";
 
 const ID = "py:billing/invoice.py:compute_total";
 const edge = (name: string, path: string, kind: string, line: number | null, args: string | null, over = {}) => ({
@@ -227,17 +228,21 @@ describe("Explorer zoom levels", () => {
     expect(screen.getByRole("region", { name: "Function level" })).toBeTruthy();
   });
 
-  it("steps out to File and Project with − and the keys, and back in with +", async () => {
+  it("steps out to File and Project with the − key, and back in with +", async () => {
     const user = userEvent.setup();
     const { requests } = setup(`/explorer?symbol=${encodeURIComponent(ID)}`);
     await screen.findByRole("region", { name: "Function level" });
-    expect(screen.getByRole("button", { name: "Zoom in" }).hasAttribute("disabled")).toBe(true);
-    await user.click(screen.getByRole("button", { name: "Zoom out" }));
-    expect(await screen.findByRole("region", { name: "Focus" })).toBeTruthy();
+    // The toolbar has no − and + buttons: the zoom level control and the keys do the same.
+    expect(screen.queryByRole("button", { name: /^Zoom/ })).toBeNull();
     await user.click(document.body);
+    await user.keyboard("+"); // already the closest level: it stays
+    expect(screen.getByRole("radio", { name: "Function" }).getAttribute("aria-checked")).toBe("true");
+    await user.keyboard("-");
+    expect(await screen.findByRole("region", { name: "Focus" })).toBeTruthy();
     await user.keyboard("-");
     const project = await screen.findByRole("region", { name: "Project level" });
-    expect(screen.getByRole("button", { name: "Zoom out" }).hasAttribute("disabled")).toBe(true);
+    await user.keyboard("-"); // the farthest level: it stays
+    expect(screen.getByRole("region", { name: "Project level" })).toBeTruthy();
     // The files of the symbol's folder, its own marked, with the number of uses on each edge.
     const modules = requests.filter((u) => u.pathname.endsWith("/graph/modules")).at(-1);
     expect(modules?.searchParams.get("prefix")).toBe("billing");
@@ -320,7 +325,7 @@ describe("Explorer code view and inspector sections", () => {
     const user = userEvent.setup();
     const { history } = setup(`/explorer?symbol=${encodeURIComponent(ID)}&zoom=file`);
     await screen.findByRole("region", { name: "Focus" });
-    await user.click(screen.getByRole("button", { name: "Zoom out" }));
+    await user.click(screen.getByRole("radio", { name: "Project" }));
     await screen.findByRole("region", { name: "Project level" });
     history.push(`/explorer?symbol=${encodeURIComponent("py:billing/tax.py:tax_for")}`);
     await waitFor(() => expect(history.location.search).toContain("tax_for"));
@@ -395,7 +400,7 @@ describe("Explorer code view and inspector sections", () => {
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     const tab = () => within(inspector).getByRole("tab", { name: "Relations" });
     await waitFor(() => expect(tab().textContent).toBe("Relations16"));
-    await user.click(screen.getByRole("button", { name: /^Confidence/ }));
+    await user.click(await filter(user, /^Confidence/));
     await user.click(screen.getByRole("radio", { name: "High only" }));
     await user.keyboard("{Escape}"); // close the filter's popover, which hides the rest of the page
     await waitFor(() => expect(tab().textContent).toBe("Relations15")); // the low guess is left out

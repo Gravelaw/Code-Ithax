@@ -472,11 +472,7 @@
   gap: var(--space-3);
   margin: var(--space-3) 0;
 }
-.cx-zoom {
-  display: inline-flex;
-  gap: var(--space-1);
-}
-.cx-legend-toggle {
+.cx-filters-toggle {
   margin-left: auto;
 }
 .cx-edge-legend {
