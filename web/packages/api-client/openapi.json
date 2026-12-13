@@ -710,6 +710,9 @@
           },
           "truncated": {
             "type": "boolean"
+          },
+          "unfollowed": {
+            "type": "integer"
           }
         },
         "required": [
@@ -718,7 +721,8 @@
           "depth",
           "nodes",
           "edges",
-          "truncated"
+          "truncated",
+          "unfollowed"
         ],
         "type": "object"
       },
@@ -2524,6 +2528,9 @@
           "truncated": {
             "type": "boolean"
           },
+          "unfollowed": {
+            "type": "integer"
+          },
           "unindexed": {
             "items": {
               "type": "string"
@@ -2545,7 +2552,8 @@
           "affected",
           "flows",
           "tests",
-          "truncated"
+          "truncated",
+          "unfollowed"
         ],
         "type": "object"
       },
@@ -4292,6 +4300,9 @@
           },
           "start_line": {
             "type": "integer"
+          },
+          "unfollowed": {
+            "$ref": "#/components/schemas/UnfollowedOut"
           }
         },
         "required": [
@@ -4309,7 +4320,8 @@
           "is_test",
           "children",
           "callers",
-          "callees"
+          "callees",
+          "unfollowed"
         ],
         "type": "object"
       },
@@ -5140,6 +5152,21 @@
           "total",
           "truncated",
           "items"
+        ],
+        "type": "object"
+      },
+      "UnfollowedOut": {
+        "properties": {
+          "calls_in": {
+            "type": "integer"
+          },
+          "calls_out": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls_in",
+          "calls_out"
         ],
         "type": "object"
       },
@@ -8920,6 +8947,63 @@
           }
         },
         "summary": "Precise"
+      }
+    },
+    "/api/v1/ws/{ws}/precise/lsp": {
+      "post": {
+        "description": "Ask the language server (pyright, typescript-language-server, clangd) where the calls and reads\ninside one symbol go, and upgrade or dispute those edges, as an ``lsp`` job (ADR-72; trusted\nworkspaces only).",
+        "operationId": "precise_lsp_api_v1_ws__ws__precise_lsp_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "started_by",
+            "required": false,
+            "schema": {
+              "default": "user",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Precise Lsp"
       }
     },
     "/api/v1/ws/{ws}/precise/scip": {

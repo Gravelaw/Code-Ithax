@@ -77,6 +77,17 @@ export function isNarrowed(f: Filters): boolean {
   );
 }
 
+/** How many of the five filters narrow the view, for the Explorer toolbar's Filters button. */
+export function narrowedCount(f: Filters): number {
+  return [
+    f.kinds.length < ALL_KINDS.length,
+    f.minConfidence !== "low",
+    f.symbols.length < ALL_SYMBOLS.length,
+    f.hideLangs.length > 0,
+    testsNarrowed(f),
+  ].filter(Boolean).length;
+}
+
 /** Whether the Tests filter hides any state. */
 export function testsNarrowed(f: Filters): boolean {
   return f.tests.length < ALL_TESTS.length;

@@ -16,6 +16,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../App.tsx";
+import { filter } from "./filterBar.ts";
 
 const sym = (name: string, kind = "function") => ({
   id: `py:app/area.py:${name}`,
@@ -792,7 +793,7 @@ describe("explorer", () => {
         "500",
       ]),
     );
-    expect(await screen.findByText("3 files indexed · Ctrl K for commands")).toBeTruthy();
+    expect(await screen.findByText("3 files indexed")).toBeTruthy();
   });
 
   it("deep links to a symbol", async () => {
@@ -1176,7 +1177,7 @@ describe("explorer", () => {
     await waitFor(() =>
       expect(within(row("app/")).getByRole("img").getAttribute("aria-label")).toBe("3 open notes, 1 needing review"),
     );
-    await user.click(await screen.findByRole("button", { name: /^Language/ }));
+    await user.click(await filter(user, /^Language/));
     await user.click(screen.getByRole("checkbox", { name: "ts · 2 files" }));
     await user.keyboard("{Escape}");
     await waitFor(() =>
@@ -1433,7 +1434,7 @@ describe("call tree", () => {
     expect(within(inspector).getByText(/cut off here/)).toBeTruthy();
     await user.selectOptions(within(inspector).getByLabelText("Depth"), "4");
     // The confidence floor comes from the filter bar, shared with the graph and the other lists.
-    await user.click(screen.getByRole("button", { name: /^Confidence/ }));
+    await user.click(await filter(user, /^Confidence/));
     await user.click(screen.getByRole("radio", { name: "High only" }));
     await user.keyboard("{Escape}");
     await user.click(within(inspector).getByRole("radio", { name: "Callees" }));
@@ -1452,7 +1453,7 @@ describe("call tree", () => {
     const user = userEvent.setup();
     const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await user.click(await screen.findByRole("button", { name: /^Edges/ }));
+    await user.click(await filter(user, /^Edges/));
     await user.click(screen.getByRole("checkbox", { name: /Calls/ }));
     await user.keyboard("{Escape}");
     await user.click(await within(inspector).findByRole("tab", { name: "Call tree" }));
@@ -1468,13 +1469,13 @@ describe("filter bar over the inspector lists", () => {
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await user.click(await within(inspector).findByRole("tab", { name: "Relations" }));
     expect(within(inspector).getByRole("region", { name: "Called by" })).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: /^Confidence/ }));
+    await user.click(await filter(user, /^Confidence/));
     await user.click(screen.getByRole("radio", { name: "High only" }));
     await user.keyboard("{Escape}");
     // run calls total_area with low confidence: it leaves; the high call out stays.
     expect(within(inspector).queryByRole("region", { name: "Called by" })).toBeNull();
     expect(within(inspector).getByRole("region", { name: "Calls" })).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: /^Edges/ }));
+    await user.click(await filter(user, /^Edges/));
     for (const name of ["Calls", "Reads", "Writes", "References", "Tests", "Inherits"])
       await user.click(screen.getByRole("checkbox", { name: new RegExp(name) }));
     // The last kind cannot be unchecked: a graph of nothing is not a filter.
@@ -1493,7 +1494,7 @@ describe("filter bar over the inspector lists", () => {
     await user.click(await within(inspector).findByRole("tab", { name: "References" }));
     expect(await within(inspector).findByText("3 uses")).toBeTruthy();
     const lastRefs = () => requests.filter((u) => u.pathname.endsWith("/references")).at(-1);
-    await user.click(screen.getByRole("button", { name: /^Edges/ }));
+    await user.click(await filter(user, /^Edges/));
     await user.click(screen.getByRole("checkbox", { name: /Reads/ }));
     await user.keyboard("{Escape}");
     // The server pages by kind, so the count and the pages hold only the kinds still picked.
@@ -1503,12 +1504,12 @@ describe("filter bar over the inspector lists", () => {
     expect(lastRefs()?.searchParams.get("kinds")).toBe(
       "calls,writes,references,tests,covers,inherits,overrides,imports",
     );
-    await user.click(screen.getByRole("button", { name: /^Confidence/ }));
+    await user.click(await filter(user, /^Confidence/));
     await user.click(screen.getByRole("radio", { name: "Medium or high" }));
     await waitFor(() => expect(lastRefs()?.searchParams.get("min_confidence")).toBe("medium"));
     await user.keyboard("{Escape}");
     // Leave only Imports: no use is of that kind, so the tab says the filters left nothing.
-    await user.click(screen.getByRole("button", { name: /^Edges/ }));
+    await user.click(await filter(user, /^Edges/));
     for (const name of ["Calls", "Writes", "References", "Tests", "Inherits"])
       await user.click(screen.getByRole("checkbox", { name: new RegExp(name) }));
     await user.keyboard("{Escape}");
@@ -1523,7 +1524,7 @@ describe("filter bar: symbols and language over the inspector lists", () => {
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await user.click(await within(inspector).findByRole("tab", { name: "Relations" }));
     expect(within(inspector).getByRole("region", { name: "Calls" })).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: /^Symbols/ }));
+    await user.click(await filter(user, /^Symbols/));
     await user.click(screen.getByRole("checkbox", { name: "Methods" }));
     await user.keyboard("{Escape}");
     // area is a method: the call out to it leaves; run, a function, still calls in.
@@ -1543,12 +1544,12 @@ describe("filter bar: symbols and language over the inspector lists", () => {
     expect(within(inspector).queryByText("report")).toBeNull();
     expect(within(inspector).getByText("2 calls are hidden by the Symbols, Language or Tests filter.")).toBeTruthy();
     expect(within(inspector).queryByText(/low · Jedi/)).toBeNull();
-    await user.click(screen.getByRole("button", { name: /^Symbols/ }));
+    await user.click(await filter(user, /^Symbols/));
     await user.click(screen.getByRole("checkbox", { name: "Functions" }));
     await user.keyboard("{Escape}");
     expect(await within(inspector).findByText(/No calls match these filters/)).toBeTruthy();
     // Language: hiding py sends the languages left, and empties Relations.
-    await user.click(screen.getByRole("button", { name: /^Language/ }));
+    await user.click(await filter(user, /^Language/));
     await user.click(screen.getByRole("checkbox", { name: "py · 1 file" }));
     await user.keyboard("{Escape}");
     await user.click(within(inspector).getByRole("tab", { name: "References" }));
@@ -1566,7 +1567,7 @@ describe("filter bar: symbols, language and the F key", () => {
     expect(within(graph).getByRole("button", { name: /test_total/ })).toBeTruthy();
     // Nothing asks for test states until the Tests filter is on.
     expect(requests.some((u) => u.pathname.endsWith("/tests/status"))).toBe(false);
-    await user.click(screen.getByRole("button", { name: /^Tests/ }));
+    await user.click(await filter(user, /^Tests/));
     for (const state of ["Passing", "Not run", "Untested"])
       await user.click(screen.getByRole("checkbox", { name: state }));
     await user.keyboard("{Escape}");
@@ -1602,7 +1603,7 @@ describe("filter bar: symbols, language and the F key", () => {
     const user = userEvent.setup();
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file", { testStatus: 500 });
     await screen.findByRole("figure", { name: /Focus graph/ });
-    await user.click(screen.getByRole("button", { name: /^Tests/ }));
+    await user.click(await filter(user, /^Tests/));
     await user.click(screen.getByRole("checkbox", { name: "Passing" }));
     await user.keyboard("{Escape}");
     expect((await screen.findByRole("alert")).textContent).toMatch(/Could not load the test states/);
@@ -1613,7 +1614,9 @@ describe("filter bar: symbols, language and the F key", () => {
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file");
     const graph = await screen.findByRole("figure", { name: /Focus graph/ });
     expect(within(graph).getByRole("button", { name: /test_total/ })).toBeTruthy();
-    // F, typed outside a field, focuses the first filter.
+    // The bar hides behind the toolbar's Filters button; F, typed outside a field, opens it and focuses
+    // the first filter.
+    expect(screen.queryByRole("toolbar", { name: "Filters" })).toBeNull();
     (document.activeElement as HTMLElement | null)?.blur();
     await user.keyboard("f");
     expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Edges/ }));
@@ -1622,7 +1625,7 @@ describe("filter bar: symbols, language and the F key", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Confidence/ }));
     await user.keyboard("{ArrowLeft}");
     expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Edges/ }));
-    await user.click(screen.getByRole("button", { name: /^Symbols/ }));
+    await user.click(await filter(user, /^Symbols/));
     await user.click(screen.getByRole("checkbox", { name: "Tests" }));
     await user.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: /Symbols · 6 of 7/ })).toBeTruthy();
@@ -1631,11 +1634,18 @@ describe("filter bar: symbols, language and the F key", () => {
     ).toBeNull();
     expect(screen.getByText("1 linked symbol is hidden by the Symbols, Language or Tests filter.")).toBeTruthy();
     // Language lists only the languages present, with file counts; hiding py leaves only the focus.
-    await user.click(screen.getByRole("button", { name: /^Language/ }));
+    await user.click(await filter(user, /^Language/));
     expect(screen.getByRole("checkbox", { name: "ts · 2 files" })).toBeTruthy();
     await user.click(screen.getByRole("checkbox", { name: "py · 1 file" }));
     await user.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: /Language · 1 of 2/ })).toBeTruthy();
+    // The toolbar's Filters button hides the bar and still says how many filters are on.
+    const toggle = screen.getByRole("button", { name: /^Filters · 2 on/ });
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    await user.click(toggle);
+    expect(screen.queryByRole("toolbar", { name: "Filters" })).toBeNull();
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    await user.click(toggle);
     expect(screen.getByText(/No links match these filters/)).toBeTruthy();
     // The file tree hides the py file and its now empty folder, and says how many files it hid.
     const tree = screen.getByRole("treegrid", { name: "Files" });
@@ -1749,7 +1759,6 @@ describe("focus graph", () => {
     expect(await screen.findByRole("region", { name: "Where it is used" })).toBeTruthy();
     expect(screen.queryByRole("figure", { name: /Focus graph/ })).toBeNull();
     expect(screen.queryByRole("radiogroup", { name: "Zoom level" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Zoom in" }).hasAttribute("disabled")).toBe(true);
     await user.click(screen.getByRole("radio", { name: "Graph" }));
     expect(screen.queryByRole("region", { name: "Where it is used" })).toBeNull();
     expect(await screen.findByRole("figure", { name: /Focus graph/ })).toBeTruthy();
@@ -1762,7 +1771,7 @@ describe("focus graph", () => {
     const asked = (path: string) => requests.filter((u) => u.pathname.endsWith(path));
     expect(asked("/graph/focus").every((u) => !u.searchParams.has("include_disputed"))).toBe(true);
     expect(within(graph).queryByRole("button", { name: /guess in main.py/ })).toBeNull();
-    await user.click(screen.getByRole("button", { name: /^Confidence/ }));
+    await user.click(await filter(user, /^Confidence/));
     await user.click(screen.getByRole("checkbox", { name: /Show disputed calls/ }));
     await user.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: /^Confidence · with disputed/ })).toBeTruthy();
@@ -1792,7 +1801,7 @@ describe("focus graph", () => {
     expect(within(call).getByText(/low · name match · disputed/)).toBeTruthy();
     expect(asked("/symbol/calls").at(-1)?.searchParams.get("include_disputed")).toBe("true");
     // Every disputed call is low confidence, so a higher floor turns the toggle off in effect.
-    await user.click(screen.getByRole("button", { name: /^Confidence/ }));
+    await user.click(await filter(user, /^Confidence/));
     await user.click(screen.getByRole("radio", { name: "Medium or high" }));
     expect((screen.getByRole("checkbox", { name: /Show disputed calls/ }) as HTMLInputElement).disabled).toBe(true);
     await user.keyboard("{Escape}");
@@ -1810,7 +1819,7 @@ describe("focus graph", () => {
     const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file");
     await screen.findByRole("figure", { name: /Focus graph/ });
     await user.click(screen.getByRole("radio", { name: "2 steps" }));
-    await user.click(screen.getByRole("button", { name: /^Confidence/ }));
+    await user.click(await filter(user, /^Confidence/));
     await user.click(screen.getByRole("checkbox", { name: /Show disputed calls/ }));
     await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "Export" }));
@@ -1867,14 +1876,14 @@ describe("focus graph", () => {
 
     // Filters narrow the walk on the server, and say so in words.
     const lastFocus = () => requests.filter((u) => u.pathname.endsWith("/graph/focus")).at(-1);
-    await user.click(screen.getByRole("button", { name: /^Edges/ }));
+    await user.click(await filter(user, /^Edges/));
     await user.click(screen.getByRole("checkbox", { name: "Tests" }));
     await waitFor(() =>
       expect(lastFocus()?.searchParams.get("kinds")).toBe("calls,reads,writes,references,inherits,overrides,imports"),
     );
     await user.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: /Edges · 6 of 7/ })).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: /^Confidence/ }));
+    await user.click(await filter(user, /^Confidence/));
     await user.click(screen.getByRole("radio", { name: "High only" }));
     await waitFor(() => expect(lastFocus()?.searchParams.get("min_confidence")).toBe("high"));
     await user.keyboard("{Escape}");
@@ -1917,7 +1926,7 @@ describe("file tree under the Symbols filter", () => {
     const user = userEvent.setup();
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file");
     await screen.findByRole("figure", { name: /Focus graph/ });
-    await user.click(screen.getByRole("button", { name: /^Symbols/ }));
+    await user.click(await filter(user, /^Symbols/));
     await user.click(screen.getByRole("checkbox", { name: "Classes and types" }));
     await user.keyboard("{Escape}");
     const tree = screen.getByRole("treegrid", { name: "Files" });
@@ -1929,7 +1938,7 @@ describe("file tree under the Symbols filter", () => {
     expect(within(tree).queryByText("Shape")).toBeNull();
     expect(within(tree).getByText("1 symbol is hidden by the Symbols filter.")).toBeTruthy();
     // With functions, methods and classes all off, the file says why it shows nothing.
-    await user.click(screen.getByRole("button", { name: /^Symbols/ }));
+    await user.click(await filter(user, /^Symbols/));
     for (const name of ["Functions", "Methods"]) await user.click(screen.getByRole("checkbox", { name }));
     await user.keyboard("{Escape}");
     expect(
@@ -2092,6 +2101,7 @@ describe("pruneCalls", () => {
       nodes: [n("a", "function"), n("b", "method"), n("c", "function"), n("d", "function")],
       edges: [e("a", "b"), e("b", "c"), e("a", "d")],
       truncated: false,
+      unfollowed: 0,
     });
     expect(pruneCalls(tree, NO_FILTERS)).toEqual({ kept: tree, hidden: 0 });
     const { kept, hidden } = pruneCalls(tree, { ...NO_FILTERS, symbols: ["function"] });
@@ -2118,6 +2128,7 @@ describe("buildCallTree", () => {
       nodes: [n("a"), n("b")],
       edges: [e("a", "b"), e("b", "a")],
       truncated: false,
+      unfollowed: 0,
     });
     expect(tree[0]?.node.id).toBe("b");
     expect(tree[0]?.children[0]?.node.id).toBe("a");

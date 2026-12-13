@@ -233,7 +233,7 @@ describe("Reading mode", () => {
     expect(new URLSearchParams(history.location.search).get("symbol")).toBe(ID);
     cleanup();
     setup("/explorer");
-    await screen.findByRole("complementary", { name: "Inspector" });
+    await screen.findByRole("heading", { level: 1, name: "Explorer" });
     await user.keyboard("{Control>}k{/Control}");
     dialog = await screen.findByRole("dialog", { name: "Command palette" });
     await user.keyboard(">read");

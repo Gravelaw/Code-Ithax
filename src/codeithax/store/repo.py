@@ -369,6 +369,25 @@ def _peers(stored: Any) -> dict[str, bytes | None]:
     return dict.fromkeys(map(str, stored))
 
 
+# Type stubs: they describe code that lives elsewhere.
+# languages whose calls may reach each other's names, as the name tier binds them
+_LANG_FAMILY: dict[str, tuple[str, ...]] = {"js": ("js", "ts"), "ts": ("js", "ts")}
+_STUB_FILE = "(fp.s GLOB '*.pyi' OR fp.s GLOB '*.d.ts' OR fp.s GLOB '*.d.[mc]ts')"
+# A collision suffix at the end of the qualified name (`mean~2`): in a stub, an extra overload.
+_OVERLOAD_SUFFIX = "(q.s GLOB '*~[0-9]' OR q.s GLOB '*~[0-9][0-9]' OR q.s GLOB '*~[0-9][0-9][0-9]')"
+# Search ranking ahead of the text rank (Store.search_symbols). The four ? are the query, trimmed.
+_SEARCH_ORDER = (
+    "CASE WHEN n.s=? OR q.s=? THEN 0 WHEN n.s=? COLLATE NOCASE OR q.s=? COLLATE NOCASE THEN 1 ELSE 2 END, "
+    "(f.is_test_file OR f.is_generated OR sy.is_test OR " + _STUB_FILE + "), "
+    # nested: defined inside a class or function, not a module, notebook cell or namespace
+    "COALESCE((SELECT p.kind FROM idx.symbols p WHERE p.sid=sy.parent_sid) IN "
+    f"({int(SymbolKind.CLASS)}, {int(SymbolKind.STRUCT)}, {int(SymbolKind.FUNCTION)}, "
+    f"{int(SymbolKind.METHOD)}, {int(SymbolKind.TEST)}), 0), "
+    f"sy.kind IN ({int(SymbolKind.VARIABLE)}, {int(SymbolKind.CONSTANT)}, {int(SymbolKind.IMPORT)}, "
+    f"{int(SymbolKind.ATTRIBUTE)})"
+)
+
+
 class Store:
     """One workspace's stores. Thread-safe.
 
@@ -1676,7 +1695,15 @@ class Store:
         langs: Sequence[str] = (),
     ) -> list[SymbolRow]:
         """Full-text search over names, qualified names, signatures, docstrings and identifier parts.
-        A hit on the name ranks above one on a part of it, which ranks above the signature or docstring.
+
+        Ranked so the definition a reader most likely means comes first: a name or qualified name equal
+        to the query (same case, then any case), then code before tests, generated files and type stubs
+        (``.pyi``, ``.d.ts``), then top-level symbols before nested ones, definitions before
+        variables and constants, and last the text rank (a hit on the name above one on a part of it, above the
+        signature or docstring). In a type stub, extra overloads with a collision suffix (``mean~2``,
+        ``mean~3``) are left out: the first overload, which has none, stands for them all. Elsewhere a
+        suffixed symbol is a second definition (an ``else`` branch, a setter) and is kept, and so is
+        everything nested under one.
 
         ``kinds`` and ``langs`` narrow the hits; an empty sequence means no filter. The filters are
         applied before LIMIT/OFFSET, so a page is always full when enough symbols match.
@@ -1685,7 +1712,7 @@ class Store:
         if not terms:
             return []
         match = " ".join(f'"{t}"*' for t in terms)
-        where = " WHERE symbols_fts MATCH ?"
+        where = " WHERE symbols_fts MATCH ? AND NOT (" + _STUB_FILE + " AND " + _OVERLOAD_SUFFIX + ")"
         params: list[object] = [match]
         if kinds:
             where += f" AND sy.kind IN ({','.join('?' * len(kinds))})"
@@ -1697,8 +1724,10 @@ class Store:
             self._SYMBOL_SELECT
             + " JOIN idx.symbols_fts fts ON fts.rowid=sy.sid"
             + where
-            + " ORDER BY bm25(symbols_fts, 10.0, 5.0, 1.0, 1.0, 3.0) LIMIT ? OFFSET ?",
-            (*params, limit, offset),
+            + " ORDER BY "
+            + _SEARCH_ORDER
+            + ", bm25(symbols_fts, 10.0, 5.0, 1.0, 1.0, 3.0) LIMIT ? OFFSET ?",
+            (*params, *([query.strip()] * 4), limit, offset),
         )
         return [self._symbol(r) for r in rows]
 
@@ -3031,6 +3060,49 @@ class Store:
             (*params, limit, offset),
         )
         return [self._entry(r) for r in rows], counts
+
+    def unfollowed_calls(self, symbol_ids: Collection[str]) -> tuple[int, int]:
+        """Calls the index could not follow, for a graph that would otherwise read as complete:
+        ``(calls_in, calls_out)``. ``calls_in`` counts unbound calls anywhere in the symbols' languages
+        whose name is one of theirs (some of them may call these symbols); ``calls_out`` counts the
+        unbound calls the symbols make. A call to a library, or through a local binding, is not counted:
+        it was followed as far as the project goes."""
+        if not symbol_ids:
+            return 0, 0
+        mine = list(
+            self._read(
+                "SELECT sy.sid, sy.name_sid, f.lang FROM idx.symbols sy JOIN idx.strs si ON si.id=sy.sid "
+                "JOIN idx.files f ON f.id=sy.file_id WHERE si.s IN (SELECT value FROM json_each(?))",
+                (json.dumps(sorted(symbol_ids)),),
+            )
+        )
+        if not mine:
+            return 0, 0
+        langs: dict[int, set[str]] = {}  # name -> the languages whose unbound calls may reach it
+        for _sid, name, lang in mine:
+            langs.setdefault(int(name), set()).update(_LANG_FAMILY.get(str(lang), (str(lang),)))
+        unbound = "r.kind=? AND r.dst IS NULL AND r.how IS NULL"
+        # both counts start from the symbols' own index entries, so their cost follows the names and
+        # symbols asked about, not the number of unresolved refs in the whole index
+        calls_in = sum(
+            int(n)
+            for name, lang, n in self._read(
+                f"""SELECT r.name_sid, f.lang, COUNT(*) FROM idx.refs r INDEXED BY refs_name
+                    JOIN idx.files f ON f.id=r.file_id
+                    WHERE r.name_sid IN (SELECT value FROM json_each(?)) AND {unbound}
+                    GROUP BY r.name_sid, f.lang""",
+                (json.dumps(sorted(langs)), int(EdgeKind.CALLS)),
+            )
+            if str(lang) in langs.get(int(name), ())
+        )
+        row = _first(
+            self._read(
+                f"""SELECT COUNT(*) FROM idx.refs r INDEXED BY refs_src
+                    WHERE r.src IN (SELECT value FROM json_each(?)) AND {unbound}""",
+                (json.dumps(sorted({int(m[0]) for m in mine})), int(EdgeKind.CALLS)),
+            )
+        )
+        return calls_in, (int(row[0]) if row else 0)
 
     def entries_of(self, symbol_ids: Collection[str]) -> dict[str, list[dict[str, Any]]]:
         """Symbol ID -> the entry points it is, for those of ``symbol_ids`` that are any."""
