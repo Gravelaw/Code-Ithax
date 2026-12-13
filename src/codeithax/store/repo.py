@@ -1440,6 +1440,11 @@ class Store:
                 [(*k, walked_at) for k in commits],
             )
 
+    def commit_parent(self, rev: str) -> str | None:
+        """The first parent of a walked commit; None for a root commit or one not walked."""
+        row = _first(self._read("SELECT parent FROM history_commits WHERE rev=?", (rev,)))
+        return str(row[0]) if row and row[0] else None
+
     def keep_history(self, line: Sequence[str]) -> int:
         """Forget walked commits that are no longer on HEAD's first-parent line (``line``, newest first:
         amended, rebased, reset away) and what they did, and give the rest their place on it now (it

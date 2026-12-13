@@ -70,8 +70,8 @@ def _latest_change(ws: Workspace, sid: str) -> str | None:
     without git or history."""
     tries: list[tuple[str, str | None]] = [("HEAD", None)]
     rows = ws.store.symbol_history(sid, limit=1)
-    if rows:
-        tries.append((f"{rows[0].rev}~1", rows[0].rev))
+    if rows and (parent := ws.store.commit_parent(rows[0].rev)):  # a root commit's change is left out
+        tries.append((parent, rows[0].rev))
     for old, new in tries:
         try:
             text = str(history.diff(ws, sid, old, new)["diff"])

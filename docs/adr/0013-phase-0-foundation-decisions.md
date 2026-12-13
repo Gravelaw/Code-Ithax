@@ -2892,7 +2892,8 @@ an object handed to a framework (a test reporter's `onTestResult`).
     ADR-50, and redacted again), the path's frames (at most 40, innermost kept), and the top five
     suspects with their score, their reasons in words, their code (at most 80 lines, read from the
     indexed file inside the root, secrets redacted) and their latest change (the uncommitted edit, else
-    the diff of the commit that last changed it, at most 3,000 characters). Nothing else of the project
+    the diff of the commit that last changed it, against that commit's first parent as the history walk
+    recorded it; a change in a root commit is left out; at most 3,000 characters). Nothing else of the project
     is sent.
   - It is asked for JSON: up to 8 hypotheses, each with a title, why, the suspect it blames and a
     check. A fenced or bare-list answer is read too; any other text becomes one hypothesis titled

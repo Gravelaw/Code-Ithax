@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pygit2
 import pytest
 from fastapi.testclient import TestClient
 
@@ -170,3 +171,48 @@ def test_secrets_are_redacted_before_the_diff_is_cut(monkeypatch: pytest.MonkeyP
     got = explain._latest_change(ws, "py:pkg/app.py:main")
     assert got is not None and len(got) <= explain.MAX_DIFF
     assert "ghp_" not in got and "a1B2" not in got
+
+
+def test_the_latest_change_is_the_uncommitted_edit_else_the_last_commit(tmp_path: Path, services: Services) -> None:
+    repo = pygit2.init_repository(str(tmp_path))
+    when = 1_700_000_000
+
+    def commit(text: str) -> None:
+        nonlocal when
+        (tmp_path / "calc.py").write_text(text)
+        repo.index.add_all()
+        repo.index.write()
+        when += 1
+        who = pygit2.Signature("Dev", "dev@example.invalid", when, 0)
+        parents = [] if repo.head_is_unborn else [repo.head.target]
+        repo.create_commit("HEAD", who, who, "step", repo.index.write_tree(), parents)
+
+    commit("def add(a, b):\n    return a + b\n")
+    commit("def add(a, b):\n    total = a + b\n    return total\n")
+    wid = str(services.open_workspace(tmp_path)["id"])
+    services.jobs.wait(services.start_history_walk(wid)["job_id"], timeout=60)
+    ws = services.workspaces.get(wid)
+    got = explain._latest_change(ws, "py:calc.py:add")  # no edit since: the commit that last changed it
+    assert got is not None and "-    return a + b" in got and "+    total = a + b" in got
+    (tmp_path / "calc.py").write_text("def add(a, b):\n    return b + a  # api_key=sk-live-0123456789abcdef\n")
+    got = explain._latest_change(ws, "py:calc.py:add")  # an uncommitted edit comes first
+    assert got is not None and "+    return b + a" in got and "0123456789abcdef" not in got
+
+
+def test_suspect_code_is_redacted_and_never_read_outside_the_root(tmp_path: Path) -> None:
+    root, outside = tmp_path / "root", tmp_path / "outside.py"
+    root.mkdir()
+    (root / "a.py").write_text("def f():\n    password = 'hunter2hunter2'\n" + "    x = 1\n" * 200)
+    outside.write_text("def g():\n    return 'elsewhere'\n")
+    try:
+        (root / "link.py").symlink_to(outside)
+    except OSError:  # Windows without the symlink privilege: the path check below still runs
+        pass
+    (root / "big.py").write_text("x = 1\n" * (explain.MAX_FILE_BYTES // 6 + 1))
+    ws: Any = SimpleNamespace(root=root)
+    code = explain._code(ws, "a.py", 1, 202)
+    assert code is not None and "hunter2hunter2" not in code and len(code.split("\n")) == explain.MAX_CODE_LINES
+    if (root / "link.py").is_symlink():
+        assert explain._code(ws, "link.py", 1, 2) is None
+    assert explain._code(ws, "../outside.py", 1, 2) is None
+    assert explain._code(ws, "big.py", 1, 2) is None
