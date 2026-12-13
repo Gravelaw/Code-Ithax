@@ -45,7 +45,7 @@ type Inputs = {
   init_args?: unknown[];
   init_kwargs?: Record<string, unknown>;
 };
-type Fields = { args: string; kwargs: string; init_args: string; init_kwargs: string };
+export type Fields = { args: string; kwargs: string; init_args: string; init_kwargs: string };
 
 const RUNNER: Record<string, string> = { vitest: "the project's Vitest", jest: "the project's Jest", node: "Node" };
 
@@ -82,7 +82,7 @@ export function runnable(s: { lang: string; kind: string; path: string; name: st
 }
 
 /** The input fields a run takes: keyword arguments only in Python, a constructor's only for a method. */
-function partsOf(method: boolean, python: boolean): [keyof Fields, "array" | "object", string][] {
+export function partsOf(method: boolean, python: boolean): [keyof Fields, "array" | "object", string][] {
   const all: [keyof Fields, "array" | "object", string, boolean][] = [
     ["init_args", "array", "Constructor arguments", method],
     ["init_kwargs", "object", "Constructor keyword arguments", method && python],
