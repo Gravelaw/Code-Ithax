@@ -33,12 +33,23 @@ _SECRET_PATTERNS = [
 ]
 
 
+_CODE_VALUE = re.compile(r"[(\[]|^\d+$")  # a call, a subscript or a type, or a plain number
+
+
+def _mask(m: re.Match[str]) -> str:
+    if not (m.lastindex and m.lastindex >= 3):
+        return "[redacted]"
+    name, sep, value = m.group(1), m.group(2), m.group(3)
+    # `max_tokens: Optional[int]`, `self.tokens = tokenize(text)`, `max_tokens=4096` are code, not secrets
+    # (PR 301 review). A quoted value is always taken for one.
+    if not any(q in sep for q in "\"'") and _CODE_VALUE.search(value):
+        return m.group(0)
+    return name + sep + "[redacted]"
+
+
 def redact(text: str) -> str:
     for pat in _SECRET_PATTERNS:
-        text = pat.sub(
-            lambda m: (m.group(1) + m.group(2) + "[redacted]") if m.lastindex and m.lastindex >= 3 else "[redacted]",
-            text,
-        )
+        text = pat.sub(_mask, text)
     return text
 
 

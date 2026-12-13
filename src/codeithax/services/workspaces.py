@@ -96,14 +96,14 @@ class Workspace:
     def trusted(self) -> bool:
         return is_trusted(self.root)
 
-    def require_trust(self, action: str) -> None:
+    def require_trust(self, action: str, does: str = "runs project code") -> None:
         if not self.trusted:
             # Only the CLI grants trust (ADR-18): the message names the command for this folder.
             command = trust_command(self.root)
             where = f"in {self.root}, run: " if command.endswith(" .") else "with: "
             raise CodeIthaxError(
                 "untrusted_workspace",
-                f"{action} runs project code; trust this workspace first {where}{command}",
+                f"{action} {does}; trust this workspace first {where}{command}",
                 {"action": action, "command": command, "folder": str(self.root)},
             )
 

@@ -46,6 +46,7 @@ def services() -> Iterator[Services]:
 def _open(services: Services, tmp_path: Path, name: str = "py_small") -> str:
     root = tmp_path / name
     shutil.copytree(FIXTURES / "py_small", root)
+    set_trusted(root, True)  # the model gets this folder's code: ADR-18
     wid = str(services.open_workspace(root)["id"])
     services.jobs.wait(services.start_index(wid)["job_id"], timeout=120)
     return wid
@@ -267,6 +268,7 @@ def test_a_check_runs_the_case_and_confirms_or_rules_out(
     (root / "geo").mkdir()
     (root / "geo" / "shapes.py").write_text(AREA)
     make_venv(root)
+    set_trusted(root, True)  # the model gets this folder's code: ADR-18
     wid = str(services.open_workspace(root)["id"])
     services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
     err = services.trace_error(wid, AREA_TRACE)["id"]
@@ -285,6 +287,7 @@ def test_a_check_runs_the_case_and_confirms_or_rules_out(
     assert items["A string radius"]["case"] == {"symbol_id": "py:geo/shapes.py:area", "inputs": {"args": ["2"]}}
     assert items["Bad kwargs"]["case"] is None and items["Nothing to call"]["case"] is None  # not runnable
 
+    set_trusted(root, False)
     with pytest.raises(CodeIthaxError) as e:  # runs project code: needs trust
         services.check_hypothesis(wid, err, items["A string radius"]["id"])
     assert e.value.code == "untrusted_workspace"

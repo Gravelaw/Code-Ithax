@@ -35,9 +35,12 @@ def _key(root: Path) -> str:
 
 def is_trusted(root: Path) -> bool:
     data = _load()
-    key = _key(root)
-    # Trusting a folder trusts everything inside it.
-    return any(data.get(p, False) for p in [key, *[_key(x) for x in root.resolve().parents]])
+    # Trusting a folder trusts everything inside it, unless the nearest setting says otherwise: a folder
+    # revoked inside a trusted one stays untrusted (security review, 2026-12).
+    for p in [_key(root), *[_key(x) for x in root.resolve().parents]]:
+        if p in data:
+            return data[p]
+    return False
 
 
 def set_trusted(root: Path, trusted: bool) -> None:

@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from codeithax.api.app import create_app
 from codeithax.core import llm_config
 from codeithax.core.errors import CodeIthaxError
+from codeithax.core.trust import set_trusted
 from codeithax.llm import client as llm_client
 from codeithax.services import call_suggest
 from codeithax.services.core import Services
@@ -53,6 +54,7 @@ def _project(root: Path) -> None:
 def _open(services: Services, tmp_path: Path) -> str:
     root = tmp_path / "proj"
     _project(root)
+    set_trusted(root, True)  # the model gets this folder's code: ADR-18
     wid = str(services.open_workspace(root)["id"])
     services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
     return wid
