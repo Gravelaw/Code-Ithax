@@ -373,7 +373,8 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
     async def start_summary(ws: str, body: SummaryStart) -> dict[str, Any]:
         """Write a summary of a folder (path '' for the project) with the LLM set by `codeithax llm`, as a
         cancellable ``summary`` job whose result names the draft (DOC-01, DOC-04, DOC-07; ADR-75).
-        ``unsupported`` when no LLM or key is set up."""
+        ``unsupported`` when no LLM or key is set up; ``busy`` (409) while the model works on another
+        request (one LLM job at a time on the server); the same folder again gets the running job."""
         return await call(services.start_summary, ws, body.path)
 
     @app.get("/api/v1/llm", response_model=m.LlmOut)
@@ -627,6 +628,20 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         its score: pass and fail coverage, distance from the raising frame, recent change, data written
         and read at the raising line, no tests (TRACE-05, ADR-52). Computed when asked."""
         return await call(services.error_suspects, ws, error_id, limit)
+
+    @app.post("/api/v1/ws/{ws}/errors/{error_id}/explain", response_model=m.ExplainJobOut)
+    async def explain_error(ws: str, error_id: str) -> dict[str, Any]:
+        """Ask the LLM set by `codeithax llm` for hypotheses about an error's cause, as a cancellable
+        ``explain`` job (TRACE-06, ADR-76). The model gets the redacted error, its path and the top
+        suspects' code and latest change. ``unsupported`` when no LLM or key is set up; ``busy`` (409)
+        while the model works on another request."""
+        return await call(services.explain_error, ws, error_id)
+
+    @app.get("/api/v1/ws/{ws}/errors/{error_id}/hypotheses", response_model=m.HypothesesOut)
+    async def error_hypotheses(ws: str, error_id: str, limit: int = 100) -> dict[str, Any]:
+        """An error's hypotheses from the LLM, newest explanation first. Each is a suggestion, pending
+        until a check confirms or rules it out (TRACE-06, ADR-76)."""
+        return await call(services.error_hypotheses, ws, error_id, limit)
 
     @app.get("/api/v1/ws/{ws}/errors/{error_id}/graph", response_model=m.ErrorGraphOut)
     async def error_graph(

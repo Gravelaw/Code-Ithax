@@ -487,6 +487,28 @@ def test_state_v16_adds_the_author_and_doc_hash_of_a_summary_and_keeps_every_sum
     assert list(data.glob("state.v15.*.bak"))
 
 
+def test_state_v17_adds_the_explanation_columns_of_a_hypothesis_and_keeps_every_one(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    open_workspace_db(data).close()
+    raw = sqlite3.connect(data / "state.db")
+    with raw:  # back to a version 16 store, with an error and a hypothesis in it
+        raw.execute("DROP INDEX hypotheses_by_error")
+        for col in ("batch", "title", "symbol_id", "author", "route", "created_at"):
+            raw.execute(f"ALTER TABLE hypotheses DROP COLUMN {col}")
+        raw.execute("UPDATE meta SET value='16' WHERE key='schema_version'")
+        raw.execute("INSERT INTO errors(id, source, first_seen, last_seen) VALUES ('e', 'paste', 't', 't')")
+        raw.execute("INSERT INTO hypotheses(id, error_id, text) VALUES ('h', 'e', 'why')")
+    raw.close()
+    open_workspace_db(data).close()
+    raw = sqlite3.connect(data / "state.db")
+    assert raw.execute(
+        "SELECT id, error_id, text, status, batch, title, symbol_id, author FROM hypotheses"
+    ).fetchall() == [("h", "e", "why", "pending", None, None, None, None)]
+    assert raw.execute("SELECT 1 FROM sqlite_master WHERE name='hypotheses_by_error'").fetchone() == (1,)
+    raw.close()
+    assert list(data.glob("state.v16.*.bak"))
+
+
 def test_newer_state_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     data = tmp_path / "data"
     open_workspace_db(data).close()

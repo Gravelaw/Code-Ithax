@@ -340,8 +340,8 @@ def test_one_summary_job_at_a_time_and_a_late_cancel_saves_nothing(
     job["id"] = services.start_summary(wid, "pkg")["job_id"]
     assert services.start_summary(wid, "pkg")["job_id"] == job["id"]  # the same folder: the same job
     with pytest.raises(CodeIthaxError) as e:
-        services.start_summary(wid, "")  # another folder waits: the pool is not filled by model waits
-    assert e.value.code == "busy" and "pkg" in e.value.detail
+        services.start_summary(wid, "")  # another request waits: model waits never fill the job pool
+    assert e.value.code == "busy"
     go.set()
     assert _finish(services, wid, job["id"])["state"] == "cancelled"
     assert services.list_summaries(wid)["items"] == []  # nothing saved
@@ -356,3 +356,18 @@ def test_openai_gets_max_completion_tokens_and_long_answers_get_time() -> None:
     _, body = llm_client.request(llm_config.check(LOCAL), None, "s", "u")
     assert body["max_tokens"] == 4096 and "max_completion_tokens" not in body  # what local servers know
     assert llm_client.read_timeout(openai) == llm_client.TIMEOUT_S + 32_000 / llm_client.TOKENS_PER_S
+
+
+def test_complete_waits_as_long_as_the_answer_may_take() -> None:
+    seen: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"choices": [{"message": {"content": "# L\n"}}]})
+
+    cfg = llm_config.check(LOCAL | {"max_tokens": 32_000})
+    llm_client.complete(cfg, None, "s", "u", transport=httpx.MockTransport(answer))
+    timeout = seen[-1].extensions["timeout"]
+    assert timeout["read"] == llm_client.TIMEOUT_S + 32_000 / llm_client.TOKENS_PER_S and timeout["connect"] == 30.0
+    llm_client.complete(cfg, None, "s", "u", timeout_s=5, transport=httpx.MockTransport(answer))
+    assert seen[-1].extensions["timeout"]["read"] == 5

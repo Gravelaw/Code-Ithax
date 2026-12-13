@@ -1440,6 +1440,11 @@ class Store:
                 [(*k, walked_at) for k in commits],
             )
 
+    def commit_parent(self, rev: str) -> str | None:
+        """The first parent of a walked commit; None for a root commit or one not walked."""
+        row = _first(self._read("SELECT parent FROM history_commits WHERE rev=?", (rev,)))
+        return str(row[0]) if row and row[0] else None
+
     def keep_history(self, line: Sequence[str]) -> int:
         """Forget walked commits that are no longer on HEAD's first-parent line (``line``, newest first:
         amended, rebased, reset away) and what they did, and give the rest their place on it now (it
@@ -3247,6 +3252,30 @@ class Store:
                 (status, decided_at, draft, summary_id),
             )
             return cur.rowcount == 1
+
+    _HYPOTHESIS_COLS = "id, error_id, batch, title, text, check_spec, symbol_id, status, author, route, created_at"
+
+    def add_hypotheses(self, rows: list[dict[str, Any]]) -> bool:
+        """Store one explanation's hypotheses; each row holds every column of ``_HYPOTHESIS_COLS``. False,
+        and nothing stored, when their error was deleted meanwhile."""
+        cols = [c.strip() for c in self._HYPOTHESIS_COLS.split(",")]
+        with self.tx() as c:
+            if rows and c.execute("SELECT 1 FROM errors WHERE id=?", (rows[0]["error_id"],)).fetchone() is None:
+                return False
+            c.executemany(
+                f"INSERT INTO hypotheses({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                [[r[k] for k in cols] for r in rows],
+            )
+        return True
+
+    def hypotheses(self, error_id: str, limit: int = 100) -> list[dict[str, Any]]:
+        """An error's hypotheses, newest explanation first, each in the order the model gave them."""
+        rows = self._read(
+            f"""SELECT {self._HYPOTHESIS_COLS} FROM hypotheses WHERE error_id=?
+                ORDER BY created_at DESC, batch DESC, rowid LIMIT ?""",
+            (error_id, limit),
+        )
+        return [dict(r) for r in rows]
 
 
 def pack_lines(lines: Iterable[int]) -> bytes:

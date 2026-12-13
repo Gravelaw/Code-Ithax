@@ -2857,10 +2857,12 @@ an object handed to a framework (a test reporter's `onTestResult`).
     connection, so a cancel ends it at once and saves nothing. The local route is reached directly,
     never through a proxy from the environment. Timeouts: 30 s to connect; to read, 180 s plus
     `max_tokens` / 20 s (a 32,000-token answer gets 30 minutes). A cancel that lands after the answer
-    also saves nothing.
-  - One summary job per workspace at a time (the job pool has two workers and a model can take
-    minutes): starting the same folder again returns the running job; another folder is refused with
-    `busy` until it ends.
+    but before the draft is saved also saves nothing; one that lands while it is saved leaves the
+    draft, named in the cancelled job's result.
+  - One LLM job (summary or error explanation, ADR-76) at a time on the server, since the job pool has
+    two workers shared by every workspace and a model can take minutes: the same request again (same
+    job type, workspace and folder or error) returns the running job; any other is refused with `busy`
+    (409) until it ends.
   - The OpenAI route sends `max_completion_tokens` (its reasoning models refuse `max_tokens`); the
     local route keeps `max_tokens`, which local servers understand.
   - A README.md that is not a file (a folder of that name) is refused with `conflict` when a summary is
@@ -2871,3 +2873,40 @@ an object handed to a framework (a test reporter's `onTestResult`).
   connected agent, VS Code's Language Model API), which comes next with its own tool; other hosted
   providers or custom URLs for them; streaming; a key in an environment variable; sending source
   excerpts; and redaction of secrets inside docstrings (the context holds no file bodies).
+
+## ADR-76 Error explanations are hypotheses from the user's LLM route, stored as suggestions
+
+- Status: accepted (2026-12-13). Builds on ADR-75 (the LLM route), ADR-52 (suspects) and ADR-53 (the
+  error path). Amends ADR-75's consequences: code also leaves the machine on an explain request, and an
+  explanation sends source excerpts and diffs of the suspects, which ADR-75 (and ADR-73) ruled out for
+  summaries. Summaries still send no file bodies.
+- Problem: TRACE-06 asks for an explanation of a traced error on request, through the route the user
+  chose, with all LLM output labelled as suggestions. The model needs enough of the error and the code
+  to say something specific, and nothing it says may count as fact.
+- Decision:
+  - `POST /ws/{ws}/errors/{id}/explain` starts a cancellable `explain` job (the user's request; no MCP
+    tool, since an agent explains errors with its own model from `error_suspects` and `error_graph`).
+    It needs a route set with `codeithax llm` (`unsupported` otherwise) and shares the one LLM job slot
+    of ADR-75's addendum (`busy`).
+  - The model gets, as JSON: the error's type, its message and causes (already redacted when stored,
+    ADR-50, and redacted again), the path's frames (at most 40, innermost kept), and the top five
+    suspects with their score, their reasons in words, their code (at most 80 lines, read from the
+    indexed file inside the root, secrets redacted) and their latest change (the uncommitted edit, else
+    the diff of the commit that last changed it, against that commit's first parent as the history walk
+    recorded it; a change in a root commit is left out; at most 3,000 characters). Nothing else of the project
+    is sent.
+  - It is asked for JSON: up to 8 hypotheses, each with a title, why, the suspect it blames and a
+    check. A fenced or bare-list answer is read too; any other text becomes one hypothesis titled
+    "Explanation". A `symbol_id` that is not one of the suspects shown is dropped. An answer with no
+    hypothesis fails the job with cause `environment`.
+  - Hypotheses go in the `hypotheses` table (state.db v17 adds `batch`, `title`, `symbol_id`, `author`,
+    `route`, `created_at` and an index by error), status `pending`, one `batch` per answer, deleted with
+    their error. `GET /ws/{ws}/errors/{id}/hypotheses` lists them newest explanation first, each with
+    `suggestion: true`; `error.explained` announces a new batch. An error deleted while the model wrote
+    stores nothing.
+- Consequences: the user gets specific, checkable hypotheses next to the ranked suspects; they change no
+  score, edge or file. Ruled out, for now: running a hypothesis's check (TRACE-06's confirm step, which
+  needs a block-runner case or generated test), LLM-proposed edges for low-confidence calls (TRACE-09),
+  sending whole files or more than five suspects, and the subscription route.
+- Secrets: the code and the diff are redacted (the patterns of ADR-50) before they are cut to their
+  caps, so a secret is never cut into a shape the patterns miss.

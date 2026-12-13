@@ -8,6 +8,7 @@ import re
 import shutil
 import threading
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path, PurePosixPath
 from typing import Any, ClassVar
@@ -38,6 +39,7 @@ from codeithax.services import (
     editor,
     error_graph,
     errors,
+    explain,
     flows,
     health,
     history,
@@ -97,8 +99,8 @@ class Services:
         self.watch = watch  # re-index saved files in every open workspace (IDX-06)
         self.precise = precise  # after each index pass, upgrade changed files' Python calls with Jedi (IDX-07)
         self._watchers: dict[str, Watcher] = {}
-        self._summary_lock = threading.Lock()
-        self._summary_jobs: dict[str, tuple[str, str]] = {}  # workspace -> its latest summary job, folder
+        self._llm_lock = threading.Lock()
+        self._llm_job: tuple[str, str, str, str] | None = None  # the latest LLM job: id, type, workspace, target
         self.lsp = lsp.LspPool(keep=self._may_run_servers)  # kept running between lookups (ADR-72)
         self._closing = False
         self._retry_lock = threading.Lock()  # one retry of a job at a time, so a job is retried once
@@ -1522,6 +1524,47 @@ class Services:
         """The LLM route summaries use, without the key (ADR-75)."""
         return llm_config.describe()
 
+    @staticmethod
+    def _llm() -> tuple[llm_config.LlmConfig, str | None]:
+        """The LLM route the user set up with ``codeithax llm``, and its key; ``unsupported`` without one."""
+        cfg = llm_config.load()
+        if cfg is None:
+            raise CodeIthaxError("unsupported", "no LLM is set up: run `codeithax llm set` first")
+        key = llm_config.get_key(str(cfg.provider)) if cfg.route == "api_key" else None
+        if cfg.route == "api_key" and not key:
+            raise CodeIthaxError(
+                "unsupported", f"no API key is stored: run `codeithax llm key --provider {cfg.provider}`"
+            )
+        return cfg, key
+
+    def _ask_llm(
+        self, cfg: llm_config.LlmConfig, key: str | None, system: str, user: str, ctx: JobContext
+    ) -> str | None:
+        """The model's answer, or None when the job was cancelled (also when the cancel came with the answer)."""
+        ctx.progress(0.0, f"asking {cfg.model}")
+        try:
+            answer = llm_client.complete(cfg, key, system, user, ctx.cancelled)
+        except llm_client.LlmCancelled:
+            return None
+        except llm_client.LlmError as e:
+            raise JobFailed(f"the model failed: {e}", "environment") from e
+        return None if ctx.cancelled() else answer
+
+    def _submit_llm(
+        self, ws: Workspace, job_type: str, target: str, run: Callable[[JobContext], dict[str, Any]], started_by: str
+    ) -> dict[str, Any]:
+        """Start an LLM job: one at a time on this server, since a model may take minutes and the job pool is
+        small (ADR-75 addendum). The same request again gets the running job; any other gets ``busy``."""
+        with self._llm_lock:
+            if self._llm_job is not None and self.jobs.active(self._llm_job[0]):
+                job_id, kind, wid, what = self._llm_job
+                if (kind, wid, what) == (job_type, ws.id, target):
+                    return {"job_id": job_id}
+                raise CodeIthaxError("busy", "the model is busy with another request; try again when it ends")
+            job_id = self.jobs.submit(ws.id, ws.store, job_type, run, {"target": target}, started_by, exclusive=False)
+            self._llm_job = (job_id, job_type, ws.id, target)
+        return {"job_id": job_id}
+
     def start_summary(self, wid: str, path: str = "", started_by: str = "user") -> dict[str, Any]:
         """Write a summary of a folder (or the project) with the LLM the user set up, as a ``summary`` job
         (DOC-01, DOC-04, DOC-07; ADR-75). Code leaves the machine only here, on the user's request, and
@@ -1532,46 +1575,56 @@ class Services:
         with ws.store.snapshot():
             folder = summaries.scope(ws, path)
         summaries.check_doc(ws, folder)
-        cfg = llm_config.load()
-        if cfg is None:
-            raise CodeIthaxError("unsupported", "no LLM is set up: run `codeithax llm set` first")
-        key = llm_config.get_key(str(cfg.provider)) if cfg.route == "api_key" else None
-        if cfg.route == "api_key" and not key:
-            raise CodeIthaxError(
-                "unsupported", f"no API key is stored: run `codeithax llm key --provider {cfg.provider}`"
-            )
+        cfg, key = self._llm()
 
         def run(ctx: JobContext) -> dict[str, Any]:
             with ws.store.snapshot():
                 context = summaries.context(ws, folder)
-            system, user = summaries.prompt(context)
-            ctx.progress(0.0, f"asking {cfg.model}")
-            try:
-                answer = llm_client.complete(cfg, key, system, user, ctx.cancelled)
-            except llm_client.LlmCancelled:
+            answer = self._ask_llm(cfg, key, *summaries.prompt(context), ctx)
+            if answer is None:  # cancelled: nothing is saved
                 return {"path": folder}
-            except llm_client.LlmError as e:
-                raise JobFailed(f"the model failed: {e}", "environment") from e
             text = summaries.unwrap(answer)[: summaries.MAX_MARKDOWN]
             if not text.strip():
                 raise JobFailed("the model gave no Markdown", "environment")
             author = f"{cfg.provider or 'local'}:{cfg.model}"
             basis = (context["source_hash"], context["doc_hash"])  # as read before the model wrote
-            if ctx.cancelled():  # a cancel that came with the answer still saves nothing
-                return {"path": folder}
             draft = summaries.save(ws, folder, text, author, cfg.route, basis)
             self.bus.publish("summary.updated", ws.id, summaries=[draft["id"]])
             return {"path": folder, "summary_id": draft["id"], "model": cfg.model, "route": cfg.route}
 
-        # One summary job per workspace at a time, so long waits on a model never take every worker; the
-        # same folder asked again gets the running job, another folder ``busy``.
-        with self._summary_lock:
-            job_id = self.jobs.submit(ws.id, ws.store, "summary", run, {"path": folder}, started_by)
-            earlier = self._summary_jobs.get(ws.id)
-            if earlier is not None and earlier[0] == job_id and earlier[1] != folder:
-                raise CodeIthaxError("busy", f"a summary of {earlier[1] or 'the project'} is being written")
-            self._summary_jobs[ws.id] = (job_id, folder)
-        return {"job_id": job_id}
+        return self._submit_llm(ws, "summary", folder, run, started_by)
+
+    def explain_error(self, wid: str, error_id: str) -> dict[str, Any]:
+        """Ask the LLM the user set up for hypotheses about an error's cause, as an ``explain`` job
+        (TRACE-06, ADR-76). On the user's request only: the model gets the redacted error, its path and
+        the top suspects' code and latest change. Every hypothesis is stored as a suggestion."""
+        ws = self.workspaces.get(wid)
+        if ws.store.get_error(error_id) is None:
+            raise CodeIthaxError("not_found", f"no error {error_id}")
+        cfg, key = self._llm()
+
+        def run(ctx: JobContext) -> dict[str, Any]:
+            with ws.store.snapshot():
+                context = explain.context(ws, error_id)
+            answer = self._ask_llm(cfg, key, *explain.prompt(context), ctx)
+            if answer is None:
+                return {"error_id": error_id}
+            items = explain.parse(answer, {s["symbol_id"] for s in context["suspects"]})
+            if not items:
+                raise JobFailed("the model gave no hypotheses", "environment")
+            batch = explain.save(ws, error_id, items, f"{cfg.provider or 'local'}:{cfg.model}", cfg.route)
+            if batch is None:  # the error was deleted while the model wrote
+                return {"error_id": error_id, "deleted": True}
+            self.bus.publish("error.explained", ws.id, error=error_id, batch=batch)
+            return {"error_id": error_id, "batch": batch, "hypotheses": len(items), "model": cfg.model}
+
+        return self._submit_llm(ws, "explain", error_id, run, "user")
+
+    def error_hypotheses(self, wid: str, error_id: str, limit: int = 100) -> dict[str, Any]:
+        """An error's hypotheses from the LLM, newest explanation first; each a suggestion (TRACE-06)."""
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return explain.listing(ws, error_id, limit)
 
     def agent_save_summary(
         self, wid: str, path: str, markdown: str, approval_id: str | None = None, client: str = "mcp"

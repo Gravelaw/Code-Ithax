@@ -137,8 +137,11 @@ CREATE TABLE IF NOT EXISTS suspects (
 CREATE TABLE IF NOT EXISTS hypotheses (
   id TEXT PRIMARY KEY, error_id TEXT NOT NULL REFERENCES errors(id) ON DELETE CASCADE,
   text TEXT NOT NULL, check_spec TEXT, check_job_id TEXT,
-  status TEXT NOT NULL DEFAULT 'pending'          -- pending|confirmed|ruled_out
+  status TEXT NOT NULL DEFAULT 'pending',         -- pending|confirmed|ruled_out
+  batch TEXT, title TEXT, symbol_id TEXT,         -- one explanation's id; the suspect it names (ADR-76)
+  author TEXT, route TEXT, created_at TEXT        -- the model and LLM route that suggested it
 );
+CREATE INDEX IF NOT EXISTS hypotheses_by_error ON hypotheses(error_id, created_at);
 
 CREATE TABLE IF NOT EXISTS summaries (
   id TEXT PRIMARY KEY, target TEXT NOT NULL, kind TEXT NOT NULL,   -- symbol|module|readme
