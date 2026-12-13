@@ -369,6 +369,17 @@ def _peers(stored: Any) -> dict[str, bytes | None]:
     return dict.fromkeys(map(str, stored))
 
 
+# Search ranking ahead of the text rank (Store.search_symbols). The four ? are the query, trimmed.
+_SEARCH_ORDER = (
+    "CASE WHEN n.s=? OR q.s=? THEN 0 WHEN n.s=? COLLATE NOCASE OR q.s=? COLLATE NOCASE THEN 1 ELSE 2 END, "
+    "(f.is_test_file OR f.is_generated OR sy.is_test OR fp.s GLOB '*.pyi' OR fp.s GLOB '*.d.ts' "
+    "OR fp.s GLOB '*.d.[mc]ts'), "
+    "q.s<>n.s, "
+    f"sy.kind IN ({int(SymbolKind.VARIABLE)}, {int(SymbolKind.CONSTANT)}, {int(SymbolKind.IMPORT)}, "
+    f"{int(SymbolKind.ATTRIBUTE)})"
+)
+
+
 class Store:
     """One workspace's stores. Thread-safe.
 
@@ -1676,7 +1687,13 @@ class Store:
         langs: Sequence[str] = (),
     ) -> list[SymbolRow]:
         """Full-text search over names, qualified names, signatures, docstrings and identifier parts.
-        A hit on the name ranks above one on a part of it, which ranks above the signature or docstring.
+
+        Ranked so the definition a reader most likely means comes first: a name or qualified name equal
+        to the query (same case, then any case), then code before tests, generated files and type stubs
+        (``.pyi``, ``.d.ts``), then top-level symbols before nested ones, definitions before
+        variables and constants, and last the text rank (a hit on the name above one on a part of it, above the
+        signature or docstring). Extra overloads with a collision suffix (``mean~2``, ``mean~3``) are left
+        out: the first overload, which has none, stands for them all.
 
         ``kinds`` and ``langs`` narrow the hits; an empty sequence means no filter. The filters are
         applied before LIMIT/OFFSET, so a page is always full when enough symbols match.
@@ -1685,7 +1702,7 @@ class Store:
         if not terms:
             return []
         match = " ".join(f'"{t}"*' for t in terms)
-        where = " WHERE symbols_fts MATCH ?"
+        where = " WHERE symbols_fts MATCH ? AND q.s NOT GLOB '*~[0-9]*'"
         params: list[object] = [match]
         if kinds:
             where += f" AND sy.kind IN ({','.join('?' * len(kinds))})"
@@ -1697,8 +1714,10 @@ class Store:
             self._SYMBOL_SELECT
             + " JOIN idx.symbols_fts fts ON fts.rowid=sy.sid"
             + where
-            + " ORDER BY bm25(symbols_fts, 10.0, 5.0, 1.0, 1.0, 3.0) LIMIT ? OFFSET ?",
-            (*params, limit, offset),
+            + " ORDER BY "
+            + _SEARCH_ORDER
+            + ", bm25(symbols_fts, 10.0, 5.0, 1.0, 1.0, 3.0) LIMIT ? OFFSET ?",
+            (*params, *([query.strip()] * 4), limit, offset),
         )
         return [self._symbol(r) for r in rows]
 

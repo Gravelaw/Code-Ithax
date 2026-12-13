@@ -153,3 +153,34 @@ def test_a_part_of_an_identifier_finds_it(tmp_path: Path) -> None:
 )
 def test_identifier_words(ident: str, expected: str) -> None:
     assert words(ident) == expected
+
+
+def test_ranking_puts_the_definition_a_reader_means_first(tmp_path: Path) -> None:
+    """A same-named definition in code comes before tests, stubs, nested and fuzzy hits, and extra
+    stub overloads (``mean~2``) are folded into the first one (NAV-01)."""
+    root = tmp_path / "p"
+    files = {
+        "pkg/__init__.py": "",
+        "pkg/stats.py": "def mean(a):\n    '''Arithmetic mean.'''\n    return a\n\ndef meander():\n    pass\n",
+        "pkg/stats.pyi": (
+            "from typing import overload\n\n@overload\ndef mean(a: int) -> int: ...\n"
+            "@overload\ndef mean(a: str) -> str: ...\n@overload\ndef mean(a: float) -> float: ...\n"
+        ),
+        "pkg/masked.py": "mean = len\n\nclass Masked:\n    def mean(self):\n        pass\n",
+        "tests/test_stats.py": "def test_mean():\n    def mean(x):\n        return x\n",
+        "bench/bench_stats.py": "class Mean:\n    def time_mean(self):\n        pass\n",
+    }
+    for rel, text in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    st = Store(tmp_path / "d")
+    index_workspace(root, st)
+    ids = [s.id for s in st.search_symbols("mean")]
+    st.close()
+    assert ids[0] == "py:pkg/stats.py:mean"
+    assert ids.index("py:pkg/masked.py:Masked.mean") < ids.index("py:pkg/stats.pyi:mean")
+    assert ids.index("py:pkg/masked.py:mean") < ids.index("py:pkg/stats.pyi:mean")
+    assert ids.index("py:pkg/stats.pyi:mean") < ids.index("py:tests/test_stats.py:test_mean.mean")
+    assert ids.index("py:pkg/stats.py:mean") < ids.index("py:bench/bench_stats.py:Mean")
+    assert ids.index("py:bench/bench_stats.py:Mean") < ids.index("py:pkg/stats.py:meander")
+    assert not any("~" in i for i in ids)  # pkg/stats.pyi:mean~2 and ~3 are folded
