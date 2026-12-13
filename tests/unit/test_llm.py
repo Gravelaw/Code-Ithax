@@ -21,6 +21,7 @@ from codeithax.api.app import create_app
 from codeithax.cli import main
 from codeithax.core import llm_config
 from codeithax.core.errors import CodeIthaxError
+from codeithax.core.trust import set_trusted
 from codeithax.llm import client as llm_client
 from codeithax.services import summaries
 from codeithax.services.core import Services
@@ -199,6 +200,7 @@ def _project(tmp_path: Path) -> Path:
 
 def _open(services: Services, tmp_path: Path) -> tuple[Path, str]:
     root = _project(tmp_path)
+    set_trusted(root, True)  # the model gets this folder's code: ADR-18
     wid = str(services.open_workspace(root)["id"])
     job = services.start_index(wid)["job_id"]
     services.jobs.wait(job, timeout=120)
@@ -371,3 +373,43 @@ def test_complete_waits_as_long_as_the_answer_may_take() -> None:
     assert timeout["read"] == llm_client.TIMEOUT_S + 32_000 / llm_client.TOKENS_PER_S and timeout["connect"] == 30.0
     llm_client.complete(cfg, None, "s", "u", timeout_s=5, transport=httpx.MockTransport(answer))
     assert seen[-1].extensions["timeout"]["read"] == 5
+
+
+def test_llm_requests_need_a_trusted_workspace(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR-18: nothing of an untrusted folder goes to a model, as nothing of it runs (security review,
+    2026-12). Each start is refused, and a job whose folder lost trust while it waited sends nothing."""
+    root, wid = _open(services, tmp_path)
+    llm_config.save(llm_config.check(LOCAL))
+    asked: list[str] = []
+    monkeypatch.setattr(llm_client, "complete", lambda *a, **kw: asked.append("x") or "# Readme\n")
+    set_trusted(root, False)
+    starts = [
+        lambda: services.start_summary(wid, "pkg"),
+        lambda: services.explain_error(wid, "e1"),
+        lambda: services.suggest_calls(wid, "py:pkg/core.py:base"),
+    ]
+    for start in starts:
+        with pytest.raises(CodeIthaxError) as e:
+            start()
+        assert e.value.code == "untrusted_workspace" and "sends this workspace's code" in e.value.detail
+    set_trusted(root, True)
+    gate = threading.Event()
+    monkeypatch.setattr(services.jobs, "submit", _held(services.jobs.submit, gate))
+    job = services.start_summary(wid, "pkg")["job_id"]
+    set_trusted(root, False)  # revoked before the job starts
+    gate.set()
+    done = _finish(services, wid, job)
+    assert done["state"] == "failed" and asked == []
+
+
+def _held(submit: Any, gate: threading.Event) -> Any:
+    def wrapped(wid: str, store: Any, job_type: str, run: Any, *a: Any, **kw: Any) -> str:
+        def later(ctx: Any) -> Any:
+            gate.wait(10)
+            return run(ctx)
+
+        return str(submit(wid, store, job_type, later, *a, **kw))
+
+    return wrapped

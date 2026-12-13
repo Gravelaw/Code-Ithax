@@ -51,7 +51,7 @@ function setup(
     conflict?: boolean;
     decided?: boolean;
     llm?: Record<string, unknown>;
-    write?: "draft" | "stopped" | "cancelled" | "refused";
+    write?: "draft" | "stopped" | "cancelled" | "refused" | "untrusted";
   } = {},
 ) {
   const items = [...start];
@@ -73,6 +73,13 @@ function setup(
     if (p === "/api/v1/ws/w1/approvals") return json(200, { items: [] });
     if (p === "/api/v1/llm") return json(200, opts.llm ?? { route: null, cli: "codeithax llm set" });
     if (p === "/api/v1/ws/w1/summaries" && req.method === "POST") {
+      if (opts.write === "untrusted")
+        return json(403, {
+          status: 403,
+          code: "untrusted_workspace",
+          detail: "this workspace is not trusted",
+          command: "codeithax trust /s",
+        });
       if (opts.write === "refused")
         return json(422, { status: 422, code: "unsupported", detail: "no API key is stored: run `codeithax llm key`" });
       return json(202, { job_id: "job1" });
@@ -320,6 +327,16 @@ describe("Summaries screen (DOC-03, DOC-05)", () => {
       "The summary was stopped before a draft was saved.",
     );
     expect(within(cancelled).getByRole("button", { name: "Retry the summary" })).toBeTruthy();
+    cleanup();
+    // Code leaves the machine only from a trusted folder (ADR-18): the start is refused with the command.
+    setup([], "/summaries", { llm: LLM, write: "untrusted" });
+    const untrusted = await screen.findByRole("region", { name: "Write a summary" });
+    await user.click(within(untrusted).getByRole("button", { name: "Write with claude-x" }));
+    const note = await within(untrusted).findByRole("note", { name: "Trust this workspace" });
+    expect(note.textContent).toMatch(/^Writing a summary sends what the index knows of the project to the model, so/);
+    expect(note.textContent).toContain("codeithax trust /s");
+    expect(within(untrusted).queryByRole("alert")).toBeNull();
+    expect(within(untrusted).queryByRole("button", { name: /^Retry/ })).toBeNull();
   });
 
   it("says when a summary is gone, and when there is no README yet", async () => {

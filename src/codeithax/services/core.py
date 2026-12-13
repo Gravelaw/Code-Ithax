@@ -1573,9 +1573,20 @@ class Services:
                 if (kind, wid, what) == (job_type, ws.id, target):
                     return {"job_id": job_id}
                 raise CodeIthaxError("busy", "the model is busy with another request; try again when it ends")
-            job_id = self.jobs.submit(ws.id, ws.store, job_type, run, {"target": target}, started_by, exclusive=False)
+
+            def guarded(ctx: JobContext) -> dict[str, Any]:
+                ws.require_trust("This request", self._LLM_TRUST)  # trust can be revoked while it waits
+                return run(ctx)
+
+            job_id = self.jobs.submit(
+                ws.id, ws.store, job_type, guarded, {"target": target}, started_by, exclusive=False
+            )
             self._llm_job = (job_id, job_type, ws.id, target)
         return {"job_id": job_id}
+
+    # ADR-18: LLM calls need a trusted workspace, as running its code does: an untrusted folder is browsed
+    # structurally and nothing of it leaves the machine (security review, 2026-12).
+    _LLM_TRUST = "sends this workspace's code to the model you set up"
 
     def start_summary(self, wid: str, path: str = "", started_by: str = "user") -> dict[str, Any]:
         """Write a summary of a folder (or the project) with the LLM the user set up, as a ``summary`` job
@@ -1584,6 +1595,7 @@ class Services:
         if started_by not in {"user", "agent"}:
             raise CodeIthaxError("bad_request", "started_by must be user or agent")
         ws = self.workspaces.get(wid)
+        ws.require_trust("A summary", self._LLM_TRUST)
         with ws.store.snapshot():
             folder = summaries.scope(ws, path)
         summaries.check_doc(ws, folder)
@@ -1611,6 +1623,7 @@ class Services:
         (TRACE-06, ADR-76). On the user's request only: the model gets the redacted error, its path and
         the top suspects' code and latest change. Every hypothesis is stored as a suggestion."""
         ws = self.workspaces.get(wid)
+        ws.require_trust("An error explanation", self._LLM_TRUST)
         if ws.store.get_error(error_id) is None:
             raise CodeIthaxError("not_found", f"no error {error_id}")
         cfg, key = self._llm()
@@ -1676,6 +1689,7 @@ class Services:
         the symbol's redacted code and, per call, the indexed candidates of that name. Its picks are stored
         as suggestions apart from the graph; no edge is added or changed."""
         ws = self.workspaces.get(wid)
+        ws.require_trust("Suggesting call targets", self._LLM_TRUST)
         with ws.store.snapshot():
             if ws.store.get_symbol(symbol_id) is None:
                 raise CodeIthaxError("not_found", f"no symbol {symbol_id}")

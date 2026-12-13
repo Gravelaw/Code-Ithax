@@ -2,8 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { symbolName } from "../errors/Hypotheses.tsx";
-import { JobRetry } from "../JobRetry.tsx";
+import { JobProblem } from "../JobRetry.tsx";
 import { useJobRun } from "../jobs.ts";
+import { pathOf } from "../notes/marks.tsx";
 import { setupCommand, useLlm, whereTo } from "../summaries/WriteSummary.tsx";
 import { When } from "../time.tsx";
 
@@ -61,12 +62,11 @@ export function CallSuggestions({ ws, id, onSelect }: { ws: string; id: string; 
           {suggestWords(ended === "done" ? (suggest.job?.result as Done | null) : null)}
         </p>
       )}
-      {suggest.error && (
-        <p className="cx-empty" role="alert">
-          {suggest.error}
-        </p>
-      )}
-      <JobRetry run={suggest} />
+      <JobProblem
+        run={suggest}
+        what="Asking the model about calls"
+        because="sends what the index knows of the project to the model"
+      />
       {list.isError && <p className="cx-empty">Could not load the suggested targets. {list.error.message}</p>}
       {items.length > 0 && (
         <ol className="cx-rel-list" aria-label="Suggested targets">
@@ -89,7 +89,7 @@ export function CallSuggestions({ ws, id, onSelect }: { ws: string; id: string; 
                   </span>
                 )}
                 {/* Several candidates share the call's name: the file tells them apart. */}
-                <span className="cx-faint">{` in ${s.target.split(":")[1] ?? ""}`}</span>
+                <span className="cx-faint">{` in ${pathOf(s.target) ?? ""}`}</span>
               </p>
               <p className="cx-faint">{s.why}</p>
               <p className="cx-faint">
