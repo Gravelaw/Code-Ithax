@@ -18,7 +18,9 @@ FILES = {
     "stats/b.py": "def mean(a):\n    return a\n",
     "app.py": (
         "import os\n\ndef use(x):\n    x.mean()\n    x.mean()\n    missing(1)\n    os.getcwd()\n\n"
-        "def lone():\n    pass\n"
+        "def lone():\n    pass\n\n"
+        # bare calls to Python built-ins went to Python; `x.len()` on an unknown value is still a gap
+        "def builtins_only(x):\n    print(len(x), sorted(range(3)))\n    x.len()\n"
     ),
     "tool.js": "function mean() {}\nfunction go(o) { o.mean(); }\n",
     # a second JavaScript mean leaves `o.mean()` unbound; TypeScript calls may reach JavaScript names, as
@@ -57,6 +59,8 @@ def test_store_counts_unbound_calls_by_name_and_from_a_symbol(store: Store) -> N
     assert store.unfollowed_calls(["py:nowhere.py:x"]) == (0, 0)
     assert store.unfollowed_calls([]) == (0, 0)
     assert store.unfollowed_calls([MEAN, "py:app.py:use"]) == (2, 3)
+    # print, len, sorted and range are Python's own; only `x.len()` is left
+    assert store.unfollowed_calls(["py:app.py:builtins_only"]) == (0, 1)
     # the JavaScript mean: `o.mean()` in tool.js and in web.ts
     assert store.unfollowed_calls(["js:tool.js:mean"]) == (2, 0)
 

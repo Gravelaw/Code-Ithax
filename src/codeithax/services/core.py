@@ -300,16 +300,21 @@ class Services:
         return self.jobs.submit(ws.id, ws.store, "index", run, {}, started_by)
 
     def _after_index(self, ws: Workspace, rep: IndexReport, full: bool = True) -> dict[str, Any]:
-        """Queue the precise upgrade for the files a pass wrote, and after a whole pass that was not
-        cancelled snapshot the stats of a commit seen for the first time (STATS-08, ADR-42): a pass over a
+        """Queue the precise upgrade for the files a pass wrote (for every file after a whole pass, when the
+        last upgrade was cut off by a server that stopped), and after a whole pass that was not cancelled
+        snapshot the stats of a commit seen for the first time (STATS-08, ADR-42): a pass over a
         few changed files, or a cancelled one, may leave the index part way to the commit. The pass's
         report as a job result."""
         if not rep.cancelled:
             self._reanchor(ws)
         if full and not rep.cancelled:
             trend.take(ws, refresh=False)
-        if self.precise and rep.written and not self._closing and self._precise_allowed(ws):
-            self._submit_precise(ws, rep.written, "system")
+        if self.precise and not self._closing and self._precise_allowed(ws):
+            if full and not rep.cancelled and self._precise_interrupted(ws):
+                # a server that stopped part way left files unchecked that no pass will write again
+                self._submit_precise(ws, None, "system")
+            elif rep.written:
+                self._submit_precise(ws, rep.written, "system")
         return {k: v for k, v in asdict(rep).items() if k != "written"}
 
     def _reanchor(self, ws: Workspace) -> None:
@@ -418,6 +423,12 @@ class Services:
             return asdict(rep)
 
         return {"job_id": self.jobs.submit(ws.id, ws.store, "lsp", run, {"id": symbol_id}, started_by, exclusive=False)}
+
+    @staticmethod
+    def _precise_interrupted(ws: Workspace) -> bool:
+        """Whether the newest precise job was cut off by a server that stopped (``fail_interrupted_jobs``)."""
+        last = ws.store.newest_job("precise")
+        return last is not None and last.state == "failed" and (last.result or {}).get("cause") == "interrupted"
 
     @staticmethod
     def _precise_allowed(ws: Workspace) -> bool:
