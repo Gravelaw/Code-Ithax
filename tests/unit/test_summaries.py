@@ -36,7 +36,7 @@ def _project(tmp_path: Path) -> Path:
     root = tmp_path / "proj"
     for d in ("pkg/sub", "app", "tests"):
         (root / d).mkdir(parents=True)
-    (root / "README.md").write_text("# Old\n")
+    (root / "README.md").write_bytes(b"# Old\n")  # bytes: the same on Windows
     (root / "pkg" / "__init__.py").write_text("")
     (root / "pkg" / "sub" / "__init__.py").write_text("")
     (root / "pkg" / "core.py").write_text(
