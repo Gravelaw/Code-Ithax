@@ -50,6 +50,13 @@ export function EdgeLegend() {
   );
 }
 
+/** The Filters toggle's words: how many filters narrow the view, and whether disputed calls are shown,
+ * so a hidden bar never hides what changes the graph. */
+export function filtersLabel(narrowed: number, disputed: boolean): string {
+  const parts = [...(narrowed > 0 ? [`${narrowed} on`] : []), ...(disputed ? ["with disputed"] : [])];
+  return parts.length > 0 ? `Filters · ${parts.join(", ")}` : "Filters";
+}
+
 /** The Explorer toolbar (Screens.md "Explorer"), one row: Graph, Code or Split; the zoom level (Project,
  * File, Function; the − and + keys step between them); Filters, which shows the filter bar and says how
  * many filters narrow the view; and the Legend toggle. */
@@ -63,6 +70,7 @@ export function ExplorerToolbar({
   filters,
   onFilters,
   narrowed,
+  disputed,
 }: {
   mode: ViewMode;
   onMode: (m: ViewMode) => void;
@@ -74,6 +82,8 @@ export function ExplorerToolbar({
   onFilters: (open: boolean) => void;
   /** How many filters narrow the view. */
   narrowed: number;
+  /** Whether disputed calls are shown, which adds to the view rather than narrowing it. */
+  disputed: boolean;
 }) {
   return (
     <div className="cx-explorer-toolbar" role="toolbar" aria-label="Explorer view">
@@ -102,9 +112,11 @@ export function ExplorerToolbar({
       <ToggleButton
         isSelected={filters}
         onChange={onFilters}
-        className={narrowed > 0 ? "cx-button cx-filters-toggle cx-filter-on" : "cx-button cx-filters-toggle"}
+        className={
+          narrowed > 0 || disputed ? "cx-button cx-filters-toggle cx-filter-on" : "cx-button cx-filters-toggle"
+        }
       >
-        {narrowed > 0 ? `Filters · ${narrowed} on` : "Filters"} {filters ? "▾" : "▸"}
+        {filtersLabel(narrowed, disputed)} {filters ? "▾" : "▸"}
       </ToggleButton>
       <ToggleButton isSelected={legend} onChange={onLegend} className="cx-button">
         Legend {legend ? "▾" : "▸"}
