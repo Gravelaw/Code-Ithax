@@ -143,8 +143,11 @@ CREATE TABLE IF NOT EXISTS hypotheses (
 CREATE TABLE IF NOT EXISTS summaries (
   id TEXT PRIMARY KEY, target TEXT NOT NULL, kind TEXT NOT NULL,   -- symbol|module|readme
   draft TEXT, status TEXT NOT NULL DEFAULT 'draft',                -- draft|accepted|discarded
-  source_hash TEXT, route TEXT, created_at TEXT NOT NULL, decided_at TEXT
+  source_hash TEXT, route TEXT, created_at TEXT NOT NULL, decided_at TEXT,
+  author TEXT,                                   -- who wrote the draft: the user, or the agent's client (ADR-73)
+  doc_hash TEXT                                  -- sha256 of the doc file when the draft was saved; NULL: none
 );
+CREATE INDEX IF NOT EXISTS summaries_by_target ON summaries(target, created_at);
 
 CREATE TABLE IF NOT EXISTS stats_snapshots (
   rev TEXT NOT NULL, taken_at TEXT NOT NULL, scope TEXT NOT NULL, scope_key TEXT NOT NULL,

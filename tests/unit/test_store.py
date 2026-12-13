@@ -460,6 +460,33 @@ def test_state_v15_adds_the_failing_test_of_an_error_and_keeps_every_error(tmp_p
     assert list(data.glob("state.v14.*.bak"))
 
 
+def test_state_v16_adds_the_author_and_doc_hash_of_a_summary_and_keeps_every_summary(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    open_workspace_db(data).close()
+    raw = sqlite3.connect(data / "state.db")
+    with raw:  # back to a version 15 store, with a summary in it
+        raw.execute("DROP INDEX summaries_by_target")
+        for col in ("author", "doc_hash"):
+            raw.execute(f"ALTER TABLE summaries DROP COLUMN {col}")
+        raw.execute("UPDATE meta SET value='15' WHERE key='schema_version'")
+        raw.execute(
+            "INSERT INTO summaries(id, target, kind, draft, status, created_at)"
+            " VALUES ('s', 'pkg', 'module', 'd', 'draft', 't')"
+        )
+    raw.close()
+    open_workspace_db(data).close()
+    raw = sqlite3.connect(data / "state.db")
+    assert raw.execute("SELECT id, target, draft, status, author, doc_hash FROM summaries").fetchall() == [
+        ("s", "pkg", "d", "draft", None, None)
+    ]
+    assert raw.execute("SELECT 1 FROM sqlite_master WHERE name='summaries_by_target'").fetchone() == (1,)
+    assert raw.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone() == (
+        str(db.STATE_SCHEMA_VERSION),
+    )
+    raw.close()
+    assert list(data.glob("state.v15.*.bak"))
+
+
 def test_newer_state_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     data = tmp_path / "data"
     open_workspace_db(data).close()
