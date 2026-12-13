@@ -183,8 +183,9 @@ export function BookmarkView({
   // Fields not touched since the last save follow the stored bookmark, so a change from elsewhere shows
   // here instead of being saved over; after a save they show what the server kept.
   const [edited, setEdited] = useState(false);
-  // The stored values the fields last took. Only a change of those moves untouched fields: a save sets them
-  // from its own answer, so a list not yet re-rendered with that answer cannot put the old text back.
+  // The stored values last seen. Only a change of those moves untouched fields; a save sets the fields from
+  // its own answer, and the stale bookmark still shown until the lists catch up is no change, so it cannot
+  // put the old text back.
   const synced = useRef({ category: mark.category, comment: mark.comment });
   useEffect(() => {
     if (synced.current.category === mark.category && synced.current.comment === mark.comment) return;
@@ -239,7 +240,6 @@ export function BookmarkView({
                     ? { ...old, items: old.items.map((x) => (x.id === b.id ? b : x)) }
                     : old,
                 );
-                synced.current = { category: b.category, comment: b.comment };
                 setCategory(b.category ?? "");
                 setComment(b.comment ?? "");
                 setSaved(true);

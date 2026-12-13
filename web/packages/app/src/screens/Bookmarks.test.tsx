@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App.tsx";
 
 const mark = (id: string, over: Partial<Bookmark> = {}): Bookmark => ({
@@ -247,6 +247,29 @@ describe("bookmarks", () => {
     open();
     await waitFor(() => expect(comment2.matches(":disabled")).toBe(false));
     expect(comment2.value).toBe("New");
+  });
+
+  it("keeps a save's own answer in the fields while the shown bookmark is still the old one", async () => {
+    const user = userEvent.setup();
+    const { client } = app([mark("b1", { comment: "Old" })], "/bookmarks?mark=b1");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const card = await within(inspector).findByRole("article");
+    // The lists are neither updated in place nor read again until the end, so the view keeps the old
+    // bookmark after the save.
+    const spies = [
+      vi.spyOn(client, "setQueriesData").mockImplementation(() => []),
+      vi.spyOn(client, "invalidateQueries").mockImplementation(async () => {}),
+    ];
+    const comment = within(card).getByRole("textbox", { name: "Comment" }) as HTMLTextAreaElement;
+    await user.clear(comment);
+    await user.type(comment, "New");
+    await user.click(within(card).getByRole("button", { name: "Save" }));
+    expect(await within(card).findByText(/Saved/)).toBeTruthy();
+    expect(comment.value).toBe("New");
+    for (const s of spies) s.mockRestore();
+    // Once the lists are read again the stored bookmark says the same.
+    await client.invalidateQueries();
+    await waitFor(() => expect(comment.value).toBe("New"));
   });
 
   it("shows a bookmark that needs review with its banner, opens its symbol on the graph, and says when none match", async () => {
