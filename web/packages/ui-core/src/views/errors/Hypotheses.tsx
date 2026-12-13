@@ -2,7 +2,7 @@ import type { components } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
-import { JobRetry } from "../JobRetry.tsx";
+import { JobProblem } from "../JobRetry.tsx";
 import { useJobRun } from "../jobs.ts";
 import { setupCommand, useLlm, whereTo } from "../summaries/WriteSummary.tsx";
 import { When } from "../time.tsx";
@@ -88,12 +88,11 @@ export function Hypotheses(props: {
           The explanation was stopped before the model answered.
         </p>
       )}
-      {explain.error && (
-        <p className="cx-empty" role="alert">
-          {explain.error}
-        </p>
-      )}
-      <JobRetry run={explain} />
+      <JobProblem
+        run={explain}
+        what="Explaining an error"
+        because="sends what the index knows of the project to the model"
+      />
       {list.isError && <p className="cx-empty">Could not load the possible causes. {list.error.message}</p>}
       {list.data && items.length === 0 && !setup && (
         <p className="cx-faint">No explanation yet. The model's guesses would show here, each to be checked.</p>

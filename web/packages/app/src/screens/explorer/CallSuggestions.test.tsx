@@ -25,7 +25,7 @@ const PICK = {
 };
 
 /** The inspector on area; `start` answers the request to suggest: a job that saves one more pick, or a refusal. */
-function app(opts: { llm?: Record<string, unknown>; items?: unknown[]; start?: "done" | "refused" }) {
+function app(opts: { llm?: Record<string, unknown>; items?: unknown[]; start?: "done" | "refused" | "untrusted" }) {
   const path = "app/area.py";
   const seen: { method: string; url: URL }[] = [];
   let items = opts.items ?? [];
@@ -62,6 +62,13 @@ function app(opts: { llm?: Record<string, unknown>; items?: unknown[]; start?: "
     if (p === "/api/v1/ws/w1/symbol/call-suggestions")
       return json(200, { symbol_id: url.searchParams.get("id"), items });
     if (p === "/api/v1/ws/w1/symbol/suggest-calls") {
+      if (opts.start === "untrusted")
+        return json(403, {
+          status: 403,
+          code: "untrusted_workspace",
+          detail: "this workspace is not trusted",
+          command: "codeithax trust /s",
+        });
       if (opts.start === "refused")
         return json(400, {
           status: 400,
@@ -72,7 +79,15 @@ function app(opts: { llm?: Record<string, unknown>; items?: unknown[]; start?: "
     }
     if (p === "/api/v1/ws/w1/jobs/s1") {
       items = [
-        { ...PICK, id: "c2", batch: "b2", name: "log", line: 7, target: "py:app/old.py:log", target_exists: false },
+        {
+          ...PICK,
+          id: "c2",
+          batch: "b2",
+          name: "log",
+          line: 7,
+          target: "py:app/old%3Av1.py:log",
+          target_exists: false,
+        },
         ...items,
       ];
       return json(200, {
@@ -139,11 +154,21 @@ describe("suggested call targets (TRACE-09, ADR-78)", () => {
     expect([start?.method, start?.url.searchParams.get("id")]).toEqual(["POST", "py:app/area.py:area"]);
     await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(2));
     const gone = within(list).getAllByRole("listitem")[0] as HTMLElement;
-    expect(gone.textContent).toContain("log at line 7 may call log (no longer in the index) in app/old.py");
+    expect(gone.textContent).toContain("log at line 7 may call log (no longer in the index) in app/old:v1.py");
     expect(within(gone).queryByRole("button")).toBeNull();
     expect(within(list).getAllByText("Suggestion")).toHaveLength(2);
     await user.click(within(list).getByRole("button", { name: "scale" }));
     await waitFor(() => expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:app/geo.py:scale"));
+  });
+
+  it("asks for trust before sending code from an untrusted folder", async () => {
+    app({ llm: LLM, start: "untrusted" });
+    const { user, inspector } = await relations();
+    const section = await within(inspector).findByRole("region", { name: "Suggested call targets" });
+    await user.click(within(section).getByRole("button", { name: "Suggest targets with qwen" }));
+    expect((await within(section).findByRole("note", { name: "Trust this workspace" })).textContent).toMatch(
+      /^Asking the model about calls sends what the index knows of the project to the model, so .*codeithax trust \/s/,
+    );
   });
 
   it("says why nothing was sent when no call needs a target", async () => {

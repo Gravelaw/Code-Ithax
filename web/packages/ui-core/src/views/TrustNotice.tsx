@@ -23,13 +23,24 @@ export function trustCommandFor(root: string): string {
 
 /** How to trust the workspace, where something that runs project code was refused or cannot start. Only
  * the CLI grants trust (ADR-18), so this shows the command with a Copy button and checks again after. */
-export function TrustNotice({ command, what, folder }: { command: string; what: string; folder?: string }) {
+export function TrustNotice({
+  command,
+  what,
+  folder,
+  because = "runs the project's own code",
+}: {
+  command: string;
+  what: string;
+  folder?: string;
+  /** Why trust is asked for, after `what` (ADR-18): running project code, or sending it to a model. */
+  because?: string;
+}) {
   const client = useQueryClient();
   const [copied, setCopied] = useState(false);
   return (
     <div className="cx-trust" role="note" aria-label="Trust this workspace">
       <p>
-        {what} runs the project's own code, so Code-Ithax first needs you to trust this folder.{" "}
+        {what} {because}, so Code-Ithax first needs you to trust this folder.{" "}
         {command.endsWith(" .") && folder ? (
           <>
             In a terminal on this computer, go to <code className="cx-mono">{folder}</code>, run this, then try again:
