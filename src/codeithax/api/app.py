@@ -152,6 +152,11 @@ class AgentSaveSummary(BaseModel):
     approval_id: str | None = None
 
 
+class SummaryStart(BaseModel):
+    model_config = ConfigDict(extra="forbid")  # where code is sent is set only by `codeithax llm`
+    path: str = ""
+
+
 class SummaryAccept(BaseModel):
     model_config = ConfigDict(extra="forbid")
     markdown: str | None = None  # the user's edit of the draft; None: the draft as saved
@@ -363,6 +368,18 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         (policy_denied, not_approved), or pending until the user allows it; `codeithax mcp` sends add_note
         here."""
         return await call(services.agent_add_note, ws, body.symbol_id, body.body, body.tags, body.approval_id)
+
+    @app.post("/api/v1/ws/{ws}/summaries", response_model=m.SummaryJobOut)
+    async def start_summary(ws: str, body: SummaryStart) -> dict[str, Any]:
+        """Write a summary of a folder (path '' for the project) with the LLM set by `codeithax llm`, as a
+        cancellable ``summary`` job whose result names the draft (DOC-01, DOC-04, DOC-07; ADR-75).
+        ``unsupported`` when no LLM or key is set up."""
+        return await call(services.start_summary, ws, body.path)
+
+    @app.get("/api/v1/llm", response_model=m.LlmOut)
+    async def llm_setting() -> dict[str, Any]:
+        """The LLM route summaries use, as set by `codeithax llm` (never the key; ADR-75)."""
+        return await call(services.llm_setting)
 
     @app.post(
         "/api/v1/ws/{ws}/summaries/agent-save", response_model=m.AgentSummaryOut, response_model_exclude_none=True

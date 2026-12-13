@@ -198,11 +198,15 @@ combined graph and code view in the browser app (ADPT-06, #97).
     typescript-language-server, clangd), with the PR 264 and PR 271 minors.
 22. Done (#283): the PR 278 minors and clangd's header answers kept on the definitions (ADR-72
     addendum).
-23. In review: LLM summaries, part A (DOC-02, DOC-03, DOC-05, DOC-06; ADR-73): the summary context from
+23. Done (#285): LLM summaries, part A (DOC-02, DOC-03, DOC-05, DOC-06; ADR-73): the summary context from
     the index, drafts in state.db with review and accept into `README.md`, staleness, MCP
     `get_summary_context` and `save_summary` (gated). Next: part B, the provider adapter (MCP sampling,
     own API key in the OS keychain, local OpenAI-compatible server) and `POST /summaries` as a job
     (DOC-01, DOC-04, DOC-07); then LLM error assist.
+24. In review: LLM summaries, part B (DOC-01, DOC-04, DOC-07; ADR-75): `codeithax llm` sets the route
+    (API key for Anthropic or OpenAI, kept in the OS keychain; or a local OpenAI-compatible server on
+    a loopback address), `POST /summaries` writes a draft as a cancellable job, and a README.md that is
+    a folder is refused. Next: the subscription route (MCP sampling tool), then LLM error assist.
 
 **Phase 5 and 6 lane** (parallel to the others; tasks that need neither Phase 4's block runner nor the ui-core views)
 
@@ -461,7 +465,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] MCP: run_block (off by default; ADR-58), resources and prompts (ADR-69)
 
-- [ ] LLM summaries on request: provider settings (subscription through MCP sampling or VS Code, own API key, or local model), context builder, README and module drafts with review, get_summary_context and save_summary MCP tools (context builder, drafts with review, the Summaries review screen and the two MCP tools done, ADR-73; provider settings and generation to do)
+- [ ] LLM summaries on request: provider settings (subscription through MCP sampling or VS Code, own API key, or local model), context builder, README and module drafts with review, get_summary_context and save_summary MCP tools (context builder, drafts with review, the Summaries review screen and the two MCP tools done, ADR-73; API-key and local routes with generation as a job done, ADR-75; subscription route to do)
 
 - [ ] LLM error assist: explanations and cause hypotheses on request, each turned into a block-runner case or test and run to confirm or rule out; LLM suggestion edges kept separate
 

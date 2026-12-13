@@ -1,0 +1,324 @@
+"""Summaries written by an LLM the user set up: the route and key, the provider request, and the summary
+job (DOC-01, DOC-04, DOC-07; ADR-75)."""
+
+from __future__ import annotations
+
+import io
+import json
+import threading
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import httpx
+import keyring
+import pytest
+from keyring.backend import KeyringBackend
+from keyring.errors import NoKeyringError
+
+from codeithax.api.app import create_app
+from codeithax.cli import main
+from codeithax.core import llm_config
+from codeithax.core.errors import CodeIthaxError
+from codeithax.llm import client as llm_client
+from codeithax.services import summaries
+from codeithax.services.core import Services
+
+
+class MemoryKeyring(KeyringBackend):
+    priority = 1  # type: ignore[assignment]
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.items: dict[tuple[str, str], str] = {}
+
+    def get_password(self, service: str, username: str) -> str | None:
+        return self.items.get((service, username))
+
+    def set_password(self, service: str, username: str, password: str) -> None:
+        self.items[(service, username)] = password
+
+    def delete_password(self, service: str, username: str) -> None:
+        self.items.pop((service, username), None)
+
+
+class NoKeyring(MemoryKeyring):
+    def get_password(self, service: str, username: str) -> str | None:
+        raise NoKeyringError("none")
+
+    def set_password(self, service: str, username: str, password: str) -> None:
+        raise NoKeyringError("none")
+
+
+@pytest.fixture
+def ring() -> Iterator[MemoryKeyring]:
+    before = keyring.get_keyring()
+    mem = MemoryKeyring()
+    keyring.set_keyring(mem)
+    yield mem
+    keyring.set_keyring(before)
+
+
+@pytest.fixture
+def services() -> Iterator[Services]:
+    s = Services(workers=1)
+    yield s
+    s.close()
+
+
+LOCAL = {"route": "local", "model": "qwen", "base_url": "http://127.0.0.1:11434/v1"}
+
+
+def test_the_route_is_checked_and_a_local_server_must_be_on_this_machine(isolated_home: Path) -> None:
+    for url in ("http://127.0.0.1:1234/v1", "http://localhost:8080/v1", "https://[::1]:9/v1"):
+        assert llm_config.check(LOCAL | {"base_url": url}).endpoint() == url.rstrip("/") + "/chat/completions"
+    bad: list[dict[str, Any]] = [
+        LOCAL | {"base_url": "http://192.168.1.5:11434/v1"},  # another machine on the network
+        LOCAL | {"base_url": "https://example.com/v1"},
+        LOCAL | {"base_url": "http://u:p@127.0.0.1/v1"},
+        LOCAL | {"base_url": "file:///tmp/x"},
+        LOCAL | {"model": " "},
+        LOCAL | {"max_tokens": 10},
+        LOCAL | {"max_tokens": True},
+        {"route": "api_key", "model": "m", "provider": "elsewhere"},
+        {"route": "sampling", "model": "m"},
+        ["local"],
+    ]
+    for data in bad:
+        with pytest.raises(CodeIthaxError) as e:
+            llm_config.check(data)
+        assert e.value.code == "bad_request", data
+    hosted = llm_config.check({"route": "api_key", "model": "m", "provider": "anthropic", "base_url": "http://x"})
+    assert hosted.base_url is None and hosted.endpoint() == llm_config.PROVIDERS["anthropic"]  # never a URL
+
+    assert llm_config.load() is None and llm_config.describe()["route"] is None
+    llm_config.save(llm_config.check(LOCAL))
+    assert llm_config.load() == llm_config.check(LOCAL)
+    (isolated_home / "llm.json").write_text(json.dumps(LOCAL | {"base_url": "http://10.0.0.1/v1"}))
+    assert llm_config.load() is None  # an edited file that no longer checks sends nothing
+    llm_config.save(None)
+    assert not (isolated_home / "llm.json").exists()
+
+
+def test_the_key_lives_in_the_keychain_and_is_never_shown(
+    isolated_home: Path, ring: MemoryKeyring, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert main(["llm", "set", "--route", "api_key", "--provider", "anthropic", "--model", "claude-x"]) == 0
+    assert json.loads(capsys.readouterr().out)["key_stored"] is False
+    monkeypatch.setattr("sys.stdin", io.StringIO("sk-secret-123\n"))
+    assert main(["llm", "key", "--provider", "anthropic"]) == 0
+    shown = capsys.readouterr().out
+    assert "sk-secret" not in shown and json.loads(shown)["key_stored"] is True
+    assert ring.items == {("codeithax", "anthropic"): "sk-secret-123"}
+    assert "sk-secret" not in (isolated_home / "llm.json").read_text()
+    assert main(["llm", "key", "--provider", "anthropic", "--delete"]) == 0
+    assert json.loads(capsys.readouterr().out)["key_stored"] is False and not ring.items
+    assert main(["llm", "set", "--route", "local", "--base-url", "http://10.1.1.1/v1", "--model", "m"]) == 2
+    assert main(["llm", "key"]) == 2
+    assert main(["llm", "clear"]) == 0
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["route"] is None
+
+    keyring.set_keyring(NoKeyring())
+    with pytest.raises(CodeIthaxError) as e:
+        llm_config.get_key("anthropic")
+    assert e.value.code == "unsupported"  # a headless machine with no keychain says so
+    with pytest.raises(CodeIthaxError) as e:
+        llm_config.set_key("anthropic", "k")
+    assert e.value.code == "unsupported"
+
+
+def test_requests_have_each_providers_shape(ring: MemoryKeyring) -> None:
+    seen: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.host == "api.anthropic.com":
+            return httpx.Response(200, json={"content": [{"type": "text", "text": "# A\n"}]})
+        if request.url.host == "api.openai.com":
+            return httpx.Response(401, json={"error": {"message": "bad key"}})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "# L\n"}}]})
+
+    t = httpx.MockTransport(answer)
+    anthropic = llm_config.check({"route": "api_key", "model": "c", "provider": "anthropic", "max_tokens": 900})
+    assert llm_client.complete(anthropic, "k1", "sys", "usr", transport=t) == "# A\n"
+    r = seen[-1]
+    assert r.headers["x-api-key"] == "k1" and "authorization" not in r.headers
+    assert json.loads(r.content) == {
+        "model": "c", "max_tokens": 900, "system": "sys", "messages": [{"role": "user", "content": "usr"}],
+    }  # fmt: skip
+    local = llm_config.check(LOCAL)
+    assert llm_client.complete(local, None, "sys", "usr", transport=t) == "# L\n"
+    r = seen[-1]
+    assert str(r.url) == "http://127.0.0.1:11434/v1/chat/completions" and "authorization" not in r.headers
+    assert json.loads(r.content)["messages"][0] == {"role": "system", "content": "sys"}
+    openai = llm_config.check({"route": "api_key", "model": "g", "provider": "openai"})
+    with pytest.raises(llm_client.LlmError) as e:
+        llm_client.complete(openai, "sk-openai-secret", "s", "u", transport=t)
+    assert str(e.value) == "HTTP 401: bad key" and seen[-1].headers["authorization"] == "Bearer sk-openai-secret"
+    for bad in ({"choices": []}, {"content": [{"type": "text", "text": " "}]}):
+        with pytest.raises(llm_client.LlmError):
+            llm_client.text_of(anthropic if "content" in bad else local, bad)
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    with pytest.raises(llm_client.LlmError, match="ConnectError"):
+        llm_client.complete(local, None, "s", "u", transport=httpx.MockTransport(refuse))
+
+
+def test_a_cancel_stops_the_wait() -> None:
+    release = threading.Event()
+
+    def slow(request: httpx.Request) -> httpx.Response:
+        release.wait(10)
+        return httpx.Response(200, json={"choices": [{"message": {"content": "late"}}]})
+
+    asked = time.monotonic() + 0.3
+    start = time.monotonic()
+    with pytest.raises(llm_client.LlmCancelled):
+        llm_client.complete(
+            llm_config.check(LOCAL),
+            None,
+            "s",
+            "u",
+            lambda: time.monotonic() > asked,
+            transport=httpx.MockTransport(slow),
+        )
+    assert time.monotonic() - start < 3
+    release.set()
+
+
+def _project(tmp_path: Path) -> Path:
+    root = tmp_path / "proj"
+    (root / "pkg").mkdir(parents=True)
+    (root / "pkg" / "core.py").write_text('def base():\n    """The base."""\n    return 1\n')
+    (root / "pkg" / "use.py").write_text("from pkg.core import base\n\n\ndef twice():\n    return base() * 2\n")
+    return root
+
+
+def _open(services: Services, tmp_path: Path) -> tuple[Path, str]:
+    root = _project(tmp_path)
+    wid = str(services.open_workspace(root)["id"])
+    job = services.start_index(wid)["job_id"]
+    services.jobs.wait(job, timeout=120)
+    return root, wid
+
+
+def _finish(services: Services, wid: str, job: str) -> dict[str, Any]:
+    services.jobs.wait(job, timeout=60)
+    return services.job_status(wid, job)
+
+
+def test_the_summary_job_writes_a_draft_with_the_route_set_up(
+    tmp_path: Path, services: Services, ring: MemoryKeyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, wid = _open(services, tmp_path)
+    with pytest.raises(CodeIthaxError) as e:
+        services.start_summary(wid, "pkg")
+    assert e.value.code == "unsupported"  # nothing set up: nothing sent (DOC-04)
+    llm_config.save(llm_config.check({"route": "api_key", "model": "c", "provider": "anthropic"}))
+    with pytest.raises(CodeIthaxError) as e:
+        services.start_summary(wid, "pkg")
+    assert e.value.code == "unsupported" and "llm key --provider anthropic" in e.value.detail
+
+    llm_config.save(llm_config.check(LOCAL))
+    asked: list[tuple[str, str]] = []
+
+    def fake(cfg: Any, key: Any, system: str, user: str, cancelled: Any = None, **kw: Any) -> str:
+        asked.append((system, user))
+        return "```markdown\n# pkg\n\nBase values.\n```"
+
+    monkeypatch.setattr(llm_client, "complete", fake)
+    seq = services.bus.seq
+    done = _finish(services, wid, services.start_summary(wid, "/pkg")["job_id"])
+    assert done["state"] == "done" and done["result"]["route"] == "local"
+    system, user = asked[0]
+    assert "never invent" in system and "the folder pkg" in user
+    ctx = json.loads(user.split("\n", 1)[1])
+    assert ctx["path"] == "pkg" and "source_hash" not in ctx and ctx["key_symbols"][0]["name"] == "base"
+    draft = services.get_summary(wid, done["result"]["summary_id"])
+    assert draft["markdown"] == "# pkg\n\nBase values.\n" and draft["status"] == "draft"  # unwrapped
+    assert draft["author"] == "local:qwen" and draft["route"] == "local"
+    assert not (root / "pkg" / "README.md").exists()  # a draft, never a file
+    assert any(x.type == "summary.updated" for x in services.bus.since(seq) or [])
+
+    def edits_meanwhile(*a: Any, **kw: Any) -> str:
+        (root / "pkg" / "README.md").write_text("# Written by hand while the model wrote\n")
+        return "# pkg\n"
+
+    monkeypatch.setattr(llm_client, "complete", edits_meanwhile)
+    late = _finish(services, wid, services.start_summary(wid, "pkg")["job_id"])["result"]["summary_id"]
+    assert services.get_summary(wid, late)["doc_changed"] is True  # hashed as read, not as saved
+    with pytest.raises(CodeIthaxError) as e:
+        services.accept_summary(wid, late)
+    assert e.value.code == "conflict"
+    assert (root / "pkg" / "README.md").read_text() == "# Written by hand while the model wrote\n"
+    (root / "pkg" / "README.md").unlink()
+
+    monkeypatch.setattr(llm_client, "complete", lambda *a, **kw: "```\n```")
+    empty = _finish(services, wid, services.start_summary(wid, "pkg")["job_id"])
+    assert empty["state"] == "failed" and empty["result"]["cause"] == "environment"
+
+    def fail(*a: Any, **kw: Any) -> str:
+        raise llm_client.LlmError("HTTP 500: down")
+
+    monkeypatch.setattr(llm_client, "complete", fail)
+    failed = _finish(services, wid, services.start_summary(wid, "pkg")["job_id"])
+    assert failed["state"] == "failed" and failed["result"]["cause"] == "environment"
+
+    def cancelled(*a: Any, **kw: Any) -> str:
+        raise llm_client.LlmCancelled
+
+    monkeypatch.setattr(llm_client, "complete", cancelled)
+    before = len(services.list_summaries(wid)["items"])
+    _finish(services, wid, services.start_summary(wid, "pkg")["job_id"])
+    assert len(services.list_summaries(wid)["items"]) == before  # no draft from a cancelled job
+
+    (root / "pkg" / "README.md").mkdir()  # something other than a file where the README goes
+    with pytest.raises(CodeIthaxError) as e:
+        services.start_summary(wid, "pkg")
+    assert e.value.code == "conflict"
+    with pytest.raises(CodeIthaxError) as e:
+        services.accept_summary(wid, done["result"]["summary_id"], force=True)
+    assert e.value.code == "conflict"  # not a 500 from the rename
+
+
+def test_prompts_stay_bounded_and_whole() -> None:
+    files = [{"path": f"p/f{i}.py", "symbols": [{"name": "x" * 200}] * 20} for i in range(200)]
+    ctx = {"path": "p", "doc": "old", "files": files, "key_symbols": [], "source_hash": "h"}
+    _, user = summaries.prompt(ctx)
+    body = json.loads(user.split("\n", 1)[1])
+    assert len(user) <= summaries.MAX_PROMPT + 200 and 0 < len(body["files"]) < 200 and "source_hash" not in body
+    assert summaries.unwrap("# T\n") == "# T\n" and summaries.unwrap("```md\n# T\n```") == "# T\n"
+    huge = {"path": "p", "doc": "d" * (summaries.MAX_PROMPT + 10), "files": files[:1], "key_symbols": []}
+    _, user = summaries.prompt(huge)
+    body = json.loads(user.split("\n", 1)[1])
+    assert body["doc"] is None and body["files"] == [] and len(user) <= summaries.MAX_PROMPT
+    _, project = summaries.prompt({"path": "", "files": []})
+    assert "the whole project" in project
+
+
+async def test_rest_starts_a_summary_but_never_chooses_where_code_goes(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, wid = _open(services, tmp_path)
+    port, token = 47143, "t" * 40
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(services, token, port)),
+        base_url=f"http://127.0.0.1:{port}",
+        headers={"Authorization": f"Bearer {token}"},
+    ) as c:
+        none = (await c.get("/api/v1/llm")).json()
+        assert none["route"] is None and none["cli"] == "codeithax llm set"
+        r = await c.post(f"/api/v1/ws/{wid}/summaries", json={"path": "pkg"})
+        assert r.status_code == 422 and r.json()["code"] == "unsupported"
+        r = await c.post(f"/api/v1/ws/{wid}/summaries", json={"path": "pkg", "base_url": "http://evil/v1"})
+        assert r.status_code == 422 and "base_url" in r.text  # no other field: the CLI sets the route
+        llm_config.save(llm_config.check(LOCAL))
+        monkeypatch.setattr(llm_client, "complete", lambda *a, **kw: "# pkg\n")
+        r = await c.post(f"/api/v1/ws/{wid}/summaries", json={"path": "pkg"})
+        assert r.status_code == 200
+        assert _finish(services, wid, r.json()["job_id"])["state"] == "done"
+        got = (await c.get("/api/v1/llm")).json()
+        assert got["route"] == "local" and got["base_url"] == LOCAL["base_url"]

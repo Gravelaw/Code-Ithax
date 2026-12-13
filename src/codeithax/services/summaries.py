@@ -11,6 +11,7 @@ since the draft was saved. A summary is stale when the body hashes of the code i
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import stat
 import tempfile
@@ -200,6 +201,7 @@ def context(ws: Workspace, path: str) -> dict[str, Any]:
         "doc_path": doc_path(folder),
         "doc": doc.decode("utf-8", "replace")[:MAX_DOC] if doc is not None else None,
         "doc_is_link": linked,
+        "doc_hash": _hash(doc),
         "files": files,
         "files_total": len(app),
         "outline_truncated": len(outline) > MAX_OUTLINE,
@@ -213,6 +215,45 @@ def context(ws: Workspace, path: str) -> dict[str, Any]:
         "stats": {k: project[k] for k in ("app", "tests", "languages", "groups", "symbol_kinds") if k in project},
         "source_hash": source_hash(ws, folder),
     }
+
+
+MAX_PROMPT = 120_000  # characters of context sent to a provider
+SYSTEM = (
+    "You write the README.md of one folder of a software project, or of the whole project, for the "
+    "developers who work on it. Use only the facts in the context, which Code-Ithax read from its index "
+    "of the code: never invent a function, option, command or behaviour it does not show. Write Markdown "
+    "only, with no preamble: a '# ' heading naming the folder (or the project), what it is for, its main "
+    "parts and key symbols (in backticks), how it connects to the rest of the project, and how it is "
+    "tested. Be brief; prefer short paragraphs and lists. When the context gives the current README "
+    "(doc), keep what is still true of the code and drop what is not."
+)
+
+
+def prompt(ctx: dict[str, Any]) -> tuple[str, str]:
+    """The system and user text a provider gets for one summary (DOC-01): the context as JSON, cut to
+    ``MAX_PROMPT`` characters by listing fewer files' outlines, never by cutting JSON in two."""
+    data = {k: v for k, v in ctx.items() if k not in ("source_hash", "doc_hash")}
+    files = list(data.get("files", []))
+    while True:
+        text = json.dumps(data | {"files": files}, separators=(",", ":"), ensure_ascii=False)
+        if len(text) <= MAX_PROMPT or not files:
+            break
+        files = files[: len(files) // 2]
+    if len(text) > MAX_PROMPT:  # still too long without an outline: leave out the old README too
+        text = json.dumps(data | {"files": [], "doc": None}, separators=(",", ":"), ensure_ascii=False)
+    # Without files and doc the rest is bounded by the context's own caps (25 key symbols with 800
+    # characters of docstring, 20 links per list, stats), far below MAX_PROMPT.
+    where = f"the folder {ctx['path']}" if ctx["path"] else "the whole project"
+    return SYSTEM, f"Write the README for {where}. Context (JSON):\n{text}"
+
+
+def unwrap(answer: str) -> str:
+    """The Markdown of an answer, without a code fence around the whole of it."""
+    text = answer.strip()
+    lines = text.splitlines()
+    if len(lines) >= 2 and lines[0].startswith("```") and lines[-1].strip() == "```":
+        text = "\n".join(lines[1:-1]).strip()
+    return text + "\n"
 
 
 def out(ws: Workspace, row: dict[str, Any], full: bool = False, hashes: dict[str, str] | None = None) -> dict[str, Any]:
@@ -247,7 +288,15 @@ def out(ws: Workspace, row: dict[str, Any], full: bool = False, hashes: dict[str
 def check_doc(ws: Workspace, folder: str) -> None:
     """Raise ``conflict`` when the doc of ``folder`` is reached through a link, where no summary can be
     saved or written."""
-    _doc_file(ws, folder)
+    _not_a_file(_doc_file(ws, folder))
+
+
+def _not_a_file(path: Path) -> Path:
+    """Raise ``conflict`` when something other than a file stands where the doc goes (a folder named
+    README.md): a rename would fail there."""
+    if path.exists() and not path.is_file():
+        raise CodeIthaxError("conflict", f"{path.name} there is not a file")
+    return path
 
 
 def check_markdown(markdown: str) -> str:
@@ -258,21 +307,26 @@ def check_markdown(markdown: str) -> str:
     return markdown
 
 
-def save(ws: Workspace, path: str, markdown: str, author: str, route: str) -> dict[str, Any]:
+def save(
+    ws: Workspace, path: str, markdown: str, author: str, route: str, basis: tuple[str, str | None] | None = None
+) -> dict[str, Any]:
     """Store a draft summary of a folder or the project, for the user to review (DOC-03). Nothing is
-    written to the repository."""
+    written to the repository. ``basis`` is the (source hash, doc hash) of the context the draft was
+    written from, when that was read earlier than now (a model's answer), so a change made meanwhile still
+    counts as stale or as a changed doc."""
     folder = scope(ws, path)
     check_markdown(markdown)
+    source, doc = basis if basis is not None else (source_hash(ws, folder), _hash(_read_doc(ws, folder)))
     row = {
         "id": uuid.uuid4().hex,
         "target": folder,
         "kind": "module" if folder else "readme",
         "draft": markdown,
         "status": "draft",
-        "source_hash": source_hash(ws, folder),
+        "source_hash": source,
         "route": route,
         "author": author,
-        "doc_hash": _hash(_read_doc(ws, folder)),
+        "doc_hash": doc,
         "created_at": _now(),
         "decided_at": None,
     }
@@ -335,7 +389,7 @@ def accept(ws: Workspace, summary_id: str, markdown: str | None = None, force: b
     with _accept_lock:
         row = _draft(ws, summary_id)
         text = check_markdown(markdown) if markdown is not None else row["draft"]
-        file = _doc_file(ws, row["target"])
+        file = _not_a_file(_doc_file(ws, row["target"]))
         if not force and _hash(_read_doc(ws, row["target"])) != row["doc_hash"]:
             raise CodeIthaxError("conflict", f"{doc_path(row['target'])} changed since this draft was saved")
         if not file.parent.is_dir():

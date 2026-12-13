@@ -3093,6 +3093,86 @@
         ],
         "type": "object"
       },
+      "LlmOut": {
+        "properties": {
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cli": {
+            "type": "string"
+          },
+          "key_stored": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "max_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "enum": [
+                  "anthropic",
+                  "openai"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "route": {
+            "anyOf": [
+              {
+                "enum": [
+                  "api_key",
+                  "local"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "route",
+          "cli"
+        ],
+        "type": "object"
+      },
       "ModuleEdgeOut": {
         "properties": {
           "count": {
@@ -4198,6 +4278,16 @@
               }
             ]
           },
+          "doc_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "doc_is_link": {
             "type": "boolean"
           },
@@ -4251,6 +4341,7 @@
           "doc_path",
           "doc",
           "doc_is_link",
+          "doc_hash",
           "files",
           "files_total",
           "outline_truncated",
@@ -4300,6 +4391,17 @@
         "required": [
           "folder",
           "links"
+        ],
+        "type": "object"
+      },
+      "SummaryJobOut": {
+        "properties": {
+          "job_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
         ],
         "type": "object"
       },
@@ -4574,6 +4676,16 @@
           "uses",
           "used_by"
         ],
+        "type": "object"
+      },
+      "SummaryStart": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "default": "",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "SummaryStatsOut": {
@@ -6109,6 +6221,25 @@
           }
         },
         "summary": "Hello"
+      }
+    },
+    "/api/v1/llm": {
+      "get": {
+        "description": "The LLM route summaries use, as set by `codeithax llm` (never the key; ADR-75).",
+        "operationId": "llm_setting_api_v1_llm_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Llm Setting"
       }
     },
     "/api/v1/settings/editor": {
@@ -10189,6 +10320,53 @@
           }
         },
         "summary": "List Summaries"
+      },
+      "post": {
+        "description": "Write a summary of a folder (path '' for the project) with the LLM set by `codeithax llm`, as a\ncancellable ``summary`` job whose result names the draft (DOC-01, DOC-04, DOC-07; ADR-75).\n``unsupported`` when no LLM or key is set up.",
+        "operationId": "start_summary_api_v1_ws__ws__summaries_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SummaryStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryJobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Summary"
       }
     },
     "/api/v1/ws/{ws}/summaries/agent-save": {

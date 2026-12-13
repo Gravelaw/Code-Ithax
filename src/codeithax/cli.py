@@ -1,4 +1,4 @@
-"""Command line: serve, mcp, index, doctor, trust, editor, policy."""
+"""Command line: serve, mcp, index, doctor, trust, editor, build, policy, llm."""
 
 from __future__ import annotations
 
@@ -233,6 +233,40 @@ def cmd_editor(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_llm(args: argparse.Namespace) -> int:
+    """Set, clear or show the LLM that writes summaries, and store a provider's API key in the OS
+    keychain (DOC-07, ADR-75). The key is read from standard input, never from an argument."""
+    import getpass
+
+    from codeithax.core import llm_config
+    from codeithax.core.errors import CodeIthaxError
+
+    try:
+        if args.action == "set":
+            given = {"route": args.route, "model": args.model, "provider": args.provider, "base_url": args.base_url}
+            given = {k: v for k, v in given.items() if v is not None} | {"max_tokens": args.max_tokens}
+            llm_config.save(llm_config.check(given))
+        elif args.action == "clear":
+            llm_config.save(None)
+        elif args.action == "key":
+            if not args.provider:
+                print("give the provider: codeithax llm key --provider anthropic")
+                return 2
+            if args.delete:
+                llm_config.set_key(args.provider, None)
+            else:
+                key = getpass.getpass("API key: ") if sys.stdin.isatty() else sys.stdin.readline()
+                if not key.strip():
+                    print("no key given")
+                    return 2
+                llm_config.set_key(args.provider, key.strip())
+    except CodeIthaxError as e:
+        print(e.detail)
+        return 2
+    print(json.dumps(llm_config.describe()))
+    return 0
+
+
 def cmd_build(args: argparse.Namespace) -> int:
     """Set, clear or show the command that builds a workspace before its C++ tests (WS-02, ADR-36)."""
     from codeithax.core.build_config import load_command, save_command
@@ -326,6 +360,16 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("folder")
     b.add_argument("command", nargs=argparse.REMAINDER, help="after set: -- PROGRAM ARGS")
     b.set_defaults(fn=cmd_build)
+
+    lm = sub.add_parser("llm", help="set the LLM that writes summaries, or store an API key in the OS keychain")
+    lm.add_argument("action", choices=["set", "clear", "show", "key"], help="key: read a key from standard input")
+    lm.add_argument("--route", choices=["api_key", "local"])
+    lm.add_argument("--provider", choices=["anthropic", "openai"])
+    lm.add_argument("--model")
+    lm.add_argument("--base-url", dest="base_url", help="local: an OpenAI-compatible server on this machine")
+    lm.add_argument("--max-tokens", dest="max_tokens", type=int, default=4096)
+    lm.add_argument("--delete", action="store_true", help="with key: remove the stored key")
+    lm.set_defaults(fn=cmd_llm)
 
     po = sub.add_parser(
         "policy", help="set what agents over MCP may do in a folder: allow, ask or deny (default ask; run_block deny)"

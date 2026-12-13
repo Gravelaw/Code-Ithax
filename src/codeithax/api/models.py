@@ -710,6 +710,7 @@ class SummaryContextOut(BaseModel):
     doc_path: str  # where an accepted summary is written
     doc: str | None  # that file as it is now; None when there is none
     doc_is_link: bool  # the doc, or a folder on the way to it, is a link: not read, and accepting is refused
+    doc_hash: str | None  # sha256 of the doc as read, for a draft written from this context
     files: list[SummaryFileOut]
     files_total: int
     outline_truncated: bool
@@ -734,6 +735,20 @@ class SummaryOut(BaseModel):
     markdown: str | None = None  # on GET /summaries/{id}
     doc: str | None = None  # on GET /summaries/{id}: the doc as it is now, for the diff
     doc_changed: bool | None = None  # on GET /summaries/{id}: a draft's doc changed since it was saved
+
+
+class SummaryJobOut(BaseModel):
+    job_id: str  # a `summary` job; its result's summary_id names the draft
+
+
+class LlmOut(BaseModel):
+    route: Literal["api_key", "local"] | None  # None: no LLM set up
+    model: str | None = None
+    provider: Literal["anthropic", "openai"] | None = None
+    base_url: str | None = None
+    max_tokens: int | None = None
+    key_stored: bool | None = None  # api_key: whether the keychain holds the provider's key
+    cli: str  # the command that sets it
 
 
 class SummariesOut(BaseModel):
