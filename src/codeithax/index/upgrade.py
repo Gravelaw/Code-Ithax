@@ -51,10 +51,11 @@ def upgrade_calls(
     paths: Collection[str] | None = None,
     progress: Callable[[float, str], None] | None = None,
     cancelled: Callable[[], bool] | None = None,
+    trusted: bool = False,
 ) -> UpgradeReport:
     report = UpgradeReport()
     files = python_files(store, paths)
-    resolver = JediProcess(root)  # Jedi runs in a worker process, so the server keeps answering (ADR-81)
+    resolver = JediProcess(root, trusted)  # Jedi runs in a worker process, so the server keeps answering (ADR-81)
     try:
         _check_files(root, store, lock, files, resolver, report, progress, cancelled)
     finally:

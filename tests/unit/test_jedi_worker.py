@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -19,6 +20,7 @@ from codeithax.precise.jedi_worker import JediProcess, serve
 
 CODE = b"from lib import helper\n\n\ndef go():\n    return helper()\n"
 SITES = [CallSite(1, 5, 11, "helper")]
+ANSWER = {"targets": [[1, "lib.py", 1, "helper"]], "checked": [1], "logs": []}
 
 
 def _project(tmp_path: Path) -> Path:
@@ -66,7 +68,8 @@ def test_a_worker_that_cannot_start_leaves_the_check_to_the_server(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = _project(tmp_path)
-    monkeypatch.setattr(jedi_worker, "command", lambda: [sys.executable, "-c", "raise SystemExit(1)"])
+    missing = str(tmp_path / "no-such-python")  # launching it raises OSError: no worker ever starts
+    monkeypatch.setattr(jedi_worker, "command", lambda: [missing, "-m", "codeithax.precise.jedi_worker"])
     worker = JediProcess(root)
     try:
         found, checked = worker.resolve("m.py", CODE, SITES)
@@ -89,7 +92,7 @@ def test_the_worker_loop_reads_and_writes_one_line_each(tmp_path: Path) -> None:
     out = io.StringIO()
     serve(io.StringIO(json.dumps(req) + "\n" + json.dumps(req) + "\n"), out)
     lines = out.getvalue().splitlines()
-    assert len(lines) == 2 and json.loads(lines[0]) == {"targets": [[1, "lib.py", 1, "helper"]], "checked": [1]}
+    assert len(lines) == 2 and json.loads(lines[0]) == ANSWER
 
 
 def test_an_upgrade_closes_its_worker_when_cancelled_or_failed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -104,8 +107,8 @@ def test_an_upgrade_closes_its_worker_when_cancelled_or_failed(tmp_path: Path, m
     closed: list[JediProcess] = []
 
     class Spy(JediProcess):
-        def __init__(self, r: Path) -> None:
-            super().__init__(r)
+        def __init__(self, r: Path, trusted: bool = False) -> None:
+            super().__init__(r, trusted)
             made.append(self)
 
         def close(self) -> None:
@@ -144,5 +147,90 @@ def test_a_print_in_the_worker_goes_to_stderr_not_into_the_answers(tmp_path: Pat
     out = subprocess.run(
         [sys.executable, "-P", "-c", script], input=json.dumps(req) + "\n", capture_output=True, text=True, timeout=120
     )
-    assert out.stdout.splitlines() == [json.dumps({"targets": [[1, "lib.py", 1, "helper"]], "checked": [1]})]
+    assert out.stdout.splitlines() == [json.dumps(ANSWER)]
     assert "stray" in out.stderr
+
+
+def _script_worker(monkeypatch: pytest.MonkeyPatch, body: str) -> None:
+    monkeypatch.setattr(jedi_worker, "command", lambda: [sys.executable, "-P", "-c", body])
+
+
+def test_a_worker_that_stops_on_a_file_is_started_again_and_that_file_is_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _project(tmp_path)
+    _script_worker(
+        monkeypatch,
+        "import io, json, os, sys\nimport codeithax.precise.jedi_worker as w\n"
+        "for line in sys.stdin:\n"
+        "    if json.loads(line)['path'] == 'bad.py':\n        os._exit(3)\n"
+        "    out = io.StringIO()\n    w.serve(io.StringIO(line), out)\n"
+        "    sys.stdout.write(out.getvalue())\n    sys.stdout.flush()\n",
+    )
+
+    def never(_root: Path) -> None:
+        raise AssertionError("the file that stopped the worker must not run in the server")
+
+    monkeypatch.setattr(jedi_worker, "JediResolver", never)
+    worker = JediProcess(root)
+    try:
+        assert worker.resolve("m.py", CODE, SITES)[1] == {1}
+        first = worker._proc
+        assert worker.resolve("bad.py", CODE, SITES) == ([], set())  # skipped
+        assert worker.resolve("m.py", CODE, SITES)[1] == {1}  # a new worker answers
+        assert worker._proc is not None and worker._proc is not first and worker._local is None
+        for _ in range(jedi_worker.MAX_RESTARTS):
+            worker.resolve("bad.py", CODE, SITES)
+        assert worker.resolve("m.py", CODE, SITES) == ([], set())  # stopped too often: the rest is skipped
+    finally:
+        worker.close()
+
+
+def test_a_worker_that_stops_on_its_first_file_skips_it_rather_than_checking_it_in_the_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    root = _project(tmp_path)
+    _script_worker(monkeypatch, "import os, sys\nsys.stdin.readline()\nos._exit(3)\n")
+
+    def never(_root: Path) -> None:
+        raise AssertionError("a worker that started must never hand a file to the server")
+
+    monkeypatch.setattr(jedi_worker, "JediResolver", never)
+    worker = JediProcess(root)
+    try:
+        with caplog.at_level(logging.WARNING, logger=jedi_worker.log.name):
+            for _ in range(jedi_worker.MAX_RESTARTS + 1):
+                assert worker.resolve("bad.py", CODE, SITES) == ([], set())
+            assert worker._local is None
+            assert "the rest of this check is skipped" in caplog.records[-1].getMessage()
+            assert worker.resolve("m.py", CODE, SITES) == ([], set())
+        assert len(caplog.records) == jedi_worker.MAX_RESTARTS + 1  # one line each, none after the limit
+    finally:
+        worker.close()
+
+
+def test_an_untrusted_workspace_on_the_workers_own_path_is_refused_and_logs_reach_the_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    root = _project(tmp_path)
+    # A worker whose import path holds the workspace, as after an editable install made while the server ran.
+    _script_worker(
+        monkeypatch,
+        f"import sys\nsys.path.append({str(root)!r})\nimport codeithax.precise.jedi_worker as w\n"
+        "real = w.safe_for\n"
+        "def noisy(r):\n    w.get_logger('precise').info('hello from the worker')\n    return real(r)\n"
+        "w.safe_for = noisy\nw.main()\n",
+    )
+    caplog.set_level("INFO", logger="codeithax")
+    worker = JediProcess(root)
+    try:
+        assert worker.resolve("m.py", CODE, SITES) == ([], set())
+        assert worker.resolve("m.py", CODE, SITES) == ([], set())  # not asked again
+    finally:
+        worker.close()
+    assert "hello from the worker" in caplog.text and "overlaps the workspace" in caplog.text
+    trusted = JediProcess(root, trusted=True)
+    try:
+        assert trusted.resolve("m.py", CODE, SITES)[1] == {1}
+    finally:
+        trusted.close()

@@ -457,7 +457,13 @@ class Services:
                             ws.precise_job = None
                         break
                 rep = upgrade_calls(
-                    ws.root, ws.store, ws.index_lock, None if take_all else take, ctx.progress, ctx.cancelled
+                    ws.root,
+                    ws.store,
+                    ws.index_lock,
+                    None if take_all else take,
+                    ctx.progress,
+                    ctx.cancelled,
+                    trusted=ws.trusted,
                 )
                 total.files, total.calls = total.files + rep.files, total.calls + rep.calls
                 total.reads += rep.reads
