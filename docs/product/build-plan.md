@@ -327,14 +327,15 @@ through the app, then fix what they hit)
    test has been found in the folder, "Covered by" and Impact's tests say so and how to find them; Impact
    names a caller's distance plainly ("calls it directly", "2 calls away"); Errors shows the failing
    line's code and a one-line meaning of common Python exceptions (VIEW-02, ADPT-03, TRACE-02).
-3. This PR (backend): `.c` files counted as C, not C++, on Project stats and the workspace page; f2c and
-   other sources whose top comment says "This is generated code" or "This file was generated" counted as
-   generated; asv benchmarks (`time_*`, `peakmem_*` and the rest, with their `setup`, in a `benchmarks`
-   folder) not called unused; a test on an error's path no longer called "untested" among the suspects
-   (STATS-01, STATS-06, STATS-07, TRACE-05).
-4. Then (web): a learner's "start here" (the project's README and the reading order it gives) on the
-   Overview; switching workspace from the breadcrumb; the #309 minors. Then Jedi run outside the server
-   process so a long upgrade cannot slow every request.
+3. Done (#312, backend): `.c` files counted as C, not C++, on Project stats and the workspace page; f2c
+   and other sources whose top comment says "This is generated code" or "This file was generated"
+   counted as generated; asv benchmarks (`time_*`, `peakmem_*` and the rest, with their `setup`, in a
+   `benchmarks` folder) not called unused; a test on an error's path no longer called "untested" among
+   the suspects (STATS-01, STATS-06, STATS-07, TRACE-05).
+4. This PR: a learner's Start here on the Overview (ADR-79: the files and folders the folder's README
+   links to, in its order); switching workspace from the name in the location; Errors shows the code the
+   trace printed on the failing line; #309 and #312 minors (VIEW-01, WS-01, TRACE-02, STATS-06, STATS-07).
+5. Then: Jedi run outside the server process so a long upgrade cannot slow every request (IDX-07).
 
 ## Repository layout
 

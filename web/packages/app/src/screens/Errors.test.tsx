@@ -1,5 +1,5 @@
 import { createApiClient } from "@codeithax/api-client";
-import type { Suspects, TracedError } from "@codeithax/ui-core/views/Errors.tsx";
+import { type Suspects, type TracedError, tracedLine } from "@codeithax/ui-core/views/Errors.tsx";
 import { verdictWords } from "@codeithax/ui-core/views/errors/HypothesisCheck.tsx";
 import type { ErrorGraph } from "@codeithax/ui-core/views/errors/pathLayout.ts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -511,6 +511,24 @@ describe("errors", () => {
     expect(within(item).queryByRole("button", { name: /^Retry/ })).toBeNull();
   });
 
+  it("shows the code the trace printed on the failing line, not the file as it reads now", async () => {
+    const { seen } = app("/errors?error=e1", { held: [{ ...ZERO, frames: ZERO.frames.slice(0, 2) }] });
+    const failed = await screen.findByRole("figure", { name: "The line that failed" });
+    expect(failed.textContent).toBe("Failed at app/area.py:3return w / h");
+    expect(seen.some((x) => x.url.pathname === "/api/v1/ws/w1/source")).toBe(false);
+  });
+
+  it("finds a frame's code line in a Python trace only right under that frame", () => {
+    expect(tracedLine(TRACE, "/s/main.py", 9)).toBe("run()");
+    expect(tracedLine(TRACE, "/s/app/area.py", 3)).toBe("return w / h");
+    expect(tracedLine(TRACE, "/s/app/area.py", 4)).toBeUndefined();
+    // No code under the frame: the next frame line is not taken for it.
+    expect(
+      tracedLine('  File "/a.py", line 1, in f\n  File "/b.py", line 2, in g\n    x()\n', "/a.py", 1),
+    ).toBeUndefined();
+    expect(tracedLine("    at f (/a.js:1:2)", "/a.js", 1)).toBeUndefined();
+  });
+
   it("traces a pasted stack trace, groups a repeat, and maps its frames to symbols (TRACE-02, -03, -10)", async () => {
     const user = userEvent.setup();
     const { seen, history } = app("/errors");
@@ -538,9 +556,10 @@ describe("errors", () => {
     ]);
     expect(within(inspector).getByText("2 of 4 frames mapped to symbols, outermost first.")).toBeTruthy();
     expect(within(inspector).getByText("Caused by KeyError")).toBeTruthy();
-    // The line it failed on: the innermost frame in the project, read from the index.
+    // The line it failed on: the innermost frame in the project. The trace does not print its code, so it is
+    // read from the index, and the caption says it is today's code.
     const failed = await within(inspector).findByRole("figure", { name: "The line that failed" });
-    expect(failed.textContent).toBe("Failed at gen/out.py:2return 1 / 0");
+    expect(failed.textContent).toBe("Failed at gen/out.py:2 (as the file reads now)return 1 / 0");
     expect(seen.find((x) => x.url.pathname === "/api/v1/ws/w1/source")?.url.searchParams.get("start")).toBe("2");
     // A common Python error says what it means, for someone new to the language.
     expect(screen.getByText("A number was divided by zero.")).toBeTruthy();

@@ -1,14 +1,16 @@
 import { ApiError } from "@codeithax/api-client";
 import { EventsContext, must, useApi, useHello } from "@codeithax/ui-core/api.tsx";
 import { jobWords, useLiveEvents, useWorkspaceLive, watchWords } from "@codeithax/ui-core/live.ts";
+import type { Workspace } from "@codeithax/ui-core/model.ts";
 import { recentOf, tailOf, useTrail, type Visit } from "@codeithax/ui-core/trail.ts";
 import { useBookmarks } from "@codeithax/ui-core/views/bookmarks/BookmarkParts.tsx";
 import { paletteKey, RailContext } from "@codeithax/ui-core/views/chrome.ts";
 import { symbolName } from "@codeithax/ui-core/views/notes/NoteParts.tsx";
-import { useWorkspace } from "@codeithax/ui-core/workspace.ts";
+import { useChosenWorkspace, useWorkspace } from "@codeithax/ui-core/workspace.ts";
 import { useQuery } from "@tanstack/react-query";
-import { Link, type LinkProps, Outlet, useRouter, useRouterState } from "@tanstack/react-router";
+import { Link, type LinkProps, Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useContext, useEffect, useState } from "react";
+import { Button, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 import { Approvals } from "./Approvals.tsx";
 import { CommandPalette } from "./CommandPalette.tsx";
 import "./shell.css";
@@ -92,9 +94,54 @@ function useCount(ws: string | undefined, what: Counted): number | undefined {
 
 const visitLink = (v: Visit) => ({ to: "/explorer" as const, search: { symbol: v.id } });
 
+/** The workspace's name in the location. With more than one workspace open it is a menu that switches to
+ * another one (opening it on the Explorer, as Workspaces' Open does) or goes to the Workspaces screen. */
+function WorkspaceCrumb({ ws, workspaces }: { ws: Workspace; workspaces: Workspace[] }) {
+  const choose = useChosenWorkspace((s) => s.choose);
+  const navigate = useNavigate();
+  if (workspaces.length < 2)
+    return (
+      <Link to="/workspaces" className="cx-crumb-ws" title="Workspaces">
+        {ws.name}
+      </Link>
+    );
+  return (
+    <MenuTrigger>
+      <Button className="cx-crumb-ws cx-crumb-switch" aria-label={`Workspace: ${ws.name}. Switch workspace`}>
+        {ws.name} ▾
+      </Button>
+      <Popover className="cx-popover" placement="bottom start">
+        <Menu
+          aria-label="Switch workspace"
+          className="cx-menu"
+          disabledKeys={[ws.id]}
+          onAction={(key) => {
+            if (key === "all") navigate({ to: "/workspaces" });
+            else {
+              choose(String(key));
+              navigate({ to: "/explorer" });
+            }
+          }}
+        >
+          {workspaces.map((w) => (
+            <MenuItem key={w.id} id={w.id} className="cx-menu-item" textValue={w.name}>
+              {w.name}
+              {w.id === ws.id ? " (open)" : ""}
+            </MenuItem>
+          ))}
+          <MenuItem id="all" className="cx-menu-item">
+            All workspaces…
+          </MenuItem>
+        </Menu>
+      </Popover>
+    </MenuTrigger>
+  );
+}
+
 /** Where the person is: the workspace, then the open symbol's folders, file and name on the Explorer, or
  * the screen's name elsewhere. */
-function Location({ ws, wsId, trail }: { ws?: string; wsId: string; trail: Visit[] }) {
+function Location({ ws, workspaces, trail }: { ws: Workspace; workspaces: Workspace[]; trail: Visit[] }) {
+  const wsId = ws.id;
   const location = useRouterState({ select: (s) => s.location });
   const symbol = (location.search as { symbol?: unknown }).symbol;
   const screen = NAV.find((n) => location.pathname.startsWith(n.to))?.label;
@@ -117,14 +164,9 @@ function Location({ ws, wsId, trail }: { ws?: string; wsId: string; trail: Visit
         {screen}
       </span>,
     );
-  if (!ws && parts.length === 0) return null;
   return (
     <nav className="cx-crumbs" aria-label="Location">
-      {ws && (
-        <Link to="/workspaces" className="cx-crumb-ws" title="Workspaces">
-          {ws}
-        </Link>
-      )}
+      <WorkspaceCrumb ws={ws} workspaces={workspaces} />
       {parts.flatMap((p, i) => [
         // biome-ignore lint/suspicious/noArrayIndexKey: separators follow the fixed order of the parts
         <span key={`sep:${i}`} className="cx-crumb-sep" aria-hidden="true">
@@ -330,7 +372,7 @@ export function Shell() {
         </span>
         <span className="cx-ws" title={ws?.root}>
           {ws ? (
-            <Location ws={ws.name} wsId={ws.id} trail={trail} />
+            <Location ws={ws} workspaces={workspaces ?? []} trail={trail} />
           ) : workspacesFailed ? (
             "Could not load the workspace list. Reload to try again."
           ) : workspacesLoaded ? (

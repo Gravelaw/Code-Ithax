@@ -1275,6 +1275,14 @@ and still to be checked by a person: a method passed as a value (`Thread(target=
 function stored in a dict or passed to a helper through an attribute of a parameter, and the methods of
 an object handed to a framework (a test reporter's `onTestResult`).
 
+**Addendum 2 (2026-12-13, the NumPy maintainer journey).** asv (airspeed velocity) runs benchmarks by
+name, so NumPy's whole `benchmarks/` folder was listed as unused. A Python function or method in a folder
+named `benchmarks` (asv's default `benchmark_dir`, at any depth) is left out when its name starts with
+`time_`, `timeraw_`, `mem_`, `peakmem_` or `track_`, or is `setup`, `teardown` or `setup_cache`. The
+rule needs both the folder and the name: a `time_it` or a `setup` elsewhere is still listed, and so is a
+helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` for another
+`benchmark_dir` (a later change may), and leaving every function in a `benchmarks` folder out.
+
 ## ADR-45 Notes on symbols are kept on them by ID, fingerprint and text likeness after every pass
 
 - Status: accepted (2026-12-11).
@@ -3031,3 +3039,24 @@ an object handed to a framework (a test reporter's `onTestResult`).
   folder or project in one request (cost; one symbol at a time), candidates outside the index (library
   functions), an MCP tool, and turning a pick into an edge after a check (a runtime trace or precise
   indexer already adds evidence on its own).
+
+## ADR-79 Start here: the reading order a folder's README gives
+
+- Status: accepted (2026-12-13, Journeys lane). Extends VIEW-01 (Overview); reads the README the way
+  ADR-73's summaries do.
+- Problem: a person learning to code opened a teaching repository (trekhleb/learn-python) and saw a map
+  of folders with no way in. Its README lists the lessons in order, as links to the files, but the app
+  showed none of it: README files are not indexed and no screen reads them.
+- Decision: `GET /api/v1/ws/{ws}/start-here?path=<folder>` reads `<folder>/README.md` (`README.md` for
+  the project) from disk, never through a link on the way (ADR-73's rule), up to 64,000 characters.
+  Its Markdown links that stay inside the workspace become steps, in the order they first appear, each
+  once: a link to an indexed file gives that file's module symbol, a link to a folder with indexed files
+  gives the folder. Image links, links with a scheme (`https:`, `mailto:`), anchors, absolute paths,
+  paths leading out of the root and files the index does not hold are left out; at most 100 steps
+  (`truncated`). The Overview's inspector shows them under "Start here" for the folder on screen: a file
+  opens on the Explorer, a folder on the Overview. Nothing shows when there is no README or no step.
+- Consequences: reading the README runs no project code, so no trust is needed, as for `/source`; it is
+  read on each request and not watched, so an edited README shows on the next visit. Only Markdown
+  links count: a README that names files in plain text, or another format (`README.rst`), gives no
+  steps. Ruled out: indexing Markdown, guessing a reading order from file names, and an LLM-written
+  tour (summaries, ADR-73, stay the way to get prose).

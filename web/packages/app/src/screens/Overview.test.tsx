@@ -43,6 +43,17 @@ function setup(opts: { clustersFail?: boolean; marks?: boolean; busy?: boolean; 
       if (url.pathname === "/api/v1/hello") return { version: "0.1.0" };
       if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
       if (url.pathname === "/api/v1/ws/w1/clusters/c1") return c1;
+      // The project's README links a file and a folder in its reading order; app/core has none.
+      if (url.pathname === "/api/v1/ws/w1/start-here") {
+        const path = url.searchParams.get("path") ?? "";
+        const steps = path
+          ? []
+          : [
+              { label: "Shapes", path: "app/api/routes.py", kind: "file", symbol_id: "py:app/api/routes.py:<module>" },
+              { label: "The core", path: "app/core", kind: "folder", symbol_id: null },
+            ];
+        return { path, doc_path: path ? `${path}/README.md` : "README.md", found: !path, steps, truncated: false };
+      }
       if (url.pathname === "/api/v1/ws/w1/graph/export") {
         const format = url.searchParams.get("format") ?? "json";
         if (format === "graphml") return "500";
@@ -268,6 +279,36 @@ describe("overview", () => {
       localStorage.removeItem("codeithax.inspectorWidth");
       document.documentElement.style.removeProperty("--inspector-width");
     }
+  });
+
+  it("lists the README's reading order under Start here; a folder step opens it here, a file on the Explorer", async () => {
+    const user = userEvent.setup();
+    const requests = setup();
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const start = await within(inspector).findByRole("region", { name: "Start here" });
+    expect(within(start).getByText("README.md")).toBeTruthy();
+    expect(
+      within(start)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual(["Shapes app/api/routes.py", "The core app/core/"]);
+    expect(within(start).getByRole("link", { name: "Shapes" }).getAttribute("href")).toBe(
+      "/explorer?symbol=py%3Aapp%2Fapi%2Froutes.py%3A%3Cmodule%3E",
+    );
+    await user.click(within(start).getByRole("button", { name: "The core" }));
+    await waitFor(() =>
+      expect(
+        requests
+          .filter((u) => u.pathname.endsWith("/modules"))
+          .at(-1)
+          ?.searchParams.get("prefix"),
+      ).toBe("app/core"),
+    );
+    // app/core has no README, so nothing is shown under Start here there.
+    await waitFor(() => expect(within(inspector).queryByRole("region", { name: "Start here" })).toBeNull());
+    expect(requests.some((u) => u.pathname.endsWith("/start-here") && u.searchParams.get("path") === "app/core")).toBe(
+      true,
+    );
   });
 
   it("opens the files of the folder a link names (?path=, Explorer's Show in Overview)", async () => {
