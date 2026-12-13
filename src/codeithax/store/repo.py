@@ -370,6 +370,8 @@ def _peers(stored: Any) -> dict[str, bytes | None]:
 
 
 # Type stubs: they describe code that lives elsewhere.
+# languages whose calls may reach each other's names, as the name tier binds them
+_LANG_FAMILY: dict[str, tuple[str, ...]] = {"js": ("js", "ts"), "ts": ("js", "ts")}
 _STUB_FILE = "(fp.s GLOB '*.pyi' OR fp.s GLOB '*.d.ts' OR fp.s GLOB '*.d.[mc]ts')"
 # A collision suffix at the end of the qualified name (`mean~2`): in a stub, an extra overload.
 _OVERLOAD_SUFFIX = "(q.s GLOB '*~[0-9]' OR q.s GLOB '*~[0-9][0-9]' OR q.s GLOB '*~[0-9][0-9][0-9]')"
@@ -3067,24 +3069,40 @@ class Store:
         it was followed as far as the project goes."""
         if not symbol_ids:
             return 0, 0
-        ids = json.dumps(sorted(symbol_ids))
-        mine = (
-            "SELECT sy.sid, sy.name_sid, f.lang FROM idx.symbols sy JOIN idx.strs si ON si.id=sy.sid "
-            "JOIN idx.files f ON f.id=sy.file_id WHERE si.s IN (SELECT value FROM json_each(?))"
-        )
-        unbound = "r.kind=? AND r.dst IS NULL AND r.how IS NULL"
-        row = _first(
+        mine = list(
             self._read(
-                f"""WITH mine AS ({mine})
-                    SELECT (SELECT COUNT(*) FROM idx.refs r JOIN idx.files f ON f.id=r.file_id
-                            WHERE {unbound}
-                              AND EXISTS (SELECT 1 FROM mine m WHERE m.name_sid=r.name_sid AND m.lang=f.lang)),
-                           (SELECT COUNT(*) FROM idx.refs r WHERE {unbound}
-                              AND r.src IN (SELECT sid FROM mine))""",
-                (ids, int(EdgeKind.CALLS), int(EdgeKind.CALLS)),
+                "SELECT sy.sid, sy.name_sid, f.lang FROM idx.symbols sy JOIN idx.strs si ON si.id=sy.sid "
+                "JOIN idx.files f ON f.id=sy.file_id WHERE si.s IN (SELECT value FROM json_each(?))",
+                (json.dumps(sorted(symbol_ids)),),
             )
         )
-        return (int(row[0]), int(row[1])) if row else (0, 0)
+        if not mine:
+            return 0, 0
+        langs: dict[int, set[str]] = {}  # name -> the languages whose unbound calls may reach it
+        for _sid, name, lang in mine:
+            langs.setdefault(int(name), set()).update(_LANG_FAMILY.get(str(lang), (str(lang),)))
+        unbound = "r.kind=? AND r.dst IS NULL AND r.how IS NULL"
+        # both counts start from the symbols' own index entries, so their cost follows the names and
+        # symbols asked about, not the number of unresolved refs in the whole index
+        calls_in = sum(
+            int(n)
+            for name, lang, n in self._read(
+                f"""SELECT r.name_sid, f.lang, COUNT(*) FROM idx.refs r INDEXED BY refs_name
+                    JOIN idx.files f ON f.id=r.file_id
+                    WHERE r.name_sid IN (SELECT value FROM json_each(?)) AND {unbound}
+                    GROUP BY r.name_sid, f.lang""",
+                (json.dumps(sorted(langs)), int(EdgeKind.CALLS)),
+            )
+            if str(lang) in langs.get(int(name), ())
+        )
+        row = _first(
+            self._read(
+                f"""SELECT COUNT(*) FROM idx.refs r INDEXED BY refs_src
+                    WHERE r.src IN (SELECT value FROM json_each(?)) AND {unbound}""",
+                (json.dumps(sorted({int(m[0]) for m in mine})), int(EdgeKind.CALLS)),
+            )
+        )
+        return calls_in, (int(row[0]) if row else 0)
 
     def entries_of(self, symbol_ids: Collection[str]) -> dict[str, list[dict[str, Any]]]:
         """Symbol ID -> the entry points it is, for those of ``symbol_ids`` that are any."""
