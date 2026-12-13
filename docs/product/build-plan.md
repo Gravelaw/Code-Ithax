@@ -255,6 +255,14 @@ combined graph and code view in the browser app (ADPT-06, #97).
    Retry when they failed or were cancelled (ADR-62). The Agent requests prompt shows the symbol, inputs and limits of an agent's
    `run_block` (ADR-58). Next: what the backend serves next.
 
+**Simplicity lane** (owner, 2026-12-13: cut the UI's cognitive load and polish the design; next to the
+frontend lane, which keeps the screens it is changing)
+
+1. Calmer shell and Explorer (this PR): the rail's screens in groups with the project's upkeep folded; ⌘K
+   named once; no empty inspector on the Explorer; one toolbar row, with the filter bar behind Filters.
+2. The symbol inspector: the daily tabs with the rest under More, docstring code shown as code; then
+   visual polish (page headings, spacing, the active screen) across the shell.
+
 ## Repository layout
 
 One monorepo holds the Python engine, the frontend, the adapters and the test fixtures. Each adapter is its own package folder so it can be tested alone.
