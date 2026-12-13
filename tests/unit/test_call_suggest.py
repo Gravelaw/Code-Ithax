@@ -186,3 +186,25 @@ def test_a_cancelled_request_stores_nothing(
     job["id"] = services.suggest_calls(wid, RUN)["job_id"]
     assert _finish(services, wid, job["id"])["state"] == "cancelled"
     assert services.call_suggestions(wid, RUN)["items"] == []
+
+
+def test_the_request_is_capped_and_a_fenced_answer_is_read(tmp_path: Path, services: Services) -> None:
+    root = tmp_path / "many"
+    for i in range(call_suggest.MAX_CANDIDATES + 2):  # more definitions of `dup` than are shown
+        (root / f"d{i}").mkdir(parents=True)
+        (root / f"d{i}" / "dup.py").write_text("def dup(x):\n    return x\n")
+    (root / "d3" / "far.py").write_text(
+        "def caller():\n"
+        + "".join(f"    dup({'x' * 300}{n})\n" for n in range(call_suggest.MAX_CALLS + 5))  # one call a line
+    )
+    wid = str(services.open_workspace(root)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    ws = services.workspaces.get(wid)
+    with ws.store.snapshot():
+        ctx = call_suggest.context(ws, "py:d3/far.py:caller")
+    assert len(ctx["calls"]) == call_suggest.MAX_CALLS
+    cands = ctx["calls"][0]["candidates"]
+    assert len(cands) == call_suggest.MAX_CANDIDATES and cands[0]["id"] == "py:d3/dup.py:dup"  # its folder first
+    assert all(len(c["args"]) == call_suggest.MAX_ARGS for c in ctx["calls"])
+    fenced = "```json\n" + json.dumps({"suggestions": [{"call": 2, "target": cands[1]["id"], "why": "w"}]}) + "\n```"
+    assert call_suggest.parse(fenced, ctx) == [{"name": "dup", "line": 3, "target": cands[1]["id"], "why": "w"}]

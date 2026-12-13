@@ -5,10 +5,14 @@ about 100,000 lines, the size NFR-01 and NFR-03 are set for). ``--cpp`` generate
 sources instead of Python modules (``make_cpp_project``).
 
 With ``--check`` it exits 1 when a size of at least 100,000 lines misses a budget of the spec (BUDGETS):
-CI runs ``--check 5300`` so a change that makes indexing or a query slower than its target fails.
+CI runs ``--check 5300`` so a change that makes indexing or a query slower than its target fails. The
+peak memory of the full index (NFR-05: under 1.5 GB for 1 million lines), summed over this process and
+the parse pool's workers (TreeSampler), is printed for every size and checked from 1,000,000 lines
+(``--check 50000``, about 4 minutes on 4 cores; not run in CI).
 
 For each size it prints the full-index time per file, the time to re-index after one file
-changes, and the median time of the NFR-03 queries through the service layer: symbol search, a
+changes (``one_change``: a pass that walks the tree; ``one_saved``: the watcher's pass over the saved
+file only), and the median time of the NFR-03 queries through the service layer: symbol search, a
 2-hop focus graph (the slower of an ordinary symbol and a hub that every module calls) and project
 stats. Each generated module defines functions and a class, imports
 two earlier modules and calls into them, so the edge count grows with the file count as in a real
@@ -23,6 +27,7 @@ import os
 import statistics
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -33,8 +38,95 @@ from codeithax.store.repo import Store
 
 QUERY_RUNS = 7
 # The spec's targets (NFR-01 to NFR-03), checked with --check on a project of 100,000 lines or more.
-BUDGETS = {"full": 60.0, "one_change": 1.0, "search": 50.0, "focus2": 200.0, "stats": 300.0}
+BUDGETS = {"full": 60.0, "one_change": 1.0, "one_saved": 1.0, "search": 50.0, "focus2": 200.0, "stats": 300.0}
 BUDGET_LINES = 100_000
+MEMORY_BUDGET_MB = 1500.0  # NFR-05, for a project of MEMORY_LINES or more
+MEMORY_LINES = 1_000_000
+
+
+def peak_rss_mb() -> float | None:
+    """The highest resident memory of this process or of one finished child so far, in MB; None where the
+    platform does not say (Windows). A lifetime peak of single processes: the fallback where there is no
+    /proc to sample (TreeSampler)."""
+    try:
+        import resource
+    except ImportError:
+        return None
+    unit = 1 if sys.platform == "darwin" else 1024  # macOS reports bytes, Linux kilobytes
+    own = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    kids = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+    return max(own, kids) * unit / 2**20
+
+
+def tree_rss_mb(pid: int, procs: dict[int, tuple[int, int]]) -> float:
+    """The summed resident memory, in MB, of ``pid`` and all its descendants, from ``procs``: process id ->
+    (parent id, resident bytes)."""
+    kids: dict[int, list[int]] = {}
+    for p, (ppid, _) in procs.items():
+        kids.setdefault(ppid, []).append(p)
+    total, todo, seen = 0, [pid], set()
+    while todo:
+        p = todo.pop()
+        if p in seen or p not in procs:
+            continue
+        seen.add(p)
+        total += procs[p][1]
+        todo += kids.get(p, [])
+    return total / 2**20
+
+
+def read_procs() -> dict[int, tuple[int, int]]:
+    """Every process in /proc as id -> (parent id, resident bytes); processes that end while read are left out."""
+    page = os.sysconf("SC_PAGE_SIZE")
+    out: dict[int, tuple[int, int]] = {}
+    for d in os.listdir("/proc"):
+        if not d.isdigit():
+            continue
+        try:
+            stat = Path(f"/proc/{d}/stat").read_text()
+            resident = int(Path(f"/proc/{d}/statm").read_text().split()[1])
+        except (OSError, IndexError, ValueError):
+            continue
+        ppid = int(stat[stat.rindex(")") + 2 :].split()[1])  # after "pid (comm) state"
+        out[int(d)] = (ppid, resident * page)
+    return out
+
+
+class TreeSampler:
+    """Samples the summed resident memory of this process and its children (the parse pool's workers run at
+    once, so their memory adds up) every ``interval`` seconds while in a ``with`` block; ``peak_mb`` is
+    the highest sample, for that block only. Where there is no /proc (macOS, Windows) it falls back to
+    ``peak_rss_mb`` (a lifetime peak of single processes) and ``summed`` is False."""
+
+    def __init__(self, interval: float = 0.2, reader: Callable[[], dict[int, tuple[int, int]]] | None = None):
+        self.interval = interval
+        self.summed = reader is not None or os.path.isdir("/proc/self")
+        self.reader = reader or read_procs
+        self.peak_mb: float | None = None
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def sample(self) -> None:
+        rss = tree_rss_mb(os.getpid(), self.reader())
+        self.peak_mb = rss if self.peak_mb is None else max(self.peak_mb, rss)
+
+    def _run(self) -> None:
+        while not self._stop.wait(self.interval):
+            self.sample()
+
+    def __enter__(self) -> TreeSampler:
+        if self.summed:
+            self.sample()
+            self._thread.start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        if self.summed:
+            self._stop.set()
+            self._thread.join()
+            self.sample()
+        else:
+            self.peak_mb = peak_rss_mb()
 
 
 def make_project(root: Path, n: int) -> None:
@@ -130,9 +222,11 @@ def bench(n: int, cpp: bool = False) -> dict[str, float]:
         (make_cpp_project if cpp else make_project)(root, n)
         age(root)
         store = Store(Path(tmp) / "data")
-        t0 = time.perf_counter()
-        index_workspace(root, store)
-        full = time.perf_counter() - t0
+        with TreeSampler() as mem:
+            t0 = time.perf_counter()
+            index_workspace(root, store)
+            full = time.perf_counter() - t0
+        rss = mem.peak_mb
         edges = store.counts().get("edges", 0)
         kinds = {k: sum(1 for e in store.edge_snapshot() if e[2] == k) for k in ("calls", "imports")}
         if cpp:
@@ -144,23 +238,39 @@ def bench(n: int, cpp: bool = False) -> dict[str, float]:
         t0 = time.perf_counter()
         index_workspace(root, store)
         one = time.perf_counter() - t0
+        # as the watcher re-indexes a saved file (NFR-02): only that path, no walk of the tree
+        rel = target.relative_to(root).as_posix()
+        target.write_text(
+            target.read_text() + ("int extra2() { return 2; }\n" if cpp else "\n\ndef extra2():\n    return 2\n")
+        )
+        t0 = time.perf_counter()
+        index_workspace(root, store, paths=[rel])
+        saved = time.perf_counter() - t0
         store.close()
         lines = sum(f.read_text().count("\n") + 1 for f in root.rglob("*") if f.is_file())
         search, focus, stats = queries(root, Path(tmp) / "home", n, cpp)
     print(
         f"{'cpp ' if cpp else ''}files={n:6d} lines={lines:7d} edges={edges:7d} full={full:7.2f}s "
         f"per_file={1000 * full / n:6.2f}ms "
-        f"one_change={one:6.3f}s search={search:6.1f}ms focus2={focus:6.1f}ms stats={stats:6.1f}ms",
+        f"one_change={one:6.3f}s one_saved={saved:6.3f}s "
+        f"search={search:6.1f}ms focus2={focus:6.1f}ms stats={stats:6.1f}ms"
+        + (f" peak_rss={rss:6.0f}MB" if rss is not None else ""),
         flush=True,
     )
-    return {"lines": lines, "full": full, "one_change": one, "search": search, "focus2": focus, "stats": stats} | kinds
+    result = {"lines": lines, "full": full, "one_change": one, "one_saved": saved, "search": search, "focus2": focus}
+    result["stats"] = stats
+    return result | kinds | ({"rss_mb": rss} if rss is not None else {})
 
 
 def over_budget(result: dict[str, float]) -> list[str]:
-    """The budgets a run of 100,000 lines or more misses, as ``name=value > budget``."""
+    """The budgets a run misses, as ``name=value > budget``: the time budgets, set for 100,000 lines, from
+    that size up to a million lines; from a million lines the memory budget only (NFR-05)."""
     if result["lines"] < BUDGET_LINES:
         return []
-    return [f"{k}={result[k]:.3f} > {b}" for k, b in BUDGETS.items() if result[k] > b]
+    if result["lines"] < MEMORY_LINES:
+        return [f"{k}={result[k]:.3f} > {b}" for k, b in BUDGETS.items() if result[k] > b]
+    rss = result.get("rss_mb")
+    return [f"rss_mb={rss:.0f} > {MEMORY_BUDGET_MB:.0f}"] if rss is not None and rss > MEMORY_BUDGET_MB else []
 
 
 def _median_ms(call: Callable[[], object]) -> float:
