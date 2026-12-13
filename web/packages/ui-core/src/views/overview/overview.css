@@ -89,6 +89,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The name inside reads left to right, so the rtl box above only moves the ellipsis to the left:
+ * without it, `__init__.py` would show as `init__.py__` (leading punctuation goes to the end). */
+.cx-mod-name > bdi {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
 .cx-mod-meta {
   color: var(--text-faint);
   font-size: var(--type-meta-size);
