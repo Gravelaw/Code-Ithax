@@ -2801,3 +2801,24 @@ an object handed to a framework (a test reporter's `onTestResult`).
   unused), writing anywhere but `README.md`, source excerpts in the context (the provider adapter
   chooses what to send, DOC-04), regenerating stale summaries without being asked, and deleting
   summaries over REST.
+
+## ADR-74 Plain C files are read by the C++ adapter and indexed as C++
+
+- Status: accepted (2026-12-13, owner's choice in the NumPy journey thread). Extends ADR-29 (IDX-02,
+  IDX-03).
+- Problem: the C++ adapter read `.h` headers but no `.c` sources, so a C or mixed C/C++ project (NumPy's
+  core: 182 `.c` files) showed its headers' declarations and none of the code behind them. The spec
+  named C++ only.
+- Decision: `.c` joins the C++ adapter's source extensions. C files are parsed with the C++ tree-sitter
+  grammar and stored as language `cpp`, so their symbol IDs are `cpp:<path>:<name>#<tag>`, as for the
+  `.h` headers they include, and every C++ tier (includes, the C++ scope tier, the name fallback, entry
+  points such as `main`, clangd in the lsp tier) applies unchanged. No second grammar and no `c`
+  language: the UI and the stats show C under C++.
+- Consequences: a C name that is a C++ keyword (`new`, `class`, `this`, `template`) is a parse error at
+  that spot; the file is still indexed and the rest of its facts kept. K&R-style definitions may parse
+  poorly. `static` functions with one name in several `.c` files are separate symbols, and a call the
+  file cannot bind to its own one is left to the name fallback, which finds them ambiguous. An index
+  built before this change gains the `.c` files on its next pass as new files, so INDEX_SCHEMA_VERSION
+  is unchanged. A C function cannot run as a block (RUN-04 builds C++ only); the runner says so for a
+  `.c` file. Ruled out: a separate C adapter (tree-sitter-c) and language label, which would double
+  the C++ tiers for little gain; `.c.src` templates (NumPy) stay unread.
