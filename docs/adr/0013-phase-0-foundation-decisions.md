@@ -2855,7 +2855,14 @@ an object handed to a framework (a test reporter's `onTestResult`).
     cause `environment` and the provider's message (status and at most 300 characters), never the key.
   - The request runs on a thread of its own; the job checks for a cancel every 0.2 s and closes the
     connection, so a cancel ends it at once and saves nothing. The local route is reached directly,
-    never through a proxy from the environment. Timeout: 180 s.
+    never through a proxy from the environment. Timeouts: 30 s to connect; to read, 180 s plus
+    `max_tokens` / 20 s (a 32,000-token answer gets 30 minutes). A cancel that lands after the answer
+    also saves nothing.
+  - One summary job per workspace at a time (the job pool has two workers and a model can take
+    minutes): starting the same folder again returns the running job; another folder is refused with
+    `busy` until it ends.
+  - The OpenAI route sends `max_completion_tokens` (its reasoning models refuse `max_tokens`); the
+    local route keeps `max_tokens`, which local servers understand.
   - A README.md that is not a file (a folder of that name) is refused with `conflict` when a summary is
     started or accepted (the PR 285 minor).
 - Consequences: a user with an API key or a local model gets a README draft for any folder with one

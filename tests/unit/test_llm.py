@@ -322,3 +322,37 @@ async def test_rest_starts_a_summary_but_never_chooses_where_code_goes(
         assert _finish(services, wid, r.json()["job_id"])["state"] == "done"
         got = (await c.get("/api/v1/llm")).json()
         assert got["route"] == "local" and got["base_url"] == LOCAL["base_url"]
+
+
+def test_one_summary_job_at_a_time_and_a_late_cancel_saves_nothing(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, wid = _open(services, tmp_path)
+    llm_config.save(llm_config.check(LOCAL))
+    go, job = threading.Event(), {}
+
+    def answers_then_cancelled(*a: Any, **kw: Any) -> str:
+        assert go.wait(10)
+        services.cancel_job(wid, job["id"])  # the cancel comes as the answer does
+        return "# pkg\n"
+
+    monkeypatch.setattr(llm_client, "complete", answers_then_cancelled)
+    job["id"] = services.start_summary(wid, "pkg")["job_id"]
+    assert services.start_summary(wid, "pkg")["job_id"] == job["id"]  # the same folder: the same job
+    with pytest.raises(CodeIthaxError) as e:
+        services.start_summary(wid, "")  # another folder waits: the pool is not filled by model waits
+    assert e.value.code == "busy" and "pkg" in e.value.detail
+    go.set()
+    assert _finish(services, wid, job["id"])["state"] == "cancelled"
+    assert services.list_summaries(wid)["items"] == []  # nothing saved
+    monkeypatch.setattr(llm_client, "complete", lambda *a, **kw: "# all\n")
+    assert _finish(services, wid, services.start_summary(wid, "")["job_id"])["state"] == "done"
+
+
+def test_openai_gets_max_completion_tokens_and_long_answers_get_time() -> None:
+    openai = llm_config.check({"route": "api_key", "model": "g", "provider": "openai", "max_tokens": 32_000})
+    _, body = llm_client.request(openai, "k", "s", "u")
+    assert body["max_completion_tokens"] == 32_000 and "max_tokens" not in body
+    _, body = llm_client.request(llm_config.check(LOCAL), None, "s", "u")
+    assert body["max_tokens"] == 4096 and "max_completion_tokens" not in body  # what local servers know
+    assert llm_client.read_timeout(openai) == llm_client.TIMEOUT_S + 32_000 / llm_client.TOKENS_PER_S

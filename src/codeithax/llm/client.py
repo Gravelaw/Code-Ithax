@@ -13,7 +13,8 @@ import httpx
 
 from codeithax.core.llm_config import LlmConfig
 
-TIMEOUT_S = 180.0
+TIMEOUT_S = 180.0  # the least time an answer may take
+TOKENS_PER_S = 20  # a slow model's rate: an answer of max_tokens may take max_tokens / 20 s more
 POLL_S = 0.2
 ANTHROPIC_VERSION = "2023-06-01"
 
@@ -40,12 +41,21 @@ def request(cfg: LlmConfig, key: str | None, system: str, user: str) -> tuple[di
         return headers, body
     if key:
         headers["authorization"] = f"Bearer {key}"
+    # OpenAI's own API wants max_completion_tokens (its reasoning models refuse max_tokens); local
+    # OpenAI-compatible servers know max_tokens.
+    limit = "max_completion_tokens" if cfg.provider == "openai" else "max_tokens"
     body = {
         "model": cfg.model,
-        "max_tokens": cfg.max_tokens,
+        limit: cfg.max_tokens,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
     }
     return headers, body
+
+
+def read_timeout(cfg: LlmConfig) -> float:
+    """How long to wait for a whole answer: the server sends nothing until it is written, so the wait
+    grows with max_tokens. A cancel ends it sooner."""
+    return TIMEOUT_S + cfg.max_tokens / TOKENS_PER_S
 
 
 def text_of(cfg: LlmConfig, data: Any) -> str:
@@ -79,14 +89,16 @@ def complete(
     system: str,
     user: str,
     cancelled: Callable[[], bool] = lambda: False,
-    timeout_s: float = TIMEOUT_S,
+    timeout_s: float | None = None,
     transport: httpx.BaseTransport | None = None,
 ) -> str:
     """Send one completion and return its text. ``cancelled`` is checked while it waits: a cancel closes
     the connection and raises ``LlmCancelled``. A local server is reached directly, never through a
     proxy from the environment."""
     headers, body = request(cfg, key, system, user)
-    client = httpx.Client(timeout=timeout_s, trust_env=cfg.route != "local", transport=transport)
+    wait = read_timeout(cfg) if timeout_s is None else timeout_s
+    timeout = httpx.Timeout(wait, connect=30.0)
+    client = httpx.Client(timeout=timeout, trust_env=cfg.route != "local", transport=transport)
     box: dict[str, Any] = {}
 
     def send() -> None:
