@@ -253,9 +253,13 @@ def test_cpp_raises_crashes_limits_and_refusals(project: Path, services: Service
     if sys.platform == "win32":  # ADR-68: no sanitized run on Windows
         assert "sanitized" not in crashed, crashed
     assert crashed.get("sanitized") or sys.platform != "linux", crashed  # GCC and Clang there carry the runtimes
-    if crashed.get("sanitized"):  # ADR-68: the sanitizers' report is the error (UBSan sees the null load first)
+    if crashed.get("sanitized"):  # ADR-68: the sanitizers' report is the error
         err = crashed["error"]
-        assert err["type"] == "UndefinedBehaviorSanitizer: load of null pointer of type 'volatile int'", err
+        ubsan = "UndefinedBehaviorSanitizer: load of null pointer of type 'volatile int'"
+        if sys.platform == "linux":  # GCC and LLVM Clang: UBSan sees the null load first
+            assert err["type"] == ubsan, err
+        else:  # Apple Clang leaves the null load to ASan, which reports the fault
+            assert err["type"] in (ubsan, "AddressSanitizer: SEGV"), err
         assert err["phase"] == "call", err
         assert "shop.cpp" in err["traceback"] and err.get("error_id"), err
         frames = services.get_error(wid, err["error_id"])["frames"]
