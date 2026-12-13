@@ -117,13 +117,23 @@ class RemoteBackend:
         "agent_run_tests": ("POST", "/api/v1/ws/{workspace}/tests/agent-run"),
         "agent_add_note": ("POST", "/api/v1/ws/{workspace}/notes/agent-add"),
         "agent_run_block": ("POST", "/api/v1/ws/{workspace}/blocks/agent-run"),
+        "summary_context": ("GET", "/api/v1/ws/{workspace}/summaries/context"),
+        "agent_save_summary": ("POST", "/api/v1/ws/{workspace}/summaries/agent-save"),
         "trace_error": ("POST", "/api/v1/ws/{workspace}/errors"),
         "error_suspects": ("GET", "/api/v1/ws/{workspace}/errors/{error_id}/suspects"),
         "error_graph": ("GET", "/api/v1/ws/{workspace}/errors/{error_id}/graph"),
     }
     # Methods whose arguments go in a JSON body (test ids may hold commas).
     BODY: ClassVar[frozenset[str]] = frozenset(
-        {"agent_run_tests", "agent_add_note", "agent_run_block", "trace_error", "impact", "query_graph"}
+        {
+            "agent_run_tests",
+            "agent_add_note",
+            "agent_run_block",
+            "agent_save_summary",
+            "trace_error",
+            "impact",
+            "query_graph",
+        }
     )
     QUERY_NAMES: ClassVar[dict[str, str]] = {
         "query": "q",
@@ -760,6 +770,31 @@ def build_mcp(backend: Backend) -> MCPServer:
     ) -> Any:
         return await backend.call(
             "agent_add_note", workspace=workspace, symbol_id=symbol_id, body=body, tags=tags, approval_id=approval_id
+        )
+
+    @mcp.tool(
+        description="What a README for a folder (path relative to the root) or the project (path '') is "
+        "written from, read from the index: its files with their top-level symbols and signatures, the "
+        "symbols other code uses most with docstrings and test status, links inside it and to other "
+        "folders, test and line stats, and the README it would replace (doc, doc_path). Write the summary "
+        "from these facts, then store it with save_summary."
+    )
+    async def get_summary_context(*, workspace: str = "", path: str = "") -> Any:
+        return await backend.call("summary_context", workspace=workspace, path=path)
+
+    @mcp.tool(
+        description="Save a Markdown summary of a folder (path relative to the root) or the project "
+        "(path '') as a draft for the user to review; nothing is written to the repository until the "
+        "user accepts it in Code-Ithax, which writes the folder's README.md. Drafts are the user's data, "
+        "so this follows the workspace's agent policy: by default the user must allow each save. Then the "
+        "answer is state 'pending' with an approval_id: tell the user, and once they allow it call "
+        "save_summary again with the same arguments and that approval_id. 'saved' gives the draft's id."
+    )
+    async def save_summary(
+        *, workspace: str = "", path: str = "", markdown: str, approval_id: str | None = None
+    ) -> Any:
+        return await backend.call(
+            "agent_save_summary", workspace=workspace, path=path, markdown=markdown, approval_id=approval_id
         )
 
     @mcp.tool(

@@ -650,6 +650,102 @@ class AgentNoteOut(BaseModel):
     detail: str | None = None
 
 
+class SummaryOutlineSymbolOut(BaseModel):
+    id: str
+    name: str
+    kind: str
+    line: int
+    signature: str | None
+    parent: str | None  # the class it is in, else None
+    doc: str | None  # the docstring's first line
+
+
+class SummaryFileOut(BaseModel):
+    path: str
+    lang: str
+    code_lines: int
+    symbols: list[SummaryOutlineSymbolOut]
+
+
+class SummaryKeySymbolOut(BaseModel):
+    id: str
+    name: str
+    kind: str
+    path: str
+    line: int
+    signature: str | None
+    docstring: str | None
+    uses: int  # uses from application code in other files
+    tests: Literal["failing", "passing", "not_run", "untested"]
+
+
+class SummaryPairOut(BaseModel):
+    source: str  # a sub-folder or file one level below the summary's folder
+    target: str
+    links: int
+
+
+class SummaryFolderLinkOut(BaseModel):
+    folder: str
+    links: int
+
+
+class SummaryRelationsOut(BaseModel):
+    inside: list[SummaryPairOut]  # between the folder's own parts
+    uses: list[SummaryFolderLinkOut]  # folders outside it that its code uses
+    used_by: list[SummaryFolderLinkOut]  # folders outside it whose code uses it
+
+
+class SummaryStatsOut(BaseModel):
+    app: LineTotalsOut
+    tests: LineTotalsOut
+    languages: list[LanguageShareOut]
+    groups: list[StatsGroupOut]
+    symbol_kinds: dict[str, int]
+
+
+class SummaryContextOut(BaseModel):
+    path: str  # the folder, '' for the project
+    kind: Literal["module", "readme"]
+    doc_path: str  # where an accepted summary is written
+    doc: str | None  # that file as it is now; None when there is none
+    files: list[SummaryFileOut]
+    files_total: int
+    outline_truncated: bool
+    key_symbols: list[SummaryKeySymbolOut]
+    relationships: SummaryRelationsOut
+    tests: TestSummaryOut
+    stats: SummaryStatsOut
+    source_hash: str
+
+
+class SummaryOut(BaseModel):
+    id: str
+    path: str
+    kind: Literal["module", "readme"]
+    status: Literal["draft", "accepted", "discarded"]
+    author: str | None
+    route: str | None  # agent (MCP save_summary); the generation routes come with DOC-07
+    doc_path: str
+    created_at: str
+    decided_at: str | None
+    stale: bool  # the code it describes changed since it was saved (DOC-05)
+    markdown: str | None = None  # on GET /summaries/{id}
+    doc: str | None = None  # on GET /summaries/{id}: the doc as it is now, for the diff
+    doc_changed: bool | None = None  # on GET /summaries/{id}: a draft's doc changed since it was saved
+
+
+class SummariesOut(BaseModel):
+    items: list[SummaryOut]
+
+
+class AgentSummaryOut(BaseModel):
+    state: Literal["saved", "pending"]
+    summary: SummaryOut | None = None  # when saved
+    approval_id: str | None = None  # when pending: call again with it once the user allows it
+    detail: str | None = None
+
+
 class AgentRunOut(BaseModel):
     state: Literal["started", "pending"]
     job_id: str | None = None  # when started

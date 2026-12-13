@@ -2172,6 +2172,59 @@ class Store:
         )
         return [self._symbol(r) for r in rows]
 
+    _UNDER = "(? = '' OR fp.s = ? OR substr(fp.s, 1, length(?) + 1) = ? || '/')"  # a folder or file; '' = all
+    _CLASSY = (SymbolKind.CLASS, SymbolKind.STRUCT, SymbolKind.INTERFACE, SymbolKind.ENUM, SymbolKind.NAMESPACE)
+
+    def outline_symbols(self, prefix: str, limit: int) -> list[SymbolRow]:
+        """The symbols of application code under ``prefix`` (no test files, no generated files, no tests)
+        that a summary's outline lists: top-level ones and those directly inside a top-level class, struct,
+        interface, enum or namespace, by path and line, at most ``limit`` (ADR-73). A file's top-level
+        symbols are those in its module symbol, or in none where a language has no module symbol."""
+        classy, module = ",".join(str(int(k)) for k in self._CLASSY), int(SymbolKind.MODULE)
+        rows = self._read(
+            self._SYMBOL_SELECT
+            + f""" LEFT JOIN idx.symbols pa ON pa.sid = sy.parent_sid
+                   LEFT JOIN idx.symbols gp ON gp.sid = pa.parent_sid
+                   WHERE sy.kind NOT IN ({int(SymbolKind.MODULE)}, {int(SymbolKind.IMPORT)}, {int(SymbolKind.BLOCK)})
+                   AND sy.is_test = 0 AND f.is_test_file = 0 AND f.is_generated = 0
+                   AND (sy.parent_sid IS NULL OR pa.kind = {module}
+                        OR (pa.kind IN ({classy}) AND (pa.parent_sid IS NULL OR gp.kind = {module})))
+                   AND {self._UNDER}
+                   ORDER BY fp.s, sy.start_line, si.s LIMIT ?""",
+            (prefix, prefix, prefix, prefix, limit),
+        )
+        return [self._symbol(r) for r in rows]
+
+    def most_used(self, prefix: str, limit: int) -> list[tuple[str, int]]:
+        """(symbol id, uses) for the symbols of application code under ``prefix`` that application code in
+        other files uses most: active calls, reads, imports, references and bases, highest first (ADR-73)."""
+        kinds = (EdgeKind.CALLS, EdgeKind.READS, EdgeKind.IMPORTS, EdgeKind.REFERENCES, EdgeKind.INHERITS)
+        rows = self._read(
+            f"""SELECT si.s, COUNT(*) AS uses FROM idx.edges e
+                JOIN idx.symbols d ON d.sid = e.dst JOIN idx.files f ON f.id = d.file_id
+                JOIN idx.strs fp ON fp.id = f.path_sid JOIN idx.strs si ON si.id = d.sid
+                JOIN idx.symbols s ON s.sid = e.src JOIN idx.files sf ON sf.id = s.file_id
+                WHERE e.state = 0 AND e.kind IN ({",".join(str(int(k)) for k in kinds)})
+                  AND s.file_id <> d.file_id AND sf.is_test_file = 0 AND s.is_test = 0
+                  AND d.kind NOT IN ({int(SymbolKind.MODULE)}, {int(SymbolKind.IMPORT)})
+                  AND f.is_test_file = 0 AND f.is_generated = 0 AND {self._UNDER}
+                GROUP BY d.sid ORDER BY uses DESC, si.s LIMIT ?""",
+            (prefix, prefix, prefix, prefix, limit),
+        )
+        return [(str(r[0]), int(r[1])) for r in rows]
+
+    def body_hashes_under(self, prefix: str) -> list[tuple[str, bytes | None]]:
+        """(symbol id, body hash) of every symbol of application code under ``prefix``, by id: what a
+        summary of it describes, for its staleness (DOC-05, ADR-73)."""
+        rows = self._read(
+            f"""SELECT si.s, sy.body_hash FROM idx.symbols sy JOIN idx.strs si ON si.id = sy.sid
+                JOIN idx.files f ON f.id = sy.file_id JOIN idx.strs fp ON fp.id = f.path_sid
+                WHERE f.is_test_file = 0 AND f.is_generated = 0 AND sy.is_test = 0 AND {self._UNDER}
+                ORDER BY si.s""",
+            (prefix, prefix, prefix, prefix),
+        )
+        return [(str(r[0]), bytes(r[1]) if r[1] is not None else None) for r in rows]
+
     def code_functions(self, prefix: str) -> list[SymbolRow]:
         """The functions and methods of application code in files under ``prefix`` (a folder or file path;
         empty for all), by path and line: no tests, no test files, no generated files, and no C++
@@ -3146,6 +3199,43 @@ class Store:
                 )
             )
         return found
+
+    # ------------------------------------------------------------------ summaries (DOC-02, -03, -05; ADR-73)
+    _SUMMARY_COLS = "id, target, kind, draft, status, source_hash, route, author, doc_hash, created_at, decided_at"
+
+    def add_summary(self, row: dict[str, Any]) -> None:
+        """Store a new summary draft; ``row`` holds every column of ``_SUMMARY_COLS``."""
+        cols = [c.strip() for c in self._SUMMARY_COLS.split(",")]
+        with self.tx() as c:
+            c.execute(
+                f"INSERT INTO summaries({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                [row[k] for k in cols],
+            )
+
+    def get_summary(self, summary_id: str) -> dict[str, Any] | None:
+        row = _first(self._read(f"SELECT {self._SUMMARY_COLS} FROM summaries WHERE id=?", (summary_id,)))
+        return dict(row) if row else None
+
+    def summaries(self, target: str | None = None, status: str = "", limit: int = 100) -> list[dict[str, Any]]:
+        """Summaries, newest first, of one target (a folder; '' for the project) or of all (None), and of
+        one status when ``status`` is not empty."""
+        rows = self._read(
+            f"""SELECT {self._SUMMARY_COLS} FROM summaries
+                WHERE (? IS NULL OR target = ?) AND (? = '' OR status = ?)
+                ORDER BY created_at DESC, rowid DESC LIMIT ?""",
+            (target, target, status, status, limit),
+        )
+        return [dict(r) for r in rows]
+
+    def decide_summary(self, summary_id: str, status: str, decided_at: str, draft: str | None = None) -> bool:
+        """Mark a draft accepted or discarded (with the text the user accepted, when given); False when it
+        is no longer a draft, so two answers never both count."""
+        with self.tx() as c:
+            cur = c.execute(
+                "UPDATE summaries SET status=?, decided_at=?, draft=COALESCE(?, draft) WHERE id=? AND status='draft'",
+                (status, decided_at, draft, summary_id),
+            )
+            return cur.rowcount == 1
 
 
 def pack_lines(lines: Iterable[int]) -> bytes:

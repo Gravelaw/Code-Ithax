@@ -45,6 +45,7 @@ from codeithax.services import (
     notes,
     notes_share,
     stats,
+    summaries,
     suspects,
     testing,
     trend,
@@ -1477,6 +1478,73 @@ class Services:
         how = f" with approval {go.approval_id}" if go.approval_id else ""
         ws.store.log_agent_activity(client, "run_block", json.dumps(args, sort_keys=True), f"job {job_id}{how}")
         return {"state": "started", "job_id": job_id}
+
+    # -- summaries (DOC-02, DOC-03, DOC-05, DOC-06; ADR-73) ---------------------------------------
+    def summary_context(self, wid: str, path: str = "") -> dict[str, Any]:
+        """What a summary of a folder or the project is written from, read from the index (MCP
+        get_summary_context)."""
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return summaries.context(ws, path)
+
+    def list_summaries(self, wid: str, path: str | None = None, status: str = "", limit: int = 100) -> dict[str, Any]:
+        """Summary drafts and their outcomes, newest first, each with ``stale``."""
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return summaries.listing(ws, path, status, limit)
+
+    def get_summary(self, wid: str, summary_id: str) -> dict[str, Any]:
+        """One summary with its markdown and the doc as it is now, for review as a diff."""
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return summaries.get(ws, summary_id)
+
+    def accept_summary(
+        self, wid: str, summary_id: str, markdown: str | None = None, force: bool = False
+    ) -> dict[str, Any]:
+        """The user accepts a draft, or their edit of it: written to its README (DOC-03)."""
+        ws = self.workspaces.get(wid)
+        done = summaries.accept(ws, summary_id, markdown, force)
+        self.bus.publish("summary.updated", ws.id, summaries=[summary_id])
+        return done
+
+    def discard_summary(self, wid: str, summary_id: str) -> dict[str, Any]:
+        ws = self.workspaces.get(wid)
+        done = summaries.discard(ws, summary_id)
+        self.bus.publish("summary.updated", ws.id, summaries=[summary_id])
+        return done
+
+    def agent_save_summary(
+        self, wid: str, path: str, markdown: str, approval_id: str | None = None, client: str = "mcp"
+    ) -> dict[str, Any]:
+        """An agent's summary draft (MCP save_summary) under the folder's agent policy (ADR-73): saved at
+        once (``allow``), refused (``deny``), or pending until the user allows the exact draft (``ask``, the
+        default). A saved draft still waits for the user to accept it before anything is written."""
+        ws = self.workspaces.get(wid)
+        approvals.refuse_if_denied(ws, client, "save_summary", {"path": path, "markdown": markdown})
+        with ws.store.snapshot():
+            request = {"path": summaries.scope(ws, path), "markdown": summaries.check_markdown(markdown)}
+        go = approvals.gate(ws, self.bus, client, "save_summary", request, lambda: request, approval_id)
+        if not isinstance(go, approvals.Go):
+            return {"state": "pending", "approval_id": go["id"], "detail": "waiting for the user to allow it"}
+        args = go.arguments
+        try:
+            draft = summaries.save(ws, args["path"], args["markdown"], client, "agent")
+        except Exception as e:  # no draft was saved
+            stale = isinstance(e, CodeIthaxError) and e.code in {"not_found", "bad_request", "conflict"}
+            if not stale:  # a retry may save it: the user's yes is given back
+                approvals.restore(ws, go)
+            elif go.approval_id and isinstance(e, CodeIthaxError):  # the allowed draft can never be saved
+                e.detail = f"{e.detail}; ask again without approval_id"
+            why = e.code if isinstance(e, CodeIthaxError) else type(e).__name__
+            ws.store.log_agent_activity(client, "save_summary", json.dumps(args, sort_keys=True), f"not saved: {why}")
+            raise
+        self.bus.publish("summary.updated", ws.id, summaries=[draft["id"]])
+        how = f" with approval {go.approval_id}" if go.approval_id else ""
+        ws.store.log_agent_activity(
+            client, "save_summary", json.dumps(args, sort_keys=True), f"summary {draft['id']}{how}"
+        )
+        return {"state": "saved", "summary": draft}
 
     def list_approvals(self, wid: str, state: str | None = None, limit: int = 100) -> dict[str, Any]:
         """Agent requests waiting for, or given, the user's answer (ADR-37), newest first."""

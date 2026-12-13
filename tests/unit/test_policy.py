@@ -59,6 +59,7 @@ def test_policy_command_sets_and_shows(tmp_path: Path, capsys: pytest.CaptureFix
         "run_tests": "allow",
         "add_note": "ask",
         "run_block": "deny",
+        "save_summary": "ask",
     }
     assert main(["policy", str(tmp_path), "allow", "--tool", "add_note"]) == 0
     assert json.loads(capsys.readouterr().out)["add_note"] == "allow"
