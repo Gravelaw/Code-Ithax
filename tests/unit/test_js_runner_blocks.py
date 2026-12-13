@@ -282,13 +282,18 @@ def test_without_a_runner_js_runs_in_node_and_jsx_is_refused(tmp_path: Path, ser
     (root / "package.json").write_text(json.dumps({"name": "plain", "type": "module"}))
     (root / "src" / "calc.js").write_text(CALC)
     (root / "src" / "view.tsx").write_text("export function View(): number {\n  return 1;\n}\n")
-    (root / "src" / "gen.js").write_text("export function* each(xs) {\n  yield* xs;\n}\n")
+    (root / "src" / "gen.js").write_text(
+        "export function* each(xs) {\n  yield* xs;\n}\n"
+        "class Generator {}\nexport function made() {\n  return new Generator();\n}\n"
+    )
     set_trusted(root, True)
     wid = _open(services, root)
     got = _run(services, wid, "js:src/calc.js:add", inputs={"args": [1, 2]})
     assert got["value"]["json"] == 3 and got["runner"] == "node", got
     got = _run(services, wid, "js:src/gen.js:each", inputs={"args": [[1]]})
-    assert got["value"]["type"] == "Generator", got  # named by its tag: a check takes it as not run (ADR-77)
+    assert got["value"]["type"] == "Generator" and got["value"]["lazy"], got  # not run yet (ADR-77)
+    got = _run(services, wid, "js:src/gen.js:made")
+    assert got["value"]["type"] == "Generator" and "lazy" not in got["value"], got  # a class of that name
     with pytest.raises(CodeIthaxError, match="Vitest or Jest, and this project has neither"):
         services.start_block_run(wid, "ts:src/view.tsx:View")
 

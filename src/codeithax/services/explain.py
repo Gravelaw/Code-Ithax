@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from codeithax.core.errors import CodeIthaxError
@@ -47,12 +48,29 @@ SYSTEM = (
 )
 
 
-# Values a call returns before running its body: a generator only runs when iterated (ADR-77).
-LAZY_TYPES = frozenset({"builtins.generator", "builtins.async_generator", "Generator", "AsyncGenerator"})
+# Python values a call returns before running its body: a generator only runs when iterated (ADR-77). The
+# JavaScript harness marks such a value `lazy`.
+LAZY_TYPES = frozenset({"builtins.generator", "builtins.async_generator"})
+_stamp_lock = threading.Lock()
+_last_stamp = ""
 
 
 def now() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds")
+
+
+def stamp() -> str:
+    """A time that orders checks: microseconds, strictly after any this process gave before, so two checks
+    asked for in the same instant still have an order (ADR-77)."""
+    global _last_stamp
+    with _stamp_lock:
+        t = datetime.now(UTC)
+        got = t.isoformat(timespec="microseconds")
+        while got <= _last_stamp:
+            t += timedelta(microseconds=1)
+            got = t.isoformat(timespec="microseconds")
+        _last_stamp = got
+        return got
 
 
 def _code(ws: Workspace, path: str, start: int, end: int) -> str | None:
@@ -250,7 +268,8 @@ def verdict(error_type: str | None, run: dict[str, Any], inside: bool = True) ->
     if not _short(error_type):  # a traced error with no type: nothing to match a raise against
         return None
     if status == "returned":
-        return None if (run.get("value") or {}).get("type") in LAZY_TYPES else "ruled_out"
+        value = run.get("value") or {}
+        return None if value.get("type") in LAZY_TYPES or value.get("lazy") else "ruled_out"
     if (
         inside
         and status in ("raised", "crashed")

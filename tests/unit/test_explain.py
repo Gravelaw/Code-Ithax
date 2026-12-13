@@ -456,3 +456,15 @@ def test_a_check_decides_only_if_no_later_check_has_and_a_cancel_or_delete_recor
     ws = services.workspaces.get(wid)
     with ws.store.snapshot():
         assert ws.store.get_hypothesis(hid) is None
+
+
+def test_checks_asked_for_in_the_same_instant_still_have_an_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    from datetime import UTC, datetime
+
+    frozen = datetime(2026, 12, 13, tzinfo=UTC)
+    monkeypatch.setattr(explain, "datetime", SimpleNamespace(now=lambda tz: frozen))
+    monkeypatch.setattr(explain, "_last_stamp", "")
+    first, second = explain.stamp(), explain.stamp()
+    assert first < second  # the later-asked check is the newer one, so a tie cannot let the earlier win
+    assert explain.verdict("TypeError", {"status": "returned", "value": {"type": "Generator"}}) == "ruled_out"
+    assert explain.verdict("TypeError", {"status": "returned", "value": {"type": "Generator", "lazy": True}}) is None

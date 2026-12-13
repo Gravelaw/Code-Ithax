@@ -1634,7 +1634,7 @@ class Services:
         with ws.store.snapshot():
             case, error_type = explain.case_for(ws, hypothesis_id, error_id, inputs)
         lim = blocks.limits(None, None)
-        started = explain.now()  # of two overlapping checks, the one asked for last decides
+        started = explain.stamp()  # of two overlapping checks, the one asked for last decides
 
         def run(ctx: JobContext) -> dict[str, Any]:
             out = blocks.run(ws, ctx, case["symbol_id"], case["inputs"], lim)

@@ -3285,7 +3285,7 @@ class Store:
         with self.tx() as c:
             cur = c.execute(
                 """UPDATE hypotheses SET status=?, check_status=?, check_job_id=?, checked_at=?
-                   WHERE id=? AND (checked_at IS NULL OR checked_at <= ?)""",
+                   WHERE id=? AND (checked_at IS NULL OR checked_at < ?)""",
                 (status, check_status, job_id, started_at, hypothesis_id, started_at),
             )
             return cur.rowcount == 1
