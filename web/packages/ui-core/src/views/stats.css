@@ -126,3 +126,18 @@
   stroke-linejoin: round;
   stroke-linecap: round;
 }
+/* The dashboard: two columns from 1100 px, each a stack of blocks; one column below that. */
+.cx-stats-dash {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0 var(--space-6);
+  align-items: start;
+}
+@media (min-width: 1100px) {
+  .cx-stats-dash {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+.cx-stats-col {
+  min-width: 0;
+}

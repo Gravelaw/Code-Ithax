@@ -10,6 +10,7 @@ import { HotspotStats } from "./HotspotStats.tsx";
 import { Panes } from "./Panes.tsx";
 import { StatsTrend } from "./StatsTrend.tsx";
 import { TestStats } from "./TestStats.tsx";
+import { langName } from "./Workspaces.tsx";
 import "./stats.css";
 
 type Stats = components["schemas"]["ProjectStatsOut"];
@@ -23,7 +24,9 @@ const pct = (share: number) => `${Math.round(share * 100)}%`;
 export function shareSeries(langs: Language[], by: "code" | "files") {
   const key = by === "code" ? "code_share" : "file_share";
   const sorted = [...langs].sort((a, b) => b[key] - a[key]);
-  const top = sorted.slice(0, 4).map((l, i) => ({ label: l.lang, share: l[key], color: `var(--chart-${i + 1})` }));
+  const top = sorted
+    .slice(0, 4)
+    .map((l, i) => ({ label: langName(l.lang), share: l[key], color: `var(--chart-${i + 1})` }));
   const rest = sorted.slice(4).reduce((s, l) => s + l[key], 0);
   return rest > 0 ? [...top, { label: "Other", share: rest, color: "var(--text-faint)" }] : top;
 }
@@ -87,7 +90,7 @@ function LanguageShare({ langs }: { langs: Language[] }) {
         <tbody>
           {langs.map((l) => (
             <tr key={l.lang}>
-              <td>{l.lang}</td>
+              <td>{langName(l.lang)}</td>
               <td className="cx-num">{fmt.format(l.files)}</td>
               <td className="cx-num">{fmt.format(l.code)}</td>
               <td className="cx-num">{pct(l.code_share)}</td>
@@ -160,11 +163,19 @@ export function StatsScreen() {
               />
             )}
           </div>
-          {s.languages.length > 0 && <LanguageShare langs={s.languages} />}
-          <TestStats ws={ws} />
-          <StatsTrend ws={ws} />
-          <HealthStats ws={ws} />
-          <HotspotStats ws={ws} />
+          {/* Two columns on a wide window (the mockup's dashboard): code and tests on the left, health and
+              change on the right; one column when narrow. */}
+          <div className="cx-stats-dash">
+            <div className="cx-stats-col">
+              {s.languages.length > 0 && <LanguageShare langs={s.languages} />}
+              <TestStats ws={ws} />
+              <StatsTrend ws={ws} />
+            </div>
+            <div className="cx-stats-col">
+              <HealthStats ws={ws} />
+              <HotspotStats ws={ws} />
+            </div>
+          </div>
           <section className="cx-stats-block" aria-labelledby="cx-groups-title">
             <h2 id="cx-groups-title" className="cx-block-title">
               Breakdown
@@ -192,7 +203,9 @@ export function StatsScreen() {
               <tbody>
                 {s.groups.map((g) => (
                   <tr key={g.key}>
-                    <td className="cx-mono">{g.key || blankKey(groupBy)}</td>
+                    <td className={groupBy === "language" ? undefined : "cx-mono"}>
+                      {!g.key ? blankKey(groupBy) : groupBy === "language" ? langName(g.key) : g.key}
+                    </td>
                     <td className="cx-num">{fmt.format(g.files)}</td>
                     <td className="cx-num">{fmt.format(g.code)}</td>
                     <td className="cx-num">{fmt.format(g.comment)}</td>
@@ -242,7 +255,7 @@ export function StatsScreen() {
                   <li key={f.path} className="cx-largest">
                     <span className="cx-mono">{f.path}</span>
                     <span className="cx-faint">
-                      {f.lang} · {fmt.format(f.code)} code lines
+                      {langName(f.lang)} · {fmt.format(f.code)} code lines
                     </span>
                   </li>
                 ))}
