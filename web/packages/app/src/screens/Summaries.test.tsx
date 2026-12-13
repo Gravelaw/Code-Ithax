@@ -1,0 +1,217 @@
+import { createApiClient, type SocketLike } from "@codeithax/api-client";
+import { useLive } from "@codeithax/ui-core/live.ts";
+import { byOf, placeOf, type Summary } from "@codeithax/ui-core/views/Summaries.tsx";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it } from "vitest";
+import { App } from "../App.tsx";
+
+class FakeSocket implements SocketLike {
+  onopen: (() => void) | null = null;
+  onmessage: ((ev: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  send() {}
+  close() {}
+  emit(msg: unknown) {
+    act(() => this.onmessage?.({ data: JSON.stringify(msg) }));
+  }
+}
+
+const summary = (id: string, more: Partial<Summary> = {}): Summary => ({
+  id,
+  path: "app/geo",
+  kind: "module",
+  status: "draft",
+  author: "claude",
+  route: "mcp",
+  doc_path: "app/geo/README.md",
+  created_at: "2026-12-13T07:00:00Z",
+  decided_at: null,
+  stale: false,
+  markdown: "# Geo\n\nShapes and their areas.\n",
+  doc: "# Geo\n\nOld text.\n",
+  doc_changed: false,
+  ...more,
+});
+
+type Seen = { method: string; url: URL; body: unknown };
+
+/** A server holding summaries in memory; `conflict` makes accepts without force answer 409. */
+function setup(start: Summary[], path = "/summaries", opts: { conflict?: boolean } = {}) {
+  const items = [...start];
+  const seen: Seen[] = [];
+  const sockets: FakeSocket[] = [];
+  const fetch = (async (req: Request) => {
+    const url = new URL(req.url);
+    const text = req.method === "GET" ? "" : await req.text();
+    const body = text ? JSON.parse(text) : undefined;
+    seen.push({ method: req.method, url, body });
+    const json = (status: number, b: unknown) =>
+      new Response(JSON.stringify(b), {
+        status,
+        headers: { "content-type": status >= 400 ? "application/problem+json" : "application/json" },
+      });
+    const p = url.pathname;
+    if (p === "/api/v1/hello") return json(200, { version: "0.1.0" });
+    if (p === "/api/v1/ws") return json(200, [{ id: "w1", name: "shapes", root: "/s", watch: "off" }]);
+    if (p === "/api/v1/ws/w1/approvals") return json(200, { items: [] });
+    if (p === "/api/v1/ws/w1/summaries") {
+      const status = url.searchParams.get("status");
+      const list = items.filter((s) => !status || s.status === status);
+      return json(200, { items: list.map(({ markdown: _m, doc: _d, doc_changed: _c, ...rest }) => rest) });
+    }
+    const m = p.match(/^\/api\/v1\/ws\/w1\/summaries\/([^/]+)(?:\/(accept|discard))?$/);
+    if (m) {
+      const i = items.findIndex((s) => s.id === m[1]);
+      if (i < 0) return json(404, { status: 404, code: "not_found", detail: `no summary ${m[1]}` });
+      const s = items[i] as Summary;
+      if (m[2] === "accept") {
+        const b = body as { force?: boolean; markdown?: string };
+        if (opts.conflict && !b.force)
+          return json(409, {
+            status: 409,
+            code: "conflict",
+            detail: `${s.doc_path} changed since this draft was saved`,
+          });
+        const written = b.markdown ?? s.markdown ?? "";
+        items[i] = { ...s, status: "accepted", decided_at: "2026-12-13T07:05:00Z", markdown: written, doc: written };
+      } else if (m[2] === "discard") {
+        items[i] = { ...s, status: "discarded", decided_at: "2026-12-13T07:05:00Z" };
+      }
+      return json(200, items[i]);
+    }
+    return json(200, { items: [], counts: { fresh: 0, stale: 0, failed: 0, skipped: 0 } });
+  }) as unknown as typeof globalThis.fetch;
+  const connect = () => {
+    const s = new FakeSocket();
+    sockets.push(s);
+    queueMicrotask(() => s.onopen?.());
+    return s;
+  };
+  const history = createMemoryHistory({ initialEntries: [path] });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <App api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })} history={history} events={connect} />
+    </QueryClientProvider>,
+  );
+  const posts = () => seen.filter((s) => s.method === "POST");
+  return { seen, posts, items, history, sockets };
+}
+
+afterEach(() => {
+  cleanup();
+  useLive.setState({ status: "connecting", watch: {}, jobs: {} });
+});
+
+describe("Summaries screen (DOC-03, DOC-05)", () => {
+  it("lists drafts, shows one against its README line by line, and accepts the user's edit", async () => {
+    const user = userEvent.setup();
+    const { posts, history, seen } = setup([
+      summary("s1"),
+      summary("s2", { path: "", doc_path: "README.md", stale: true, author: "Ann", route: null }),
+      summary("s3", { status: "accepted" }),
+    ]);
+    const table = await screen.findByRole("table", { name: "Summaries" });
+    // Drafts by default: the server is asked for drafts only.
+    expect(seen.find((s) => s.url.pathname.endsWith("/summaries"))?.url.searchParams.get("status")).toBe("draft");
+    expect(
+      within(table)
+        .getAllByRole("row")
+        .slice(1)
+        .map((r) => r.textContent),
+    ).toEqual([
+      expect.stringMatching(/^app\/geoapp\/geo\/README\.mdDraftclaude \(mcp\)/),
+      expect.stringMatching(/^The projectStaleREADME\.mdDraftAnn/),
+    ]);
+    await user.click(within(table).getByRole("button", { name: "app/geo" }));
+    expect(history.location.search).toBe("?summary=s1");
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    const review = await within(inspector).findByRole("region", { name: "Summary of app/geo" });
+    const diff = within(review)
+      .getByRole("figure", { name: "Changes to app/geo/README.md" })
+      .querySelector("pre") as HTMLElement;
+    expect([...diff.children].map((l) => [l.className, l.textContent])).toEqual([
+      ["", "  # Geo"],
+      ["", "  "],
+      ["cx-diff-del", "- Old text."],
+      ["cx-diff-add", "+ Shapes and their areas."],
+    ]);
+    expect(within(review).getByText(/1 line added, 1 removed/)).toBeTruthy();
+    // Edit, then accept the edit: the server gets the edited text.
+    await user.click(within(review).getByRole("button", { name: "Edit" }));
+    const box = within(review).getByRole("textbox", { name: "Draft (Markdown)" });
+    await user.clear(box);
+    await user.type(box, "# Geo{Enter}{Enter}Edited.");
+    expect(within(review).getByText(/1 line added, 1 removed/)).toBeTruthy();
+    await user.click(within(review).getByRole("button", { name: "Accept your edit" }));
+    await waitFor(() => expect(posts().at(-1)?.body).toEqual({ force: false, markdown: "# Geo\n\nEdited." }));
+    expect(posts().at(-1)?.url.pathname).toBe("/api/v1/ws/w1/summaries/s1/accept");
+    // Accepted: it leaves the drafts, and its review has no more actions.
+    await waitFor(() => expect(within(table).queryByRole("button", { name: "app/geo" })).toBeNull());
+    expect(await within(review).findByText(/^Accepted/)).toBeTruthy();
+    expect(within(review).queryByRole("button", { name: /Accept/ })).toBeNull();
+  });
+
+  it("says when a draft is stale or its README changed, and replaces the README only when asked again", async () => {
+    const user = userEvent.setup();
+    const { posts } = setup(
+      [summary("s1", { stale: true, doc_changed: true, path: "", doc_path: "README.md" })],
+      "/summaries?summary=s1",
+      { conflict: true },
+    );
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const review = await within(inspector).findByRole("region", { name: "Summary of The project" });
+    const notes = within(review)
+      .getAllByRole("status")
+      .map((s) => s.textContent);
+    expect(notes).toEqual([
+      expect.stringMatching(/^Stale: the code under the project changed/),
+      expect.stringMatching(/^README\.md changed after this draft was saved/),
+    ]);
+    await user.click(within(review).getByRole("button", { name: "Accept" }));
+    const alert = await within(review).findByRole("alert");
+    expect(alert.textContent).toContain("Could not write the README. README.md changed since this draft was saved");
+    expect(posts().at(-1)?.body).toEqual({ force: false });
+    await user.click(within(alert).getByRole("button", { name: "Replace it anyway" }));
+    await waitFor(() => expect(posts().at(-1)?.body).toEqual({ force: true }));
+    expect(await within(review).findByText(/^Accepted/)).toBeTruthy();
+  });
+
+  it("discards a draft, shows the other statuses on their tabs, and reads the list again on summary.updated", async () => {
+    const user = userEvent.setup();
+    const { posts, items, sockets, seen } = setup([summary("s1")], "/summaries?summary=s1");
+    const review = await screen.findByRole("region", { name: "Summary of app/geo" });
+    await user.click(within(review).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(posts().at(-1)?.url.pathname).toBe("/api/v1/ws/w1/summaries/s1/discard"));
+    expect(await within(review).findByText(/^Discarded/)).toBeTruthy();
+    expect(await screen.findByText(/No drafts to review/)).toBeTruthy();
+    await user.click(screen.getByRole("radio", { name: "Discarded" }));
+    const table = await screen.findByRole("table", { name: "Summaries" });
+    expect(within(table).getByText("Discarded")).toBeTruthy();
+    // An agent saves a new draft: the event makes the list read again.
+    await user.click(screen.getByRole("radio", { name: "Drafts" }));
+    items.push(summary("s9", { path: "app/io", doc_path: "app/io/README.md" }));
+    const asked = seen.length;
+    await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
+    sockets[0]?.emit({ seq: 1, type: "summary.updated", workspace: "w1", data: { summaries: ["s9"] } });
+    expect(await screen.findByRole("button", { name: "app/io" })).toBeTruthy();
+    expect(seen.length).toBeGreaterThan(asked);
+  });
+
+  it("says when a summary is gone, and when there is no README yet", async () => {
+    setup([summary("s1", { doc: null })], "/summaries?summary=nope");
+    expect(await screen.findByText("This summary is gone.")).toBeTruthy();
+    cleanup();
+    setup([summary("s1", { doc: null })], "/summaries?summary=s1");
+    expect(await screen.findByText(/app\/geo\/README\.md does not exist yet: every line is new\./)).toBeTruthy();
+  });
+
+  it("names the place and the writer in words", () => {
+    expect(placeOf({ path: "" })).toBe("The project");
+    expect(placeOf({ path: "app" })).toBe("app");
+    expect(byOf({ author: "claude", route: "mcp" })).toBe("claude (mcp)");
+    expect(byOf({ author: null, route: null })).toBe("unknown");
+  });
+});
