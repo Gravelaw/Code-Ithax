@@ -2,8 +2,7 @@
 # Build: scripts/build_docs.sh (writes site/); the reference pages come from scripts/gen_reference.py.
 site_name: Code-Ithax
 site_description: Local-first codebase understanding for Python, JavaScript, TypeScript and C++.
-repo_url: https://github.com/Gravelaw/Code-Ithax
-edit_uri: ""
+# No repo_url: Material would show a repository widget that calls api.github.com from every reader.
 docs_dir: docs
 site_dir: site
 strict: true

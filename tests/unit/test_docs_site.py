@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -90,5 +91,12 @@ def test_the_site_builds_strictly_and_offline(tmp_path: Path) -> None:
     assert r.returncode == 0, r.stderr[-3000:]
     for page in ("index.html", "reference/cli/index.html", "guides/first-run/index.html"):
         assert (tmp_path / page).is_file(), page
-    html = (tmp_path / "index.html").read_text("utf-8")
-    assert "fonts.googleapis.com" not in html and "fonts.gstatic.com" not in html
+    # Nothing a page loads comes from another host (no fonts, scripts or styles), and no widget that
+    # calls one from the reader's browser (Material's repository box asks api.github.com; PR 313 review)
+    loads = re.compile(r"""<(?:script|link|img|iframe)\b[^>]*\b(?:src|href)=["']?(?:https?:)?//""", re.I)
+    for page in tmp_path.rglob("*.html"):
+        html = page.read_text("utf-8")
+        assert not loads.search(html), page
+        assert 'data-md-component="source"' not in html, page
+    bundles = "".join(p.read_text("utf-8") for p in (tmp_path / "assets" / "javascripts").glob("bundle.*.js"))
+    assert bundles  # the widget's code ships in the bundle; it runs only where the page has the widget
