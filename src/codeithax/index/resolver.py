@@ -55,7 +55,8 @@ class ModuleIndex:
     package (has no ``__init__.py``). So ``src/codeithax/core/logging.py`` is ``codeithax.core.logging``,
     never ``logging``, and a library import like ``import logging`` is not bound to it. The name from the
     repository root (``src.codeithax.core.logging``) is kept too. Two files with the same name are
-    ambiguous and never guessed.
+    ambiguous and never guessed, except a stub (``m.pyi``) beside its module (``m.py``): that is one
+    module, and the ``.py`` file, which holds the code, is the one found.
     """
 
     def __init__(self, entries: list[tuple[str, int, int]], namer: Callable[[str], str], python: bool = True) -> None:
@@ -84,6 +85,9 @@ class ModuleIndex:
 
     def find(self, module: str) -> int | None:
         hits = self.by_name.get(module, set())
+        if len(hits) > 1 and self.python:  # pkg/m.py and its stub pkg/m.pyi are one module: the code wins
+            paths = {self.path_of[self.file_of[s]] for s in hits}
+            hits = {s for s in hits if not (p := self.path_of[self.file_of[s]]).endswith(".pyi") or p[:-1] not in paths}
         if len(hits) > 1 and not self.python:  # foo.ts next to foo.d.ts or a built foo.js: the source wins
             best = min(_source_rank(self.path_of[self.file_of[s]]) for s in hits)
             hits = {s for s in hits if _source_rank(self.path_of[self.file_of[s]]) == best}
@@ -190,6 +194,11 @@ def _target(
             if tail:
                 return _target(symbol, modules, bindings, mod, tail, read, depth + 1)
             return modules.find(mod), True
+        if modules.python and depth < 5 and not head.startswith("_"):
+            own = bindings.get(modules.file_of[msid], {})
+            found = _through_stars(symbol, modules, bindings, own, name, read, depth)
+            if found is not None:
+                return found, True
         return None, True
     if not module and not modules.python and name in modules.by_name and modules.find(name) is None:
         return None, True  # `import * as b from "./bar"` with two files named /bar: left to the name fallback
@@ -206,6 +215,26 @@ def _target(
             read.add(modules.file_of[msid])
             return symbol(msid, ".".join([*parts[i:], name])), True
     return None, False
+
+
+def _through_stars(
+    symbol: Callable[[int, str], int | None],
+    modules: ModuleIndex,
+    bindings: dict[int, dict[str, tuple[str, str | None]]],
+    file_bindings: dict[str, tuple[str, str | None]],
+    name: str,
+    read: set[int],
+    depth: int = 0,
+) -> int | None:
+    """``name`` through the ``from m import *`` of one file (Python), the last import first, as the last
+    one binds a name two of them export. A star import skips names that start with an underscore;
+    ``__all__`` is not read, so a public name it leaves out is still found."""
+    stars = [mod for alias, (mod, _) in file_bindings.items() if alias.startswith("*")]
+    for mod in reversed(stars):
+        found, _ = _target(symbol, modules, bindings, mod, name, read, depth + 1)
+        if found is not None:
+            return found
+    return None
 
 
 def _decide(
@@ -320,6 +349,9 @@ def resolve_imports(
             else:
                 target = modules.find(mod)
                 local = target is not None
+        elif modules.python and not qualifier and ref["kind"] != int(EdgeKind.IMPORTS) and not name.startswith("_"):
+            # a name no import binds by name: perhaps one a `from m import *` brought in
+            target, local = _through_stars(cached, modules, bindings, file_bindings, name, read), True
         else:
             target, local = None, True  # no import binding: not this tier's ref
         if target is not None and target == ref["src"]:

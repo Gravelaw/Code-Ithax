@@ -35,6 +35,7 @@ class JobContext:
     store: Store
     bus: EventBus
     _cancel: threading.Event = field(default_factory=threading.Event)
+    _asked: bool = False  # someone asked to cancel this job (not a workspace stop that may be taken back)
 
     def progress(self, fraction: float, detail: str = "") -> None:
         self.store.update_job(self.job_id, progress=round(fraction, 4), detail=detail)
@@ -138,11 +139,12 @@ class JobManager:
             _attempt.reset(token)
 
     def cancel(self, job_id: str) -> bool:
-        with self._lock:
+        with self._lock:  # under the lock, so a stop_workspace giving up sees it
             entry = self._running.get(job_id)
-        if entry is None:
-            return False
-        entry[0]._cancel.set()
+            if entry is None:
+                return False
+            entry[0]._asked = True
+            entry[0]._cancel.set()
         return True
 
     def wait(self, job_id: str, timeout: float | None = None) -> None:
@@ -157,7 +159,6 @@ class JobManager:
         with self._lock:
             self._stopped.add(workspace)
             mine = [(ctx, fut) for ctx, fut in self._running.values() if ctx.workspace == workspace]
-            asked = {ctx.job_id for ctx, _ in mine if ctx._cancel.is_set()}  # cancelled before: stays so
             for ctx, _ in mine:
                 ctx._cancel.set()
         deadline = time.monotonic() + timeout
@@ -175,10 +176,12 @@ class JobManager:
             try:
                 fut.result(timeout=max(0.0, deadline - time.monotonic()))
             except FutureTimeout:
-                # Giving up: the workspace stays open, so a job not yet ended is not asked to stop.
-                for other, other_fut in mine:
-                    if not other_fut.done() and other.job_id not in asked:
-                        other._cancel.clear()
+                # Giving up: the workspace stays open, so a job not yet ended is not asked to stop,
+                # unless someone cancelled it, before or during the wait.
+                with self._lock:
+                    for other, other_fut in mine:
+                        if not other_fut.done() and not other._asked:
+                            other._cancel.clear()
                 return False
             except Exception:  # noqa: S110 - _run records every failure itself
                 pass

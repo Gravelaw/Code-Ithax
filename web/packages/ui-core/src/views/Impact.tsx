@@ -12,6 +12,7 @@ import "./notes/notes.css";
 import { entryKey } from "./Flows.tsx";
 import { Panes } from "./Panes.tsx";
 import { MAX_IDS, testName } from "./Tests.tsx";
+import "./explorer/explorer.css";
 
 export type ImpactResult = components["schemas"]["ImpactOut"];
 type TestToRun = components["schemas"]["ImpactTestOut"];
@@ -204,7 +205,17 @@ export function ImpactScreen() {
           </section>
           <section aria-label="Callers">
             <h3>Callers</h3>
-            {r.affected.length === 0 && <p className="cx-empty">Nothing calls the changed code.</p>}
+            {r.affected.length === 0 && (
+              <p className="cx-empty">
+                {(r.unfollowed ?? 0) > 0 ? "No caller found." : "Nothing calls the changed code."}
+              </p>
+            )}
+            {(r.unfollowed ?? 0) > 0 && (
+              <p className="cx-warn-note">
+                {r.unfollowed === 1 ? "1 call" : `${r.unfollowed.toLocaleString("en")} calls`} named like the changed
+                code or its callers could not be followed, so callers, entry points and tests may be missing.
+              </p>
+            )}
             <ul className="cx-rel-list">
               {r.affected.map((a) => (
                 <li key={a.id}>

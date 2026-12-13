@@ -1,6 +1,6 @@
 import { createApiClient } from "@codeithax/api-client";
 import type { Edge, SymbolDetail } from "@codeithax/ui-core/model.ts";
-import { CARDS_SHOWN, cardsOf } from "@codeithax/ui-core/views/explorer/CallCards.tsx";
+import { CARDS_SHOWN, cardsOf, unfollowedNote } from "@codeithax/ui-core/views/explorer/CallCards.tsx";
 import { filtersLabel, zoomed } from "@codeithax/ui-core/views/explorer/ExplorerToolbar.tsx";
 import { NO_FILTERS } from "@codeithax/ui-core/views/explorer/FocusFilters.tsx";
 import { relationCount } from "@codeithax/ui-core/views/explorer/SymbolInspector.tsx";
@@ -71,6 +71,7 @@ function setup(path: string) {
               children: [],
               callers: CALLERS,
               callees: CALLEES,
+              unfollowed: { calls_in: 106, calls_out: 0 },
             },
           ];
         case "/api/v1/ws/w1/graph/focus":
@@ -217,6 +218,11 @@ describe("Explorer zoom levels", () => {
     expect(within(callers).getAllByRole("button", { name: /^function / })).toHaveLength(10);
     const calls = within(level).getByRole("region", { name: "Calls · 2" });
     expect(within(calls).getByText("line 121 · (invoice, subtotal)")).toBeTruthy();
+    // Calls the index could not follow are said under the list they may belong to, and only there.
+    expect(
+      within(callers).getByText("106 calls named compute_total could not be followed; some may call it."),
+    ).toBeTruthy();
+    expect(within(calls).queryByText(/could not be followed/)).toBeNull();
     // A value read on two lines and a test linked twice get one card each.
     expect(within(level).getByRole("region", { name: "Reads · 1" })).toBeTruthy();
     expect(within(level).getByRole("region", { name: "Covered by · 1" })).toBeTruthy();
@@ -458,6 +464,12 @@ describe("call cards", () => {
     expect(filtersLabel(2, false)).toBe("Filters · 2 on");
     expect(filtersLabel(0, true)).toBe("Filters · with disputed");
     expect(filtersLabel(1, true)).toBe("Filters · 1 on, with disputed");
+  });
+
+  it("words the note on calls not followed, and has none when every call was followed", () => {
+    expect(unfollowedNote(0, "in", "mean")).toBeUndefined();
+    expect(unfollowedNote(1, "in", "mean")).toBe("1 call named mean could not be followed; some may call it.");
+    expect(unfollowedNote(1200, "out", "mean")).toBe("1,200 calls it makes could not be followed to their target.");
   });
 
   it("zooms one level at a time and stops at the ends", () => {

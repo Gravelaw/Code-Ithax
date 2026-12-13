@@ -169,6 +169,67 @@ def test_ambiguous_module_is_not_guessed(tmp_path: Path) -> None:
     assert not any(e[0] == "py:app.py:run" for e in _edges(two, tmp_path / "d2"))
 
 
+def test_a_stub_beside_its_module_is_not_ambiguous(tmp_path: Path) -> None:
+    """``m.py`` and its stub ``m.pyi`` are one module: imports through it bind to the code in ``m.py``.
+    A stub with no ``.py`` beside it still counts as a module of its own, so two files elsewhere stay
+    ambiguous."""
+    root = _project(
+        tmp_path / "p",
+        {
+            "pkg/__init__.py": "from .m import f\n",
+            "pkg/__init__.pyi": "from .m import f as f\n",
+            "pkg/m.py": "def f():\n    pass\n",
+            "pkg/m.pyi": "def f() -> None: ...\n",
+            "app.py": (
+                "import pkg\nfrom pkg import m\nimport pkg.m as mm\n\n"
+                "def run():\n    m.f()\n    mm.f()\n\ndef top():\n    pkg.f()\n"
+            ),
+        },
+    )
+    edges = _edges(root, tmp_path / "d")
+    assert ("py:app.py:run", "py:pkg/m.py:f", "calls", "medium") in edges
+    assert ("py:app.py:top", "py:pkg/m.py:f", "calls", "medium") in edges
+    assert not any(e[1].startswith("py:pkg/m.pyi") for e in edges if e[0].startswith("py:app.py"))
+    # src/util.py and lib/util.pyi are two modules named util, not a module and its stub
+    two = _project(
+        tmp_path / "two",
+        {
+            "src/util.py": "def f():\n    pass\n",
+            "lib/util.pyi": "def f() -> None: ...\n",
+            "app.py": "from util import f\n\ndef run():\n    f()\n",
+        },
+    )
+    assert not any(e[0] == "py:app.py:run" for e in _edges(two, tmp_path / "d2"))
+
+
+def test_star_imports_are_followed(tmp_path: Path) -> None:
+    """``from .m import *`` re-exports m's public names, as numpy/_core/__init__.py does for np.mean: a call
+    through the package, a plain call in the star-importing file, and a chain of two stars bind. A private
+    name is not exported, and when two stars export one name the later import wins."""
+    root = _project(
+        tmp_path / "p",
+        {
+            "pkg/__init__.py": "from .core import *\n",
+            "pkg/core/__init__.py": "from .stats import *\nfrom .other import *\n\ndef local_use():\n    mean(1)\n",
+            "pkg/core/stats.py": "def mean(a):\n    pass\n\ndef median(a):\n    pass\n\ndef _hidden():\n    pass\n",
+            "pkg/core/other.py": "def median(a):\n    pass\n",
+            "pkg/elsewhere.py": "def _hidden():\n    pass\n",
+            "app.py": (
+                "import pkg\nfrom pkg import core\n\n"
+                "def run():\n    pkg.mean(1)\n    core.median(2)\n    pkg._hidden()\n"
+            ),
+        },
+    )
+    edges = _edges(root, tmp_path / "d")
+    assert ("py:app.py:run", "py:pkg/core/stats.py:mean", "calls", "medium") in edges
+    assert ("py:pkg/core/__init__.py:local_use", "py:pkg/core/stats.py:mean", "calls", "medium") in edges
+    assert ("py:app.py:run", "py:pkg/core/other.py:median", "calls", "medium") in edges
+    assert ("py:app.py:run", "py:pkg/core/stats.py:median", "calls", "medium") not in edges
+    assert not any(e[0] == "py:app.py:run" and e[1] == "py:pkg/core/stats.py:_hidden" for e in edges)
+    # the star import is an import edge to the module it names
+    assert ("py:pkg/__init__.py:<module>", "py:pkg/core/__init__.py:<module>", "imports", "medium") in edges
+
+
 def test_module_added_later_resolves_on_next_index(tmp_path: Path) -> None:
     root = _project(tmp_path / "p", {"app.py": "from shapes import area\n\ndef run():\n    area(1)\n"})
     st = Store(tmp_path / "d")
@@ -262,6 +323,25 @@ def test_module_added_later_resolves_on_next_index(tmp_path: Path) -> None:
             },
             {"scripts/__init__.py": ""},
         ),
+        # the module a star import names gains the name a call through the package uses
+        (
+            {
+                "pkg/__init__.py": "from .stats import *\n",
+                "pkg/stats.py": "",
+                "other.py": "def mean():\n    pass\n",
+                "app.py": "import pkg\n\ndef run():\n    pkg.mean()\n",
+            },
+            {"pkg/stats.py": "def mean():\n    pass\n"},
+        ),
+        # a stub appears beside a module the import goes through, which must not make it ambiguous
+        (
+            {
+                "pkg/__init__.py": "",
+                "pkg/m.py": "def f():\n    pass\n",
+                "app.py": "from pkg import m\n\ndef run():\n    m.f()\n",
+            },
+            {"pkg/m.pyi": "def f() -> None: ...\n"},
+        ),
     ],
     ids=[
         "add_ambiguous_module",
@@ -274,6 +354,8 @@ def test_module_added_later_resolves_on_next_index(tmp_path: Path) -> None:
         "package_name_shadows_submodule",
         "plain_folder_sibling_added_later",
         "plain_folder_becomes_a_package",
+        "star_module_gains_the_name",
+        "stub_added_beside_module",
     ],
 )
 def test_incremental_equals_full_when_modules_change(

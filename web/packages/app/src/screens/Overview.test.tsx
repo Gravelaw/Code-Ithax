@@ -157,7 +157,7 @@ function setup(opts: { clustersFail?: boolean; marks?: boolean; busy?: boolean; 
               path_prefix: url.searchParams.get("prefix") ?? "",
               level: "file",
               // The server lists every file under the prefix, at any depth.
-              nodes: [n("setup.py"), n("app/api/routes.py"), n("app/api/v2/views.py")].filter((x) =>
+              nodes: [n("setup.py"), n("__init__.py"), n("app/api/routes.py"), n("app/api/v2/views.py")].filter((x) =>
                 x.id.startsWith(url.searchParams.get("prefix") ?? ""),
               ),
               edges: [],
@@ -444,6 +444,10 @@ describe("overview", () => {
     const requests = setup();
     await user.click(await screen.findByRole("button", { name: ".: 2 files, 9 symbols" }));
     expect(await screen.findByRole("button", { name: "setup.py: 2 files, 9 symbols" })).toBeTruthy();
+    // A name in the right-to-left box (its ellipsis is on the left) is isolated left to right, so the
+    // underscores of __init__.py stay where they are.
+    const init = screen.getByRole("button", { name: "__init__.py: 2 files, 9 symbols" });
+    expect(init.querySelector(".cx-mod-name > bdi")?.textContent).toBe("__init__.py");
     expect(screen.queryByRole("button", { name: /app\/api\/routes.py/ })).toBeNull();
     expect(within(screen.getByRole("navigation", { name: "Path" })).getByText("/ files in the root")).toBeTruthy();
     const last = requests.filter((u) => u.pathname.endsWith("/modules")).at(-1);
