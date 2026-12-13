@@ -18,6 +18,7 @@ import { CallTree } from "./CallTree.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
 import { disputedParam, type Filters, isNarrowed, passes, showsSymbol } from "./FocusFilters.tsx";
 import { History } from "./History.tsx";
+import { LspCheck } from "./LspCheck.tsx";
 import { OpenInEditor } from "./OpenInEditor.tsx";
 import { References } from "./References.tsx";
 import { RunPanel, runnable } from "./RunPanel.tsx";
@@ -586,6 +587,7 @@ export function SymbolInspector({
           <StylePanel ws={ws} id={s.id} />
         </TabPanel>
         <TabPanel id="relations">
+          <LspCheck key={`lsp-${s.id}`} ws={ws} id={s.id} path={s.path} />
           <Relations key={s.id} detail={s} filters={filters} onSelect={onSelect} />
         </TabPanel>
       </Tabs>
