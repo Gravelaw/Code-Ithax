@@ -29,6 +29,17 @@ _ENTRY = frozenset(
 )
 _HOOK_PREFIXES = ("pytest_",)
 _DECLARATIONS = (".d.ts", ".d.mts", ".d.cts")  # TypeScript declaration files describe code found elsewhere
+# asv (airspeed velocity) runs the benchmarks in a "benchmarks" folder by name: time_*, mem_*, peakmem_*,
+# track_*, timeraw_*, and the setup and teardown hooks around them. Nothing in the project calls them.
+_ASV_PREFIXES = ("time_", "timeraw_", "mem_", "peakmem_", "track_")
+_ASV_HOOKS = frozenset({"setup", "teardown", "setup_cache"})
+
+
+def _asv_benchmark(lang: str, path: str, name: str) -> bool:
+    """A Python benchmark that asv finds by its name, in a "benchmarks" folder (asv's default)."""
+    return (
+        lang == "py" and "benchmarks" in path.split("/")[:-1] and (name.startswith(_ASV_PREFIXES) or name in _ASV_HOOKS)
+    )
 
 
 def _under(path: str, prefix: str) -> bool:
@@ -116,6 +127,7 @@ def health(ws: Workspace, path_prefix: str, limit: int) -> dict[str, Any]:
         and not s.path.endswith(_DECLARATIONS)
         and not (s.name.startswith("__") and s.name.endswith("__"))
         and not (s.lang == "py" and decorated(s.path, s.start_line))
+        and not _asv_benchmark(s.lang, s.path, s.name)
     ]
     unreadable = store.unreadable_files(prefix)
     return {
