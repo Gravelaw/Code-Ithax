@@ -6,7 +6,7 @@ export type ViewMode = "graph" | "code" | "split";
 export type Zoom = "project" | "file" | "function";
 export const ZOOMS: Zoom[] = ["project", "file", "function"];
 
-/** One zoom level further in (+) or out (−), staying at the ends. */
+/** One zoom level further in (+ key) or out (− key), staying at the ends. */
 export function zoomed(z: Zoom, step: 1 | -1): Zoom {
   return ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, ZOOMS.indexOf(z) + step))] as Zoom;
 }
@@ -50,8 +50,9 @@ export function EdgeLegend() {
   );
 }
 
-/** The Explorer toolbar (Screens.md "Explorer"): Graph, Code or Split; the zoom control (− and + step
- * between Project, File and Function); and the Legend toggle. */
+/** The Explorer toolbar (Screens.md "Explorer"), one row: Graph, Code or Split; the zoom level (Project,
+ * File, Function; the − and + keys step between them); Filters, which shows the filter bar and says how
+ * many filters narrow the view; and the Legend toggle. */
 export function ExplorerToolbar({
   mode,
   onMode,
@@ -59,6 +60,9 @@ export function ExplorerToolbar({
   onZoom,
   legend,
   onLegend,
+  filters,
+  onFilters,
+  narrowed,
 }: {
   mode: ViewMode;
   onMode: (m: ViewMode) => void;
@@ -66,6 +70,10 @@ export function ExplorerToolbar({
   onZoom: (z: Zoom) => void;
   legend: boolean;
   onLegend: (open: boolean) => void;
+  filters: boolean;
+  onFilters: (open: boolean) => void;
+  /** How many filters narrow the view. */
+  narrowed: number;
 }) {
   return (
     <div className="cx-explorer-toolbar" role="toolbar" aria-label="Explorer view">
@@ -79,28 +87,6 @@ export function ExplorerToolbar({
         ]}
         onChange={onMode}
       />
-      <span className="cx-zoom">
-        <button
-          type="button"
-          className="cx-button"
-          aria-label="Zoom out"
-          title="Zoom out (−)"
-          disabled={mode === "code" || zoom === "project"}
-          onClick={() => onZoom(zoomed(zoom, -1))}
-        >
-          −
-        </button>
-        <button
-          type="button"
-          className="cx-button"
-          aria-label="Zoom in"
-          title="Zoom in (+)"
-          disabled={mode === "code" || zoom === "function"}
-          onClick={() => onZoom(zoomed(zoom, 1))}
-        >
-          +
-        </button>
-      </span>
       {mode !== "code" && (
         <Segmented<Zoom>
           label="Zoom level"
@@ -113,7 +99,14 @@ export function ExplorerToolbar({
           onChange={onZoom}
         />
       )}
-      <ToggleButton isSelected={legend} onChange={onLegend} className="cx-button cx-legend-toggle">
+      <ToggleButton
+        isSelected={filters}
+        onChange={onFilters}
+        className={narrowed > 0 ? "cx-button cx-filters-toggle cx-filter-on" : "cx-button cx-filters-toggle"}
+      >
+        {narrowed > 0 ? `Filters · ${narrowed} on` : "Filters"} {filters ? "▾" : "▸"}
+      </ToggleButton>
+      <ToggleButton isSelected={legend} onChange={onLegend} className="cx-button">
         Legend {legend ? "▾" : "▸"}
       </ToggleButton>
     </div>

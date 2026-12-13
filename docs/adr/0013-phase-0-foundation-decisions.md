@@ -2691,3 +2691,54 @@ an object handed to a framework (a test reporter's `onTestResult`).
   only what an ignore file left out: built-in and dot folders stay out, a deeper `.gitignore` still wins,
   and a file inside an excluded folder needs its folder taken back first. `scip_at` looks for SCIP
   evidence file by file (the `(file_id, resolver)` index), never through every piece of evidence.
+
+## ADR-72 A language server answers for one symbol's calls on request, and is kept running while used
+
+- Status: accepted (2026-12-13). Implements the lsp tier of the Architecture's "Symbol resolution tiers"
+  (IDX-07; Phase 4's on-demand LSP lookup) under the "Upgrade rules" that Jedi and SCIP (ADR-70) follow.
+- Problem: Jedi checks only Python, and SCIP checks a whole project in one long run and has no C++
+  indexer here. A user looking at one symbol wants its calls checked now, in any language, without
+  running an indexer over the project. Language servers (pyright, typescript-language-server over
+  tsserver, clangd) answer "where is this defined" in seconds once they have loaded the project, but
+  they are long-lived programs that read the project's configuration and can load its plugins
+  (tsserver plugins named in tsconfig, clangd's compile flags).
+- Decision:
+  - An `lsp` job (`POST /ws/{ws}/precise/lsp?id=<symbol>`, `Services.start_lsp`; not exclusive) runs in
+    trusted workspaces only (ADR-18), checked when it is asked for and again when it starts. The server
+    is the language's first one found, the project's own (`node_modules/.bin`) first, then on PATH:
+    basedpyright-langserver or pyright-langserver for `.py`/`.pyi`, typescript-language-server for
+    JavaScript and TypeScript, clangd (no background index) for C and C++. Code-Ithax installs none;
+    a missing one fails the job with cause `environment` and names it.
+  - `precise/lsp.py` is a small JSON-RPC client over stdio: the server gets the filtered environment
+    (`safe_env`), its own process group, and the workspace root as its folder. Requests it makes of
+    the client get the answer a plain client gives (`null`, or one `null` per configuration item).
+  - The file's text as read is opened in the server, and the lookup waits until the server has
+    checked it (its first diagnostics for the file, at most 20 s): servers answer before they have
+    loaded the project, and tsserver then stops at the import instead of the definition.
+  - Each call and read inside the symbol's lines is asked about at its name on its line, as a whole
+    word (UTF-16 positions, LSP's default). A read, and a call with no receiver, is asked about only
+    when its name stands where it starts. A method call starts at its receiver, so its name is the first
+    one after a receiver chain from there (names, member operators, balanced brackets, no space or
+    comma: `self.items[0].add`, not the `f` in `f(a.f)`). Two sites on one name are asked about once. An answer in an indexed
+    project file names the identifier at the definition; it is an answer only when the index holds a
+    symbol of that name around that line (an import the server stops at is not). An answer outside the
+    workspace (a package, the standard library) is looked at with no project target, unless its path
+    as the server gives it lies in the workspace (a link out of it), which is not looked at. No answer, or one
+    in a project file that is not indexed, is not looked at. The answers go through
+    `Store.apply_precise` with `resolver=LSP`, the highest static tier: LSP evidence at high
+    confidence, refs rebound, a low-confidence call edge whose sites in the file were all looked at and
+    none confirmed disputed. Nothing is written when the file changed since it was indexed.
+  - Servers are kept in a pool, one per workspace and language, used by one lookup at a time. One is
+    closed after 10 minutes unused, when its process tree passes 4 GB (checked before each use; a new one
+    is started), when a lookup finds the workspace no longer trusted, when its workspace is forgotten
+    (after its jobs stop), and when the server shuts down. The client's reader thread never waits for
+    the write lock: its answers to the server's own requests are written from a thread of their own.
+  - The result gives the server's program name, the sites in the symbol, how many it looked at, calls
+    and reads confirmed, edges disputed, and `changed` when the file changed since indexing.
+- Consequences: one symbol's calls can reach high confidence in any of the three languages in seconds
+  after the first lookup, and wrong name guesses in it get disputed. LSP evidence lasts until the file
+  is indexed again, as SCIP's does. The first lookup pays the server's start and project load (seconds
+  to a minute on large projects). Ruled out, for now: references (who calls the symbol: that is a
+  workspace-wide query), hover and type information, an MCP tool (the spec's tool list names none),
+  sharing a server between workspaces, servers named in settings over HTTP (a command is chosen only
+  from the CLI, ADR-71), and a symbol's sites in files other than its own.
