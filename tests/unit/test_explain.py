@@ -228,6 +228,16 @@ AREA = """def area(r):
 
 def total(radii):
     return sum(area(r) for r in radii)
+
+
+class Ring:
+    def __init__(self, r):
+        if not isinstance(r, (int, float)):
+            raise TypeError("radius must be a number")
+        self.r = r
+
+    def size(self):
+        return area(self.r)
 """
 AREA_TRACE = (
     "Traceback (most recent call last):\n"
@@ -309,6 +319,16 @@ def test_a_check_runs_the_case_and_confirms_or_rules_out(
     ]  # fmt: skip
     assert after["A negative radius"]["check_status"] == "returned" and after["A negative radius"]["checked_at"]
 
+    # A raise while the instance is built counts when it comes from the method's class, not when the
+    # constructor refuses the arguments.
+    ws = services.workspaces.get(wid)
+    for init_args, inside in ((["x"], True), ([1, 2], False)):
+        job = services.start_block_run(wid, "py:geo/shapes.py:Ring.size", {"init_args": init_args})["job_id"]
+        run = _checked(services, wid, job)
+        assert (run["status"], run["error"]["phase"]) == ("raised", "init")
+        with ws.store.snapshot():
+            assert explain.reached(ws, "py:geo/shapes.py:Ring.size", run) is inside
+
     with TestClient(create_app(services, TOKEN, PORT), base_url=BASE) as c:
         c.headers["Authorization"] = f"Bearer {TOKEN}"
         url = f"/api/v1/ws/{wid}/errors/{err}/hypotheses/{items['A negative radius']['id']}/check"
@@ -332,6 +352,16 @@ def test_runs_that_never_reach_the_code_leave_the_hypothesis_as_it_was() -> None
         {"status": "crashed"},
     ):  # fmt: skip
         assert explain.verdict("TypeError", run) is None
+
+
+def test_a_raise_with_no_trace_counts_only_where_arguments_cannot_fail_to_bind() -> None:
+    def ws_with(lang: str) -> Any:
+        return SimpleNamespace(store=SimpleNamespace(get_symbol=lambda sid: SimpleNamespace(lang=lang, parent_id=None)))
+
+    run = {"status": "raised", "error": {"type": "std::out_of_range", "phase": "call"}}  # no stack, no error_id
+    assert explain.reached(ws_with("cpp"), "cpp:a.cpp:f", run) and explain.reached(ws_with("js"), "js:a.js:f", run)
+    assert not explain.reached(ws_with("py"), "py:a.py:f", run)
+    assert explain.verdict("", {"status": "raised", "error": {"type": "builtins.TypeError"}}) is None  # no type
 
 
 def test_long_lines_are_cut_so_the_prompt_stays_bounded(tmp_path: Path) -> None:

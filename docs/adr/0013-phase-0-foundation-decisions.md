@@ -2939,7 +2939,8 @@ an object handed to a framework (a test reporter's `onTestResult`).
     no error read, or a raise whose traced error has no frame in the blamed symbol (or, raised while the
     instance was built, in its class). The last covers Python arguments that do not fit the signature,
     which raise a TypeError before the function runs. A C++ exception has no stack, and C++ and
-    JavaScript have no such binding failure, so a raise there with no traced error counts. The run's status, job and time are kept on the hypothesis; `hypothesis.checked`
+    JavaScript have no such binding failure, so a raise there with no traced error counts. A traced error with no
+    type decides nothing. The run's status, job and time are kept on the hypothesis; `hypothesis.checked`
     announces it. A later check replaces an earlier verdict. A raised error is traced as any block run's.
 - Consequences: a hypothesis can be confirmed or ruled out in one click when the model gave a case, or
   with the user's own inputs. A same-type error from another cause also confirms: the verdict says the
