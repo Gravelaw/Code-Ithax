@@ -1,7 +1,7 @@
 import { createApiClient } from "@codeithax/api-client";
 import type { Edge, SymbolDetail } from "@codeithax/ui-core/model.ts";
 import { CARDS_SHOWN, cardsOf } from "@codeithax/ui-core/views/explorer/CallCards.tsx";
-import { zoomed } from "@codeithax/ui-core/views/explorer/ExplorerToolbar.tsx";
+import { filtersLabel, zoomed } from "@codeithax/ui-core/views/explorer/ExplorerToolbar.tsx";
 import { NO_FILTERS } from "@codeithax/ui-core/views/explorer/FocusFilters.tsx";
 import { relationCount } from "@codeithax/ui-core/views/explorer/SymbolInspector.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -450,6 +450,13 @@ describe("call cards", () => {
     expect(cardsOf(edges, ["tests", "covers"], NO_FILTERS, true)).toHaveLength(1);
     const high = cardsOf(edges, ["calls"], { ...NO_FILTERS, minConfidence: "high" });
     expect(high.some((e) => e.other_name === "guess")).toBe(false);
+  });
+
+  it("names the filters on and disputed calls on the Filters button", () => {
+    expect(filtersLabel(0, false)).toBe("Filters");
+    expect(filtersLabel(2, false)).toBe("Filters · 2 on");
+    expect(filtersLabel(0, true)).toBe("Filters · with disputed");
+    expect(filtersLabel(1, true)).toBe("Filters · 1 on, with disputed");
   });
 
   it("zooms one level at a time and stops at the ends", () => {

@@ -73,7 +73,8 @@ components; draw the board on the canvas when the design is next opened.
 
 Sits under the Explorer toolbar, one row, `control-height` 30, on `ground`. With a symbol open it hides
 behind the toolbar's **Filters** button (a toggle reading "Filters · 2 on" while filters narrow the
-view, so a hidden bar never hides that something is filtered); F opens it. With no symbol open it shows
+view, and "with disputed" while disputed calls are shown, so a hidden bar never hides what changes the
+graph); F opens it. With no symbol open it shows
 only while a filter is on.
 
 - Five filter buttons, each a secondary `Button` with a caret that opens a popover of `Checkbox`es:

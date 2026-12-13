@@ -9,6 +9,7 @@ import { CodeSnippets } from "./explorer/CodeSnippets.tsx";
 import { EdgeLegend, ExplorerToolbar, type ViewMode, type Zoom, zoomed } from "./explorer/ExplorerToolbar.tsx";
 import { FileTree } from "./explorer/FileTree.tsx";
 import {
+  disputedParam,
   type Filters,
   FocusFilters,
   isNarrowed,
@@ -205,6 +206,7 @@ export function ExplorerScreen() {
                 filters={filtersOpen}
                 onFilters={setFiltersOpen}
                 narrowed={narrowedCount(filters)}
+                disputed={"include_disputed" in disputedParam(filters)}
               />
               {filterBar && <FocusFilters value={filters} langs={langCounts} onChange={setFilters} />}
               {legend && <EdgeLegend />}

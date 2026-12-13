@@ -1807,6 +1807,10 @@ describe("focus graph", () => {
     await user.click(screen.getByRole("checkbox", { name: /Show disputed calls/ }));
     await user.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: /^Confidence · with disputed/ })).toBeTruthy();
+    // With the bar hidden, the toolbar's Filters button still says disputed calls are shown.
+    await user.click(screen.getByRole("button", { name: /^Filters · with disputed/ }));
+    expect(screen.queryByRole("toolbar", { name: "Filters" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: /^Filters · with disputed/ }));
     const shown = await screen.findByRole("figure", { name: /Focus graph/ });
     await within(shown).findByRole("button", { name: /guess in main.py/ });
     const title = within(shown).getByText("guess calls total_area at line 9 · name match · low · disputed");
