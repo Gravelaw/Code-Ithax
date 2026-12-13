@@ -38,7 +38,10 @@ def runtime_dir() -> Path:
     (security review, 2026-12)."""
     base = os.environ.get("XDG_RUNTIME_DIR")
     d = Path(base) / "codeithax" if base else home() / "run"
-    d.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        d.mkdir(parents=True, exist_ok=True, mode=0o700)
+    except FileExistsError:  # a dangling link or a plain file in its place (PR 308 review)
+        raise RuntimeFolderError(f"{d} is not a folder of this user; remove it and try again") from None
     if os.name == "posix":
         st = os.lstat(d)
         if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
