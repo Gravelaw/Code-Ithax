@@ -23,7 +23,20 @@ function typeName(v) {
   if (v === null) return "null";
   if (typeof v !== "object" && typeof v !== "function") return typeof v;
   const name = v.constructor && typeof v.constructor.name === "string" ? v.constructor.name : "";
-  return name || (typeof v === "function" ? "Function" : "Object");
+  if (name) return name;
+  const tag = lazyTag(v); // a generator's constructor has no name: name it by its tag
+  return tag || (typeof v === "function" ? "Function" : "Object");
+}
+
+const GENERATOR = Object.getPrototypeOf(function* () {}).prototype;
+const ASYNC_GENERATOR = Object.getPrototypeOf(async function* () {}).prototype;
+function lazyTag(v) {
+  // "Generator" or "AsyncGenerator" for a real generator object (its body runs only when iterated), else "".
+  try {
+    if (GENERATOR.isPrototypeOf(v)) return "Generator";
+    if (ASYNC_GENERATOR.isPrototypeOf(v)) return "AsyncGenerator";
+  } catch {}
+  return "";
 }
 
 function plain(v, depth) {
@@ -54,6 +67,7 @@ function shown(v) {
 
 function value(v) {
   const out = { type: typeName(v), repr: shown(v) };
+  if (v !== null && typeof v === "object" && lazyTag(v)) out.lazy = true; // ADR-77: not run yet
   if (plain(v, 0)) {
     const text = JSON.stringify(v);
     if (text.length <= MAX_JSON) out.json = v;

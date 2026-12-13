@@ -1628,11 +1628,13 @@ class Services:
         """Run a hypothesis's check: its case (or the user's ``inputs``) as a block run of the suspect it
         blames, as a ``hypothesis.check`` job (TRACE-06, ADR-77). The hypothesis is ``confirmed`` when the
         run raises an error of the traced error's type, ``ruled_out`` when it returns or raises another,
-        and left as it was when the run never reached the code. Runs project code: needs trust."""
+        and left as it was when the run never reached the code, or a check asked for later has decided.
+        Runs project code: needs trust."""
         ws = self._for_tests(wid, "user", "Running a check")
         with ws.store.snapshot():
             case, error_type = explain.case_for(ws, hypothesis_id, error_id, inputs)
         lim = blocks.limits(None, None)
+        started = explain.stamp()  # of two overlapping checks, the one asked for last decides
 
         def run(ctx: JobContext) -> dict[str, Any]:
             out = blocks.run(ws, ctx, case["symbol_id"], case["inputs"], lim)
@@ -1643,10 +1645,10 @@ class Services:
             with ws.store.snapshot():
                 inside = explain.reached(ws, case["symbol_id"], out)
             found = explain.verdict(error_type, out, inside)
-            kept = ws.store.set_hypothesis_check(
-                hypothesis_id, found, str(out.get("status")), ctx.job_id, explain.now()
-            )
-            if kept:
+            # An inconclusive run leaves the hypothesis as the deciding run left it; the job result has it.
+            if found and ws.store.set_hypothesis_check(
+                hypothesis_id, found, str(out.get("status")), ctx.job_id, started
+            ):
                 self.bus.publish("hypothesis.checked", ws.id, error=error_id, hypothesis=hypothesis_id, verdict=found)
             return {"hypothesis_id": hypothesis_id, "verdict": found or "inconclusive", "run": out}
 

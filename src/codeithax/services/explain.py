@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from codeithax.core.errors import CodeIthaxError
@@ -47,8 +48,29 @@ SYSTEM = (
 )
 
 
+# Python values a call returns before running its body: a generator only runs when iterated (ADR-77). The
+# JavaScript harness marks such a value `lazy`.
+LAZY_TYPES = frozenset({"builtins.generator", "builtins.async_generator"})
+_stamp_lock = threading.Lock()
+_last_stamp = ""
+
+
 def now() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds")
+
+
+def stamp() -> str:
+    """A time that orders checks: microseconds, strictly after any this process gave before, so two checks
+    asked for in the same instant still have an order (ADR-77)."""
+    global _last_stamp
+    with _stamp_lock:
+        t = datetime.now(UTC)
+        got = t.isoformat(timespec="microseconds")
+        while got <= _last_stamp:
+            t += timedelta(microseconds=1)
+            got = t.isoformat(timespec="microseconds")
+        _last_stamp = got
+        return got
 
 
 def _code(ws: Workspace, path: str, start: int, end: int) -> str | None:
@@ -240,13 +262,14 @@ def verdict(error_type: str | None, run: dict[str, Any], inside: bool = True) ->
     """What a check's block run says of its hypothesis (ADR-77): ``confirmed`` when the call raised (or
     crashed with) an error of the traced error's type, ``ruled_out`` when it returned or raised another
     type, None (inconclusive) when it never got to call the code: a failed import or build, a timeout, the
-    memory limit, a stop, a crash with no error read, or a raise that never got ``inside`` the blamed code;
-    and always when the traced error has no type."""
+    memory limit, a stop, a crash with no error read, a raise that never got ``inside`` the blamed code, or
+    a returned generator, whose body has not run yet; and always when the traced error has no type."""
     status, error = run.get("status"), run.get("error") or {}
     if not _short(error_type):  # a traced error with no type: nothing to match a raise against
         return None
     if status == "returned":
-        return "ruled_out"
+        value = run.get("value") or {}
+        return None if value.get("type") in LAZY_TYPES or value.get("lazy") else "ruled_out"
     if (
         inside
         and status in ("raised", "crashed")

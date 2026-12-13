@@ -213,9 +213,12 @@ combined graph and code view in the browser app (ADPT-06, #97).
     hypotheses stored as suggestions (state.db v17), `GET /errors/{id}/hypotheses`. Next: running a
     hypothesis's check (block-runner case or generated test) to confirm or rule it out, then LLM
     suggestion edges (TRACE-09); the Errors screen's Explain is the frontend's.
-26. In review: LLM error assist, part B (TRACE-06; ADR-77): a hypothesis's case runs as a block run
+26. Done (#294): LLM error assist, part B (TRACE-06; ADR-77): a hypothesis's case runs as a block run
     (`POST /errors/{id}/hypotheses/{hid}/check`, state.db v18) and confirms or rules it out; PR 292
-    minors. Next: LLM suggestion edges for low-confidence calls (TRACE-09).
+    minors.
+27. In review: PR 294 minors: the check asked for last decides, an inconclusive run (or a returned
+    generator) changes nothing, cancel and delete during a check. Next: LLM suggestion edges for
+    low-confidence calls (TRACE-09).
 
 **Phase 5 and 6 lane** (parallel to the others; tasks that need neither Phase 4's block runner nor the ui-core views)
 
