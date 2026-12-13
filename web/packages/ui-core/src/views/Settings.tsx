@@ -181,7 +181,7 @@ function SaveRow(props: {
   return (
     <>
       <div className="cx-actions">
-        <Button className="cx-button" isDisabled={props.busy || !props.changed} onPress={props.onSave}>
+        <Button className="cx-button cx-primary" isDisabled={props.busy || !props.changed} onPress={props.onSave}>
           {props.busy ? "Saving" : "Save"}
         </Button>
         <Button className="cx-button cx-ghost" isDisabled={props.busy} onPress={props.onDiscard}>

@@ -1373,7 +1373,10 @@ describe("code navigation", () => {
     });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     const code = await within(inspector).findByLabelText(/app\/area\.py, lines 3/);
-    await user.click(within(code).getByText("return"));
+    // A keyword is coloured, not a link; the names beside it are.
+    expect(within(code).getByText("return").className).toBe("cx-syn-kw");
+    const names = within(code).getAllByRole("button", { name: "w", hidden: true });
+    await user.click(names[names.length - 1] as HTMLElement);
     expect(await within(inspector).findByText("math is from a library.")).toBeTruthy();
   });
 

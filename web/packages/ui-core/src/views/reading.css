@@ -69,6 +69,20 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.cx-reading-scroll {
+  overflow-x: auto;
+}
+/* Each line as wide as its code, so long lines scroll and a line's background runs under all of it. */
+.cx-reading-scroll .cx-reading-line {
+  grid-template-columns: 6px 3.5em max-content;
+  min-width: 100%;
+  width: max-content;
+  box-sizing: border-box;
+}
+.cx-reading-scroll .cx-reading-text {
+  white-space: pre;
+  overflow-wrap: normal;
+}
 .cx-reading-mark {
   display: inline-block;
   width: 6px;

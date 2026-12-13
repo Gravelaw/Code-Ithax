@@ -7,6 +7,7 @@ import { must, useApi } from "../api.tsx";
 import type { Workspace } from "../model.ts";
 import { useChosenWorkspace, useWorkspace } from "../workspace.ts";
 import { Panes } from "./Panes.tsx";
+import { ago } from "./time.tsx";
 import "./workspaces.css";
 
 const route = getRouteApi("/workspaces");
@@ -33,15 +34,7 @@ export function bytes(n: number): string {
   return `${(n / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
-/** How long ago, in words, for "Indexed 2 min ago". */
-export function ago(iso: string, now = Date.now()): string {
-  const s = Math.round((now - Date.parse(iso)) / 1000);
-  if (!Number.isFinite(s)) return iso;
-  if (s < 60) return `${Math.max(s, 0)} s ago`;
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86_400) return `${Math.floor(s / 3600)} h ago`;
-  return `${Math.floor(s / 86_400)} days ago`;
-}
+export { ago };
 
 /** The mode in words: structural, or which precise checks the index has had. */
 export function modeWords(p: WorkspaceDetail["precise"]): string {
@@ -183,7 +176,7 @@ export function WorkspacesScreen() {
             onChange={(e) => setRoot(e.target.value)}
           />
         </label>
-        <Button type="submit" className="cx-button" isDisabled={add.isPending || !root.trim()}>
+        <Button type="submit" className="cx-button cx-primary" isDisabled={add.isPending || !root.trim()}>
           {add.isPending ? "Adding" : "Add"}
         </Button>
       </form>

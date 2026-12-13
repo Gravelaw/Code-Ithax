@@ -6,6 +6,7 @@ import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import "./notes/notes.css";
+import { useFolderHint } from "./folderHint.ts";
 import { Panes } from "./Panes.tsx";
 
 export type Entry = components["schemas"]["EntryOut"];
@@ -183,6 +184,7 @@ export function FlowsScreen() {
   const api = useApi();
   const { workspace } = useWorkspace();
   const ws = workspace?.id ?? "";
+  const hint = useFolderHint(ws);
   const navigate = useNavigate();
   const selected = route.useSearch().entry;
   const [kind, setKind] = useState("");
@@ -255,12 +257,7 @@ export function FlowsScreen() {
         >
           <label className="cx-field-label">
             Folder or file
-            <input
-              className="cx-input"
-              value={draft}
-              placeholder="src/app"
-              onChange={(e) => setDraft(e.target.value)}
-            />
+            <input className="cx-input" value={draft} placeholder={hint} onChange={(e) => setDraft(e.target.value)} />
           </label>
           <Button type="submit" className="cx-button">
             Filter

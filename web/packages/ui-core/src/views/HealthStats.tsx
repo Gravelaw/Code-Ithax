@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { Input, Label, SearchField } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
+import { useFolderHint } from "./folderHint.ts";
 
 /** How many items of each list the block asks for; the counts are always whole. */
 export const HEALTH_LIMIT = 20;
@@ -24,6 +25,7 @@ export function HealthStats({ ws }: { ws: string }) {
 }
 
 function WorkspaceHealth({ ws }: { ws: string }) {
+  const hint = useFolderHint(ws, " (Enter to apply)");
   const api = useApi();
   const navigate = useNavigate();
   const [draft, setDraft] = useState("");
@@ -57,7 +59,7 @@ function WorkspaceHealth({ ws }: { ws: string }) {
         onClear={() => setPrefix("")}
       >
         <Label className="cx-field-label">Folder or file</Label>
-        <Input className="cx-input" placeholder="src/app (Enter to apply)" />
+        <Input className="cx-input" placeholder={hint} />
       </SearchField>
       {health.isError && <p className="cx-empty">Could not load the health counts. {health.error.message}</p>}
       {h && (

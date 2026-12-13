@@ -335,7 +335,7 @@ export function RunPanel({ ws, id, method, lang = "py" }: { ws: string; id: stri
           </label>
         </div>
         <div className="cx-actions">
-          <Button type="submit" className="cx-button" isDisabled={run.running}>
+          <Button type="submit" className="cx-button cx-primary" isDisabled={run.running}>
             {run.running ? "Running" : "Run"}
           </Button>
           {run.running && run.id && (

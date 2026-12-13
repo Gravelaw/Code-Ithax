@@ -6,6 +6,7 @@ import { must, useApi } from "../api.tsx";
 import { useLiveJob } from "../live.ts";
 import { parentLabel } from "./explorer/focus/layout.ts";
 import { localDate } from "./explorer/History.tsx";
+import { useFolderHint } from "./folderHint.ts";
 import { JobRetry } from "./JobRetry.tsx";
 import { useJobRun } from "./jobs.ts";
 
@@ -25,6 +26,7 @@ export function HotspotStats({ ws }: { ws: string }) {
 }
 
 function WorkspaceHotspots({ ws }: { ws: string }) {
+  const hint = useFolderHint(ws, " (Enter to apply)");
   const api = useApi();
   const navigate = useNavigate();
   const [draft, setDraft] = useState("");
@@ -66,7 +68,7 @@ function WorkspaceHotspots({ ws }: { ws: string }) {
           onClear={() => setPrefix("")}
         >
           <Label className="cx-field-label">Folder or file</Label>
-          <Input className="cx-input" placeholder="src/app (Enter to apply)" />
+          <Input className="cx-input" placeholder={hint} />
         </SearchField>
         <label className="cx-field-label">
           Over the latest{" "}

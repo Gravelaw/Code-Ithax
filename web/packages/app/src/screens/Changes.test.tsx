@@ -529,7 +529,10 @@ describe("changes", () => {
     await user.click(screen.getByRole("button", { name: "Refresh" }));
     await within(list).findByRole("button", { name: /^modified area app\/area.py · \+2 −1/ });
     expect(await within(inspector).findByText(/· \+2 −1$/)).toBeTruthy();
-    expect(within(inspector).getByText("+     # checked", { normalizer: (t) => t })).toBeTruthy();
+    // The line is split into coloured runs; its whole text is the added line, comment and all.
+    const added = within(inspector).getByLabelText("Diff").querySelector(".cx-diff-add:last-of-type");
+    expect(added?.textContent).toBe("+     # checked");
+    expect(added?.querySelector(".cx-syn-com")?.textContent).toBe("# checked");
   });
 
   it("does not call a symbol new or open a deleted one when the list does not hold it", async () => {
