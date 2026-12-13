@@ -635,6 +635,9 @@ def test_sanitizer_reports_lose_the_stub_frames_and_a_failed_sanitized_build_kee
         "    #5 0x100f in codeithax_block::Answer::returned(int) codeithax_block.hpp:127\n"
         "    #6 0x1010 in main stub.cpp:12\n"
         "    #7 0x1011 in main+0x40 (a.out:arm64+0x1)\n"
+        "    #7 0x1013 in main::$_0::operator()() const stub.cpp:9\n"
+        "    #7 0x1014 in main::{lambda()#1}::operator()() const stub.cpp:9\n"
+        "    #7 0x1015 in main::run() runner.cpp:4\n"
         "    #8 0x1012 in start+0x1b4c (dyld:arm64e+0xfffffffffff3a)\n"
     )
     kept = cpp_blocks._without_stub_frames(apple, folder)
@@ -645,11 +648,16 @@ def test_sanitizer_reports_lose_the_stub_frames_and_a_failed_sanitized_build_kee
         and "in main " not in kept
         and "in main+" not in kept
     ), kept
-    assert "start+0x1b4c" in kept, kept
+    assert "start+0x1b4c" in kept and "main::run() runner.cpp:4" in kept, kept  # a project's `main::`
+    assert "main::$_0" not in kept and "main::{lambda" not in kept, kept
     linked = tmp_path / "link"
-    linked.symlink_to(tmp_path, target_is_directory=True)
-    via = f"    #0 0x1 in helper() {tmp_path / 'codeithax-cppblock-x' / 'extra.cpp'}:3\n"
-    assert cpp_blocks._without_stub_frames(via, linked / "codeithax-cppblock-x") == ""  # /var vs /private/var
+    try:  # Windows without the symlink privilege cannot make one (PR 302 review)
+        linked.symlink_to(tmp_path, target_is_directory=True)
+    except OSError:
+        linked = None
+    if linked is not None:
+        via = f"    #0 0x1 in helper() {tmp_path / 'codeithax-cppblock-x' / 'extra.cpp'}:3\n"
+        assert cpp_blocks._without_stub_frames(via, linked / "codeithax-cppblock-x") == ""  # /var vs /private/var
 
     from codeithax.services import blocks as blocks_service
 

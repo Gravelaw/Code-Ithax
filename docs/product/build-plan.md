@@ -240,10 +240,12 @@ combined graph and code view in the browser app (ADPT-06, #97).
     checked again when the job starts (ADR-18 addendum); a folder untrusted inside a trusted one stays
     untrusted; every response forbids framing; redaction leaves code such as `max_tokens: Optional[int]`
     alone (PR 301 minors); ftp and ftps off in the git fallback (PR 303 minor).
-34. In review: security review, part 4 (NFR-08): clients check the server's proof of the token before
+34. Done (#308): security review, part 4 (NFR-08): clients check the server's proof of the token before
     sending it (ADR-18 addendum 2); the runtime folder must be the user's own; MCP refuses non-project
     folders; WebSocket and discovery-file tests; the review's report (`docs/security/review-2026-12.md`).
-    The security review is done with this item.
+35. In review: review minors of PRs 302 and 308 (a namespace `main::` frame stays in sanitizer reports;
+    a dangling link or a file in place of the runtime folder is a message; ADR-18 addendum 2 consequences).
+    Next: the docs site (Phase 6).
 
 **Phase 5 and 6 lane** (parallel to the others; tasks that need neither Phase 4's block runner nor the ui-core views)
 
@@ -547,7 +549,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [ ] *In progress.* Accessibility audit (WCAG 2.1 AA) and the list-based graph alternative (table views beside the Overview and Focus graphs). Open: the audit
 
-- [ ] Security review of the sandbox, token flow, MCP approval paths and LLM data handling (redaction, what is sent)
+- [x] Security review of the sandbox, token flow, MCP approval paths and LLM data handling (redaction, what is sent). Done: #301, #303, #306, #308; report in `docs/security/review-2026-12.md`
 
 - [ ] *In progress.* codeithax doctor, first-run guide, docs site, MCP setup guides for common agent clients (`codeithax doctor` runs in CI). Done: the first-run guide and MCP setup guides (`docs/guides/`). Open: the docs site
 

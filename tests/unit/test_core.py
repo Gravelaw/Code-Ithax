@@ -327,6 +327,15 @@ def test_a_refused_runtime_folder_is_a_message_not_a_traceback(
     assert "not a folder of this user" in capsys.readouterr().err
     assert main(["mcp"]) == 2  # said at once, no server started in the background
     assert "not a folder of this user" in capsys.readouterr().err
+    for odd in ("dangling", "file"):  # a link to nothing, or a plain file, in its place (PR 308 review)
+        (tmp_path / "run" / "codeithax").unlink()
+        if odd == "dangling":
+            (tmp_path / "run" / "codeithax").symlink_to(tmp_path / "missing", target_is_directory=True)
+        else:
+            (tmp_path / "run" / "codeithax").write_text("x")
+        run = next(c for c in doctor_checks() if c["check"] == "runtime folder")
+        assert not run["ok"] and "not a folder of this user" in run["value"], odd
+        assert main(["mcp"]) == 2, odd
 
 
 def test_an_older_server_is_named_not_started_beside(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
