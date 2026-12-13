@@ -746,6 +746,9 @@ def test_c_files_are_indexed_as_cpp(tmp_path: Path) -> None:
         )
         ids = {str(r[0]) for r in store._own("SELECT s.s FROM idx.symbols sy JOIN idx.strs s ON s.id=sy.sid")}
         edges = {(s, d, k) for s, d, k, _ in store.edge_snapshot()}
+        entries = [
+            tuple(r) for r in store._own("SELECT s.s, ep.kind FROM idx.entry_points ep JOIN idx.strs s ON s.id=ep.sid")
+        ]
     finally:
         store.close()
     assert langs["src/vec.c"] == langs["src/main.c"] == langs["src/old.c"] == "cpp"
@@ -756,8 +759,10 @@ def test_c_files_are_indexed_as_cpp(tmp_path: Path) -> None:
     assert (dot, sq, "calls") in edges
     assert ("cpp:src/main.c:<module>", "cpp:src/vec.h:<module>", "imports") in edges
     assert any(
-        s == main and d.startswith("cpp:src/vec.") and d.split(":")[2].startswith("vec_dot") for s, d, _ in edges
+        s == main and k == "calls" and d.startswith("cpp:src/vec.") and d.split(":")[2].startswith("vec_dot")
+        for s, d, k in edges
     )
+    assert any(e[0] == main for e in entries), entries
     assert any(i.startswith("cpp:src/old.c:other") for i in ids)
 
 
@@ -781,3 +786,16 @@ def test_an_index_made_before_c_files_picks_them_up(tmp_path: Path, monkeypatch:
         assert paths == {"src/a.c", "src/b.cpp"}
     finally:
         store.close()
+
+
+def test_a_c_function_cannot_run_as_a_block() -> None:
+    """C is indexed as C++ (ADR-73) but the block runner builds C++ only, and says so for a .c file."""
+    from types import SimpleNamespace
+
+    from codeithax.core.errors import CodeIthaxError
+    from codeithax.services.blocks import target
+
+    sym = SimpleNamespace(kind="function", lang="cpp", path="src/vec.c", name="vec_dot", qualname="vec_dot#a1")
+    ws = SimpleNamespace(store=SimpleNamespace(get_symbol=lambda _id: sym), root=Path("."))
+    with pytest.raises(CodeIthaxError, match=r"\.c file \(C\) cannot run as a block"):
+        target(ws, "cpp:src/vec.c:vec_dot#a1")  # type: ignore[arg-type]

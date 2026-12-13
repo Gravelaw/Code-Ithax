@@ -2772,5 +2772,6 @@ an object handed to a framework (a test reporter's `onTestResult`).
   poorly. `static` functions with one name in several `.c` files are separate symbols, and a call the
   file cannot bind to its own one is left to the name fallback, which finds them ambiguous. An index
   built before this change gains the `.c` files on its next pass as new files, so INDEX_SCHEMA_VERSION
-  is unchanged. Ruled out: a separate C adapter (tree-sitter-c) and language label, which would double
+  is unchanged. A C function cannot run as a block (RUN-04 builds C++ only); the runner says so for a
+  `.c` file. Ruled out: a separate C adapter (tree-sitter-c) and language label, which would double
   the C++ tiers for little gain; `.c.src` templates (NumPy) stay unread.
