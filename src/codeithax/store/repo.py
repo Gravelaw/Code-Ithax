@@ -3291,12 +3291,14 @@ class Store:
             return cur.rowcount == 1
 
     def weak_calls(self, symbol_id: str) -> list[dict[str, Any]]:
-        """The calls a symbol makes that the index bound only by a bare name (low confidence) or could not
-        bind at all, in source order: name, qualifier, line, args, the bound target ID (None when unbound)
+        """The calls a symbol makes that the index bound only by a bare name, with no other evidence raising
+        the edge above low confidence (a trace or precise indexer may have), or could not bind at all, in
+        source order: name, qualifier, line, args, the bound target ID (None when unbound)
         and its confidence. Calls to a library or through a local binding are not among them (TRACE-09)."""
         rows = self._read(
             """SELECT n.s AS name, r.qualifier, r.line, r.args, ds.s AS target, r.how,
-                      (SELECT MAX(ev.confidence) FROM idx.edge_evidence ev WHERE ev.ref_id=r.id) AS confidence
+                      (SELECT e.confidence FROM idx.edges e WHERE e.src=r.src AND e.dst=r.dst AND e.kind=r.kind)
+                        AS confidence
                FROM idx.refs r INDEXED BY refs_src JOIN idx.strs n ON n.id=r.name_sid
                LEFT JOIN idx.strs ds ON ds.id=r.dst
                WHERE r.src=(SELECT id FROM idx.strs WHERE s=?) AND r.kind=? ORDER BY r.line, r.col""",

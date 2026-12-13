@@ -1,10 +1,11 @@
 """Suggested targets for a symbol's low-confidence calls, from the LLM the user set up (TRACE-09, ADR-78).
 
-On the user's request only, the model gets one symbol's code (redacted, capped as an explanation's
-suspect code is) and its calls that the index bound only by a bare name or could not bind, each with
+On the user's request only, the model gets one symbol's code (capped as an explanation's suspect code
+is) and its calls that the index bound only by a bare name or could not bind, each with
 the indexed functions, methods and classes of that name to choose from. It may pick one of them or none.
 Its picks are stored apart from the graph as suggestions: they never add an edge or change one's
-confidence, and a target it did not get as a candidate is never kept.
+confidence, and a target it did not get as a candidate is never kept. Every text sent is redacted first:
+the code, each call's arguments, each candidate's signature and docstring.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import uuid
 from typing import Any
 
 from codeithax.core.errors import CodeIthaxError
+from codeithax.core.logging import redact
 from codeithax.services import explain
 from codeithax.services.workspaces import Workspace
 
@@ -66,10 +68,11 @@ def context(ws: Workspace, symbol_id: str) -> dict[str, Any]:
             continue  # nothing to choose from
         calls.append(
             {"call": len(calls) + 1, "name": ref["name"], "qualifier": ref["qualifier"], "line": ref["line"],
-             "args": (ref["args"] or "")[:MAX_ARGS] or None, "bound_to": ref["target"],
+             "args": redact(ref["args"] or "")[:MAX_ARGS] or None, "bound_to": ref["target"],
              "candidates": [
-                 {"id": s.id, "kind": s.kind, "qualname": s.qualname, "path": s.path, "signature": s.signature,
-                  "doc": (s.docstring or "").strip().split("\n")[0][:MAX_DOC] or None}
+                 {"id": s.id, "kind": s.kind, "qualname": s.qualname, "path": s.path,
+                  "signature": redact(s.signature)[:MAX_ARGS] if s.signature else None,
+                  "doc": redact((s.docstring or "").strip().split("\n")[0])[:MAX_DOC] or None}
                  for s in found[:MAX_CANDIDATES]
              ]}
         )  # fmt: skip

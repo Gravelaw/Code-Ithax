@@ -2964,9 +2964,10 @@ an object handed to a framework (a test reporter's `onTestResult`).
   - On the user's request only, for one symbol: `POST /ws/{ws}/symbol/suggest-calls?id=` starts a
     cancellable `suggest_calls` job through the route set with `codeithax llm` (ADR-75), one LLM job at a
     time on the server (ADR-75 addendum). The model gets the symbol's code (redacted, capped as ADR-76's
-    suspect code) and up to 30 of its calls, in source order, that are low confidence or unbound with no
-    library or local binding, each with its name, qualifier, line, argument text, the target it is
-    bound to (if any) and up to 8 candidates: the indexed functions, methods and classes of that name in
+    suspect code) and up to 30 of its calls, in source order, whose edge is low confidence (bound by a
+    bare name with no other evidence, such as a trace, raising it) or that are unbound with no library or
+    local binding, each with its name, qualifier, line, argument text (redacted), the target it is bound
+    to (if any) and up to 8 candidates (signature and docstring line redacted): the indexed functions, methods and classes of that name in
     the caller's language family (JavaScript and TypeScript together), stubs and tests left out, those
     sharing the caller's folders first. A call with no candidate is not sent; with none left the request
     is `bad_request` and nothing leaves the machine.

@@ -36,10 +36,12 @@ def _project(root: Path) -> None:
         "c/helper.py": "def helper(x):\n    return -x\n",
         "lib/u.py": "def util(x):\n    return x\n\n\nclass Box:\n    def util(self):\n        return 1\n",
         "lib/v.py": "def solo(x):\n    return x\n",
+        "lib/net.py": "def connect(password, key='sk-abcdefghijklmnopqrstuvwx'):\n    return 1\n",
         "c/main.py": (
             "import os\n\n\ndef run():\n"
             "    token = 'password=hunter22'\n"
-            "    return helper(1) + util(2) + nowhere(3) + os.getcwd() + solo(4) + helper(5)\n\n\n"
+            "    return helper(1) + util(2) + nowhere(3) + os.getcwd() + solo(4) + helper(5) + "
+            "connect(password='hunter22secret')\n\n\n"
             "def plain():\n    return os.getcwd()\n"
         ),
     }
@@ -78,8 +80,26 @@ def test_the_model_sees_the_weak_calls_and_their_candidates(tmp_path: Path, serv
         ("helper", "(1)", None, ["py:c/helper.py:helper", "py:a/one.py:helper"]),  # the caller's folder first
         ("util", "(2)", None, ["py:lib/u.py:util", "py:lib/u.py:Box.util"]),
         ("solo", "(4)", "py:lib/v.py:solo", ["py:lib/v.py:solo"]),  # bound by bare name: low confidence
+        ("connect", "(password='[redacted]')", "py:lib/net.py:connect", ["py:lib/net.py:connect"]),
     ]  # nowhere has no candidate; os.getcwd is a library call; helper(5) is the same call written again
-    assert [c["call"] for c in ctx["calls"]] == [1, 2, 3]
+    assert [c["call"] for c in ctx["calls"]] == [1, 2, 3, 4]
+    sent = json.dumps(ctx)  # redacted wherever the text comes from: code, arguments, signatures
+    assert "hunter22" not in sent and "sk-abcdefghijklmnopqrstuvwx" not in sent
+
+
+def test_a_call_a_trace_has_confirmed_is_not_asked_about(tmp_path: Path, services: Services) -> None:
+    wid = _open(services, tmp_path)
+    trace = (
+        "Traceback (most recent call last):\n"
+        '  File "/ci/c/main.py", line 6, in run\n'
+        '  File "/ci/lib/v.py", line 2, in solo\n'
+        "ValueError: no\n"
+    )
+    services.trace_error(wid, trace)
+    ws = services.workspaces.get(wid)
+    with ws.store.snapshot():
+        names = [c["name"] for c in call_suggest.context(ws, RUN)["calls"]]
+    assert names == ["helper", "util", "connect"]  # solo's edge is high now: runtime evidence
 
 
 def test_picks_are_stored_as_suggestions_and_never_change_an_edge(
@@ -116,7 +136,7 @@ def test_picks_are_stored_as_suggestions_and_never_change_an_edge(
     before = services.get_symbol(wid, RUN)
     done = _finish(services, wid, services.suggest_calls(wid, RUN)["job_id"])
     assert done["state"] == "done", done
-    assert (done["result"]["suggestions"], done["result"]["calls"]) == (2, 3)
+    assert (done["result"]["suggestions"], done["result"]["calls"]) == (2, 4)
     assert "hunter22" not in sent[0] and "py:a/one.py:helper" in sent[0]
     items = services.call_suggestions(wid, RUN)["items"]
     assert [(i["name"], i["line"], i["target"], i["suggestion"], i["target_exists"]) for i in items] == [
