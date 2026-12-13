@@ -24,16 +24,19 @@ export function setupCommand(llm: Llm): string | undefined {
   return undefined;
 }
 
+/** The LLM route set by `codeithax llm` (GET /llm), shared by summaries and error explanations. */
+export function useLlm() {
+  const api = useApi();
+  return useQuery({ queryKey: ["llm"], queryFn: async () => must((await api.GET("/api/v1/llm")).data) });
+}
+
 /** Writes a summary draft of a folder with the model set up by `codeithax llm` (DOC-01, DOC-04, DOC-07;
  * ADR-75): a `summary` job whose result names the draft, which then opens for review. Nothing reaches a
  * README until the draft is accepted. */
 export function WriteSummary({ ws, onWritten }: { ws: string; onWritten: (id: string) => void }) {
   const api = useApi();
   const [folder, setFolder] = useState("");
-  const llm = useQuery({
-    queryKey: ["llm"],
-    queryFn: async () => must((await api.GET("/api/v1/llm")).data),
-  });
+  const llm = useLlm();
   const write = useJobRun(
     ws,
     async () =>
@@ -86,7 +89,7 @@ export function WriteSummary({ ws, onWritten }: { ws: string; onWritten: (id: st
           </p>
         </>
       )}
-      {write.job?.state === "done" && !written && (
+      {(write.job?.state === "cancelled" || (write.job?.state === "done" && !written)) && (
         <p className="cx-faint" role="status">
           The summary was stopped before a draft was saved.
         </p>
