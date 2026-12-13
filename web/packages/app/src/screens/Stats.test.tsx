@@ -510,6 +510,11 @@ describe("project stats", () => {
     expect(cols).toHaveLength(2);
     expect(cols[0]?.contains(legend)).toBe(true);
     expect(cols[1]?.contains(legend)).toBe(false);
+    const inCol = (i: number, id: string) => Boolean(cols[i]?.querySelector(`#${id}`));
+    expect([inCol(0, "cx-health-title"), inCol(1, "cx-health-title")]).toEqual([false, true]);
+    expect([inCol(0, "cx-hotspots-title"), inCol(1, "cx-hotspots-title")]).toEqual([false, true]);
+    expect([inCol(0, "cx-tests-title"), inCol(1, "cx-tests-title")]).toEqual([true, false]);
+    expect([inCol(0, "cx-trend-title"), inCol(1, "cx-trend-title")]).toEqual([true, false]);
     expect(screen.getByRole("cell", { name: "app/api" })).toBeTruthy();
     expect(screen.getByRole("cell", { name: "(project root)" })).toBeTruthy(); // the server's empty key
     expect(screen.getByText("in app and tests")).toBeTruthy();
