@@ -16,13 +16,12 @@ job_id: contextvars.ContextVar[str | None] = contextvars.ContextVar("job_id", de
 
 # Secrets that must never reach a log file. The same patterns redact LLM payloads (Phase 5).
 _SECRET_PATTERNS = [
-    # A keyword may sit inside a longer name (AWS_SECRET_ACCESS_KEY = ...), as config constants are named;
-    # the name parts are bounded and start at a word boundary, so a long run of letters costs linear time.
+    # A keyword may sit inside a longer name (AWS_SECRET_ACCESS_KEY = ...), as config constants are named:
+    # the keyword matches anywhere and up to 40 name characters may follow it (bounded, so linear time).
     # Error text and logs (TRACE-11): bearer tokens first, so "Authorization: Bearer x" loses both words.
     re.compile(r"(?i)(?<=\bbearer )[A-Za-z0-9._~+/-]{8,}=*"),
     re.compile(
-        r"(?i)\b([A-Za-z0-9_]{0,40}?(?:api[_-]?key|access[_-]?key|private[_-]?key|token|secret|passw(?:or)?d|authorization)"
-        r"[A-Za-z0-9_]{0,40})"
+        r"(?i)((?:api[_-]?key|access[_-]?key|private[_-]?key|token|secret|passw(?:or)?d|authorization)[A-Za-z0-9_]{0,40})"
         r"(\s*[=:]\s*[\"']?|[\"']\s*:\s*[\"'])([^\s\"',;]{6,})"
     ),
     re.compile(r"\b(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16})\b"),
