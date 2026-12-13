@@ -33,10 +33,11 @@ _SECRET_PATTERNS = [
 ]
 
 
-# Code, not a secret (PR 301 review): the whole value is a dotted name with one closed call or subscript
-# (`tokenize(text)`, `Optional[int]`), or a plain number under a name that counts (`max_tokens=4096`).
-# Anything else, a password with brackets or a numeric key included, is redacted (PR 306 review).
-_CODE_VALUE = re.compile(r"[A-Za-z_][\w.]*[(\[][\w.\[\]()]*[)\]]")
+# Code, not a secret (PR 301 review): written with spaces around the `=` or after the `:`, as source is,
+# the whole value is a dotted name with one closed call or subscript and no digit anywhere (`tokenize(text)`,
+# `Optional[int]`); or a plain number under a name that counts (`max_tokens=4096`). Anything else is
+# redacted: `.env` lines (`KEY=value`), passwords with brackets or digits, numeric keys (PR 306 reviews).
+_CODE_VALUE = re.compile(r"[A-Za-z_][A-Za-z_.]*[(\[][A-Za-z_.\[\]()]*[)\]]")
 _COUNT_NAME = re.compile(r"(?i)(?:tokens|count|len|length|size|limit)$")
 
 
@@ -44,9 +45,9 @@ def _mask(m: re.Match[str]) -> str:
     if not (m.lastindex and m.lastindex >= 3):
         return "[redacted]"
     name, sep, value = m.group(1), m.group(2), m.group(3)
-    if not any(q in sep for q in "\"'") and (
-        _CODE_VALUE.fullmatch(value) or (value.isdigit() and _COUNT_NAME.search(name))
-    ):
+    quoted = any(q in sep for q in "\"'")
+    code = not quoted and sep != sep.strip() and _CODE_VALUE.fullmatch(value)
+    if code or (not quoted and value.isdigit() and _COUNT_NAME.search(name)):
         return m.group(0)
     return name + sep + "[redacted]"
 

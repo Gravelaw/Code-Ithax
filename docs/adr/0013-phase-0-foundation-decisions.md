@@ -73,6 +73,13 @@ call-target suggestions refuse an untrusted workspace (`untrusted_workspace`), a
 again when it starts, so a workspace untrusted while a job waits sends nothing. Trust settings are read
 nearest first: a folder marked untrusted inside a trusted one stays untrusted.
 
+Addendum 2 (security review, 2026-12): the token is never sent to a port before the server there proves it
+holds it. `GET /api/v1/prove?challenge=` (16-128 URL-safe characters) is the one route open without the
+token (Host and Origin are still checked) and answers HMAC-SHA256(token, "codeithax-prove:" + challenge);
+the CLI and the Jupyter extension check it before `/hello`. It gives nothing a caller can use without the
+token. The runtime folder must be the user's own folder, not a link. An agent over MCP cannot open the file
+system root, the home folder or one above it, or Code-Ithax's data folder as a workspace; the UI still can.
+
 ## ADR-19 Two-way messages on the WebSocket
 
 The `/api/v1/events` WebSocket carries server events and server-to-client requests. On connect, a

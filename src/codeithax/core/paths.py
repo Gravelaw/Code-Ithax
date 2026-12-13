@@ -4,7 +4,9 @@ and WSL ``/mnt/c`` folders never hold a WAL database (principal-engineer review,
 from __future__ import annotations
 
 import hashlib
+import hmac
 import os
+import stat
 from pathlib import Path
 
 
@@ -26,13 +28,26 @@ def logs_dir() -> Path:
     return home() / "logs"
 
 
+class RuntimeFolderError(RuntimeError):
+    """The runtime folder is not the user's own: the discovery file is not written or read there."""
+
+
 def runtime_dir() -> Path:
-    """User-only folder for the discovery file (port and token)."""
+    """User-only folder for the discovery file (port and token). On POSIX it must be ours and closed to
+    others: a folder another user made first, or a link, is refused rather than trusted with the token
+    (security review, 2026-12)."""
     base = os.environ.get("XDG_RUNTIME_DIR")
     d = Path(base) / "codeithax" if base else home() / "run"
     d.mkdir(parents=True, exist_ok=True, mode=0o700)
-    try:
-        d.chmod(0o700)
-    except OSError:
-        pass
+    if os.name == "posix":
+        st = os.lstat(d)
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+            raise RuntimeFolderError(f"{d} is not a folder of this user; remove it and try again")
+        if st.st_mode & 0o077:
+            os.chmod(d, 0o700)
     return d
+
+
+def prove_token(token: str, challenge: str) -> str:
+    """The server's answer to a discovery challenge: only a holder of the token can give it."""
+    return hmac.new(token.encode(), b"codeithax-prove:" + challenge.encode(), hashlib.sha256).hexdigest()
