@@ -3116,6 +3116,7 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   checks `safe_for` against its own `sys.path` and, for an untrusted workspace, answers nothing ("not
   checked: trust it") for the rest of that check. A worker that stops on a file is started again, at most
   twice, and that file is skipped with a warning: it never runs in the server, where it could hit the
-  server the same way; only a worker that cannot start at all leaves the check to the server's process.
+  server the same way, even when it is the first file the worker is given; after the third stop the rest of
+  that check is skipped. Only a worker whose program cannot be launched leaves the check to the server's process.
   The worker's log records (the guards' "not importing" lines among them) travel back with each answer
   and are written to the server's log, which redacts them; the worker writes no log of its own.

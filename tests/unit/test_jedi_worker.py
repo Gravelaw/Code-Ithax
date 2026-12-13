@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -67,7 +68,8 @@ def test_a_worker_that_cannot_start_leaves_the_check_to_the_server(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = _project(tmp_path)
-    monkeypatch.setattr(jedi_worker, "command", lambda: [sys.executable, "-c", "raise SystemExit(1)"])
+    missing = str(tmp_path / "no-such-python")  # launching it raises OSError: no worker ever starts
+    monkeypatch.setattr(jedi_worker, "command", lambda: [missing, "-m", "codeithax.precise.jedi_worker"])
     worker = JediProcess(root)
     try:
         found, checked = worker.resolve("m.py", CODE, SITES)
@@ -180,6 +182,29 @@ def test_a_worker_that_stops_on_a_file_is_started_again_and_that_file_is_skipped
         for _ in range(jedi_worker.MAX_RESTARTS):
             worker.resolve("bad.py", CODE, SITES)
         assert worker.resolve("m.py", CODE, SITES) == ([], set())  # stopped too often: the rest is skipped
+    finally:
+        worker.close()
+
+
+def test_a_worker_that_stops_on_its_first_file_skips_it_rather_than_checking_it_in_the_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    root = _project(tmp_path)
+    _script_worker(monkeypatch, "import os, sys\nsys.stdin.readline()\nos._exit(3)\n")
+
+    def never(_root: Path) -> None:
+        raise AssertionError("a worker that started must never hand a file to the server")
+
+    monkeypatch.setattr(jedi_worker, "JediResolver", never)
+    worker = JediProcess(root)
+    try:
+        with caplog.at_level(logging.WARNING, logger=jedi_worker.log.name):
+            for _ in range(jedi_worker.MAX_RESTARTS + 1):
+                assert worker.resolve("bad.py", CODE, SITES) == ([], set())
+            assert worker._local is None
+            assert "the rest of this check is skipped" in caplog.records[-1].getMessage()
+            assert worker.resolve("m.py", CODE, SITES) == ([], set())
+        assert len(caplog.records) == jedi_worker.MAX_RESTARTS + 1  # one line each, none after the limit
     finally:
         worker.close()
 

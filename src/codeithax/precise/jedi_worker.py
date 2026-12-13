@@ -57,7 +57,7 @@ class JediProcess:
         self.trusted = trusted
         self._proc: subprocess.Popen[str] | None = None
         self._local: JediResolver | None = None  # used when no worker could start at all
-        self._answered = False  # some worker answered: a later stop is a crash, not a failure to start
+        self._started = False  # a worker process started: a later stop is a crash, not a failure to start
         self._restarts = 0
         self._refused = False
         self._lock = threading.Lock()
@@ -70,13 +70,15 @@ class JediProcess:
                 return [], set()
             answer = self._ask(path, data, sites)
             if answer is not None:
-                self._answered = True
                 return answer
             self._stop()
-            if self._answered:
+            if self._started:
                 # The file in flight may be what stopped it: never re-run it here, where it would hit the server.
                 self._restarts += 1
-                log.warning("jedi: the worker stopped on %s; that file is skipped and a new worker started", path)
+                if self._restarts > MAX_RESTARTS:
+                    log.warning("jedi: the worker stopped on %s; the rest of this check is skipped", path)
+                else:
+                    log.warning("jedi: the worker stopped on %s; that file is skipped and a new worker started", path)
                 return [], set()
             log.warning("jedi: the worker process could not start; checking in the server process")
             self._local = JediResolver(self.root)
@@ -90,8 +92,8 @@ class JediProcess:
             "data": base64.b64encode(data).decode("ascii"),
             "sites": [[s.ref_id, s.line, s.col, s.name, s.read] for s in sites],
         }
-        try:
-            if self._proc is None:
+        if self._proc is None:
+            try:
                 self._proc = subprocess.Popen(
                     command(),
                     stdin=subprocess.PIPE,
@@ -101,6 +103,10 @@ class JediProcess:
                     text=True,
                     encoding="utf-8",
                 )
+            except OSError:
+                return None
+            self._started = True
+        try:
             stdin, stdout = self._proc.stdin, self._proc.stdout
             assert stdin is not None and stdout is not None
             stdin.write(json.dumps(request) + "\n")
