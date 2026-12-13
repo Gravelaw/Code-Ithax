@@ -113,6 +113,7 @@ function SkipSection({ initial, save }: { initial: string[]; save: Save }) {
       <SaveRow
         busy={run.isPending}
         changed={changed}
+        primary
         onSave={() => run.mutate({ skip: skipLines(text) })}
         onDiscard={() => {
           setText(initial.join("\n"));
@@ -171,6 +172,8 @@ function TimeoutSection({ initial, save }: { initial: number; save: Save }) {
 }
 
 function SaveRow(props: {
+  /** The view's one filled button (design/system Button); the other Save stays outlined. */
+  primary?: boolean;
   busy: boolean;
   changed: boolean;
   onSave: () => void;
@@ -181,7 +184,11 @@ function SaveRow(props: {
   return (
     <>
       <div className="cx-actions">
-        <Button className="cx-button cx-primary" isDisabled={props.busy || !props.changed} onPress={props.onSave}>
+        <Button
+          className={props.primary ? "cx-button cx-primary" : "cx-button"}
+          isDisabled={props.busy || !props.changed}
+          onPress={props.onSave}
+        >
           {props.busy ? "Saving" : "Save"}
         </Button>
         <Button className="cx-button cx-ghost" isDisabled={props.busy} onPress={props.onDiscard}>

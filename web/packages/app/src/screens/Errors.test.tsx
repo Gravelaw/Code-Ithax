@@ -272,7 +272,13 @@ describe("errors", () => {
     ]);
     expect(within(inspector).getByText("2 of 4 frames mapped to symbols, outermost first.")).toBeTruthy();
     expect(within(inspector).getByText("Caused by KeyError")).toBeTruthy();
-    expect(within(inspector).getByText(/^Seen 4 times, last .* ago, first .* ago · Python · pasted$/)).toBeTruthy();
+    const seenLine = within(inspector).getByText(
+      (_, el) =>
+        /^Seen 4 times, last .* ago, first .* ago · Python · pasted$/.test(el?.textContent ?? "") &&
+        el?.tagName === "P",
+    );
+    // Each time says how long ago, with the full date and time on hover.
+    expect([...seenLine.querySelectorAll("time")].map((t) => Boolean(t.getAttribute("title")))).toEqual([true, true]);
     // Tracing is the task this screen is for: its one primary button.
     expect(screen.getByRole("button", { name: "Trace" }).className).toContain("cx-primary");
     // Only mapped frames are buttons; one opens on the graph.

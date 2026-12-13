@@ -12,7 +12,7 @@ import { type Suspects, useSuspects } from "./errors/suspects.ts";
 export type { Suspects };
 
 import { Panes } from "./Panes.tsx";
-import { ago } from "./time.tsx";
+import { When } from "./time.tsx";
 
 export type TracedError = components["schemas"]["ErrorOut"];
 type Page = components["schemas"]["ErrorsOut"];
@@ -40,9 +40,6 @@ const SOURCE: Record<string, string> = {
 
 /** A test's name without its file or framework: "pytest:tests/test_a.py::test_zero" is "test_zero". */
 const testName = (id: string) => id.split("::").pop() ?? id;
-
-/** When, as how long ago ("4 min ago"). */
-const when = (iso: string) => ago(iso);
 
 /** What a frame is: in the project and mapped to a symbol, in a library, or a project file the index lacks. */
 function FrameRow({ frame, onOpen }: { frame: Frame; onOpen: (id: string) => void }) {
@@ -177,8 +174,12 @@ export function ErrorView(props: {
         </p>
       )}
       <p className="cx-faint">
-        {`${e.count === 1 ? "Seen once" : `Seen ${e.count} times`}, last ${when(e.last_seen)}`}
-        {e.count > 1 ? `, first ${when(e.first_seen)}` : ""}
+        {e.count === 1 ? "Seen once" : `Seen ${e.count} times`}, last <When iso={e.last_seen} />
+        {e.count > 1 && (
+          <>
+            , first <When iso={e.first_seen} />
+          </>
+        )}
         {` · ${LANG[e.lang ?? ""] ?? e.lang ?? "unknown language"} · ${SOURCE[e.source] ?? e.source}`}
       </p>
       <SuspectList
@@ -361,7 +362,8 @@ export function ErrorsScreen() {
               <span className="cx-tag">{e.error_type ?? "Error"}</span>{" "}
               <span className="cx-mono">{e.message ?? ""}</span>{" "}
               <span className="cx-faint">
-                {`${e.count > 1 ? `×${e.count} · ` : ""}last ${when(e.last_seen)}${e.test_id ? ` · in ${testName(e.test_id)}` : ""}`}
+                {e.count > 1 ? `×${e.count} · ` : ""}last <When iso={e.last_seen} />
+                {e.test_id ? ` · in ${testName(e.test_id)}` : ""}
               </span>
             </button>
           </li>
