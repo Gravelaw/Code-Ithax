@@ -10637,7 +10637,7 @@
     },
     "/api/v1/ws/{ws}/start-here": {
       "get": {
-        "description": "The reading order a folder's README (the project's for path '') gives: the indexed files and\nfolders it links to, in order (VIEW-01, ADR-79).",
+        "description": "The reading order a folder's README (the project's for path '') gives: the indexed files and\nfolders it links to, in order (VIEW-01, ADR-80).",
         "operationId": "start_here_api_v1_ws__ws__start_here_get",
         "parameters": [
           {
