@@ -39,7 +39,7 @@ from tree_sitter import Language, Node, Parser, Query, QueryCursor
 from codeithax.core.ids import overload_tag
 from codeithax.core.models import Definition, EdgeKind, FileFacts, Reference, SymbolKind
 from codeithax.lang.base import SubProject
-from codeithax.lang.common import GENERATED_MARK, _body_hash, _count_errors, _count_lines, _first_error, _text
+from codeithax.lang.common import _body_hash, _count_errors, _count_lines, _first_error, _text, generated_comments
 from codeithax.lang.entries import cpp_entries
 
 _CPP = Language(tree_sitter_cpp.language())
@@ -304,10 +304,7 @@ class _Extractor:
         self.facts.is_generated = (
             name.endswith((".pb.h", ".pb.cc"))
             or name.startswith("moc_")
-            or any(
-                c.start_byte < 1024 and GENERATED_MARK.search(c.text or b"")
-                for c in QueryCursor(_TEXT).captures(root).get("comment", [])
-            )
+            or generated_comments(QueryCursor(_TEXT).captures(root).get("comment", []))
         )
         cpp_entries(self.facts)
         return self.facts
