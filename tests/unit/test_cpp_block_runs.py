@@ -648,7 +648,7 @@ def test_sanitizer_reports_lose_the_stub_frames_and_a_failed_sanitized_build_kee
     assert "start+0x1b4c" in kept, kept
     linked = tmp_path / "link"
     linked.symlink_to(tmp_path, target_is_directory=True)
-    via = f"    #0 0x1 in helper() {tmp_path}/codeithax-cppblock-x/extra.cpp:3\n"
+    via = f"    #0 0x1 in helper() {tmp_path / 'codeithax-cppblock-x' / 'extra.cpp'}:3\n"
     assert cpp_blocks._without_stub_frames(via, linked / "codeithax-cppblock-x") == ""  # /var vs /private/var
 
     from codeithax.services import blocks as blocks_service
