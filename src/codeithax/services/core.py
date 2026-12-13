@@ -22,9 +22,10 @@ from codeithax.core.models import Confidence, EdgeKind, Resolver, SymbolKind
 from codeithax.graph import export as graph_export
 from codeithax.index.ignore import IgnoreRules
 from codeithax.index.indexer import IndexReport, default_adapters, index_workspace
-from codeithax.index.upgrade import UpgradeReport, upgrade_calls, upgrade_with_scip
+from codeithax.index.upgrade import UpgradeReport, upgrade_calls, upgrade_with_lsp, upgrade_with_scip
 from codeithax.index.watcher import Watcher
 from codeithax.lang.notebook import NOTEBOOK_MAX_BYTES, source_text
+from codeithax.precise import lsp
 from codeithax.precise.jedi_upgrade import close_helper, safe_for
 from codeithax.precise.scip_run import ScipMissing, ScipRun, run_indexer
 from codeithax.runner.jobs import JobContext, JobFailed, JobManager
@@ -94,6 +95,7 @@ class Services:
         self.watch = watch  # re-index saved files in every open workspace (IDX-06)
         self.precise = precise  # after each index pass, upgrade changed files' Python calls with Jedi (IDX-07)
         self._watchers: dict[str, Watcher] = {}
+        self.lsp = lsp.LspPool()  # language servers kept running between lookups (ADR-72)
         self._closing = False
         self._retry_lock = threading.Lock()  # one retry of a job at a time, so a job is retried once
 
@@ -103,6 +105,7 @@ class Services:
             w.stop()
         self._watchers.clear()
         self.jobs.shutdown()
+        self.lsp.close_all()
         self.workspaces.close_all()
         close_helper()  # Jedi's helper is process-wide; any later upgrade starts a new one
 
@@ -205,6 +208,7 @@ class Services:
             self.workspaces.attach(ws)
             self._watch(ws)
             raise CodeIthaxError("conflict", "a job of this workspace did not stop within 30 s; try again")
+        self.lsp.close_workspace(wid)  # its lookups have ended
         left: list[str] = []
         try:
             with ws.index_lock:  # a watcher pass still running finishes first
@@ -212,12 +216,15 @@ class Services:
                 ws.store.close()
             try:
                 for name in ("index.db", "index.db-wal", "index.db-shm"):
-                    (ws.data_dir / name).unlink(missing_ok=True)
+                    try:
+                        (ws.data_dir / name).unlink(missing_ok=True)
+                    except OSError:
+                        left.append(str(ws.data_dir / name))
             finally:
                 ws.lock.release()
             if purge:  # after the owner lock is released (Windows cannot delete a locked, open file), while
                 # the registry still refuses to open the folder again, so no new store is deleted under it
-                shutil.rmtree(ws.data_dir, onexc=lambda _f, path, _e: left.append(path))
+                shutil.rmtree(ws.data_dir, onexc=lambda _f, path, _e: None if path in left else left.append(path))
         finally:  # whatever failed, the folder can be opened again and its jobs run
             self.workspaces.closed(wid)
             self.jobs.resume_workspace(wid)
@@ -359,6 +366,45 @@ class Services:
             return asdict(rep)
 
         return {"job_id": self.jobs.submit(ws.id, ws.store, "scip", run, {"langs": langs}, started_by, exclusive=False)}
+
+    def start_lsp(self, wid: str, symbol_id: str, started_by: str = "user") -> dict[str, Any]:
+        """Ask the language's server (pyright, typescript-language-server, clangd) where each call and read
+        inside one symbol goes, and upgrade or dispute those edges with its answers, as an ``lsp`` job
+        (ADR-72). Servers read the project's configuration and may load its plugins, so the workspace must
+        be trusted (ADR-18). The server is kept running for the next lookup and closed when idle."""
+        if started_by not in {"user", "agent"}:
+            raise CodeIthaxError("bad_request", "started_by must be user or agent")
+        ws = self.workspaces.get(wid)
+        symbol = ws.store.get_symbol(symbol_id)
+        if symbol is None:
+            raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
+        lang = lsp.lang_of(symbol.path)
+        if lang is None:
+            raise CodeIthaxError("bad_request", "no language server is used for this file")
+        if not ws.trusted:
+            self.lsp.close_workspace(ws.id)  # a server started while it was trusted runs no longer
+        ws.require_trust("Starting a language server")
+
+        def run(ctx: JobContext) -> dict[str, Any]:
+            if not ws.trusted:  # trust may have been withdrawn since the job was queued
+                self.lsp.close_workspace(ws.id)
+                raise JobFailed("the workspace is no longer trusted", "untrusted")
+            now = ws.store.get_symbol(symbol_id)  # its lines as indexed now
+            if now is None:
+                raise JobFailed(f"the symbol {symbol_id} is no longer in the index", "user_code")
+            try:
+                with self.lsp.lease(ws.id, ws.root, lang) as client:
+                    rep = upgrade_with_lsp(ws.root, ws.store, ws.index_lock, client, now, ctx.cancelled)
+                    rep.server = Path(client.argv[0]).name
+            except lsp.LspMissing as e:
+                raise JobFailed(str(e), "environment") from e
+            except (lsp.LspError, OSError) as e:
+                raise JobFailed(f"the language server failed: {e}", "environment") from e
+            if rep.confirmed or rep.confirmed_reads or rep.disputed:
+                self.bus.publish("index.updated", ws.id, counts=ws.store.counts())
+            return asdict(rep)
+
+        return {"job_id": self.jobs.submit(ws.id, ws.store, "lsp", run, {"id": symbol_id}, started_by, exclusive=False)}
 
     @staticmethod
     def _precise_allowed(ws: Workspace) -> bool:

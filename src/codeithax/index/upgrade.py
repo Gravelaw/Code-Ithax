@@ -14,10 +14,11 @@ from pathlib import Path
 
 from codeithax.core.logging import get_logger
 from codeithax.core.models import EdgeKind, Resolver
+from codeithax.precise import lsp
 from codeithax.precise.jedi_upgrade import CallSite, JediResolver
 from codeithax.precise.scip_index import Definitions, ScipError, Site, read_index, resolve
 from codeithax.precise.scip_run import INDEXERS, ScipRun
-from codeithax.store.repo import Store
+from codeithax.store.repo import Store, SymbolRow
 
 log = get_logger("precise")
 
@@ -205,4 +206,64 @@ def upgrade_with_scip(
     if report.files:
         with lock:
             store.relink_tests()  # confirmed and disputed calls change what tests reach
+    return report
+
+
+@dataclass
+class LspReport:
+    server: str = ""
+    sites: int = 0  # calls and reads in the symbol
+    looked: int = 0  # sites the server answered for
+    confirmed: int = 0  # calls
+    confirmed_reads: int = 0
+    disputed: int = 0
+    changed: bool = False  # the file changed since it was indexed: nothing recorded
+    cancelled: bool = False
+
+
+def upgrade_with_lsp(
+    root: Path,
+    store: Store,
+    lock: threading.Lock,
+    client: lsp.LspClient,
+    symbol: SymbolRow,
+    cancelled: Callable[[], bool] | None = None,
+) -> LspReport:
+    """Ask a language server where each call and read inside one symbol goes, and record its answers as
+    the other precise tiers do (ADR-72): LSP evidence at high confidence, a ref rebound when the server
+    names another target, a low-confidence call edge all of whose sites in the file it looked at and
+    none confirmed disputed. Nothing is recorded when the file changed since it was indexed."""
+    report = LspReport()
+    with lock:
+        sites = store.precise_sites(symbol.path)
+        indexed = set(store.indexed_paths())
+    try:
+        raw = (root / symbol.path).read_bytes()
+    except OSError:
+        raw = None
+    if sites is None or raw is None or hashlib.blake2b(raw, digest_size=16).digest() != sites[0]:
+        report.changed = True
+        return report
+    content_hash, refs = sites
+    mine = [r for r in refs if symbol.start_line <= r[1] <= symbol.end_line]
+    report.sites = len(mine)
+    asked = [lsp.Site(r, line, col, name, kind == EdgeKind.READS) for r, line, col, name, kind in mine]
+    found, checked = lsp.answers(client, root, symbol.path, raw, asked, indexed.__contains__, cancelled)
+    if cancelled and cancelled():
+        report.cancelled = True
+        return report
+    for ref_id, path, line, name in list(found):
+        if not any(s.name == name for s in store.symbols_around(path, line)):
+            # Not a definition the index holds (the import a server stops at, say): not looked at, so
+            # nothing is disputed for it.
+            found.remove((ref_id, path, line, name))
+            checked.discard(ref_id)
+    report.looked = len(checked)
+    with lock:
+        done, report.disputed = store.apply_precise(symbol.path, content_hash, found, checked, resolver=Resolver.LSP)
+        if done or report.disputed:
+            store.relink_tests()  # confirmed and disputed calls change what tests reach
+    read_ids = {r for r, *_, kind in mine if kind == EdgeKind.READS}
+    report.confirmed_reads = sum(r in read_ids for r in done)
+    report.confirmed = len(done) - report.confirmed_reads
     return report

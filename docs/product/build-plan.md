@@ -193,8 +193,10 @@ combined graph and code view in the browser app (ADPT-06, #97).
     test run time limit; commands stay CLI-only).
 19. Done (#264): the PR 259 and PR 261 minors (ADR-70 and ADR-71 addenda) and paging on `GET /notes`
     (a count-only call for the frontend's rail). Next: on-demand LSP lookup.
-20. In review: `covers` on `GET /tests` for the Tests table's Covers column (TEST-02, frontend ask).
-    Next: the PR 264 minors, on-demand LSP lookup.
+20. Done (#271): `covers` on `GET /tests` for the Tests table's Covers column (TEST-02, frontend ask).
+21. In review: on-demand LSP lookup for one symbol (IDX-07, ADR-72: `POST /precise/lsp?id=`, pyright,
+    typescript-language-server, clangd), with the PR 264 and PR 271 minors. Next: C++ through
+    scip-clang, then LLM summaries and error assist.
 
 **Phase 5 and 6 lane** (parallel to the others; tasks that need neither Phase 4's block runner nor the ui-core views)
 
@@ -447,7 +449,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [ ] *In progress.* SCIP jobs for Python, TypeScript and C++; edge upgrade and dispute rules. Done: scip-python and scip-typescript as a `scip` job (ADR-70). Open: C++ (scip-clang)
 
-- [ ] On-demand LSP lookup (clangd, pyright, tsserver) for single symbols
+- [x] On-demand LSP lookup (clangd, pyright, tsserver) for single symbols (ADR-72)
 
 - [x] MCP: run_block (off by default; ADR-58), resources and prompts (ADR-69)
 
