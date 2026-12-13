@@ -62,6 +62,8 @@ def target(ws: Workspace, symbol_id: str) -> tuple[SymbolRow, bool]:
         raise CodeIthaxError(
             "bad_request", "a .tsx or .jsx file runs in the project's Vitest or Jest, and this project has neither"
         )
+    if sym.lang == "cpp" and sym.path.endswith(".c"):  # C is indexed as C++ (ADR-74) but built as C++ here
+        raise CodeIthaxError("bad_request", "a function in a .c file (C) cannot run as a block, only C++ ones")
     if sym.kind not in {"function", "method"} or not sym.path.endswith(SUFFIXES.get(sym.lang, ())):
         raise CodeIthaxError(
             "bad_request", "only a Python, JavaScript, TypeScript or C++ function or method can run as a block"
