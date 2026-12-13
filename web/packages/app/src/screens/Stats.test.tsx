@@ -490,6 +490,8 @@ describe("project stats", () => {
     const user = userEvent.setup();
     const { requests, history } = setup();
     expect(await screen.findByText("1,200")).toBeTruthy(); // code lines
+    // App and test code lines are two tiles that add up to the languages table, so neither is "all code".
+    expect(screen.getByText("App code lines")).toBeTruthy();
     expect(screen.getByText("Test code lines")).toBeTruthy();
     expect(screen.getByText("36")).toBeTruthy(); // symbols
     const legend = screen.getByRole("region", { name: "Languages" });
