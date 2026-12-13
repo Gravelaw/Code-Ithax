@@ -2,7 +2,7 @@ import { ApiError, type components } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
-import { Button, ToggleButton, ToggleButtonGroup } from "react-aria-components";
+import { Button, Input, SearchField, ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { jobWords, useLiveJob } from "../live.ts";
 import type { TestRow } from "../model.ts";
@@ -16,11 +16,12 @@ import { TestRuns, useFlakyTests } from "./TestRuns.tsx";
 import { TestUnreached } from "./TestUnreached.tsx";
 import { TrustNotice, trustCommandFor } from "./TrustNotice.tsx";
 import "./explorer/explorer.css";
+import { When } from "./time.tsx";
 import "./tests.css";
 
 const PAGE = 1000; // the server's largest page
 const route = getRouteApi("/tests");
-type Show = "all" | "failed" | "none" | "flaky";
+type Show = "all" | "failed" | "flaky" | "broken" | "none";
 type Tone = "pass" | "fail" | "warn" | "neutral";
 
 /** A test's last result as a word and a dot tone; a test that cannot be collected is broken. */
@@ -54,30 +55,49 @@ export const MAX_IDS = 1000;
 
 const failing = (t: TestRow) => t.last_status === "failed" || t.last_status === "error";
 
-/** Tests grouped by file in reading order, broken ones first since nothing in them can run. */
+const broken = (t: TestRow) => t.state === "broken";
+
+/** Whether a test is in a view: Failed (failed or error), Flaky, Broken (its file could not be
+ * collected) or Not run (never run, and not broken). */
+export function inView(t: TestRow, show: Show, flaky: Set<string>): boolean {
+  switch (show) {
+    case "failed":
+      return failing(t) && !broken(t);
+    case "flaky":
+      return flaky.has(t.id);
+    case "broken":
+      return broken(t);
+    case "none":
+      return t.last_status == null && !broken(t);
+    default:
+      return true;
+  }
+}
+
+/** Tests grouped by file in reading order, filtered by view and by a part of their name or file (any
+ * case). Files that could not be collected come last, so the tests that can run are seen first. */
 export function groupTests(
   tests: TestRow[],
   show: Show,
   flaky: Set<string> = new Set(),
+  name = "",
 ): { file: string; tests: TestRow[] }[] {
-  const keep = tests.filter((t) =>
-    show === "failed"
-      ? failing(t) || t.state === "broken"
-      : show === "none"
-        ? t.last_status == null
-        : show === "flaky"
-          ? flaky.has(t.id)
-          : true,
-  );
+  const q = name.trim().toLowerCase();
+  const keep = tests.filter((t) => {
+    if (!inView(t, show, flaky)) return false;
+    if (!q) return true;
+    const n = testName(t);
+    return n.name.toLowerCase().includes(q) || n.file.toLowerCase().includes(q);
+  });
   const byFile = new Map<string, TestRow[]>();
   for (const t of keep) {
     const f = testName(t).file;
     byFile.set(f, [...(byFile.get(f) ?? []), t]);
   }
-  const broken = (g: TestRow[]) => g.some((t) => t.state === "broken");
+  const brokenFile = (g: TestRow[]) => g.some(broken);
   return [...byFile]
     .map(([file, rows]) => ({ file, tests: rows.sort((a, b) => (a.line ?? 0) - (b.line ?? 0)) }))
-    .sort((a, b) => Number(broken(b.tests)) - Number(broken(a.tests)) || a.file.localeCompare(b.file));
+    .sort((a, b) => Number(brokenFile(a.tests)) - Number(brokenFile(b.tests)) || a.file.localeCompare(b.file));
 }
 
 export function StatusDot({ test }: { test: TestRow }) {
@@ -141,11 +161,16 @@ function TestActions({ ws, tests }: { ws: string; tests: TestRow[] }) {
       <Button className="cx-button" onPress={discover.run} isDisabled={busy}>
         Find tests
       </Button>
-      <Button className="cx-button" onPress={runAll.run} isDisabled={busy || tests.length === 0}>
+      {/* The one primary button: Run failed tests while any failed, else Run all tests. */}
+      <Button
+        className={failed.length === 0 ? "cx-button cx-primary" : "cx-button"}
+        onPress={runAll.run}
+        isDisabled={busy || tests.length === 0}
+      >
         Run all tests
       </Button>
       <Button
-        className="cx-button"
+        className={failed.length > 0 ? "cx-button cx-primary" : "cx-button"}
         onPress={runFailed.run}
         isDisabled={busy || failed.length === 0 || failed.length > MAX_IDS}
       >
@@ -381,6 +406,7 @@ export function TestsScreen() {
   const { workspace } = useWorkspace();
   const ws = workspace?.id;
   const [show, setShow] = useState<Show | "gaps" | "unreached">("all");
+  const [name, setName] = useState("");
   const navigate = useNavigate();
   const selected = route.useSearch().test;
   const setSelected = (test: string) => navigate({ to: "/tests", search: { test } });
@@ -405,7 +431,15 @@ export function TestsScreen() {
   // Until the flaky list is read, the Flaky view cannot say that no test is flaky.
   const flakyUnknown = show === "flaky" && !flakyQuery.data;
   // Coverage gaps and unreached lines replace the list of tests (TEST-07).
-  const groups = show === "gaps" || show === "unreached" ? [] : groupTests(rows, show, flaky);
+  const listed = show !== "gaps" && show !== "unreached";
+  const groups = listed ? groupTests(rows, show, flaky, name) : [];
+  // Each view's count, on its tab (the name filter does not change them).
+  const counts = Object.fromEntries(
+    (["all", "failed", "flaky", "broken", "none"] as const).map((v) => [
+      v,
+      rows.filter((t) => inView(t, v, flaky)).length,
+    ]),
+  ) as Record<Show, number>;
   const chosen = rows.find((t) => t.id === selected);
   const count = (f: (t: TestRow) => boolean) => rows.filter(f).length;
   return (
@@ -413,7 +447,7 @@ export function TestsScreen() {
       title="Tests"
       meta={
         tests.data
-          ? `${rows.length} tests · ${count((t) => t.last_status === "passed")} passed · ${count(failing)} failed · ${count((t) => t.last_status == null)} not run`
+          ? `${rows.length} tests · ${count((t) => t.last_status === "passed")} passed · ${counts.failed} failed · ${counts.none} not run${counts.broken ? ` · ${counts.broken} broken` : ""}`
           : undefined
       }
       inspector={
@@ -436,18 +470,22 @@ export function TestsScreen() {
         selectedKeys={[show]}
         onSelectionChange={(keys) => setShow([...keys][0] as Show | "gaps" | "unreached")}
       >
-        <ToggleButton id="all" className="cx-seg-item">
-          All
-        </ToggleButton>
-        <ToggleButton id="failed" className="cx-seg-item">
-          Failed
-        </ToggleButton>
-        <ToggleButton id="none" className="cx-seg-item">
-          Not run
-        </ToggleButton>
-        <ToggleButton id="flaky" className="cx-seg-item">
-          Flaky
-        </ToggleButton>
+        {(
+          [
+            ["all", "All"],
+            ["failed", "Failed"],
+            ["flaky", "Flaky"],
+            ["broken", "Broken"],
+            ["none", "Not run"],
+          ] as const
+        ).map(([id, label]) => (
+          <ToggleButton key={id} id={id} className="cx-seg-item">
+            {label}
+            {tests.data && (id !== "flaky" || flakyQuery.data) && (
+              <span className="cx-seg-count">{` ${counts[id]}`}</span>
+            )}
+          </ToggleButton>
+        ))}
         <ToggleButton id="gaps" className="cx-seg-item">
           Coverage gaps
         </ToggleButton>
@@ -455,6 +493,16 @@ export function TestsScreen() {
           Unreached lines
         </ToggleButton>
       </ToggleButtonGroup>
+      {listed && rows.length > 0 && (
+        <SearchField
+          aria-label="Filter tests by name"
+          className="cx-field cx-tests-filter"
+          value={name}
+          onChange={setName}
+        >
+          <Input className="cx-input" placeholder="Filter by test or file name" />
+        </SearchField>
+      )}
       {ws && show === "gaps" && <TestGaps ws={ws} />}
       {ws && show === "unreached" && <TestUnreached ws={ws} />}
       {tests.isError && <p className="cx-empty">Could not load the tests. {tests.error.message}</p>}
@@ -474,43 +522,70 @@ export function TestsScreen() {
         show !== "unreached" &&
         !flakyUnknown && (
           <p className="cx-empty">
-            {show === "flaky"
-              ? "No flaky tests: none has passed and failed on the same code."
-              : "No tests match. Show all to see every test."}
+            {name.trim()
+              ? `No test or file name here contains “${name.trim()}”.`
+              : show === "flaky"
+                ? "No flaky tests: none has passed and failed on the same code."
+                : "No tests match. Show all to see every test."}
           </p>
         )}
-      {groups.map((g) => {
-        const broken = g.tests.find((t) => t.state === "broken");
-        return (
-          <section key={g.file} className="cx-tests-file" aria-label={g.file}>
-            <h2 className="cx-rel-head">
-              {g.file} <span className="cx-faint">{g.tests.length}</span>
-            </h2>
-            {broken?.collect_error && (
-              <p className="cx-banner" role="status">
-                This file could not be collected, so its tests cannot run. {broken.collect_error.split("\n")[0]}
-              </p>
-            )}
-            <ul className="cx-rel-list">
-              {g.tests.map((t) => (
-                <li key={t.id}>
-                  <button
-                    type="button"
-                    className="cx-edge-row"
-                    aria-pressed={t.id === selected}
-                    onClick={() => setSelected(t.id)}
-                  >
-                    <span className="cx-mono">{testName(t).name}</span>
-                    <StatusDot test={t} />
-                    {flaky.has(t.id) && <span className="cx-tag">Flaky</span>}
-                    <span className="cx-faint">{duration(t.last_duration_ms)}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        );
-      })}
+      {groups.map((g) => (
+        <TestFile key={g.file} file={g.file} tests={g.tests} flaky={flaky} selected={selected} onSelect={setSelected} />
+      ))}
     </Panes>
+  );
+}
+
+/** One file's tests as a table (Screens.md "Tests"): name, result, time and when it last ran. A file that
+ * could not be collected is one row with its collect error. */
+function TestFile(props: {
+  file: string;
+  tests: TestRow[];
+  flaky: Set<string>;
+  selected?: string;
+  onSelect: (id: string) => void;
+}) {
+  const { file, tests, flaky, selected, onSelect } = props;
+  return (
+    <section className="cx-tests-file" aria-label={file}>
+      <table className="cx-table cx-tests-table">
+        <caption className="cx-rel-head">
+          <span className="cx-mono">{file}</span> <span className="cx-faint">{tests.length}</span>
+        </caption>
+        <thead>
+          <tr>
+            <th>Test</th>
+            <th>Result</th>
+            <th className="cx-num">Time</th>
+            <th>Last run</th>
+          </tr>
+        </thead>
+        <tbody>
+          {tests.map((t) => (
+            <tr key={t.id} className={t.id === selected ? "cx-tests-chosen" : undefined}>
+              <td>
+                <button
+                  type="button"
+                  className="cx-link cx-mono"
+                  aria-current={t.id === selected ? "true" : undefined}
+                  onClick={() => onSelect(t.id)}
+                >
+                  {testName(t).name}
+                  {flaky.has(t.id) && <span className="cx-tag">Flaky</span>}
+                </button>
+                {broken(t) && t.collect_error && (
+                  <div className="cx-faint cx-tests-error">{t.collect_error.split("\n")[0]}</div>
+                )}
+              </td>
+              <td>
+                <StatusDot test={t} />
+              </td>
+              <td className="cx-num">{duration(t.last_duration_ms)}</td>
+              <td className="cx-faint">{t.last_run_at ? <When iso={t.last_run_at} /> : ""}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }
