@@ -3,6 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
+import { SyntaxText } from "../Syntax.tsx";
+import { highlight, langOf } from "../syntax.ts";
 import { Evidence } from "./Evidence.tsx";
 import { type Filters, isNarrowed } from "./FocusFilters.tsx";
 import { useReferences } from "./References.tsx";
@@ -85,7 +87,7 @@ function SnippetView({ ws, snippet, onSelect }: { ws: string; snippet: Snippet; 
               </p>
             )}
             <pre className="cx-code cx-source">
-              {source.data.lines.map((text, i) => {
+              {highlight(source.data.lines, langOf(path)).map((toks, i) => {
                 const n = (source.data?.start_line ?? start) + i;
                 const hit = hits.has(n);
                 return (
@@ -93,7 +95,13 @@ function SnippetView({ ws, snippet, onSelect }: { ws: string; snippet: Snippet; 
                     <span className="cx-source-n" aria-hidden="true">
                       {n}
                     </span>
-                    {hit ? <mark>{text}</mark> : text}
+                    {hit ? (
+                      <mark>
+                        <SyntaxText toks={toks} />
+                      </mark>
+                    ) : (
+                      <SyntaxText toks={toks} />
+                    )}
                     {"\n"}
                   </span>
                 );

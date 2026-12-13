@@ -396,6 +396,16 @@
   opacity: 0.6;
   cursor: default;
 }
+/* The primary button: the one task the view is for (design/system Button), at most one per view. */
+.cx-button.cx-primary {
+  border-color: var(--action);
+  background: var(--action);
+  color: var(--on-action);
+}
+.cx-button.cx-primary[data-hovered] {
+  background: var(--action);
+  opacity: 0.88;
+}
 /* A ghost button: a secondary action that needs no frame, such as Clear filters. */
 .cx-button.cx-ghost {
   border-color: transparent;
@@ -561,4 +571,11 @@
 .cx-crumb-ws:hover {
   color: var(--text);
   text-decoration: underline;
+}
+/* A label that wraps its field puts the field under it, a small gap apart, so forms line up on the
+ * fields' edges (design/system TextField: the label sits above the field). */
+label.cx-field-label {
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--space-1);
 }

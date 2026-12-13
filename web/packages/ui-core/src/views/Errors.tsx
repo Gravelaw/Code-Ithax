@@ -12,6 +12,7 @@ import { type Suspects, useSuspects } from "./errors/suspects.ts";
 export type { Suspects };
 
 import { Panes } from "./Panes.tsx";
+import { ago } from "./time.tsx";
 
 export type TracedError = components["schemas"]["ErrorOut"];
 type Page = components["schemas"]["ErrorsOut"];
@@ -40,12 +41,8 @@ const SOURCE: Record<string, string> = {
 /** A test's name without its file or framework: "pytest:tests/test_a.py::test_zero" is "test_zero". */
 const testName = (id: string) => id.split("::").pop() ?? id;
 
-/** When, in the reader's own clock: "2026-12-11 14:05". */
-const when = (iso: string) => {
-  const d = new Date(iso);
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-};
+/** When, as how long ago ("4 min ago"). */
+const when = (iso: string) => ago(iso);
 
 /** What a frame is: in the project and mapped to a symbol, in a library, or a project file the index lacks. */
 function FrameRow({ frame, onOpen }: { frame: Frame; onOpen: (id: string) => void }) {
@@ -336,7 +333,7 @@ export function ErrorsScreen() {
             onChange={(e) => setDraft(e.target.value)}
           />
         </label>
-        <Button type="submit" className="cx-button" isDisabled={!ws || !draft.trim() || trace.isPending}>
+        <Button type="submit" className="cx-button cx-primary" isDisabled={!ws || !draft.trim() || trace.isPending}>
           Trace
         </Button>
       </form>

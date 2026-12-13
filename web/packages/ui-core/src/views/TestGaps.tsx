@@ -4,6 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button, Input, Label, SearchField } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
+import { useFolderHint } from "./folderHint.ts";
 
 const PAGE = 100;
 type Page = components["schemas"]["CoverageGapsOut"];
@@ -12,6 +13,7 @@ type Page = components["schemas"]["CoverageGapsOut"];
  * test is linked to (statically, by name or by coverage, `GET /tests/gaps`), with the tested share.
  * Each opens on the graph. */
 export function TestGaps({ ws }: { ws: string }) {
+  const hint = useFolderHint(ws, " (Enter to apply)");
   const api = useApi();
   const navigate = useNavigate();
   const [draft, setDraft] = useState("");
@@ -45,7 +47,7 @@ export function TestGaps({ ws }: { ws: string }) {
         onClear={() => setPrefix("")}
       >
         <Label className="cx-field-label">Folder or file</Label>
-        <Input className="cx-input" placeholder="src/app (Enter to apply)" />
+        <Input className="cx-input" placeholder={hint} />
       </SearchField>
       {pages.isError && <p className="cx-empty">Could not load the coverage gaps. {pages.error.message}</p>}
       {first && (

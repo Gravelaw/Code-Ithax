@@ -1,0 +1,11 @@
+/* Syntax colour (design/system CodeBlock): keywords in the accent, strings and comments faint. */
+.cx-syn-kw {
+  color: var(--accent);
+}
+.cx-syn-str,
+.cx-syn-com {
+  color: var(--text-faint);
+}
+.cx-syn-com {
+  font-style: italic;
+}

@@ -2,6 +2,8 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { must, useApi } from "../api.tsx";
 import type { SymbolDetail } from "../model.ts";
+import { SyntaxText } from "./Syntax.tsx";
+import { highlight, langOf } from "./syntax.ts";
 import "./reading.css";
 
 /** Linked tests whose coverage is read for the marks; a symbol with more shows the first ones. */
@@ -81,15 +83,22 @@ export function MarkedLines({
   lines,
   marks,
   aside,
+  path,
+  scroll,
 }: {
   label: string;
   start: number;
   lines: string[];
   marks: Map<number, Mark>;
   aside?: (line: number) => ReactNode;
+  /** The file, to colour the code by its language. */
+  path?: string;
+  /** Long lines scroll sideways instead of wrapping (no notes in the margin). */
+  scroll?: boolean;
 }) {
+  const toks = highlight(lines, langOf(path));
   return (
-    <ol className="cx-reading-code" aria-label={label}>
+    <ol className={scroll ? "cx-reading-code cx-reading-scroll" : "cx-reading-code"} aria-label={label}>
       {lines.map((text, i) => {
         const line = start + i;
         const mark = marks.get(line);
@@ -108,7 +117,7 @@ export function MarkedLines({
             <span className="cx-reading-no" aria-hidden="true">
               {line}
             </span>
-            <code className="cx-reading-text">{text || " "}</code>
+            <code className="cx-reading-text">{text ? <SyntaxText toks={toks[i]} /> : " "}</code>
             {aside?.(line)}
           </li>
         );

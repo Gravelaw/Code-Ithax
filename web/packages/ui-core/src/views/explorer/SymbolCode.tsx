@@ -37,6 +37,8 @@ export function SymbolCode({ ws, id, filters }: { ws: string; id: string; filter
           start={source.data.start_line}
           lines={source.data.lines}
           marks={marks}
+          path={s.path}
+          scroll
         />
       )}
       {source.data?.stale && <p className="cx-faint">The file changed since it was indexed: lines may be off.</p>}
