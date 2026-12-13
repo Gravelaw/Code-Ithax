@@ -27,7 +27,9 @@ precise indexers, coverage and runtime traces stays until its own source is re-r
 it was recorded against no longer matches. Effective confidence is the highest evidence tier; a
 precise indexer can mark an edge `disputed`. Call sites keep their line, column and argument text, so
 the Function zoom can show "line 121 · (invoice, subtotal)". LLM suggestions live in a separate
-`edge_suggestions` table and never change an edge's confidence (ADR-12).
+`edge_suggestions` table and never change an edge's confidence (ADR-12). Amended by ADR-78: suggested call targets
+live in `state.db` (`call_suggestions`, by text symbol IDs, so a rebuild keeps them); `edge_suggestions`
+in `index.db` is unused.
 
 ## ADR-15 One server per user, workspaces routed by ID
 

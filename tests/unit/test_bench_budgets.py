@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import sys
 from pathlib import Path
 from types import ModuleType
 
@@ -20,18 +21,21 @@ def _load(name: str) -> ModuleType:
 
 
 bench = _load("bench_index")
-FAST = {"lines": 106_000, "full": 9.0, "one_change": 0.2, "search": 0.3, "focus2": 155.0, "stats": 94.0}
+FAST = {"lines": 106_000, "full": 9.0, "one_change": 0.2, "one_saved": 0.1, "search": 0.3, "focus2": 155.0}
+FAST["stats"] = 94.0
 
 
 def test_the_budgets_are_the_spec_targets() -> None:
-    assert bench.BUDGETS == {"full": 60.0, "one_change": 1.0, "search": 50.0, "focus2": 200.0, "stats": 300.0}
+    assert bench.BUDGETS == {
+        "full": 60.0, "one_change": 1.0, "one_saved": 1.0, "search": 50.0, "focus2": 200.0, "stats": 300.0
+    }  # fmt: skip
 
 
 def test_a_run_within_budget_passes() -> None:
     assert bench.over_budget(FAST) == []
 
 
-@pytest.mark.parametrize("key", ["full", "one_change", "search", "focus2", "stats"])
+@pytest.mark.parametrize("key", ["full", "one_change", "one_saved", "search", "focus2", "stats"])
 def test_each_budget_can_fail(key: str) -> None:
     slow = FAST | {key: bench.BUDGETS[key] * 1.01}
     assert [m.split("=")[0] for m in bench.over_budget(slow)] == [key]
@@ -39,6 +43,22 @@ def test_each_budget_can_fail(key: str) -> None:
 
 def test_a_small_run_is_not_judged() -> None:
     assert bench.over_budget(FAST | {"lines": 99_999, "full": 600.0}) == []
+
+
+def test_memory_is_judged_from_a_million_lines() -> None:
+    big = FAST | {"lines": 1_000_001, "rss_mb": 1501.0}
+    assert bench.over_budget(big) == ["rss_mb=1501 > 1500"]  # NFR-05
+    assert bench.over_budget(big | {"rss_mb": 622.0, "full": 83.0, "focus2": 829.0}) == []  # times: 100k only
+    assert bench.over_budget(FAST | {"rss_mb": 9000.0}) == []  # 100,000 lines: not judged on memory
+    assert bench.over_budget(big | {"rss_mb": None}) == []  # a platform that does not say
+
+
+def test_peak_memory_is_read_where_the_platform_says() -> None:
+    rss = bench.peak_rss_mb()
+    if sys.platform == "win32":
+        assert rss is None
+    else:
+        assert rss is not None and 10 < rss < 100_000
 
 
 def test_check_refuses_a_size_too_small_to_judge(capsys: pytest.CaptureFixture[str]) -> None:
@@ -71,7 +91,8 @@ def test_a_cpp_file_is_twenty_lines(tmp_path: Path) -> None:
 def test_the_cpp_benchmark_binds_its_calls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CODEITHAX_HOME", str(tmp_path / "home"))
     result = bench.bench(16, cpp=True)
-    assert result["lines"] == 321 and result["focus2"] >= 0  # 320 and the line the one change adds
+    assert result["lines"] == 322 and result["focus2"] >= 0  # 320 and the lines the two changes add
+    assert result["one_saved"] >= 0
     # Every call of the generated sources is bound (9 a module), and every include: a source includes
     # its own header and those of modules i - 1, i - 7 and 0, a header that of module i // 2.
     includes = sum(len({i, max(i - 1, 0), max(i - 7, 0), 0}) + (i > 0) for i in range(8))

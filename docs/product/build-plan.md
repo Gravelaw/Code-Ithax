@@ -218,9 +218,13 @@ combined graph and code view in the browser app (ADPT-06, #97).
     minors.
 27. Done (#296): PR 294 minors: the check asked for last decides, an inconclusive run (or a returned
     generator) changes nothing, cancel and delete during a check.
-28. In review: LLM suggested targets for low-confidence calls (TRACE-09; ADR-78): `POST
+28. Done (#297): LLM suggested targets for low-confidence calls (TRACE-09; ADR-78): `POST
     /symbol/suggest-calls`, `GET /symbol/call-suggestions`, state.db v19, kept apart from edges; PR 296
     minors (`decided` on a check's result, stamps after the stored one). Showing them is the frontend's.
+29. In review: performance pass, part 1 (NFR-02, NFR-05): the benchmark measures the watcher's
+    saved-file pass and peak memory (a million lines: 600 MB); the C++ include lookup reads only C++
+    files' refs (a saved file at a million lines from 2.7 s to about 1 s); PR 297 minors. Next: the
+    work every pass repeats over the whole index (test and coverage links, the import module table).
 
 **Phase 5 and 6 lane** (parallel to the others; tasks that need neither Phase 4's block runner nor the ui-core views)
 
@@ -503,7 +507,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 ### Phase 6: Hardening and 1.0
 
-- [ ] Performance pass against all NFR targets on benchmark repos
+- [ ] *In progress.* Performance pass against all NFR targets on benchmark repos (NFR-01 to NFR-03 at 100,000 lines and NFR-05 at a million lines measured by `scripts/bench_index.py`; CI checks the first). Open: a saved file at a million lines takes about 1 s, mostly from work every pass repeats over the whole index (test and coverage links, the module table for imports); NFR-04 frame rate in the browser
 
 - [ ] *In progress.* Accessibility audit (WCAG 2.1 AA) and the list-based graph alternative (table views beside the Overview and Focus graphs). Open: the audit
 

@@ -436,7 +436,7 @@ The numbers below are design targets, measured on a laptop with 8 cores and 16 G
 | NFR-06 | Reliability | A parser error in one file never stops indexing of other files. Crashed jobs can be retried. |
 | NFR-07 | Data safety | The index can always be rebuilt from source. Notes are never lost: they are backed up before migrations. |
 | NFR-08 | Security | Server binds to 127.0.0.1 only. UI and HTTP MCP require a session token. Origin and Host headers are checked. |
-| NFR-09 | Privacy | No code or telemetry leaves the machine by default. Code goes to an LLM provider only when the user starts a summary or an error explanation. Telemetry is opt-in and anonymous. |
+| NFR-09 | Privacy | No code or telemetry leaves the machine by default. Code goes to an LLM provider only when the user starts a summary, an error explanation or a request for call targets (TRACE-09). Telemetry is opt-in and anonymous. |
 | NFR-10 | Compatibility | Python 3.12+ runtime. Latest two versions of Chrome, Firefox, Safari and Edge. |
 | NFR-11 | Accessibility | WCAG 2.1 AA for all screens except the graph canvas, which has a list-based alternative. |
 | NFR-12 | Install | One command install (pipx or uv tool). First index without any config for standard projects. |

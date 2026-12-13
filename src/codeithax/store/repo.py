@@ -946,8 +946,10 @@ class Store:
     def cpp_includes(self) -> list[tuple[int, int]]:
         """(file, included file) for every C++ ``#include`` bound to a project file."""
         rows = self._own(
-            """SELECT r.file_id, s.file_id FROM idx.refs r JOIN idx.files f ON f.id=r.file_id
-               JOIN idx.symbols s ON s.sid=r.dst WHERE f.lang='cpp' AND r.kind=? AND r.dst IS NOT NULL""",
+            # C++ files first, then their refs by file: a project with few C++ files reads few refs
+            """SELECT r.file_id, s.file_id FROM idx.files f CROSS JOIN idx.refs r INDEXED BY refs_file
+               JOIN idx.symbols s ON s.sid=r.dst
+               WHERE f.lang='cpp' AND r.file_id=f.id AND r.kind=? AND r.dst IS NOT NULL""",
             (int(EdgeKind.IMPORTS),),
         )
         return [(int(a), int(b)) for a, b in rows]
