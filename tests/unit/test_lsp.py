@@ -214,12 +214,16 @@ def test_the_pool_keeps_one_server_and_closes_idle_dead_and_closed_ones(tmp_path
         first.close()  # died
         with pool.lease("w", root, "py") as fresh:
             assert fresh is not first and fresh.alive
-        pool.close_idle(time.monotonic() + 1)
+        fresh.too_big = lambda: True  # type: ignore[method-assign]  # past the memory cap
+        with pool.lease("w", root, "py") as bigger:
+            assert bigger is not fresh and bigger.alive
         assert not fresh.alive
+        pool.close_idle(time.monotonic() + 1)
+        assert not bigger.alive
         with pool.lease("w", root, "py") as other:
             pass
         pool.close_workspace("w")
-        assert not other.alive and len(started) == 3
+        assert not other.alive and len(started) == 4
     finally:
         lsp.find_server = pool_find  # type: ignore[assignment]
         pool.close_all()
@@ -254,7 +258,18 @@ def test_the_lsp_job_needs_trust_and_a_symbol_and_runs(tmp_path: Path, monkeypat
         assert got["state"] == "done" and got["result"]["confirmed"] == 1, got
         assert got["result"]["server"] == Path(sys.executable).name
         assert _edges(s.workspaces.get(wid).store)[(GO, "py:a.py:helper")] == ("high", "lsp", "active")
+        [(first, _)] = s.lsp._clients.values()
+        set_trusted(root, False)  # withdrawn: the running server is closed
+        with pytest.raises(CodeIthaxError):
+            s.start_lsp(wid, GO)
+        assert not first.alive and not s.lsp._clients
+        set_trusted(root, True)
+        job = s.start_lsp(wid, GO)["job_id"]
+        s.jobs.wait(job, timeout=30)
+        [(second, _)] = s.lsp._clients.values()
+        assert second.alive
         s.forget_workspace(wid)  # closes its server
+        assert not second.alive and not s.lsp._clients
     finally:
         s.close()
 
@@ -290,3 +305,28 @@ def test_real_servers_confirm_calls_across_files(tmp_path: Path, store: Store) -
     assert edges[("py:b.py:run", "py:c.py:gone")][:2] == ("high", "lsp")
     assert edges[("ts:x.ts:g", "ts:y.ts:f")][:2] == ("high", "lsp")  # through the import, once loaded
     assert edges[("ts:x.ts:g", "ts:x.ts:h")][:2] == ("high", "lsp")
+
+
+def test_a_site_is_placed_on_its_whole_name_after_a_member_access() -> None:
+    def at(text: str, col: int, name: str) -> int | None:
+        return lsp.place(text.encode(), lsp.Site(1, 1, col, name))
+
+    assert at("    logger.log('x')", 4, "log") == 11  # not inside `logger`
+    assert at("    x.x()", 4, "x") == 6  # the method, not the receiver
+    assert at("    a->run(); run()", 4, "run") == 7
+    assert at("    helper()", 4, "helper") == 4
+    assert at("    helpers()", 4, "helper") is None
+    assert at("    y = old_helper()", 4, "helper") is None
+
+
+def test_two_sites_on_one_name_are_asked_about_once(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    argv, log = _server(tmp_path, {"b.py:1:8": _loc(root, "a.py", 0, 4)})
+    client = lsp.LspClient(argv, root)
+    try:
+        sites = [lsp.Site(1, 2, 8, "helper"), lsp.Site(2, 2, 8, "helper")]
+        found, checked = lsp.answers(client, root, "b.py", B.encode(), sites, lambda _p: True)
+    finally:
+        client.close()
+    assert found == [(1, "a.py", 1, "helper")] and checked == {1}
+    assert log.read_text().split().count("textDocument/definition") == 1

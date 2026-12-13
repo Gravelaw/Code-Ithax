@@ -98,7 +98,8 @@ class LspClient:
         self.used = time.monotonic()
         self._next = 0
         self._pending: dict[int, Future[Any]] = {}
-        self._write = threading.Lock()
+        self._write = threading.Lock()  # the byte stream to the server only
+        self._state = threading.Lock()  # ids, pending answers, checked files: never held while writing
         self._opened: dict[str, int] = {}
         self._checked: dict[str, threading.Event] = {}  # uri -> the server published its diagnostics
         kwargs: dict[str, Any] = {}
@@ -141,7 +142,7 @@ class LspClient:
                 raise LspError(f"the language server closed: {e}") from e
 
     def request(self, method: str, params: dict[str, Any], timeout: float = REQUEST_S) -> Any:
-        with self._write:
+        with self._state:
             self._next += 1
             rid = self._next
             fut: Future[Any] = Future()
@@ -156,6 +157,12 @@ class LspClient:
 
     def notify(self, method: str, params: dict[str, Any]) -> None:
         self._send({"method": method, "params": params})
+
+    def _reply(self, message: dict[str, Any]) -> None:
+        try:
+            self._send(message)
+        except LspError:
+            pass
 
     def _read(self) -> None:
         out = self._proc.stdout
@@ -174,12 +181,15 @@ class LspClient:
                 msg = json.loads(out.read(length))
                 if msg.get("method") == "textDocument/publishDiagnostics":
                     where = path_of(str(msg.get("params", {}).get("uri", "")))
-                    with self._write:
+                    with self._state:
                         self._checked.setdefault(str(where), threading.Event()).set()
                 elif "method" in msg and "id" in msg:  # the server asks: answer what a plain client would
                     items = msg.get("params", {}).get("items", [])
                     result = [None] * len(items) if msg["method"] == "workspace/configuration" else None
-                    self._send({"id": msg["id"], "result": result})
+                    # On its own thread: the reader never waits for the write lock, so a large write the
+                    # server stops reading until its output is drained cannot lock the two together.
+                    reply = {"id": msg["id"], "result": result}
+                    threading.Thread(target=self._reply, args=(reply,), daemon=True).start()
                 elif "id" in msg and (fut := self._pending.get(msg["id"])) is not None:
                     if "error" in msg:
                         fut.set_exception(LspError(str(msg["error"].get("message", "error"))))
@@ -188,7 +198,9 @@ class LspClient:
         except (OSError, ValueError, LspError):
             pass
         finally:
-            for fut in list(self._pending.values()):
+            with self._state:
+                waiting = list(self._pending.values())
+            for fut in waiting:
                 if not fut.done():
                     fut.set_exception(LspError("the language server closed"))
 
@@ -201,7 +213,7 @@ class LspClient:
             return
         if key in self._opened:
             self.notify("textDocument/didClose", {"textDocument": {"uri": key}})
-        with self._write:
+        with self._state:
             ready = self._checked[str(path.resolve())] = threading.Event()
         lang = LANGUAGE_IDS.get(path.suffix.lower(), "javascript" if lang_of(path.name) == "ts" else "cpp")
         self.notify(
@@ -244,6 +256,29 @@ class Site:
     name: str
 
 
+def _word(byte: int) -> bool:
+    return chr(byte).isalnum() or byte in b"_$~" or byte >= 0x80
+
+
+def place(text: bytes, site: Site) -> int | None:
+    """The byte column of the site's name on its line: a whole word at or after where the site starts,
+    the first one after a member access (``.``, ``->``, ``::``) when there is one, since a method
+    call's site starts at its receiver (``logger.log()``, ``x.x()``)."""
+    name = site.name.encode("utf-8")
+    words = []
+    at = text.find(name, site.col)
+    while at >= 0:
+        before = text[at - 1] if at > 0 else 0x20
+        after = text[at + len(name)] if at + len(name) < len(text) else 0x20
+        if not _word(before) and not _word(after):
+            words.append(at)
+        at = text.find(name, at + 1)
+    for at in words:
+        if text[site.col : at].rstrip().endswith((b".", b"->", b"::")):
+            return at
+    return words[0] if words else None
+
+
 def answers(
     client: LspClient, root: Path, path: str, data: bytes, sites: list[Site],
     indexed: Callable[[str], bool], cancelled: Callable[[], bool] | None = None,
@@ -259,13 +294,15 @@ def answers(
     found: list[tuple[int, str, int, str]] = []
     checked: set[int] = set()
     top = root.resolve()
+    taken: set[tuple[int, int]] = set()  # two sites on one name: only the first is asked about
     for site in sites:
         if cancelled and cancelled():
             break
         text = lines[site.line - 1] if 0 < site.line <= len(lines) else b""
-        at = text.find(site.name.encode("utf-8"), site.col)
-        if at < 0:
+        at = place(text, site)
+        if at is None or (site.line, at) in taken:
             continue
+        taken.add((site.line, at))
         places = client.definition(file, site.line - 1, utf16(text, at))
         if not places:
             continue
@@ -283,7 +320,7 @@ def answers(
             continue
         start = column(row, character, UTF16)
         end = start
-        while end < len(row) and (chr(row[end]).isalnum() or row[end] in b"_$~" or row[end] >= 0x80):
+        while end < len(row) and _word(row[end]):
             end += 1
         name = row[start:end].decode("utf-8", "replace")
         if name:

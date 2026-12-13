@@ -2715,8 +2715,10 @@ an object handed to a framework (a test reporter's `onTestResult`).
   - The file's text as read is opened in the server, and the lookup waits until the server has
     checked it (its first diagnostics for the file, at most 20 s): servers answer before they have
     loaded the project, and tsserver then stops at the import instead of the definition.
-  - Each call and read inside the symbol's lines is asked about at the first occurrence of its name on
-    its line at or after where it starts (UTF-16 positions, LSP's default). An answer in an indexed
+  - Each call and read inside the symbol's lines is asked about at its name on its line: a whole word at
+    or after where it starts, the first one after a member access (`.`, `->`, `::`) when there is one,
+    since a method call's site starts at its receiver; two sites on one name are asked about once
+    (UTF-16 positions, LSP's default). An answer in an indexed
     project file names the identifier at the definition; it is an answer only when the index holds a
     symbol of that name around that line (an import the server stops at is not). An answer outside the
     workspace (a package, the standard library) is looked at with no project target. No answer, or one
@@ -2726,7 +2728,9 @@ an object handed to a framework (a test reporter's `onTestResult`).
     none confirmed disputed. Nothing is written when the file changed since it was indexed.
   - Servers are kept in a pool, one per workspace and language, used by one lookup at a time. One is
     closed after 10 minutes unused, when its process tree passes 4 GB (checked before each use; a new one
-    is started), when its workspace is forgotten (after its jobs stop), and when the server shuts down.
+    is started), when a lookup finds the workspace no longer trusted, when its workspace is forgotten
+    (after its jobs stop), and when the server shuts down. The client's reader thread never waits for
+    the write lock: its answers to the server's own requests are written from a thread of their own.
   - The result gives the server's program name, the sites in the symbol, how many it looked at, calls
     and reads confirmed, edges disputed, and `changed` when the file changed since indexing.
 - Consequences: one symbol's calls can reach high confidence in any of the three languages in seconds

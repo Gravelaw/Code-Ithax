@@ -381,10 +381,13 @@ class Services:
         lang = lsp.lang_of(symbol.path)
         if lang is None:
             raise CodeIthaxError("bad_request", "no language server is used for this file")
+        if not ws.trusted:
+            self.lsp.close_workspace(ws.id)  # a server started while it was trusted runs no longer
         ws.require_trust("Starting a language server")
 
         def run(ctx: JobContext) -> dict[str, Any]:
             if not ws.trusted:  # trust may have been withdrawn since the job was queued
+                self.lsp.close_workspace(ws.id)
                 raise JobFailed("the workspace is no longer trusted", "untrusted")
             now = ws.store.get_symbol(symbol_id)  # its lines as indexed now
             if now is None:
