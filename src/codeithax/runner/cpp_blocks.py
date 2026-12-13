@@ -288,16 +288,23 @@ def compile_command(root: Path, file: Path) -> tuple[list[str], Path] | None:
 
 
 _REPORT_FRAME = re.compile(r"^\s*#\d+ ")
+# The stub's own functions by name, for symbolizers that print a frame's file without its folder (Apple's
+# atos: "#4 0x1 in codeithax_block_call(char const*&) stub.cpp:8"): its main, the call wrapper and the
+# helper header's namespace. A block's own main is renamed codeithax_block_user_main and is kept.
+_STUB_FUNCTION = re.compile(
+    r"\sin\s+(?:main\b|(?:auto\s+)?(?:[\w:]*::)?(?:codeithax_block_call\b|codeithax_block::))|\scodeithax_block\.hpp:\d"
+)
 
 
 def _without_stub_frames(report: str, folder: Path) -> str:
     """A sanitizer report with the frames of the stub and its helpers left out, so its stack ends in the
-    block's own code, as a Python block's traceback leaves out the harness."""
-    ours = (str(folder), HEADER_DIR.as_posix(), str(HEADER_DIR))
+    block's own code, as a Python block's traceback leaves out the harness. A frame is the stub's by its
+    folder (as given, or with links resolved: macOS prints /private/var for /var) or by its function."""
+    ours = {str(folder), str(folder.resolve()), HEADER_DIR.as_posix(), str(HEADER_DIR), str(HEADER_DIR.resolve())}
     return "".join(
         line
         for line in report.splitlines(keepends=True)
-        if not (_REPORT_FRAME.match(line) and any(o in line for o in ours))
+        if not (_REPORT_FRAME.match(line) and (any(o in line for o in ours) or _STUB_FUNCTION.search(line)))
     )
 
 
