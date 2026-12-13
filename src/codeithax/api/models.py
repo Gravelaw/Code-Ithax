@@ -704,6 +704,21 @@ class SummaryStatsOut(BaseModel):
     symbol_kinds: dict[str, int]
 
 
+class StartHereStep(BaseModel):
+    label: str  # the link's words in the README
+    path: str  # relative to the workspace root
+    kind: Literal["file", "folder"]
+    symbol_id: str | None  # a file's module symbol, to open it; None for a folder
+
+
+class StartHereOut(BaseModel):
+    path: str  # the folder, '' for the project
+    doc_path: str  # its README
+    found: bool  # whether that README exists (never read through a link)
+    steps: list[StartHereStep]  # the indexed files and folders it links to, in the order they first appear
+    truncated: bool  # more than 100 such links
+
+
 class SummaryContextOut(BaseModel):
     path: str  # the folder, '' for the project
     kind: Literal["module", "readme"]

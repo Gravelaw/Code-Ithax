@@ -1919,6 +1919,18 @@ class Store:
         rows = self._read(self._SYMBOL_SELECT + " WHERE ps.s=? ORDER BY sy.start_line", (symbol_id,))
         return [self._symbol(r) for r in rows]
 
+    def has_files_under(self, folder: str) -> bool:
+        """Whether the index holds a file inside ``folder``; read through the index on strs (see
+        ``indexed_paths``), never a scan."""
+        row = _first(
+            self._read(
+                """SELECT 1 FROM idx.strs p JOIN idx.files f ON f.path_sid = p.id
+                   WHERE p.s >= ? AND p.s < ? LIMIT 1""",
+                (folder + "/", folder + "0"),
+            )
+        )
+        return row is not None
+
     def file_symbols(self, path: str) -> list[SymbolRow]:
         rows = self._read(
             self._SYMBOL_SELECT + " WHERE fp.s=? AND sy.parent_sid IS NULL ORDER BY sy.start_line", (path,)

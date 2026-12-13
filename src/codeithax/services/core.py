@@ -48,6 +48,7 @@ from codeithax.services import (
     node_styles,
     notes,
     notes_share,
+    start_here,
     stats,
     summaries,
     suspects,
@@ -1497,6 +1498,13 @@ class Services:
         return {"state": "started", "job_id": job_id}
 
     # -- summaries (DOC-02, DOC-03, DOC-05, DOC-06; ADR-73) ---------------------------------------
+    def start_here(self, wid: str, path: str = "") -> dict[str, Any]:
+        """The reading order a folder's README gives: the indexed files and folders it links to (VIEW-01,
+        ADR-80)."""
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return start_here.start_here(ws, path)
+
     def summary_context(self, wid: str, path: str = "") -> dict[str, Any]:
         """What a summary of a folder or the project is written from, read from the index (MCP
         get_summary_context)."""

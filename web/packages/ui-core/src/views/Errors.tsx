@@ -43,27 +43,44 @@ const SOURCE: Record<string, string> = {
 /** A test's name without its file or framework: "pytest:tests/test_a.py::test_zero" is "test_zero". */
 const testName = (id: string) => id.split("::").pop() ?? id;
 
-/** The line the error was raised on, read from the index: the innermost frame in the project. Nothing
- * while no frame is in an indexed file. */
-function FailedLine({ ws, frames }: { ws: string; frames: Frame[] }) {
+/** The code line a Python traceback prints under a frame (`File "f", line n, in g` then the code), as it
+ * read when the error happened; undefined when the trace has none, as Node and C++ traces do not. */
+export function tracedLine(raw: string, file: string, line: number): string | undefined {
+  const lines = raw.split("\n");
+  const head = `File "${file}", line ${line}`;
+  for (let i = lines.length - 2; i >= 0; i--) {
+    const here = (lines[i] ?? "").trim();
+    if (here !== head && !here.startsWith(`${head},`)) continue;
+    const next = lines[i + 1] ?? "";
+    if (/^\s+\S/.test(next) && !next.trim().startsWith('File "')) return next.trim();
+  }
+  return undefined;
+}
+
+/** The line the error was raised on: the innermost frame in the project. Its code is the one the trace
+ * printed when it has it, since the file may have changed since; otherwise the line as the index reads it
+ * now, and the caption says so. Nothing while no frame is in an indexed file. */
+function FailedLine({ ws, frames, raw }: { ws: string; frames: Frame[]; raw: string }) {
   const api = useApi();
   const last = frames.filter((f) => f.path && f.state !== "library").at(-1);
   const path = last?.path ?? "";
   const line = last?.line ?? 0;
+  const traced = last ? tracedLine(raw, last.file, line) : undefined;
   const src = useQuery({
     queryKey: ["error-line", ws, path, line],
-    enabled: Boolean(ws && path && line > 0),
+    enabled: Boolean(ws && path && line > 0 && traced === undefined),
     queryFn: async () =>
       must(
         (await api.GET("/api/v1/ws/{ws}/source", { params: { path: { ws }, query: { path, start: line, end: line } } }))
           .data,
       ),
   });
-  const text = src.data?.lines[0];
+  const text = traced ?? src.data?.lines[0];
   if (!last || text === undefined) return null;
+  const now = traced === undefined ? ` (as the file reads now${src.data?.stale ? "; it changed since" : ""})` : "";
   return (
     <figure className="cx-error-line" aria-label="The line that failed">
-      <figcaption className="cx-faint">{`Failed at ${path}:${line}${src.data?.stale ? " (the file changed since)" : ""}`}</figcaption>
+      <figcaption className="cx-faint">{`Failed at ${path}:${line}${now}`}</figcaption>
       <pre className="cx-mono">{text.trim()}</pre>
     </figure>
   );
@@ -191,7 +208,7 @@ export function ErrorView(props: {
         <span className="cx-tag">{e.error_type ?? "Error"}</span> <span className="cx-mono">{e.message ?? ""}</span>
       </p>
       {e.causes.length > 0 && <p className="cx-faint">{`Caused by ${e.causes.join(", then ")}`}</p>}
-      <FailedLine ws={ws} frames={e.frames} />
+      <FailedLine ws={ws} frames={e.frames} raw={e.raw_trace} />
       {e.test_id && (
         <p className="cx-faint">
           {"Raised in the failing test "}

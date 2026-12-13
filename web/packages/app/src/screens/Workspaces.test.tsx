@@ -52,12 +52,13 @@ function setup(
     put?: 200 | 400;
     indexFails?: boolean;
     empty?: boolean;
+    single?: boolean;
     listFails?: boolean;
     listHangs?: boolean;
   } = {},
 ) {
   const seen: Seen[] = [];
-  let list = [W1, W2];
+  let list = opts.single ? [W1] : [W1, W2];
   let reindexed = false;
   let settings = {
     skip: ["build/"],
@@ -178,6 +179,33 @@ describe("Workspaces screen", () => {
     await user.click(within(inspector).getAllByRole("button", { name: "Remove" }).at(-1) as HTMLElement);
     await screen.findByText("Removed payments.");
     expect(useChosenWorkspace.getState().chosen).toBeUndefined();
+  });
+
+  it("switches workspace from the name in the location, or goes to all workspaces", async () => {
+    const user = userEvent.setup();
+    useChosenWorkspace.setState({ chosen: "w1" });
+    setup("/workspaces?ws=w1");
+    const where = await screen.findByRole("navigation", { name: "Location" });
+    await user.click(await within(where).findByRole("button", { name: "Workspace: payments. Switch workspace" }));
+    const menu = await screen.findByRole("menu");
+    const items = within(menu).getAllByRole("menuitem");
+    expect(items.map((i) => i.textContent)).toEqual(["payments (open)", "geo", "All workspaces…"]);
+    expect(items[0]?.getAttribute("aria-disabled")).toBe("true");
+    await user.click(within(menu).getByRole("menuitem", { name: "geo" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Explorer" })).toBeTruthy();
+    expect(useChosenWorkspace.getState().chosen).toBe("w2");
+    expect(screen.getByRole("navigation", { name: "Location" }).textContent).toMatch(/^geo/);
+    await user.click(screen.getByRole("button", { name: "Workspace: geo. Switch workspace" }));
+    await user.click(await screen.findByRole("menuitem", { name: "All workspaces…" }));
+    expect(await screen.findByRole("table", { name: "Workspaces" })).toBeTruthy();
+  });
+
+  it("keeps the workspace name a link to Workspaces when only one is open", async () => {
+    setup("/workspaces", { single: true });
+    const where = await screen.findByRole("navigation", { name: "Location" });
+    const link = await within(where).findByRole("link", { name: "payments" });
+    expect(link.getAttribute("href")).toBe("/workspaces");
+    expect(within(where).queryByRole("button")).toBeNull();
   });
 
   it("opens another workspace in this window", async () => {

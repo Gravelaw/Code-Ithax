@@ -81,6 +81,7 @@ schema is `web/packages/api-client/openapi.json` in the repository.
 | GET | `/api/v1/ws/{ws}/settings` | Get Ws Settings |
 | PUT | `/api/v1/ws/{ws}/settings` | Set skip patterns (a full index pass follows) and the test run time limit; commands stay CLI-only. |
 | GET | `/api/v1/ws/{ws}/source` | Lines of an indexed file; start and end are 1-based and inclusive. |
+| GET | `/api/v1/ws/{ws}/start-here` | The reading order a folder's README (the project's for path '') gives: the indexed files and folders it links to, in order (VIEW-01, ADR-80). |
 | GET | `/api/v1/ws/{ws}/stats` | Line counts, language share, symbol counts by kind, and the largest files and functions. |
 | GET | `/api/v1/ws/{ws}/stats/health` | Health counts under a folder or file (STATS-07): import cycles between files, functions and methods nothing in the project uses, files that failed to index or parsed with errors, and notes waiting for review; each with its first ``limit`` items. |
 | GET | `/api/v1/ws/{ws}/stats/trend` | Stats snapshots, one per commit, oldest first: application and test totals, symbols, test counts and coverage shares, taken when an index pass first sees a commit and after each test or coverage run (STATS-08). |

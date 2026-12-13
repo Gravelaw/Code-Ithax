@@ -801,3 +801,27 @@ def test_an_agent_cannot_open_a_folder_that_is_no_project(
         LocalBackend(services)._ws(given)
     assert agent_folder("~/proj") == (user / "proj").resolve()
     assert LocalBackend(services)._ws("~/proj")
+
+
+def test_start_here_over_rest(client: TestClient, services: Services, tmp_path: Path) -> None:
+    """GET /start-here gives the README's steps as StartHereOut; a path out of the root is a 400 (ADR-80)."""
+    root = tmp_path / "learn"
+    (root / "lessons").mkdir(parents=True)
+    (root / "lessons" / "one.py").write_text("def first():\n    pass\n")
+    (root / "README.md").write_text("Begin with [lesson one](lessons/one.py), then [all of them](lessons/).\n")
+    wid = _open_and_index(client, services, root)
+    module = "py:lessons/one.py:<module>"
+    r = client.get(f"/api/v1/ws/{wid}/start-here")
+    assert r.status_code == 200
+    assert r.json() == {
+        "path": "",
+        "doc_path": "README.md",
+        "found": True,
+        "steps": [
+            {"label": "lesson one", "path": "lessons/one.py", "kind": "file", "symbol_id": module},
+            {"label": "all of them", "path": "lessons", "kind": "folder", "symbol_id": None},
+        ],
+        "truncated": False,
+    }
+    bad = client.get(f"/api/v1/ws/{wid}/start-here", params={"path": "../up"})
+    assert bad.status_code == 400

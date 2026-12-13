@@ -135,3 +135,21 @@
 .cx-export .cx-button {
   margin: 0;
 }
+/* Start here: the README's reading order, above the inspector's hint. */
+.cx-start-here {
+  margin-bottom: var(--space-4);
+}
+.cx-start-title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--type-title-size);
+  line-height: var(--type-title-line);
+  font-weight: var(--type-title-weight);
+}
+.cx-start-steps {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-5);
+}
+.cx-start-steps li {
+  margin-bottom: var(--space-1);
+  overflow-wrap: anywhere;
+}

@@ -11,6 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../../App.tsx";
 import { filter } from "./filterBar.ts";
+import { openTab } from "./inspectorTabs.ts";
 
 const ID = "py:billing/invoice.py:compute_total";
 const edge = (name: string, path: string, kind: string, line: number | null, args: string | null, over = {}) => ({
@@ -124,6 +125,7 @@ function setup(path: string, opts: { isTest?: boolean; testsFound?: number } = {
             },
           ];
         case "/api/v1/ws/w1/tests/for":
+          if (opts.isTest || opts.testsFound === 0) return [200, { items: [] }];
           return [
             200,
             {
@@ -243,20 +245,25 @@ describe("Explorer zoom levels", () => {
   });
 
   it("says a test is a test, and that no test was found yet, rather than that none is linked", async () => {
+    const user = userEvent.setup();
     setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { isTest: true, testsFound: 3 });
     let level = await screen.findByRole("region", { name: "Function level" });
     expect(
       within(within(level).getByRole("region", { name: "Covered by · 0" })).getByText("It is a test itself."),
     ).toBeTruthy();
+    // The inspector's Tests tab says the same.
+    let inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await openTab(user, inspector, "Tests");
+    expect(await within(inspector).findByText("It is a test itself.")).toBeTruthy();
     cleanup();
     setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { testsFound: 0 });
     level = await screen.findByRole("region", { name: "Function level" });
     const covered = within(level).getByRole("region", { name: "Covered by · 0" });
-    expect(
-      await within(covered).findByText(
-        "No tests found in this folder yet. Find tests on the Tests screen to link them.",
-      ),
-    ).toBeTruthy();
+    const none = "No tests found in this folder yet. Find tests on the Tests screen to link them.";
+    expect(await within(covered).findByText(none)).toBeTruthy();
+    inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await openTab(user, inspector, "Tests");
+    expect(await within(inspector).findByText(none)).toBeTruthy();
   });
 
   it("steps out to File and Project with the − key, and back in with +", async () => {

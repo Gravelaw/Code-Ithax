@@ -418,6 +418,12 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         draft is still written to the repository only when the user accepts it."""
         return await call(services.agent_save_summary, ws, body.path, body.markdown, body.approval_id)
 
+    @app.get("/api/v1/ws/{ws}/start-here", response_model=m.StartHereOut)
+    async def start_here(ws: str, path: str = "") -> dict[str, Any]:
+        """The reading order a folder's README (the project's for path '') gives: the indexed files and
+        folders it links to, in order (VIEW-01, ADR-80)."""
+        return await call(services.start_here, ws, path)
+
     @app.get("/api/v1/ws/{ws}/summaries/context", response_model=m.SummaryContextOut)
     async def summary_context(ws: str, path: str = "") -> dict[str, Any]:
         """What a summary of a folder (or the project, path '') is written from, read from the index:

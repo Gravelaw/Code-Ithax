@@ -9,6 +9,7 @@ import { GraphExport } from "./GraphExport.tsx";
 import { type Mark, markWords, NoteMark, pathOf, useNoteMarks } from "./notes/marks.tsx";
 import { ClusterPanel } from "./overview/ClusterPanel.tsx";
 import { BOX, layout, type Placed } from "./overview/layout.ts";
+import { StartHere } from "./overview/StartHere.tsx";
 import "./overview/overview.css";
 import { useFolderHint } from "./folderHint.ts";
 import { Panes } from "./Panes.tsx";
@@ -218,14 +219,17 @@ export function OverviewScreen() {
             onRenamed={(name) => setCluster((c) => (c ? { ...c, name } : c))}
           />
         ) : (
-          <p className="cx-empty">
-            {level === "cluster"
-              ? "Clusters group files that use each other most. Click a cluster to see its files."
-              : level === "folder"
-                ? "Click a folder to see its files."
-                : "Click a file to keep its dependencies highlighted."}{" "}
-            Point at a box to highlight what it uses and what uses it. Edge width grows with the number of uses.
-          </p>
+          <>
+            <StartHere ws={ws} folder={prefix} onFolder={goTo} />
+            <p className="cx-empty">
+              {level === "cluster"
+                ? "Clusters group files that use each other most. Click a cluster to see its files."
+                : level === "folder"
+                  ? "Click a folder to see its files."
+                  : "Click a file to keep its dependencies highlighted."}{" "}
+              Point at a box to highlight what it uses and what uses it. Edge width grows with the number of uses.
+            </p>
+          </>
         )
       }
     >

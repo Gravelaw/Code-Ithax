@@ -4383,6 +4383,70 @@
         ],
         "type": "object"
       },
+      "StartHereOut": {
+        "properties": {
+          "doc_path": {
+            "type": "string"
+          },
+          "found": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StartHereStep"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "doc_path",
+          "found",
+          "steps",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "StartHereStep": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "file",
+              "folder"
+            ],
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "symbol_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "label",
+          "path",
+          "kind",
+          "symbol_id"
+        ],
+        "type": "object"
+      },
       "StatsGroupOut": {
         "properties": {
           "blank": {
@@ -10569,6 +10633,54 @@
           }
         },
         "summary": "Source"
+      }
+    },
+    "/api/v1/ws/{ws}/start-here": {
+      "get": {
+        "description": "The reading order a folder's README (the project's for path '') gives: the indexed files and\nfolders it links to, in order (VIEW-01, ADR-80).",
+        "operationId": "start_here_api_v1_ws__ws__start_here_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartHereOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Here"
       }
     },
     "/api/v1/ws/{ws}/stats": {

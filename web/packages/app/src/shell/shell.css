@@ -589,6 +589,18 @@
   color: var(--text-muted);
   text-decoration: none;
 }
+/* With several workspaces open, the name is a button that opens the switch menu. */
+.cx-crumb-switch {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+.cx-crumb-switch[data-focus-visible] {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
 .cx-crumb-ws:hover {
   color: var(--text);
   text-decoration: underline;
