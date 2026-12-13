@@ -2857,6 +2857,12 @@ an object handed to a framework (a test reporter's `onTestResult`).
   is unchanged. A C function cannot run as a block (RUN-04 builds C++ only); the runner says so for a
   `.c` file. Ruled out: a separate C adapter (tree-sitter-c) and language label, which would double
   the C++ tiers for little gain; `.c.src` templates (NumPy) stay unread.
+- Addendum (2026-12-13, Journeys lane): the label a person sees follows the file, not the adapter. The
+  stats (`/stats` languages, groups by language, largest files) and the workspace page's language
+  counts show a `.c` file stored as `cpp` as `c` ("C" in the UI), because a maintainer reading NumPy's
+  stats saw its C core called C++. Only what is shown changes: the stored language, symbol IDs, search
+  and reference filters (`langs=cpp` still finds C files) and the C++ tiers stay as decided above. A `.h`
+  header stays C++, since it may belong to either.
 
 ## ADR-75 Summaries are written by the LLM route set from the CLI, with the API key in the OS keychain
 

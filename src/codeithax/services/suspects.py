@@ -11,7 +11,7 @@ symbol reads at the raising line. Each gets up to five signals, weighted and sum
 - ``changed``: its file changed since its tests last measured it, or a commit changed it after the last
   passing run of a test that runs it;
 - ``writes``: it writes a variable read at the raising line;
-- ``untested``: no test is linked to it and none ran it.
+- ``untested``: no test is linked to it and none ran it (never a test itself).
 
 Suspects are computed when asked, from the index, the stored tests and the history as they are then: a
 test run or a new commit changes the ranking without a re-trace.
@@ -105,7 +105,7 @@ def suspects(ws: Workspace, error_id: str, limit: int = 20) -> dict[str, Any]:
                 {"signal": "writes", "value": 1.0,
                  "detail": f"writes {', '.join(writers[sid])}, read at {raising['path']}:{raising['line']}"}
             )  # fmt: skip
-        if not mine and not ws.store.test_links(sid):
+        if not sym.is_test and not mine and not ws.store.test_links(sid):
             reasons.append({"signal": "untested", "value": 1.0, "detail": "no test is linked to it or ran it"})
         for r in reasons:
             r["weight"] = WEIGHTS[r["signal"]]

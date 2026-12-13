@@ -174,3 +174,21 @@ def test_suspects_of_an_unknown_error_and_bad_limits(proj: tuple[Services, str, 
     with pytest.raises(CodeIthaxError, match="limit"):
         services.error_suspects(wid, err["id"], limit=0)
     assert len(services.error_suspects(wid, err["id"], limit=1)["items"]) == 1
+
+
+def test_a_test_on_the_path_is_never_untested(proj: tuple[Services, str, Path]) -> None:
+    """A failing test's own frame is a suspect, but "no test is linked to it" does not apply to a test."""
+    services, wid, calc = proj
+    test_file = calc.parent.parent / "tests" / "test_calc.py"
+    text = (
+        "Traceback (most recent call last):\n"
+        f'  File "{test_file}", line 6, in test_total\n    assert total([1]) == 1\n'
+        f'  File "{calc}", line 14, in total\n    return sum(price(i) for i in items)\n'
+        f'  File "{calc}", line 10, in price\n    return n / RATE\n'
+        "ZeroDivisionError: division by zero\n"
+    )
+    err = services.trace_error(wid, text)
+    by_id = {s["symbol_id"]: s for s in err["suspects"]}
+    test_total = "py:tests/test_calc.py:test_total"
+    assert by_id[test_total]["on_path"]
+    assert _reasons(by_id[test_total]) == {"distance": round(1 / 3, 4)}

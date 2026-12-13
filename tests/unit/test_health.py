@@ -192,3 +192,19 @@ def test_unused_functions_walks_bases_by_index_never_by_a_scan(tmp_path: Path, s
     plan = " | ".join(str(r[3]) for r in store._reader.execute("EXPLAIN QUERY PLAN " + sql, params))
     assert "AUTOMATIC" not in plan, plan
     assert "symbols_parent" in plan, plan
+
+
+def test_asv_benchmarks_in_a_benchmarks_folder_are_not_unused(tmp_path: Path, services: Services) -> None:
+    """asv finds time_*, mem_*, peakmem_*, track_* and timeraw_* benchmarks and their setup and teardown by
+    name in the benchmarks folder; elsewhere the same names count like any other function."""
+    root = tmp_path / "proj"
+    (root / "benchmarks").mkdir(parents=True)
+    (root / "benchmarks" / "bench_core.py").write_text(
+        "class Core:\n    def setup(self):\n        pass\n\n    def time_add(self):\n        pass\n\n"
+        "    def peakmem_add(self):\n        pass\n\n    def helper(self):\n        pass\n\n\n"
+        "def track_size():\n    return 1\n\n\ndef timeraw_import():\n    return 'import x'\n"
+    )
+    (root / "clock.py").write_text("def time_it():\n    return 0\n\n\ndef setup():\n    pass\n")
+    wid = _index(services, root)
+    unused = sorted(i["qualname"] for i in services.project_health(wid, limit=100)["unused"]["items"])
+    assert unused == ["Core.helper", "setup", "time_it"]

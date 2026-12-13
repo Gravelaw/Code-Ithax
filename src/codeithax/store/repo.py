@@ -2185,9 +2185,12 @@ class Store:
         return {k: int(v) for k, v in dict(row).items()}
 
     def index_overview(self) -> dict[str, Any]:
-        """When the index last read a file, and how many indexed files each language has (WS-01)."""
+        """When the index last read a file, and how many indexed files each language has (WS-01). A ``.c``
+        file is read by the C++ adapter and stored as ``cpp`` (ADR-74); it counts here as ``c``."""
         langs = self._read(
-            "SELECT lang, COUNT(*) FROM idx.files WHERE state='indexed' GROUP BY lang ORDER BY COUNT(*) DESC, lang"
+            """SELECT CASE WHEN f.lang = 'cpp' AND substr(p.s, -2) = '.c' THEN 'c' ELSE f.lang END AS shown,
+                      COUNT(*) FROM idx.files f JOIN idx.strs p ON p.id = f.path_sid
+               WHERE f.state = 'indexed' GROUP BY shown ORDER BY COUNT(*) DESC, shown"""
         )
         row = _first(self._read("SELECT MAX(indexed_at) FROM idx.files"))
         return {

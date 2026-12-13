@@ -15,6 +15,12 @@ GROUPS = ("language", "subproject", "folder", "file")
 TOP = 10  # largest files and functions listed
 
 
+def shown_lang(lang: str, path: str) -> str:
+    """The language a person sees: a ``.c`` file is read by the C++ adapter and stored as ``cpp`` (ADR-74),
+    but it is C."""
+    return "c" if lang == "cpp" and path.endswith(".c") else lang
+
+
 def _under(path: str, prefix: str) -> bool:
     return not prefix or path == prefix or path.startswith(prefix + "/")
 
@@ -63,7 +69,7 @@ def project_stats(
 
     def key(r: FileStatRow) -> str:
         if group_by == "language":
-            return r.lang
+            return shown_lang(r.lang, r.path)
         if group_by == "subproject":
             return r.subproject or ""
         if group_by == "file":
@@ -77,7 +83,7 @@ def project_stats(
     for k, members in grouped.items():
         langs: Counter[str] = Counter()
         for r in members:
-            langs[r.lang] += r.code
+            langs[shown_lang(r.lang, r.path)] += r.code
         groups.append(
             {
                 "key": k,
@@ -91,7 +97,7 @@ def project_stats(
     total = _totals(shown)
     by_lang: dict[str, list[FileStatRow]] = {}
     for r in shown:
-        by_lang.setdefault(r.lang, []).append(r)
+        by_lang.setdefault(shown_lang(r.lang, r.path), []).append(r)
     languages: list[dict[str, Any]] = [
         {
             "lang": lang,
@@ -120,7 +126,7 @@ def project_stats(
         "groups": groups[:limit],
         "truncated": len(groups) > limit,
         "symbol_kinds": dict(sorted(kinds.items())),
-        "largest_files": [{"path": r.path, "lang": r.lang, "code": r.code} for r in largest],
+        "largest_files": [{"path": r.path, "lang": shown_lang(r.lang, r.path), "code": r.code} for r in largest],
         "largest_functions": [
             {
                 "id": s.id,
