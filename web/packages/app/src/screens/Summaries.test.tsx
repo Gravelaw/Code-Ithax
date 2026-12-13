@@ -40,7 +40,20 @@ type Seen = { method: string; url: URL; body: unknown };
 
 /** A server holding summaries in memory; `conflict` makes accepts without force answer 409. */
 /** `decided` makes the first accept find the summary discarded meanwhile (409, no longer a draft). */
-function setup(start: Summary[], path = "/summaries", opts: { conflict?: boolean; decided?: boolean } = {}) {
+const LLM = { route: "api_key", model: "claude-x", provider: "anthropic", key_stored: true, cli: "codeithax llm set" };
+
+/** `llm` is the model setting (none by default); `write` answers a summary start: a job that saves a draft
+ * of the folder, one that is stopped first, or the server's refusal. */
+function setup(
+  start: Summary[],
+  path = "/summaries",
+  opts: {
+    conflict?: boolean;
+    decided?: boolean;
+    llm?: Record<string, unknown>;
+    write?: "draft" | "stopped" | "refused";
+  } = {},
+) {
   const items = [...start];
   const seen: Seen[] = [];
   const sockets: FakeSocket[] = [];
@@ -58,6 +71,19 @@ function setup(start: Summary[], path = "/summaries", opts: { conflict?: boolean
     if (p === "/api/v1/hello") return json(200, { version: "0.1.0" });
     if (p === "/api/v1/ws") return json(200, [{ id: "w1", name: "shapes", root: "/s", watch: "off" }]);
     if (p === "/api/v1/ws/w1/approvals") return json(200, { items: [] });
+    if (p === "/api/v1/llm") return json(200, opts.llm ?? { route: null, cli: "codeithax llm set" });
+    if (p === "/api/v1/ws/w1/summaries" && req.method === "POST") {
+      if (opts.write === "refused")
+        return json(422, { status: 422, code: "unsupported", detail: "no API key is stored: run `codeithax llm key`" });
+      return json(202, { job_id: "job1" });
+    }
+    if (p === "/api/v1/ws/w1/jobs/job1") {
+      const folder = (seen.find((x) => x.method === "POST")?.body as { path: string } | undefined)?.path ?? "";
+      if (opts.write === "stopped") return json(200, { id: "job1", state: "done", result: { path: folder } });
+      if (!items.some((x) => x.id === "s9"))
+        items.push(summary("s9", { path: folder, doc_path: `${folder}/README.md`, author: "you", route: "api_key" }));
+      return json(200, { id: "job1", state: "done", result: { path: folder, summary_id: "s9", model: "m1" } });
+    }
     if (p === "/api/v1/ws/w1/summaries") {
       const status = url.searchParams.get("status");
       const list = items.filter((s) => !status || s.status === status);
@@ -74,12 +100,15 @@ function setup(start: Summary[], path = "/summaries", opts: { conflict?: boolean
           items[i] = { ...s, status: "discarded", decided_at: "2026-12-13T07:04:00Z", doc_changed: false };
           return json(409, { status: 409, code: "conflict", detail: `summary ${s.id} is no longer a draft` });
         }
-        if (opts.conflict && !b.force)
+        if (opts.conflict && !b.force) {
+          // The README changed since the draft was saved: the server says so from now on.
+          items[i] = { ...s, doc_changed: true };
           return json(409, {
             status: 409,
             code: "conflict",
             detail: `${s.doc_path} changed since this draft was saved`,
           });
+        }
         const written = b.markdown ?? s.markdown ?? "";
         items[i] = { ...s, status: "accepted", decided_at: "2026-12-13T07:05:00Z", markdown: written, doc: written };
       } else if (m[2] === "discard") {
@@ -188,6 +217,19 @@ describe("Summaries screen (DOC-03, DOC-05)", () => {
     expect(within(review).queryByRole("alert")).toBeNull();
   });
 
+  it("offers to replace the README once the re-read summary says it changed after loading", async () => {
+    const user = userEvent.setup();
+    const { posts } = setup([summary("s1")], "/summaries?summary=s1", { conflict: true });
+    const review = await screen.findByRole("region", { name: "Summary of app/geo" });
+    expect(within(review).queryByRole("status")).toBeNull();
+    await user.click(within(review).getByRole("button", { name: "Accept" }));
+    const alert = await within(review).findByRole("alert");
+    const replace = await within(alert).findByRole("button", { name: "Replace it anyway" });
+    expect(within(review).getByRole("status").textContent).toMatch(/^app\/geo\/README\.md changed after this draft/);
+    await user.click(replace);
+    await waitFor(() => expect(posts().at(-1)?.body).toEqual({ force: true }));
+  });
+
   it("offers no replace when the draft was decided meanwhile", async () => {
     const user = userEvent.setup();
     const { posts } = setup([summary("s1", { doc_changed: true })], "/summaries?summary=s1", { decided: true });
@@ -218,6 +260,56 @@ describe("Summaries screen (DOC-03, DOC-05)", () => {
     sockets[0]?.emit({ seq: 1, type: "summary.updated", workspace: "w1", data: { summaries: ["s9"] } });
     expect(await screen.findByRole("button", { name: "app/io" })).toBeTruthy();
     expect(seen.length).toBeGreaterThan(asked);
+  });
+
+  it("says how to set up a model when none writes summaries, or its key is missing (DOC-01)", async () => {
+    setup([]);
+    const write = await screen.findByRole("region", { name: "Write a summary" });
+    expect(write.textContent).toContain("No model is set up to write summaries. Run codeithax llm set in a terminal");
+    expect(within(write).queryByRole("button", { name: /^Write with/ })).toBeNull();
+    cleanup();
+    setup([], "/summaries", { llm: { ...LLM, key_stored: false } });
+    const again = await screen.findByRole("region", { name: "Write a summary" });
+    expect(again.textContent).toContain("No API key is stored for the model that writes summaries.");
+    expect(again.textContent).toContain("codeithax llm key --provider anthropic");
+  });
+
+  it("writes a folder's summary with the model, says where it goes, and opens the draft (DOC-01, DOC-04)", async () => {
+    const user = userEvent.setup();
+    const { posts, history } = setup([], "/summaries", { llm: LLM, write: "draft" });
+    const write = await screen.findByRole("region", { name: "Write a summary" });
+    expect(write.textContent).toContain("and its current README to Anthropic's API.");
+    await user.type(within(write).getByRole("textbox", { name: "Folder" }), "app/geo");
+    await user.click(within(write).getByRole("button", { name: "Write with claude-x" }));
+    await waitFor(() => expect(history.location.search).toBe("?summary=s9"));
+    expect(posts()[0]?.url.pathname).toBe("/api/v1/ws/w1/summaries");
+    expect(posts()[0]?.body).toEqual({ path: "app/geo" });
+    expect(await screen.findByRole("region", { name: "Summary of app/geo" })).toBeTruthy();
+    // The new draft is in the list too.
+    const table = await screen.findByRole("table", { name: "Summaries" });
+    expect(within(table).getByRole("button", { name: "app/geo" })).toBeTruthy();
+  });
+
+  it("says when writing was refused or stopped before a draft", async () => {
+    const user = userEvent.setup();
+    setup([], "/summaries", {
+      llm: { ...LLM, route: "local", base_url: "http://127.0.0.1:11434/v1" },
+      write: "refused",
+    });
+    const write = await screen.findByRole("region", { name: "Write a summary" });
+    expect(write.textContent).toContain("to the local model at http://127.0.0.1:11434/v1.");
+    await user.click(within(write).getByRole("button", { name: "Write with claude-x" }));
+    expect((await within(write).findByRole("alert")).textContent).toBe(
+      "Could not start the summary. no API key is stored: run `codeithax llm key`",
+    );
+    cleanup();
+    const { history } = setup([], "/summaries", { llm: LLM, write: "stopped" });
+    const stopped = await screen.findByRole("region", { name: "Write a summary" });
+    await user.click(within(stopped).getByRole("button", { name: "Write with claude-x" }));
+    expect((await within(stopped).findByRole("status")).textContent).toBe(
+      "The summary was stopped before a draft was saved.",
+    );
+    expect(history.location.search).toBe("");
   });
 
   it("says when a summary is gone, and when there is no README yet", async () => {

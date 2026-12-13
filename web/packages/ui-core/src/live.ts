@@ -50,6 +50,9 @@ export function useLiveJob(workspace: string, type: string): Job | undefined {
 const VERB: Record<string, string> = {
   index: "Indexing",
   precise: "Checking calls with Jedi",
+  lsp: "Checking calls with a language server",
+  scip: "Checking calls with SCIP indexers",
+  summary: "Writing a summary",
   "tests.discover": "Finding tests",
   "tests.run": "Running tests",
   "tests.coverage": "Measuring coverage",
@@ -230,6 +233,7 @@ export function applyEvent(
     if (!id || !ws) return;
     for (const t of touchedSince) t.add(id);
     const unknown = !ENDED.has(ev.type) && !d.type && !useLive.getState().jobs[id];
+    const type = d.type ? String(d.type) : (useLive.getState().jobs[id]?.type ?? "");
     useLive.setState((s) => {
       const jobs = { ...s.jobs };
       if (ENDED.has(ev.type)) delete jobs[id];
@@ -278,8 +282,18 @@ export function applyEvent(
         "jobs",
       ])
         void client.invalidateQueries({ queryKey: [key] });
+    // A precise check confirms, disputes or rebinds edges: every view of edges reads again, wherever
+    // the check was started and whether or not the view that started it is still open (IDX-07).
+    if (ENDED.has(ev.type) && EDGE_JOBS.has(type))
+      for (const key of EDGE_KEYS) void client.invalidateQueries({ queryKey: [key, ws] });
+    // A summary job saved a draft to review (DOC-01).
+    if (ENDED.has(ev.type) && type === "summary") void client.invalidateQueries({ queryKey: ["summaries", ws] });
   }
 }
+
+const EDGE_JOBS = new Set(["precise", "scip", "lsp"]);
+/** The queries that read edges: the inspector, References, Call tree, Focus graph and Overview/Project. */
+export const EDGE_KEYS = ["symbol", "references", "calls", "focus", "modules"];
 
 /** Keeps the event stream open while the app is signed in. On connect and on resync the job list
  * is reloaded and old watcher states dropped, since events may have been missed (ADR-19). */
