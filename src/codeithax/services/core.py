@@ -95,9 +95,15 @@ class Services:
         self.watch = watch  # re-index saved files in every open workspace (IDX-06)
         self.precise = precise  # after each index pass, upgrade changed files' Python calls with Jedi (IDX-07)
         self._watchers: dict[str, Watcher] = {}
-        self.lsp = lsp.LspPool()  # language servers kept running between lookups (ADR-72)
+        self.lsp = lsp.LspPool(keep=self._may_run_servers)  # kept running between lookups (ADR-72)
         self._closing = False
         self._retry_lock = threading.Lock()  # one retry of a job at a time, so a job is retried once
+
+    def _may_run_servers(self, wid: str) -> bool:
+        try:
+            return self.workspaces.get(wid).trusted
+        except CodeIthaxError:
+            return False  # closed
 
     def close(self) -> None:
         self._closing = True  # a watcher pass still waiting for the index lock then does nothing
