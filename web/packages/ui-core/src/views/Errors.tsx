@@ -8,6 +8,7 @@ import { useWorkspace } from "../workspace.ts";
 import "./notes/notes.css";
 import { ErrorPath } from "./errors/ErrorPath.tsx";
 import { Hypotheses } from "./errors/Hypotheses.tsx";
+import { errorMeaning } from "./errors/meaning.ts";
 import { type Suspects, useSuspects } from "./errors/suspects.ts";
 
 export type { Suspects };
@@ -41,6 +42,32 @@ const SOURCE: Record<string, string> = {
 
 /** A test's name without its file or framework: "pytest:tests/test_a.py::test_zero" is "test_zero". */
 const testName = (id: string) => id.split("::").pop() ?? id;
+
+/** The line the error was raised on, read from the index: the innermost frame in the project. Nothing
+ * while no frame is in an indexed file. */
+function FailedLine({ ws, frames }: { ws: string; frames: Frame[] }) {
+  const api = useApi();
+  const last = frames.filter((f) => f.path && f.state !== "library").at(-1);
+  const path = last?.path ?? "";
+  const line = last?.line ?? 0;
+  const src = useQuery({
+    queryKey: ["error-line", ws, path, line],
+    enabled: Boolean(ws && path && line > 0),
+    queryFn: async () =>
+      must(
+        (await api.GET("/api/v1/ws/{ws}/source", { params: { path: { ws }, query: { path, start: line, end: line } } }))
+          .data,
+      ),
+  });
+  const text = src.data?.lines[0];
+  if (!last || text === undefined) return null;
+  return (
+    <figure className="cx-error-line" aria-label="The line that failed">
+      <figcaption className="cx-faint">{`Failed at ${path}:${line}${src.data?.stale ? " (the file changed since)" : ""}`}</figcaption>
+      <pre className="cx-mono">{text.trim()}</pre>
+    </figure>
+  );
+}
 
 /** What a frame is: in the project and mapped to a symbol, in a library, or a project file the index lacks. */
 function FrameRow({ frame, onOpen }: { frame: Frame; onOpen: (id: string) => void }) {
@@ -164,6 +191,7 @@ export function ErrorView(props: {
         <span className="cx-tag">{e.error_type ?? "Error"}</span> <span className="cx-mono">{e.message ?? ""}</span>
       </p>
       {e.causes.length > 0 && <p className="cx-faint">{`Caused by ${e.causes.join(", then ")}`}</p>}
+      <FailedLine ws={ws} frames={e.frames} />
       {e.test_id && (
         <p className="cx-faint">
           {"Raised in the failing test "}
@@ -243,6 +271,7 @@ function ErrorHeadline({ ws, id }: { ws: string; id: string }) {
     <header className="cx-errors-head">
       <span className="cx-tag">{e.error_type ?? "Error"}</span>
       <h2 className="cx-mono">{e.message || "(no message)"}</h2>
+      {errorMeaning(e.error_type, e.lang) && <p>{errorMeaning(e.error_type, e.lang)}</p>}
       <p className="cx-faint">
         {e.count === 1 ? "Seen once" : `Seen ${e.count} times`}, last <When iso={e.last_seen} />
         {e.test_id ? ` · in ${testName(e.test_id)}` : ""}

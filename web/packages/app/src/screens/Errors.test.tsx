@@ -212,6 +212,16 @@ function app(
     if (p === "/api/v1/hello") return json(200, { version: "0.1.0" });
     if (p === "/api/v1/ws") return json(200, workspaces);
     if (p === "/api/v1/ws/w2/errors") return json(200, { items: [], total: 0 });
+    if (p === "/api/v1/ws/w1/source" && url.searchParams.get("path") === "gen/out.py")
+      return json(200, {
+        path: "gen/out.py",
+        lang: "py",
+        start_line: 2,
+        end_line: 2,
+        total_lines: 4,
+        lines: ["    return 1 / 0"],
+        stale: false,
+      });
     if (p === "/api/v1/llm" && opts.llmFails) return json(500, { status: 500, detail: "keyring locked" });
     if (p === "/api/v1/llm") return json(200, opts.llm ?? { route: null, cli: "codeithax llm set" });
     let hypotheses = opts.hypotheses ?? [];
@@ -528,6 +538,12 @@ describe("errors", () => {
     ]);
     expect(within(inspector).getByText("2 of 4 frames mapped to symbols, outermost first.")).toBeTruthy();
     expect(within(inspector).getByText("Caused by KeyError")).toBeTruthy();
+    // The line it failed on: the innermost frame in the project, read from the index.
+    const failed = await within(inspector).findByRole("figure", { name: "The line that failed" });
+    expect(failed.textContent).toBe("Failed at gen/out.py:2return 1 / 0");
+    expect(seen.find((x) => x.url.pathname === "/api/v1/ws/w1/source")?.url.searchParams.get("start")).toBe("2");
+    // A common Python error says what it means, for someone new to the language.
+    expect(screen.getByText("A number was divided by zero.")).toBeTruthy();
     const seenLine = within(inspector).getByText(
       (_, el) =>
         /^Seen 4 times, last .* ago, first .* ago · Python · pasted$/.test(el?.textContent ?? "") &&

@@ -60,7 +60,7 @@ const note = (id: string, body: string, anchor: string, block_lines: number[] | 
   block_lines,
 });
 
-function setup(path: string, symbolStatus = 200, stale = false) {
+function setup(path: string, symbolStatus = 200, stale = false, isTest = false) {
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
     const [status, body] = ((): [number, unknown] => {
@@ -70,7 +70,9 @@ function setup(path: string, symbolStatus = 200, stale = false) {
         case "/api/v1/ws":
           return [200, [{ id: "w1", name: "billing", root: "/b", watch: "off", counts: {}, trusted: true }]];
         case "/api/v1/ws/w1/symbol":
-          return symbolStatus === 200 ? [200, SYMBOL] : [symbolStatus, { status: symbolStatus, title: "Not found" }];
+          return symbolStatus === 200
+            ? [200, { ...SYMBOL, is_test: isTest }]
+            : [symbolStatus, { status: symbolStatus, title: "Not found" }];
         case "/api/v1/ws/w1/source":
           return [
             200,
@@ -156,6 +158,12 @@ function setup(path: string, symbolStatus = 200, stale = false) {
 afterEach(cleanup);
 
 describe("Reading mode", () => {
+  it("calls a test a test instead of counting the tests linked to it", async () => {
+    setup(`/read?symbol=${encodeURIComponent(ID)}`, 200, false, true);
+    const page = await screen.findByRole("article", { name: "Reading compute_total" });
+    expect(within(page).getByText("Function · 1 caller · a test")).toBeTruthy();
+  });
+
   it("shows one symbol with nothing else: meta, name, summary, code with coverage marks and notes beside their lines", async () => {
     setup(`/read?symbol=${encodeURIComponent(ID)}`);
     const page = await screen.findByRole("article", { name: "Reading compute_total" });

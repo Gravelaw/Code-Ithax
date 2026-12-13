@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { must, useApi } from "../../api.tsx";
 import { type Edge, KIND_TAG } from "../../model.ts";
+import { noTestsText, useTestsFound } from "../testsFound.ts";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
 import { disputedParam, type Filters, passes, showsSymbol } from "./FocusFilters.tsx";
 
@@ -122,6 +123,7 @@ export function CallCards({
     queryFn: async () =>
       must((await api.GET("/api/v1/ws/{ws}/symbol", { params: { path: { ws }, query: { id, ...disputed } } })).data),
   });
+  const found = useTestsFound(ws);
   if (detail.isError) return <p className="cx-empty">Could not load this symbol. {detail.error.message}</p>;
   const s = detail.data;
   if (!s) return <p className="cx-faint">Loading.</p>;
@@ -152,7 +154,12 @@ export function CallCards({
             {s.signature && <span className="cx-mono cx-callcard-call">{s.signature}</span>}
           </div>
           <CardList label="Reads" edges={reads} empty="It reads no constant or variable." onSelect={onSelect} />
-          <CardList label="Covered by" edges={tests} empty="No test is linked to it." onSelect={onSelect} />
+          <CardList
+            label="Covered by"
+            edges={tests}
+            empty={noTestsText(s.is_test, found, "No test is linked to it.")}
+            onSelect={onSelect}
+          />
         </div>
         <CardList
           label="Calls"
