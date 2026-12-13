@@ -160,3 +160,35 @@ def test_a_call_a_parameter_hides_is_no_use_of_a_function_of_that_name(tmp_path:
     wid = _index(services, root)
     unused = sorted(i["qualname"] for i in services.project_health(wid, limit=100)["unused"]["items"])
     assert unused == ["key"]
+
+
+def test_unused_functions_walks_bases_by_index_never_by_a_scan(tmp_path: Path, services: Services) -> None:
+    """On NumPy the inherited-member check ran 70 s: the planner built an automatic index on every edge
+    for each method, and matched members by name (thousands of ``__init__``) before their class. The walk
+    goes from each base to its own edges (edges by src) and to its own members (symbols by parent)."""
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "m.py").write_text(
+        "class A:\n    def run(self):\n        return 1\n\n\nclass B(A):\n    def run(self):\n        return 2\n\n\n"
+        "class C(B):\n    def run(self):\n        return 3\n"
+    )
+    wid = _index(services, root)
+    store = services.workspaces.get(wid).store
+    seen: list[tuple[str, tuple[object, ...]]] = []
+    read = store._read
+
+    def spy(sql: str, params: object = ()) -> object:
+        seen.append((sql, tuple(params)))  # type: ignore[arg-type]
+        return read(sql, params)  # type: ignore[arg-type]
+
+    store._read = spy  # type: ignore[method-assign]
+    try:
+        unused = store.unused_functions("")
+    finally:
+        del store._read
+    # B.run and C.run override a member of a base (A.run through B for C); nothing calls A.run
+    assert [s.qualname for s in unused] == ["A.run"]
+    sql, params = seen[0]
+    plan = " | ".join(str(r[3]) for r in store._reader.execute("EXPLAIN QUERY PLAN " + sql, params))
+    assert "AUTOMATIC" not in plan, plan
+    assert "symbols_parent" in plan, plan

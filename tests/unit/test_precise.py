@@ -638,3 +638,32 @@ async def test_include_disputed_travels_over_rest_and_both_mcp_backends(tmp_path
             mods = await tool(mcp, "module_graph", {"workspace": wid, "level": "file", "include_disputed": on})
             assert [e["disputed"] for e in mods["edges"] if e["kind"] == "calls"] == [1 if on else 0]  # type: ignore[union-attr]
     await remote.client.aclose()
+
+
+def test_an_upgrade_a_stopped_server_cut_off_runs_again_after_the_next_whole_pass(tmp_path: Path) -> None:
+    """The index pass on reopening writes no file that did not change, so it queues no upgrade: the files
+    the stopped job never reached would keep unchecked calls until they changed."""
+    root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": USER})
+    first = Services(workers=2, precise=True)
+    try:
+        wid = str(first.open_workspace(root)["id"])
+        ws = first.workspaces.get(wid)
+        index_workspace(root, ws.store)
+        ws.store.create_job("cut-off", "precise", {}, "system")
+        ws.store.update_job("cut-off", state="running")
+    finally:
+        first.close()
+    services = Services(workers=2, precise=True)
+    try:
+        wid = str(services.open_workspace(root)["id"])
+        ws = services.workspaces.get(wid)
+        services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+        assert ws.precise_job is not None  # nothing changed, yet the upgrade runs again
+        services.jobs.wait(ws.precise_job, timeout=60)
+        assert (GO, ENGINE_START, "high") in _calls(ws.store)
+        # once it finished, a pass that writes nothing queues nothing
+        ws.precise_job = None
+        services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+        assert ws.precise_job is None
+    finally:
+        services.close()
