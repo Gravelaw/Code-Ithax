@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import hashlib
 import json
 import re
@@ -375,6 +376,9 @@ def _peers(stored: Any) -> dict[str, bytes | None]:
 # Type stubs: they describe code that lives elsewhere.
 # languages whose calls may reach each other's names, as the name tier binds them
 _LANG_FAMILY: dict[str, tuple[str, ...]] = {"js": ("js", "ts"), "ts": ("js", "ts")}
+# Python's built-in names: a bare, unbound call to one (``len(x)``, ``range(3)``) is a call into Python
+# itself, never a gap in the project's graph, so the unfollowed counts leave it out.
+PY_BUILTINS: frozenset[str] = frozenset(n for n in dir(builtins) if not n.startswith("_"))
 _STUB_FILE = "(fp.s GLOB '*.pyi' OR fp.s GLOB '*.d.ts' OR fp.s GLOB '*.d.[mc]ts')"
 # A collision suffix at the end of the qualified name (`mean~2`): in a stub, an extra overload.
 _OVERLOAD_SUFFIX = "(q.s GLOB '*~[0-9]' OR q.s GLOB '*~[0-9][0-9]' OR q.s GLOB '*~[0-9][0-9][0-9]')"
@@ -2202,6 +2206,11 @@ class Store:
         )
         return _first(found) is not None
 
+    def newest_job(self, job_type: str) -> JobRow | None:
+        """The job of ``job_type`` created last, whatever its state."""
+        rows = self._read("SELECT * FROM jobs WHERE type=? ORDER BY created_at DESC, rowid DESC LIMIT 1", (job_type,))
+        return self._job(rows[0]) if rows else None
+
     def last_job(self, job_type: str, state: str = "done") -> JobRow | None:
         rows = self._read(
             "SELECT * FROM jobs WHERE type=? AND state=? ORDER BY finished_at DESC LIMIT 1", (job_type, state)
@@ -2328,10 +2337,10 @@ class Store:
                            SELECT e.dst FROM idx.edges e
                            WHERE e.src = sy.parent_sid AND e.kind = {int(EdgeKind.INHERITS)} AND e.state = 0
                            UNION
-                           SELECT e.dst FROM idx.edges e JOIN base ON e.src = base.sid
+                           SELECT e.dst FROM base CROSS JOIN idx.edges e ON e.src = base.sid
                            WHERE e.kind = {int(EdgeKind.INHERITS)} AND e.state = 0)
-                       SELECT 1 FROM base JOIN idx.symbols m ON m.parent_sid = base.sid
-                       WHERE m.name_sid = sy.name_sid))
+                       SELECT 1 FROM base CROSS JOIN idx.symbols m INDEXED BY symbols_parent
+                       ON m.parent_sid = base.sid WHERE m.name_sid = sy.name_sid))
                    AND NOT EXISTS (SELECT 1 FROM idx.refs r WHERE r.name_sid = sy.name_sid AND r.dst IS NULL
                                    AND r.how IS NOT 'hidden')
                    AND NOT (f.lang = 'cpp' AND EXISTS (
@@ -3187,7 +3196,7 @@ class Store:
         ``(calls_in, calls_out)``. ``calls_in`` counts unbound calls anywhere in the symbols' languages
         whose name is one of theirs (some of them may call these symbols); ``calls_out`` counts the
         unbound calls the symbols make. A call to a library, or through a local binding, is not counted:
-        it was followed as far as the project goes."""
+        it was followed as far as the project goes; nor is a bare Python call to a built-in (``len(x)``)."""
         if not symbol_ids:
             return 0, 0
         mine = list(
@@ -3203,6 +3212,12 @@ class Store:
         for _sid, name, lang in mine:
             langs.setdefault(int(name), set()).update(_LANG_FAMILY.get(str(lang), (str(lang),)))
         unbound = "r.kind=? AND r.dst IS NULL AND r.how IS NULL"
+        # a bare call in Python to a built-in name went to Python, not to an unknown part of the project
+        builtin = (
+            "NOT (f.lang='py' AND r.qualifier IS NULL AND r.name_sid IN "
+            "(SELECT id FROM idx.strs WHERE s IN (SELECT value FROM json_each(?))))"
+        )
+        names = json.dumps(sorted(PY_BUILTINS))
         # both counts start from the symbols' own index entries, so their cost follows the names and
         # symbols asked about, not the number of unresolved refs in the whole index
         calls_in = sum(
@@ -3211,17 +3226,17 @@ class Store:
                 f"""SELECT r.name_sid, f.lang, COUNT(*) FROM idx.refs r INDEXED BY refs_name
                     JOIN idx.files f ON f.id=r.file_id
                     WHERE r.name_sid IN (SELECT value FROM json_each(?)) AND {unbound}
-                      AND f.is_generated=0
+                      AND f.is_generated=0 AND {builtin}
                     GROUP BY r.name_sid, f.lang""",
-                (json.dumps(sorted(langs)), int(EdgeKind.CALLS)),
+                (json.dumps(sorted(langs)), int(EdgeKind.CALLS), names),
             )
             if str(lang) in langs.get(int(name), ())
         )
         row = _first(
             self._read(
-                f"""SELECT COUNT(*) FROM idx.refs r INDEXED BY refs_src
-                    WHERE r.src IN (SELECT value FROM json_each(?)) AND {unbound}""",
-                (json.dumps(sorted({int(m[0]) for m in mine})), int(EdgeKind.CALLS)),
+                f"""SELECT COUNT(*) FROM idx.refs r INDEXED BY refs_src JOIN idx.files f ON f.id=r.file_id
+                    WHERE r.src IN (SELECT value FROM json_each(?)) AND {unbound} AND {builtin}""",
+                (json.dumps(sorted({int(m[0]) for m in mine})), int(EdgeKind.CALLS), names),
             )
         )
         return calls_in, (int(row[0]) if row else 0)
