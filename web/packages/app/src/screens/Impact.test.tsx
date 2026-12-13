@@ -79,7 +79,7 @@ const RESULT: ImpactResult = {
 
 type Seen = { url: URL; method: string; body: unknown };
 
-function app(path: string, opts: { result?: ImpactResult; status?: number } = {}) {
+function app(path: string, opts: { result?: ImpactResult; status?: number; testsFound?: number } = {}) {
   const seen: Seen[] = [];
   const workspaces = [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
   const fetch = (async (req: Request) => {
@@ -99,6 +99,8 @@ function app(path: string, opts: { result?: ImpactResult; status?: number } = {}
       return json(200, opts.result ?? RESULT);
     }
     if (p === "/api/v1/ws/w1/tests/run") return json(202, { job_id: "j1" });
+    if (p === "/api/v1/ws/w1/tests" && opts.testsFound !== undefined)
+      return json(200, { total: opts.testsFound, offset: 0, items: [] });
     if (p === "/api/v1/ws/w1/jobs/j1")
       return json(200, { id: "j1", type: "tests.run", state: "done", progress: 1, result: {} });
     return json(404, { status: 404 });
@@ -147,14 +149,14 @@ describe("impact", () => {
     ).toEqual(["function area app/area.py:3", "perimeter py:app/area.py:perimeter removed"]);
     expect(screen.getByText("Merge diffs not read, so not followed: vendor/lib.py.")).toBeTruthy();
     expect(rows("Callers")).toEqual([
-      "function total_area app/area.py · 1 call from area",
-      "function main main.py · 2 calls from area",
+      "function total_area app/area.py · calls area directly",
+      "function main main.py · 2 calls away from area",
     ]);
     // Two routes on one view are two rows, told apart by their route.
     expect(rows("Entry points")).toEqual([
-      "main shapes · 2 calls from area",
-      "list_shapes GET /shapes · 2 calls from area",
-      "list_shapes GET /all · 2 calls from area",
+      "main shapes · 2 calls away from area",
+      "list_shapes GET /shapes · 2 calls away from area",
+      "list_shapes GET /all · 2 calls away from area",
     ]);
     expect(rows("Tests to run")).toEqual([
       "Run these 2",
@@ -205,6 +207,25 @@ describe("impact", () => {
     await user.click(screen.getByRole("button", { name: "Paste a diff instead" }));
     await waitFor(() => expect(history.location.search).toBe(""));
     expect(await screen.findByRole("textbox", { name: "Diff" })).toBeTruthy();
+  });
+
+  it("says no test has been found yet, rather than that none is linked, while the folder has none", async () => {
+    const none: ImpactResult = {
+      changed: [{ id: "py:app/area.py:area", name: "area", path: "app/area.py", kind: "function", lines: [] }],
+      unindexed: [],
+      unread: [],
+      removed: [],
+      affected: [],
+      flows: [],
+      tests: [],
+      truncated: false,
+      unfollowed: 0,
+    };
+    app("/impact?symbol=py%3Aapp%2Farea.py%3Aarea", { result: none, testsFound: 0 });
+    expect(
+      await screen.findByText("No tests found in this folder yet. Find tests on the Tests screen to link them."),
+    ).toBeTruthy();
+    expect(screen.queryByText("No test is linked to this change or its callers.")).toBeNull();
   });
 
   it("says callers may be missing when calls named like the change could not be followed", async () => {

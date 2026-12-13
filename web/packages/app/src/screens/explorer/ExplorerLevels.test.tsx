@@ -41,7 +41,8 @@ const CALLEES = [
   edge("TAX_RATES", "billing/tax.py", "reads", 124, null),
 ];
 
-function setup(path: string) {
+// isTest: the symbol is a test, and nothing links a test to it; testsFound: what GET /tests totals.
+function setup(path: string, opts: { isTest?: boolean; testsFound?: number } = {}) {
   const requests: URL[] = [];
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
@@ -67,9 +68,12 @@ function setup(path: string) {
               signature: "def compute_total(invoice, *, region)",
               docstring: null,
               parent_id: null,
-              is_test: false,
+              is_test: Boolean(opts.isTest),
               children: [],
-              callers: CALLERS,
+              callers:
+                opts.isTest || opts.testsFound === 0
+                  ? CALLERS.filter((e) => e.kind !== "tests" && e.kind !== "covers")
+                  : CALLERS,
               callees: CALLEES,
               unfollowed: { calls_in: 106, calls_out: 0 },
             },
@@ -103,6 +107,9 @@ function setup(path: string) {
               truncated: false,
             },
           ];
+        case "/api/v1/ws/w1/tests":
+          if (opts.testsFound === undefined) return [404, { status: 404 }];
+          return [200, { total: opts.testsFound, offset: 0, items: [] }];
         case "/api/v1/ws/w1/source":
           return [
             200,
@@ -233,6 +240,23 @@ describe("Explorer zoom levels", () => {
     await user.click(within(calls).getByRole("button", { name: /apply_discount/ }));
     await waitFor(() => expect(history.location.search).toContain("apply_discount"));
     expect(screen.getByRole("region", { name: "Function level" })).toBeTruthy();
+  });
+
+  it("says a test is a test, and that no test was found yet, rather than that none is linked", async () => {
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { isTest: true, testsFound: 3 });
+    let level = await screen.findByRole("region", { name: "Function level" });
+    expect(
+      within(within(level).getByRole("region", { name: "Covered by · 0" })).getByText("It is a test itself."),
+    ).toBeTruthy();
+    cleanup();
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { testsFound: 0 });
+    level = await screen.findByRole("region", { name: "Function level" });
+    const covered = within(level).getByRole("region", { name: "Covered by · 0" });
+    expect(
+      await within(covered).findByText(
+        "No tests found in this folder yet. Find tests on the Tests screen to link them.",
+      ),
+    ).toBeTruthy();
   });
 
   it("steps out to File and Project with the − key, and back in with +", async () => {

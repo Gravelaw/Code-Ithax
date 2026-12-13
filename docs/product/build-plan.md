@@ -315,11 +315,11 @@ frontend lane, which keeps the screens it is changing)
 **Journeys lane** (owner, 2026-12-13: walk a maintainer taking over NumPy and a person learning to code
 through the app, then fix what they hit)
 
-1. This PR: Health took 70 s on NumPy, and its query held the workspace's reader, so every other
+1. Done (#305): Health took 70 s on NumPy, and its query held the workspace's reader, so every other
    screen stalled behind it (the inherited-member check now walks bases by index); a bare Python call to
    a built-in (`len`, `range`) no longer counts as a call the index could not follow; a Jedi upgrade cut
    off by a server that stopped runs again after the next whole pass (STATS-07, VIEW-02, IDX-07).
-2. Next (web): a test function says it is a test instead of "No test is linked to it"; while no test
+2. This PR (web): a test function says it is a test instead of "No test is linked to it"; while no test
    has been found in the folder, "Covered by", Impact's tests and the Errors suspects say so and how to
    find them; Impact names a caller's distance plainly ("calls it directly", "2 calls away"); Errors shows
    the failing line's code and a one-line meaning of common Python exceptions (VIEW-05, ADPT-03, TRACE-02).
