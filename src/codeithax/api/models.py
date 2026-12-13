@@ -736,6 +736,20 @@ class SummaryOut(BaseModel):
     doc_changed: bool | None = None  # on GET /summaries/{id}: a draft's doc changed since it was saved
 
 
+class SummaryJobOut(BaseModel):
+    job_id: str  # a `summary` job; its result's summary_id names the draft
+
+
+class LlmOut(BaseModel):
+    route: Literal["api_key", "local"] | None  # None: no LLM set up
+    model: str | None = None
+    provider: Literal["anthropic", "openai"] | None = None
+    base_url: str | None = None
+    max_tokens: int | None = None
+    key_stored: bool | None = None  # api_key: whether the keychain holds the provider's key
+    cli: str  # the command that sets it
+
+
 class SummariesOut(BaseModel):
     items: list[SummaryOut]
 

@@ -13,7 +13,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, ClassVar
 
 from codeithax import API_VERSION, __version__
-from codeithax.core import build_config, editor_config, ws_settings
+from codeithax.core import build_config, editor_config, llm_config, ws_settings
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.events import EventBus
 from codeithax.core.ids import LANGS, SymbolId, SymbolIdError
@@ -25,6 +25,7 @@ from codeithax.index.indexer import IndexReport, default_adapters, index_workspa
 from codeithax.index.upgrade import UpgradeReport, upgrade_calls, upgrade_with_lsp, upgrade_with_scip
 from codeithax.index.watcher import Watcher
 from codeithax.lang.notebook import NOTEBOOK_MAX_BYTES, source_text
+from codeithax.llm import client as llm_client
 from codeithax.precise import lsp
 from codeithax.precise.jedi_upgrade import close_helper, safe_for
 from codeithax.precise.scip_run import ScipMissing, ScipRun, run_indexer
@@ -1513,6 +1514,47 @@ class Services:
         done = summaries.discard(ws, summary_id)
         self.bus.publish("summary.updated", ws.id, summaries=[summary_id])
         return done
+
+    @staticmethod
+    def llm_setting() -> dict[str, Any]:
+        """The LLM route summaries use, without the key (ADR-75)."""
+        return llm_config.describe()
+
+    def start_summary(self, wid: str, path: str = "", started_by: str = "user") -> dict[str, Any]:
+        """Write a summary of a folder (or the project) with the LLM the user set up, as a ``summary`` job
+        (DOC-01, DOC-04, DOC-07; ADR-75). Code leaves the machine only here, on the user's request, and
+        only to the route set with ``codeithax llm``. The result is a draft for review, never a file."""
+        if started_by not in {"user", "agent"}:
+            raise CodeIthaxError("bad_request", "started_by must be user or agent")
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            folder = summaries.scope(ws, path)
+        summaries.check_doc(ws, folder)
+        cfg = llm_config.load()
+        if cfg is None:
+            raise CodeIthaxError("unsupported", "no LLM is set up: run `codeithax llm set` first")
+        key = llm_config.get_key(str(cfg.provider)) if cfg.route == "api_key" else None
+        if cfg.route == "api_key" and not key:
+            raise CodeIthaxError("unsupported", f"no API key is stored: run `codeithax llm key {cfg.provider}`")
+
+        def run(ctx: JobContext) -> dict[str, Any]:
+            with ws.store.snapshot():
+                context = summaries.context(ws, folder)
+            system, user = summaries.prompt(context)
+            ctx.progress(0.0, f"asking {cfg.model}")
+            try:
+                answer = llm_client.complete(cfg, key, system, user, ctx.cancelled)
+            except llm_client.LlmCancelled:
+                return {"path": folder}
+            except llm_client.LlmError as e:
+                raise JobFailed(f"the model failed: {e}", "environment") from e
+            author = f"{cfg.provider or 'local'}:{cfg.model}"
+            draft = summaries.save(ws, folder, summaries.unwrap(answer)[: summaries.MAX_MARKDOWN], author, cfg.route)
+            self.bus.publish("summary.updated", ws.id, summaries=[draft["id"]])
+            return {"path": folder, "summary_id": draft["id"], "model": cfg.model, "route": cfg.route}
+
+        meta = {"path": folder}
+        return {"job_id": self.jobs.submit(ws.id, ws.store, "summary", run, meta, started_by, exclusive=False)}
 
     def agent_save_summary(
         self, wid: str, path: str, markdown: str, approval_id: str | None = None, client: str = "mcp"

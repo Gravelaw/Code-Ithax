@@ -2801,3 +2801,42 @@ an object handed to a framework (a test reporter's `onTestResult`).
   unused), writing anywhere but `README.md`, source excerpts in the context (the provider adapter
   chooses what to send, DOC-04), regenerating stale summaries without being asked, and deleting
   summaries over REST.
+
+## ADR-75 Summaries are written by the LLM route set from the CLI, with the API key in the OS keychain
+
+- Status: accepted (2026-12-13). Implements DOC-01, DOC-04 and the API-key and local-model routes of
+  DOC-07 (the Architecture's "LLM features" step 2), on top of ADR-73's context and drafts.
+- Problem: a summary written by Code-Ithax itself sends the project's facts (names, signatures,
+  docstrings, the old README) to a model. Where they go is the user's choice, and holding the
+  server's session token must not be enough to change it. API keys are secrets and must not sit in a
+  settings file, the index or a log. A request can take a minute and must be cancellable.
+- Decision:
+  - The route is set only by `codeithax llm set` (`--route api_key --provider anthropic|openai`, or
+    `--route local --base-url`, with `--model` and `--max-tokens`), in `~/.codeithax/llm.json`, as the
+    editor and build commands are (ADR-30, ADR-36). A hosted provider is chosen by name, never by URL:
+    Anthropic's Messages API or OpenAI's chat completions at their own endpoints. A local model is any
+    OpenAI-compatible server (Ollama, LM Studio, llama.cpp) at an http(s) URL on a loopback address
+    (localhost, 127.0.0.0/8, ::1), without user info; any other URL is refused, and a file edited to
+    hold one is read as no setting. `GET /api/v1/llm` shows the setting and whether a key is stored,
+    never the key; no HTTP route or MCP tool sets either.
+  - `codeithax llm key --provider P` reads the key from standard input (no echo on a terminal) into
+    the OS keychain through `keyring` (MIT; service `codeithax`, user the provider); `--delete`
+    removes it. A machine with no keychain gets `unsupported`, not a fallback file.
+  - `POST /ws/{ws}/summaries` (body `path` only; any other field is refused) starts a `summary` job
+    when a route (and, for `api_key`, a key) is set up, else `unsupported`. The job builds the ADR-73
+    context, sends it as JSON with a fixed instruction to use only its facts (at most 120,000
+    characters: fewer files' outlines first, then without the old README), and saves the answer,
+    without a code fence around it, as a draft (author `<provider or local>:<model>`, route
+    `api_key` or `local`). Nothing is written to the repository. A provider error fails the job with
+    cause `environment` and the provider's message (status and at most 300 characters), never the key.
+  - The request runs on a thread of its own; the job checks for a cancel every 0.2 s and closes the
+    connection, so a cancel ends it at once and saves nothing. The local route is reached directly,
+    never through a proxy from the environment. Timeout: 180 s.
+  - A README.md that is not a file (a folder of that name) is refused with `conflict` when a summary is
+    started or accepted (the PR 285 minor).
+- Consequences: a user with an API key or a local model gets a README draft for any folder with one
+  request, and reviews it as any other draft. Code leaves the machine only on that request, and only
+  to the route the user set. Ruled out, for now: the subscription route (MCP sampling through the
+  connected agent, VS Code's Language Model API), which comes next with its own tool; other hosted
+  providers or custom URLs for them; streaming; a key in an environment variable; sending source
+  excerpts; and redaction of secrets inside docstrings (the context holds no file bodies).
