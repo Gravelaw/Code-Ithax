@@ -2742,3 +2742,15 @@ an object handed to a framework (a test reporter's `onTestResult`).
   workspace-wide query), hover and type information, an MCP tool (the spec's tool list names none),
   sharing a server between workspaces, servers named in settings over HTTP (a command is chosen only
   from the CLI, ADR-71), and a symbol's sites in files other than its own.
+- Addendum (2026-12-13, the PR 278 minors): a client whose reader stopped (a frame it cannot read) no
+  longer counts as alive, so the pool closes it and starts another. The file a server reports
+  diagnostics for is compared by resolved, case-normalised path, so a URI spelled another way still
+  ends the wait. Calls that start at the same place with the same name (`a.get(k).get(j)`) are not
+  asked about, since their names cannot be told apart. A constructor call (`new Foo()`, starting at
+  `new`) and an optional call (`a?.run()`) are placed on their names. The pool's reaper also closes,
+  every 30 s at most, the servers of a workspace that is closed or no longer trusted. clangd, which
+  gets no project index (its background index writes into the project folder), answers a call with
+  the declaration its header gives; an answer on a declaration of the C++ function the call is already
+  bound to (same qualified name and overload tag, ADR-29) confirms that binding to the definition
+  instead of moving it to the header. With this, C++ calls are checked by clangd on demand, and the
+  scip-clang indexer stays left out (ADR-70).

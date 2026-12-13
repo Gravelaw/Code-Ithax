@@ -194,9 +194,10 @@ combined graph and code view in the browser app (ADPT-06, #97).
 19. Done (#264): the PR 259 and PR 261 minors (ADR-70 and ADR-71 addenda) and paging on `GET /notes`
     (a count-only call for the frontend's rail). Next: on-demand LSP lookup.
 20. Done (#271): `covers` on `GET /tests` for the Tests table's Covers column (TEST-02, frontend ask).
-21. In review: on-demand LSP lookup for one symbol (IDX-07, ADR-72: `POST /precise/lsp?id=`, pyright,
-    typescript-language-server, clangd), with the PR 264 and PR 271 minors. Next: C++ through
-    scip-clang, then LLM summaries and error assist.
+21. Done (#278): on-demand LSP lookup for one symbol (IDX-07, ADR-72: `POST /precise/lsp?id=`, pyright,
+    typescript-language-server, clangd), with the PR 264 and PR 271 minors.
+22. In review: the PR 278 minors and clangd's header answers kept on the definitions (ADR-72
+    addendum). Next: LLM summaries, then LLM error assist.
 
 **Phase 5 and 6 lane** (parallel to the others; tasks that need neither Phase 4's block runner nor the ui-core views)
 
@@ -447,7 +448,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] C++ block runner: a generated stub built from the block's own file with its compilation-database flags (ADR-63); linking against the project's built objects and its target's libraries for blocks that call other files (ADR-66); sanitizer reports for crashes (ADR-68)
 
-- [ ] *In progress.* SCIP jobs for Python, TypeScript and C++; edge upgrade and dispute rules. Done: scip-python and scip-typescript as a `scip` job (ADR-70). Open: C++ (scip-clang)
+- [x] SCIP jobs for Python, TypeScript and C++; edge upgrade and dispute rules: scip-python and scip-typescript as a `scip` job (ADR-70); C++ is checked by clangd on demand (ADR-72 addendum), scip-clang left out (ADR-70: binaries for Linux x86_64 and macOS arm64 only)
 
 - [x] On-demand LSP lookup (clangd, pyright, tsserver) for single symbols (ADR-72)
 
