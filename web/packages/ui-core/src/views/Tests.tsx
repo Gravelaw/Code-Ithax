@@ -447,7 +447,7 @@ export function TestsScreen() {
       title="Tests"
       meta={
         tests.data
-          ? `${rows.length} tests · ${count((t) => t.last_status === "passed")} passed · ${count(failing)} failed · ${count((t) => t.last_status == null)} not run`
+          ? `${rows.length} tests · ${count((t) => t.last_status === "passed")} passed · ${counts.failed} failed · ${counts.none} not run${counts.broken ? ` · ${counts.broken} broken` : ""}`
           : undefined
       }
       inspector={
@@ -522,10 +522,10 @@ export function TestsScreen() {
         show !== "unreached" &&
         !flakyUnknown && (
           <p className="cx-empty">
-            {show === "flaky"
-              ? "No flaky tests: none has passed and failed on the same code."
-              : name.trim()
-                ? `No test or file name here contains “${name.trim()}”.`
+            {name.trim()
+              ? `No test or file name here contains “${name.trim()}”.`
+              : show === "flaky"
+                ? "No flaky tests: none has passed and failed on the same code."
                 : "No tests match. Show all to see every test."}
           </p>
         )}
@@ -562,9 +562,14 @@ function TestFile(props: {
         </thead>
         <tbody>
           {tests.map((t) => (
-            <tr key={t.id} aria-selected={t.id === selected}>
+            <tr key={t.id} className={t.id === selected ? "cx-tests-chosen" : undefined}>
               <td>
-                <button type="button" className="cx-link cx-mono" onClick={() => onSelect(t.id)}>
+                <button
+                  type="button"
+                  className="cx-link cx-mono"
+                  aria-current={t.id === selected ? "true" : undefined}
+                  onClick={() => onSelect(t.id)}
+                >
                   {testName(t).name}
                   {flaky.has(t.id) && <span className="cx-tag">Flaky</span>}
                 </button>

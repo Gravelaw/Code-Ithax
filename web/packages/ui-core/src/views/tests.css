@@ -15,7 +15,7 @@
 .cx-tests-table td:first-child {
   width: 55%;
 }
-.cx-tests-table tr[aria-selected="true"] td {
+.cx-tests-table tr.cx-tests-chosen td {
   background: var(--accent-soft);
 }
 .cx-tests-table .cx-tag {

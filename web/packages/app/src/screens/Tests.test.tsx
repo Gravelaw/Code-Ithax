@@ -33,6 +33,7 @@ const TESTS = [
     line: 3,
     last_status: "passed",
     last_duration_ms: 12,
+    last_run_at: "2026-12-12T09:00:00Z",
     symbol_id: "py:tests/test_area.py:test_total",
   }),
   row("tests/test_area.py::TestShape::test_scale[2]", {
@@ -296,11 +297,20 @@ describe("Tests screen", () => {
       expect.stringMatching(/^TestShape::test_scale\[2\]Failed1\.5 s/),
     ]);
     expect(rows(files[1] as HTMLElement).slice(1)).toEqual(["test_readNot run"]);
+    // Last run says how long ago, with the full date and time on hover; a test never run leaves it empty.
+    const lastRun = (file: HTMLElement, i: number) =>
+      within(file).getAllByRole("row")[i]?.querySelectorAll("td")[3] as HTMLElement;
+    const ran = lastRun(files[0] as HTMLElement, 1).querySelector("time");
+    expect(ran?.textContent).toMatch(/ ago$/);
+    expect(ran?.getAttribute("dateTime")).toBe("2026-12-12T09:00:00Z");
+    expect(ran?.getAttribute("title")).toBeTruthy();
+    expect(lastRun(files[1] as HTMLElement, 1).textContent).toBe("");
     // A broken file is one row, its collect error under the name.
     expect(rows(files[2] as HTMLElement).slice(1)).toEqual([
       "(collecting the file)ImportError: no module named nopeBroken",
     ]);
-    expect(screen.getByText("4 tests · 1 passed · 1 failed · 2 not run")).toBeTruthy();
+    // The header counts as the tabs do: a broken test is not counted as not run.
+    expect(screen.getByText("4 tests · 1 passed · 1 failed · 1 not run · 1 broken")).toBeTruthy();
     // Each view's tab says how many tests it holds.
     expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual([
       "All 4",
@@ -353,7 +363,15 @@ describe("Tests screen", () => {
     expect(screen.queryByRole("button", { name: /test_total.*Flaky/ })).toBeNull();
     await user.click(screen.getByRole("radio", { name: /^Flaky/ }));
     expect(screen.queryByRole("region", { name: "tests/test_io.py" })).toBeNull();
+    // A name that matches no flaky test blames the filter, not the flaky list.
+    const filter = screen.getByRole("searchbox", { name: "Filter tests by name" });
+    await user.type(filter, "nomatch");
+    expect(screen.getByText("No test or file name here contains “nomatch”.")).toBeTruthy();
+    expect(screen.queryByText(/^No flaky tests/)).toBeNull();
+    await user.clear(filter);
     await user.click(screen.getByRole("button", { name: /test_scale/ }));
+    // The open test is marked for assistive tech too.
+    expect(screen.getByRole("button", { name: /test_scale/ }).getAttribute("aria-current")).toBe("true");
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     const runs = await within(inspector).findByRole("region", { name: "Run history" });
     // Screens.md lists Run history before Tests these.
