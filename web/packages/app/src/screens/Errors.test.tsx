@@ -189,7 +189,9 @@ function app(
     graph?: ErrorGraph | 500;
     llm?: Record<string, unknown>;
     hypotheses?: unknown[];
-    explain?: "done" | "busy" | "cancelled";
+    explain?: "done" | "busy" | "cancelled" | "deleted" | "failed";
+    llmFails?: boolean;
+    check?: "confirmed" | "ruled_out" | "inconclusive" | "untrusted";
   } = {},
 ) {
   const seen: Seen[] = [];
@@ -209,6 +211,7 @@ function app(
     if (p === "/api/v1/hello") return json(200, { version: "0.1.0" });
     if (p === "/api/v1/ws") return json(200, workspaces);
     if (p === "/api/v1/ws/w2/errors") return json(200, { items: [], total: 0 });
+    if (p === "/api/v1/llm" && opts.llmFails) return json(500, { status: 500, detail: "keyring locked" });
     if (p === "/api/v1/llm") return json(200, opts.llm ?? { route: null, cli: "codeithax llm set" });
     let hypotheses = opts.hypotheses ?? [];
     const guessed = p.match(/^\/api\/v1\/ws\/w1\/errors\/([^/]+)\/(hypotheses|explain)$/);
@@ -226,10 +229,54 @@ function app(
       }
       return json(202, { job_id: "x1" });
     }
+    const checking = p.match(/^\/api\/v1\/ws\/w1\/errors\/e1\/hypotheses\/([^/]+)\/check$/);
+    if (checking) {
+      if (opts.check === "untrusted")
+        return json(403, {
+          status: 403,
+          code: "untrusted_workspace",
+          detail: "Running a check needs a trusted workspace",
+          command: "codeithax trust /s",
+        });
+      return json(202, { job_id: "c1" });
+    }
+    if (p === "/api/v1/ws/w1/jobs/c1") {
+      const hid = (seen.find((x) => x.url.pathname.endsWith("/check"))?.url.pathname.split("/") ?? []).at(-2);
+      const verdict = opts.check ?? "confirmed";
+      const run =
+        verdict === "ruled_out"
+          ? { status: "returned", value: { type: "float", repr: "1.0", json: 1 }, error: null }
+          : verdict === "inconclusive"
+            ? {
+                status: "raised",
+                value: null,
+                error: { phase: "call", type: "TypeError", message: "area() missing 1 argument" },
+              }
+            : {
+                status: "raised",
+                value: null,
+                error: { phase: "call", type: "ZeroDivisionError", message: "division by zero" },
+              };
+      if (verdict !== "inconclusive")
+        opts.hypotheses = (opts.hypotheses ?? []).map((h) =>
+          (h as { id: string }).id === hid
+            ? { ...(h as object), status: verdict, check_status: run.status, checked_at: "2026-12-13T09:59:00Z" }
+            : h,
+        );
+      return json(200, { id: "c1", state: "done", result: { hypothesis_id: hid, verdict, run } });
+    }
     if (p === "/api/v1/ws/w1/jobs/x1")
-      return opts.explain === "cancelled"
-        ? json(200, { id: "x1", state: "cancelled", result: null })
-        : json(200, { id: "x1", state: "done", result: { error_id: "e1", batch: "b2", hypotheses: 1 } });
+      return opts.explain === "failed"
+        ? json(200, {
+            id: "x1",
+            state: "failed",
+            result: { error: "the model gave no hypotheses", cause: "environment" },
+          })
+        : opts.explain === "deleted"
+          ? json(200, { id: "x1", state: "done", result: { error_id: "e1", deleted: true } })
+          : opts.explain === "cancelled"
+            ? json(200, { id: "x1", state: "cancelled", result: null })
+            : json(200, { id: "x1", state: "done", result: { error_id: "e1", batch: "b2", hypotheses: 1 } });
     if (p === "/api/v1/ws/w1/errors" && req.method === "GET") {
       if (opts.listFails) return json(500, { status: 500, detail: "store busy" });
       const limit = Number(url.searchParams.get("limit") ?? 100);
@@ -291,10 +338,13 @@ describe("errors", () => {
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     const causes = await within(inspector).findByRole("region", { name: "Possible causes" });
     const list = await within(causes).findByRole("list", { name: "Suggested causes" });
-    expect(within(list).getByRole("listitem").textContent).toBe(
-      "Suggestion h is zero for a flat shapearea divides by h, and a flat shape has no height.Blames areaTo check: Run test_flat with h=0 and see it raise.Not checked yet · anthropic:claude-x · " +
-        (within(list).getByRole("listitem").querySelector("time")?.textContent ?? ""),
+    const item = within(list).getByRole("listitem");
+    expect(item.textContent).toMatch(
+      /^Suggestion h is zero for a flat shapearea divides by h, and a flat shape has no height\.Blames areaTo check: Run test_flat with h=0 and see it raise\.No ready-made check/,
     );
+    expect(
+      item.textContent?.endsWith(`Not checked yet · anthropic:claude-x · ${item.querySelector("time")?.textContent}`),
+    ).toBe(true);
     expect(causes.textContent).toContain("and latest change to Anthropic's API. What comes back are guesses to check");
     await user.click(within(causes).getByRole("button", { name: "Explain again with claude-x" }));
     await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(2));
@@ -329,6 +379,77 @@ describe("errors", () => {
       "The explanation was stopped before the model answered.",
     );
     expect(within(stopped).getByRole("button", { name: "Retry the explanation" })).toBeTruthy();
+    cleanup();
+    app("/errors?error=e1", { llm: LLM, explain: "deleted" });
+    const gone = await screen.findByRole("region", { name: "Possible causes" });
+    await user.click(await within(gone).findByRole("button", { name: "Explain with claude-x" }));
+    expect((await within(gone).findByRole("status")).textContent).toBe(
+      "The error was deleted while the model answered, so nothing was saved.",
+    );
+    cleanup();
+    app("/errors?error=e1", { llm: LLM, explain: "failed" });
+    const failed = await screen.findByRole("region", { name: "Possible causes" });
+    await user.click(await within(failed).findByRole("button", { name: "Explain with claude-x" }));
+    expect((await within(failed).findByRole("alert")).textContent).toBe(
+      "The explanation failed: the model gave no hypotheses. See Jobs for its result.",
+    );
+    expect(within(failed).getByRole("button", { name: "Retry the explanation" })).toBeTruthy();
+    cleanup();
+    app("/errors?error=e1", { llmFails: true });
+    const unread = await screen.findByRole("region", { name: "Possible causes" });
+    expect((await within(unread).findByRole("alert")).textContent).toBe(
+      "Could not read the model settings, so no explanation can start. keyring locked",
+    );
+  });
+
+  it("runs a suggestion's stored check and says it confirmed the cause (TRACE-06, ADR-77)", async () => {
+    const user = userEvent.setup();
+    const withCase = { ...HYPOTHESIS, case: { symbol_id: "py:app/area.py:area", inputs: { args: [2, 0] } } };
+    const { seen } = app("/errors?error=e1", { llm: LLM, hypotheses: [withCase], check: "confirmed" });
+    const causes = await screen.findByRole("region", { name: "Possible causes" });
+    const item = within(await within(causes).findByRole("list", { name: "Suggested causes" })).getByRole("listitem");
+    expect(item.textContent).toContain('Its check runs the blamed code with {"args":[2,0]}.');
+    expect(within(item).queryByRole("textbox", { name: "Arguments" })).toBeNull();
+    await user.click(within(item).getByRole("button", { name: "Run the check of h is zero for a flat shape" }));
+    expect((await within(item).findByRole("status")).textContent).toBe(
+      "Confirmed: the check raised ZeroDivisionError, as the traced error did. The run raised ZeroDivisionError: division by zero",
+    );
+    const post = seen.find((x) => x.url.pathname.endsWith("/hypotheses/h1/check"));
+    expect([post?.method, post?.body]).toEqual(["POST", {}]);
+    await waitFor(() => expect(item.textContent).toContain("Confirmed by a check"));
+    expect(item.textContent).toContain("(the run raised)");
+  });
+
+  it("checks with the user's own inputs, says what is wrong with them, and when a check tells nothing", async () => {
+    const user = userEvent.setup();
+    const { seen } = app("/errors?error=e1", { llm: LLM, hypotheses: [HYPOTHESIS], check: "inconclusive" });
+    const causes = await screen.findByRole("region", { name: "Possible causes" });
+    const item = within(await within(causes).findByRole("list", { name: "Suggested causes" })).getByRole("listitem");
+    const run = within(item).getByRole("button", { name: "Run the check of h is zero for a flat shape" });
+    await user.type(within(item).getByRole("textbox", { name: "Arguments" }), "[[3, 0");
+    expect(within(item).getByRole("alert").textContent).toBe("Arguments are not valid JSON.");
+    expect(
+      run.hasAttribute("disabled") || run.getAttribute("aria-disabled") === "true" || run.hasAttribute("data-disabled"),
+    ).toBe(true);
+    await user.type(within(item).getByRole("textbox", { name: "Arguments" }), "]");
+    await user.click(run);
+    expect((await within(item).findByRole("status")).textContent).toMatch(
+      /^Inconclusive: the run never got far enough into the blamed code to tell, so the suggestion stays as it was\. The run raised TypeError/,
+    );
+    expect(seen.find((x) => x.url.pathname.endsWith("/check"))?.body).toEqual({ inputs: { args: [3, 0] } });
+    expect(item.textContent).toContain("Not checked yet");
+  });
+
+  it("asks for trust before a check runs project code", async () => {
+    const user = userEvent.setup();
+    app("/errors?error=e1", { llm: LLM, hypotheses: [HYPOTHESIS], check: "untrusted" });
+    const causes = await screen.findByRole("region", { name: "Possible causes" });
+    const item = within(await within(causes).findByRole("list", { name: "Suggested causes" })).getByRole("listitem");
+    await user.type(within(item).getByRole("textbox", { name: "Arguments" }), "[[3, 0]");
+    await user.click(within(item).getByRole("button", { name: "Run the check of h is zero for a flat shape" }));
+    const note = await within(item).findByRole("note", { name: "Trust this workspace" });
+    expect(note.textContent).toContain("codeithax trust /s");
+    expect(within(item).queryByRole("button", { name: /^Retry/ })).toBeNull();
   });
 
   it("traces a pasted stack trace, groups a repeat, and maps its frames to symbols (TRACE-02, -03, -10)", async () => {

@@ -6,6 +6,7 @@ import { JobRetry } from "../JobRetry.tsx";
 import { useJobRun } from "../jobs.ts";
 import { setupCommand, useLlm, whereTo } from "../summaries/WriteSummary.tsx";
 import { When } from "../time.tsx";
+import { HypothesisCheck } from "./HypothesisCheck.tsx";
 
 type Hypothesis = components["schemas"]["HypothesisOut"];
 
@@ -20,7 +21,13 @@ export const symbolName = (id: string): string => id.split(":").slice(2).join(":
 
 /** What the model guessed about an error's cause (TRACE-06, ADR-76), each item labelled a suggestion,
  * newest explanation first; and Explain with the model set up by `codeithax llm`, on request only. */
-export function Hypotheses({ ws, id, onOpen }: { ws: string; id: string; onOpen: (symbol: string) => void }) {
+export function Hypotheses(props: {
+  ws: string;
+  id: string;
+  errorType?: string | null;
+  onOpen: (symbol: string) => void;
+}) {
+  const { ws, id, onOpen } = props;
   const api = useApi();
   const llm = useLlm();
   const list = useQuery({
@@ -43,7 +50,7 @@ export function Hypotheses({ ws, id, onOpen }: { ws: string; id: string; onOpen:
   const items = list.data?.items ?? [];
   const setup = llm.data ? setupCommand(llm.data) : undefined;
   const ended = explain.job?.state;
-  const result = ended === "done" ? (explain.job?.result as { batch?: string } | null) : undefined;
+  const result = ended === "done" ? (explain.job?.result as { batch?: string; deleted?: boolean } | null) : undefined;
   return (
     <section aria-label="Possible causes" className="cx-hypotheses">
       <h3>Possible causes</h3>
@@ -66,7 +73,17 @@ export function Hypotheses({ ws, id, onOpen }: { ws: string; id: string; onOpen:
           </p>
         </>
       )}
-      {(ended === "cancelled" || (ended === "done" && !result?.batch)) && (
+      {llm.isError && (
+        <p className="cx-empty" role="alert">
+          Could not read the model settings, so no explanation can start. {llm.error.message}
+        </p>
+      )}
+      {result?.deleted && (
+        <p className="cx-faint" role="status">
+          The error was deleted while the model answered, so nothing was saved.
+        </p>
+      )}
+      {(ended === "cancelled" || (ended === "done" && !result?.batch && !result?.deleted)) && (
         <p className="cx-faint" role="status">
           The explanation was stopped before the model answered.
         </p>
@@ -101,8 +118,16 @@ export function Hypotheses({ ws, id, onOpen }: { ws: string; id: string; onOpen:
                 </p>
               )}
               {h.check && <p className="cx-faint">{`To check: ${h.check}`}</p>}
+              <HypothesisCheck ws={ws} error={{ id, type: props.errorType }} h={h} />
               <p className="cx-faint">
                 {STATUS[h.status]}
+                {h.checked_at && (
+                  <>
+                    {" by a check "}
+                    <When iso={h.checked_at} />
+                    {h.check_status && ` (the run ${h.check_status})`}
+                  </>
+                )}
                 {h.author && ` · ${h.author}`}
                 {h.created_at && (
                   <>
