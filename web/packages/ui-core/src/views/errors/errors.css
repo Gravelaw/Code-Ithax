@@ -42,3 +42,16 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* The line the error was raised on, under its type and message. */
+.cx-error-line {
+  margin: var(--space-2) 0;
+}
+.cx-error-line pre {
+  margin: var(--space-1) 0 0;
+  padding: var(--space-1) var(--space-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}

@@ -96,7 +96,7 @@ export function ReadingScreen() {
       <p className="cx-faint cx-reading-meta">
         {KIND_TAG[s.kind] === "fn" ? (s.kind === "method" ? "Method" : "Function") : s.kind} ·{" "}
         {s.callers.length === 1 ? "1 caller" : `${s.callers.length} callers`}
-        {testCount !== undefined && ` · ${testCount === 1 ? "1 test" : `${testCount} tests`}`}
+        {s.is_test ? " · a test" : testCount !== undefined && ` · ${testCount === 1 ? "1 test" : `${testCount} tests`}`}
       </p>
       <h1 className="cx-reading-name">{s.qualname}</h1>
       {summary && <p className="cx-reading-summary">{summary}</p>}

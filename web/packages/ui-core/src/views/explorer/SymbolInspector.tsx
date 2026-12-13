@@ -14,6 +14,7 @@ import { SyntaxText } from "../Syntax.tsx";
 import { StyleLabel, StylePanel, useNodeStyles } from "../styles/NodeStyles.tsx";
 import { highlight, langOf, type Tok } from "../syntax.ts";
 import { StatusDot, testName } from "../Tests.tsx";
+import { noTestsText, useTestsFound } from "../testsFound.ts";
 import { CallSuggestions } from "./CallSuggestions.tsx";
 import { CallTree } from "./CallTree.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
@@ -370,13 +371,18 @@ function useLinkedTests(ws: string, id: string) {
 
 /** The tests linked to a symbol (TEST-02, TEST-03), with each one's last result and how sure the link
  * is; a test opens on the Tests screen. */
-function LinkedTests({ ws, id }: { ws: string; id: string }) {
+function LinkedTests({ ws, id, isTest }: { ws: string; id: string; isTest: boolean }) {
   const navigate = useNavigate();
   const tests = useLinkedTests(ws, id);
+  const found = useTestsFound(ws);
   if (tests.isError) return <p className="cx-empty">Could not load the tests. {tests.error.message}</p>;
   if (!tests.data) return <p className="cx-empty">Loading the tests.</p>;
   if (tests.data.length === 0)
-    return <p className="cx-empty">No test is linked to this symbol. Find tests on the Tests screen to link them.</p>;
+    return (
+      <p className="cx-empty">
+        {noTestsText(isTest, found, "No test is linked to this symbol. Find tests on the Tests screen to link them.")}
+      </p>
+    );
   return (
     <ul className="cx-rel-list" aria-label="Linked tests">
       {tests.data.map((t) => (
@@ -568,7 +574,7 @@ export function SymbolInspector({
           <CallTree ws={ws} id={s.id} filters={filters} onSelect={onSelect} />
         </TabPanel>
         <TabPanel id="tests">
-          <LinkedTests ws={ws} id={s.id} />
+          <LinkedTests ws={ws} id={s.id} isTest={s.is_test} />
         </TabPanel>
         <TabPanel id="flows">
           <SymbolFlows key={s.id} ws={ws} id={s.id} />

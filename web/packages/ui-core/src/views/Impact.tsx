@@ -12,6 +12,7 @@ import "./notes/notes.css";
 import { entryKey } from "./Flows.tsx";
 import { Panes } from "./Panes.tsx";
 import { MAX_IDS, testName } from "./Tests.tsx";
+import { distanceText, noTestsText, useTestsFound } from "./testsFound.ts";
 import "./explorer/explorer.css";
 
 export type ImpactResult = components["schemas"]["ImpactOut"];
@@ -65,6 +66,7 @@ export function ImpactScreen() {
       ),
   });
   const r = impact.data;
+  const found = useTestsFound(ws || undefined);
   const tests = (r?.tests ?? []).slice(0, MAX_IDS);
   const run = useJobRun(
     ws,
@@ -148,7 +150,9 @@ export function ImpactScreen() {
           <section aria-label="Tests to run">
             <h3>Tests to run</h3>
             {r.tests.length === 0 ? (
-              <p className="cx-empty">No test is linked to this change or its callers.</p>
+              <p className="cx-empty">
+                {noTestsText(false, found, "No test is linked to this change or its callers.")}
+              </p>
             ) : (
               <>
                 <Button className="cx-button" isDisabled={busy} onPress={run.run}>
@@ -221,9 +225,7 @@ export function ImpactScreen() {
                 <li key={a.id}>
                   <button type="button" className="cx-edge-row" title={a.id} onClick={() => open(a.id)}>
                     <span className="cx-kind-tag">{a.kind}</span> <span className="cx-mono">{a.name}</span>{" "}
-                    <span className="cx-faint">
-                      {`${a.path} · ${a.depth} ${a.depth === 1 ? "call" : "calls"} from ${shortName(a.via)}`}
-                    </span>
+                    <span className="cx-faint">{`${a.path} · ${distanceText(a.depth, shortName(a.via))}`}</span>
                   </button>
                 </li>
               ))}
@@ -243,9 +245,7 @@ export function ImpactScreen() {
                     <span className="cx-mono">{f.entry.name}</span>{" "}
                     <span className="cx-faint">
                       {f.entry.detail ? `${f.entry.detail} · ` : ""}
-                      {f.depth === 0
-                        ? "is changed itself"
-                        : `${f.depth} ${f.depth === 1 ? "call" : "calls"} from ${shortName(f.via)}`}
+                      {f.depth === 0 ? "is changed itself" : distanceText(f.depth, shortName(f.via))}
                     </span>
                   </button>
                 </li>
