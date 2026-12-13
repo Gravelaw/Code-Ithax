@@ -104,7 +104,7 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
               " A break marks frames left out between two steps: a library, or code not in the index."}
             {drawn?.breaks.some((b) => b.y === null) &&
               " The trace also went back to an earlier step through frames left out: the table lists where."}
-            {g.truncated && " Only the strongest few beside each step are shown."}
+            {around && g.truncated && " Only the strongest few beside each step are shown."}
           </p>
           <div className="cx-note-fields">
             <ToggleButton isSelected={asTable} onChange={setAsTable} className="cx-button">
