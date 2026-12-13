@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from codeithax.core.errors import CodeIthaxError
+from codeithax.core.logging import redact
 from codeithax.core.models import Confidence, EdgeKind
 from codeithax.services import stats, testing
 from codeithax.services.workspaces import Workspace
@@ -229,10 +230,22 @@ SYSTEM = (
 )
 
 
+def _redacted(value: Any) -> Any:
+    if isinstance(value, str):
+        return redact(value)
+    if isinstance(value, dict):
+        return {k: _redacted(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_redacted(v) for v in value]
+    return value
+
+
 def prompt(ctx: dict[str, Any]) -> tuple[str, str]:
     """The system and user text a provider gets for one summary (DOC-01): the context as JSON, cut to
     ``MAX_PROMPT`` characters by listing fewer files' outlines, never by cutting JSON in two."""
-    data = {k: v for k, v in ctx.items() if k not in ("source_hash", "doc_hash")}
+    # Every string redacted (the threat model's LLM control): a constant's signature is its statement,
+    # so `API_KEY = "..."` would otherwise go out as written, and so would secrets in docstrings or the README.
+    data = _redacted({k: v for k, v in ctx.items() if k not in ("source_hash", "doc_hash")})
     files = list(data.get("files", []))
     while True:
         text = json.dumps(data | {"files": files}, separators=(",", ":"), ensure_ascii=False)

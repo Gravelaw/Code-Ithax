@@ -326,3 +326,27 @@ def test_a_listing_hashes_each_folder_once(tmp_path: Path, services: Services, m
     monkeypatch.setattr(summaries, "source_hash", lambda ws, folder: seen.append(folder) or real(ws, folder))
     assert len(services.list_summaries(wid)["items"]) == 4
     assert sorted(seen) == ["app", "pkg"]
+
+
+def test_secrets_never_reach_the_summary_prompt(tmp_path: Path, services: Services) -> None:
+    """A constant's signature is its statement, and docstrings and the old README go out too: every string
+    of the context is redacted before it leaves (security review, 2026-12)."""
+    from codeithax.services import summaries
+
+    root = _project(tmp_path)
+    (root / "pkg" / "settings.py").write_text(
+        'AWS_SECRET_ACCESS_KEY = "wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY1"\n'
+        'DATABASE_URL = "postgres://admin:hunter2pass@db.example.com/app"\n'
+        'OPENAI_KEY = "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789ABCD"\n\n\n'
+        'def connect():\n    """Use token=ghp_abcdefghijklmnopqrstuvwxyz0123456789 to connect."""\n    return 1\n'
+    )
+    (root / "README.md").write_text("Deploy with password: s3cr3t-Passw0rd-value\n")
+    wid = str(services.open_workspace(root)["id"])
+    _index(services, wid)
+    for path in ("pkg", ""):
+        _, user = summaries.prompt(services.summary_context(wid, path))
+        for secret in ("wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY1", "hunter2pass", "sk-proj-abcdefghij",
+                       "ghp_abcdefghij", "s3cr3t-Passw0rd"):  # fmt: skip
+            assert secret not in user, (path, secret)
+        assert "[redacted]" in user
+        json.loads(user.split("Context (JSON):\n", 1)[1])  # still JSON

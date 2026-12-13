@@ -105,3 +105,29 @@ def test_doctor_and_cli(py_small: Path, capsys: pytest.CaptureFixture[str]) -> N
     assert out["counts"]["symbols"] == 11
     assert main(["trust", str(py_small)]) == 0
     assert json.loads(capsys.readouterr().out)["trusted"] is True
+
+
+@pytest.mark.parametrize(
+    ("text", "secret"),
+    [
+        ('AWS_SECRET_ACCESS_KEY = "wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY1"', "wJalrXUtnFEMIK7MDENG"),
+        ('SOME_VERY_LONG_SERVICE_NAME_FOR_PRODUCTION_ENVIRON_TOKEN = "abcdefghij123"', "abcdefghij123"),
+        ("db_password: s3cr3t-value", "s3cr3t-value"),
+        ('{"apiKey": "k-123456789"}', "k-123456789"),
+    ],
+)
+def test_a_secret_keyword_inside_a_longer_name_is_redacted(text: str, secret: str) -> None:
+    from codeithax.core.logging import redact
+
+    assert secret not in redact(text) and "[redacted]" in redact(text)
+
+
+def test_redaction_takes_linear_time() -> None:
+    import time
+
+    from codeithax.core.logging import redact
+
+    t0 = time.perf_counter()
+    for text in ("a" * 1_000_000, "token" * 200_000, "x_" * 500_000):
+        redact(text)
+    assert time.perf_counter() - t0 < 10  # a quadratic pattern takes minutes on these

@@ -664,3 +664,42 @@ async def test_mcp_tools_take_the_one_open_workspace(services: Services, py_smal
             assert (await _tool(mcp, "search_symbols", {"workspace": wid, "query": "total"}))["items"]
     finally:
         await remote.client.aclose()
+
+
+async def test_the_stdio_proxy_keeps_agent_values_out_of_the_route(services: Services, py_small: Path) -> None:
+    """A workspace, job or error id an agent passes never moves a proxied request to another route: a `?`,
+    `#`, `/` or `..` in it once let an agent approve its own request or reach POST /blocks/run."""
+    import httpx
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from codeithax.mcp.server import RemoteBackend
+
+    app = create_app(services, TOKEN, PORT)
+    wid = services.open_workspace(py_small)["id"]
+    sent: list[str] = []
+
+    async def record(request: httpx.Request) -> None:
+        sent.append(f"{request.method} {request.url.raw_path.decode()}")
+
+    remote = RemoteBackend(BASE, TOKEN)
+    await remote.client.aclose()
+    remote.client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url=BASE,
+        headers={"Authorization": f"Bearer {TOKEN}"},
+        event_hooks={"request": [record]},
+    )
+    hostile = [f"{wid}/approvals/a1?decision=allow#", f"{wid}/blocks/run?#", f"{wid}/../../ws", "../ws", wid + "%2F"]
+    for bad in hostile:
+        with pytest.raises(ToolError, match="not_found: no workspace"):
+            await remote.call("agent_add_note", workspace=bad, symbol_id="x", body="y")
+    for bad in ("a1/../../approvals/a1?decision=allow#", "..", "a b", ""):
+        with pytest.raises(ToolError, match="not_found: no job"):
+            await remote.call("job_status", workspace=wid, job_id=bad)
+        with pytest.raises(ToolError, match="not_found: no error"):
+            await remote.call("error_suspects", workspace=wid, error_id=bad)
+    assert sent == []  # refused before any request
+    with pytest.raises(ToolError):  # a well-formed id goes to its own route, which says it is unknown
+        await remote.call("job_status", workspace=wid, job_id="0123456789ab")
+    assert sent == [f"GET /api/v1/ws/{wid}/jobs/0123456789ab"]
+    await remote.client.aclose()

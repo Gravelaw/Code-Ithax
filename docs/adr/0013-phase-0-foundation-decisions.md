@@ -2875,6 +2875,10 @@ an object handed to a framework (a test reporter's `onTestResult`).
   connected agent, VS Code's Language Model API), which comes next with its own tool; other hosted
   providers or custom URLs for them; streaming; a key in an environment variable; sending source
   excerpts; and redaction of secrets inside docstrings (the context holds no file bodies).
+- Amended (security review, 2026-12): a constant's outline entry is its statement, so the context can hold
+  `API_KEY = "..."`; every string of the context (outline, docstrings, the old README) now goes through the
+  log redaction patterns before it is sent, and those patterns also match a keyword inside a longer name
+  (`AWS_SECRET_ACCESS_KEY`). Redaction inside docstrings is no longer ruled out.
 
 ## ADR-76 Error explanations are hypotheses from the user's LLM route, stored as suggestions
 

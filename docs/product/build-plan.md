@@ -224,11 +224,16 @@ combined graph and code view in the browser app (ADPT-06, #97).
 29. Done (#299): performance pass, part 1 (NFR-02, NFR-05): the benchmark measures the watcher's
     saved-file pass and peak memory summed over the parse-pool workers (a million lines: 618 MB); the C++
     include lookup reads only C++ files' refs; PR 297 minors.
-30. In review: performance pass, part 2 (NFR-02): a saved file at a million lines from 0.8-1 s to 0.02 s.
+30. Done (#300): performance pass, part 2 (NFR-02): a saved file at a million lines from 0.8-1 s to 0.02 s.
     A pass over named files reads import bindings per file, keeps the module tables while the file layout
     is unchanged (`Store.layout_gen`), lists only the named files, and syncs test, coverage and runtime
     links through partial indexes (INDEX_SCHEMA_VERSION 36). Next: NFR-04 frame rate is the frontend's;
     the full index at a million lines (87 s) and its query times are recorded, not budgeted.
+31. In review: security review, part 1 (NFR-08, NFR-09): the stdio MCP proxy checks and percent-encodes
+    every id it puts in a REST path (an agent could steer a tool to approve its own request or reach
+    POST /blocks/run); every string of a summary's LLM context is redacted, and the redaction patterns
+    match a keyword inside a longer name; PR 300 minor. Next: the git fallback in untrusted folders,
+    the process-tree kill, LLM jobs and workspace trust, framing headers, then a written report.
 
 **Phase 5 and 6 lane** (parallel to the others; tasks that need neither Phase 4's block runner nor the ui-core views)
 
