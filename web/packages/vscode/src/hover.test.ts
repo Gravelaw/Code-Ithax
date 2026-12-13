@@ -19,7 +19,13 @@ const symbol = {
   parent_id: null,
   is_test: false,
 };
-const detail: Detail = { ...symbol, callers: [], callees: [], children: [] };
+const detail: Detail = {
+  ...symbol,
+  callers: [],
+  callees: [],
+  children: [],
+  unfollowed: { calls_in: 0, calls_out: 0 },
+};
 const def = (match: Def["match"], extra: Partial<Def> = {}): Def => ({
   path: "pkg/a.py",
   line: 3,

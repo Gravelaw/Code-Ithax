@@ -198,8 +198,9 @@ def impact(
     code of its file outside any test), ``coverage`` (their coverage ran a changed symbol, or one the change
     removed: ``removed`` lists those; ``stale`` when measured before the file last changed), ``static`` and
     ``naming`` (linked to a changed symbol), ``reachable`` (linked to an affected caller, or one itself).
-    ``unread`` lists files of a combined (merge) diff. At most ``limit`` changed symbols, callers and tests;
-    ``truncated`` says a cap cut a list or the walk."""
+    ``unread`` lists files of a combined (merge) diff. ``unfollowed`` counts calls the index could not follow
+    whose name is that of a changed or affected symbol: callers this answer may be missing. At most
+    ``limit`` changed symbols, callers and tests; ``truncated`` says a cap cut a list or the walk."""
     if bool(symbol_id) == bool(diff):
         raise CodeIthaxError("bad_request", "give exactly one of symbol_id or diff")
     if not 1 <= depth <= MAX_DEPTH:
@@ -247,6 +248,7 @@ def impact(
         # Coverage of symbols the index no longer has, in the files the diff names: code the change removed.
         removed = [r for r in store.removed_coverage() if SymbolId.parse(r[1]).path in files]
         tests = _tests(ws, set(changed), set(affected), removed)
+        unfollowed, _ = store.unfollowed_calls([*changed, *affected])
     truncated = truncated or len(tests) > limit
     return {
         "changed": [
@@ -258,6 +260,7 @@ def impact(
         "unread": sorted(p for p, lines in files.items() if _UNREAD in lines),
         "removed": sorted({sid for _, sid, _ in removed}),
         "affected": sorted(affected.values(), key=lambda a: (a["depth"], a["id"])),
+        "unfollowed": unfollowed,
         "flows": flows,
         "tests": tests[:limit],
         "truncated": truncated,

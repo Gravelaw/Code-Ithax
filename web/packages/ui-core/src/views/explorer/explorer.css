@@ -587,3 +587,10 @@
   color: var(--text-faint);
   font-size: var(--type-meta-size);
 }
+
+/* Calls the index could not follow, under a call list (CallCards) and Impact's callers. */
+.cx-warn-note {
+  margin: 6px 0 0;
+  color: var(--warn);
+  font-size: var(--type-meta-size);
+}

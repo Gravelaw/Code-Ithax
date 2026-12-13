@@ -3024,6 +3024,33 @@ class Store:
         )
         return [self._entry(r) for r in rows], counts
 
+    def unfollowed_calls(self, symbol_ids: Collection[str]) -> tuple[int, int]:
+        """Calls the index could not follow, for a graph that would otherwise read as complete:
+        ``(calls_in, calls_out)``. ``calls_in`` counts unbound calls anywhere in the symbols' languages
+        whose name is one of theirs (some of them may call these symbols); ``calls_out`` counts the
+        unbound calls the symbols make. A call to a library, or through a local binding, is not counted:
+        it was followed as far as the project goes."""
+        if not symbol_ids:
+            return 0, 0
+        ids = json.dumps(sorted(symbol_ids))
+        mine = (
+            "SELECT sy.sid, sy.name_sid, f.lang FROM idx.symbols sy JOIN idx.strs si ON si.id=sy.sid "
+            "JOIN idx.files f ON f.id=sy.file_id WHERE si.s IN (SELECT value FROM json_each(?))"
+        )
+        unbound = "r.kind=? AND r.dst IS NULL AND r.how IS NULL"
+        row = _first(
+            self._read(
+                f"""WITH mine AS ({mine})
+                    SELECT (SELECT COUNT(*) FROM idx.refs r JOIN idx.files f ON f.id=r.file_id
+                            WHERE {unbound}
+                              AND EXISTS (SELECT 1 FROM mine m WHERE m.name_sid=r.name_sid AND m.lang=f.lang)),
+                           (SELECT COUNT(*) FROM idx.refs r WHERE {unbound}
+                              AND r.src IN (SELECT sid FROM mine))""",
+                (ids, int(EdgeKind.CALLS), int(EdgeKind.CALLS)),
+            )
+        )
+        return (int(row[0]), int(row[1])) if row else (0, 0)
+
     def entries_of(self, symbol_ids: Collection[str]) -> dict[str, list[dict[str, Any]]]:
         """Symbol ID -> the entry points it is, for those of ``symbol_ids`` that are any."""
         found: dict[str, list[dict[str, Any]]] = {}

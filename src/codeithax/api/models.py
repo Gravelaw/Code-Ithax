@@ -98,10 +98,16 @@ class SymbolSearchOut(BaseModel):
     lang: list[str]
 
 
+class UnfollowedOut(BaseModel):
+    calls_in: int  # unbound calls whose name is this symbol's: some may call it
+    calls_out: int  # unbound calls this symbol makes
+
+
 class SymbolDetailOut(SymbolOut):
     children: list[SymbolOut]
     callers: list[EdgeOut]
     callees: list[EdgeOut]
+    unfollowed: UnfollowedOut
 
 
 class EdgesOut(BaseModel):
@@ -704,6 +710,7 @@ class CallHierarchyOut(BaseModel):
     nodes: list[CallNodeOut]
     edges: list[CallEdgeOut]
     truncated: bool
+    unfollowed: int  # calls the index could not follow that may belong to this walk
 
 
 class FocusNodeOut(BaseModel):
@@ -886,6 +893,7 @@ class ImpactOut(BaseModel):
     flows: list[ImpactFlowOut]
     tests: list[ImpactTestOut]
     truncated: bool
+    unfollowed: int  # unbound calls named like a changed or affected symbol: callers this may miss
 
 
 class QueryOut(BaseModel):
