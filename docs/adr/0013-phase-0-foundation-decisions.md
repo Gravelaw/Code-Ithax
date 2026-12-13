@@ -2540,7 +2540,9 @@ an object handed to a framework (a test reporter's `onTestResult`).
     sanitized run's memory stays near the first run's under the same limit) and `UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:
     symbolize=1` (leaks are not errors of a call). Not after a stop.
   - The report on stderr loses the frames of the stub and its helper header, so its stack ends in the
-    block's own code. When ADR-50's parser finds a sanitizer report in it, the answer stays `crashed`
+    block's own code: a frame goes by its folder (links resolved too, as macOS prints `/private/var`) or,
+    where the symbolizer prints a bare file name (Apple's atos), by the stub's functions (`main`,
+    `codeithax_block_call`, `codeithax_block::`; a block's own renamed `main` stays; PR 302). When ADR-50's parser finds a sanitizer report in it, the answer stays `crashed`
     and gains `error` (phase `call`, type such as `AddressSanitizer: SEGV` or `UndefinedBehaviorSanitizer:
     load of null pointer of type 'int'`, the message, and the report as `traceback`), `stderr` is the
     sanitized run's, and `sanitized` is true; the error is traced (stored, frames mapped to symbols,
