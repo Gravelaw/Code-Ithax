@@ -757,6 +757,14 @@ class HypothesisOut(BaseModel):
     route: str | None
     created_at: str | None
     suggestion: bool  # always true: LLM output, to be labelled as a suggestion (TRACE-06)
+    case: dict[str, Any] | None = None  # {symbol_id, inputs}: a block run that tests it (ADR-77)
+    check_status: str | None = None  # how its check's last block run ended (returned, raised, timeout...)
+    check_job_id: str | None = None
+    checked_at: str | None = None
+
+
+class CheckJobOut(BaseModel):
+    job_id: str  # a `hypothesis.check` job; its result's verdict is confirmed, ruled_out or inconclusive
 
 
 class HypothesesOut(BaseModel):

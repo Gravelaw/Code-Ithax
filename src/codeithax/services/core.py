@@ -1612,6 +1612,8 @@ class Services:
             items = explain.parse(answer, {s["symbol_id"] for s in context["suspects"]})
             if not items:
                 raise JobFailed("the model gave no hypotheses", "environment")
+            with ws.store.snapshot():
+                explain.checkable(ws, items)
             batch = explain.save(ws, error_id, items, f"{cfg.provider or 'local'}:{cfg.model}", cfg.route)
             if batch is None:  # the error was deleted while the model wrote
                 return {"error_id": error_id, "deleted": True}
@@ -1619,6 +1621,37 @@ class Services:
             return {"error_id": error_id, "batch": batch, "hypotheses": len(items), "model": cfg.model}
 
         return self._submit_llm(ws, "explain", error_id, run, "user")
+
+    def check_hypothesis(
+        self, wid: str, error_id: str, hypothesis_id: str, inputs: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """Run a hypothesis's check: its case (or the user's ``inputs``) as a block run of the suspect it
+        blames, as a ``hypothesis.check`` job (TRACE-06, ADR-77). The hypothesis is ``confirmed`` when the
+        run raises an error of the traced error's type, ``ruled_out`` when it returns or raises another,
+        and left as it was when the run never reached the code. Runs project code: needs trust."""
+        ws = self._for_tests(wid, "user", "Running a check")
+        with ws.store.snapshot():
+            case, error_type = explain.case_for(ws, hypothesis_id, error_id, inputs)
+        lim = blocks.limits(None, None)
+
+        def run(ctx: JobContext) -> dict[str, Any]:
+            out = blocks.run(ws, ctx, case["symbol_id"], case["inputs"], lim)
+            if (error := out.get("error") or {}).get("error_id"):
+                self.bus.publish("error.traced", ws.id, error=error["error_id"], repeated=error["repeated"])
+            if ctx.cancelled():
+                return {"hypothesis_id": hypothesis_id, "run": out}
+            with ws.store.snapshot():
+                inside = explain.reached(ws, case["symbol_id"], out)
+            found = explain.verdict(error_type, out, inside)
+            kept = ws.store.set_hypothesis_check(
+                hypothesis_id, found, str(out.get("status")), ctx.job_id, explain.now()
+            )
+            if kept:
+                self.bus.publish("hypothesis.checked", ws.id, error=error_id, hypothesis=hypothesis_id, verdict=found)
+            return {"hypothesis_id": hypothesis_id, "verdict": found or "inconclusive", "run": out}
+
+        params = {"error_id": error_id, "hypothesis_id": hypothesis_id, **case}
+        return {"job_id": self.jobs.submit(ws.id, ws.store, "hypothesis.check", run, params, "user", exclusive=False)}
 
     def error_hypotheses(self, wid: str, error_id: str, limit: int = 100) -> dict[str, Any]:
         """An error's hypotheses from the LLM, newest explanation first; each a suggestion (TRACE-06)."""

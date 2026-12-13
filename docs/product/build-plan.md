@@ -209,10 +209,13 @@ combined graph and code view in the browser app (ADPT-06, #97).
     a folder is refused. #291: one LLM job at a time on the server, OpenAI `max_completion_tokens`,
     read timeout from `max_tokens`. The subscription route waits on the owner (MCP deprecated sampling
     in its 2026-07-28 spec, SEP-2577).
-25. In review: LLM error assist, part A (TRACE-06; ADR-76): `POST /errors/{id}/explain` as a job,
+25. Done (#292): LLM error assist, part A (TRACE-06; ADR-76): `POST /errors/{id}/explain` as a job,
     hypotheses stored as suggestions (state.db v17), `GET /errors/{id}/hypotheses`. Next: running a
     hypothesis's check (block-runner case or generated test) to confirm or rule it out, then LLM
     suggestion edges (TRACE-09); the Errors screen's Explain is the frontend's.
+26. In review: LLM error assist, part B (TRACE-06; ADR-77): a hypothesis's case runs as a block run
+    (`POST /errors/{id}/hypotheses/{hid}/check`, state.db v18) and confirms or rules it out; PR 292
+    minors. Next: LLM suggestion edges for low-confidence calls (TRACE-09).
 
 **Phase 5 and 6 lane** (parallel to the others; tasks that need neither Phase 4's block runner nor the ui-core views)
 
@@ -473,7 +476,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [ ] LLM summaries on request: provider settings (subscription through MCP sampling or VS Code, own API key, or local model), context builder, README and module drafts with review, get_summary_context and save_summary MCP tools (context builder, drafts with review, the Summaries review screen and the two MCP tools done, ADR-73; API-key and local routes with generation as a job done, ADR-75; subscription route to do)
 
-- [ ] LLM error assist: explanations and cause hypotheses on request, each turned into a block-runner case or test and run to confirm or rule out; LLM suggestion edges kept separate (explanations with hypotheses stored as suggestions done, ADR-76; checks and suggestion edges to do)
+- [ ] LLM error assist: explanations and cause hypotheses on request, each turned into a block-runner case or test and run to confirm or rule out; LLM suggestion edges kept separate (explanations with hypotheses stored as suggestions done, ADR-76; checks as block runs done, ADR-77; suggestion edges to do)
 
 ### Phase 5: VS Code and Jupyter extensions
 

@@ -18,9 +18,11 @@ from fastapi.testclient import TestClient
 from codeithax.api.app import create_app
 from codeithax.core import llm_config
 from codeithax.core.errors import CodeIthaxError
+from codeithax.core.trust import set_trusted
 from codeithax.llm import client as llm_client
 from codeithax.services import explain
 from codeithax.services.core import Services
+from conftest import make_venv
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 LOCAL = {"route": "local", "model": "qwen", "base_url": "http://127.0.0.1:11434/v1"}
@@ -111,7 +113,7 @@ def test_the_model_gets_the_redacted_error_and_its_hypotheses_are_suggestions(
 
 def test_answers_that_are_not_the_json_asked_for() -> None:
     assert explain.parse("It is a typo in square().", set()) == [
-        {"title": "Explanation", "text": "It is a typo in square().", "check": None, "symbol_id": None}
+        {"title": "Explanation", "text": "It is a typo in square().", "check": None, "symbol_id": None, "case": None}
     ]
     assert explain.parse("  ", set()) == []
     long = [{"title": "t" * 500, "why": "w" * 5000, "check": 3} for _ in range(20)]
@@ -216,3 +218,175 @@ def test_suspect_code_is_redacted_and_never_read_outside_the_root(tmp_path: Path
         assert explain._code(ws, "link.py", 1, 2) is None
     assert explain._code(ws, "../outside.py", 1, 2) is None
     assert explain._code(ws, "big.py", 1, 2) is None
+
+
+AREA = """def area(r):
+    if not isinstance(r, (int, float)):
+        raise TypeError("radius must be a number")
+    return 3 * r * r
+
+
+def total(radii):
+    return sum(area(r) for r in radii)
+
+
+class Ring:
+    def __init__(self, r):
+        if not isinstance(r, (int, float)):
+            raise TypeError("radius must be a number")
+        self.r = r
+
+    def size(self):
+        return area(self.r)
+"""
+AREA_TRACE = (
+    "Traceback (most recent call last):\n"
+    '  File "/ci/geo/shapes.py", line 8, in total\n'
+    '  File "/ci/geo/shapes.py", line 3, in area\n'
+    "TypeError: radius must be a number\n"
+)
+
+
+def _checked(services: Services, wid: str, job: str) -> dict[str, Any]:
+    done = _finish(services, wid, job)
+    assert done["state"] == "done", done
+    return dict(done["result"])
+
+
+def test_a_check_runs_the_case_and_confirms_or_rules_out(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "geo"
+    root.mkdir()
+    (root / "geo").mkdir()
+    (root / "geo" / "shapes.py").write_text(AREA)
+    make_venv(root)
+    wid = str(services.open_workspace(root)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    err = services.trace_error(wid, AREA_TRACE)["id"]
+    llm_config.save(llm_config.check(LOCAL))
+    answer = {"hypotheses": [
+        {"title": "A string radius", "why": "area refuses strings", "symbol_id": "py:geo/shapes.py:area",
+         "check": "area('2')", "case": {"args": ["2"]}},
+        {"title": "A negative radius", "why": "maybe", "symbol_id": "py:geo/shapes.py:area", "case": {"args": [-1]}},
+        {"title": "Bad kwargs", "why": "x", "symbol_id": "py:geo/shapes.py:area", "case": {"args": "no"}},
+        {"title": "Nothing to call", "why": "y", "case": {"args": [1]}},
+    ]}  # fmt: skip
+    monkeypatch.setattr(llm_client, "complete", lambda *a, **kw: json.dumps(answer))
+    assert _finish(services, wid, services.explain_error(wid, err)["job_id"])["state"] == "done"
+    items = {h["title"]: h for h in services.error_hypotheses(wid, err)["items"]}
+    assert items["A string radius"]["case"] == {"symbol_id": "py:geo/shapes.py:area", "inputs": {"args": ["2"]}}
+    assert items["Bad kwargs"]["case"] is None and items["Nothing to call"]["case"] is None  # not runnable
+
+    with pytest.raises(CodeIthaxError) as e:  # runs project code: needs trust
+        services.check_hypothesis(wid, err, items["A string radius"]["id"])
+    assert e.value.code == "untrusted_workspace"
+    set_trusted(root, True)
+    events: list[tuple[str, Any]] = []
+    publish = services.bus.publish
+    monkeypatch.setattr(
+        services.bus,
+        "publish",
+        lambda kind, *a, **kw: (events.append((kind, kw.get("verdict"))), publish(kind, *a, **kw)),
+    )
+    got = _checked(services, wid, services.check_hypothesis(wid, err, items["A string radius"]["id"])["job_id"])
+    assert got["verdict"] == "confirmed" and got["run"]["status"] == "raised"
+    assert ("hypothesis.checked", "confirmed") in events
+    # Inputs that do not fit the signature raise a TypeError before area runs: that decides nothing, and
+    # the earlier verdict stands.
+    job = services.check_hypothesis(wid, err, items["A string radius"]["id"], {"args": ["a", "b"]})["job_id"]
+    got = _checked(services, wid, job)
+    assert got["verdict"] == "inconclusive" and got["run"]["status"] == "raised"
+    kept = next(h for h in services.error_hypotheses(wid, err)["items"] if h["title"] == "A string radius")
+    assert (kept["status"], kept["check_status"], kept["check_job_id"]) == ("confirmed", "raised", job)
+    assert ("hypothesis.checked", None) in events
+    got = _checked(services, wid, services.check_hypothesis(wid, err, items["A negative radius"]["id"])["job_id"])
+    assert got["verdict"] == "ruled_out" and got["run"]["status"] == "returned"
+    with pytest.raises(CodeIthaxError) as e:
+        services.check_hypothesis(wid, err, items["Bad kwargs"]["id"])  # no case stored: inputs are needed
+    assert e.value.code == "bad_request"
+    job = services.check_hypothesis(wid, err, items["Bad kwargs"]["id"], {"args": [None]})["job_id"]
+    assert _checked(services, wid, job)["verdict"] == "confirmed"  # the user's own inputs
+    with pytest.raises(CodeIthaxError) as e:
+        services.check_hypothesis(wid, err, items["Nothing to call"]["id"], {"args": [1]})
+    assert e.value.code == "bad_request"
+    with pytest.raises(CodeIthaxError) as e:
+        services.check_hypothesis(wid, "other", items["A string radius"]["id"])
+    assert e.value.code == "not_found"
+    after = {h["title"]: h for h in services.error_hypotheses(wid, err)["items"]}
+    assert [after[t]["status"] for t in ("A string radius", "A negative radius", "Bad kwargs", "Nothing to call")] == [
+        "confirmed", "ruled_out", "confirmed", "pending"
+    ]  # fmt: skip
+    assert after["A negative radius"]["check_status"] == "returned" and after["A negative radius"]["checked_at"]
+
+    # A raise while the instance is built counts when it comes from the method's class, not when the
+    # constructor refuses the arguments.
+    ws = services.workspaces.get(wid)
+    for init_args, inside in ((["x"], True), ([1, 2], False)):
+        job = services.start_block_run(wid, "py:geo/shapes.py:Ring.size", {"init_args": init_args})["job_id"]
+        run = _checked(services, wid, job)
+        assert (run["status"], run["error"]["phase"]) == ("raised", "init")
+        with ws.store.snapshot():
+            assert explain.reached(ws, "py:geo/shapes.py:Ring.size", run) is inside
+
+    with TestClient(create_app(services, TOKEN, PORT), base_url=BASE) as c:
+        c.headers["Authorization"] = f"Bearer {TOKEN}"
+        url = f"/api/v1/ws/{wid}/errors/{err}/hypotheses/{items['A negative radius']['id']}/check"
+        job = c.post(url, json={"inputs": {"args": ["x"]}}).json()["job_id"]
+        assert _checked(services, wid, job)["verdict"] == "confirmed"
+        assert c.post(url, json={"command": "rm"}).status_code == 422  # nothing but inputs
+        assert c.get(f"/api/v1/ws/{wid}/errors/{err}/hypotheses?limit=0").status_code == 400
+        assert c.get(f"/api/v1/ws/{wid}/errors/{err}/hypotheses?limit=501").status_code == 400
+
+
+def test_runs_that_never_reach_the_code_leave_the_hypothesis_as_it_was() -> None:
+    assert (
+        explain.verdict("TypeError", {"status": "raised", "error": {"type": "builtins.TypeError", "phase": "call"}})
+        == "confirmed"
+    )
+    assert explain.verdict("ValueError", {"status": "raised", "error": {"type": "builtins.TypeError"}}) == "ruled_out"
+    assert explain.verdict("std::out_of_range", {"status": "crashed", "error": {"type": "out_of_range"}}) == "confirmed"
+    for run in (
+        {"status": "raised", "error": {"type": "builtins.ImportError", "phase": "import"}},
+        {"status": "timeout"}, {"status": "memory"}, {"status": "stopped"}, {"status": "build_failed"},
+        {"status": "crashed"},
+    ):  # fmt: skip
+        assert explain.verdict("TypeError", run) is None
+
+
+def test_a_raise_with_no_trace_counts_only_where_arguments_cannot_fail_to_bind() -> None:
+    def ws_with(lang: str) -> Any:
+        return SimpleNamespace(store=SimpleNamespace(get_symbol=lambda sid: SimpleNamespace(lang=lang, parent_id=None)))
+
+    run = {"status": "raised", "error": {"type": "std::out_of_range", "phase": "call"}}  # no stack, no error_id
+    assert explain.reached(ws_with("cpp"), "cpp:a.cpp:f", run) and explain.reached(ws_with("js"), "js:a.js:f", run)
+    assert not explain.reached(ws_with("py"), "py:a.py:f", run)
+    assert explain.verdict("", {"status": "raised", "error": {"type": "builtins.TypeError"}}) is None  # no type
+
+
+def test_long_lines_are_cut_so_the_prompt_stays_bounded(tmp_path: Path) -> None:
+    (tmp_path / "min.js").write_text("function f(){" + "x+1;" * 100_000 + "}\n" + "y;\n" * 100)
+    code = explain._code(SimpleNamespace(root=tmp_path), "min.js", 1, 101)  # type: ignore[arg-type]
+    assert code is not None and len(code) <= explain.MAX_CODE
+    assert max(len(line) for line in code.split("\n")) <= explain.MAX_LINE
+
+
+def test_explaining_the_same_error_again_gets_the_running_job_and_a_cancel_stores_nothing(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wid = _open(services, tmp_path)
+    err = services.trace_error(wid, TRACE)["id"]
+    llm_config.save(llm_config.check(LOCAL))
+    go, job = threading.Event(), {}
+
+    def cancelled_as_it_answers(*a: Any, **kw: Any) -> str:
+        assert go.wait(10)
+        services.cancel_job(wid, job["id"])
+        return "It broke."
+
+    monkeypatch.setattr(llm_client, "complete", cancelled_as_it_answers)
+    job["id"] = services.explain_error(wid, err)["job_id"]
+    assert services.explain_error(wid, err)["job_id"] == job["id"]
+    go.set()
+    assert _finish(services, wid, job["id"])["state"] == "cancelled"
+    assert services.error_hypotheses(wid, err)["items"] == []

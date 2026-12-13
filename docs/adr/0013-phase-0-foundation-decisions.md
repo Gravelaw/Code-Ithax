@@ -2879,7 +2879,9 @@ an object handed to a framework (a test reporter's `onTestResult`).
 - Status: accepted (2026-12-13). Builds on ADR-75 (the LLM route), ADR-52 (suspects) and ADR-53 (the
   error path). Amends ADR-75's consequences: code also leaves the machine on an explain request, and an
   explanation sends source excerpts and diffs of the suspects, which ADR-75 (and ADR-73) ruled out for
-  summaries. Summaries still send no file bodies.
+  summaries. Summaries still send no file bodies. It also replaces ADR-75 addendum's one summary job per workspace with
+  one LLM job (summary or explanation) per server, because the job pool's two workers are shared by every
+  workspace.
 - Problem: TRACE-06 asks for an explanation of a traced error on request, through the route the user
   chose, with all LLM output labelled as suggestions. The model needs enough of the error and the code
   to say something specific, and nothing it says may count as fact.
@@ -2910,3 +2912,38 @@ an object handed to a framework (a test reporter's `onTestResult`).
   sending whole files or more than five suspects, and the subscription route.
 - Secrets: the code and the diff are redacted (the patterns of ADR-50) before they are cut to their
   caps, so a secret is never cut into a shape the patterns miss.
+- Caps on code (PR 292 review): each line of a suspect's code is cut to 500 characters and its code to
+  8,000, so a minified file cannot fill the prompt.
+
+## ADR-77 A hypothesis is checked by running its case as a block, and only a run that reaches the code decides
+
+- Status: accepted (2026-12-13). Completes TRACE-06's confirm step on ADR-76, with the block runner of
+  ADR-57, ADR-59 and ADR-63.
+- Problem: a hypothesis about an error is only a suggestion. TRACE-06 and the architecture's step 7 ask
+  for a check that confirms or rules it out, and nothing may count as confirmed unless the check
+  reproduces the error.
+- Decision:
+  - The explanation prompt asks, per hypothesis, for an optional `case`: JSON inputs (`args`, `kwargs`,
+    `init_args`, `init_kwargs`) for a call of the suspect it blames that should raise the same error if
+    the hypothesis holds. A case is kept only when the block runner would take it (`blocks.inputs` and
+    `blocks.check`) for that suspect; otherwise the hypothesis has none. State.db v18 adds `check_case`
+    (JSON {symbol_id, inputs}), `check_status` and `checked_at` to `hypotheses`.
+  - `POST /ws/{ws}/errors/{id}/hypotheses/{hid}/check` (body `inputs`, optional; nothing else) starts a
+    cancellable `hypothesis.check` job: one block run of the blamed suspect with the user's inputs, else
+    the stored case, under the block runner's default limits. It runs project code, so the workspace must
+    be trusted (ADR-18); with no case and no inputs, or no blamed suspect, it is `bad_request`.
+  - Verdict: `confirmed` when the call (or the constructor) raised, or a C++ run crashed with, an error of
+    the traced error's type (compared without module or namespace: `builtins.TypeError` is `TypeError`);
+    `ruled_out` when it returned or raised another type; inconclusive (status unchanged) when the run
+    never reached the code: a failed import or build, a timeout, the memory limit, a stop, a crash with
+    no error read, or a raise whose traced error has no frame in the blamed symbol (or, raised while the
+    instance was built, in its class). The last covers Python arguments that do not fit the signature,
+    which raise a TypeError before the function runs. A C++ exception has no stack, and C++ and
+    JavaScript have no such binding failure, so a raise there with no traced error counts. A traced error with no
+    type decides nothing. The run's status, job and time are kept on the hypothesis; `hypothesis.checked`
+    announces it. A later check replaces an earlier verdict. A raised error is traced as any block run's.
+- Consequences: a hypothesis can be confirmed or ruled out in one click when the model gave a case, or
+  with the user's own inputs. A same-type error from another cause also confirms: the verdict says the
+  error reproduces with those inputs, not why. Ruled out, for now: generated tests as checks (a case can
+  be exported as a test with ADR-57's export), checks for hypotheses that blame no runnable function, and
+  an MCP tool (agents run blocks with `run_block`).

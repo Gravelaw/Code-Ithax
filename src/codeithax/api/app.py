@@ -157,6 +157,11 @@ class SummaryStart(BaseModel):
     path: str = ""
 
 
+class HypothesisCheck(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    inputs: dict[str, Any] | None = None  # the user's inputs for the blamed suspect; None: the stored case
+
+
 class SummaryAccept(BaseModel):
     model_config = ConfigDict(extra="forbid")
     markdown: str | None = None  # the user's edit of the draft; None: the draft as saved
@@ -642,6 +647,14 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         """An error's hypotheses from the LLM, newest explanation first. Each is a suggestion, pending
         until a check confirms or rules it out (TRACE-06, ADR-76)."""
         return await call(services.error_hypotheses, ws, error_id, limit)
+
+    @app.post("/api/v1/ws/{ws}/errors/{error_id}/hypotheses/{hypothesis_id}/check", response_model=m.CheckJobOut)
+    async def check_hypothesis(ws: str, error_id: str, hypothesis_id: str, body: HypothesisCheck) -> dict[str, Any]:
+        """Run a hypothesis's check as a block run of the suspect it blames: its stored case, or the given
+        inputs (TRACE-06, ADR-77). A cancellable ``hypothesis.check`` job: the hypothesis becomes confirmed
+        when the run raises the error's type, ruled_out when it returns or raises another, and stays as it
+        was when the run never reached the code. Runs project code, so the workspace must be trusted."""
+        return await call(services.check_hypothesis, ws, error_id, hypothesis_id, body.inputs)
 
     @app.get("/api/v1/ws/{ws}/errors/{error_id}/graph", response_model=m.ErrorGraphOut)
     async def error_graph(
