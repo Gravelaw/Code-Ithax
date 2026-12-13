@@ -8922,6 +8922,63 @@
         "summary": "Precise"
       }
     },
+    "/api/v1/ws/{ws}/precise/lsp": {
+      "post": {
+        "description": "Ask the language server (pyright, typescript-language-server, clangd) where the calls and reads\ninside one symbol go, and upgrade or dispute those edges, as an ``lsp`` job (ADR-72; trusted\nworkspaces only).",
+        "operationId": "precise_lsp_api_v1_ws__ws__precise_lsp_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "started_by",
+            "required": false,
+            "schema": {
+              "default": "user",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Precise Lsp"
+      }
+    },
     "/api/v1/ws/{ws}/precise/scip": {
       "post": {
         "description": "Run the SCIP indexers (py, ts; comma-separated, default all) and upgrade or dispute edges with\ntheir answers, as a ``scip`` job (ADR-70; trusted workspaces only).",
