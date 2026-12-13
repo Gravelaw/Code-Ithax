@@ -301,6 +301,9 @@ describe("Explorer code view and inspector sections", () => {
         .getAllByRole("img")
         .map((m) => m.getAttribute("aria-label")),
     ).toEqual(["covered", "covered", "not covered"]);
+    // Long lines scroll instead of wrapping, and keywords are coloured (Python, by the file's extension).
+    expect(code.className).toContain("cx-reading-scroll");
+    expect(code.querySelector(".cx-syn-kw")).not.toBeNull();
     expect(screen.queryByRole("region", { name: "Function level" })).toBeNull();
   });
 

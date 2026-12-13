@@ -272,7 +272,9 @@ describe("errors", () => {
     ]);
     expect(within(inspector).getByText("2 of 4 frames mapped to symbols, outermost first.")).toBeTruthy();
     expect(within(inspector).getByText("Caused by KeyError")).toBeTruthy();
-    expect(within(inspector).getByText(/^Seen 4 times, last .* · Python · pasted$/)).toBeTruthy();
+    expect(within(inspector).getByText(/^Seen 4 times, last .* ago, first .* ago · Python · pasted$/)).toBeTruthy();
+    // Tracing is the task this screen is for: its one primary button.
+    expect(screen.getByRole("button", { name: "Trace" }).className).toContain("cx-primary");
     // Only mapped frames are buttons; one opens on the graph.
     expect(within(frames).getAllByRole("button")).toHaveLength(2);
     await user.click(within(frames).getByRole("button", { name: /area/ }));

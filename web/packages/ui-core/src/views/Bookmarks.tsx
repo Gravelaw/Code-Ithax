@@ -4,6 +4,7 @@ import { Button, ToggleButton } from "react-aria-components";
 import { useWorkspace } from "../workspace.ts";
 import { BookmarkView, useBookmarks } from "./bookmarks/BookmarkParts.tsx";
 import "./notes/notes.css";
+import { useFolderHint } from "./folderHint.ts";
 import { symbolName } from "./notes/NoteParts.tsx";
 import { Panes } from "./Panes.tsx";
 
@@ -14,6 +15,7 @@ const route = getRouteApi("/bookmarks");
 export function BookmarksScreen() {
   const { workspace } = useWorkspace();
   const ws = workspace?.id ?? "";
+  const hint = useFolderHint(ws);
   const navigate = useNavigate();
   const selected = route.useSearch().mark;
   const [category, setCategory] = useState("");
@@ -82,12 +84,7 @@ export function BookmarksScreen() {
         >
           <label className="cx-field-label">
             Folder or file
-            <input
-              className="cx-input"
-              value={draft}
-              placeholder="src/app"
-              onChange={(e) => setDraft(e.target.value)}
-            />
+            <input className="cx-input" value={draft} placeholder={hint} onChange={(e) => setDraft(e.target.value)} />
           </label>
           <Button type="submit" className="cx-button">
             Filter

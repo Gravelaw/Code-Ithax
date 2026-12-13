@@ -108,7 +108,7 @@ export function ImpactScreen() {
               onChange={(e) => setDraft(e.target.value)}
             />
           </label>
-          <Button type="submit" className="cx-button">
+          <Button type="submit" className="cx-button cx-primary">
             Show impact
           </Button>
         </form>

@@ -108,6 +108,7 @@ export function ReadingScreen() {
             start={source.data.start_line}
             lines={source.data.lines}
             marks={marks}
+            path={s.path}
             aside={(line) => {
               const here = byLine.get(line) ?? [];
               return here.length === 0 ? null : (

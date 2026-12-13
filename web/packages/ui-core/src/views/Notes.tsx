@@ -7,6 +7,7 @@ import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import { ANCHOR, type NoteFilters, NoteView, symbolName, useNotes } from "./notes/NoteParts.tsx";
 import "./notes/notes.css";
+import { useFolderHint } from "./folderHint.ts";
 import { Panes } from "./Panes.tsx";
 
 const route = getRouteApi("/notes");
@@ -74,6 +75,7 @@ function Sharing({ ws }: { ws: string }) {
 export function NotesScreen() {
   const { workspace } = useWorkspace();
   const ws = workspace?.id ?? "";
+  const folderHint = useFolderHint(ws);
   const navigate = useNavigate();
   const selected = route.useSearch().note;
   const [status, setStatus] = useState<Status>("open");
@@ -178,7 +180,7 @@ export function NotesScreen() {
         >
           {field("tag", "Tag", "for example todo")}
           {field("author", "Author", "a name")}
-          {field("prefix", "Folder or file", "src/app")}
+          {field("prefix", "Folder or file", folderHint)}
           <Button type="submit" className="cx-button">
             Filter
           </Button>

@@ -10,7 +10,9 @@ import { BookmarkButton } from "../bookmarks/BookmarkParts.tsx";
 import { SymbolFlows } from "../Flows.tsx";
 import { type Mark, NoteMark, useNoteMarks } from "../notes/marks.tsx";
 import { SymbolNotes, useNotes } from "../notes/NoteParts.tsx";
+import { SyntaxText } from "../Syntax.tsx";
 import { StyleLabel, StylePanel, useNodeStyles } from "../styles/NodeStyles.tsx";
+import { highlight, langOf, type Tok } from "../syntax.ts";
 import { StatusDot, testName } from "../Tests.tsx";
 import { CallTree } from "./CallTree.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
@@ -131,14 +133,28 @@ function Relations({
 export const IDENT = /(?<![\p{L}\p{M}\p{N}_])[\p{L}_][\p{L}\p{M}\p{N}_]*/gu;
 
 /** A source line with each identifier clickable: a click asks the server what the name refers to. */
-function SourceLine({ text, onName }: { text: string; onName: (column: number) => void }) {
+function SourceLine({ toks = [], onName }: { toks: Tok[] | undefined; onName: (column: number) => void }) {
+  // Where each token starts in the line, in characters, for the columns of the names in its plain runs.
+  const starts: number[] = [];
+  let width = 0;
+  for (const t of toks) {
+    starts.push(width);
+    width += Array.from(t.t).length;
+  }
+  return (
+    <SyntaxText toks={toks} plain={(text, i) => <Names key={i} text={text} from={starts[i] ?? 0} onName={onName} />} />
+  );
+}
+
+/** A run of code whose names go to their definition; `from` is the run's first column, 0-based. */
+function Names({ text, from, onName }: { text: string; from: number; onName: (column: number) => void }) {
   const parts: ReactNode[] = [];
   let last = 0;
   for (const m of text.matchAll(IDENT)) {
     const at = m.index ?? 0;
     if (at > last) parts.push(text.slice(last, at));
     // The server counts columns in characters, 1-based; Array.from counts code points, not UTF-16 units.
-    const column = Array.from(text.slice(0, at)).length + 1;
+    const column = from + Array.from(text.slice(0, at)).length + 1;
     parts.push(
       // Out of the Tab order: every name in a block would be a stop. Keyboard users get the same
       // targets from the Relations and References lists.
@@ -230,7 +246,8 @@ function SourceView({ ws, symbol, onSelect }: { ws: string; symbol: SymbolDetail
   }
   if (!source.data) return <p className="cx-empty">Loading the source.</p>;
   const src = source.data;
-  const numbered = src.lines.map((text, i) => ({ n: src.start_line + i, text }));
+  const toks = highlight(src.lines, langOf(symbol.path));
+  const numbered = src.lines.map((text, i) => ({ n: src.start_line + i, text, toks: toks[i] }));
   return (
     <>
       {src.stale && (
@@ -240,7 +257,7 @@ function SourceView({ ws, symbol, onSelect }: { ws: string; symbol: SymbolDetail
       )}
       <figure className="cx-figure" aria-label={`${symbol.path}, lines ${src.start_line} to ${src.end_line}`}>
         <pre className="cx-code cx-source">
-          {numbered.map(({ n, text }) => (
+          {numbered.map(({ n, toks: line }) => (
             <span key={n} className="cx-source-line">
               <span className="cx-source-n" aria-hidden="true">
                 {n}
@@ -252,7 +269,7 @@ function SourceView({ ws, symbol, onSelect }: { ws: string; symbol: SymbolDetail
                 </span>
               )}
               <SourceLine
-                text={text}
+                toks={line}
                 onName={(column) => {
                   latest.current += 1;
                   goTo.mutate({ line: n, column, click: latest.current });

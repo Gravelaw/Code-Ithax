@@ -10,6 +10,7 @@ import { type Mark, markWords, NoteMark, pathOf, useNoteMarks } from "./notes/ma
 import { ClusterPanel } from "./overview/ClusterPanel.tsx";
 import { BOX, layout, type Placed } from "./overview/layout.ts";
 import "./overview/overview.css";
+import { useFolderHint } from "./folderHint.ts";
 import { Panes } from "./Panes.tsx";
 
 type Level = "folder" | "file" | "cluster";
@@ -65,6 +66,7 @@ export function OverviewScreen() {
   const api = useApi();
   const { workspace } = useWorkspace();
   const ws = workspace?.id ?? "";
+  const hint = useFolderHint(ws);
   const [prefix, setPrefix] = useState("");
   const [level, setLevel] = useState<Level>("folder");
   // True when a folder box was opened: the view shows that folder's own files, as its box counts them.
@@ -267,7 +269,7 @@ export function OverviewScreen() {
             className="cx-input"
             value={pathInput}
             onChange={(e) => setPathInput(e.target.value)}
-            placeholder="for example src/app"
+            placeholder={hint}
           />
         </label>{" "}
         <button type="submit" className="cx-button">

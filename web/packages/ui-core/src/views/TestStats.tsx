@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Input, Label, SearchField } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
+import { useFolderHint } from "./folderHint.ts";
 
 type Counts = components["schemas"]["TestCountsOut"];
 type GroupBy = "framework" | "language" | "folder";
@@ -50,6 +51,7 @@ export function TestStats({ ws }: { ws: string }) {
 }
 
 function WorkspaceTestStats({ ws }: { ws: string }) {
+  const hint = useFolderHint(ws, " (Enter to apply)");
   const api = useApi();
   const [draft, setDraft] = useState("");
   const [prefix, setPrefix] = useState("");
@@ -88,7 +90,7 @@ function WorkspaceTestStats({ ws }: { ws: string }) {
         onClear={() => setPrefix("")}
       >
         <Label className="cx-field-label">Folder or file</Label>
-        <Input className="cx-input" placeholder="src/app (Enter to apply)" />
+        <Input className="cx-input" placeholder={hint} />
       </SearchField>
       {summary.isError && <p className="cx-empty">Could not load the test stats. {summary.error.message}</p>}
       {s && (

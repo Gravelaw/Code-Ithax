@@ -94,7 +94,7 @@ function WorkspaceActions({ ws }: { ws: string }) {
   const done = precise.job?.state === "done" ? (precise.job.result as Record<string, number> | null) : undefined;
   return (
     <div className="cx-actions">
-      <Button className="cx-button" onPress={reindex.run} isDisabled={reindex.running}>
+      <Button className="cx-button cx-primary" onPress={reindex.run} isDisabled={reindex.running}>
         {reindex.running ? "Re-indexing the workspace" : "Re-index the workspace"}
       </Button>
       {reindex.error && (

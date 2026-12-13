@@ -10,6 +10,8 @@ import { parentLabel } from "./explorer/focus/layout.ts";
 import { GraphChanges } from "./GraphChanges.tsx";
 import "./notes/notes.css";
 import { Panes } from "./Panes.tsx";
+import { SyntaxText } from "./Syntax.tsx";
+import { highlight, langOf } from "./syntax.ts";
 
 type Change = components["schemas"]["UncommittedChangeOut"];
 export type Uncommitted = components["schemas"]["UncommittedOut"];
@@ -51,8 +53,13 @@ export function diffLines(diff: string): { at: number; sign: "+" | "-" | "@" | "
 
 /** One symbol's diff (HIST-03, DiffBlock): removed lines on `fail-soft`, added on `add-soft`, each with its
  * sign so colour is not the only signal. */
-function DiffBlock({ diff }: { diff: string }) {
+function DiffBlock({ diff, path }: { diff: string; path?: string }) {
   const lines = diffLines(diff);
+  // Coloured as one run of code: a string or comment opened in a context line goes on into the next.
+  const toks = highlight(
+    lines.map((l) => (l.sign === "@" ? "" : l.text)),
+    langOf(path),
+  );
   return (
     <figure className="cx-diff-figure" aria-label="Diff">
       <pre className="cx-diff cx-mono">
@@ -69,7 +76,14 @@ function DiffBlock({ diff }: { diff: string }) {
                     : undefined
             }
           >
-            {l.sign === "@" ? l.text : `${l.sign === " " ? " " : l.sign === "+" ? "+" : "−"} ${l.text}`}
+            {l.sign === "@" ? (
+              l.text
+            ) : (
+              <>
+                {`${l.sign === " " ? " " : l.sign === "+" ? "+" : "−"} `}
+                <SyntaxText toks={toks[l.at]} />
+              </>
+            )}
           </span>
         ))}
       </pre>
@@ -174,7 +188,7 @@ function SymbolChange(props: { ws: string; id: string; change?: Change; oldId?: 
             {` · +${d.lines_added} −${d.lines_removed}`}
           </p>
           {d.diff ? (
-            <DiffBlock diff={d.diff} />
+            <DiffBlock diff={d.diff} path={d.new.path ?? d.old.path ?? undefined} />
           ) : (
             <p className="cx-empty">{to ? `No change from ${from} to ${to}.` : `No change since ${from}.`}</p>
           )}

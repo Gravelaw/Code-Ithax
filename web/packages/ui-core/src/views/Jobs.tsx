@@ -7,6 +7,7 @@ import { useWorkspaceLive } from "../live.ts";
 import { useWorkspace } from "../workspace.ts";
 import "./jobs.css";
 import { Panes } from "./Panes.tsx";
+import { When } from "./time.tsx";
 
 const route = getRouteApi("/jobs");
 
@@ -56,11 +57,6 @@ export function took(job: Pick<JobRow, "created_at" | "finished_at">): string {
   if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`;
   return `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s`;
 }
-
-const when = (iso: string) => {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
-};
 
 /** The jobs of the open workspace (Screens.md "Jobs"; spec: Jobs): what is queued or running, with its
  * progress and Stop; those that ended among the 50 newest (`GET /jobs` lists the 50 newest of any state); and in the inspector the selected job's
@@ -178,7 +174,9 @@ export function JobsScreen() {
                   </td>
                   <td>{j.started_by}</td>
                   <td className="cx-num">{j.attempt}</td>
-                  <td>{when(j.created_at)}</td>
+                  <td>
+                    <When iso={j.created_at} />
+                  </td>
                   <td className="cx-num">{took(j)}</td>
                 </tr>
               ))}
@@ -216,13 +214,13 @@ function JobDetails({ ws, job, onOpen }: { ws: string; job: JobRow; onOpen: (id:
         <dd>{STATE[job.state] ?? job.state}</dd>
         <dt>Started</dt>
         <dd>
-          {when(job.created_at)} by {job.started_by}
+          <When iso={job.created_at} /> by {job.started_by}
         </dd>
         {job.finished_at && (
           <>
             <dt>Ended</dt>
             <dd>
-              {when(job.finished_at)} ({took(job)})
+              <When iso={job.finished_at} /> ({took(job)})
             </dd>
           </>
         )}

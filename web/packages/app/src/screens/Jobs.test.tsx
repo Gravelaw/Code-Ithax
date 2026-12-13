@@ -105,6 +105,11 @@ describe("Jobs screen", () => {
       expect.stringMatching(/^Block run.*Cancelled/),
       expect.stringMatching(/^History read.*Done.*2/),
     ]);
+    // Started times read as how long ago, with the full date and time on hover.
+    const started = table.querySelector("time");
+    expect(started?.textContent).toMatch(/ ago$/);
+    expect(started?.getAttribute("dateTime")).toBe("2026-12-12T09:00:00Z");
+    expect(started?.getAttribute("title")).toBeTruthy();
     await user.click(within(running).getByRole("button", { name: "Stop the index" }));
     await waitFor(() => expect(posts).toContain("/api/v1/ws/w1/jobs/r1/cancel"));
     expect(await within(running).findByText("Nothing is running.")).toBeTruthy();

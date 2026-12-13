@@ -57,6 +57,10 @@ These come from the clickable prototype on the design canvas.
 - **Zoom keeps the path.** The location bar shows the zoom level as crumbs (project › folder › file › symbol); each crumb steps back up.
 - **Suggestions must be confirmed.** An LLM suggestion card offers "Run a check" and "Dismiss". A passing check turns it into "Confirmed by a check" in `pass` with what the check did; dismissing leaves a way back ("Explain with LLM"). The state belongs to that error, not the screen.
 - **On request only.** LLM summaries start as a "Write summary" button inside a closed `Section`; nothing is sent until the user asks.
+- **Code is coloured and does not wrap.** Every code view (the Explorer's code, the inspector's Code tab, Where it is used, Reading mode, a Changes diff) colours keywords in `accent` and strings and comments in `text-faint` by the file's language (Python, JavaScript or TypeScript, C or C++; other files stay plain), per `CodeBlock`. Outside Reading mode long lines scroll sideways instead of wrapping under the line numbers.
+- **One primary button.** A view's main task (Trace, Add, Save, Show impact, Re-index the workspace, Run) is its one filled button; every other action is outlined or a ghost.
+- **Times read as how long ago** ("4 min ago") in Jobs, Errors and a test's runs, with the full date and time on hover.
+- **Examples come from the project.** A "Folder or file" box's placeholder names a folder of the open workspace ("for example src"), never a made-up path.
 - **Expand in place.** Suspects, inspector sections and the legend open where they are, with a caret and `aria-expanded`; nothing opens a pop-up.
 - **Links between screens.** Trace (from a failing banner, test or job) opens Errors; Show on graph opens the Explorer; R opens Reading mode, Esc and G return; the workspace name opens Workspaces; the index state in the status line opens Jobs.
 
