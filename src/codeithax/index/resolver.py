@@ -24,6 +24,7 @@ fallback.
 from __future__ import annotations
 
 import posixpath
+import weakref
 from collections.abc import Callable, Collection
 from typing import Any
 
@@ -266,6 +267,75 @@ def _decide(
         release.append(ref["id"])  # project code we could not follow: left to the name fallback
 
 
+Bindings = dict[int, dict[str, tuple[str, str | None]]]
+
+# The module tables of a store, kept between passes while its file layout stays the same (Store.layout_gen):
+# building one reads every module of a language, which a saved file should not pay for (NFR-02).
+_TABLES: weakref.WeakKeyDictionary[Store, tuple[int, dict[tuple[str, ...], ModuleIndex]]] = weakref.WeakKeyDictionary()
+
+
+def module_index(store: Store, space: tuple[str, ...]) -> ModuleIndex:
+    """The module table of a language space, built from ``Store.module_symbols`` or kept from an earlier
+    pass when no file was added, removed or changed its module since."""
+    gen = store.layout_gen()
+    kept = _TABLES.get(store)
+    if kept is None or kept[0] != gen:
+        kept = _TABLES[store] = (gen, {})
+    table = kept[1].get(space)
+    if table is None:
+        entries = [e for lang in space for e in store.module_symbols(lang)]
+        table = kept[1][space] = ModuleIndex(entries, MODULE_NAMERS[space[0]], python=space == ("py",))
+    return table
+
+
+class _LazyBindings(Bindings):
+    """The import bindings of files, read a file at a time the first time they are asked for: a partial
+    pass needs only the changed files' and those of the modules their imports go through. ``on_load``
+    sees each file's bindings as they are read (the JavaScript specifier mapping)."""
+
+    def __init__(self, store: Store) -> None:
+        super().__init__()
+        self._store = store
+        self.on_load: Callable[[int, dict[str, tuple[str, str | None]]], None] | None = None
+
+    def _load(self, fid: int) -> dict[str, tuple[str, str | None]]:
+        if not dict.__contains__(self, fid):
+            got = self._store.import_bindings([fid]).get(fid, {})
+            if self.on_load is not None:
+                self.on_load(fid, got)
+            dict.__setitem__(self, fid, got)
+        return dict.__getitem__(self, fid)
+
+    def get(self, fid: int, default: Any = None) -> Any:
+        got = self._load(fid)
+        return got if got or default is None else default
+
+    def __getitem__(self, fid: int) -> dict[str, tuple[str, str | None]]:
+        return self._load(fid)
+
+    def __contains__(self, fid: object) -> bool:
+        return isinstance(fid, int) and bool(self._load(fid))
+
+
+def _js_remap(js: JsConfig, modules: ModuleIndex) -> Callable[[int, dict[str, tuple[str, str | None]]], None]:
+    """Rewrite a JavaScript or TypeScript file's import specifiers to the project modules the project's
+    config maps them to (tsconfig paths, workspace packages); files of other spaces are left alone."""
+    mapped: dict[tuple[str, str], str] = {}  # (folder, specifier): files in one folder agree
+
+    def remap(fid: int, file_bindings: dict[str, tuple[str, str | None]]) -> None:
+        path = modules.path_of.get(fid)
+        if path is None:
+            return
+        folder = posixpath.dirname(path)
+        for a, (m, n) in file_bindings.items():
+            key = (folder, m)
+            if key not in mapped:
+                mapped[key] = js.resolve(path, m, modules.by_name)
+            file_bindings[a] = (mapped[key], n)
+
+    return remap
+
+
 def resolve_imports(
     store: Store, changed: Collection[str] | None = None, js: JsConfig | None = None, cpp: CppConfig | None = None
 ) -> int:
@@ -288,7 +358,8 @@ def resolve_imports(
             cache[key] = lookup(msid, qualname)
         return cache[key]
 
-    bindings = store.import_bindings()
+    # A full pass reads every file's bindings at once; a partial one only those it reaches.
+    bindings: Bindings = store.import_bindings() if changed is None else _LazyBindings(store)
     indexes: dict[tuple[str, ...], ModuleIndex] = {}  # one per space, so bindings are remapped once
     includes: IncludeIndex | None = None
     bound: list[tuple[int, int]] = []
@@ -302,24 +373,20 @@ def resolve_imports(
             # A file that includes itself (an include guard makes that harmless) gets no edge.
             _decide(ref, None if found == ref["src"] else found, project, bound, external, release)
             continue
-        namer = MODULE_NAMERS.get(ref["lang"])
-        if namer is None:
+        if ref["lang"] not in MODULE_NAMERS:
             continue
         space = MODULE_SPACES[ref["lang"]]
         modules = indexes.get(space)
         if modules is None:
-            entries = [e for lang in space for e in store.module_symbols(lang)]
-            modules = indexes[space] = ModuleIndex(entries, namer, python=space == ("py",))
+            modules = indexes[space] = module_index(store, space)
             if js is not None and not modules.python:  # bare specifiers the project maps to its own files
-                mapped: dict[tuple[str, str], str] = {}  # (folder, specifier): files in one folder agree
-                for fid, path in modules.path_of.items():
-                    if fid in bindings:
-                        folder = posixpath.dirname(path)
-                        for a, (m, n) in bindings[fid].items():
-                            key = (folder, m)
-                            if key not in mapped:
-                                mapped[key] = js.resolve(path, m, modules.by_name)
-                            bindings[fid][a] = (mapped[key], n)
+                remap = _js_remap(js, modules)
+                if isinstance(bindings, _LazyBindings):
+                    bindings.on_load = remap
+                else:
+                    for fid in modules.path_of:
+                        if fid in bindings:
+                            remap(fid, bindings[fid])
         file_bindings = bindings.get(ref["file_id"], {})
         name, qualifier = ref["name"], ref["qualifier"]
         target: int | None

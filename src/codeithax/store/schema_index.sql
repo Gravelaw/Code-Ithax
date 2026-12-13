@@ -97,6 +97,11 @@ CREATE TABLE IF NOT EXISTS edge_evidence (
 CREATE INDEX IF NOT EXISTS edge_evidence_edge ON edge_evidence(edge_id);
 CREATE INDEX IF NOT EXISTS edge_evidence_file ON edge_evidence(file_id, resolver);
 CREATE INDEX IF NOT EXISTS edge_evidence_ref ON edge_evidence(ref_id);
+-- Every pass brings the test, coverage and runtime links in line (Store._link_tests). These partial
+-- indexes hold only those few rows, so that costs no scan of every edge, and nothing on other writes.
+CREATE INDEX IF NOT EXISTS edges_tests ON edges(kind) WHERE kind = 9;     -- EdgeKind.TESTS
+CREATE INDEX IF NOT EXISTS edges_covers ON edges(kind) WHERE kind = 10;   -- EdgeKind.COVERS
+CREATE INDEX IF NOT EXISTS edge_evidence_runtime ON edge_evidence(edge_id) WHERE resolver = 6;  -- Resolver.RUNTIME
 
 -- LLM-suggested edges never change confidence (ADR-12). Kept apart.
 CREATE TABLE IF NOT EXISTS edge_suggestions (

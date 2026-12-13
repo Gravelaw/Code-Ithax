@@ -614,7 +614,7 @@ The hardest part of incremental indexing is inbound edges: when file A changes, 
 2. Files whose content hash did not change are dropped.
 3. Changed files are parsed and extracted in the process pool.
 4. In one write transaction: replace the files' symbols and outgoing edges; compute the set of names added and removed.
-5. Look up references in other files that point to those names (via unresolved\_refs and edges.dst). Re-resolve only those. The import tier records, per reference, the files its answer was read from (`ref_deps`: the module the reference goes through and any module that re-exports the name on the way). After edits to existing files it re-decides only references in those files and references that depend on them. A file added or removed can change module names and packages, so then every import is decided again.
+5. Look up references in other files that point to those names (via unresolved\_refs and edges.dst). Re-resolve only those. The import tier records, per reference, the files its answer was read from (`ref_deps`: the module the reference goes through and any module that re-exports the name on the way). After edits to existing files it re-decides only references in those files and references that depend on them. A file added or removed can change module names and packages, so then every import is decided again. Such a pass reads the import bindings of the files it reaches one at a time, and keeps each language's module table from the last pass until a file is added, removed, or changes its language or module symbol (`Store.layout_gen`), so a saved file costs no read of the whole index: about 0.02 s at a million lines (NFR-02).
 6. Update agg\_edges for touched files and modules, re-anchor notes on touched symbols, mark linked coverage as stale.
 7. Emit events. The UI refreshes only visible parts.
 
@@ -625,6 +625,7 @@ A branch switch or a large pull can change thousands of files at once. Above 500
 - Parse in a process pool sized to CPU cores minus one (at most 8), started with spawn once more than 64 files need parsing in one pass, so a save never pays for it. Send file bytes, not trees, between processes; return plain FileFacts. If the pool breaks, parsing continues in the indexing process.
 - Write 200 files per transaction: one commit per file was a third of the full-index time.
 - Keep hot queries on indexed columns: edges(src, kind), edges(dst, kind), symbols(file\_id), symbols(parent\_id).
+- Links every pass brings in line (tests, coverage, runtime calls) are read through partial indexes that hold only those rows, so the pass never scans every edge.
 - Overview never touches raw edges. Focus queries walk one batched edge query per hop with a hop cap of 3 and a node cap; the cached in-memory graph can take over later.
 - The UI never renders more than the limit for a view. Above it, the server returns clusters (by folder or by graph community) instead.
 

@@ -152,12 +152,6 @@ def _listed_files(
     return sorted(out.values())
 
 
-def _under(indexed: set[str], paths: Collection[str]) -> set[str]:
-    """Indexed files named in ``paths`` or inside a folder named there."""
-    named = {normalize_path(p) for p in paths}
-    return {f for f in indexed if f in named or any(f.startswith(p + "/") for p in named)}
-
-
 def index_workspace(
     root: Path,
     store: Store,
@@ -180,7 +174,7 @@ def index_workspace(
         cpp_text = read_cpp_config(root).to_json()
     else:
         files = _listed_files(root, paths, adapters)
-        known = _under(store.indexed_paths(), paths)
+        known = store.indexed_paths({normalize_path(p) for p in paths})
     total = max(len(files), 1)
     written: set[str] = set()
     new_module = False  # a file gained facts it did not have, so module names may have changed
