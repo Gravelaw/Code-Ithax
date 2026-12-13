@@ -772,7 +772,7 @@ def test_the_server_proves_its_token_without_one(client: TestClient) -> None:
     assert client.get("/api/v1/prove", params={"challenge": challenge}, headers={"Host": "evil"}).status_code == 403
 
 
-@pytest.mark.parametrize("folder", ["/", "~", "home-parent", "data", "data-child"])
+@pytest.mark.parametrize("folder", ["/", "~", "home-parent", "data", "data-child", "data-parent"])
 def test_an_agent_cannot_open_a_folder_that_is_no_project(
     services: Services, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder: str
 ) -> None:
@@ -782,7 +782,7 @@ def test_an_agent_cannot_open_a_folder_that_is_no_project(
 
     user = tmp_path / "users" / "me"
     (user / "proj").mkdir(parents=True)
-    data = tmp_path / "data"
+    data = tmp_path / "srv" / "data"
     (data / "workspaces").mkdir(parents=True)
     monkeypatch.setenv("HOME", str(user))
     monkeypatch.setenv("USERPROFILE", str(user))
@@ -793,6 +793,7 @@ def test_an_agent_cannot_open_a_folder_that_is_no_project(
         "home-parent": str(user.parent),
         "data": str(data),
         "data-child": str(data / "workspaces"),
+        "data-parent": str(data.parent),  # holds the data folder, outside home (review 3)
     }[folder]
     with pytest.raises(ToolError, match="bad_request"):
         agent_folder(given)

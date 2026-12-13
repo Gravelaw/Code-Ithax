@@ -14,6 +14,7 @@ import hmac
 import json
 import os
 import secrets
+import stat
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -72,6 +73,9 @@ async def read_server(path: Path) -> Server | None:
     """The server the discovery file names, if it proves it holds the token and answers ``/hello`` with it.
     The token is sent only after the proof, so a program on a dead server's port never receives it."""
     try:
+        st = os.lstat(path)  # ours and a plain file, as the CLI reads it: another user's file names their server
+        if not stat.S_ISREG(st.st_mode) or (os.name == "posix" and st.st_uid != os.getuid()):
+            return None
         info = json.loads(path.read_text("utf-8"))
         port, token = int(info["port"]), str(info["token"])
     except (OSError, ValueError, KeyError, TypeError):

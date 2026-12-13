@@ -465,6 +465,19 @@ def test_a_program_on_a_stale_port_never_receives_the_token(runtime: Path, proof
     assert seen and all(TOKEN.encode() not in s for s in seen)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX links")
+def test_a_discovery_file_that_is_a_link_is_not_read(live: Live, runtime: Path) -> None:
+    """Only a plain file of ours names the server: a link (or another user's file) could name theirs."""
+    real = runtime / "codeithax" / "server.json"
+    moved = runtime / "elsewhere.json"
+    real.rename(moved)
+    real.symlink_to(moved)
+    assert asyncio.run(read_server(real)) is None
+    real.unlink()
+    moved.rename(real)
+    assert asyncio.run(read_server(real)) is not None
+
+
 class Stub:
     """A stand-in server that answers /prove and /hello, records each request line, and per path answers
     problem+json (`/api/v1/echo`), 401 (`/api/v1/denied`) or drops the connection unanswered (anything

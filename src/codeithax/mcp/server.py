@@ -59,8 +59,8 @@ def agent_folder(workspace: str) -> Path:
     user = Path.home().resolve()
     if folder == Path(folder.anchor) or folder == user or folder in user.parents:
         raise ToolError(f"bad_request: {folder} is not a project folder; give the project's own folder")
-    if folder == data or data in folder.parents:
-        raise ToolError("bad_request: Code-Ithax's data folder cannot be opened as a workspace")
+    if folder == data or data in folder.parents or folder in data.parents:
+        raise ToolError("bad_request: a folder holding Code-Ithax's data folder cannot be opened as a workspace")
     return folder
 
 
