@@ -3040,7 +3040,7 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   functions), an MCP tool, and turning a pick into an edge after a check (a runtime trace or precise
   indexer already adds evidence on its own).
 
-## ADR-79 Start here: the reading order a folder's README gives
+## ADR-80 Start here: the reading order a folder's README gives
 
 - Status: accepted (2026-12-13, Journeys lane). Extends VIEW-01 (Overview); reads the README the way
   ADR-73's summaries do.

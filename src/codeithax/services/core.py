@@ -1500,7 +1500,7 @@ class Services:
     # -- summaries (DOC-02, DOC-03, DOC-05, DOC-06; ADR-73) ---------------------------------------
     def start_here(self, wid: str, path: str = "") -> dict[str, Any]:
         """The reading order a folder's README gives: the indexed files and folders it links to (VIEW-01,
-        ADR-79)."""
+        ADR-80)."""
         ws = self.workspaces.get(wid)
         with ws.store.snapshot():
             return start_here.start_here(ws, path)

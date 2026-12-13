@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { must, useApi } from "../../api.tsx";
 
-/** "Start here" (VIEW-01, ADR-79): the files and folders a folder's README links to, in its order, so a
+/** "Start here" (VIEW-01, ADR-80): the files and folders a folder's README links to, in its order, so a
  * person new to the project can follow the reading order its authors wrote. Nothing shows when the folder
  * has no README or the README links to no indexed file. */
 export function StartHere({ ws, folder, onFolder }: { ws: string; folder: string; onFolder: (path: string) => void }) {

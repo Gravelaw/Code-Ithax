@@ -1,4 +1,4 @@
-"""Start here (VIEW-01, ADR-79): the reading order a folder's README gives, for a person new to the project.
+"""Start here (VIEW-01, ADR-80): the reading order a folder's README gives, for a person new to the project.
 
 The README of the folder (``README.md`` at the root for the project) is read as it is on disk, never
 followed through a link (as summaries read it, ADR-73). Its Markdown links that point inside the workspace
@@ -58,13 +58,16 @@ def start_here(ws: Workspace, folder: str) -> dict[str, Any]:
         if not path or path == "." or path.startswith("../") or path == ".." or path in seen:
             continue
         seen.add(path)
+        if ws.store.file_row(path) is not None:
+            module = next((s for s in ws.store.file_symbols(path) if s.kind == "module"), None)
+            step = {"label": _label(label) or path, "path": path, "kind": "file",
+                    "symbol_id": module.id if module else None}  # fmt: skip
+        elif ws.store.has_files_under(path):
+            step = {"label": _label(label) or path, "path": path, "kind": "folder", "symbol_id": None}
+        else:
+            continue  # not in the index: never a step, so it cannot make the list truncated either
         if len(steps) == MAX_STEPS:
             out["truncated"] = True
             break
-        if ws.store.file_row(path) is not None:
-            module = next((s for s in ws.store.file_symbols(path) if s.kind == "module"), None)
-            steps.append({"label": _label(label) or path, "path": path, "kind": "file",
-                          "symbol_id": module.id if module else None})  # fmt: skip
-        elif ws.store.has_files_under(path):
-            steps.append({"label": _label(label) or path, "path": path, "kind": "folder", "symbol_id": None})
+        steps.append(step)
     return out

@@ -1,4 +1,4 @@
-"""Start here: the reading order a folder's README gives (VIEW-01, ADR-79)."""
+"""Start here: the reading order a folder's README gives (VIEW-01, ADR-80)."""
 
 from __future__ import annotations
 
@@ -99,5 +99,10 @@ def test_more_than_the_cap_is_truncated(tmp_path: Path, services: Services) -> N
     for i in range(102):
         (root / f"m{i}.py").write_text("X = 1\n")
     (root / "README.md").write_text("\n".join(f"[m{i}](m{i}.py)" for i in range(102)))
-    out = services.start_here(_open(services, root))
+    wid = _open(services, root)
+    out = services.start_here(wid)
     assert len(out["steps"]) == 100 and out["truncated"]
+    # A 101st link to a file the index does not hold is no step, so the list is whole.
+    (root / "README.md").write_text("\n".join([*(f"[m{i}](m{i}.py)" for i in range(100)), "[doc](notes.md)"]))
+    whole = services.start_here(wid)
+    assert len(whole["steps"]) == 100 and not whole["truncated"]
