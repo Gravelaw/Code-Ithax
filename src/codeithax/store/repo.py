@@ -2468,7 +2468,9 @@ class Store:
                 ],
             )
 
-    def coverage_pairs(self, symbol_id: str | None = None, test_id: str | None = None) -> list[tuple[str, str]]:
+    def coverage_pairs(
+        self, symbol_id: str | None = None, test_id: str | None = None, test_ids: Collection[str] | None = None
+    ) -> list[tuple[str, str]]:
         """(test id, symbol id) for each stored coverage row of a discovered test and an indexed symbol whose
         file has not changed since (``_FRESH``), all or for one symbol or one test: coverage is per test,
         never widened to its file."""
@@ -2482,7 +2484,13 @@ class Store:
         if test_id is not None:
             sql += " AND cl.test_id=?"
             params.append(test_id)
-        return [(r[0], r[1]) for r in self._read(sql, params)]
+        if test_ids is None:
+            return [(r[0], r[1]) for r in self._read(sql, params)]
+        out: list[tuple[str, str]] = []  # one query per chunk of tests (a page of the Tests table)
+        for chunk in _chunked(sorted(set(test_ids))):
+            marks = ",".join("?" * len(chunk))
+            out += [(r[0], r[1]) for r in self._read(f"{sql} AND cl.test_id IN ({marks})", [*params, *chunk])]
+        return out
 
     def coverage_tests(self, symbol_ids: Collection[str]) -> list[tuple[str, str, bool]]:
         """(test id, symbol id, stale) for each stored coverage row of a discovered test into one of

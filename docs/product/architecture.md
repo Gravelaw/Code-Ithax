@@ -110,7 +110,7 @@ Edges come from five static resolvers of rising precision, plus three other kind
 | 1 | treesitter (scopes plus import table) | Always, on every save | All | low to medium | Low, per file |
 | 2 | jedi | Background, Python files after save | Python | high | Medium, in process |
 | 3 | scip (scip-python, scip-typescript, scip-clang) | Background job, on demand or nightly | All | high | High, whole project, minutes on large repos |
-| 4 | lsp (clangd, pyright, tsserver) | On demand for one symbol | All | high | Medium per query, long-lived server |
+| 4 | lsp (clangd, pyright, tsserver) | On demand for one symbol, as an `lsp` job (ADR-72) | All | high | Medium per query, long-lived server (closed after 10 minutes unused) |
 | — | coverage (per-test runtime data) | After a coverage job | All | high, but only for code that ran | High, one run per test for JS and C++ |
 | — | runtime (stack traces; calls seen in a pytest coverage run, ADR-35) | Whenever an error is traced; after a coverage job | All (calls seen: Python) | high, for the calls the trace or run shows, while both files are unchanged | None extra for traces; a profile hook during the coverage run |
 | — | llm (suggestion) | On request, for low-confidence calls | All | Suggestion only: shown dotted, never upgrades other edges, promoted only when runtime, coverage or a precise indexer agrees | Provider cost per request |
@@ -126,6 +126,7 @@ The Jedi tier runs as a `precise` job after each index pass, for the files the p
 
 - Edge key is (source ID, target ID, kind). A new result with the same key updates resolver and confidence only if its tier is higher.
 - The scip tier runs as a `scip` job on request (ADR-70): scip-python and scip-typescript over the whole workspace, their `index.scip` read with our own decoder, each call and read site placed on the occurrence of its name and recorded as Jedi's answers are. A lower tier never replaces a higher static tier's answer for a site.
+- The lsp tier answers for one symbol on request (ADR-72): the language's server, kept running per workspace while it is used, is asked where each call and read inside the symbol goes, once it has checked the file; its answers are recorded as SCIP's are, and an answer the index holds no symbol for (an import a server stops at) is not looked at.
 - When a precise indexer finishes for a file, low-confidence call edges from that file that it did not confirm are marked "disputed" and hidden by default. Only a call it looked at counts: one it could not place in the parse tree, or that made it give up, is not disputed. A change to the edge's evidence (the file indexed again, say) makes it active until the indexer looks again. An edge is disputed only when the indexer checked every site of it in that file and confirmed none. Every edge, reference and graph read in REST and MCP takes `include_disputed` to show them, marked `disputed`.
 - Coverage edges never delete static edges. They add runtime evidence: a call that ran is shown as confirmed. The calls a pytest coverage run saw (ADR-35) are runtime evidence on `calls` edges, a new edge where the index had none; they are not extra sites.
 - The UI and MCP can filter by minimum confidence.

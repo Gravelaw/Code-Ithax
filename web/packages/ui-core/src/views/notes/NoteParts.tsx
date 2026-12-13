@@ -16,6 +16,7 @@ export type NoteFilters = {
   author?: string;
   tag?: string;
   prefix?: string;
+  limit?: number;
 };
 
 /** Where a note's anchor stands, in words (NOTE-02, NOTE-03). */

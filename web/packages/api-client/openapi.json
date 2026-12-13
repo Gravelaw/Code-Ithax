@@ -872,6 +872,21 @@
         ],
         "type": "object"
       },
+      "CoverSymbolOut": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
       "CoverageGapsOut": {
         "properties": {
           "functions": {
@@ -929,6 +944,24 @@
           "lines",
           "line_ratio",
           "stale"
+        ],
+        "type": "object"
+      },
+      "CoversOut": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "first": {
+            "items": {
+              "$ref": "#/components/schemas/CoverSymbolOut"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "first"
         ],
         "type": "object"
       },
@@ -4617,11 +4650,22 @@
         "type": "object"
       },
       "TestOut": {
+        "description": "A test in GET /tests, with what it covers (TEST-02) for the Tests table. GET /tests always fills\n``covers``; it is optional in the schema so a client built before it still type-checks its data.",
         "properties": {
           "collect_error": {
             "anyOf": [
               {
                 "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "covers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CoversOut"
               },
               {
                 "type": "null"
@@ -8876,6 +8920,63 @@
           }
         },
         "summary": "Precise"
+      }
+    },
+    "/api/v1/ws/{ws}/precise/lsp": {
+      "post": {
+        "description": "Ask the language server (pyright, typescript-language-server, clangd) where the calls and reads\ninside one symbol go, and upgrade or dispute those edges, as an ``lsp`` job (ADR-72; trusted\nworkspaces only).",
+        "operationId": "precise_lsp_api_v1_ws__ws__precise_lsp_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "started_by",
+            "required": false,
+            "schema": {
+              "default": "user",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Precise Lsp"
       }
     },
     "/api/v1/ws/{ws}/precise/scip": {

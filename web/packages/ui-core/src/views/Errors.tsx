@@ -12,7 +12,7 @@ import { type Suspects, useSuspects } from "./errors/suspects.ts";
 export type { Suspects };
 
 import { Panes } from "./Panes.tsx";
-import { ago } from "./time.tsx";
+import { When } from "./time.tsx";
 
 export type TracedError = components["schemas"]["ErrorOut"];
 type Page = components["schemas"]["ErrorsOut"];
@@ -40,9 +40,6 @@ const SOURCE: Record<string, string> = {
 
 /** A test's name without its file or framework: "pytest:tests/test_a.py::test_zero" is "test_zero". */
 const testName = (id: string) => id.split("::").pop() ?? id;
-
-/** When, as how long ago ("4 min ago"). */
-const when = (iso: string) => ago(iso);
 
 /** What a frame is: in the project and mapped to a symbol, in a library, or a project file the index lacks. */
 function FrameRow({ frame, onOpen }: { frame: Frame; onOpen: (id: string) => void }) {
@@ -177,8 +174,12 @@ export function ErrorView(props: {
         </p>
       )}
       <p className="cx-faint">
-        {`${e.count === 1 ? "Seen once" : `Seen ${e.count} times`}, last ${when(e.last_seen)}`}
-        {e.count > 1 ? `, first ${when(e.first_seen)}` : ""}
+        {e.count === 1 ? "Seen once" : `Seen ${e.count} times`}, last <When iso={e.last_seen} />
+        {e.count > 1 && (
+          <>
+            , first <When iso={e.first_seen} />
+          </>
+        )}
         {` · ${LANG[e.lang ?? ""] ?? e.lang ?? "unknown language"} · ${SOURCE[e.source] ?? e.source}`}
       </p>
       <SuspectList
@@ -217,6 +218,29 @@ export function ErrorView(props: {
       )}
       {remove.isError && <p className="cx-empty">Could not delete the error. {remove.error.message}</p>}
     </section>
+  );
+}
+
+/** The selected error as the headline of the screen: its type and message, and when it was last seen.
+ * Reads the inspector's query, so it costs no request of its own. */
+function ErrorHeadline({ ws, id }: { ws: string; id: string }) {
+  const api = useApi();
+  const err = useQuery({
+    queryKey: ["error", ws, id],
+    queryFn: async () =>
+      must((await api.GET("/api/v1/ws/{ws}/errors/{error_id}", { params: { path: { ws, error_id: id } } })).data),
+  });
+  const e = err.data;
+  if (!e) return null;
+  return (
+    <header className="cx-errors-head">
+      <span className="cx-tag">{e.error_type ?? "Error"}</span>
+      <h2 className="cx-mono">{e.message || "(no message)"}</h2>
+      <p className="cx-faint">
+        {e.count === 1 ? "Seen once" : `Seen ${e.count} times`}, last <When iso={e.last_seen} />
+        {e.test_id ? ` · in ${testName(e.test_id)}` : ""}
+      </p>
+    </header>
   );
 }
 
@@ -314,64 +338,85 @@ export function ErrorsScreen() {
         ) : null
       }
     >
-      <form
-        className="cx-note-fields"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!draft.trim()) return;
-          setTracedIn(ws);
-          trace.mutate(draft);
-        }}
-      >
-        <label className="cx-field-label">
-          Stack trace
-          <textarea
-            className="cx-input cx-mono"
-            rows={8}
-            value={draft}
-            placeholder="Paste a Python traceback, a Node stack or a C++ backtrace"
-            onChange={(e) => setDraft(e.target.value)}
-          />
-        </label>
-        <Button type="submit" className="cx-button cx-primary" isDisabled={!ws || !draft.trim() || trace.isPending}>
-          Trace
-        </Button>
-      </form>
-      {trace.isError && tracedIn === ws && <p className="cx-empty">Could not trace it. {trace.error.message}</p>}
-      {trace.data?.e.repeated && trace.data.ws === ws && trace.data.e.id === shown && (
-        <p className="cx-faint">{`Seen before: now ${trace.data.e.count} times.`}</p>
-      )}
-      {shown && ws && (
-        <ErrorPath
-          key={shown}
-          ws={ws}
-          id={shown}
-          suspects={suspectLimit}
-          onOpen={(symbol) => navigate({ to: "/explorer", search: { symbol } })}
-        />
-      )}
-      {list.isError && <p className="cx-empty">Could not load the errors. {list.error.message}</p>}
-      {list.data && items.length === 0 && (
-        <p className="cx-empty">No errors yet. Paste a stack trace above to map it to the code.</p>
-      )}
-      <ul className="cx-rel-list" aria-label="Errors list">
-        {items.map((e) => (
-          <li key={e.id}>
-            <button type="button" className="cx-edge-row" aria-pressed={e.id === shown} onClick={() => select(e.id)}>
-              <span className="cx-tag">{e.error_type ?? "Error"}</span>{" "}
-              <span className="cx-mono">{e.message ?? ""}</span>{" "}
-              <span className="cx-faint">
-                {`${e.count > 1 ? `×${e.count} · ` : ""}last ${when(e.last_seen)}${e.test_id ? ` · in ${testName(e.test_id)}` : ""}`}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      {list.hasNextPage && (
-        <Button className="cx-button" isDisabled={list.isFetchingNextPage} onPress={() => void list.fetchNextPage()}>
-          {`Show more (${items.length} of ${total})`}
-        </Button>
-      )}
+      <div className="cx-errors-cols">
+        <div className="cx-errors-side">
+          <form
+            className="cx-note-fields"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!draft.trim()) return;
+              setTracedIn(ws);
+              trace.mutate(draft);
+            }}
+          >
+            <label className="cx-field-label">
+              Stack trace
+              <textarea
+                className="cx-input cx-mono"
+                rows={8}
+                value={draft}
+                placeholder="Paste a Python traceback, a Node stack or a C++ backtrace"
+                onChange={(e) => setDraft(e.target.value)}
+              />
+            </label>
+            <Button type="submit" className="cx-button cx-primary" isDisabled={!ws || !draft.trim() || trace.isPending}>
+              Trace
+            </Button>
+          </form>
+          {trace.isError && tracedIn === ws && <p className="cx-empty">Could not trace it. {trace.error.message}</p>}
+          {trace.data?.e.repeated && trace.data.ws === ws && trace.data.e.id === shown && (
+            <p className="cx-faint">{`Seen before: now ${trace.data.e.count} times.`}</p>
+          )}
+          {list.isError && <p className="cx-empty">Could not load the errors. {list.error.message}</p>}
+          {list.data && items.length === 0 && (
+            <p className="cx-empty">No errors yet. Paste a stack trace above to map it to the code.</p>
+          )}
+          <ul className="cx-rel-list" aria-label="Errors list">
+            {items.map((e) => (
+              <li key={e.id}>
+                <button
+                  type="button"
+                  className="cx-edge-row"
+                  aria-pressed={e.id === shown}
+                  onClick={() => select(e.id)}
+                >
+                  <span className="cx-tag">{e.error_type ?? "Error"}</span>{" "}
+                  <span className="cx-mono">{e.message ?? ""}</span>{" "}
+                  <span className="cx-faint">
+                    {e.count > 1 ? `×${e.count} · ` : ""}last <When iso={e.last_seen} />
+                    {e.test_id ? ` · in ${testName(e.test_id)}` : ""}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {list.hasNextPage && (
+            <Button
+              className="cx-button"
+              isDisabled={list.isFetchingNextPage}
+              onPress={() => void list.fetchNextPage()}
+            >
+              {`Show more (${items.length} of ${total})`}
+            </Button>
+          )}
+        </div>
+        <div className="cx-errors-main">
+          {shown && ws ? (
+            <>
+              <ErrorHeadline ws={ws} id={shown} />
+              <ErrorPath
+                key={shown}
+                ws={ws}
+                id={shown}
+                suspects={suspectLimit}
+                onOpen={(symbol) => navigate({ to: "/explorer", search: { symbol } })}
+              />
+            </>
+          ) : (
+            <p className="cx-empty">Select an error, or trace a new one, to see the path it took.</p>
+          )}
+        </div>
+      </div>
     </Panes>
   );
 }

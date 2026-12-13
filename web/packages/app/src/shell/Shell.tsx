@@ -7,28 +7,55 @@ import { paletteKey, RailContext } from "@codeithax/ui-core/views/chrome.ts";
 import { symbolName } from "@codeithax/ui-core/views/notes/NoteParts.tsx";
 import { useWorkspace } from "@codeithax/ui-core/workspace.ts";
 import { useQuery } from "@tanstack/react-query";
-import { Link, Outlet, useRouter, useRouterState } from "@tanstack/react-router";
+import { Link, type LinkProps, Outlet, useRouter, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useContext, useEffect, useState } from "react";
 import { Approvals } from "./Approvals.tsx";
 import { CommandPalette } from "./CommandPalette.tsx";
 import "./shell.css";
 
-const NAV = [
-  { to: "/explorer", label: "Explorer" },
-  { to: "/errors", label: "Errors", count: "errors" },
-  { to: "/overview", label: "Overview" },
-  { to: "/tests", label: "Tests", count: "tests" },
-  { to: "/flows", label: "Flows" },
-  { to: "/impact", label: "Impact" },
-  { to: "/changes", label: "Changes" },
-  { to: "/notes", label: "Notes", count: "notes" },
-  { to: "/bookmarks", label: "Bookmarks" },
-  { to: "/stats", label: "Project stats" },
-  { to: "/index-status", label: "Index status" },
-  { to: "/jobs", label: "Jobs" },
-  { to: "/workspaces", label: "Workspaces" },
-  { to: "/settings", label: "Settings" },
-] as const;
+type NavItem = { to: NonNullable<LinkProps["to"]>; label: string; count?: Counted };
+
+/** The screens, in groups by what the person is doing (Screens.md "The shell"): reading code, checking a
+ * change, what they kept, and the project's own upkeep, which stays folded until opened or shown. */
+const GROUPS: readonly { name: string; folded?: true; items: readonly NavItem[] }[] = [
+  {
+    name: "Explore",
+    items: [
+      { to: "/explorer", label: "Explorer" },
+      { to: "/overview", label: "Overview" },
+      { to: "/flows", label: "Flows" },
+    ],
+  },
+  {
+    name: "Check",
+    items: [
+      { to: "/tests", label: "Tests", count: "tests" },
+      { to: "/impact", label: "Impact" },
+      { to: "/changes", label: "Changes" },
+      { to: "/errors", label: "Errors", count: "errors" },
+    ],
+  },
+  {
+    name: "Keep",
+    items: [
+      { to: "/notes", label: "Notes", count: "notes" },
+      { to: "/bookmarks", label: "Bookmarks" },
+    ],
+  },
+  {
+    name: "Project",
+    folded: true,
+    items: [
+      { to: "/stats", label: "Project stats" },
+      { to: "/index-status", label: "Index status" },
+      { to: "/jobs", label: "Jobs" },
+      { to: "/workspaces", label: "Workspaces" },
+      { to: "/settings", label: "Settings" },
+    ],
+  },
+];
+const NAV: readonly NavItem[] = GROUPS.flatMap((g) => g.items);
+const FOLD_KEY = "codeithax.projectGroupOpen";
 
 /** Rail lists: this many recent symbols and bookmarks; the status line's trail shows the last steps. */
 export const RAIL_LISTED = 5;
@@ -137,6 +164,68 @@ function RailLists({ ws, trail }: { ws: string; trail: Visit[] }) {
         </section>
       )}
     </>
+  );
+}
+
+/** One group of the rail. A folded group opens on a click (kept in the browser) and while one of its
+ * screens is shown, so the screen in view is always listed. */
+function NavGroup({
+  name,
+  folded,
+  items,
+  counts,
+}: {
+  name: string;
+  folded: boolean;
+  items: readonly NavItem[];
+  counts: Record<Counted, number | undefined>;
+}) {
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  const [kept, setKept] = useState(() => localStorage.getItem(FOLD_KEY) === "1");
+  const here = items.some((n) => path.startsWith(n.to));
+  const open = !folded || kept || here;
+  const links = items.map((n) => {
+    const count = n.count ? counts[n.count] : undefined;
+    return (
+      <Link key={n.to} to={n.to} className="cx-nav-item" activeProps={{ "aria-current": "page" }}>
+        {n.label}
+        {n.count && count !== undefined && count > 0 && (
+          <span className="cx-nav-count" title={COUNT_TITLE[n.count](count)}>
+            {count.toLocaleString()}
+          </span>
+        )}
+      </Link>
+    );
+  });
+  const id = `cx-nav-${name.toLowerCase()}`;
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a group of links under a heading, not form fields
+    <div className="cx-nav-group" role="group" aria-labelledby={`${id}-h`}>
+      {folded ? (
+        <h2 className="cx-rail-heading" id={`${id}-h`}>
+          <button
+            type="button"
+            className="cx-nav-fold"
+            aria-expanded={open}
+            aria-controls={id}
+            disabled={here}
+            onClick={() => {
+              localStorage.setItem(FOLD_KEY, kept ? "0" : "1");
+              setKept(!kept);
+            }}
+          >
+            {name} <span aria-hidden="true">{open ? "▾" : "▸"}</span>
+          </button>
+        </h2>
+      ) : (
+        <h2 className="cx-rail-heading" id={`${id}-h`}>
+          {name}
+        </h2>
+      )}
+      <div id={id} hidden={!open} className="cx-nav-links">
+        {links}
+      </div>
+    </div>
   );
 }
 
@@ -256,19 +345,9 @@ export function Shell() {
         </button>
       </header>
       <nav className="cx-nav" aria-label="Screens">
-        {NAV.map((n) => {
-          const count = "count" in n ? counts[n.count] : undefined;
-          return (
-            <Link key={n.to} to={n.to} className="cx-nav-item" activeProps={{ "aria-current": "page" }}>
-              {n.label}
-              {"count" in n && count !== undefined && count > 0 && (
-                <span className="cx-nav-count" title={COUNT_TITLE[n.count](count)}>
-                  {count.toLocaleString()}
-                </span>
-              )}
-            </Link>
-          );
-        })}
+        {GROUPS.map((g) => (
+          <NavGroup key={g.name} name={g.name} folded={g.folded === true} items={g.items} counts={counts} />
+        ))}
         {ws && <RailLists ws={ws.id} trail={trail} />}
         <div ref={setRail} className="cx-rail" />
       </nav>
@@ -311,9 +390,6 @@ export function Shell() {
             ])}
           </nav>
         )}
-        <span>
-          <kbd className="cx-kbd">{paletteKey}</kbd> Commands
-        </span>
         {onExplorer && (
           <span>
             <kbd className="cx-kbd">F</kbd> Filters

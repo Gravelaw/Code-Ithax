@@ -278,6 +278,11 @@ describe("Settings screen", () => {
     const skip = await screen.findByRole("textbox", { name: "Skip, one per line" });
     expect((skip as HTMLTextAreaElement).value).toBe("build/");
     await user.type(skip, "\n\nvendor/");
+    // One filled Save on the view (design/system Button: primary at most once per view).
+    expect(screen.getAllByRole("button", { name: "Save" }).map((b) => b.className.includes("cx-primary"))).toEqual([
+      true,
+      false,
+    ]);
     await user.click(screen.getAllByRole("button", { name: "Save" })[0] as HTMLElement);
     expect(await screen.findByText("Saved. The workspace is being indexed again.")).toBeTruthy();
     expect(seen.find((s) => s.method === "PUT")?.body).toEqual({ skip: ["build/", "vendor/"] });

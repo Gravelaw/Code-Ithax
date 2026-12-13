@@ -25,6 +25,13 @@
   color: var(--text);
   font: inherit;
 }
+/* A paste box is as tall as its rows: the control height is for one-line inputs. */
+textarea.cx-input {
+  height: auto;
+  min-height: 6em;
+  padding: var(--space-2) 10px;
+  resize: vertical;
+}
 .cx-search-narrow {
   display: flex;
   flex-direction: column;
@@ -472,11 +479,7 @@
   gap: var(--space-3);
   margin: var(--space-3) 0;
 }
-.cx-zoom {
-  display: inline-flex;
-  gap: var(--space-1);
-}
-.cx-legend-toggle {
+.cx-filters-toggle {
   margin-left: auto;
 }
 .cx-edge-legend {
