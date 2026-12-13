@@ -70,10 +70,13 @@ function setup(trend: unknown = TREND) {
           tests: { files: 4, code: 300, comment: 5, blank: 20 },
           generated_files: 2,
           languages: [lang("py", 900, 0.75), lang("ts", 300, 0.25)],
-          groups: [
-            { key: "app/api", files: 3, code: 400, comment: 10, blank: 20, symbols: 41, languages: { py: 3 } },
-            { key: "", files: 1, code: 20, comment: 0, blank: 2, symbols: 1, languages: { py: 1 } },
-          ],
+          groups:
+            url.searchParams.get("group_by") === "language"
+              ? [{ key: "cpp", files: 2, code: 50, comment: 1, blank: 3, symbols: 4, languages: { cpp: 2 } }]
+              : [
+                  { key: "app/api", files: 3, code: 400, comment: 10, blank: 20, symbols: 41, languages: { py: 3 } },
+                  { key: "", files: 1, code: 20, comment: 0, blank: 2, symbols: 1, languages: { py: 1 } },
+                ],
           truncated: false,
           symbol_kinds: { function: 30, class: 6 },
           largest_files: [{ path: "app/api/routes.py", lang: "py", code: 210 }],
@@ -495,6 +498,16 @@ describe("project stats", () => {
     const legend = screen.getByRole("region", { name: "Languages" });
     expect(within(legend).getAllByText("75%").length).toBeGreaterThan(0);
     expect(within(legend).getByRole("table")).toBeTruthy();
+    // Languages by name, not by code.
+    expect(within(legend).getAllByText(/^Python/).length).toBeGreaterThan(0);
+    expect(within(legend).getByRole("cell", { name: "TypeScript" })).toBeTruthy();
+    expect(within(legend).queryByRole("cell", { name: "py" })).toBeNull();
+    expect(screen.getByText("Python · 210 code lines")).toBeTruthy();
+    // A two-column dashboard: languages and tests in one column, health and hotspots in the other.
+    const cols = [...document.querySelectorAll(".cx-stats-dash > .cx-stats-col")];
+    expect(cols).toHaveLength(2);
+    expect(cols[0]?.contains(legend)).toBe(true);
+    expect(cols[1]?.contains(legend)).toBe(false);
     expect(screen.getByRole("cell", { name: "app/api" })).toBeTruthy();
     expect(screen.getByRole("cell", { name: "(project root)" })).toBeTruthy(); // the server's empty key
     expect(screen.getByText("in app and tests")).toBeTruthy();
@@ -523,6 +536,8 @@ describe("project stats", () => {
         "false",
       ]);
     });
+    // Grouped by language, each group is named in words.
+    expect(await screen.findByRole("cell", { name: "C++" })).toBeTruthy();
 
     await user.click(screen.getByRole("link", { name: "Routes.create" }));
     await waitFor(() => expect(history.location.search).toContain("symbol=py"));
@@ -534,13 +549,13 @@ describe("shareSeries", () => {
     const langs = [
       lang("a", 1, 0.4),
       lang("b", 1, 0.2),
-      lang("c", 1, 0.15),
+      lang("g", 1, 0.15),
       lang("d", 1, 0.15),
       lang("e", 1, 0.06),
       lang("f", 1, 0.04),
     ];
     const series = shareSeries(langs, "code");
-    expect(series.map((s) => s.label)).toEqual(["a", "b", "c", "d", "Other"]);
+    expect(series.map((s) => s.label)).toEqual(["a", "b", "g", "d", "Other"]);
     expect(series[0]?.color).toBe("var(--chart-1)");
     expect(series[4]?.share).toBeCloseTo(0.1);
   });
