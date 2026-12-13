@@ -330,7 +330,10 @@ def build_mcp(backend: Backend) -> MCPServer:
     calls_help = (
         " depth is 1 to 5 levels; min_confidence (low, medium or high) drops less certain edges. Each node "
         "is listed once with the level it was first reached at; truncated means limit nodes cut the walk. "
-        "include_disputed also follows calls a precise indexer checked and did not confirm, marked disputed."
+        "include_disputed also follows calls a precise indexer checked and did not confirm, marked disputed. "
+        "unfollowed counts calls the index could not bind that may belong to this walk (callers: unbound calls "
+        "with a node's name; callees: unbound calls the nodes make): when it is over 0, an empty or short "
+        "list is not the whole answer."
     )
 
     @mcp.tool(description="Who calls a symbol, and who calls those, as a graph of nodes and edges." + calls_help)
@@ -592,7 +595,8 @@ def build_mcp(backend: Backend) -> MCPServer:
         "among them (flows) and the tests to run, best first: changed (the test itself), coverage (ran a "
         "changed symbol; stale when "
         "measured before the file last changed), static and naming (linked to a changed symbol), reachable "
-        "(linked to an affected caller). unindexed lists diff paths the index does not hold."
+        "(linked to an affected caller). unindexed lists diff paths the index does not hold. unfollowed counts "
+        "unbound calls named like a changed or affected symbol: callers the answer may be missing."
     )
     async def impact(
         *,

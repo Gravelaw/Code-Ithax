@@ -83,6 +83,7 @@ describe("symbolLenses", () => {
     callers,
     callees,
     children: [],
+    unfollowed: { calls_in: 0, calls_out: 0 },
   });
 
   it("goes to each caller's call site and each call this symbol makes", () => {

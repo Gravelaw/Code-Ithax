@@ -166,18 +166,31 @@ describe("changes", () => {
     expect(
       within(list)
         .getAllByRole("button")
-        .map((b) => b.textContent),
+        .map((b) => b.getAttribute("aria-label")),
     ).toEqual([
       "modified area app/area.py · +1 −1",
       "added Shape.scale app/area.py · +3 −0",
       "deleted perimeter app/area.py · +0 −2",
       "moved helpers app/geo.py · +0 −0 · was py:app/util.py:helpers",
     ]);
+    // Grouped by file, a table each: Symbol, Change, What changed.
+    const files = within(list).getAllByRole("table");
+    expect(files.map((t) => t.querySelector("caption")?.textContent)).toEqual(["app/area.py 3", "app/geo.py 1"]);
+    expect(
+      within(files[0] as HTMLElement)
+        .getAllByRole("row")
+        .map((r) => r.textContent),
+    ).toEqual(["SymbolChangeWhat changed", "areamodified+1 −1", "Shape.scaleadded+3 −0", "perimeterdeleted+0 −2"]);
     expect(screen.getByText("Changed since HEAD (c0ffee01), staged or not.")).toBeTruthy();
     expect(screen.getByText("4 symbols in 2 files")).toBeTruthy();
     expect(seen.find((x) => x.url.pathname.endsWith("/uncommitted"))?.url.searchParams.get("limit")).toBe("1000");
     await user.click(within(list).getByRole("button", { name: /^modified area/ }));
     await waitFor(() => expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:app/area.py:area"));
+    expect(
+      within(list)
+        .getByRole("button", { name: /^modified area/ })
+        .getAttribute("aria-current"),
+    ).toBe("true");
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     const block = await within(inspector).findByLabelText("Diff");
     expect([...(block.querySelector("pre")?.children ?? [])].map((l) => [l.textContent, l.className])).toEqual([

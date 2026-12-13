@@ -47,17 +47,29 @@ function Card({ edge: e, onSelect }: { edge: Edge; onSelect: (id: string) => voi
   );
 }
 
+/** What the index could not follow, under a call list: an empty or short list is then not the whole
+ * answer. */
+export function unfollowedNote(count: number, direction: "in" | "out", name: string): string | undefined {
+  if (count <= 0) return undefined;
+  const calls = count === 1 ? "1 call" : `${count.toLocaleString("en")} calls`;
+  return direction === "in"
+    ? `${calls} named ${name} could not be followed; some may call it.`
+    : `${calls} it makes could not be followed to their target.`;
+}
+
 function CardList({
   label,
   note,
   edges,
   empty,
+  unfollowed,
   onSelect,
 }: {
   label: string;
   note?: string;
   edges: Edge[];
   empty: string;
+  unfollowed?: string;
   onSelect: (id: string) => void;
 }) {
   const [all, setAll] = useState(false);
@@ -82,6 +94,7 @@ function CardList({
           Show {edges.length - shown.length} more
         </button>
       )}
+      {unfollowed && <p className="cx-warn-note">{unfollowed}</p>}
     </section>
   );
 }
@@ -112,6 +125,7 @@ export function CallCards({
   if (detail.isError) return <p className="cx-empty">Could not load this symbol. {detail.error.message}</p>;
   const s = detail.data;
   if (!s) return <p className="cx-faint">Loading.</p>;
+  const { calls_in: inN, calls_out: outN } = s.unfollowed ?? { calls_in: 0, calls_out: 0 }; // an older server has none
   const callers = cardsOf(s.callers, ["calls"], filters);
   const callees = cardsOf(s.callees, ["calls"], filters);
   const reads = cardsOf(s.callees, ["reads", "writes"], filters, true);
@@ -119,7 +133,13 @@ export function CallCards({
   return (
     <section className="cx-level" aria-label="Function level">
       <div className="cx-callcards">
-        <CardList label="Called by" edges={callers} empty="Nothing calls it." onSelect={onSelect} />
+        <CardList
+          label="Called by"
+          edges={callers}
+          empty={inN > 0 ? "No caller found." : "Nothing calls it."}
+          unfollowed={unfollowedNote(inN, "in", s.name)}
+          onSelect={onSelect}
+        />
         <div className="cx-callcards-mid">
           <div className="cx-callcard cx-callcard-root" aria-current="true">
             <span className="cx-callcard-name">
@@ -138,7 +158,8 @@ export function CallCards({
           label="Calls"
           note="the line and the arguments it passes"
           edges={callees}
-          empty="It calls nothing in the project."
+          empty={outN > 0 ? "No call was followed into the project." : "It calls nothing in the project."}
+          unfollowed={unfollowedNote(outN, "out", s.name)}
           onSelect={onSelect}
         />
       </div>

@@ -45,10 +45,51 @@ describe("shell", () => {
     renderApp(SERVER);
     expect(await screen.findByRole("heading", { name: "Explorer" })).toBeTruthy();
     expect(screen.getByRole("navigation", { name: "Screens" })).toBeTruthy();
-    expect(screen.getByRole("complementary", { name: "Inspector" })).toBeTruthy();
+    // No inspector until a symbol is open: the search gets the width.
+    expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull();
     expect(screen.getByRole("link", { name: "Explorer" }).getAttribute("aria-current")).toBe("page");
     expect(await screen.findByText("billing")).toBeTruthy();
     expect(await screen.findByText("Server 0.1.0")).toBeTruthy();
+  });
+
+  it("groups the screens, with the project's upkeep folded until opened or shown", async () => {
+    const user = userEvent.setup();
+    renderApp(SERVER);
+    const nav = await screen.findByRole("navigation", { name: "Screens" });
+    for (const [group, links] of [
+      ["Explore", ["Explorer", "Overview", "Flows"]],
+      ["Check", ["Tests", "Impact", "Changes", "Errors"]],
+      ["Keep", ["Notes", "Bookmarks"]],
+    ] as const) {
+      const section = within(nav).getByRole("group", { name: group });
+      expect(
+        within(section)
+          .getAllByRole("link")
+          .map((a) => a.textContent),
+      ).toEqual(links);
+    }
+    const fold = within(nav).getByRole("button", { name: /^Project/ });
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    expect(within(nav).queryByRole("link", { name: "Settings" })).toBeNull();
+    await user.click(fold);
+    expect(fold.getAttribute("aria-expanded")).toBe("true");
+    await user.click(within(nav).getByRole("link", { name: "Settings" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeTruthy();
+    // Kept in the browser: the next window opens it too.
+    expect(localStorage.getItem("codeithax.projectGroupOpen")).toBe("1");
+    await user.click(fold); // its screen is shown: it stays open
+    expect(within(nav).getByRole("link", { name: "Settings" })).toBeTruthy();
+  });
+
+  it("opens the folded group while one of its screens is shown", async () => {
+    renderApp(SERVER, "/jobs");
+    const nav = await screen.findByRole("navigation", { name: "Screens" });
+    expect(within(nav).getByRole("link", { name: "Jobs" }).getAttribute("aria-current")).toBe("page");
+    expect(
+      within(nav)
+        .getByRole("button", { name: /^Project/ })
+        .getAttribute("aria-expanded"),
+    ).toBe("true");
   });
 
   it("serves deep links", async () => {

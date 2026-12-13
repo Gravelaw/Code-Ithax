@@ -303,9 +303,14 @@ def test_a_failed_delete_still_lets_the_folder_open_again(
         real(self, missing_ok=missing_ok)
 
     monkeypatch.setattr(Path, "unlink", unlink)
-    with pytest.raises(PermissionError):
+    mark = services.bus.seq
+    with pytest.raises(CodeIthaxError) as err:
         services.forget_workspace(wid)
     monkeypatch.undo()
+    assert err.value.code == "conflict"
+    assert [Path(p).name for p in err.value.extra["left"]] == ["index.db"]
+    events = [ev.data for ev in services.bus.since(mark) or [] if ev.type == "workspace.closed"]
+    assert events == [{"purged": False}]
     assert services.open_workspace(root)["id"] == wid
     job = services.start_index(wid)["job_id"]  # and its jobs run
     services.jobs.wait(job, timeout=30)
@@ -330,3 +335,44 @@ def test_giving_up_keeps_a_cancel_the_user_asked_for(services: Services, root: P
     release.set()
     services.jobs.wait(job, timeout=10)
     assert services.job_status(wid, job)["state"] == "cancelled"
+
+
+def test_giving_up_keeps_a_cancel_pressed_during_the_wait(services: Services, root: Path) -> None:
+    wid = str(services.open_workspace(root)["id"])
+    ws = services.workspaces.get(wid)
+    release, started = threading.Event(), threading.Event()
+
+    def stuck(ctx: JobContext) -> dict[str, object]:
+        started.set()
+        release.wait(10)
+        return {"cancelled": ctx.cancelled()}
+
+    job = services.jobs.submit(wid, ws.store, "stuck", stuck)
+    assert started.wait(5)
+    timer = threading.Timer(0.1, services.jobs.cancel, args=(job,))  # the user's Cancel, while forgetting waits
+    timer.start()
+    assert not services.jobs.stop_workspace(wid, timeout=0.5)
+    timer.join()
+    services.jobs.resume_workspace(wid)
+    release.set()
+    services.jobs.wait(job, timeout=10)
+    assert services.job_status(wid, job)["state"] == "cancelled"
+
+
+def test_giving_up_takes_back_only_its_own_stop(services: Services, root: Path) -> None:
+    wid = str(services.open_workspace(root)["id"])
+    ws = services.workspaces.get(wid)
+    release, started = threading.Event(), threading.Event()
+
+    def stuck(ctx: JobContext) -> dict[str, object]:
+        started.set()
+        release.wait(10)
+        return {"cancelled": ctx.cancelled()}
+
+    job = services.jobs.submit(wid, ws.store, "stuck", stuck)
+    assert started.wait(5)
+    assert not services.jobs.stop_workspace(wid, timeout=0.2)
+    services.jobs.resume_workspace(wid)
+    release.set()
+    services.jobs.wait(job, timeout=10)
+    assert services.job_status(wid, job)["state"] == "done"

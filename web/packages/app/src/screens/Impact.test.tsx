@@ -74,6 +74,7 @@ const RESULT: ImpactResult = {
     },
   ],
   truncated: true,
+  unfollowed: 0,
 };
 
 type Seen = { url: URL; method: string; body: unknown };
@@ -191,6 +192,7 @@ describe("impact", () => {
       flows: [],
       tests: [],
       truncated: false,
+      unfollowed: 0,
     };
     const { history, impacts } = app("/impact?symbol=py%3Aapp%2Farea.py%3Aarea", { result: none });
     expect(await screen.findByText("No test is linked to this change or its callers.")).toBeTruthy();
@@ -198,10 +200,31 @@ describe("impact", () => {
     expect(screen.queryByRole("textbox", { name: "Diff" })).toBeNull();
     expect(screen.getByText("The change touches no indexed symbol.")).toBeTruthy();
     expect(screen.getByText("Nothing calls the changed code.")).toBeTruthy();
+    expect(screen.queryByText(/could not be followed/)).toBeNull();
     expect(screen.getByText("No entry point reaches the changed code.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Paste a diff instead" }));
     await waitFor(() => expect(history.location.search).toBe(""));
     expect(await screen.findByRole("textbox", { name: "Diff" })).toBeTruthy();
+  });
+
+  it("says callers may be missing when calls named like the change could not be followed", async () => {
+    const unsure: ImpactResult = {
+      changed: [{ id: "py:app/area.py:area", name: "area", path: "app/area.py", kind: "function", lines: [] }],
+      unindexed: [],
+      unread: [],
+      removed: [],
+      affected: [],
+      flows: [],
+      tests: [],
+      truncated: false,
+      unfollowed: 106,
+    };
+    app("/impact?symbol=py%3Aapp%2Farea.py%3Aarea", { result: unsure });
+    expect(await screen.findByText("No caller found.")).toBeTruthy();
+    expect(screen.queryByText("Nothing calls the changed code.")).toBeNull();
+    expect(
+      screen.getByText(/^106 calls named like the changed code or its callers could not be followed/),
+    ).toBeTruthy();
   });
 
   it("says when the symbol is gone, or the impact could not be worked out", async () => {
