@@ -10,8 +10,10 @@ Every tool takes ``workspace``: a workspace id, or an absolute folder path to op
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any, ClassVar, Protocol
+from urllib.parse import quote
 
 import anyio
 import httpx
@@ -69,6 +71,19 @@ class LocalBackend:
             return await anyio.to_thread.run_sync(run)
         except CodeIthaxError as e:
             raise ToolError(f"{e.code}: {e.detail}") from e
+
+
+_PATH_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")  # workspace, job and error ids: no `/`, `?`, `#`, `%` or `.`
+
+
+def _path_part(name: str, value: object) -> str:
+    """A value the proxy puts in a REST path, checked and percent-encoded: the agent chooses it, so a `/`,
+    `?`, `#` or `..` in it must never move the request to another route (an agent approving its own
+    request, or reaching POST /blocks/run, through the stdio proxy)."""
+    text = str(value)
+    if not _PATH_ID.fullmatch(text):
+        raise ToolError(f"not_found: no {name.removesuffix('_id')} {text[:80]!r}")
+    return quote(text, safe="")
 
 
 class RemoteBackend:
@@ -163,6 +178,8 @@ class RemoteBackend:
             self._raise(r)
             self._ids[workspace] = str(r.json()["id"])
             return self._ids[workspace]
+        if not _PATH_ID.fullmatch(workspace):
+            raise ToolError(f"not_found: no workspace {workspace[:80]!r} (give a workspace id or a folder path)")
         return workspace
 
     @staticmethod
@@ -178,7 +195,7 @@ class RemoteBackend:
         verb, path = self.ROUTES[method]
         if "workspace" in params:
             params["workspace"] = await self._workspace_id(params["workspace"])
-        path = path.format(**params)
+        path = path.format(**{k: _path_part(k, v) for k, v in params.items() if "{" + k + "}" in path})
         if method in self.BODY:
             body = {k: v for k, v in params.items() if k != "workspace" and v is not None}
             r = await self.client.request(verb, path, json=body)
