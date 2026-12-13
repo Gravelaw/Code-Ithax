@@ -751,6 +751,21 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         its block path (as in `<symbol id>/if[2]/for[1]`), kind and lines, read from the file now (ADR-49)."""
         return await call(services.symbol_blocks, ws, id)
 
+    @app.post("/api/v1/ws/{ws}/symbol/suggest-calls", response_model=m.SuggestCallsJobOut)
+    async def suggest_calls(ws: str, id: str) -> dict[str, Any]:
+        """Ask the LLM set by `codeithax llm` which function each of a symbol's low-confidence or unresolved
+        calls reaches, as a cancellable ``suggest_calls`` job (TRACE-09, ADR-78). The model gets the symbol's
+        redacted code and the indexed candidates of each call's name; its picks are stored as suggestions
+        and never change the graph. ``unsupported`` with no LLM set up; ``bad_request`` when no call has a
+        target to choose; ``busy`` while the model works on another request."""
+        return await call(services.suggest_calls, ws, id)
+
+    @app.get("/api/v1/ws/{ws}/symbol/call-suggestions", response_model=m.CallSuggestionsOut)
+    async def call_suggestions(ws: str, id: str, limit: int = 100) -> dict[str, Any]:
+        """A symbol's suggested call targets from the LLM, newest answer first; each a suggestion, kept apart
+        from the edges (TRACE-09)."""
+        return await call(services.call_suggestions, ws, id, limit)
+
     @app.get("/api/v1/ws/{ws}/symbol/edges", response_model=m.EdgesOut)
     async def edges(
         ws: str,

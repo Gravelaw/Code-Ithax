@@ -772,6 +772,29 @@ class HypothesesOut(BaseModel):
     items: list[HypothesisOut]
 
 
+class SuggestCallsJobOut(BaseModel):
+    job_id: str  # a `suggest_calls` job; its result's batch names the stored suggestions
+
+
+class CallSuggestionOut(BaseModel):
+    id: str
+    batch: str  # one answer of the model
+    name: str  # the call as written
+    line: int | None
+    target: str  # the symbol ID the model picked from the candidates it was shown
+    why: str
+    author: str | None  # provider:model
+    route: str | None
+    created_at: str
+    suggestion: bool  # always true: LLM output, never an edge (TRACE-09, ADR-78)
+    target_exists: bool  # false once the index no longer has the target
+
+
+class CallSuggestionsOut(BaseModel):
+    symbol_id: str
+    items: list[CallSuggestionOut]
+
+
 class LlmOut(BaseModel):
     route: Literal["api_key", "local"] | None  # None: no LLM set up
     model: str | None = None

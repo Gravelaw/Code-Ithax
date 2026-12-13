@@ -422,7 +422,7 @@ def test_a_check_decides_only_if_no_later_check_has_and_a_cancel_or_delete_recor
     def fake_run(ws: Any, ctx: Any, sid: str, inputs: dict[str, Any], lim: Any) -> dict[str, Any]:
         if inputs["args"] == ["slow"]:
             assert go.wait(10)
-        during.get(inputs["args"][0], lambda: None)()
+        during.get(inputs["args"][0], lambda ctx: None)(ctx)
         return {"status": "returned", "value": {"type": "builtins.int", "repr": "1"}}
 
     monkeypatch.setattr(blocks, "run", fake_run)
@@ -436,23 +436,23 @@ def test_a_check_decides_only_if_no_later_check_has_and_a_cancel_or_delete_recor
     # Two overlapping checks: the one asked for later decides, though the earlier one ends last.
     slow = services.check_hypothesis(wid, err, hid, {"args": ["slow"]})["job_id"]
     fast = services.check_hypothesis(wid, err, hid, {"args": ["fast"]})["job_id"]
-    assert _checked(services, wid, fast)["verdict"] == "ruled_out"
+    assert _checked(services, wid, fast)["decided"] is True
     go.set()
-    assert _checked(services, wid, slow)["verdict"] == "ruled_out"
+    got = _checked(services, wid, slow)
+    assert (got["verdict"], got["decided"]) == ("ruled_out", False)  # the later-asked check had decided
     assert stored()["check_job_id"] == fast and events.count("hypothesis.checked") == 1
 
     # A check cancelled while it runs leaves the hypothesis as it was and sends nothing.
     before = stored()
-    during["cancel"] = lambda: services.cancel_job(wid, job["id"])
-    job = {"id": ""}
-    job["id"] = services.check_hypothesis(wid, err, hid, {"args": ["cancel"]})["job_id"]
-    assert _finish(services, wid, job["id"])["state"] == "cancelled"
+    during["cancel"] = lambda ctx: services.jobs.cancel(ctx.job_id)
+    job = services.check_hypothesis(wid, err, hid, {"args": ["cancel"]})["job_id"]
+    assert _finish(services, wid, job)["state"] == "cancelled"
     assert stored() == before and events.count("hypothesis.checked") == 1
 
     # An error deleted while its check runs: nothing to record and no event.
-    during["delete"] = lambda: services.delete_error(wid, err)
+    during["delete"] = lambda ctx: services.delete_error(wid, err)
     got = _checked(services, wid, services.check_hypothesis(wid, err, hid, {"args": ["delete"]})["job_id"])
-    assert got["verdict"] == "ruled_out" and events.count("hypothesis.checked") == 1
+    assert (got["verdict"], got["decided"]) == ("ruled_out", False) and events.count("hypothesis.checked") == 1
     ws = services.workspaces.get(wid)
     with ws.store.snapshot():
         assert ws.store.get_hypothesis(hid) is None
@@ -462,9 +462,15 @@ def test_checks_asked_for_in_the_same_instant_still_have_an_order(monkeypatch: p
     from datetime import UTC, datetime
 
     frozen = datetime(2026, 12, 13, tzinfo=UTC)
-    monkeypatch.setattr(explain, "datetime", SimpleNamespace(now=lambda tz: frozen))
+    monkeypatch.setattr(
+        explain, "datetime", SimpleNamespace(now=lambda tz: frozen, fromisoformat=datetime.fromisoformat)
+    )
     monkeypatch.setattr(explain, "_last_stamp", "")
     first, second = explain.stamp(), explain.stamp()
     assert first < second  # the later-asked check is the newer one, so a tie cannot let the earlier win
+    # After a restart with the clock set back, a new check still comes after the stored deciding one.
+    monkeypatch.setattr(explain, "_last_stamp", "")
+    stored = "2027-01-01T00:00:00.000+00:00"  # a stamp from before the fix had milliseconds
+    assert explain.stamp(stored) == "2027-01-01T00:00:00.000001+00:00" > stored
     assert explain.verdict("TypeError", {"status": "returned", "value": {"type": "Generator"}}) == "ruled_out"
     assert explain.verdict("TypeError", {"status": "returned", "value": {"type": "Generator", "lazy": True}}) is None

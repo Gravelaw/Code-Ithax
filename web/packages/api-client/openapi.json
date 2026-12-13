@@ -823,6 +823,96 @@
         ],
         "type": "object"
       },
+      "CallSuggestionOut": {
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "batch": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "route": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suggestion": {
+            "type": "boolean"
+          },
+          "target": {
+            "type": "string"
+          },
+          "target_exists": {
+            "type": "boolean"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "batch",
+          "name",
+          "line",
+          "target",
+          "why",
+          "author",
+          "route",
+          "created_at",
+          "suggestion",
+          "target_exists"
+        ],
+        "type": "object"
+      },
+      "CallSuggestionsOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CallSuggestionOut"
+            },
+            "type": "array"
+          },
+          "symbol_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol_id",
+          "items"
+        ],
+        "type": "object"
+      },
       "ChangedOut": {
         "properties": {
           "id": {
@@ -4425,6 +4515,17 @@
           "root",
           "kind",
           "langs"
+        ],
+        "type": "object"
+      },
+      "SuggestCallsJobOut": {
+        "properties": {
+          "job_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
         ],
         "type": "object"
       },
@@ -11090,6 +11191,62 @@
         "summary": "Symbol Blocks"
       }
     },
+    "/api/v1/ws/{ws}/symbol/call-suggestions": {
+      "get": {
+        "description": "A symbol's suggested call targets from the LLM, newest answer first; each a suggestion, kept apart\nfrom the edges (TRACE-09).",
+        "operationId": "call_suggestions_api_v1_ws__ws__symbol_call_suggestions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallSuggestionsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Call Suggestions"
+      }
+    },
     "/api/v1/ws/{ws}/symbol/calls": {
       "get": {
         "description": "Callers (dir=in) or callees (dir=out) of a symbol, to a depth of at most 5.",
@@ -11262,6 +11419,53 @@
           }
         },
         "summary": "Edges"
+      }
+    },
+    "/api/v1/ws/{ws}/symbol/suggest-calls": {
+      "post": {
+        "description": "Ask the LLM set by `codeithax llm` which function each of a symbol's low-confidence or unresolved\ncalls reaches, as a cancellable ``suggest_calls`` job (TRACE-09, ADR-78). The model gets the symbol's\nredacted code and the indexed candidates of each call's name; its picks are stored as suggestions\nand never change the graph. ``unsupported`` with no LLM set up; ``bad_request`` when no call has a\ntarget to choose; ``busy`` while the model works on another request.",
+        "operationId": "suggest_calls_api_v1_ws__ws__symbol_suggest_calls_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestCallsJobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Suggest Calls"
       }
     },
     "/api/v1/ws/{ws}/symbols": {
