@@ -434,7 +434,8 @@ def test_paths_that_could_leave_the_api_are_not_forwarded() -> None:
         assert not forwardable(path), path
 
 
-def test_a_program_on_a_stale_port_never_receives_the_token(runtime: Path) -> None:
+@pytest.mark.parametrize("proof", [b'"0"', b'"\\u00e9"'])
+def test_a_program_on_a_stale_port_never_receives_the_token(runtime: Path, proof: bytes) -> None:
     """The extension asks for the proof first; a program answering 200 to all never gets the token."""
     seen: list[bytes] = []
     sock = socket.socket()
@@ -449,7 +450,9 @@ def test_a_program_on_a_stale_port_never_receives_the_token(runtime: Path) -> No
                 return
             with conn:
                 seen.append(conn.recv(65536))
-                conn.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: 13\r\nConnection: close\r\n\r\n{"proof":"0"}')
+                body = b'{"proof":' + proof + b"}"
+                head = b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % len(body)
+                conn.sendall(head + body)
 
     threading.Thread(target=answer, daemon=True).start()
     info = {"pid": os.getpid(), "port": int(sock.getsockname()[1]), "token": TOKEN, "version": "9"}

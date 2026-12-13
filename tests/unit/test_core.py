@@ -325,6 +325,8 @@ def test_a_refused_runtime_folder_is_a_message_not_a_traceback(
     assert next(c for c in doctor_checks() if c["check"] == "server")["value"] == "not running"
     assert main(["serve", "--headless", "--no-watch"]) == 2
     assert "not a folder of this user" in capsys.readouterr().err
+    assert main(["mcp"]) == 2  # said at once, no server started in the background
+    assert "not a folder of this user" in capsys.readouterr().err
 
 
 def test_an_older_server_is_named_not_started_beside(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -337,10 +339,13 @@ def test_an_older_server_is_named_not_started_beside(tmp_path: Path, monkeypatch
     from codeithax import cli
 
     class Older(http.server.BaseHTTPRequestHandler):
+        status, body = 401, b'{"code": "unauthorized"}'
+
         def do_GET(self) -> None:
-            self.send_response(401)
-            self.send_header("Content-Length", "0")
+            self.send_response(self.status)
+            self.send_header("Content-Length", str(len(self.body)))
             self.end_headers()
+            self.wfile.write(self.body)
 
         def log_message(self, *args: object) -> None:
             pass
@@ -355,6 +360,9 @@ def test_an_older_server_is_named_not_started_beside(tmp_path: Path, monkeypatch
         assert cli._read_discovery() is None
         with pytest.raises(SystemExit, match=f"older version is running \\(process {os.getpid()}"):
             cli._ensure_server()
+        # Any other program on a stale file's port (a dev server answering 404) is not named (review 2).
+        Older.status, Older.body = 404, b"Not Found"
+        assert cli._older_server() is None
     finally:
         srv.shutdown()
     assert started == []

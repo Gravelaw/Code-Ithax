@@ -85,7 +85,7 @@ async def read_server(path: Path) -> Server | None:
         proof = json.loads(
             (await AsyncHTTPClient().fetch(f"{base}/prove?challenge={challenge}", request_timeout=2.0)).body
         )
-        if not hmac.compare_digest(str(proof.get("proof", "")), expected):
+        if not hmac.compare_digest(str(proof.get("proof", "")).encode(), expected.encode()):
             return None
         request = HTTPRequest(f"{base}/hello", headers={"Authorization": f"Bearer {token}"}, request_timeout=2.0)
         hello = json.loads((await AsyncHTTPClient().fetch(request)).body)

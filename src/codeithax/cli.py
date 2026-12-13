@@ -46,7 +46,7 @@ def _read_discovery() -> dict[str, Any] | None:
         challenge = secrets.token_urlsafe(24)
         r = httpx.get(f"{base}/prove", params={"challenge": challenge}, timeout=2)
         if r.status_code != 200 or not hmac.compare_digest(
-            str(r.json().get("proof", "")), prove_token(token, challenge)
+            str(r.json().get("proof", "")).encode(), prove_token(token, challenge).encode()
         ):
             return None
         r = httpx.get(f"{base}/hello", headers={"Authorization": f"Bearer {token}"}, timeout=2)
@@ -66,10 +66,15 @@ def _older_server() -> str | None:
             os.kill(pid, 0)
         import httpx
 
-        r = httpx.get(f"http://127.0.0.1:{port}/api/v1/prove", params={"challenge": "c" * 16}, timeout=2)
+        base = f"http://127.0.0.1:{port}/api/v1"
+        r = httpx.get(f"{base}/prove", params={"challenge": "c" * 16}, timeout=2)
+        # Only a Code-Ithax answer counts: its token refusal is problem+json with code `unauthorized`. Any
+        # other program on a stale file's port is not named, and a new server starts (PR 308 review 2).
+        h = httpx.get(f"{base}/hello", timeout=2)
+        ours = h.status_code == 401 and h.json().get("code") == "unauthorized"
     except Exception:
         return None
-    if r.status_code in (401, 404):
+    if r.status_code in (401, 404) and ours:
         return (
             f"a Code-Ithax server of an older version is running (process {pid}, port {port}); stop it, then try again"
         )
@@ -134,6 +139,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 
 def _ensure_server() -> dict[str, Any]:
+    runtime_dir()  # a refused runtime folder is said at once, not after a server fails to start
     info = _read_discovery()
     if info is not None:
         return info
