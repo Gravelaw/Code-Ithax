@@ -97,6 +97,7 @@ function setup(path: string) {
                 { id: "billing/invoice.py", files: 1, symbols: 6, external_in: 0, external_out: 0 },
                 { id: "billing/tax.py", files: 1, symbols: 3, external_in: 0, external_out: 0 },
                 { id: "billing/deep/x.py", files: 1, symbols: 1, external_in: 0, external_out: 0 },
+                { id: "billing/__init__.py", files: 1, symbols: 1, external_in: 0, external_out: 0 },
               ],
               edges: [{ src: "billing/invoice.py", dst: "billing/tax.py", kind: "calls", count: 5 }],
               truncated: false,
@@ -259,6 +260,9 @@ describe("Explorer zoom levels", () => {
     expect(own.getAttribute("aria-current")).toBe("true");
     expect(within(project).getByText("5")).toBeTruthy();
     expect(within(project).queryByRole("button", { name: /billing\/deep\/x.py/ })).toBeNull(); // not its own file
+    // the name sits in an isolated <bdi>, so the start-side ellipsis cannot reorder `__init__.py`
+    const init = within(project).getByRole("button", { name: /billing\/__init__.py/ });
+    expect(init.querySelector(".cx-mod-name > bdi")?.textContent).toBe("__init__.py");
     await user.keyboard("+");
     expect(await screen.findByRole("region", { name: "Focus" })).toBeTruthy();
     await user.keyboard("=");

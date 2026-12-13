@@ -1,5 +1,5 @@
 """Calls the index could not follow are counted where a graph would otherwise look complete (IDX-03,
-NAV-02, ADPT-03): symbol detail, the call hierarchy (REST and MCP) and Impact."""
+NAV-02, ADPT-03): symbol detail, the call hierarchy and Impact (REST in tests/integration/test_api.py)."""
 
 from __future__ import annotations
 
@@ -25,6 +25,8 @@ FILES = {
     # the name tier binds them
     "lib.js": "function mean() {}\n",
     "web.ts": "function go2(o: any) { o.mean(); }\n",
+    # a generated bundle's calls are never bound by name, so they are not counted either
+    "app.bundle.js": "function go3(o) { o.mean(); }\n",
 }
 MEAN = "py:stats/a.py:mean"
 
