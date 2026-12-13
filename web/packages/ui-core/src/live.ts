@@ -53,6 +53,7 @@ const VERB: Record<string, string> = {
   lsp: "Checking calls with a language server",
   scip: "Checking calls with SCIP indexers",
   summary: "Writing a summary",
+  explain: "Explaining an error",
   "tests.discover": "Finding tests",
   "tests.run": "Running tests",
   "tests.coverage": "Measuring coverage",
@@ -204,6 +205,9 @@ export function applyEvent(
       void client.invalidateQueries({ queryKey: ["error-suspects", ws, String(d.error)] });
       void client.invalidateQueries({ queryKey: ["error-graph", ws, String(d.error)] });
     }
+  } else if (ev.type === "error.explained") {
+    // The model's guesses about an error's cause came back (TRACE-06).
+    if (ws && d.error) void client.invalidateQueries({ queryKey: ["error-hypotheses", ws, String(d.error)] });
   } else if (ev.type === "approval.requested" || ev.type === "approval.decided") {
     // An agent asked to run tests, or a request was answered: the prompt reads the pending list again.
     if (ws) void client.invalidateQueries({ queryKey: ["approvals", ws] });
@@ -288,6 +292,7 @@ export function applyEvent(
       for (const key of EDGE_KEYS) void client.invalidateQueries({ queryKey: [key, ws] });
     // A summary job saved a draft to review (DOC-01).
     if (ENDED.has(ev.type) && type === "summary") void client.invalidateQueries({ queryKey: ["summaries", ws] });
+    if (ENDED.has(ev.type) && type === "explain") void client.invalidateQueries({ queryKey: ["error-hypotheses", ws] });
   }
 }
 

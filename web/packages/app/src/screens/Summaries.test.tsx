@@ -51,7 +51,7 @@ function setup(
     conflict?: boolean;
     decided?: boolean;
     llm?: Record<string, unknown>;
-    write?: "draft" | "stopped" | "refused";
+    write?: "draft" | "stopped" | "cancelled" | "refused";
   } = {},
 ) {
   const items = [...start];
@@ -79,6 +79,7 @@ function setup(
     }
     if (p === "/api/v1/ws/w1/jobs/job1") {
       const folder = (seen.find((x) => x.method === "POST")?.body as { path: string } | undefined)?.path ?? "";
+      if (opts.write === "cancelled") return json(200, { id: "job1", state: "cancelled", result: null });
       if (opts.write === "stopped") return json(200, { id: "job1", state: "done", result: { path: folder } });
       if (!items.some((x) => x.id === "s9"))
         items.push(summary("s9", { path: folder, doc_path: `${folder}/README.md`, author: "you", route: "api_key" }));
@@ -310,6 +311,15 @@ describe("Summaries screen (DOC-03, DOC-05)", () => {
       "The summary was stopped before a draft was saved.",
     );
     expect(history.location.search).toBe("");
+    cleanup();
+    // Stopped from Jobs before it ran: the job ends cancelled, and says so beside its Retry.
+    setup([], "/summaries", { llm: LLM, write: "cancelled" });
+    const cancelled = await screen.findByRole("region", { name: "Write a summary" });
+    await user.click(within(cancelled).getByRole("button", { name: "Write with claude-x" }));
+    expect((await within(cancelled).findByRole("status")).textContent).toBe(
+      "The summary was stopped before a draft was saved.",
+    );
+    expect(within(cancelled).getByRole("button", { name: "Retry the summary" })).toBeTruthy();
   });
 
   it("says when a summary is gone, and when there is no README yet", async () => {

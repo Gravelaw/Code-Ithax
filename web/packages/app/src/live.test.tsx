@@ -269,8 +269,42 @@ describe("job end", () => {
     expect(edges.map(stale)).toEqual(edges.map(() => true));
     expect(stale(other)).toBe(false);
     expect(stale(summaries)).toBe(false);
+    // Jedi and SCIP checks change edges too, each named on its end event.
+    for (const [seq, type] of [
+      [5, "precise"],
+      [6, "scip"],
+    ] as const) {
+      for (const k of edges) client.setQueryData(k, {});
+      expect(edges.map(stale)).toEqual(edges.map(() => false));
+      ev(seq, "job.done", { id: `${type}1`, type });
+      expect(edges.map(stale)).toEqual(edges.map(() => true));
+    }
     ev(4, "job.done", { id: "s1", type: "summary" });
     expect(stale(summaries)).toBe(true);
+  });
+
+  it("reads an error's suggested causes again when an explanation ends or a batch comes in (TRACE-06)", () => {
+    const client = new QueryClient();
+    const e1 = ["error-hypotheses", "w1", "e1"];
+    const e2 = ["error-hypotheses", "w1", "e2"];
+    for (const k of [e1, e2]) client.setQueryData(k, {});
+    const stale = (k: unknown[]) => client.getQueryState(k)?.isInvalidated;
+    applyEvent(client, {
+      seq: 1,
+      at: "2026-12-13T00:00:00Z",
+      type: "error.explained",
+      workspace: "w1",
+      data: { error: "e1", batch: "b1" },
+    });
+    expect([stale(e1), stale(e2)]).toEqual([true, false]);
+    applyEvent(client, {
+      seq: 2,
+      at: "2026-12-13T00:00:00Z",
+      type: "job.cancelled",
+      workspace: "w1",
+      data: { id: "x1", type: "explain" },
+    });
+    expect(stale(e2)).toBe(true);
   });
 });
 

@@ -7,6 +7,7 @@ import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import "./notes/notes.css";
 import { ErrorPath } from "./errors/ErrorPath.tsx";
+import { Hypotheses } from "./errors/Hypotheses.tsx";
 import { type Suspects, useSuspects } from "./errors/suspects.ts";
 
 export type { Suspects };
@@ -189,6 +190,7 @@ export function ErrorView(props: {
         onMore={props.onMoreSuspects}
         onOpen={(symbol) => navigate({ to: "/explorer", search: { symbol } })}
       />
+      <Hypotheses ws={ws} id={e.id} onOpen={(symbol) => navigate({ to: "/explorer", search: { symbol } })} />
       <h3>Frames</h3>
       <p className="cx-faint">{`${mapped} of ${e.frames.length} frames mapped to symbols, outermost first.`}</p>
       <ol className="cx-rel-list" aria-label="Frames">
