@@ -279,6 +279,13 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         chosen = [x for x in (langs or "").split(",") if x] or None
         return await call(services.start_scip, ws, chosen, started_by)
 
+    @app.post("/api/v1/ws/{ws}/precise/lsp")
+    async def precise_lsp(ws: str, id: str, started_by: str = "user") -> dict[str, Any]:
+        """Ask the language server (pyright, typescript-language-server, clangd) where the calls and reads
+        inside one symbol go, and upgrade or dispute those edges, as an ``lsp`` job (ADR-72; trusted
+        workspaces only)."""
+        return await call(services.start_lsp, ws, id, started_by)
+
     @app.post("/api/v1/ws/{ws}/tests/discover")
     async def discover_tests(ws: str, started_by: str = "user") -> dict[str, Any]:
         """Find the project's tests with its own interpreter, as a job (trusted workspaces only)."""

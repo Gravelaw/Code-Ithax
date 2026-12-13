@@ -1,0 +1,388 @@
+"""On-demand language-server lookups (ADR-72): the stdio client, placing a symbol's call and read sites,
+and upgrading or disputing its edges with the server's answers. A small fake server stands in for
+pyright, typescript-language-server and clangd; it answers ``textDocument/definition`` from a table."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from codeithax.core.errors import CodeIthaxError
+from codeithax.core.trust import set_trusted
+from codeithax.index.indexer import index_workspace
+from codeithax.index.upgrade import upgrade_with_lsp
+from codeithax.precise import lsp
+from codeithax.store.repo import Store
+
+FAKE = r"""
+import json, sys, threading
+table = json.load(open(sys.argv[1]))
+log = open(sys.argv[2], "a")
+out = sys.stdout.buffer
+
+loaded = set()  # files the fake project has loaded
+write = threading.Lock()
+
+def send(msg):
+    body = json.dumps(msg).encode()
+    with write:
+        out.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+        out.flush()
+
+while True:
+    length = 0
+    while True:
+        line = sys.stdin.buffer.readline()
+        if not line:
+            sys.exit(0)
+        if line in (b"\r\n", b"\n"):
+            break
+        if line.lower().startswith(b"content-length:"):
+            length = int(line.split(b":")[1])
+    msg = json.loads(sys.stdin.buffer.read(length))
+    method = msg.get("method")
+    log.write((method or "reply:" + json.dumps(msg.get("result"), separators=(",", ":"))) + "\n")
+    log.flush()
+    if method == "textDocument/didOpen":  # the project loads a little later, as real servers do
+        def load(u=msg["params"]["textDocument"]["uri"]):
+            loaded.add(u)
+            params = {"uri": u, "diagnostics": []}
+            send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": params})
+        threading.Timer(0.3, load).start()
+    elif method == "initialize":
+        send({"jsonrpc": "2.0", "id": "s1", "method": "workspace/configuration", "params": {"items": [{}, {}]}})
+        send({"jsonrpc": "2.0", "id": msg["id"], "result": {"capabilities": {}}})
+    elif method == "textDocument/definition":
+        p = msg["params"]
+        key = f'{p["textDocument"]["uri"].rsplit("/", 1)[-1]}:{p["position"]["line"]}:{p["position"]["character"]}'
+        got = table.get(key) if p["textDocument"]["uri"] in loaded else None  # before loading: no answer
+        if got == "error":
+            send({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32603, "message": "boom"}})
+        else:
+            send({"jsonrpc": "2.0", "id": msg["id"], "result": got})
+    elif method == "shutdown":
+        send({"jsonrpc": "2.0", "id": msg["id"], "result": None})
+    elif method == "exit":
+        sys.exit(0)
+"""
+
+A = "def helper():\n    return 1\n\n\ndef gone():\n    return 2\n\nLIMIT = 3\n"
+# helper() and gone() bind to a.py by name only (no import): low-confidence guesses
+B = "def run():\n    x = helper()\n    gone()\n    return x\n\n\ndef other():\n    helper()\n"
+GO = "py:b.py:run"
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[Store]:
+    st = Store(tmp_path / "data")
+    yield st
+    st.close()
+
+
+def _root(tmp_path: Path) -> Path:
+    root = tmp_path / "p"
+    root.mkdir()
+    (root / "a.py").write_text(A)
+    (root / "b.py").write_text(B)
+    return root
+
+
+def _server(tmp_path: Path, table: dict[str, object]) -> tuple[list[str], Path]:
+    script, data, log = tmp_path / "fake_lsp.py", tmp_path / "table.json", tmp_path / "lsp.log"
+    script.write_text(FAKE)
+    data.write_text(json.dumps(table))
+    return [sys.executable, str(script), str(data), str(log)], log
+
+
+def _loc(root: Path, path: str, line: int, char: int) -> dict[str, object]:
+    pos = {"line": line, "character": char}
+    return {"uri": lsp.uri(root / path), "range": {"start": pos, "end": pos}}
+
+
+def _edges(store: Store) -> dict[tuple[str, str], tuple[str, str, str]]:
+    rows = store._read("SELECT src, dst, confidence, resolver, state FROM idx.v_edges WHERE kind='calls'")
+    return {(r[0], r[1]): (r[2], r[3], r[4]) for r in rows}
+
+
+def test_answers_upgrade_a_symbols_calls_and_dispute_what_goes_outside(tmp_path: Path, store: Store) -> None:
+    root = _root(tmp_path)
+    index_workspace(root, store)
+    assert _edges(store)[(GO, "py:a.py:helper")] == ("low", "treesitter", "active")
+    table = {
+        "b.py:1:8": _loc(root, "a.py", 0, 4),  # helper() -> def helper
+        "b.py:2:4": {"uri": "file:///usr/lib/python3/elsewhere.py", "range": {"start": {"line": 0, "character": 0}}},
+        "b.py:7:4": _loc(root, "a.py", 0, 4),  # other's call: not asked, it is another symbol
+    }
+    argv, log = _server(tmp_path, table)
+    client = lsp.LspClient(argv, root)
+    try:
+        symbol = store.get_symbol(GO)
+        assert symbol is not None
+        rep = upgrade_with_lsp(root, store, threading.Lock(), client, symbol)
+    finally:
+        client.close()
+    assert (rep.sites, rep.looked, rep.confirmed, rep.disputed) == (2, 2, 1, 1)
+    edges = _edges(store)
+    assert edges[(GO, "py:a.py:helper")] == ("high", "lsp", "active")
+    assert edges[(GO, "py:a.py:gone")] == ("low", "treesitter", "disputed")  # the server put it outside
+    assert edges[("py:b.py:other", "py:a.py:helper")] == ("low", "treesitter", "active")  # not looked at
+    methods = log.read_text().split()
+    assert methods[:4] == ["initialize", "reply:[null,null]", "initialized", "textDocument/didOpen"]
+    assert methods.count("textDocument/definition") == 2 and methods[-2:] == ["shutdown", "exit"]
+
+
+def test_no_answer_or_a_file_changed_since_records_nothing(tmp_path: Path, store: Store) -> None:
+    root = _root(tmp_path)
+    index_workspace(root, store)
+    argv, _ = _server(tmp_path, {
+        "b.py:1:8": _loc(root, "a.py", 1, 4),  # lands on `return`: no symbol the index holds (an import, say)
+        "b.py:2:4": _loc(root, "node_modules/x/index.py", 0, 0),  # a project file that is not indexed
+    })  # fmt: skip
+    client = lsp.LspClient(argv, root)
+    try:
+        symbol = store.get_symbol(GO)
+        assert symbol is not None
+        rep = upgrade_with_lsp(root, store, threading.Lock(), client, symbol)
+        assert (rep.looked, rep.confirmed, rep.disputed) == (0, 0, 0)
+        assert _edges(store)[(GO, "py:a.py:gone")] == ("low", "treesitter", "active")
+        assert _edges(store)[(GO, "py:a.py:helper")] == ("low", "treesitter", "active")
+        (root / "b.py").write_text(B + "# edited\n")
+        changed = upgrade_with_lsp(root, store, threading.Lock(), client, symbol)
+        assert changed.changed and changed.sites == 0
+    finally:
+        client.close()
+
+
+def test_the_client_reports_errors_and_a_closed_server(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    argv, _ = _server(tmp_path, {"b.py:0:0": "error"})
+    client = lsp.LspClient(argv, root)
+    client.open(root / "b.py", B)
+    with pytest.raises(lsp.LspError, match="boom"):
+        client.definition(root / "b.py", 0, 0)
+    assert client.definition(root / "b.py", 5, 0) == []  # null: no answer
+    client.close()
+    assert not client.alive
+    with pytest.raises(lsp.LspError):
+        client.definition(root / "b.py", 0, 0)
+
+
+def test_positions_and_uris() -> None:
+    assert lsp.utf16("é𝄞x".encode(), len("é𝄞".encode())) == 3  # 1 unit + a surrogate pair
+    here = Path(__file__).resolve()
+    assert lsp.path_of(lsp.uri(here)) == here
+    assert lsp.path_of("untitled:x") is None
+    assert [lsp.lang_of(p) for p in ("a.py", "b.tsx", "c.HPP", "d.rs")] == ["py", "ts", "cpp", None]
+
+
+def test_a_missing_server_is_named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(lsp.LspMissing, match="basedpyright-langserver or pyright-langserver"):
+        lsp.find_server(tmp_path, "py")
+    bin_ = tmp_path / "node_modules" / ".bin"
+    bin_.mkdir(parents=True)
+    exe = bin_ / ("clangd.exe" if sys.platform == "win32" else "clangd")
+    exe.write_text("")
+    exe.chmod(0o755)
+    assert Path(lsp.find_server(tmp_path, "cpp")[0]).parent == bin_  # the project's own first
+
+
+def test_the_pool_keeps_one_server_and_closes_idle_dead_and_closed_ones(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    argv, _ = _server(tmp_path, {})
+    started: list[lsp.LspClient] = []
+
+    def start(_argv: list[str], where: Path) -> lsp.LspClient:
+        started.append(lsp.LspClient(argv, where))
+        return started[-1]
+
+    pool = lsp.LspPool(start)
+    pool_find = lsp.find_server
+    lsp.find_server = lambda _root, _lang: argv  # type: ignore[assignment]
+    try:
+        with pool.lease("w", root, "py") as first:
+            pass
+        with pool.lease("w", root, "py") as again:
+            assert again is first  # kept for the next lookup
+        first.close()  # died
+        with pool.lease("w", root, "py") as fresh:
+            assert fresh is not first and fresh.alive
+        fresh.too_big = lambda: True  # type: ignore[method-assign]  # past the memory cap
+        with pool.lease("w", root, "py") as bigger:
+            assert bigger is not fresh and bigger.alive
+        assert not fresh.alive
+        pool.close_idle(time.monotonic() + 1)
+        assert not bigger.alive
+        with pool.lease("w", root, "py") as other:
+            pass
+        pool.close_workspace("w")
+        assert not other.alive and len(started) == 4
+    finally:
+        lsp.find_server = pool_find  # type: ignore[assignment]
+        pool.close_all()
+
+
+def test_the_lsp_job_needs_trust_and_a_symbol_and_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codeithax.services.core import Services
+
+    root = _root(tmp_path)
+    argv, _ = _server(tmp_path, {"b.py:1:8": _loc(root, "a.py", 0, 4)})
+    s = Services(workers=1)
+    try:
+        wid = s.open_workspace(root)["id"]
+        s.jobs.wait(s.start_index(wid)["job_id"], timeout=30)
+        with pytest.raises(CodeIthaxError) as e:
+            s.start_lsp(wid, GO)
+        assert e.value.code == "untrusted_workspace"
+        set_trusted(root, True)
+        with pytest.raises(CodeIthaxError) as missing:
+            s.start_lsp(wid, "py:b.py:nope")
+        assert missing.value.code == "not_found"
+        monkeypatch.setenv("PATH", str(tmp_path / "nothing"))
+        job = s.start_lsp(wid, GO)["job_id"]
+        s.jobs.wait(job, timeout=30)
+        got = s.job_status(wid, job)
+        assert got["state"] == "failed" and got["result"]["cause"] == "environment"
+        assert "pyright-langserver was not found" in got["result"]["error"]
+        monkeypatch.setattr(lsp, "find_server", lambda _root, _lang: argv)
+        job = s.start_lsp(wid, GO)["job_id"]
+        s.jobs.wait(job, timeout=30)
+        got = s.job_status(wid, job)
+        assert got["state"] == "done" and got["result"]["confirmed"] == 1, got
+        assert got["result"]["server"] == Path(sys.executable).name
+        assert _edges(s.workspaces.get(wid).store)[(GO, "py:a.py:helper")] == ("high", "lsp", "active")
+        [(first, _)] = s.lsp._clients.values()
+        set_trusted(root, False)  # withdrawn: the running server is closed
+        with pytest.raises(CodeIthaxError):
+            s.start_lsp(wid, GO)
+        assert not first.alive and not s.lsp._clients
+        set_trusted(root, True)
+        job = s.start_lsp(wid, GO)["job_id"]
+        s.jobs.wait(job, timeout=30)
+        [(second, _)] = s.lsp._clients.values()
+        assert second.alive
+        s.forget_workspace(wid)  # closes its server
+        assert not second.alive and not s.lsp._clients
+    finally:
+        s.close()
+
+
+@pytest.mark.skipif(
+    not os.environ.get("CODEITHAX_E2E_LSP_BIN"),
+    reason="set CODEITHAX_E2E_LSP_BIN to a folder with pyright-langserver and typescript-language-server",
+)
+def test_real_servers_confirm_calls_across_files(tmp_path: Path, store: Store) -> None:
+    """With npm pyright and typescript-language-server (TypeScript 5: TypeScript 7 has no tsserver)."""
+    bin_ = Path(os.environ["CODEITHAX_E2E_LSP_BIN"])
+    root = tmp_path / "p"
+    root.mkdir()
+    (root / "c.py").write_text("def gone():\n    return 3\n")
+    (root / "b.py").write_text("from c import gone\n\n\ndef run():\n    gone()\n    return len([])\n")
+    (root / "x.ts").write_text(
+        "import { f } from './y'\nexport function g() { return f() + h() }\nfunction h() { return 1 }\n"
+    )
+    (root / "y.ts").write_text("export function f() { return 2 }\n")
+    index_workspace(root, store)
+    for sid, argv in (
+        ("py:b.py:run", [str(bin_ / "pyright-langserver"), "--stdio"]),
+        ("ts:x.ts:g", [str(bin_ / "typescript-language-server"), "--stdio"]),
+    ):
+        client = lsp.LspClient(argv, root)
+        try:
+            symbol = store.get_symbol(sid)
+            assert symbol is not None
+            upgrade_with_lsp(root, store, threading.Lock(), client, symbol)
+        finally:
+            client.close()
+    edges = _edges(store)
+    assert edges[("py:b.py:run", "py:c.py:gone")][:2] == ("high", "lsp")
+    assert edges[("ts:x.ts:g", "ts:y.ts:f")][:2] == ("high", "lsp")  # through the import, once loaded
+    assert edges[("ts:x.ts:g", "ts:x.ts:h")][:2] == ("high", "lsp")
+
+
+def test_a_site_is_placed_on_its_whole_name_after_a_member_access() -> None:
+    def at(text: str, col: int, name: str, read: bool = False) -> int | None:
+        return lsp.place(text.encode(), lsp.Site(1, 1, col, name, read))
+
+    assert at("    logger.log('x')", 4, "log") == 11  # not inside `logger`
+    assert at("    x.x()", 4, "x") == 6  # the method, not the receiver
+    assert at("    a->run(); run()", 4, "run") == 7
+    assert at("    helper()", 4, "helper") == 4
+    assert at("    helpers()", 4, "helper") is None
+    assert at("    y = old_helper()", 4, "helper") is None
+    assert at("    self.items[0].add(1)", 4, "add") == 18  # a receiver chain with brackets
+    assert at("f(a.f)", 0, "f") == 0  # the argument's attribute is not the call
+    assert at("save(self.save)", 0, "save") == 0
+    assert at("    return print(x, x.x)", 17, "x", read=True) == 17  # a read starts at its own name
+    assert at("    return o.x", 11, "x", read=True) is None  # not at its name: not asked
+
+
+def test_two_sites_on_one_name_are_asked_about_once(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    argv, log = _server(tmp_path, {"b.py:1:8": _loc(root, "a.py", 0, 4)})
+    client = lsp.LspClient(argv, root)
+    try:
+        sites = [lsp.Site(1, 2, 8, "helper"), lsp.Site(2, 2, 8, "helper")]
+        found, checked = lsp.answers(client, root, "b.py", B.encode(), sites, lambda _p: True)
+    finally:
+        client.close()
+    assert found == [(1, "a.py", 1, "helper")] and checked == {1}
+    assert log.read_text().split().count("textDocument/definition") == 1
+
+
+def test_a_read_is_confirmed_on_its_own_name(tmp_path: Path, store: Store) -> None:
+    root = _root(tmp_path)
+    (root / "c.py").write_text("from a import LIMIT\n\n\ndef use(o):\n    return print(LIMIT, o.LIMIT)\n")
+    index_workspace(root, store)
+    # Only the read's own position has an answer: one asked about at `o.LIMIT` would get none.
+    argv, _ = _server(tmp_path, {"c.py:4:17": _loc(root, "a.py", 7, 0)})
+    client = lsp.LspClient(argv, root)
+    try:
+        symbol = store.get_symbol("py:c.py:use")
+        assert symbol is not None
+        rep = upgrade_with_lsp(root, store, threading.Lock(), client, symbol)
+    finally:
+        client.close()
+    assert (rep.confirmed_reads, rep.confirmed) == (1, 0), rep
+    rows = store._read("SELECT dst, confidence, resolver FROM idx.v_edges WHERE kind='reads' AND src='py:c.py:use'")
+    assert [tuple(r) for r in rows] == [("py:a.py:LIMIT", "high", "lsp")]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
+def test_a_definition_through_a_link_out_of_the_workspace_is_not_looked_at(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    outside = tmp_path / "shared"
+    outside.mkdir()
+    (outside / "lib.py").write_text("def helper():\n    return 0\n")
+    (root / "lib").symlink_to(outside)
+    linked = {"uri": (root.resolve() / "lib" / "lib.py").as_uri(), "range": {"start": {"line": 0, "character": 4}}}
+    argv, _ = _server(tmp_path, {"b.py:1:8": linked})  # the server names the path through the link
+    client = lsp.LspClient(argv, root)
+    try:
+        found, checked = lsp.answers(client, root, "b.py", B.encode(), [lsp.Site(1, 2, 8, "helper")], lambda _p: True)
+    finally:
+        client.close()
+    assert found == [] and checked == set()
+
+
+def test_a_malformed_message_is_skipped(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    script = tmp_path / "odd.py"
+    script.write_text(FAKE.replace(
+        'send({"jsonrpc": "2.0", "id": msg["id"], "result": {"capabilities": {}}})',
+        'send([1, 2]); send({"jsonrpc": "2.0", "method": "x", "params": 3}); '
+        'send({"jsonrpc": "2.0", "id": msg["id"], "result": {"capabilities": {}}})',
+    ))  # fmt: skip
+    _, log = _server(tmp_path, {})
+    client = lsp.LspClient([sys.executable, str(script), str(tmp_path / "table.json"), str(log)], root)
+    try:
+        assert client.alive and client.definition(root / "b.py", 0, 0) == []  # the reader still reads
+    finally:
+        client.close()

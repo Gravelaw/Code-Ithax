@@ -169,6 +169,39 @@ def test_ambiguous_module_is_not_guessed(tmp_path: Path) -> None:
     assert not any(e[0] == "py:app.py:run" for e in _edges(two, tmp_path / "d2"))
 
 
+def test_a_stub_beside_its_module_is_not_ambiguous(tmp_path: Path) -> None:
+    """``m.py`` and its stub ``m.pyi`` are one module: imports through it bind to the code in ``m.py``.
+    A stub with no ``.py`` beside it still counts as a module of its own, so two files elsewhere stay
+    ambiguous."""
+    root = _project(
+        tmp_path / "p",
+        {
+            "pkg/__init__.py": "from .m import f\n",
+            "pkg/__init__.pyi": "from .m import f as f\n",
+            "pkg/m.py": "def f():\n    pass\n",
+            "pkg/m.pyi": "def f() -> None: ...\n",
+            "app.py": (
+                "import pkg\nfrom pkg import m\nimport pkg.m as mm\n\n"
+                "def run():\n    m.f()\n    mm.f()\n\ndef top():\n    pkg.f()\n"
+            ),
+        },
+    )
+    edges = _edges(root, tmp_path / "d")
+    assert ("py:app.py:run", "py:pkg/m.py:f", "calls", "medium") in edges
+    assert ("py:app.py:top", "py:pkg/m.py:f", "calls", "medium") in edges
+    assert not any(e[1].startswith("py:pkg/m.pyi") for e in edges if e[0].startswith("py:app.py"))
+    # src/util.py and lib/util.pyi are two modules named util, not a module and its stub
+    two = _project(
+        tmp_path / "two",
+        {
+            "src/util.py": "def f():\n    pass\n",
+            "lib/util.pyi": "def f() -> None: ...\n",
+            "app.py": "from util import f\n\ndef run():\n    f()\n",
+        },
+    )
+    assert not any(e[0] == "py:app.py:run" for e in _edges(two, tmp_path / "d2"))
+
+
 def test_module_added_later_resolves_on_next_index(tmp_path: Path) -> None:
     root = _project(tmp_path / "p", {"app.py": "from shapes import area\n\ndef run():\n    area(1)\n"})
     st = Store(tmp_path / "d")
@@ -262,6 +295,15 @@ def test_module_added_later_resolves_on_next_index(tmp_path: Path) -> None:
             },
             {"scripts/__init__.py": ""},
         ),
+        # a stub appears beside a module the import goes through, which must not make it ambiguous
+        (
+            {
+                "pkg/__init__.py": "",
+                "pkg/m.py": "def f():\n    pass\n",
+                "app.py": "from pkg import m\n\ndef run():\n    m.f()\n",
+            },
+            {"pkg/m.pyi": "def f() -> None: ...\n"},
+        ),
     ],
     ids=[
         "add_ambiguous_module",
@@ -274,6 +316,7 @@ def test_module_added_later_resolves_on_next_index(tmp_path: Path) -> None:
         "package_name_shadows_submodule",
         "plain_folder_sibling_added_later",
         "plain_folder_becomes_a_package",
+        "stub_added_beside_module",
     ],
 )
 def test_incremental_equals_full_when_modules_change(

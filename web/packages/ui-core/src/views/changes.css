@@ -25,3 +25,18 @@
 .cx-diff-hunk {
   color: var(--text-faint);
 }
+/* Changed symbols grouped by file, a table each. */
+.cx-changes-files {
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.cx-changes-files > li + li {
+  margin-top: var(--space-4);
+}
+.cx-changes-table caption {
+  font-size: var(--type-label-size);
+}
+.cx-changes-table tr.cx-changes-chosen td {
+  background: var(--accent-soft);
+}

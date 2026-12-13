@@ -279,6 +279,10 @@ describe("errors", () => {
     );
     // Each time says how long ago, with the full date and time on hover.
     expect([...seenLine.querySelectorAll("time")].map((t) => Boolean(t.getAttribute("title")))).toEqual([true, true]);
+    // The selected error's message is the screen's headline, beside the list of errors.
+    const headline = screen.getByRole("heading", { level: 2, name: "division by zero" });
+    expect(headline.closest(".cx-errors-main")).toBeTruthy();
+    expect(screen.getByRole("list", { name: "Errors list" }).closest(".cx-errors-side")).toBeTruthy();
     // Tracing is the task this screen is for: its one primary button.
     expect(screen.getByRole("button", { name: "Trace" }).className).toContain("cx-primary");
     // Only mapped frames are buttons; one opens on the graph.
@@ -358,6 +362,7 @@ describe("errors", () => {
     expect(await screen.findByText(/No errors yet/)).toBeTruthy();
     expect((screen.getByRole("textbox", { name: "Stack trace" }) as HTMLTextAreaElement).value).toBe("");
     expect(within(inspector).getByText("Select an error to see its frames.")).toBeTruthy();
+    expect(screen.getByText("Select an error, or trace a new one, to see the path it took.")).toBeTruthy();
     // w1's error was never asked of w2.
     expect(seen.some((x) => x.url.pathname.startsWith("/api/v1/ws/w2/errors/"))).toBe(false);
   });
@@ -480,6 +485,23 @@ describe("errors", () => {
   it("draws the error's path from the entry to the raise, with callers, data, tests and suspects (TRACE-04)", async () => {
     const user = userEvent.setup();
     const { seen, history } = app("/errors?error=e1", { graph: GRAPH, suspects: SUSPECTS });
+    const pathOnly = await screen.findByRole("figure", { name: /^Error path/ });
+    // The path alone first: the entry and the raise, no callers, data or tests.
+    await waitFor(() =>
+      expect(
+        within(pathOnly)
+          .getAllByRole("button")
+          .map((b) => b.getAttribute("aria-label")),
+      ).toEqual([
+        "function main in main.py:9, step 1 of 2",
+        "function area in app/area.py:3, step 2 of 2, raised the error, suspect 1",
+      ]),
+    );
+    // The path alone says nothing of what was left out beside each step: none of it is shown.
+    expect(
+      screen.getByText(/^2 steps from where the trace enters the project to the raise\./).textContent,
+    ).not.toContain("Only the strongest few");
+    await user.click(screen.getByRole("button", { name: "Show what calls, uses and tests each step" }));
     const figure = await screen.findByRole("figure", { name: /^Error path/ });
     const labels = () =>
       within(figure)
@@ -566,6 +588,10 @@ describe("errors", () => {
       ],
     };
     app("/errors?error=e1", { graph: recursive });
+    await screen.findByRole("figure", { name: /^Error path/ });
+    await userEvent
+      .setup()
+      .click(await screen.findByRole("button", { name: "Show what calls, uses and tests each step" }));
     const figure = await screen.findByRole("figure", { name: /^Error path/ });
     expect(
       within(figure)

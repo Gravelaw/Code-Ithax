@@ -37,8 +37,18 @@ function evidence(e: Edge): string {
   return `${RESOLVER_WORDS[e.resolver] ?? e.resolver} · ${e.confidence ?? "unknown"}${e.disputed ? " · disputed" : ""}`;
 }
 
+/** The graph cut to the path's own steps and the links between them. */
+export function pathOnly(g: ErrorGraph): ErrorGraph {
+  const on = new Set(g.path);
+  return {
+    ...g,
+    nodes: g.nodes.filter((n) => on.has(n.id)),
+    edges: g.edges.filter((e) => on.has(e.src) && on.has(e.dst)),
+  };
+}
+
 /** The path an error took through the code (TRACE-04, ADR-53): its mapped symbols from where the trace enters
- * the project, at the top, to the one that raised it, with the callers on the left and the data and tests on
+ * the project, at the top, to the one that raised it; on request also the callers on the left and the data and tests on
  * the right. The path's lines are drawn in the accent; a call only the trace shows is dash-dotted, and frames left
  * out of the path (a library, code not in the index) break it. Suspects
  * (TRACE-05) are marked with their rank, as many as the Suspects list shows. */
@@ -46,6 +56,9 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
   const { ws, id, onOpen, suspects: limit } = props;
   const api = useApi();
   const [asTable, setAsTable] = useState(false);
+  // The path alone by default (entry, steps, raise, suspects on it); what calls, uses and tests each step
+  // on request.
+  const [around, setAround] = useState(false);
   const graph = useQuery({
     queryKey: ["error-graph", ws, id],
     queryFn: async () =>
@@ -53,7 +66,8 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
   });
   const suspects = useSuspects(ws, id, limit);
   const rank = new Map((suspects.data?.items ?? []).map((s, i) => [s.symbol_id, i + 1]));
-  const g = graph.data;
+  const full = graph.data;
+  const g = full && !around ? pathOnly(full) : full;
   const drawn = g ? layoutPath(g) : undefined;
   const at = new Map((drawn?.placed ?? []).map((n) => [n.id, n]));
   // Steps drawn below a break; a recursion's gap has no break drawn, only its table row.
@@ -84,17 +98,24 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
       {g && g.path.length > 0 && (
         <>
           <p className="cx-faint">
-            {`${steps.length} ${steps.length === 1 ? "step" : "steps"} from where the trace enters the project to the raise, with what calls, uses and tests each one.`}
+            {`${steps.length} ${steps.length === 1 ? "step" : "steps"} from where the trace enters the project to the raise${around ? ", with what calls, uses and tests each one" : ""}.`}
             {edges.some((e) => !e.indexed) && " Dash-dotted calls are seen only in the trace, not in the index."}
             {drawn?.breaks.some((b) => b.y !== null) &&
               " A break marks frames left out between two steps: a library, or code not in the index."}
             {drawn?.breaks.some((b) => b.y === null) &&
               " The trace also went back to an earlier step through frames left out: the table lists where."}
-            {g.truncated && " Only the strongest few beside each step are shown."}
+            {around && g.truncated && " Only the strongest few beside each step are shown."}
           </p>
-          <ToggleButton isSelected={asTable} onChange={setAsTable} className="cx-button">
-            {asTable ? "Show as graph" : "Show as table"}
-          </ToggleButton>
+          <div className="cx-note-fields">
+            <ToggleButton isSelected={asTable} onChange={setAsTable} className="cx-button">
+              {asTable ? "Show as graph" : "Show as table"}
+            </ToggleButton>
+            {around || (full && full.nodes.length > (g?.nodes.length ?? 0)) ? (
+              <ToggleButton isSelected={around} onChange={setAround} className="cx-button cx-ghost">
+                {around ? "Show the path only" : "Show what calls, uses and tests each step"}
+              </ToggleButton>
+            ) : null}
+          </div>
         </>
       )}
       {g && drawn && g.path.length > 0 && !asTable && (
