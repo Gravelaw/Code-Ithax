@@ -9,7 +9,7 @@ import { TrustNotice } from "../TrustNotice.tsx";
 
 type Hypothesis = components["schemas"]["HypothesisOut"];
 type Verdict = "confirmed" | "ruled_out" | "inconclusive";
-type CheckResult = { hypothesis_id: string; verdict?: Verdict; run?: BlockResult };
+export type CheckResult = { hypothesis_id: string; verdict?: Verdict; decided?: boolean; run?: BlockResult };
 
 const EMPTY: Fields = { args: "", kwargs: "", init_args: "", init_kwargs: "" };
 
@@ -25,8 +25,16 @@ function ranWords(run: BlockResult | undefined): string {
 export function verdictWords(result: CheckResult, errorType: string | null | undefined): string {
   const ran = ranWords(result.run);
   const raised = errorType ?? "the error";
-  if (result.verdict === "confirmed") return `Confirmed: the check raised ${raised}, as the traced error did. ${ran}`;
-  if (result.verdict === "ruled_out") return `Ruled out: the check did not raise ${raised}. ${ran}`;
+  if (result.verdict === "inconclusive" && !errorType)
+    return `Inconclusive: the traced error has no type to compare the run against, so the suggestion stays as it was. ${ran}`;
+  // A newer check decided the suggestion first: this run's verdict is said, but the status is the newer one.
+  const overtaken =
+    result.decided === false && result.verdict !== "inconclusive"
+      ? " A newer check had already decided this suggestion, so its status stays as that check left it."
+      : "";
+  if (result.verdict === "confirmed")
+    return `Confirmed: the check raised ${raised}, as the traced error did. ${ran}${overtaken}`;
+  if (result.verdict === "ruled_out") return `Ruled out: the check did not raise ${raised}. ${ran}${overtaken}`;
   if (result.verdict === "inconclusive")
     return `Inconclusive: the run never got far enough into the blamed code to tell, so the suggestion stays as it was. ${ran}`;
   return "The check was stopped before it told anything.";

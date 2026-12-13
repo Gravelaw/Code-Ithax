@@ -1,5 +1,6 @@
 import { createApiClient } from "@codeithax/api-client";
 import type { Suspects, TracedError } from "@codeithax/ui-core/views/Errors.tsx";
+import { verdictWords } from "@codeithax/ui-core/views/errors/HypothesisCheck.tsx";
 import type { ErrorGraph } from "@codeithax/ui-core/views/errors/pathLayout.ts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -438,6 +439,40 @@ describe("errors", () => {
     );
     expect(seen.find((x) => x.url.pathname.endsWith("/check"))?.body).toEqual({ inputs: { args: [3, 0] } });
     expect(item.textContent).toContain("Not checked yet");
+  });
+
+  it("switches a stored check to the user's own inputs and back, and says when the cause is ruled out", async () => {
+    const user = userEvent.setup();
+    const withCase = { ...HYPOTHESIS, case: { symbol_id: "py:app/area.py:area", inputs: { args: [2, 0] } } };
+    const { seen } = app("/errors?error=e1", { llm: LLM, hypotheses: [withCase], check: "ruled_out" });
+    const causes = await screen.findByRole("region", { name: "Possible causes" });
+    const item = within(await within(causes).findByRole("list", { name: "Suggested causes" })).getByRole("listitem");
+    await user.click(within(item).getByRole("button", { name: "Use my own inputs" }));
+    await user.click(within(item).getByRole("button", { name: "Use these inputs" }));
+    expect(within(item).queryByRole("textbox", { name: "Arguments" })).toBeNull();
+    await user.click(within(item).getByRole("button", { name: "Use my own inputs" }));
+    await user.type(within(item).getByRole("textbox", { name: "Arguments" }), "[[1, 1]");
+    await user.click(within(item).getByRole("button", { name: "Run the check of h is zero for a flat shape" }));
+    expect((await within(item).findByRole("status")).textContent).toBe(
+      "Ruled out: the check did not raise ZeroDivisionError. The call returned without an error.",
+    );
+    expect(seen.find((x) => x.url.pathname.endsWith("/check"))?.body).toEqual({ inputs: { args: [1, 1] } });
+    await waitFor(() => expect(item.textContent).toContain("Ruled out by a check"));
+  });
+
+  it("says when a check cannot tell for an untyped error, or a newer check decided first", () => {
+    const raised = { status: "raised", error: { type: "KeyError", message: "'w'" } } as never;
+    expect(verdictWords({ hypothesis_id: "h1", verdict: "inconclusive", run: raised }, null)).toBe(
+      "Inconclusive: the traced error has no type to compare the run against, so the suggestion stays as it was. The run raised KeyError: 'w'",
+    );
+    expect(verdictWords({ hypothesis_id: "h1", verdict: "inconclusive", run: raised }, "ZeroDivisionError")).toMatch(
+      /^Inconclusive: the run never got far enough/,
+    );
+    expect(
+      verdictWords({ hypothesis_id: "h1", verdict: "ruled_out", decided: false, run: raised }, "ZeroDivisionError"),
+    ).toBe(
+      "Ruled out: the check did not raise ZeroDivisionError. The run raised KeyError: 'w' A newer check had already decided this suggestion, so its status stays as that check left it.",
+    );
   });
 
   it("asks for trust before a check runs project code", async () => {

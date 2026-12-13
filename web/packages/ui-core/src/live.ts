@@ -55,6 +55,7 @@ const VERB: Record<string, string> = {
   summary: "Writing a summary",
   explain: "Explaining an error",
   "hypothesis.check": "Checking a suggested cause",
+  suggest_calls: "Asking the model where calls go",
   "tests.discover": "Finding tests",
   "tests.run": "Running tests",
   "tests.coverage": "Measuring coverage",
@@ -212,6 +213,9 @@ export function applyEvent(
   } else if (ev.type === "hypothesis.checked") {
     // A check confirmed or ruled out a suggested cause, or told nothing (TRACE-06, ADR-77).
     if (ws && d.error) void client.invalidateQueries({ queryKey: ["error-hypotheses", ws, String(d.error)] });
+  } else if (ev.type === "calls.suggested") {
+    // The model's picks for a symbol's unsure calls came back (TRACE-09); edges are unchanged.
+    if (ws && d.symbol) void client.invalidateQueries({ queryKey: ["call-suggestions", ws, String(d.symbol)] });
   } else if (ev.type === "approval.requested" || ev.type === "approval.decided") {
     // An agent asked to run tests, or a request was answered: the prompt reads the pending list again.
     if (ws) void client.invalidateQueries({ queryKey: ["approvals", ws] });
@@ -296,6 +300,8 @@ export function applyEvent(
       for (const key of EDGE_KEYS) void client.invalidateQueries({ queryKey: [key, ws] });
     // A summary job saved a draft to review (DOC-01).
     if (ENDED.has(ev.type) && type === "summary") void client.invalidateQueries({ queryKey: ["summaries", ws] });
+    if (ENDED.has(ev.type) && type === "suggest_calls")
+      void client.invalidateQueries({ queryKey: ["call-suggestions", ws] });
     if (ENDED.has(ev.type) && (type === "explain" || type === "hypothesis.check"))
       void client.invalidateQueries({ queryKey: ["error-hypotheses", ws] });
   }
