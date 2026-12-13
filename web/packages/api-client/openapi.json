@@ -872,6 +872,21 @@
         ],
         "type": "object"
       },
+      "CoverSymbolOut": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
       "CoverageGapsOut": {
         "properties": {
           "functions": {
@@ -929,6 +944,24 @@
           "lines",
           "line_ratio",
           "stale"
+        ],
+        "type": "object"
+      },
+      "CoversOut": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "first": {
+            "items": {
+              "$ref": "#/components/schemas/CoverSymbolOut"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "first"
         ],
         "type": "object"
       },
@@ -4617,11 +4650,22 @@
         "type": "object"
       },
       "TestOut": {
+        "description": "A test in GET /tests, with what it covers (TEST-02) for the Tests table. GET /tests always fills\n``covers``; it is optional in the schema so a client built before it still type-checks its data.",
         "properties": {
           "collect_error": {
             "anyOf": [
               {
                 "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "covers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CoversOut"
               },
               {
                 "type": "null"
