@@ -323,6 +323,21 @@ describe("Tests screen", () => {
     ]);
   });
 
+  it("does not count a broken file that errored as a failed test", async () => {
+    setup(undefined, {
+      tests: [
+        row("tests/test_area.py::test_total", { last_status: "passed" }),
+        row("tests/test_broken.py", { state: "broken", last_status: "error", collect_error: "ImportError: x" }),
+      ],
+    });
+    await screen.findByRole("region", { name: "tests/test_broken.py" });
+    expect(screen.getByRole("radio", { name: /^Failed/ }).textContent).toBe("Failed 0");
+    const runFailed = screen.getByRole("button", { name: "Run failed tests" });
+    expect(runFailed.hasAttribute("disabled")).toBe(true);
+    expect(runFailed.className).not.toContain("cx-primary");
+    expect(screen.getByRole("button", { name: "Run all tests" }).className).toContain("cx-primary");
+  });
+
   it("shows broken files on their own tab, and filters tests by name or file", async () => {
     const user = userEvent.setup();
     setup();

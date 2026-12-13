@@ -130,7 +130,8 @@ function TestActions({ ws, tests }: { ws: string; tests: TestRow[] }) {
     "test run",
     ["tests", "test-gaps", "tests-flaky", "test-history"],
   );
-  const failed = tests.filter(failing).map((t) => t.id);
+  // As the Failed tab counts them: a file that cannot be collected is not re-run as a failure.
+  const failed = tests.filter((t) => failing(t) && !broken(t)).map((t) => t.id);
   const runFailed = useJobRun(
     ws,
     async () =>
