@@ -52,6 +52,7 @@ function setup(
     decided?: boolean;
     llm?: Record<string, unknown>;
     write?: "draft" | "stopped" | "cancelled" | "refused" | "untrusted";
+    trustCommand?: string;
   } = {},
 ) {
   const items = [...start];
@@ -78,7 +79,7 @@ function setup(
           status: 403,
           code: "untrusted_workspace",
           detail: "this workspace is not trusted",
-          command: "codeithax trust /s",
+          command: opts.trustCommand ?? "codeithax trust /s",
         });
       if (opts.write === "refused")
         return json(422, { status: 422, code: "unsupported", detail: "no API key is stored: run `codeithax llm key`" });
@@ -337,6 +338,14 @@ describe("Summaries screen (DOC-03, DOC-05)", () => {
     expect(note.textContent).toContain("codeithax trust /s");
     expect(within(untrusted).queryByRole("alert")).toBeNull();
     expect(within(untrusted).queryByRole("button", { name: /^Retry/ })).toBeNull();
+    expect(note.textContent).toContain("Trust lets tests, builds, block runs and model requests start here.");
+    cleanup();
+    // `codeithax trust .` runs in the folder: the notice names the open workspace's root.
+    setup([], "/summaries", { llm: LLM, write: "untrusted", trustCommand: "codeithax trust ." });
+    const here = await screen.findByRole("region", { name: "Write a summary" });
+    await user.click(within(here).getByRole("button", { name: "Write with claude-x" }));
+    const dot = await within(here).findByRole("note", { name: "Trust this workspace" });
+    expect(dot.textContent).toContain("go to /s, run this");
   });
 
   it("says when a summary is gone, and when there is no README yet", async () => {
