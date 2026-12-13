@@ -39,6 +39,9 @@ Planning documents: [docs/product](docs/product/README.md) (spec, architecture, 
 [design](design/README.md) (mockups and design system). Pre-development review:
 [docs/reviews](docs/reviews/pre-development-assessment.md).
 
+Docs site: `scripts/build_docs.sh` builds it into `site/` from [docs](docs/index.md), with the command line,
+MCP tools and REST API [reference](docs/reference/cli.md) written from the code.
+
 Contributing: read [AGENTS.md](AGENTS.md). Decisions: [docs/adr](docs/adr). Security:
 [docs/security/threat-model.md](docs/security/threat-model.md).
 
