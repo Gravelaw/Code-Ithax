@@ -332,5 +332,42 @@ def test_references_by_test_state_and_links_of_a_test(project: Path, services: S
         size = listed[rows[2].id]
         assert size["count"] == 4 and len(size["first"]) == 2
         assert size["first"][0] == {"id": f"{G}Shape", "name": "Shape"}  # medium beats low
-        assert size["first"][1]["id"] in {f"{G}Shape.size", f"{G}area", f"{G}<module>"}
+        # the three low links have one link type each, so the ID decides: "<module>" sorts first
+        assert size["first"][1] == {"id": f"{G}<module>", "name": "geometry"}
         assert all(cov["count"] == len(services.test_links(wid, tid)["items"]) for tid, cov in listed.items())
+
+
+def test_covers_names_the_strongest_links_first() -> None:
+    from codeithax.services.testing import _covers
+
+    linked = {
+        "py:m.py:b": (1, {"static"}),
+        "py:m.py:a": (1, {"static"}),
+        "py:m.py:c": (1, {"static", "naming"}),  # same confidence, more link types: before a and b
+        "py:m.py:gone": (3, {"static"}),  # strongest, but no longer indexed: counted, not named
+        "py:m.py:d": (2, {"naming"}),
+    }
+    names = {"py:m.py:a": "a", "py:m.py:b": "b", "py:m.py:c": "c", "py:m.py:d": "d"}
+    got = _covers(linked, names.get)
+    assert got == {"count": 5, "first": [{"id": "py:m.py:d", "name": "d"}, {"id": "py:m.py:c", "name": "c"}]}
+
+
+def test_a_page_of_tests_reads_the_links_once(
+    project: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+    store = services.workspaces.get(wid).store
+    rows = [
+        Row(f"pytest:tests/test_geometry.py::{n}", f"{T}{n}", f"tests/test_geometry.py::{n}",
+                "tests/test_geometry.py", line, {}, "runnable")
+        for n, line in (("test_area", 8), ("test_hyp", 12))
+    ]  # fmt: skip
+    store.replace_tests("pytest", ".", rows)
+    calls: list[str] = []
+    for name in ("test_links", "coverage_pairs"):
+        real = getattr(store, name)
+        monkeypatch.setattr(store, name, lambda *a, _r=real, _n=name, **k: (calls.append(_n), _r(*a, **k))[1])
+    got = services.list_tests(wid, limit=100)
+    assert len(got["items"]) == 2 and all(i["covers"]["count"] > 0 for i in got["items"])
+    assert sorted(calls) == ["coverage_pairs", "test_links"]  # once per page, not once per test

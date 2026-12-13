@@ -9,7 +9,7 @@ for now, the workspace folder (ADR-32).
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import asdict, astuple, dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -412,7 +412,15 @@ def listing(ws: Workspace, last: str | None, limit: int, offset: int) -> dict[st
     with ws.store.snapshot():
         items, total = ws.store.tests(last=last, limit=limit, offset=offset)
         linked = _links_by_test(ws, items)
-        out = [{**_item(t), "covers": _covers(ws, linked[t.id])} for t in items]
+        names: dict[str, str | None] = {}  # symbols shared between tests are looked up once
+
+        def name_of(sid: str) -> str | None:
+            if sid not in names:
+                sym = ws.store.get_symbol(sid)
+                names[sid] = sym.name if sym is not None else None
+            return names[sid]
+
+        out = [{**_item(t), "covers": _covers(linked[t.id], name_of)} for t in items]
     return {"total": total, "offset": offset, "items": out}
 
 
@@ -539,15 +547,25 @@ def symbols_in_states(ws: Workspace, states: str) -> tuple[list[str], bool] | No
 def _links_by_test(ws: Workspace, tests: list[TestInfo]) -> dict[str, dict[str, tuple[int, set[str]]]]:
     """Per test: each code symbol it is linked to, with the link's best confidence rank and its link
     types. Links come from the test's own symbol, a test class around it, and its file's module (static
-    and naming links), and from its own fresh coverage. Every link is read once for all ``tests``."""
+    and naming links), and from its own fresh coverage. The links are read once and looked up by source
+    symbol and by module file, and the coverage of every test in ``tests`` in one batch."""
     at = _at_lines(ws, tests)
-    links = [row for row in ws.store.test_links() if row[4] != "coverage"]
+    by_src: dict[str, list[tuple[str, str, str]]] = {}
+    by_module: dict[str, list[tuple[str, str, str]]] = {}
+    for src, path, dst, conf, how in ws.store.test_links():
+        if how == "coverage":
+            continue
+        by_src.setdefault(src, []).append((dst, conf, how))
+        if src.endswith(":<module>"):
+            by_module.setdefault(path, []).append((dst, conf, how))
+    covered: dict[str, list[str]] = {}
+    for test_id, dst in ws.store.coverage_pairs(test_ids=[t.id for t in tests]):
+        covered.setdefault(test_id, []).append(dst)
     out: dict[str, dict[str, tuple[int, set[str]]]] = {}
     for t in tests:
-        sources = set(_stands_for(t, at))
-        pairs = [(dst, conf, how) for src, path, dst, conf, how in links if
-                 src in sources or (src.endswith(":<module>") and t.file is not None and path == t.file)]  # fmt: skip
-        pairs += [(dst, "high", "coverage") for _, dst in ws.store.coverage_pairs(test_id=t.id)]
+        pairs = [p for src in set(_stands_for(t, at)) for p in by_src.get(src, ())]
+        pairs += by_module.get(t.file, []) if t.file is not None else []
+        pairs += [(dst, "high", "coverage") for dst in covered.get(t.id, ())]
         mine: dict[str, tuple[int, set[str]]] = {}
         for dst, conf, how in pairs:
             rank, types = mine.get(dst, (0, set()))
@@ -574,16 +592,16 @@ def links_of(ws: Workspace, test_id: str) -> dict[str, Any]:
 COVERS_SHOWN = 2  # symbols named in a test's `covers`; the rest are counted
 
 
-def _covers(ws: Workspace, linked: dict[str, tuple[int, set[str]]]) -> dict[str, Any]:
-    """What a test covers, for the Tests table: how many indexed code symbols it is linked to, and the
-    strongest few (best confidence, then most link types, then by ID)."""
-    named = []
+def _covers(linked: dict[str, tuple[int, set[str]]], name_of: Callable[[str], str | None]) -> dict[str, Any]:
+    """What a test covers, for the Tests table: how many code symbols it is linked to, and the strongest
+    few (best confidence, then most link types, then by ID), named."""
+    first: list[dict[str, str]] = []
     for dst, _link in sorted(linked.items(), key=lambda kv: (-kv[1][0], -len(kv[1][1]), kv[0])):
-        sym = ws.store.get_symbol(dst)
-        if sym is None:
-            continue
-        named.append({"id": sym.id, "name": sym.name})
-    return {"count": len(named), "first": named[:COVERS_SHOWN]}
+        if len(first) == COVERS_SHOWN:
+            break
+        if (name := name_of(dst)) is not None:
+            first.append({"id": dst, "name": name})
+    return {"count": len(linked), "first": first}
 
 
 def gaps(ws: Workspace, path_prefix: str, limit: int, offset: int) -> dict[str, Any]:

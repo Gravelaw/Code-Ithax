@@ -2867,16 +2867,6 @@
               }
             ]
           },
-          "covers": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CoversOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "file": {
             "anyOf": [
               {
@@ -4660,6 +4650,7 @@
         "type": "object"
       },
       "TestOut": {
+        "description": "A test in GET /tests, with what it covers (TEST-02) for the Tests table. GET /tests always fills\n``covers``; it is optional in the schema so a client built before it still type-checks its data.",
         "properties": {
           "collect_error": {
             "anyOf": [
