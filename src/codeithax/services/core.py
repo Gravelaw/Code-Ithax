@@ -212,12 +212,15 @@ class Services:
                 ws.store.close()
             try:
                 for name in ("index.db", "index.db-wal", "index.db-shm"):
-                    (ws.data_dir / name).unlink(missing_ok=True)
+                    try:
+                        (ws.data_dir / name).unlink(missing_ok=True)
+                    except OSError:
+                        left.append(str(ws.data_dir / name))
             finally:
                 ws.lock.release()
             if purge:  # after the owner lock is released (Windows cannot delete a locked, open file), while
                 # the registry still refuses to open the folder again, so no new store is deleted under it
-                shutil.rmtree(ws.data_dir, onexc=lambda _f, path, _e: left.append(path))
+                shutil.rmtree(ws.data_dir, onexc=lambda _f, path, _e: path in left or left.append(path))
         finally:  # whatever failed, the folder can be opened again and its jobs run
             self.workspaces.closed(wid)
             self.jobs.resume_workspace(wid)
