@@ -6,6 +6,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../../App.tsx";
+import { openTab } from "./inspectorTabs.ts";
 
 // A C++ qualname ("Shape::area") names its symbol by the last part.
 const symbol = (qualname: string, kind: string, lang = "py", path = "app/area.py") => ({
@@ -160,7 +161,7 @@ function app(id: string, kind: string, results: Answer[] = [], lang = "py", sear
 async function runTab() {
   const user = userEvent.setup();
   const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-  await user.click(await within(inspector).findByRole("tab", { name: "Run" }));
+  await openTab(user, inspector, "Run");
   return { user, panel: await within(inspector).findByRole("region", { name: "Run" }) };
 }
 
@@ -411,8 +412,12 @@ describe("block runs", () => {
     const noRun = async (id: string, kind: string, lang: string) => {
       app(id, kind, [], lang);
       const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-      await within(inspector).findByRole("tab", { name: "History" });
+      await within(inspector).findByRole("tab", { name: /^Notes/ });
       expect(within(inspector).queryByRole("tab", { name: "Run" })).toBeNull();
+      // Nor under More.
+      await userEvent.setup().click(within(inspector).getByRole("button", { name: /^More/ }));
+      expect(await screen.findByRole("menuitem", { name: "Flows" })).toBeTruthy();
+      expect(screen.queryByRole("menuitem", { name: "Run" })).toBeNull();
       cleanup();
     };
     await noRun("py:app/area.py:Shape", "class", "py");

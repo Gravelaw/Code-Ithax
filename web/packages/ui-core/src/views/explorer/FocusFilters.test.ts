@@ -9,6 +9,7 @@ import {
   langsParam,
   listNarrowed,
   NO_FILTERS,
+  narrowedCount,
   passes,
   referenceKindsParam,
   showsSymbol,
@@ -107,5 +108,33 @@ describe("Tests filter", () => {
   it("hides nothing until the states load", () => {
     const { status: _, ...loading } = f;
     expect(showsSymbol(loading, "function", "py:a.py:g")).toBe(true);
+  });
+});
+
+describe("narrowed count", () => {
+  it("counts each filter that narrows, alone and together, and never the disputed toggle", () => {
+    const each = [
+      { ...NO_FILTERS, kinds: ["calls"] },
+      { ...NO_FILTERS, minConfidence: "medium" as const },
+      { ...NO_FILTERS, symbols: ALL_SYMBOLS.slice(1) },
+      { ...NO_FILTERS, hideLangs: ["ts"] },
+      { ...NO_FILTERS, tests: NO_FILTERS.tests.slice(1) },
+    ];
+    for (const f of each) {
+      expect(narrowedCount(f)).toBe(1);
+      expect(isNarrowed(f)).toBe(true);
+    }
+    const all = {
+      ...NO_FILTERS,
+      kinds: ["calls"],
+      minConfidence: "high" as const,
+      symbols: ALL_SYMBOLS.slice(1),
+      hideLangs: ["ts"],
+      tests: NO_FILTERS.tests.slice(1),
+    };
+    expect(narrowedCount(all)).toBe(5);
+    expect(narrowedCount(NO_FILTERS)).toBe(0);
+    expect(narrowedCount({ ...NO_FILTERS, disputed: true })).toBe(0);
+    expect(isNarrowed({ ...NO_FILTERS, disputed: true })).toBe(false);
   });
 });

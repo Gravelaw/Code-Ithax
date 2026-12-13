@@ -8,7 +8,13 @@ import { NO_FILTERS } from "@codeithax/ui-core/views/explorer/FocusFilters.tsx";
 import { changeWords, HISTORY_LIMIT, localDate } from "@codeithax/ui-core/views/explorer/History.tsx";
 import { showCommand } from "@codeithax/ui-core/views/explorer/OpenInEditor.tsx";
 import { References } from "@codeithax/ui-core/views/explorer/References.tsx";
-import { breakable, IDENT, SUMMARY_SHOWN, splitDocstring } from "@codeithax/ui-core/views/explorer/SymbolInspector.tsx";
+import {
+  breakable,
+  IDENT,
+  SUMMARY_SHOWN,
+  splitDocstring,
+  withCode,
+} from "@codeithax/ui-core/views/explorer/SymbolInspector.tsx";
 import { countMarks } from "@codeithax/ui-core/views/notes/marks.tsx";
 import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -17,6 +23,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../App.tsx";
 import { filter } from "./filterBar.ts";
+import { openTab } from "./inspectorTabs.ts";
 
 const sym = (name: string, kind = "function") => ({
   id: `py:app/area.py:${name}`,
@@ -801,6 +808,9 @@ describe("explorer", () => {
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     expect(await within(inspector).findByText("total_area")).toBeTruthy();
     expect(within(inspector).getByText("Area of a rectangle.")).toBeTruthy();
+    // The location bar names the symbol, so the screen's heading is kept for screen readers only.
+    expect(screen.getByRole("heading", { level: 1, name: "Explorer" }).className).toBe("cx-visually-hidden");
+    expect(screen.getByText("3 files indexed").className).toBe("cx-visually-hidden");
   });
 
   it("heads the inspector with the signature, the summary and a failing-test line that opens Tests", async () => {
@@ -826,7 +836,7 @@ describe("explorer", () => {
     const history = createMemoryHistory({ initialEntries: ["/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area"] });
     const requests = setup("", { history });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await user.click(await within(inspector).findByRole("tab", { name: "Flows" }));
+    await openTab(user, inspector, "Flows");
     const panel = await within(inspector).findByRole("region", { name: "Flows through this symbol" });
     const list = within(panel).getByRole("list", { name: "Flows" });
     await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(2));
@@ -851,12 +861,12 @@ describe("explorer", () => {
     const user = userEvent.setup();
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { flowsCut: true });
     let inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await user.click(await within(inspector).findByRole("tab", { name: "Flows" }));
+    await openTab(user, inspector, "Flows");
     expect(await within(inspector).findByText("Not every flow is shown: lower the depth to see fewer.")).toBeTruthy();
     cleanup();
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { flowsFail: true });
     inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await user.click(await within(inspector).findByRole("tab", { name: "Flows" }));
+    await openTab(user, inspector, "Flows");
     expect(await within(inspector).findByText(/Could not find the flows/)).toBeTruthy();
     expect(within(inspector).queryByText(/Not every flow is shown/)).toBeNull();
   });
@@ -875,7 +885,7 @@ describe("explorer", () => {
     const user = userEvent.setup();
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Aarea");
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await user.click(await within(inspector).findByRole("tab", { name: "Flows" }));
+    await openTab(user, inspector, "Flows");
     const panel = await within(inspector).findByRole("region", { name: "Flows through this symbol" });
     expect(await within(panel).findByText("No entry point reaches this symbol within 3 calls.")).toBeTruthy();
     await user.selectOptions(within(panel).getByRole("combobox", { name: "Calls deep" }), "1");
@@ -887,7 +897,7 @@ describe("explorer", () => {
     const git = { walked: 0 };
     const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { git });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await user.click(await within(inspector).findByRole("tab", { name: "History" }));
+    await openTab(user, inspector, "History");
     const panel = await within(inspector).findByRole("region", { name: "History" });
     expect(await within(panel).findByText(/The git history has not been read yet/)).toBeTruthy();
     // Reading it starts a history.walk job; the tab reads the history again when the job ends.
@@ -915,7 +925,7 @@ describe("explorer", () => {
     const user = userEvent.setup();
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { git: { walked: 40, changes: "none" } });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await user.click(await within(inspector).findByRole("tab", { name: "History" }));
+    await openTab(user, inspector, "History");
     const panel = await within(inspector).findByRole("region", { name: "History" });
     expect(await within(panel).findByText("No change to this symbol in the 40 commits read.")).toBeTruthy();
     expect(within(panel).getByRole("button", { name: "Read more of the git history" })).toBeTruthy();
@@ -928,7 +938,7 @@ describe("explorer", () => {
       git: { walked: 900, changes: "many" },
     });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await user.click(await within(inspector).findByRole("tab", { name: "History" }));
+    await openTab(user, inspector, "History");
     expect(
       await within(inspector).findByText(
         `The ${HISTORY_LIMIT} latest changes in the 900 commits read, newest first; older ones are not shown`,
@@ -947,7 +957,7 @@ describe("explorer", () => {
     const user = userEvent.setup();
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { git: { walked: 900, changes: "exact" } });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await user.click(await within(inspector).findByRole("tab", { name: "History" }));
+    await openTab(user, inspector, "History");
     expect(
       await within(inspector).findByText(`${HISTORY_LIMIT} changes in the 900 commits read, newest first`),
     ).toBeTruthy();
@@ -957,14 +967,14 @@ describe("explorer", () => {
     const user = userEvent.setup();
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { git: { walked: 0, reads: 0 } });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await user.click(await within(inspector).findByRole("tab", { name: "History" }));
+    await openTab(user, inspector, "History");
     const panel = await within(inspector).findByRole("region", { name: "History" });
     await user.click(await within(panel).findByRole("button", { name: "Read the git history" }));
     expect(await within(panel).findByText("This repository has no commits to read yet.")).toBeTruthy();
     cleanup();
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { git: { walked: 40, reads: 0, changes: "none" } });
     const again = await screen.findByRole("complementary", { name: "Inspector" });
-    await user.click(await within(again).findByRole("tab", { name: "History" }));
+    await openTab(user, again, "History");
     const tab = await within(again).findByRole("region", { name: "History" });
     expect(within(tab).queryByText(/No commits left to read/)).toBeNull();
     await user.click(await within(tab).findByRole("button", { name: "Read more of the git history" }));
@@ -989,7 +999,7 @@ describe("explorer", () => {
     const user = userEvent.setup();
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { git: { walked: 0, walkFails: true } });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await user.click(await within(inspector).findByRole("tab", { name: "History" }));
+    await openTab(user, inspector, "History");
     const panel = await within(inspector).findByRole("region", { name: "History" });
     await user.click(await within(panel).findByRole("button", { name: "Read the git history" }));
     expect(
@@ -1002,7 +1012,7 @@ describe("explorer", () => {
     const user = userEvent.setup();
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { git: { walked: 0, status: 500 } });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await user.click(await within(inspector).findByRole("tab", { name: "History" }));
+    await openTab(user, inspector, "History");
     expect(await within(inspector).findByText(/Could not load the history\./)).toBeTruthy();
   });
 
@@ -1157,7 +1167,7 @@ describe("explorer", () => {
     };
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { styles });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await user.click(await within(inspector).findByRole("tab", { name: "Style" }));
+    await openTab(user, inspector, "Style");
     const form = await within(inspector).findByRole("form", { name: "Label and colour" });
     const label = within(form).getByRole("textbox", { name: "Label" }) as HTMLInputElement;
     await user.type(label, "Slow");
@@ -1228,7 +1238,7 @@ describe("explorer", () => {
     ).toBeTruthy();
     // The Style tab edits the selected symbol's style.
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
-    await user.click(within(inspector).getByRole("tab", { name: "Style" }));
+    await openTab(user, inspector, "Style");
     const form = await within(inspector).findByRole("form", { name: "Label and colour" });
     const label = within(form).getByRole("textbox", { name: "Label" });
     expect((label as HTMLInputElement).value).toBe("Hot path");
@@ -1277,7 +1287,7 @@ describe("explorer", () => {
     };
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file", { styles, styleDeleteFails: true });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await user.click(await within(inspector).findByRole("tab", { name: "Style" }));
+    await openTab(user, inspector, "Style");
     const form = await within(inspector).findByRole("form", { name: "Label and colour" });
     const label = within(form).getByRole("textbox", { name: "Label" }) as HTMLInputElement;
     expect(label.value).toBe("Old");
@@ -1411,7 +1421,7 @@ describe("code navigation", () => {
     const user = userEvent.setup();
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await user.click(await within(inspector).findByRole("tab", { name: "References" }));
+    await openTab(user, inspector, "References");
     expect(await within(inspector).findByText("3 uses")).toBeTruthy();
     expect(within(within(inspector).getByRole("region", { name: "Calls" })).getByText("run")).toBeTruthy();
     expect(within(within(inspector).getByRole("region", { name: "Reads" })).getByText(/high · Jedi/)).toBeTruthy();
@@ -1426,7 +1436,7 @@ describe("call tree", () => {
     const user = userEvent.setup();
     const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await user.click(await within(inspector).findByRole("tab", { name: "Call tree" }));
+    await openTab(user, inspector, "Call tree");
     const report = await within(inspector).findByText("report");
     // main calls report, so it sits in report's nested list
     expect(within(report.closest("li") as HTMLElement).getByText("main")).toBeTruthy();
@@ -1456,7 +1466,7 @@ describe("call tree", () => {
     await user.click(await filter(user, /^Edges/));
     await user.click(screen.getByRole("checkbox", { name: /Calls/ }));
     await user.keyboard("{Escape}");
-    await user.click(await within(inspector).findByRole("tab", { name: "Call tree" }));
+    await openTab(user, inspector, "Call tree");
     expect(within(inspector).getByText(/The Edges filter hides calls/)).toBeTruthy();
     expect(requests.some((u) => u.pathname.endsWith("/symbol/calls"))).toBe(false);
   });
@@ -1491,7 +1501,7 @@ describe("filter bar over the inspector lists", () => {
     const user = userEvent.setup();
     const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await user.click(await within(inspector).findByRole("tab", { name: "References" }));
+    await openTab(user, inspector, "References");
     expect(await within(inspector).findByText("3 uses")).toBeTruthy();
     const lastRefs = () => requests.filter((u) => u.pathname.endsWith("/references")).at(-1);
     await user.click(await filter(user, /^Edges/));
@@ -1531,7 +1541,7 @@ describe("filter bar: symbols and language over the inspector lists", () => {
     expect(within(inspector).queryByRole("region", { name: "Calls" })).toBeNull();
     expect(within(inspector).getByRole("region", { name: "Called by" })).toBeTruthy();
     // References asks the server for the kinds still shown, so it pages on them.
-    await user.click(within(inspector).getByRole("tab", { name: "References" }));
+    await openTab(user, inspector, "References");
     const lastRefs = () => requests.filter((u) => u.pathname.endsWith("/references")).at(-1);
     await waitFor(() => expect(lastRefs()?.searchParams.get("symbol_kinds")).toBeTruthy());
     expect(lastRefs()?.searchParams.get("symbol_kinds")?.split(",")).not.toContain("method");
@@ -1539,7 +1549,7 @@ describe("filter bar: symbols and language over the inspector lists", () => {
     expect(lastRefs()?.searchParams.get("langs")).toBeNull();
     // The call tree drops report (a method) and main, which reaches the symbol only through it, and
     // says so; cli stays. The legend explains only the lines left: main's low call is gone.
-    await user.click(within(inspector).getByRole("tab", { name: "Call tree" }));
+    await openTab(user, inspector, "Call tree");
     expect(await within(inspector).findByText("cli")).toBeTruthy();
     expect(within(inspector).queryByText("report")).toBeNull();
     expect(within(inspector).getByText("2 calls are hidden by the Symbols, Language or Tests filter.")).toBeTruthy();
@@ -1552,7 +1562,7 @@ describe("filter bar: symbols and language over the inspector lists", () => {
     await user.click(await filter(user, /^Language/));
     await user.click(screen.getByRole("checkbox", { name: "py · 1 file" }));
     await user.keyboard("{Escape}");
-    await user.click(within(inspector).getByRole("tab", { name: "References" }));
+    await openTab(user, inspector, "References");
     await waitFor(() => expect(lastRefs()?.searchParams.get("langs")).toBe("ts"));
     await user.click(within(inspector).getByRole("tab", { name: "Relations" }));
     expect(within(inspector).getByText(/No relations match these filters/)).toBeTruthy();
@@ -1581,7 +1591,7 @@ describe("filter bar: symbols, language and the F key", () => {
     expect(shown.queryByRole("button", { name: /test_total/ })).toBeNull();
     // References ask the server for uses by symbols in the picked test states.
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
-    await user.click(within(inspector).getByRole("tab", { name: "References" }));
+    await openTab(user, inspector, "References");
     await waitFor(() =>
       expect(
         requests
@@ -1597,6 +1607,28 @@ describe("filter bar: symbols, language and the F key", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Tests" })).toBeTruthy();
     const testInspector = screen.getByRole("complementary", { name: "Inspector" });
     expect(await within(testInspector).findByText("assert 1 == 2")).toBeTruthy();
+  });
+
+  it("keeps the bar behind Filters for the next symbol when F is pressed with none open", async () => {
+    const user = userEvent.setup();
+    const first = "/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file";
+    const history = createMemoryHistory({ initialEntries: [first] });
+    setup(first, { history });
+    await screen.findByRole("figure", { name: /Focus graph/ });
+    await user.click(await filter(user, /^Symbols/));
+    await user.click(screen.getByRole("checkbox", { name: "Tests" }));
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: /^Filters · 1 on/ })); // hide the bar
+    // With no symbol open the bar shows while the filter is on; F moves to it and changes nothing else.
+    act(() => history.push("/explorer"));
+    await screen.findByRole("toolbar", { name: "Filters" });
+    (document.activeElement as HTMLElement | null)?.blur();
+    await user.keyboard("f");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Edges/ }));
+    act(() => history.push(first));
+    await screen.findByRole("figure", { name: /Focus graph/ });
+    expect(screen.queryByRole("toolbar", { name: "Filters" })).toBeNull();
+    expect(screen.getByRole("button", { name: /^Filters · 1 on/ }).getAttribute("aria-pressed")).toBe("false");
   });
 
   it("says when the test states fail to load, since the Tests filter then hides nothing", async () => {
@@ -1775,6 +1807,10 @@ describe("focus graph", () => {
     await user.click(screen.getByRole("checkbox", { name: /Show disputed calls/ }));
     await user.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: /^Confidence · with disputed/ })).toBeTruthy();
+    // With the bar hidden, the toolbar's Filters button still says disputed calls are shown.
+    await user.click(screen.getByRole("button", { name: /^Filters · with disputed/ }));
+    expect(screen.queryByRole("toolbar", { name: "Filters" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: /^Filters · with disputed/ }));
     const shown = await screen.findByRole("figure", { name: /Focus graph/ });
     await within(shown).findByRole("button", { name: /guess in main.py/ });
     const title = within(shown).getByText("guess calls total_area at line 9 · name match · low · disputed");
@@ -1792,11 +1828,11 @@ describe("focus graph", () => {
     const row = (await within(inspector).findByText("guess")).closest("button") as HTMLElement;
     expect(within(row).getByText(/low · name match · disputed/)).toBeTruthy();
     // References and the Call tree ask for disputed calls too, and name them.
-    await user.click(within(inspector).getByRole("tab", { name: "References" }));
+    await openTab(user, inspector, "References");
     const use = (await within(inspector).findByText("guess")).closest("button") as HTMLElement;
     expect(within(use).getByText(/low · name match · disputed/)).toBeTruthy();
     expect(asked("/references").at(-1)?.searchParams.get("include_disputed")).toBe("true");
-    await user.click(within(inspector).getByRole("tab", { name: "Call tree" }));
+    await openTab(user, inspector, "Call tree");
     const call = (await within(inspector).findByText("guess")).closest("li") as HTMLElement;
     expect(within(call).getByText(/low · name match · disputed/)).toBeTruthy();
     expect(asked("/symbol/calls").at(-1)?.searchParams.get("include_disputed")).toBe("true");
@@ -1809,7 +1845,7 @@ describe("focus graph", () => {
     expect(asked("/graph/focus").at(-1)?.searchParams.has("include_disputed")).toBe(false);
     await waitFor(() => expect(asked("/symbol/calls").at(-1)?.searchParams.get("min_confidence")).toBe("medium"));
     expect(asked("/symbol/calls").at(-1)?.searchParams.has("include_disputed")).toBe(false);
-    await user.click(within(inspector).getByRole("tab", { name: "References" }));
+    await openTab(user, inspector, "References");
     await waitFor(() => expect(asked("/references").at(-1)?.searchParams.get("min_confidence")).toBe("medium"));
     expect(asked("/references").at(-1)?.searchParams.has("include_disputed")).toBe(false);
   });
@@ -2151,6 +2187,16 @@ describe("inspector header helpers", () => {
     ]);
     expect(splitDocstring(null)).toEqual(["", ""]);
     expect(splitDocstring("One line.")).toEqual(["One line.", ""]);
+  });
+
+  it("shows a docstring's inline code as code, without its quoting marks", () => {
+    const { container } = render(
+      <p>{withCode("Takes ``kind`` or `lang`; see :func:`search` and :py:class:`a.B`. A ` alone stays, ``x` too.")}</p>,
+    );
+    expect(container.innerHTML).toBe(
+      "<p>Takes <code>kind</code> or <code>lang</code>; see <code>search</code> and <code>a.B</code>. A ` alone stays, ``x` too.</p>",
+    );
+    cleanup();
   });
 
   it("shows a summary the header may cut in full above the code, and in its tooltip", async () => {

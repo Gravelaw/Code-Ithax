@@ -1,6 +1,7 @@
 import { type ReactNode, useContext, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { RailContext } from "./chrome.ts";
+import "./panes.css";
 
 const WIDTH_KEY = "codeithax.inspectorWidth";
 /** The inspector's default width (the `inspector-width` token) and the widest it is let go, as a share of
@@ -100,8 +101,11 @@ export function Panes({
   children,
   inspector,
   rail,
+  quietTitle = false,
 }: {
   title: string;
+  /** Keep the heading for screen readers only, when the location bar already names what is shown. */
+  quietTitle?: boolean;
   meta?: ReactNode;
   children: ReactNode;
   inspector?: ReactNode;
@@ -112,10 +116,10 @@ export function Panes({
   return (
     <>
       <main className={inspector === undefined ? "cx-main cx-main-wide" : "cx-main"} aria-labelledby="cx-title">
-        <h1 id="cx-title" className="cx-title">
+        <h1 id="cx-title" className={quietTitle ? "cx-visually-hidden" : "cx-title"}>
           {title}
         </h1>
-        {meta && <p className="cx-meta">{meta}</p>}
+        {meta && <p className={quietTitle ? "cx-visually-hidden" : "cx-meta"}>{meta}</p>}
         {children}
       </main>
       {inspector !== undefined && <InspectorEdge width={width} setWidth={setWidth} />}
