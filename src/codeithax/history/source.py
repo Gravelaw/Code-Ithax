@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -24,6 +25,7 @@ from typing import IO, Protocol
 import pygit2
 
 from codeithax.lang.notebook import NOTEBOOK_MAX_BYTES
+from codeithax.runner.editor import resolve
 from codeithax.runner.limits import safe_env
 
 MAX_BLOB = 2_000_000  # a larger file is not parsed (as the index skips large files)
@@ -247,12 +249,22 @@ class _GitProgram:
 
     def __init__(self, root: Path, why: str) -> None:
         self.root = root
+        try:
+            # An absolute path from PATH's absolute entries: a bare "git" would be looked up in the
+            # workspace (Windows searches the working folder first; a relative PATH entry does too).
+            # git.exe on Windows, never a git.cmd or git.bat shim: cmd.exe would read `|` and `^` in our
+            # arguments as commands.
+            self.git = resolve("git.exe" if sys.platform == "win32" else "git", safe_env().get("PATH"))
+        except OSError as e:
+            raise HistoryError(f"git history cannot be read: {why}; and git is not on PATH ({e})") from e
         top = self._run(["rev-parse", "--show-toplevel"], check=False)
         if top is None:
             raise HistoryError(f"git history cannot be read: {why}; and git cannot read it either")
         self.workdir = Path(top.decode().strip()).resolve()
+        # Not --local: that reads .git/config alone, while git also honours files it includes and
+        # config.worktree, where a repository can hide a promisor remote (security review, 2026-12).
         partial = self._run(
-            ["config", "--local", "--get-regexp", r"^(extensions\.partialclone|remote\..*\.promisor)$"], check=False
+            ["config", "--get-regexp", r"^(extensions\.partialclone|remote\..*\.promisor)$"], check=False
         )
         promisor = any(not line.lower().endswith(b" false") for line in (partial or b"").splitlines() if line)
         if promisor and _git_version(self._run(["version"])) < LAZY_FETCH_OFF:
@@ -272,6 +284,9 @@ class _GitProgram:
                 "GIT_TERMINAL_PROMPT": "0",
                 "GIT_OPTIONAL_LOCKS": "0",
                 "GIT_NO_LAZY_FETCH": "1",
+                # No transport at all: this list overrides every protocol.*.allow setting, remote
+                # helpers (git-remote-<name>) included, whatever the repository's config says.
+                "GIT_ALLOW_PROTOCOL": "none",
                 "GIT_NO_REPLACE_OBJECTS": "1",
                 "GIT_PAGER": "cat",
                 "LC_ALL": "C",
@@ -286,8 +301,14 @@ class _GitProgram:
             "gpg.program=false",
             "gpg.ssh.program=false",
             "gpg.x509.program=false",
+            # Never reach a remote while reading, whatever the repository's config says: no lazy fetch of a
+            # partial clone's objects, so no uploadpack or ssh command of its choosing runs. A per-protocol
+            # setting in the repository would override protocol.allow, so each protocol is named.
+            "protocol.allow=never",
+            *(f"protocol.{p}.allow=never" for p in ("file", "git", "ssh", "http", "https", "ext")),
+            "core.sshCommand=false",
         ]
-        return ["git", "--no-pager", *(a for o in off for a in ("-c", o)), *args]
+        return [self.git, "--no-pager", *(a for o in off for a in ("-c", o)), *args]
 
     def _run(self, args: list[str], check: bool = True) -> bytes | None:
         try:

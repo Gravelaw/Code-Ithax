@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
-import { JobRetry } from "../JobRetry.tsx";
+import { JobProblem } from "../JobRetry.tsx";
 import { useJobRun } from "../jobs.ts";
 
 type Llm = components["schemas"]["LlmOut"];
@@ -94,12 +94,11 @@ export function WriteSummary({ ws, onWritten }: { ws: string; onWritten: (id: st
           The summary was stopped before a draft was saved.
         </p>
       )}
-      {write.error && (
-        <p className="cx-empty" role="alert">
-          {write.error}
-        </p>
-      )}
-      <JobRetry run={write} />
+      <JobProblem
+        run={write}
+        what="Writing a summary"
+        because="sends what the index knows of the project to the model"
+      />
     </section>
   );
 }
