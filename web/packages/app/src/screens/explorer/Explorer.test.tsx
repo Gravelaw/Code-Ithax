@@ -2101,6 +2101,7 @@ describe("pruneCalls", () => {
       nodes: [n("a", "function"), n("b", "method"), n("c", "function"), n("d", "function")],
       edges: [e("a", "b"), e("b", "c"), e("a", "d")],
       truncated: false,
+      unfollowed: 0,
     });
     expect(pruneCalls(tree, NO_FILTERS)).toEqual({ kept: tree, hidden: 0 });
     const { kept, hidden } = pruneCalls(tree, { ...NO_FILTERS, symbols: ["function"] });
@@ -2127,6 +2128,7 @@ describe("buildCallTree", () => {
       nodes: [n("a"), n("b")],
       edges: [e("a", "b"), e("b", "a")],
       truncated: false,
+      unfollowed: 0,
     });
     expect(tree[0]?.node.id).toBe("b");
     expect(tree[0]?.children[0]?.node.id).toBe("a");

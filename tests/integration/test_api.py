@@ -213,6 +213,10 @@ def test_call_hierarchy_and_module_graph(client: TestClient, services: Services,
         "py:pkg/app.py:main",
         "py:pkg/geometry.py:Circle.area",
     }
+    # the count of calls the index could not follow reaches REST through the response models
+    assert isinstance(calls["unfollowed"], int)
+    detail = client.get(f"/api/v1/ws/{wid}/symbol", params={"id": "py:pkg/geometry.py:square"}).json()
+    assert set(detail["unfollowed"]) == {"calls_in", "calls_out"}
     graph = client.get(f"/api/v1/ws/{wid}/graph/modules", params={"level": "file"}).json()
     assert ("pkg/app.py", "pkg/geometry.py", "calls") in {(e["src"], e["dst"], e["kind"]) for e in graph["edges"]}
     assert client.get(f"/api/v1/ws/{wid}/symbol/calls", params={**params, "depth": 9}).status_code == 400

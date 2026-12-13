@@ -673,6 +673,7 @@ class Services:
                 "children": [asdict(c) for c in store.children(symbol_id)],
                 "callers": [asdict(e) for e in store.edges(symbol_id, "in", include_disputed=include_disputed)],
                 "callees": [asdict(e) for e in store.edges(symbol_id, "out", include_disputed=include_disputed)],
+                "unfollowed": dict(zip(("calls_in", "calls_out"), store.unfollowed_calls([symbol_id]), strict=True)),
             }
 
     def symbol_edges(
@@ -861,7 +862,9 @@ class Services:
     ) -> dict[str, Any]:
         """Callers (direction "in") or callees ("out") of a symbol, breadth first to ``depth`` levels,
         through call edges at ``min_confidence`` or above. ``nodes`` holds each symbol once with the
-        level it was first reached at; ``truncated`` is set when ``limit`` nodes cut the walk short."""
+        level it was first reached at; ``truncated`` is set when ``limit`` nodes cut the walk short.
+        ``unfollowed`` counts the calls the index could not follow that may belong here (calls by name
+        to the nodes, or calls the nodes make; ``Store.unfollowed_calls``)."""
         self._check_id(symbol_id)
         if direction not in {"in", "out"}:
             raise CodeIthaxError("bad_request", "direction must be 'in' or 'out'")
@@ -906,6 +909,7 @@ class Services:
                             }
                         )
                 frontier = reached
+            calls_in, calls_out = store.unfollowed_calls(list(nodes))
         return {
             "root": root.id,
             "direction": direction,
@@ -913,6 +917,7 @@ class Services:
             "nodes": list(nodes.values()),
             "edges": edges,
             "truncated": truncated,
+            "unfollowed": calls_in if direction == "in" else calls_out,
         }
 
     GRAPH_KINDS = (EdgeKind.CALLS, EdgeKind.IMPORTS, EdgeKind.INHERITS)

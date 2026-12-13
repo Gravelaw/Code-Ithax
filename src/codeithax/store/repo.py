@@ -370,6 +370,8 @@ def _peers(stored: Any) -> dict[str, bytes | None]:
 
 
 # Type stubs: they describe code that lives elsewhere.
+# languages whose calls may reach each other's names, as the name tier binds them
+_LANG_FAMILY: dict[str, tuple[str, ...]] = {"js": ("js", "ts"), "ts": ("js", "ts")}
 _STUB_FILE = "(fp.s GLOB '*.pyi' OR fp.s GLOB '*.d.ts' OR fp.s GLOB '*.d.[mc]ts')"
 # A collision suffix at the end of the qualified name (`mean~2`): in a stub, an extra overload.
 _OVERLOAD_SUFFIX = "(q.s GLOB '*~[0-9]' OR q.s GLOB '*~[0-9][0-9]' OR q.s GLOB '*~[0-9][0-9][0-9]')"
@@ -3058,6 +3060,49 @@ class Store:
             (*params, limit, offset),
         )
         return [self._entry(r) for r in rows], counts
+
+    def unfollowed_calls(self, symbol_ids: Collection[str]) -> tuple[int, int]:
+        """Calls the index could not follow, for a graph that would otherwise read as complete:
+        ``(calls_in, calls_out)``. ``calls_in`` counts unbound calls anywhere in the symbols' languages
+        whose name is one of theirs (some of them may call these symbols); ``calls_out`` counts the
+        unbound calls the symbols make. A call to a library, or through a local binding, is not counted:
+        it was followed as far as the project goes."""
+        if not symbol_ids:
+            return 0, 0
+        mine = list(
+            self._read(
+                "SELECT sy.sid, sy.name_sid, f.lang FROM idx.symbols sy JOIN idx.strs si ON si.id=sy.sid "
+                "JOIN idx.files f ON f.id=sy.file_id WHERE si.s IN (SELECT value FROM json_each(?))",
+                (json.dumps(sorted(symbol_ids)),),
+            )
+        )
+        if not mine:
+            return 0, 0
+        langs: dict[int, set[str]] = {}  # name -> the languages whose unbound calls may reach it
+        for _sid, name, lang in mine:
+            langs.setdefault(int(name), set()).update(_LANG_FAMILY.get(str(lang), (str(lang),)))
+        unbound = "r.kind=? AND r.dst IS NULL AND r.how IS NULL"
+        # both counts start from the symbols' own index entries, so their cost follows the names and
+        # symbols asked about, not the number of unresolved refs in the whole index
+        calls_in = sum(
+            int(n)
+            for name, lang, n in self._read(
+                f"""SELECT r.name_sid, f.lang, COUNT(*) FROM idx.refs r INDEXED BY refs_name
+                    JOIN idx.files f ON f.id=r.file_id
+                    WHERE r.name_sid IN (SELECT value FROM json_each(?)) AND {unbound}
+                    GROUP BY r.name_sid, f.lang""",
+                (json.dumps(sorted(langs)), int(EdgeKind.CALLS)),
+            )
+            if str(lang) in langs.get(int(name), ())
+        )
+        row = _first(
+            self._read(
+                f"""SELECT COUNT(*) FROM idx.refs r INDEXED BY refs_src
+                    WHERE r.src IN (SELECT value FROM json_each(?)) AND {unbound}""",
+                (json.dumps(sorted({int(m[0]) for m in mine})), int(EdgeKind.CALLS)),
+            )
+        )
+        return calls_in, (int(row[0]) if row else 0)
 
     def entries_of(self, symbol_ids: Collection[str]) -> dict[str, list[dict[str, Any]]]:
         """Symbol ID -> the entry points it is, for those of ``symbol_ids`` that are any."""
