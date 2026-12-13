@@ -4,12 +4,18 @@ import { useEffect, useRef, useState } from "react";
 import { must, useApi } from "../api.tsx";
 import type { FileItem } from "../model.ts";
 import { useWorkspace } from "../workspace.ts";
-import { paletteKey } from "./chrome.ts";
 import { CallCards } from "./explorer/CallCards.tsx";
 import { CodeSnippets } from "./explorer/CodeSnippets.tsx";
 import { EdgeLegend, ExplorerToolbar, type ViewMode, type Zoom, zoomed } from "./explorer/ExplorerToolbar.tsx";
 import { FileTree } from "./explorer/FileTree.tsx";
-import { type Filters, FocusFilters, isNarrowed, NO_FILTERS, testsNarrowed } from "./explorer/FocusFilters.tsx";
+import {
+  type Filters,
+  FocusFilters,
+  isNarrowed,
+  NO_FILTERS,
+  narrowedCount,
+  testsNarrowed,
+} from "./explorer/FocusFilters.tsx";
 import { FocusGraph } from "./explorer/FocusGraph.tsx";
 import { type Place, PlaceSummary } from "./explorer/PlaceSummary.tsx";
 import { ProjectLevel } from "./explorer/ProjectLevel.tsx";
@@ -66,6 +72,10 @@ export function ExplorerScreen() {
   const zoom = zoomAt.zoom;
   const setZoom = (z: Zoom) => setZoomAt((at) => ({ ...at, zoom: z }));
   const [legend, setLegend] = useState(false);
+  // The filter bar, with a symbol open, shows on the toolbar's Filters button or the F key; without one it
+  // shows only while a filter is on, so the tree it narrows can always be cleared.
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [focusBar, setFocusBar] = useState(0);
   // The Tests filter reads each symbol's test state; loaded only while that filter is on.
   const api = useApi();
   const status = useQuery({
@@ -101,7 +111,7 @@ export function ExplorerScreen() {
   // Read by the key handler, which outlives a render.
   const modeRef = useRef(mode);
   modeRef.current = mode;
-  // F moves to the filter bar (Screens.md "Filter bar"); R reads the open symbol in Reading mode; + and −
+  // F opens the filter bar and moves to it (Screens.md "Filter bar"); R reads the open symbol in Reading mode; + and −
   // zoom the graph of the open symbol in and out (spec: Core shortcuts). None while the person is typing.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -121,15 +131,21 @@ export function ExplorerScreen() {
         setZoomAt((at) => ({ ...at, zoom: zoomed(at.zoom, e.key === "+" || e.key === "=" ? 1 : -1) }));
         return;
       }
-      const first = document.querySelector<HTMLElement>(".cx-filterbar button");
-      if (!first) return;
+      // Without a symbol the bar shows only while a filter is on.
+      if (!symbolRef.current && !document.querySelector(".cx-filterbar")) return;
       e.preventDefault();
-      first.focus();
+      setFiltersOpen(true);
+      setFocusBar((n) => n + 1);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [navigate]);
+  // F focuses the bar's first filter once the bar is drawn.
+  useEffect(() => {
+    if (focusBar > 0) document.querySelector<HTMLElement>(".cx-filterbar button")?.focus();
+  }, [focusBar]);
   const symbolPath = symbol ? pathOf(symbol) : undefined;
+  const filterBar = symbol ? filtersOpen : isNarrowed(filters);
   // At the Project level a click on the symbol's own file goes back in; another file opens its summary.
   const openFile = (path: string) => {
     if (path === symbolPath) return setZoom("file");
@@ -139,9 +155,12 @@ export function ExplorerScreen() {
   return (
     <Panes
       title="Explorer"
-      meta={files.data ? `${files.data.length} files indexed · ${paletteKey} for commands` : undefined}
+      meta={files.data ? `${files.data.length} files indexed` : undefined}
+      // No inspector until a symbol is open (Screens.md "Explorer"): the search and summaries get the width.
       inspector={
-        ws ? <SymbolInspector ws={ws} id={symbol} tab={tab} filters={applied} langs={langs} onSelect={select} /> : null
+        ws && symbol ? (
+          <SymbolInspector ws={ws} id={symbol} tab={tab} filters={applied} langs={langs} onSelect={select} />
+        ) : undefined
       }
       rail={
         ws && files.data ? (
@@ -162,8 +181,7 @@ export function ExplorerScreen() {
       {ws ? (
         <>
           {!symbol && <SymbolSearch ws={ws} langs={langs} selected={symbol} onSelect={select} />}
-          {/* The bar stays while a filter is on, so the tree it narrows can always be cleared. */}
-          {(symbol || isNarrowed(filters)) && <FocusFilters value={filters} langs={langCounts} onChange={setFilters} />}
+          {!symbol && filterBar && <FocusFilters value={filters} langs={langCounts} onChange={setFilters} />}
           {status.isError && testsNarrowed(filters) && (
             <p className="cx-empty" role="alert">
               Could not load the test states, so the Tests filter hides nothing. {status.error.message}
@@ -181,7 +199,11 @@ export function ExplorerScreen() {
                 onZoom={setZoom}
                 legend={legend}
                 onLegend={setLegend}
+                filters={filtersOpen}
+                onFilters={setFiltersOpen}
+                narrowed={narrowedCount(filters)}
               />
+              {filterBar && <FocusFilters value={filters} langs={langCounts} onChange={setFilters} />}
               {legend && <EdgeLegend />}
               <div className={mode === "split" ? "cx-graph-code" : undefined}>
                 {mode !== "code" &&

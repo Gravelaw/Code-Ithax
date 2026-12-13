@@ -77,6 +77,8 @@ INDEX_SCHEMA_VERSION = 34
 #     defines; the JS adapter marks bundle.js and *.bundle.js files generated.
 # 32: no table change. A Python call to a name a local binding hides is stored with refs.how 'hidden',
 #     which the name tier never binds.
+# 33: no table change. A Python module beside its stub (m.py and m.pyi) is no longer ambiguous to the
+#     import tier, so refs through it that an older index marked external are bound.
 # 34: no table change. The Python adapter records `from m import *` as an import binding (alias '*m')
 #     and an import of m, which the import tier follows for names the file or package does not bind.
 STATE_SCHEMA_VERSION = 15  # 2: index on test_runs(test_id), for each test's last result

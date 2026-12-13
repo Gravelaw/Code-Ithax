@@ -55,7 +55,8 @@ class ModuleIndex:
     package (has no ``__init__.py``). So ``src/codeithax/core/logging.py`` is ``codeithax.core.logging``,
     never ``logging``, and a library import like ``import logging`` is not bound to it. The name from the
     repository root (``src.codeithax.core.logging``) is kept too. Two files with the same name are
-    ambiguous and never guessed.
+    ambiguous and never guessed, except a stub (``m.pyi``) beside its module (``m.py``): that is one
+    module, and the ``.py`` file, which holds the code, is the one found.
     """
 
     def __init__(self, entries: list[tuple[str, int, int]], namer: Callable[[str], str], python: bool = True) -> None:
@@ -84,6 +85,9 @@ class ModuleIndex:
 
     def find(self, module: str) -> int | None:
         hits = self.by_name.get(module, set())
+        if len(hits) > 1 and self.python:  # pkg/m.py and its stub pkg/m.pyi are one module: the code wins
+            paths = {self.path_of[self.file_of[s]] for s in hits}
+            hits = {s for s in hits if not (p := self.path_of[self.file_of[s]]).endswith(".pyi") or p[:-1] not in paths}
         if len(hits) > 1 and not self.python:  # foo.ts next to foo.d.ts or a built foo.js: the source wins
             best = min(_source_rank(self.path_of[self.file_of[s]]) for s in hits)
             hits = {s for s in hits if _source_rank(self.path_of[self.file_of[s]]) == best}

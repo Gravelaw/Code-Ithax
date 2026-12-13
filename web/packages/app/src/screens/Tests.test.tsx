@@ -35,6 +35,13 @@ const TESTS = [
     last_duration_ms: 12,
     last_run_at: "2026-12-12T09:00:00Z",
     symbol_id: "py:tests/test_area.py:test_total",
+    covers: {
+      count: 3,
+      first: [
+        { id: "py:app/area.py:area", name: "area" },
+        { id: "py:app/area.py:Shape.scale", name: "Shape.scale" },
+      ],
+    },
   }),
   row("tests/test_area.py::TestShape::test_scale[2]", {
     line: 9,
@@ -42,6 +49,7 @@ const TESTS = [
     last_status: "failed",
     last_duration_ms: 1500,
     last_message: "assert 4 == 5",
+    covers: { count: 0, first: [] },
   }),
   row("tests/test_io.py::test_read", { line: 2 }),
   row("tests/test_broken.py", { state: "broken", collect_error: "ImportError: no module named nope\nmore" }),
@@ -275,7 +283,8 @@ afterEach(cleanup);
 
 describe("Tests screen", () => {
   it("lists tests by file as tables, broken files last, with each last result in words", async () => {
-    setup();
+    const user = userEvent.setup();
+    const { history } = setup();
     const files = await screen.findAllByRole("region");
     expect(files.map((f) => f.getAttribute("aria-label"))).toEqual([
       "tests/test_area.py",
@@ -291,15 +300,15 @@ describe("Tests screen", () => {
       within(files[0] as HTMLElement)
         .getAllByRole("columnheader")
         .map((h) => h.textContent),
-    ).toEqual(["Test", "Result", "Time", "Last run"]);
+    ).toEqual(["Test", "Result", "Covers", "Time", "Last run"]);
     expect(rows(files[0] as HTMLElement).slice(1)).toEqual([
-      expect.stringMatching(/^test_totalPassed12 ms/),
-      expect.stringMatching(/^TestShape::test_scale\[2\]Failed1\.5 s/),
+      expect.stringMatching(/^test_totalPassedareaShape\.scale\+1 more12 ms/),
+      expect.stringMatching(/^TestShape::test_scale\[2\]FailedNothing linked1\.5 s/),
     ]);
     expect(rows(files[1] as HTMLElement).slice(1)).toEqual(["test_readNot run"]);
     // Last run says how long ago, with the full date and time on hover; a test never run leaves it empty.
     const lastRun = (file: HTMLElement, i: number) =>
-      within(file).getAllByRole("row")[i]?.querySelectorAll("td")[3] as HTMLElement;
+      within(file).getAllByRole("row")[i]?.querySelectorAll("td")[4] as HTMLElement;
     const ran = lastRun(files[0] as HTMLElement, 1).querySelector("time");
     expect(ran?.textContent).toMatch(/ ago$/);
     expect(ran?.getAttribute("dateTime")).toBe("2026-12-12T09:00:00Z");
@@ -321,6 +330,25 @@ describe("Tests screen", () => {
       "Coverage gaps",
       "Unreached lines",
     ]);
+    // A covered symbol opens on the Explorer.
+    await user.click(within(files[0] as HTMLElement).getByRole("button", { name: "Shape.scale" }));
+    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
+    expect(history.location.search).toContain(encodeURIComponent("py:app/area.py:Shape.scale"));
+  });
+
+  it("does not count a broken file that errored as a failed test", async () => {
+    setup(undefined, {
+      tests: [
+        row("tests/test_area.py::test_total", { last_status: "passed" }),
+        row("tests/test_broken.py", { state: "broken", last_status: "error", collect_error: "ImportError: x" }),
+      ],
+    });
+    await screen.findByRole("region", { name: "tests/test_broken.py" });
+    expect(screen.getByRole("radio", { name: /^Failed/ }).textContent).toBe("Failed 0");
+    const runFailed = screen.getByRole("button", { name: "Run failed tests" });
+    expect(runFailed.hasAttribute("disabled")).toBe(true);
+    expect(runFailed.className).not.toContain("cx-primary");
+    expect(screen.getByRole("button", { name: "Run all tests" }).className).toContain("cx-primary");
   });
 
   it("shows broken files on their own tab, and filters tests by name or file", async () => {
