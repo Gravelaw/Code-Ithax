@@ -97,6 +97,8 @@ class Services:
         self.watch = watch  # re-index saved files in every open workspace (IDX-06)
         self.precise = precise  # after each index pass, upgrade changed files' Python calls with Jedi (IDX-07)
         self._watchers: dict[str, Watcher] = {}
+        self._summary_lock = threading.Lock()
+        self._summary_jobs: dict[str, tuple[str, str]] = {}  # workspace -> its latest summary job, folder
         self.lsp = lsp.LspPool(keep=self._may_run_servers)  # kept running between lookups (ADR-72)
         self._closing = False
         self._retry_lock = threading.Lock()  # one retry of a job at a time, so a job is retried once
@@ -1555,12 +1557,21 @@ class Services:
                 raise JobFailed("the model gave no Markdown", "environment")
             author = f"{cfg.provider or 'local'}:{cfg.model}"
             basis = (context["source_hash"], context["doc_hash"])  # as read before the model wrote
+            if ctx.cancelled():  # a cancel that came with the answer still saves nothing
+                return {"path": folder}
             draft = summaries.save(ws, folder, text, author, cfg.route, basis)
             self.bus.publish("summary.updated", ws.id, summaries=[draft["id"]])
             return {"path": folder, "summary_id": draft["id"], "model": cfg.model, "route": cfg.route}
 
-        meta = {"path": folder}
-        return {"job_id": self.jobs.submit(ws.id, ws.store, "summary", run, meta, started_by, exclusive=False)}
+        # One summary job per workspace at a time, so long waits on a model never take every worker; the
+        # same folder asked again gets the running job, another folder ``busy``.
+        with self._summary_lock:
+            job_id = self.jobs.submit(ws.id, ws.store, "summary", run, {"path": folder}, started_by)
+            earlier = self._summary_jobs.get(ws.id)
+            if earlier is not None and earlier[0] == job_id and earlier[1] != folder:
+                raise CodeIthaxError("busy", f"a summary of {earlier[1] or 'the project'} is being written")
+            self._summary_jobs[ws.id] = (job_id, folder)
+        return {"job_id": job_id}
 
     def agent_save_summary(
         self, wid: str, path: str, markdown: str, approval_id: str | None = None, client: str = "mcp"
