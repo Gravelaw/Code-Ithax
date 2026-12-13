@@ -1,5 +1,6 @@
 import { createApiClient } from "@codeithax/api-client";
 import { ApiContext } from "@codeithax/ui-core/api.tsx";
+import { noteMatches } from "@codeithax/ui-core/views/Notes.tsx";
 import { type Note, parseTags, SymbolNotes } from "@codeithax/ui-core/views/notes/NoteParts.tsx";
 import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -460,6 +461,22 @@ describe("notes", () => {
     const form = await screen.findByRole("form", { name: "Add note" });
     await waitFor(() => expect(s.seen.some((x) => x.url.pathname.endsWith("/symbol/blocks"))).toBe(true));
     expect(within(form).queryByRole("combobox", { name: "On" })).toBeNull();
+  });
+
+  it("searches a note's text, tags, author, symbol and file, every word, any case (NOTE-06)", () => {
+    const n = note("n9", {
+      body: "Check the rounding",
+      tags: ["units"],
+      author: "Bo",
+      anchor_symbol: "py:lib/geo.py:Circle.area",
+    });
+    for (const hit of ["rounding", "UNITS", "bo", "Circle.area", "lib/geo.py", "geo rounding", ""]) {
+      expect([hit, noteMatches(n, hit)]).toEqual([hit, true]);
+    }
+    for (const miss of ["Ann", "app/a.py", "todo", "rounding todo"]) {
+      expect([miss, noteMatches(n, miss)]).toEqual([miss, false]);
+    }
+    expect(noteMatches(note("n8", { author: null, anchor_symbol: null }), "Ann")).toBe(false);
   });
 
   it("splits tags on commas and drops empty ones and repeats", () => {
