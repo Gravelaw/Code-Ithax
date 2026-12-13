@@ -489,6 +489,12 @@ class _Extractor:
         module = self._from_module(stmt.child_by_field_name("module_name"))
         if module is None:
             return
+        if any(c.type == "wildcard_import" for c in stmt.children):
+            # `from m import *` binds m's public names: one binding per module, under an alias no
+            # identifier can spell, which the import tier follows for names the file does not bind.
+            self.facts.imports.append(ImportFact(f"*{module}", module, None, line))
+            self.facts.references.append(Reference(owner_q, module, EdgeKind.IMPORTS, line))
+            return
         for item in stmt.children_by_field_name("name"):
             dotted = item.child_by_field_name("name") if item.type == "aliased_import" else item
             name = _text(dotted)

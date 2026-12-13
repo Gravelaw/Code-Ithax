@@ -710,6 +710,9 @@
           },
           "truncated": {
             "type": "boolean"
+          },
+          "unfollowed": {
+            "type": "integer"
           }
         },
         "required": [
@@ -718,7 +721,8 @@
           "depth",
           "nodes",
           "edges",
-          "truncated"
+          "truncated",
+          "unfollowed"
         ],
         "type": "object"
       },
@@ -2524,6 +2528,9 @@
           "truncated": {
             "type": "boolean"
           },
+          "unfollowed": {
+            "type": "integer"
+          },
           "unindexed": {
             "items": {
               "type": "string"
@@ -2545,7 +2552,8 @@
           "affected",
           "flows",
           "tests",
-          "truncated"
+          "truncated",
+          "unfollowed"
         ],
         "type": "object"
       },
@@ -4292,6 +4300,9 @@
           },
           "start_line": {
             "type": "integer"
+          },
+          "unfollowed": {
+            "$ref": "#/components/schemas/UnfollowedOut"
           }
         },
         "required": [
@@ -4309,7 +4320,8 @@
           "is_test",
           "children",
           "callers",
-          "callees"
+          "callees",
+          "unfollowed"
         ],
         "type": "object"
       },
@@ -5140,6 +5152,21 @@
           "total",
           "truncated",
           "items"
+        ],
+        "type": "object"
+      },
+      "UnfollowedOut": {
+        "properties": {
+          "calls_in": {
+            "type": "integer"
+          },
+          "calls_out": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls_in",
+          "calls_out"
         ],
         "type": "object"
       },

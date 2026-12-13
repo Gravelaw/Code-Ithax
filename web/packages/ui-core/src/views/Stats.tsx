@@ -148,7 +148,7 @@ export function StatsScreen() {
       {s && (
         <>
           <div className="cx-kpis">
-            <Tile label="Code lines" value={s.app.code} sub={`${fmt.format(s.app.files)} files`} />
+            <Tile label="App code lines" value={s.app.code} sub={`${fmt.format(s.app.files)} files`} />
             <Tile label="Comment lines" value={s.app.comment} />
             <Tile label="Test code lines" value={s.tests.code} sub={`${fmt.format(s.tests.files)} files`} />
             <Tile label="Symbols" value={symbols} sub={s.include_tests ? "in app and tests" : "in app code"} />
