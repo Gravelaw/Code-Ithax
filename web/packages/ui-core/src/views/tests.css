@@ -78,3 +78,9 @@
   background: var(--ground);
   user-select: all;
 }
+/* Covers: the strongest linked symbols, then how many more. */
+.cx-tests-covers {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+}
