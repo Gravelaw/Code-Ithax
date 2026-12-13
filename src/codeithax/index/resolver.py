@@ -228,13 +228,21 @@ def _through_stars(
 ) -> int | None:
     """``name`` through the ``from m import *`` of one file (Python), the last import first, as the last
     one binds a name two of them export. A star import skips names that start with an underscore;
-    ``__all__`` is not read, so a public name it leaves out is still found."""
+    ``__all__`` is not read, so a public name it leaves out is still found. In a file, a star import
+    after an explicit import of the name wins (``resolve_imports``); a module's own definitions and named
+    re-exports win over its star imports whatever their order (a definition carries no import line)."""
     stars = [mod for alias, (mod, _) in file_bindings.items() if alias.startswith("*")]
     for mod in reversed(stars):
         found, _ = _target(symbol, modules, bindings, mod, name, read, depth + 1)
         if found is not None:
             return found
     return None
+
+
+def _stars_after(file_bindings: dict[str, tuple[str, str | None]], alias: str) -> dict[str, tuple[str, str | None]]:
+    """The star imports of a file bound after ``alias`` (bindings are in the order of their last binding)."""
+    names = list(file_bindings)
+    return {a: file_bindings[a] for a in names[names.index(alias) + 1 :] if a.startswith("*")}
 
 
 def _decide(
@@ -341,6 +349,12 @@ def resolve_imports(
                     base = f"{mod}.{imported}" if imported else mod
                     module = f"{base}.{rest}" if rest else base
                     target, local = _target(cached, modules, bindings, module, name, read)
+        elif (
+            name in file_bindings
+            and (later := _stars_after(file_bindings, name) if modules.python and not name.startswith("_") else {})
+            and (found := _through_stars(cached, modules, bindings, later, name, read)) is not None
+        ):
+            target, local = found, True  # `from a import f` then `from b import *`: b's f rebinds the name
         elif name in file_bindings:
             mod, imported = file_bindings[name]
             via = mod
