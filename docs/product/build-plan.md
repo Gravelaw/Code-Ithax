@@ -222,7 +222,7 @@ combined graph and code view in the browser app (ADPT-06, #97).
     /symbol/suggest-calls`, `GET /symbol/call-suggestions`, state.db v19, kept apart from edges; PR 296
     minors (`decided` on a check's result, stamps after the stored one). Showing them is the frontend's.
 29. In review: performance pass, part 1 (NFR-02, NFR-05): the benchmark measures the watcher's
-    saved-file pass and peak memory (a million lines: 600 MB); the C++ include lookup reads only C++
+    saved-file pass and peak memory summed over the parse-pool workers (a million lines: 618 MB); the C++ include lookup reads only C++
     files' refs (a saved file at a million lines from 2.7 s to about 1 s); PR 297 minors. Next: the
     work every pass repeats over the whole index (test and coverage links, the import module table).
 

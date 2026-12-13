@@ -6,8 +6,9 @@ sources instead of Python modules (``make_cpp_project``).
 
 With ``--check`` it exits 1 when a size of at least 100,000 lines misses a budget of the spec (BUDGETS):
 CI runs ``--check 5300`` so a change that makes indexing or a query slower than its target fails. The
-peak memory of the full index (NFR-05: under 1.5 GB for 1 million lines) is printed for every size and
-checked from 1,000,000 lines (``--check 50000``, about 100 s on 4 cores; not run in CI).
+peak memory of the full index (NFR-05: under 1.5 GB for 1 million lines), summed over this process and
+the parse pool's workers (TreeSampler), is printed for every size and checked from 1,000,000 lines
+(``--check 50000``, about 4 minutes on 4 cores; not run in CI).
 
 For each size it prints the full-index time per file, the time to re-index after one file
 changes (``one_change``: a pass that walks the tree; ``one_saved``: the watcher's pass over the saved
@@ -26,6 +27,7 @@ import os
 import statistics
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -43,8 +45,9 @@ MEMORY_LINES = 1_000_000
 
 
 def peak_rss_mb() -> float | None:
-    """The highest resident memory of this process and of its finished children (the parse pool) so far,
-    in MB; None where the platform does not say (Windows)."""
+    """The highest resident memory of this process or of one finished child so far, in MB; None where the
+    platform does not say (Windows). A lifetime peak of single processes: the fallback where there is no
+    /proc to sample (TreeSampler)."""
     try:
         import resource
     except ImportError:
@@ -53,6 +56,77 @@ def peak_rss_mb() -> float | None:
     own = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     kids = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
     return max(own, kids) * unit / 2**20
+
+
+def tree_rss_mb(pid: int, procs: dict[int, tuple[int, int]]) -> float:
+    """The summed resident memory, in MB, of ``pid`` and all its descendants, from ``procs``: process id ->
+    (parent id, resident bytes)."""
+    kids: dict[int, list[int]] = {}
+    for p, (ppid, _) in procs.items():
+        kids.setdefault(ppid, []).append(p)
+    total, todo, seen = 0, [pid], set()
+    while todo:
+        p = todo.pop()
+        if p in seen or p not in procs:
+            continue
+        seen.add(p)
+        total += procs[p][1]
+        todo += kids.get(p, [])
+    return total / 2**20
+
+
+def read_procs() -> dict[int, tuple[int, int]]:
+    """Every process in /proc as id -> (parent id, resident bytes); processes that end while read are left out."""
+    page = os.sysconf("SC_PAGE_SIZE")
+    out: dict[int, tuple[int, int]] = {}
+    for d in os.listdir("/proc"):
+        if not d.isdigit():
+            continue
+        try:
+            stat = Path(f"/proc/{d}/stat").read_text()
+            resident = int(Path(f"/proc/{d}/statm").read_text().split()[1])
+        except (OSError, IndexError, ValueError):
+            continue
+        ppid = int(stat[stat.rindex(")") + 2 :].split()[1])  # after "pid (comm) state"
+        out[int(d)] = (ppid, resident * page)
+    return out
+
+
+class TreeSampler:
+    """Samples the summed resident memory of this process and its children (the parse pool's workers run at
+    once, so their memory adds up) every ``interval`` seconds while in a ``with`` block; ``peak_mb`` is
+    the highest sample, for that block only. Where there is no /proc (macOS, Windows) it falls back to
+    ``peak_rss_mb`` (a lifetime peak of single processes) and ``summed`` is False."""
+
+    def __init__(self, interval: float = 0.2, reader: Callable[[], dict[int, tuple[int, int]]] | None = None):
+        self.interval = interval
+        self.summed = reader is not None or os.path.isdir("/proc/self")
+        self.reader = reader or read_procs
+        self.peak_mb: float | None = None
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def sample(self) -> None:
+        rss = tree_rss_mb(os.getpid(), self.reader())
+        self.peak_mb = rss if self.peak_mb is None else max(self.peak_mb, rss)
+
+    def _run(self) -> None:
+        while not self._stop.wait(self.interval):
+            self.sample()
+
+    def __enter__(self) -> TreeSampler:
+        if self.summed:
+            self.sample()
+            self._thread.start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        if self.summed:
+            self._stop.set()
+            self._thread.join()
+            self.sample()
+        else:
+            self.peak_mb = peak_rss_mb()
 
 
 def make_project(root: Path, n: int) -> None:
@@ -148,10 +222,11 @@ def bench(n: int, cpp: bool = False) -> dict[str, float]:
         (make_cpp_project if cpp else make_project)(root, n)
         age(root)
         store = Store(Path(tmp) / "data")
-        t0 = time.perf_counter()
-        index_workspace(root, store)
-        full = time.perf_counter() - t0
-        rss = peak_rss_mb()
+        with TreeSampler() as mem:
+            t0 = time.perf_counter()
+            index_workspace(root, store)
+            full = time.perf_counter() - t0
+        rss = mem.peak_mb
         edges = store.counts().get("edges", 0)
         kinds = {k: sum(1 for e in store.edge_snapshot() if e[2] == k) for k in ("calls", "imports")}
         if cpp:

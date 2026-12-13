@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import sys
+import time
 from pathlib import Path
 from types import ModuleType
 
@@ -61,6 +63,35 @@ def test_peak_memory_is_read_where_the_platform_says() -> None:
         assert rss is not None and 10 < rss < 100_000
 
 
+def test_tree_memory_sums_a_process_and_its_descendants() -> None:
+    mb = 2**20
+    procs = {10: (1, 100 * mb), 11: (10, 50 * mb), 12: (10, 50 * mb), 13: (11, 25 * mb), 20: (1, 999 * mb)}
+    assert bench.tree_rss_mb(10, procs) == 225.0  # the parent and three workers; not the unrelated 20
+    assert bench.tree_rss_mb(11, procs) == 75.0
+    assert bench.tree_rss_mb(99, procs) == 0.0
+
+
+def test_the_sampler_keeps_the_peak_of_its_own_block(monkeypatch: pytest.MonkeyPatch) -> None:
+    mb, me = 2**20, os.getpid()
+    samples = iter([{me: (1, 100 * mb)}, {me: (1, 100 * mb), 7: (me, 400 * mb), 8: (me, 400 * mb)}])
+    last = {me: (1, 120 * mb)}
+    with bench.TreeSampler(interval=3600, reader=lambda: next(samples, last)) as mem:
+        mem.sample()  # the workers run: 900 MB in all, though no single process passes 400
+    assert mem.summed and mem.peak_mb == 900.0
+    with bench.TreeSampler(interval=3600, reader=lambda: {me: (1, 120 * mb)}) as again:
+        pass
+    assert again.peak_mb == 120.0  # a later block does not report the earlier peak
+
+
+def test_the_sampler_reads_this_process_where_there_is_proc() -> None:
+    with bench.TreeSampler(interval=0.01) as mem:
+        time.sleep(0.05)
+    if mem.summed:
+        assert mem.peak_mb is not None and 10 < mem.peak_mb < 100_000
+    else:
+        assert mem.peak_mb is None or mem.peak_mb > 10  # the lifetime fallback
+
+
 def test_check_refuses_a_size_too_small_to_judge(capsys: pytest.CaptureFixture[str]) -> None:
     assert bench.main(["--check", "250"]) == 2
     assert "100,000 lines" in capsys.readouterr().err
@@ -100,8 +131,6 @@ def test_the_cpp_benchmark_binds_its_calls(tmp_path: Path, monkeypatch: pytest.M
 
 
 def test_every_generated_file_is_dated_back(tmp_path: Path) -> None:
-    import time
-
     bench.make_cpp_project(tmp_path / "cpp", 4)
     bench.make_project(tmp_path / "py", 2)
     bench.age(tmp_path)
