@@ -652,3 +652,87 @@ def test_a_partial_clone_is_not_fetched_from_while_reading(tmp_path: Path) -> No
         finally:
             git.close()
     assert missing() == before
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs the git program")
+def test_a_promisor_remote_in_an_included_config_is_seen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`git config --local` reads .git/config alone; git also honours the files it includes, where a
+    repository can hide a promisor remote (security review, 2026-12)."""
+    r = Repo(tmp_path / "repo")
+    r.commit("first", {"calc.py": ADD})
+    root = tmp_path / "repo"
+    (root / ".git" / "extra").write_text('[remote "origin"]\n\turl = /nowhere\n\tpromisor = true\n')
+    _git(root, "config", "--local", "include.path", "extra")
+    monkeypatch.setattr(source, "LAZY_FETCH_OFF", (999, 0))  # every git counts as old: the guard decides
+    with pytest.raises(HistoryError, match="partial clone"):
+        source._GitProgram(root, "forced")
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs the git program")
+@pytest.mark.parametrize("layer", ["config", "environment"])
+def test_reading_a_partial_clone_never_reaches_its_remote(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, layer: str
+) -> None:
+    """Even past the version guard, the git program is told never to use a transport, so an older git
+    cannot lazy-fetch (and so run a repository's uploadpack or ssh command). Each layer alone stops it:
+    the `-c protocol.*` settings, and GIT_ALLOW_PROTOCOL=none, which also covers remote helpers."""
+    r = Repo(tmp_path / "origin")
+    r.commit("first", {"calc.py": ADD})
+    r.commit("second", {"calc.py": ADD + "\n\n" + SUB})
+    origin = tmp_path / "origin"
+    _git(origin, "config", "uploadpack.allowFilter", "true")
+    clone = tmp_path / "clone"
+    _clone(origin, clone, "--filter=blob:none", "--no-checkout")
+    _git(clone, "config", "--local", "protocol.file.allow", "always")  # the repository's own say is overruled
+
+    def missing() -> int:
+        out = _git(clone, "rev-list", "--objects", "--all", "--missing=print")
+        return sum(1 for line in out.splitlines() if line.startswith("?"))
+
+    before = missing()
+    monkeypatch.setattr(source, "LAZY_FETCH_OFF", (0, 0))  # as if git honoured GIT_NO_LAZY_FETCH
+    monkeypatch.setenv("GIT_NO_LAZY_FETCH", "0")
+    git = source._GitProgram(clone, "forced")
+    env, cmd = git._env, git._cmd
+    if layer == "config":  # the environment layer off
+        monkeypatch.setattr(
+            git,
+            "_env",
+            lambda: {k: v for k, v in env().items() if k != "GIT_ALLOW_PROTOCOL"} | {"GIT_NO_LAZY_FETCH": "0"},
+        )
+    else:  # the config layer off: drop every `-c protocol.*` and `-c core.sshCommand`
+
+        def without(args: list[str]) -> list[str]:
+            out = cmd(args)
+            drop = {i for i, a in enumerate(out) if a.startswith(("protocol.", "core.sshCommand"))}
+            return [a for i, a in enumerate(out) if i not in drop and i + 1 not in drop]
+
+        monkeypatch.setattr(git, "_env", lambda: {**env(), "GIT_NO_LAZY_FETCH": "0"})
+        monkeypatch.setattr(git, "_cmd", without)
+    try:
+        for c in git.line():
+            for f in git.changes(c):
+                assert f.new_blob is None or git.blob(f.new_blob) is None
+    finally:
+        git.close()
+    assert missing() == before
+
+
+@pytest.mark.skipif(shutil.which("git") is None or os.name == "nt", reason="needs git and a shell script")
+def test_a_git_program_in_the_workspace_is_never_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    r = Repo(tmp_path / "repo")
+    r.commit("first", {"calc.py": ADD})
+    root = tmp_path / "repo"
+    marker = tmp_path / "ran"
+    planted = root / "git"
+    planted.write_text(f"#!/bin/sh\ntouch {marker}\nexit 1\n")
+    planted.chmod(0o755)
+    monkeypatch.chdir(root)
+    monkeypatch.setenv("PATH", "." + os.pathsep + os.pathsep + os.environ["PATH"])  # relative and empty entries
+    git = source._GitProgram(root, "forced")
+    try:
+        assert os.path.isabs(git.git) and Path(git.git) != planted
+        assert [c.message for c in git.line()] == ["first"]
+    finally:
+        git.close()
+    assert not marker.exists()
