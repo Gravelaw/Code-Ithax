@@ -281,6 +281,9 @@ class _GitProgram:
                 "GIT_TERMINAL_PROMPT": "0",
                 "GIT_OPTIONAL_LOCKS": "0",
                 "GIT_NO_LAZY_FETCH": "1",
+                # No transport at all: this list overrides every protocol.*.allow setting, remote
+                # helpers (git-remote-<name>) included, whatever the repository's config says.
+                "GIT_ALLOW_PROTOCOL": "none",
                 "GIT_NO_REPLACE_OBJECTS": "1",
                 "GIT_PAGER": "cat",
                 "LC_ALL": "C",

@@ -125,8 +125,13 @@ def test_a_daemon_that_left_the_tree_does_not_outlive_the_run(tmp_path: Path, ti
         "if os.fork(): sys.exit(0)\n"
         f"open({str(pid)!r},'w').write(str(os.getpid())); time.sleep(120)\n"
     )
-    wait = 60 if timed_out else 0.5
-    code = f"import subprocess,sys,time; subprocess.run([sys.executable,'-c',{daemon!r}]); time.sleep({wait})"
+    wait = 60 if timed_out else 0.2
+    code = (  # the run goes on until the daemon has written its pid, so it is surely running
+        "import os,subprocess,sys,time\n"
+        f"subprocess.run([sys.executable,'-c',{daemon!r}])\n"
+        f"while not os.path.exists({str(pid)!r}): time.sleep(0.02)\n"
+        f"time.sleep({wait})\n"
+    )
     res = run_limited([sys.executable, "-c", code], tmp_path, Limits(timeout_s=3.0 if timed_out else 30.0))
     assert res.timed_out == timed_out
     assert _gone(pid)
@@ -172,3 +177,19 @@ def test_redaction_takes_linear_time() -> None:
     for text in ("a" * 1_000_000, "token" * 200_000, "x_" * 500_000):
         redact(text)
     assert time.perf_counter() - t0 < 10  # a quadratic pattern takes minutes on these
+
+
+def test_the_mcp_proxy_starts_its_server_in_the_home_folder(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Not in the caller's folder, often the project: Windows looks for programs there first (security
+    review, 2026-12); and with -P, so that folder is not on the server's import path (ADR-18)."""
+    import subprocess
+
+    from codeithax import cli
+
+    started: list[dict[str, object]] = []
+    answers = iter([None, {"port": 1, "token": "t"}])
+    monkeypatch.setattr(cli, "_read_discovery", lambda: next(answers))
+    monkeypatch.setattr(cli.time, "sleep", lambda s: None)
+    monkeypatch.setattr(subprocess, "Popen", lambda argv, **kw: started.append({"argv": argv, **kw}))
+    assert cli._ensure_server() == {"port": 1, "token": "t"}
+    assert len(started) == 1 and started[0]["cwd"] == Path.home() and "-P" in started[0]["argv"]  # type: ignore[operator]

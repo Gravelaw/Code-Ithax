@@ -655,7 +655,7 @@ def test_a_partial_clone_is_not_fetched_from_while_reading(tmp_path: Path) -> No
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs the git program")
-def test_a_promisor_remote_in_an_included_config_is_seen(tmp_path: Path) -> None:
+def test_a_promisor_remote_in_an_included_config_is_seen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """`git config --local` reads .git/config alone; git also honours the files it includes, where a
     repository can hide a promisor remote (security review, 2026-12)."""
     r = Repo(tmp_path / "repo")
@@ -663,11 +663,9 @@ def test_a_promisor_remote_in_an_included_config_is_seen(tmp_path: Path) -> None
     root = tmp_path / "repo"
     (root / ".git" / "extra").write_text('[remote "origin"]\n\turl = /nowhere\n\tpromisor = true\n')
     _git(root, "config", "--local", "include.path", "extra")
-    if source._git_version(_git(root, "version").encode()) < source.LAZY_FETCH_OFF:
-        with pytest.raises(HistoryError, match="partial clone"):
-            source._GitProgram(root, "forced")
-    else:
-        source._GitProgram(root, "forced").close()
+    monkeypatch.setattr(source, "LAZY_FETCH_OFF", (999, 0))  # every git counts as old: the guard decides
+    with pytest.raises(HistoryError, match="partial clone"):
+        source._GitProgram(root, "forced")
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs the git program")

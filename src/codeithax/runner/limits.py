@@ -101,13 +101,10 @@ def _kill_tree(proc: subprocess.Popen[bytes]) -> None:
 MARK = "CODEITHAX_RUN_ID"  # set on every run; descendants inherit it, wherever they are reparented
 
 
-def _reap(proc: subprocess.Popen[bytes], mark: str) -> None:
-    """Kill what the run left behind: its process group (POSIX) and every process with its marker."""
-    if sys.platform != "win32":
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
+def _reap(mark: str) -> None:
+    """Kill every process still carrying the run's marker. Not by process group: the leader is reaped by
+    now, so its group ID may already belong to an unrelated process (a timed-out run's group was killed
+    before the wait, in _kill_tree)."""
     me = os.getpid()
     for p in psutil.process_iter():
         try:
@@ -164,7 +161,7 @@ def run_limited(
                 break
             time.sleep(0.1)
         proc.wait()
-        _reap(proc, mark)
+        _reap(mark)
         out.seek(0)
         err.seek(0)
         return RunResult(
