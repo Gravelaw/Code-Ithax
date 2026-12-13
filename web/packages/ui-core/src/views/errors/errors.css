@@ -42,10 +42,3 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
-/* A paste box is as tall as its rows: the control height is for one-line inputs. */
-textarea.cx-input {
-  height: auto;
-  min-height: 6em;
-  padding: var(--space-2) 10px;
-  resize: vertical;
-}
