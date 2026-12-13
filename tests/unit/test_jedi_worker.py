@@ -1,0 +1,148 @@
+"""Jedi in a worker process (IDX-07, ADR-81): same answers as in the server, a filtered environment, and
+the server's own process as the fallback."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from codeithax.precise import jedi_worker
+from codeithax.precise.jedi_upgrade import CallSite, JediResolver
+from codeithax.precise.jedi_worker import JediProcess, serve
+
+CODE = b"from lib import helper\n\n\ndef go():\n    return helper()\n"
+SITES = [CallSite(1, 5, 11, "helper")]
+
+
+def _project(tmp_path: Path) -> Path:
+    root = tmp_path / "p"
+    root.mkdir()
+    (root / "lib.py").write_text("def helper():\n    return 1\n")
+    (root / "m.py").write_bytes(CODE)
+    return root
+
+
+def test_the_worker_answers_as_the_server_would_from_its_own_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _project(tmp_path)
+    started: list[dict[str, Any]] = []
+    real = subprocess.Popen
+
+    def spy(args: list[str], **kw: Any) -> subprocess.Popen[str]:
+        if "codeithax.precise.jedi_worker" in args:  # not Jedi's own helper, started for the comparison
+            started.append({"args": args, **kw})
+        return real(args, **kw)
+
+    monkeypatch.setattr(jedi_worker.subprocess, "Popen", spy)
+    monkeypatch.setenv("GH_TOKEN", "secret")
+    monkeypatch.setenv("PYTHONPATH", str(root))
+    worker = JediProcess(root)
+    try:
+        found, checked = worker.resolve("m.py", CODE, SITES)
+        assert (found, checked) == JediResolver(root).resolve("m.py", CODE, SITES)
+        assert [(t.path, t.line, t.name) for t in found] == [("lib.py", 1, "helper")] and checked == {1}
+        proc = worker._proc
+        assert proc is not None and proc.pid != os.getpid() and proc.poll() is None
+        assert worker.resolve("m.py", CODE, SITES)[0] == found  # the same worker answers again
+        assert len(started) == 1
+    finally:
+        worker.close()
+    assert proc.poll() is not None  # closing ends the worker
+    [run] = started
+    assert run["args"][:2] == [sys.executable, "-P"] and run["args"][-2:] == ["-m", "codeithax.precise.jedi_worker"]
+    assert "GH_TOKEN" not in run["env"] and "PYTHONPATH" not in run["env"]
+    assert not Path(run["cwd"]).resolve().is_relative_to(root.resolve())
+
+
+def test_a_worker_that_cannot_start_leaves_the_check_to_the_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _project(tmp_path)
+    monkeypatch.setattr(jedi_worker, "command", lambda: [sys.executable, "-c", "raise SystemExit(1)"])
+    worker = JediProcess(root)
+    try:
+        found, checked = worker.resolve("m.py", CODE, SITES)
+        assert [(t.path, t.name) for t in found] == [("lib.py", "helper")] and checked == {1}
+        assert worker._proc is None and worker._local is not None
+    finally:
+        worker.close()
+
+
+def test_the_worker_loop_reads_and_writes_one_line_each(tmp_path: Path) -> None:
+    root = _project(tmp_path)
+    import base64
+
+    req = {
+        "root": str(root),
+        "path": "m.py",
+        "data": base64.b64encode(CODE).decode(),
+        "sites": [[1, 5, 11, "helper", False]],
+    }
+    out = io.StringIO()
+    serve(io.StringIO(json.dumps(req) + "\n" + json.dumps(req) + "\n"), out)
+    lines = out.getvalue().splitlines()
+    assert len(lines) == 2 and json.loads(lines[0]) == {"targets": [[1, "lib.py", 1, "helper"]], "checked": [1]}
+
+
+def test_an_upgrade_closes_its_worker_when_cancelled_or_failed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codeithax.index import upgrade
+    from codeithax.index.indexer import index_workspace
+    from codeithax.store.repo import Store
+
+    root = _project(tmp_path)
+    store = Store(tmp_path / "data")
+    index_workspace(root, store)
+    made: list[JediProcess] = []
+    closed: list[JediProcess] = []
+
+    class Spy(JediProcess):
+        def __init__(self, r: Path) -> None:
+            super().__init__(r)
+            made.append(self)
+
+        def close(self) -> None:
+            closed.append(self)
+            super().close()
+
+    monkeypatch.setattr(upgrade, "JediProcess", Spy)
+    import threading
+
+    lock = threading.Lock()
+    assert upgrade.upgrade_calls(root, store, lock, cancelled=lambda: True).cancelled
+    monkeypatch.setattr(store, "apply_precise", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("disk")))
+    with pytest.raises(RuntimeError, match="disk"):
+        upgrade.upgrade_calls(root, store, lock)
+    assert len(made) == 2 and closed == made
+    assert all(w._proc is None for w in made)  # each worker was stopped
+    store.close()
+
+
+def test_a_print_in_the_worker_goes_to_stderr_not_into_the_answers(tmp_path: Path) -> None:
+    root = _project(tmp_path)
+    import base64
+
+    req = {
+        "root": str(root),
+        "path": "m.py",
+        "data": base64.b64encode(CODE).decode(),
+        "sites": [[1, 5, 11, "helper", False]],
+    }
+    script = (
+        "import builtins, codeithax.precise.jedi_worker as w\n"
+        "real = w.serve\n"
+        "def noisy(a, b):\n    print('stray')\n    real(a, b)\n"
+        "w.serve = noisy\nw.main()\n"
+    )
+    out = subprocess.run(
+        [sys.executable, "-P", "-c", script], input=json.dumps(req) + "\n", capture_output=True, text=True, timeout=120
+    )
+    assert out.stdout.splitlines() == [json.dumps({"targets": [[1, "lib.py", 1, "helper"]], "checked": [1]})]
+    assert "stray" in out.stderr

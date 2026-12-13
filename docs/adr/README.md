@@ -75,3 +75,4 @@ checks in AGENTS.md "Code Review Rules" (ADR-26).
 | 78 | A low-confidence call's suggested target is the LLM's pick among the indexed candidates, kept apart from edges | [0013](0013-phase-0-foundation-decisions.md#adr-78-a-low-confidence-calls-suggested-target-is-the-llms-pick-among-the-indexed-candidates-kept-apart-from-edges) |
 | 79 | The docs site is built from `docs/` with MkDocs 1.x and Material 9.x, its reference pages written from the code | [0013](0013-phase-0-foundation-decisions.md#adr-79-the-docs-site-is-built-from-docs-with-mkdocs-1x-and-material-9x-its-reference-pages-written-from-the-code) |
 | 80 | Start here: the reading order a folder's README gives | [0013](0013-phase-0-foundation-decisions.md#adr-80-start-here-the-reading-order-a-folders-readme-gives) |
+| 81 | Jedi runs in a worker process of its own | [0013](0013-phase-0-foundation-decisions.md#adr-81-jedi-runs-in-a-worker-process-of-its-own) |

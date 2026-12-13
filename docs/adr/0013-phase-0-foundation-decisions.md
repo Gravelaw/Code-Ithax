@@ -3085,3 +3085,28 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   links count: a README that names files in plain text, or another format (`README.rst`), gives no
   steps. Ruled out: indexing Markdown, guessing a reading order from file names, and an LLM-written
   tour (summaries, ADR-73, stay the way to get prose).
+
+## ADR-81 Jedi runs in a worker process of its own
+
+- Status: accepted (2026-12-13, Journeys lane). Amends how ADR-18's Jedi tier is run (IDX-07); its
+  guards are unchanged.
+- Problem: Jedi is pure Python and holds the interpreter lock while it infers. Run on a job thread of
+  the server, a whole-project check slowed every request of every workspace: on NumPy a test list took
+  9 to 14 s instead of 0.7 s while it ran. In a measurement over 40 NumPy files, a request thread's
+  slowest step took 0.67 s with Jedi in the server and 0.04 s with Jedi in a worker (0.02 s idle).
+- Decision: each precise upgrade starts one worker, `python -P -m codeithax.precise.jedi_worker`, with
+  the server's own interpreter, the server's `-E` and `-s` flags, the environment Jedi's helper gets
+  (`helper_env`: no tokens, keys or PYTHONPATH) and the temporary folder as its working folder, so
+  neither the current folder nor the workspace is on its path. The worker imports `jedi_upgrade`, so
+  compiled modules load only through `_guarded_load` there, whose site fingerprint is taken when the
+  worker starts. It reads one JSON request per line (root, path, the file's bytes, the sites) and writes
+  one answer per line (targets, the sites answered) on the stdout it was started with; everything else
+  that prints goes to its stderr. The upgrade closes the worker when it ends, also when cancelled or
+  failed. The store, the lock and the hash check stay in the server.
+- Consequences: two workspaces' checks run in two workers and no longer wait for each other; each
+  worker holds its own Jedi caches, so memory grows by one Jedi per running check, and caches are not
+  kept between checks. When the worker cannot start (codeithax importable only through PYTHONPATH, say)
+  or stops, the check goes on in the server's process as before, with a warning in the log. A file that
+  takes Jedi long still cannot be cut off mid-file: cancelling stops before the next file. Ruled out:
+  `multiprocessing` (it passes the server's whole environment and would re-import the server's main
+  module) and a long-lived shared worker (a crash or a stale site setup would outlive the check).

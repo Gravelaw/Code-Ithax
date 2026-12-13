@@ -21,7 +21,7 @@ from tree_sitter import Language, Node, Parser, Query, QueryCursor
 
 from codeithax.core.models import Definition, EdgeKind, FileFacts, ImportFact, Reference, SymbolKind
 from codeithax.lang.base import SubProject
-from codeithax.lang.common import GENERATED_MARK, _body_hash, _count_errors, _count_lines, _first_error, _text
+from codeithax.lang.common import _body_hash, _count_errors, _count_lines, _first_error, _text, generated_comments
 from codeithax.lang.entries import js_entries
 
 _JS = Language(tree_sitter_javascript.language())
@@ -250,10 +250,7 @@ class _Extractor:
             or self.path.endswith((".min.js", ".min.mjs", ".min.cjs"))
             or self.path.rsplit("/", 1)[-1] in _BUNDLES
             or self.path.endswith((".bundle.js", ".bundle.mjs", ".bundle.cjs"))
-            or any(
-                c.start_byte < 1024 and GENERATED_MARK.search(c.text or b"")
-                for c in QueryCursor(_TEXT[self.lang]).captures(root).get("comment", [])
-            )
+            or generated_comments(QueryCursor(_TEXT[self.lang]).captures(root).get("comment", []))
         )
         js_entries(root, self.facts)
         return self.facts

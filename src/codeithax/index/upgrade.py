@@ -15,7 +15,8 @@ from pathlib import Path
 from codeithax.core.logging import get_logger
 from codeithax.core.models import Confidence, EdgeKind, Resolver
 from codeithax.precise import lsp
-from codeithax.precise.jedi_upgrade import CallSite, JediResolver
+from codeithax.precise.jedi_upgrade import CallSite
+from codeithax.precise.jedi_worker import JediProcess
 from codeithax.precise.scip_index import Definitions, ScipError, Site, read_index, resolve
 from codeithax.precise.scip_run import INDEXERS, ScipRun
 from codeithax.store.repo import Store, SymbolRow
@@ -53,11 +54,31 @@ def upgrade_calls(
 ) -> UpgradeReport:
     report = UpgradeReport()
     files = python_files(store, paths)
-    resolver = JediResolver(root)
+    resolver = JediProcess(root)  # Jedi runs in a worker process, so the server keeps answering (ADR-81)
+    try:
+        _check_files(root, store, lock, files, resolver, report, progress, cancelled)
+    finally:
+        resolver.close()
+    if report.files:
+        with lock:
+            store.relink_tests()  # confirmed and disputed calls change what tests reach
+    return report
+
+
+def _check_files(
+    root: Path,
+    store: Store,
+    lock: threading.Lock,
+    files: list[str],
+    resolver: JediProcess,
+    report: UpgradeReport,
+    progress: Callable[[float, str], None] | None,
+    cancelled: Callable[[], bool] | None,
+) -> None:
     for i, path in enumerate(files):
         if cancelled and cancelled():
             report.cancelled = True
-            break
+            return
         with lock:
             sites = store.precise_sites(path)
         if not sites or not sites[1]:
@@ -84,10 +105,6 @@ def upgrade_calls(
         report.calls, report.reads = report.calls + len(refs) - len(read_ids), report.reads + len(read_ids)
         if progress and i % 10 == 0:
             progress((i + 1) / len(files), f"Checked calls and reads in {i + 1} of {len(files)} files")
-    if report.files:
-        with lock:
-            store.relink_tests()  # confirmed and disputed calls change what tests reach
-    return report
 
 
 SCIP_SUFFIXES = {
