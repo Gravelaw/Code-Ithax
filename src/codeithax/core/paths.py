@@ -28,6 +28,10 @@ def logs_dir() -> Path:
     return home() / "logs"
 
 
+class RuntimeFolderError(RuntimeError):
+    """The runtime folder is not the user's own: the discovery file is not written or read there."""
+
+
 def runtime_dir() -> Path:
     """User-only folder for the discovery file (port and token). On POSIX it must be ours and closed to
     others: a folder another user made first, or a link, is refused rather than trusted with the token
@@ -38,7 +42,7 @@ def runtime_dir() -> Path:
     if os.name == "posix":
         st = os.lstat(d)
         if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
-            raise RuntimeError(f"{d} is not a folder of this user; remove it and try again")
+            raise RuntimeFolderError(f"{d} is not a folder of this user; remove it and try again")
         if st.st_mode & 0o077:
             os.chmod(d, 0o700)
     return d

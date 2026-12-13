@@ -308,3 +308,54 @@ def test_a_stale_port_never_receives_the_token(tmp_path: Path, monkeypatch: pyte
         srv.shutdown()
     assert seen and all("the-secret-token" not in s for s in seen)
     assert all(s.startswith("/api/v1/prove?challenge=") for s in seen)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX owners and modes")
+def test_a_refused_runtime_folder_is_a_message_not_a_traceback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """doctor reports the folder as a failed check; serve stops with the message (PR 308 review)."""
+    real = tmp_path / "real"
+    real.mkdir()
+    (tmp_path / "run").mkdir()
+    (tmp_path / "run" / "codeithax").symlink_to(real, target_is_directory=True)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "run"))
+    run = next(c for c in doctor_checks() if c["check"] == "runtime folder")
+    assert not run["ok"] and "not a folder of this user" in run["value"]
+    assert next(c for c in doctor_checks() if c["check"] == "server")["value"] == "not running"
+    assert main(["serve", "--headless", "--no-watch"]) == 2
+    assert "not a folder of this user" in capsys.readouterr().err
+
+
+def test_an_older_server_is_named_not_started_beside(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A live server without /prove (it answers 401 there) is reported, so no second server starts beside
+    it holding none of its workspaces (PR 308 review)."""
+    import http.server
+    import os
+    import threading
+
+    from codeithax import cli
+
+    class Older(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(401)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Older)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    started: list[object] = []
+    monkeypatch.setattr(cli.subprocess, "Popen", lambda *a, **k: started.append(a))
+    try:
+        monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+        cli._write_discovery(srv.server_address[1], "tok")
+        assert cli._read_discovery() is None
+        with pytest.raises(SystemExit, match=f"older version is running \\(process {os.getpid()}"):
+            cli._ensure_server()
+    finally:
+        srv.shutdown()
+    assert started == []
+    assert cli._older_server() is None  # nothing answers on the port any more
