@@ -190,6 +190,11 @@ def _target(
             if tail:
                 return _target(symbol, modules, bindings, mod, tail, read, depth + 1)
             return modules.find(mod), True
+        if modules.python and depth < 5 and not head.startswith("_"):
+            own = bindings.get(modules.file_of[msid], {})
+            found = _through_stars(symbol, modules, bindings, own, name, read, depth)
+            if found is not None:
+                return found, True
         return None, True
     if not module and not modules.python and name in modules.by_name and modules.find(name) is None:
         return None, True  # `import * as b from "./bar"` with two files named /bar: left to the name fallback
@@ -206,6 +211,26 @@ def _target(
             read.add(modules.file_of[msid])
             return symbol(msid, ".".join([*parts[i:], name])), True
     return None, False
+
+
+def _through_stars(
+    symbol: Callable[[int, str], int | None],
+    modules: ModuleIndex,
+    bindings: dict[int, dict[str, tuple[str, str | None]]],
+    file_bindings: dict[str, tuple[str, str | None]],
+    name: str,
+    read: set[int],
+    depth: int = 0,
+) -> int | None:
+    """``name`` through the ``from m import *`` of one file (Python), the last import first, as the last
+    one binds a name two of them export. A star import skips names that start with an underscore;
+    ``__all__`` is not read, so a public name it leaves out is still found."""
+    stars = [mod for alias, (mod, _) in file_bindings.items() if alias.startswith("*")]
+    for mod in reversed(stars):
+        found, _ = _target(symbol, modules, bindings, mod, name, read, depth + 1)
+        if found is not None:
+            return found
+    return None
 
 
 def _decide(
@@ -320,6 +345,9 @@ def resolve_imports(
             else:
                 target = modules.find(mod)
                 local = target is not None
+        elif modules.python and not qualifier and ref["kind"] != int(EdgeKind.IMPORTS) and not name.startswith("_"):
+            # a name no import binds by name: perhaps one a `from m import *` brought in
+            target, local = _through_stars(cached, modules, bindings, file_bindings, name, read), True
         else:
             target, local = None, True  # no import binding: not this tier's ref
         if target is not None and target == ref["src"]:
