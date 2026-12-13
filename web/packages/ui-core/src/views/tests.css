@@ -9,8 +9,30 @@
 .cx-tests-file {
   margin-top: var(--space-4);
 }
-.cx-tests-file .cx-edge-row[aria-pressed="true"] {
-  background: var(--soft);
+.cx-tests-table caption {
+  font-size: var(--type-label-size);
+}
+.cx-tests-table td:first-child {
+  width: 55%;
+}
+.cx-tests-table tr[aria-selected="true"] td {
+  background: var(--accent-soft);
+}
+.cx-tests-table .cx-tag {
+  margin-left: var(--space-2);
+}
+/* A broken file's collect error, one line under its name. */
+.cx-tests-error {
+  padding-bottom: var(--space-1);
+  font-size: var(--type-meta-size);
+}
+.cx-tests-filter {
+  max-width: 24rem;
+  margin-top: var(--space-3);
+}
+.cx-seg-count {
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
 }
 /* A thin coverage bar: the share of a symbol's lines one test ran (Screens.md "Tests"). */
 .cx-cover {
