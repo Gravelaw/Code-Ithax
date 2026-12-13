@@ -1,7 +1,7 @@
 import { ApiError, type components } from "@codeithax/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { Button, ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
@@ -174,6 +174,12 @@ function SummaryReview({ ws, id }: { ws: string; id: string }) {
     onSettled: done,
   });
   const s = one.data;
+  // The diff follows the typing a beat behind, so a long README does not slow each key press.
+  const shownDraft = useDeferredValue(draft);
+  const diff = useMemo(
+    () => (s ? lineDiff(linesOf(s.doc), linesOf(shownDraft ?? s.markdown ?? "")) : []),
+    [s, shownDraft],
+  );
   if (one.isError)
     return (
       <p className="cx-empty">
@@ -186,9 +192,10 @@ function SummaryReview({ ws, id }: { ws: string; id: string }) {
   const text = draft ?? s.markdown ?? "";
   const isDraft = s.status === "draft";
   const busy = accept.isPending || discard.isPending;
-  // A refused accept because the README changed since the draft was saved can be repeated on purpose.
-  const conflict = accept.error instanceof ApiError && accept.error.problem.status === 409;
-  const diff = lineDiff(linesOf(s.doc), linesOf(text));
+  // A refused accept because the README changed since the draft was saved can be repeated on purpose;
+  // one refused because the summary was decided meanwhile cannot.
+  const conflict =
+    isDraft && Boolean(s.doc_changed) && accept.error instanceof ApiError && accept.error.problem.status === 409;
   const added = diff.filter((l) => l.kind === "add").length;
   const removed = diff.filter((l) => l.kind === "del").length;
   return (
@@ -242,7 +249,7 @@ function SummaryReview({ ws, id }: { ws: string; id: string }) {
           </Button>
         </div>
       )}
-      {accept.isError && (
+      {accept.isError && isDraft && (
         <div role="alert">
           <p>Could not write the README. {accept.error.message}</p>
           {conflict && (

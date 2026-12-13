@@ -567,6 +567,11 @@ describe("shareSeries", () => {
     expect(series[4]?.share).toBeCloseTo(0.1);
   });
 
+  it("names each language in words in the legend", () => {
+    const series = shareSeries([lang("py", 1, 0.6), lang("ts", 1, 0.3), lang("cpp", 1, 0.1)], "files");
+    expect(series.map((s) => s.label)).toEqual(["Python", "TypeScript", "C++"]);
+  });
+
   it("starts another workspace's test stats afresh: no folder, none of the last one's numbers", async () => {
     const user = userEvent.setup();
     let releaseW2: () => void = () => {};
