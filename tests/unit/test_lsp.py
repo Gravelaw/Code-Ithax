@@ -445,9 +445,10 @@ def test_a_reader_that_stops_leaves_no_deaf_server_in_the_pool(tmp_path: Path) -
 
 def test_readiness_is_seen_however_the_server_spells_the_uri(tmp_path: Path) -> None:
     root = _root(tmp_path)
-    argv = _variant(  # the diagnostics name the file through `/./` and a percent-encoded letter
+    (root / "sub").mkdir()
+    argv = _variant(  # the diagnostics name the file through `sub/..` and a percent-encoded letter
         tmp_path, "spelled.py", "            params = {\"uri\": u, \"diagnostics\": []}",
-        "            params = {\"uri\": u.replace(\"/b.py\", \"/./%62.py\"), \"diagnostics\": []}",
+        "            params = {\"uri\": u.replace(\"/b.py\", \"/sub/../%62.py\"), \"diagnostics\": []}",
     )  # fmt: skip
     client = lsp.LspClient(argv, root)
     try:
