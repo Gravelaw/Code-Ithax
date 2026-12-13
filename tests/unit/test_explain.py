@@ -272,8 +272,24 @@ def test_a_check_runs_the_case_and_confirms_or_rules_out(
         services.check_hypothesis(wid, err, items["A string radius"]["id"])
     assert e.value.code == "untrusted_workspace"
     set_trusted(root, True)
+    events: list[tuple[str, Any]] = []
+    publish = services.bus.publish
+    monkeypatch.setattr(
+        services.bus,
+        "publish",
+        lambda kind, *a, **kw: (events.append((kind, kw.get("verdict"))), publish(kind, *a, **kw)),
+    )
     got = _checked(services, wid, services.check_hypothesis(wid, err, items["A string radius"]["id"])["job_id"])
     assert got["verdict"] == "confirmed" and got["run"]["status"] == "raised"
+    assert ("hypothesis.checked", "confirmed") in events
+    # Inputs that do not fit the signature raise a TypeError before area runs: that decides nothing, and
+    # the earlier verdict stands.
+    job = services.check_hypothesis(wid, err, items["A string radius"]["id"], {"args": ["a", "b"]})["job_id"]
+    got = _checked(services, wid, job)
+    assert got["verdict"] == "inconclusive" and got["run"]["status"] == "raised"
+    kept = next(h for h in services.error_hypotheses(wid, err)["items"] if h["title"] == "A string radius")
+    assert (kept["status"], kept["check_status"], kept["check_job_id"]) == ("confirmed", "raised", job)
+    assert ("hypothesis.checked", None) in events
     got = _checked(services, wid, services.check_hypothesis(wid, err, items["A negative radius"]["id"])["job_id"])
     assert got["verdict"] == "ruled_out" and got["run"]["status"] == "returned"
     with pytest.raises(CodeIthaxError) as e:

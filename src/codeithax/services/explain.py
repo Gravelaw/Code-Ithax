@@ -216,15 +216,40 @@ def _short(error_type: str | None) -> str:
     return re.split(r"[.:]+", error_type or "")[-1]
 
 
-def verdict(error_type: str | None, run: dict[str, Any]) -> str | None:
+def reached(ws: Workspace, symbol_id: str, run: dict[str, Any]) -> bool:
+    """Whether a raising run got into the blamed code: its traced error has a frame in the blamed symbol,
+    or, for a raise while the instance was built, in its class. A Python argument that does not fit the
+    signature raises before any frame of the project (ADR-77). A C++ exception carries no stack, and C++
+    and JavaScript have no such binding failure, so a raise there with no traced error counts."""
+    error = run.get("error") or {}
+    sym = ws.store.get_symbol(symbol_id)
+    if sym is None:
+        return False
+    if not error.get("error_id"):
+        return sym.lang != "py"
+    err = ws.store.get_error(str(error["error_id"]))
+    frames = {f["symbol_id"] for f in (err or {}).get("frames", []) if f["symbol_id"]}
+    if symbol_id in frames:
+        return True
+    if error.get("phase") == "init" and sym.parent_id:
+        return any((other := ws.store.get_symbol(f)) is not None and other.parent_id == sym.parent_id for f in frames)
+    return False
+
+
+def verdict(error_type: str | None, run: dict[str, Any], inside: bool = True) -> str | None:
     """What a check's block run says of its hypothesis (ADR-77): ``confirmed`` when the call raised (or
     crashed with) an error of the traced error's type, ``ruled_out`` when it returned or raised another
     type, None (inconclusive) when it never got to call the code: a failed import or build, a timeout, the
-    memory limit, a stop, or a crash with no error read."""
+    memory limit, a stop, a crash with no error read, or a raise that never got ``inside`` the blamed code."""
     status, error = run.get("status"), run.get("error") or {}
     if status == "returned":
         return "ruled_out"
-    if status in ("raised", "crashed") and error.get("type") and error.get("phase", "call") in ("init", "call"):
+    if (
+        inside
+        and status in ("raised", "crashed")
+        and error.get("type")
+        and error.get("phase", "call") in ("init", "call")
+    ):
         return "confirmed" if _short(error["type"]) == _short(error_type) else "ruled_out"
     return None
 

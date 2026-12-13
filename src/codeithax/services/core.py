@@ -1640,7 +1640,9 @@ class Services:
                 self.bus.publish("error.traced", ws.id, error=error["error_id"], repeated=error["repeated"])
             if ctx.cancelled():
                 return {"hypothesis_id": hypothesis_id, "run": out}
-            found = explain.verdict(error_type, out)
+            with ws.store.snapshot():
+                inside = explain.reached(ws, case["symbol_id"], out)
+            found = explain.verdict(error_type, out, inside)
             kept = ws.store.set_hypothesis_check(
                 hypothesis_id, found, str(out.get("status")), ctx.job_id, explain.now()
             )
