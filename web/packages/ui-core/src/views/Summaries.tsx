@@ -1,13 +1,14 @@
 import { ApiError, type components } from "@codeithax/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
-import { useDeferredValue, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useMemo, useState } from "react";
 import { Button, ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import "./changes.css";
 import { Panes } from "./Panes.tsx";
 import { lineDiff, linesOf } from "./summaries/lineDiff.ts";
+import { WriteSummary } from "./summaries/WriteSummary.tsx";
 import "./summaries/summaries.css";
 import { When } from "./time.tsx";
 
@@ -54,11 +55,11 @@ export function SummariesScreen() {
       ),
   });
   const items = list.data?.items ?? [];
-  const open = (summary: string) => navigate({ to: "/summaries", search: { summary } });
+  const open = useCallback((summary: string) => navigate({ to: "/summaries", search: { summary } }), [navigate]);
   return (
     <Panes
       title="Summaries"
-      meta="Drafts of README summaries written by an agent. Nothing is written to a README until you accept a draft."
+      meta="Drafts of README summaries, written by an agent or by the model you set up. Nothing is written to a README until you accept a draft."
       inspector={
         selected ? (
           <SummaryReview key={selected} ws={ws} id={selected} />
@@ -67,6 +68,7 @@ export function SummariesScreen() {
         )
       }
     >
+      {ws && <WriteSummary key={ws} ws={ws} onWritten={open} />}
       <ToggleButtonGroup
         aria-label="Show"
         className="cx-segmented"
@@ -85,7 +87,7 @@ export function SummariesScreen() {
       {list.data && items.length === 0 && (
         <p className="cx-empty">
           {show === "draft"
-            ? "No drafts to review. An agent writes one with the save_summary tool, after reading the folder's summary context."
+            ? "No drafts to review. Write one above, or an agent writes one with the save_summary tool."
             : "No summaries here."}
         </p>
       )}

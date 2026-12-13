@@ -243,6 +243,35 @@ describe("job end", () => {
     });
     expect(stale()).toEqual(keys.map(() => true));
   });
+
+  it("reads every view of edges again when a precise check ends, wherever it was started (IDX-07)", () => {
+    const client = new QueryClient();
+    const edges = [
+      ["symbol", "w1", "py:a.py:f", false],
+      ["references", "w1", "py:a.py:f"],
+      ["calls", "w1", "py:a.py:f", "out", 2],
+      ["focus", "w1", "py:a.py:f", 1],
+      ["modules", "w1", "", "file"],
+    ];
+    const other = ["focus", "w2", "py:a.py:f", 1];
+    const summaries = ["summaries", "w1", "draft"];
+    for (const k of [...edges, other, summaries]) client.setQueryData(k, {});
+    const stale = (k: unknown[]) => client.getQueryState(k)?.isInvalidated;
+    const ev = (seq: number, type: string, data: Record<string, unknown>) =>
+      applyEvent(client, { seq, at: "2026-12-13T00:00:00Z", type, workspace: "w1", data });
+    // A tests run ending leaves edges alone.
+    ev(1, "job.done", { id: "t1", type: "tests.run" });
+    expect(edges.map(stale)).toEqual(edges.map(() => false));
+    // The lsp job's end names only its id: its type is known from when it started.
+    ev(2, "job.created", { id: "l1", type: "lsp", started_by: "user" });
+    expect(useLive.getState().jobs.l1 && edges.map(stale)).toEqual(edges.map(() => false));
+    ev(3, "job.done", { id: "l1" });
+    expect(edges.map(stale)).toEqual(edges.map(() => true));
+    expect(stale(other)).toBe(false);
+    expect(stale(summaries)).toBe(false);
+    ev(4, "job.done", { id: "s1", type: "summary" });
+    expect(stale(summaries)).toBe(true);
+  });
 });
 
 describe("test results", () => {

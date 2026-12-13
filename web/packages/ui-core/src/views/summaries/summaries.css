@@ -18,3 +18,10 @@
 .cx-summary textarea.cx-input {
   width: 100%;
 }
+/* Write a summary (DOC-01): the folder field and its button on one row, the setup or privacy note under. */
+.cx-write-summary {
+  margin-bottom: var(--space-3);
+}
+.cx-write-summary .cx-note-fields {
+  align-items: flex-end;
+}
