@@ -369,6 +369,23 @@ def _peers(stored: Any) -> dict[str, bytes | None]:
     return dict.fromkeys(map(str, stored))
 
 
+# Type stubs: they describe code that lives elsewhere.
+_STUB_FILE = "(fp.s GLOB '*.pyi' OR fp.s GLOB '*.d.ts' OR fp.s GLOB '*.d.[mc]ts')"
+# A collision suffix at the end of the qualified name (`mean~2`): in a stub, an extra overload.
+_OVERLOAD_SUFFIX = "(q.s GLOB '*~[0-9]' OR q.s GLOB '*~[0-9][0-9]' OR q.s GLOB '*~[0-9][0-9][0-9]')"
+# Search ranking ahead of the text rank (Store.search_symbols). The four ? are the query, trimmed.
+_SEARCH_ORDER = (
+    "CASE WHEN n.s=? OR q.s=? THEN 0 WHEN n.s=? COLLATE NOCASE OR q.s=? COLLATE NOCASE THEN 1 ELSE 2 END, "
+    "(f.is_test_file OR f.is_generated OR sy.is_test OR " + _STUB_FILE + "), "
+    # nested: defined inside a class or function, not a module, notebook cell or namespace
+    "COALESCE((SELECT p.kind FROM idx.symbols p WHERE p.sid=sy.parent_sid) IN "
+    f"({int(SymbolKind.CLASS)}, {int(SymbolKind.STRUCT)}, {int(SymbolKind.FUNCTION)}, "
+    f"{int(SymbolKind.METHOD)}, {int(SymbolKind.TEST)}), 0), "
+    f"sy.kind IN ({int(SymbolKind.VARIABLE)}, {int(SymbolKind.CONSTANT)}, {int(SymbolKind.IMPORT)}, "
+    f"{int(SymbolKind.ATTRIBUTE)})"
+)
+
+
 class Store:
     """One workspace's stores. Thread-safe.
 
@@ -1676,7 +1693,15 @@ class Store:
         langs: Sequence[str] = (),
     ) -> list[SymbolRow]:
         """Full-text search over names, qualified names, signatures, docstrings and identifier parts.
-        A hit on the name ranks above one on a part of it, which ranks above the signature or docstring.
+
+        Ranked so the definition a reader most likely means comes first: a name or qualified name equal
+        to the query (same case, then any case), then code before tests, generated files and type stubs
+        (``.pyi``, ``.d.ts``), then top-level symbols before nested ones, definitions before
+        variables and constants, and last the text rank (a hit on the name above one on a part of it, above the
+        signature or docstring). In a type stub, extra overloads with a collision suffix (``mean~2``,
+        ``mean~3``) are left out: the first overload, which has none, stands for them all. Elsewhere a
+        suffixed symbol is a second definition (an ``else`` branch, a setter) and is kept, and so is
+        everything nested under one.
 
         ``kinds`` and ``langs`` narrow the hits; an empty sequence means no filter. The filters are
         applied before LIMIT/OFFSET, so a page is always full when enough symbols match.
@@ -1685,7 +1710,7 @@ class Store:
         if not terms:
             return []
         match = " ".join(f'"{t}"*' for t in terms)
-        where = " WHERE symbols_fts MATCH ?"
+        where = " WHERE symbols_fts MATCH ? AND NOT (" + _STUB_FILE + " AND " + _OVERLOAD_SUFFIX + ")"
         params: list[object] = [match]
         if kinds:
             where += f" AND sy.kind IN ({','.join('?' * len(kinds))})"
@@ -1697,8 +1722,10 @@ class Store:
             self._SYMBOL_SELECT
             + " JOIN idx.symbols_fts fts ON fts.rowid=sy.sid"
             + where
-            + " ORDER BY bm25(symbols_fts, 10.0, 5.0, 1.0, 1.0, 3.0) LIMIT ? OFFSET ?",
-            (*params, limit, offset),
+            + " ORDER BY "
+            + _SEARCH_ORDER
+            + ", bm25(symbols_fts, 10.0, 5.0, 1.0, 1.0, 3.0) LIMIT ? OFFSET ?",
+            (*params, *([query.strip()] * 4), limit, offset),
         )
         return [self._symbol(r) for r in rows]
 
