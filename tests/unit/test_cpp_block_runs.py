@@ -638,6 +638,7 @@ def test_sanitizer_reports_lose_the_stub_frames_and_a_failed_sanitized_build_kee
         "    #7 0x1013 in main::$_0::operator()() const stub.cpp:9\n"
         "    #7 0x1014 in main::{lambda()#1}::operator()() const stub.cpp:9\n"
         "    #7 0x1015 in main::run() runner.cpp:4\n"
+        "    #7 0x1016 in main::$_3::operator()() const runner.cpp:9\n"
         "    #8 0x1012 in start+0x1b4c (dyld:arm64e+0xfffffffffff3a)\n"
     )
     kept = cpp_blocks._without_stub_frames(apple, folder)
@@ -649,6 +650,7 @@ def test_sanitizer_reports_lose_the_stub_frames_and_a_failed_sanitized_build_kee
         and "in main+" not in kept
     ), kept
     assert "start+0x1b4c" in kept and "main::run() runner.cpp:4" in kept, kept  # a project's `main::`
+    assert "main::$_3::operator()() const runner.cpp:9" in kept, kept  # a project's own lambda (PR 311 review)
     assert "main::$_0" not in kept and "main::{lambda" not in kept, kept
     linked = tmp_path / "link"
     try:  # Windows without the symlink privilege cannot make one (PR 302 review)

@@ -3025,3 +3025,28 @@ an object handed to a framework (a test reporter's `onTestResult`).
   folder or project in one request (cost; one symbol at a time), candidates outside the index (library
   functions), an MCP tool, and turning a pick into an edge after a check (a runtime trace or precise
   indexer already adds evidence on its own).
+
+## ADR-79 The docs site is built from `docs/` with MkDocs 1.x and Material 9.x, its reference pages written from the code
+
+- Problem: Phase 6 asks for a docs site. The guides and design documents are Markdown in `docs/`, read
+  on GitHub; a reader has no search, no navigation and no reference for the commands, MCP tools and REST routes,
+  which change with every phase. In 2026 the usual Python tools are in flux: MkDocs 2.0
+  breaks every theme and plugin of 1.x, Material for MkDocs 9.x is in maintenance (critical fixes through
+  May 2027) and its successor, Zensical, is still 0.0.x.
+- Decision:
+  - The site is built by MkDocs 1.x (`mkdocs>=1.6,<2`) with Material for MkDocs 9.x
+    (`mkdocs-material>=9.7.5,<10`, which itself refuses MkDocs 2), from `docs/` as it is, by
+    `scripts/build_docs.sh` into `site/` (not committed). Both are dev dependencies (BSD-2 and MIT), not
+    shipped in the wheel. `mkdocs.yml` lists the pages in the navigation; strict mode fails the build on
+    a broken link to a page.
+  - It works offline and calls no third party: Material's Google Fonts are off, search is the built-in
+    plugin, and no analytics is set.
+  - `docs/reference/` (command line, MCP tools, REST API) is written by `scripts/gen_reference.py` from
+    `cli.build_parser()`, the MCP server's tool list and the committed OpenAPI schema; a test fails while a
+    committed page differs, as for `openapi.json`. Every CLI argument has help text for it.
+  - Publishing (GitHub Pages) needs a workflow under `.github/`, which is the owner's; until then the site
+    is built locally.
+- Consequences: the reference cannot drift from the code, and the site needs no network to build or read.
+  Moving to Zensical later should need no change to the Markdown, since it reads `mkdocs.yml`; that move
+  waits until it is past 0.x. Ruled out: MkDocs 2.0 (no Material theme), Sphinx (a second markup for
+  pages written in Markdown), and a hand-written site generator.

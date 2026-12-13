@@ -292,8 +292,9 @@ _REPORT_FRAME = re.compile(r"^\s*#\d+ ")
 # atos: "#4 0x1 in codeithax_block_call(char const*&) stub.cpp:8"): its main, the call wrapper and the
 # helper header's namespace. A block's own main is renamed codeithax_block_user_main and is kept.
 _STUB_FUNCTION = re.compile(
-    # the stub's main itself and its lambdas, never a project function in a namespace `main::` (PR 302 review)
-    r"\sin\s+(?:main(?=[\s+(]|$|::\$_|::\{lambda)|(?:auto\s+)?(?:[\w:]*::)?(?:codeithax_block_call\b|codeithax_block::))|\scodeithax_block\.hpp:\d"
+    # the stub's main itself, and its lambdas only in stub.cpp: never a project function or lambda in a
+    # namespace `main::` (PR 302 and 311 reviews)
+    r"\sin\s+(?:main(?=[\s+(]|$)|main::(?:\$_|\{lambda).*\sstub\.cpp:\d|(?:auto\s+)?(?:[\w:]*::)?(?:codeithax_block_call\b|codeithax_block::))|\scodeithax_block\.hpp:\d"
 )
 
 

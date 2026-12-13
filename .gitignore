@@ -13,3 +13,4 @@ node_modules/
 .DS_Store
 src/codeithax/webui/
 web/packages/*/src/generated/
+site/

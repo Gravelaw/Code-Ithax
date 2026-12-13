@@ -1,0 +1,58 @@
+# The docs site (ADR-79): built from docs/ with MkDocs 1.x and Material for MkDocs 9.x, offline.
+# Build: scripts/build_docs.sh (writes site/); the reference pages come from scripts/gen_reference.py.
+site_name: Code-Ithax
+site_description: Local-first codebase understanding for Python, JavaScript, TypeScript and C++.
+repo_url: https://github.com/Gravelaw/Code-Ithax
+edit_uri: ""
+docs_dir: docs
+site_dir: site
+strict: true
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - search.highlight
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle: {icon: material/weather-night, name: Dark mode}
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle: {icon: material/weather-sunny, name: Light mode}
+  font: false  # no Google Fonts: the site works offline and sends nothing to a third party
+plugins:
+  - search
+markdown_extensions:
+  - admonition
+  - tables
+  - toc: {permalink: true}
+  - pymdownx.superfences
+  - pymdownx.highlight
+validation:
+  nav:
+    omitted_files: info
+  links:
+    not_found: warn
+    anchors: info
+    absolute_links: info
+    unrecognized_links: info
+nav:
+  - Home: index.md
+  - Guides:
+      - First run: guides/first-run.md
+      - Agents (MCP setup): guides/mcp-setup.md
+  - Reference:
+      - Command line: reference/cli.md
+      - MCP tools: reference/mcp-tools.md
+      - REST API: reference/rest-api.md
+  - Security:
+      - Threat model: security/threat-model.md
+      - Security review, 2026-12: security/review-2026-12.md
+  - Design:
+      - Specification: product/spec.md
+      - Architecture: product/architecture.md
+      - Decisions (ADRs): adr/0013-phase-0-foundation-decisions.md
+      - Build plan: product/build-plan.md
+      - Traceability: traceability.md

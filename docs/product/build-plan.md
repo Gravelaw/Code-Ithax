@@ -243,9 +243,13 @@ combined graph and code view in the browser app (ADPT-06, #97).
 34. Done (#308): security review, part 4 (NFR-08): clients check the server's proof of the token before
     sending it (ADR-18 addendum 2); the runtime folder must be the user's own; MCP refuses non-project
     folders; WebSocket and discovery-file tests; the review's report (`docs/security/review-2026-12.md`).
-35. In review: review minors of PRs 302 and 308 (a namespace `main::` frame stays in sanitizer reports;
+35. Done (#311): review minors of PRs 302 and 308 (a namespace `main::` frame stays in sanitizer reports;
     a dangling link or a file in place of the runtime folder is a message; ADR-18 addendum 2 consequences).
-    Next: the docs site (Phase 6).
+36. In review: the docs site (ADR-79): MkDocs 1.x with Material 9.x over `docs/`, offline, strict; the
+    command line, MCP tools and REST API reference written from the code (`scripts/gen_reference.py`,
+    a test keeps it current); every CLI argument has help. PR 311 minor (a project's own `main::` lambda
+    stays). Next: publishing needs a GitHub Pages workflow (owner); the rest of Phase 6 is the owner's beta,
+    the frontend's NFR-04 frame rate and accessibility audit.
 
 **Phase 5 and 6 lane** (parallel to the others; tasks that need neither Phase 4's block runner nor the ui-core views)
 
@@ -551,7 +555,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] Security review of the sandbox, token flow, MCP approval paths and LLM data handling (redaction, what is sent). Done: #301, #303, #306, #308; report in `docs/security/review-2026-12.md`
 
-- [ ] *In progress.* codeithax doctor, first-run guide, docs site, MCP setup guides for common agent clients (`codeithax doctor` runs in CI). Done: the first-run guide and MCP setup guides (`docs/guides/`). Open: the docs site
+- [x] codeithax doctor, first-run guide, docs site, MCP setup guides for common agent clients (`codeithax doctor` runs in CI). Done: the first-run guide and MCP setup guides (`docs/guides/`); the docs site (ADR-79, `scripts/build_docs.sh`; publishing it needs a `.github/` workflow, the owner's)
 
 - [x] Export: JSON, GraphML, DOT, Mermaid. Done: the focus and module graphs over REST and MCP (ADR-67), and the web app's Export (Download, Copy) on the Overview and the Focus graph
 
