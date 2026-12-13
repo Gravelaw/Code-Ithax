@@ -1,7 +1,8 @@
 /** Syntax colour for code (design/system CodeBlock): keywords in the accent, strings and comments faint,
  * nothing else. A small scanner of our own, line by line, that carries an open block comment, a Python
- * triple-quoted string or a JS template string over to the next line. It does not parse: a token it
- * misreads only changes a colour. */
+ * triple-quoted string or a JS template string over to the next line. It does not parse; to keep a
+ * misread from colouring (and unlinking) the rest of a file, a JS regex literal is skipped and a quote
+ * with no closing quote on its line is read as a plain character. */
 
 export type Lang = "py" | "js" | "cpp";
 export type TokKind = "kw" | "str" | "com";
@@ -13,12 +14,13 @@ const PY = new Set(
     "from global if import in is lambda nonlocal not or pass raise return try while with yield"
   ).split(" "),
 );
+// Reserved words only: contextual ones (type, of, from, as, async, …) are often plain names, and a
+// coloured word is not a link in the inspector's code.
 const JS = new Set(
   (
-    "abstract as async await break case catch class const continue debugger declare default delete do else " +
-    "enum export extends false finally for from function if implements import in instanceof interface keyof " +
-    "let namespace new null of private protected public readonly return static super switch this throw true " +
-    "try type typeof undefined var void while with yield"
+    "await break case catch class const continue debugger default delete do else enum export extends false " +
+    "finally for function if import in instanceof let new null return super switch this throw true try " +
+    "typeof var void while with yield"
   ).split(" "),
 );
 const CPP = new Set(
@@ -118,12 +120,27 @@ function lineTokens(text: string, lang: Lang, open: Open): { toks: Tok[]; open: 
       i = end + 3;
       continue;
     }
+    // A JS regex literal (/'/g, /`/): where a value may start, a slash runs to the next unescaped one.
+    if (lang === "js" && c === "/" && /(^|[(,=:[!&|?{};]|return)\s*$/.test(text.slice(0, i))) {
+      const m = /^\/(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\[])+\/[a-z]*/.exec(rest);
+      if (m) {
+        push(m[0]);
+        i += m[0].length;
+        continue;
+      }
+    }
     if (c === '"' || c === "'" || (lang === "js" && c === "`")) {
       let j = i + 1;
       while (j < text.length && text[j] !== c) j += text[j] === "\\" ? 2 : 1;
-      if (j >= text.length && c === "`") {
-        push(rest, "str");
-        return { toks, open: { end: "`", k: "str" } };
+      if (j >= text.length) {
+        if (c === "`") {
+          push(rest, "str");
+          return { toks, open: { end: "`", k: "str" } };
+        }
+        // No closing quote on the line: an apostrophe in text (<p>Don't</p>), not a string.
+        push(c);
+        i += 1;
+        continue;
       }
       push(text.slice(i, j + 1), "str");
       i = j + 1;
