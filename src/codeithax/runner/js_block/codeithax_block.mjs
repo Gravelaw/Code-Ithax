@@ -23,7 +23,12 @@ function typeName(v) {
   if (v === null) return "null";
   if (typeof v !== "object" && typeof v !== "function") return typeof v;
   const name = v.constructor && typeof v.constructor.name === "string" ? v.constructor.name : "";
-  return name || (typeof v === "function" ? "Function" : "Object");
+  let tag = "";
+  try {
+    tag = Object.prototype.toString.call(v).slice(8, -1); // "[object Generator]"; may run a getter
+  } catch {}
+  if (tag === "Object" || tag === "Function") tag = "";
+  return name || tag || (typeof v === "function" ? "Function" : "Object"); // a generator has only a tag
 }
 
 function plain(v, depth) {

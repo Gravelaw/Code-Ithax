@@ -3277,15 +3277,16 @@ class Store:
         return dict(row) if row else None
 
     def set_hypothesis_check(
-        self, hypothesis_id: str, status: str | None, check_status: str, job_id: str, checked_at: str
+        self, hypothesis_id: str, status: str, check_status: str, job_id: str, started_at: str
     ) -> bool:
-        """Record how a check ran; ``status`` None keeps the hypothesis's status (an inconclusive run).
-        False when the hypothesis was deleted with its error meanwhile."""
+        """Record the verdict of a check that started at ``started_at`` (ADR-77): ``check_status``,
+        ``check_job_id`` and ``checked_at`` always describe the run that decided ``status``. False when a
+        check that started later has already decided, or the hypothesis was deleted with its error."""
         with self.tx() as c:
             cur = c.execute(
-                """UPDATE hypotheses SET status=COALESCE(?, status), check_status=?, check_job_id=?, checked_at=?
-                   WHERE id=?""",
-                (status, check_status, job_id, checked_at, hypothesis_id),
+                """UPDATE hypotheses SET status=?, check_status=?, check_job_id=?, checked_at=?
+                   WHERE id=? AND (checked_at IS NULL OR checked_at <= ?)""",
+                (status, check_status, job_id, started_at, hypothesis_id, started_at),
             )
             return cur.rowcount == 1
 

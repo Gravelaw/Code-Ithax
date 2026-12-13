@@ -47,6 +47,10 @@ SYSTEM = (
 )
 
 
+# Values a call returns before running its body: a generator only runs when iterated (ADR-77).
+LAZY_TYPES = frozenset({"builtins.generator", "builtins.async_generator", "Generator", "AsyncGenerator"})
+
+
 def now() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds")
 
@@ -240,13 +244,13 @@ def verdict(error_type: str | None, run: dict[str, Any], inside: bool = True) ->
     """What a check's block run says of its hypothesis (ADR-77): ``confirmed`` when the call raised (or
     crashed with) an error of the traced error's type, ``ruled_out`` when it returned or raised another
     type, None (inconclusive) when it never got to call the code: a failed import or build, a timeout, the
-    memory limit, a stop, a crash with no error read, or a raise that never got ``inside`` the blamed code;
-    and always when the traced error has no type."""
+    memory limit, a stop, a crash with no error read, a raise that never got ``inside`` the blamed code, or
+    a returned generator, whose body has not run yet; and always when the traced error has no type."""
     status, error = run.get("status"), run.get("error") or {}
     if not _short(error_type):  # a traced error with no type: nothing to match a raise against
         return None
     if status == "returned":
-        return "ruled_out"
+        return None if (run.get("value") or {}).get("type") in LAZY_TYPES else "ruled_out"
     if (
         inside
         and status in ("raised", "crashed")

@@ -758,9 +758,9 @@ class HypothesisOut(BaseModel):
     created_at: str | None
     suggestion: bool  # always true: LLM output, to be labelled as a suggestion (TRACE-06)
     case: dict[str, Any] | None = None  # {symbol_id, inputs}: a block run that tests it (ADR-77)
-    check_status: str | None = None  # how its check's last block run ended (returned, raised, timeout...)
-    check_job_id: str | None = None
-    checked_at: str | None = None
+    check_status: str | None = None  # how the check run that decided `status` ended (returned, raised...)
+    check_job_id: str | None = None  # that run's `hypothesis.check` job
+    checked_at: str | None = None  # when that check was asked for; an inconclusive run changes none of these
 
 
 class CheckJobOut(BaseModel):

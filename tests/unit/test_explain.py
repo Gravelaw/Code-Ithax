@@ -20,7 +20,7 @@ from codeithax.core import llm_config
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.trust import set_trusted
 from codeithax.llm import client as llm_client
-from codeithax.services import explain
+from codeithax.services import blocks, explain
 from codeithax.services.core import Services
 from conftest import make_venv
 
@@ -238,10 +238,16 @@ class Ring:
 
     def size(self):
         return area(self.r)
+
+
+def each(radii):
+    for r in radii:
+        yield area(r)
 """
 AREA_TRACE = (
     "Traceback (most recent call last):\n"
     '  File "/ci/geo/shapes.py", line 8, in total\n'
+    '  File "/ci/geo/shapes.py", line 23, in each\n'
     '  File "/ci/geo/shapes.py", line 3, in area\n'
     "TypeError: radius must be a number\n"
 )
@@ -271,6 +277,7 @@ def test_a_check_runs_the_case_and_confirms_or_rules_out(
         {"title": "A negative radius", "why": "maybe", "symbol_id": "py:geo/shapes.py:area", "case": {"args": [-1]}},
         {"title": "Bad kwargs", "why": "x", "symbol_id": "py:geo/shapes.py:area", "case": {"args": "no"}},
         {"title": "Nothing to call", "why": "y", "case": {"args": [1]}},
+        {"title": "Each radius", "why": "z", "symbol_id": "py:geo/shapes.py:each", "case": {"args": [["x"]]}},
     ]}  # fmt: skip
     monkeypatch.setattr(llm_client, "complete", lambda *a, **kw: json.dumps(answer))
     assert _finish(services, wid, services.explain_error(wid, err)["job_id"])["state"] == "done"
@@ -289,17 +296,21 @@ def test_a_check_runs_the_case_and_confirms_or_rules_out(
         "publish",
         lambda kind, *a, **kw: (events.append((kind, kw.get("verdict"))), publish(kind, *a, **kw)),
     )
-    got = _checked(services, wid, services.check_hypothesis(wid, err, items["A string radius"]["id"])["job_id"])
+    deciding = services.check_hypothesis(wid, err, items["A string radius"]["id"])["job_id"]
+    got = _checked(services, wid, deciding)
     assert got["verdict"] == "confirmed" and got["run"]["status"] == "raised"
-    assert ("hypothesis.checked", "confirmed") in events
+    assert events.count(("hypothesis.checked", "confirmed")) == 1
     # Inputs that do not fit the signature raise a TypeError before area runs: that decides nothing, and
-    # the earlier verdict stands.
+    # the earlier verdict stands with the run that decided it.
     job = services.check_hypothesis(wid, err, items["A string radius"]["id"], {"args": ["a", "b"]})["job_id"]
     got = _checked(services, wid, job)
     assert got["verdict"] == "inconclusive" and got["run"]["status"] == "raised"
     kept = next(h for h in services.error_hypotheses(wid, err)["items"] if h["title"] == "A string radius")
-    assert (kept["status"], kept["check_status"], kept["check_job_id"]) == ("confirmed", "raised", job)
-    assert ("hypothesis.checked", None) in events
+    assert (kept["status"], kept["check_status"], kept["check_job_id"]) == ("confirmed", "raised", deciding)
+    assert [e for e in events if e[0] == "hypothesis.checked"] == [("hypothesis.checked", "confirmed")]
+    # A generator's body runs only when iterated: the call returning one never reached area.
+    got = _checked(services, wid, services.check_hypothesis(wid, err, items["Each radius"]["id"])["job_id"])
+    assert got["verdict"] == "inconclusive" and got["run"]["value"]["type"] == "builtins.generator"
     got = _checked(services, wid, services.check_hypothesis(wid, err, items["A negative radius"]["id"])["job_id"])
     assert got["verdict"] == "ruled_out" and got["run"]["status"] == "returned"
     with pytest.raises(CodeIthaxError) as e:
@@ -314,9 +325,9 @@ def test_a_check_runs_the_case_and_confirms_or_rules_out(
         services.check_hypothesis(wid, "other", items["A string radius"]["id"])
     assert e.value.code == "not_found"
     after = {h["title"]: h for h in services.error_hypotheses(wid, err)["items"]}
-    assert [after[t]["status"] for t in ("A string radius", "A negative radius", "Bad kwargs", "Nothing to call")] == [
-        "confirmed", "ruled_out", "confirmed", "pending"
-    ]  # fmt: skip
+    titles = ("A string radius", "A negative radius", "Bad kwargs", "Nothing to call", "Each radius")
+    assert [after[t]["status"] for t in titles] == ["confirmed", "ruled_out", "confirmed", "pending", "pending"]
+    assert after["Each radius"]["check_job_id"] is None and after["Each radius"]["checked_at"] is None
     assert after["A negative radius"]["check_status"] == "returned" and after["A negative radius"]["checked_at"]
 
     # A raise while the instance is built counts when it comes from the method's class, not when the
@@ -390,3 +401,58 @@ def test_explaining_the_same_error_again_gets_the_running_job_and_a_cancel_store
     go.set()
     assert _finish(services, wid, job["id"])["state"] == "cancelled"
     assert services.error_hypotheses(wid, err)["items"] == []
+
+
+def test_a_check_decides_only_if_no_later_check_has_and_a_cancel_or_delete_records_nothing(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wid = _open(services, tmp_path)
+    root = Path(services.workspaces.get(wid).root)
+    make_venv(root)
+    set_trusted(root, True)
+    err = services.trace_error(wid, TRACE)["id"]
+    llm_config.save(llm_config.check(LOCAL))
+    answer = {"hypotheses": [{"title": "Ints", "why": "w", "symbol_id": "py:pkg/app.py:total_area",
+                              "case": {"args": [[1]]}}]}  # fmt: skip
+    monkeypatch.setattr(llm_client, "complete", lambda *a, **kw: json.dumps(answer))
+    assert _finish(services, wid, services.explain_error(wid, err)["job_id"])["state"] == "done"
+    hid = services.error_hypotheses(wid, err)["items"][0]["id"]
+    go, during = threading.Event(), {}
+
+    def fake_run(ws: Any, ctx: Any, sid: str, inputs: dict[str, Any], lim: Any) -> dict[str, Any]:
+        if inputs["args"] == ["slow"]:
+            assert go.wait(10)
+        during.get(inputs["args"][0], lambda: None)()
+        return {"status": "returned", "value": {"type": "builtins.int", "repr": "1"}}
+
+    monkeypatch.setattr(blocks, "run", fake_run)
+    events: list[str] = []
+    publish = services.bus.publish
+    monkeypatch.setattr(services.bus, "publish", lambda kind, *a, **kw: (events.append(kind), publish(kind, *a, **kw)))
+
+    def stored() -> dict[str, Any]:
+        return dict(services.error_hypotheses(wid, err)["items"][0])
+
+    # Two overlapping checks: the one asked for later decides, though the earlier one ends last.
+    slow = services.check_hypothesis(wid, err, hid, {"args": ["slow"]})["job_id"]
+    fast = services.check_hypothesis(wid, err, hid, {"args": ["fast"]})["job_id"]
+    assert _checked(services, wid, fast)["verdict"] == "ruled_out"
+    go.set()
+    assert _checked(services, wid, slow)["verdict"] == "ruled_out"
+    assert stored()["check_job_id"] == fast and events.count("hypothesis.checked") == 1
+
+    # A check cancelled while it runs leaves the hypothesis as it was and sends nothing.
+    before = stored()
+    during["cancel"] = lambda: services.cancel_job(wid, job["id"])
+    job = {"id": ""}
+    job["id"] = services.check_hypothesis(wid, err, hid, {"args": ["cancel"]})["job_id"]
+    assert _finish(services, wid, job["id"])["state"] == "cancelled"
+    assert stored() == before and events.count("hypothesis.checked") == 1
+
+    # An error deleted while its check runs: nothing to record and no event.
+    during["delete"] = lambda: services.delete_error(wid, err)
+    got = _checked(services, wid, services.check_hypothesis(wid, err, hid, {"args": ["delete"]})["job_id"])
+    assert got["verdict"] == "ruled_out" and events.count("hypothesis.checked") == 1
+    ws = services.workspaces.get(wid)
+    with ws.store.snapshot():
+        assert ws.store.get_hypothesis(hid) is None
