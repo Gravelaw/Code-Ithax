@@ -88,6 +88,7 @@ export function CommandPalette({ isOpen, onOpenChange }: { isOpen: boolean; onOp
     { id: "go-stats", label: "Go to Project stats", run: () => navigate({ to: "/stats" }) },
     { id: "go-index-status", label: "Go to Index status", run: () => navigate({ to: "/index-status" }) },
     { id: "go-jobs", label: "Go to Jobs", run: () => navigate({ to: "/jobs" }) },
+    { id: "go-summaries", label: "Go to Summaries", run: () => navigate({ to: "/summaries" }) },
     { id: "go-workspaces", label: "Go to Workspaces", run: () => navigate({ to: "/workspaces" }) },
     { id: "go-settings", label: "Go to Settings", run: () => navigate({ to: "/settings" }) },
     ...(openSymbol

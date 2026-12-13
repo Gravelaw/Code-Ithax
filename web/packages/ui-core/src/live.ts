@@ -154,6 +154,9 @@ export function applyEvent(
       "notes",
       "clusters",
       "bookmarks",
+      // A summary turns stale when the code it describes changes (DOC-05).
+      "summaries",
+      "summary",
       "symbol-blocks",
       "flows",
       "flow-trace",
@@ -183,6 +186,12 @@ export function applyEvent(
     const watch: Watch = { state: d.state as WatchState, ...(d.reason ? { reason: String(d.reason) } : {}) };
     useLive.setState((s) => ({ watch: { ...s.watch, [ws]: watch } }));
     void client.invalidateQueries({ queryKey: ["workspaces"] });
+  } else if (ev.type === "summary.updated") {
+    // An agent saved a draft, or one was accepted or discarded here or in another window (DOC-03).
+    if (!ws) return;
+    void client.invalidateQueries({ queryKey: ["summaries", ws] });
+    for (const id of Array.isArray(d.summaries) ? d.summaries : [])
+      void client.invalidateQueries({ queryKey: ["summary", ws, String(id)] });
   } else if (ev.type === "error.traced") {
     // An error was traced here, by an agent or from a test: the list and that error read again (TRACE-10).
     if (!ws) return;
