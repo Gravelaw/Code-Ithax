@@ -4198,6 +4198,9 @@
               }
             ]
           },
+          "doc_is_link": {
+            "type": "boolean"
+          },
           "doc_path": {
             "type": "string"
           },
@@ -4247,6 +4250,7 @@
           "kind",
           "doc_path",
           "doc",
+          "doc_is_link",
           "files",
           "files_total",
           "outline_truncated",

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import stat
 import tempfile
 import threading
 import uuid
@@ -37,6 +38,8 @@ MAX_MARKDOWN = 200_000  # characters of a draft
 STATUSES = ("draft", "accepted", "discarded")
 LINK_KINDS = (EdgeKind.IMPORTS, EdgeKind.CALLS, EdgeKind.INHERITS, EdgeKind.READS)
 
+_UMASK = os.umask(0o022)  # read once at import, before other threads, and put back at once
+os.umask(_UMASK)
 _accept_lock = threading.Lock()  # one accept at a time: the doc check and the write go together
 
 
@@ -186,13 +189,17 @@ def context(ws: Workspace, path: str) -> dict[str, Any]:
             for k, n in sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))[:MAX_LINKS]
         ]
 
-    doc = _read_doc(ws, folder)
+    try:
+        doc, linked = _read_doc(ws, folder), False
+    except CodeIthaxError:  # a link on the way: not followed, and accepting there is refused
+        doc, linked = None, True
     project = stats.project_stats(ws.store, "folder", folder, include_tests=False)
     return {
         "path": folder,
         "kind": "module" if folder else "readme",
         "doc_path": doc_path(folder),
         "doc": doc.decode("utf-8", "replace")[:MAX_DOC] if doc is not None else None,
+        "doc_is_link": linked,
         "files": files,
         "files_total": len(app),
         "outline_truncated": len(outline) > MAX_OUTLINE,
@@ -208,8 +215,12 @@ def context(ws: Workspace, path: str) -> dict[str, Any]:
     }
 
 
-def out(ws: Workspace, row: dict[str, Any], full: bool = False) -> dict[str, Any]:
-    """A summary as REST and MCP give it; ``full`` adds the draft and the doc as it is now, for review."""
+def out(ws: Workspace, row: dict[str, Any], full: bool = False, hashes: dict[str, str] | None = None) -> dict[str, Any]:
+    """A summary as REST and MCP give it; ``full`` adds the draft and the doc as it is now, for review.
+    ``hashes`` keeps each folder's source hash across the rows of one listing."""
+    hashes = {} if hashes is None else hashes
+    if row["target"] not in hashes:
+        hashes[row["target"]] = source_hash(ws, row["target"])
     data: dict[str, Any] = {
         "id": row["id"],
         "path": row["target"],
@@ -220,7 +231,7 @@ def out(ws: Workspace, row: dict[str, Any], full: bool = False) -> dict[str, Any
         "doc_path": doc_path(row["target"]),
         "created_at": row["created_at"],
         "decided_at": row["decided_at"],
-        "stale": row["source_hash"] != source_hash(ws, row["target"]),
+        "stale": row["source_hash"] != hashes[row["target"]],
     }
     if full:
         try:
@@ -231,6 +242,12 @@ def out(ws: Workspace, row: dict[str, Any], full: bool = False) -> dict[str, Any
         data["doc"] = doc.decode("utf-8", "replace") if doc is not None else None
         data["doc_changed"] = row["status"] == "draft" and _hash(doc) != row["doc_hash"]
     return data
+
+
+def check_doc(ws: Workspace, folder: str) -> None:
+    """Raise ``conflict`` when the doc of ``folder`` is reached through a link, where no summary can be
+    saved or written."""
+    _doc_file(ws, folder)
 
 
 def check_markdown(markdown: str) -> str:
@@ -276,14 +293,26 @@ def listing(ws: Workspace, path: str | None, status: str, limit: int) -> dict[st
     if not 1 <= limit <= 500:
         raise CodeIthaxError("bad_request", "limit must be between 1 and 500")
     target = path.strip().strip("/") if path is not None else None
-    return {"items": [out(ws, r) for r in ws.store.summaries(target, status, limit)]}
+    hashes: dict[str, str] = {}
+    return {"items": [out(ws, r, hashes=hashes) for r in ws.store.summaries(target, status, limit)]}
+
+
+def _mode(path: Path) -> int:
+    """The permission bits a written doc gets: those of the file it replaces, else the default for a new
+    file (0o666 less the umask), as an editor would leave them."""
+    try:
+        return stat.S_IMODE(path.lstat().st_mode)
+    except FileNotFoundError:
+        return 0o666 & ~_UMASK
 
 
 def _write(path: Path, text: str) -> None:
+    mode = _mode(path)
     fd, tmp = tempfile.mkstemp(prefix=".", suffix=".tmp", dir=path.parent)  # a new file: never a link's target
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
             f.write(text)
+        os.chmod(tmp, mode)  # mkstemp makes it owner-only
         os.replace(tmp, path)  # replaces a link there, never writes through it; never half a file
     except BaseException:
         Path(tmp).unlink(missing_ok=True)

@@ -2776,7 +2776,7 @@ an object handed to a framework (a test reporter's `onTestResult`).
     docstrings (800 characters) and test status as the Tests filter gives it; links at medium
     confidence or above between its parts (sub-folders or files one level down), to folders outside
     it and from them (test files left out), 20 each; test stats as `GET /tests/summary`; line stats as
-    `GET /stats` by folder without tests; the README as it is (64,000 characters); and `source_hash`.
+    `GET /stats` by folder without tests; the README as it is (64,000 characters), or `doc_is_link` when it or a folder on the way to it is a link, which is not followed; and `source_hash`.
   - `source_hash` is one SHA-256 over the ids and body hashes of the application symbols under the
     folder. A summary stores it when saved; it is `stale` when the hash changes (a symbol added,
     removed or with a changed body; tests and generated files don't count). It is never regenerated
@@ -2792,7 +2792,7 @@ an object handed to a framework (a test reporter's `onTestResult`).
     the draft accepted; it is refused with `conflict` when the README changed since the draft was saved
     (unless `force`), when the draft was already decided, or when the README or any folder on the way to
     it is a link. The file is written whole through a new temporary file and a rename, so a link put
-    there is replaced, never written through. `POST /summaries/{id}/discard` writes nothing. Accept and
+    there is replaced, never written through; it keeps the replaced README's permission bits (a new one gets 0o666 less the umask). An agent's save through a link is refused before the user is asked. `POST /summaries/{id}/discard` writes nothing. Accept and
     discard take one lock, so only one decides a draft. Each save, accept and discard publishes
     `summary.updated`.
 - Consequences: an agent can write a README now, with the user's review, and the UI can show any draft

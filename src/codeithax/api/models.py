@@ -709,6 +709,7 @@ class SummaryContextOut(BaseModel):
     kind: Literal["module", "readme"]
     doc_path: str  # where an accepted summary is written
     doc: str | None  # that file as it is now; None when there is none
+    doc_is_link: bool  # the doc, or a folder on the way to it, is a link: not read, and accepting is refused
     files: list[SummaryFileOut]
     files_total: int
     outline_truncated: bool

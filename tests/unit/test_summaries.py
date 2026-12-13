@@ -4,6 +4,8 @@ DOC-06; ADR-73)."""
 from __future__ import annotations
 
 import json
+import os
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -257,3 +259,70 @@ async def test_agents_save_summaries_under_the_folder_policy(tmp_path: Path, ser
     with pytest.raises(CodeIthaxError) as e:
         services.agent_save_summary(wid, "pkg", "# no\n")
     assert e.value.code == "policy_denied"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permission bits")
+def test_accept_keeps_the_readmes_mode_and_a_new_one_gets_the_default(tmp_path: Path, services: Services) -> None:
+    from codeithax.services import summaries
+
+    root, wid = _open(services, tmp_path)
+    set_policy(root, "save_summary", "allow")
+    (root / "README.md").chmod(0o640)
+    sid = services.agent_save_summary(wid, "", "# Project\n")["summary"]["id"]
+    services.accept_summary(wid, sid)
+    assert (root / "README.md").stat().st_mode & 0o777 == 0o640  # mkstemp's 0600 is not kept
+    sid = services.agent_save_summary(wid, "pkg", "# pkg\n")["summary"]["id"]
+    services.accept_summary(wid, sid)
+    assert (root / "pkg" / "README.md").stat().st_mode & 0o777 == 0o666 & ~summaries._UMASK
+    assert os.umask(summaries._UMASK) == summaries._UMASK  # the process umask was put back
+
+
+def test_links_on_the_way_and_a_gone_folder(tmp_path: Path, services: Services) -> None:
+    root, wid = _open(services, tmp_path)
+    set_policy(root, "save_summary", "allow")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "README.md").write_text("keep\n")
+    sub = services.agent_save_summary(wid, "pkg/sub", "# sub\n")["summary"]["id"]
+    (root / "pkg" / "sub").rename(tmp_path / "moved")
+    (root / "pkg" / "sub").symlink_to(outside, target_is_directory=True)  # a folder on the way is a link
+    with pytest.raises(CodeIthaxError) as e:
+        services.accept_summary(wid, sub, force=True)
+    assert e.value.code == "conflict" and (outside / "README.md").read_text() == "keep\n"
+    with pytest.raises(CodeIthaxError) as e:
+        services.agent_save_summary(wid, "pkg/sub", "# sub again\n")
+    assert e.value.code == "conflict"
+
+    (root / "app" / "README.md").symlink_to(outside / "README.md")
+    ctx = services.summary_context(wid, "app")  # the context still comes; the link is not followed
+    assert ctx["doc"] is None and ctx["doc_is_link"] is True and ctx["files"]
+    assert services.summary_context(wid, "pkg")["doc_is_link"] is False
+    set_policy(root, "save_summary", "ask")
+    seq = services.bus.seq
+    with pytest.raises(CodeIthaxError) as e:
+        services.agent_save_summary(wid, "app", "# app\n")
+    assert e.value.code == "conflict"  # refused before the user is asked
+    assert not [x for x in services.bus.since(seq) or [] if x.type == "approval.requested"]
+
+    set_policy(root, "save_summary", "allow")
+    gone = services.agent_save_summary(wid, "tests", "# tests\n")["summary"]["id"]
+    (root / "tests").rename(tmp_path / "tests_moved")
+    with pytest.raises(CodeIthaxError) as e:
+        services.accept_summary(wid, gone, force=True)
+    assert e.value.code == "not_found"
+    assert services.get_summary(wid, gone)["status"] == "draft"
+
+
+def test_a_listing_hashes_each_folder_once(tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codeithax.services import summaries
+
+    root, wid = _open(services, tmp_path)
+    set_policy(root, "save_summary", "allow")
+    for text in ("# a\n", "# b\n", "# c\n"):
+        services.agent_save_summary(wid, "pkg", text)
+    services.agent_save_summary(wid, "app", "# app\n")
+    seen: list[str] = []
+    real = summaries.source_hash
+    monkeypatch.setattr(summaries, "source_hash", lambda ws, folder: seen.append(folder) or real(ws, folder))
+    assert len(services.list_summaries(wid)["items"]) == 4
+    assert sorted(seen) == ["app", "pkg"]

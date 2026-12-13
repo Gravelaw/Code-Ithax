@@ -1524,6 +1524,7 @@ class Services:
         approvals.refuse_if_denied(ws, client, "save_summary", {"path": path, "markdown": markdown})
         with ws.store.snapshot():
             request = {"path": summaries.scope(ws, path), "markdown": summaries.check_markdown(markdown)}
+            summaries.check_doc(ws, request["path"])  # never ask the user about a draft that cannot be saved
         go = approvals.gate(ws, self.bus, client, "save_summary", request, lambda: request, approval_id)
         if not isinstance(go, approvals.Go):
             return {"state": "pending", "approval_id": go["id"], "detail": "waiting for the user to allow it"}
