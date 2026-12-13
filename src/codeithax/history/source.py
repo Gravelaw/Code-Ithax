@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -251,7 +252,9 @@ class _GitProgram:
         try:
             # An absolute path from PATH's absolute entries: a bare "git" would be looked up in the
             # workspace (Windows searches the working folder first; a relative PATH entry does too).
-            self.git = resolve("git", safe_env().get("PATH"))
+            # git.exe on Windows, never a git.cmd or git.bat shim: cmd.exe would read `|` and `^` in our
+            # arguments as commands.
+            self.git = resolve("git.exe" if sys.platform == "win32" else "git", safe_env().get("PATH"))
         except OSError as e:
             raise HistoryError(f"git history cannot be read: {why}; and git is not on PATH ({e})") from e
         top = self._run(["rev-parse", "--show-toplevel"], check=False)

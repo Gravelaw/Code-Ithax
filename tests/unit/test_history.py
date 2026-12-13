@@ -669,9 +669,13 @@ def test_a_promisor_remote_in_an_included_config_is_seen(tmp_path: Path, monkeyp
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs the git program")
-def test_reading_a_partial_clone_never_reaches_its_remote(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("layer", ["config", "environment"])
+def test_reading_a_partial_clone_never_reaches_its_remote(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, layer: str
+) -> None:
     """Even past the version guard, the git program is told never to use a transport, so an older git
-    cannot lazy-fetch (and so run a repository's uploadpack or ssh command)."""
+    cannot lazy-fetch (and so run a repository's uploadpack or ssh command). Each layer alone stops it:
+    the `-c protocol.*` settings, and GIT_ALLOW_PROTOCOL=none, which also covers remote helpers."""
     r = Repo(tmp_path / "origin")
     r.commit("first", {"calc.py": ADD})
     r.commit("second", {"calc.py": ADD + "\n\n" + SUB})
@@ -689,7 +693,22 @@ def test_reading_a_partial_clone_never_reaches_its_remote(tmp_path: Path, monkey
     monkeypatch.setattr(source, "LAZY_FETCH_OFF", (0, 0))  # as if git honoured GIT_NO_LAZY_FETCH
     monkeypatch.setenv("GIT_NO_LAZY_FETCH", "0")
     git = source._GitProgram(clone, "forced")
-    monkeypatch.setattr(git, "_env", lambda: {**source.safe_env(), "GIT_NO_LAZY_FETCH": "0"})
+    env, cmd = git._env, git._cmd
+    if layer == "config":  # the environment layer off
+        monkeypatch.setattr(
+            git,
+            "_env",
+            lambda: {k: v for k, v in env().items() if k != "GIT_ALLOW_PROTOCOL"} | {"GIT_NO_LAZY_FETCH": "0"},
+        )
+    else:  # the config layer off: drop every `-c protocol.*` and `-c core.sshCommand`
+
+        def without(args: list[str]) -> list[str]:
+            out = cmd(args)
+            drop = {i for i, a in enumerate(out) if a.startswith(("protocol.", "core.sshCommand"))}
+            return [a for i, a in enumerate(out) if i not in drop and i + 1 not in drop]
+
+        monkeypatch.setattr(git, "_env", lambda: {**env(), "GIT_NO_LAZY_FETCH": "0"})
+        monkeypatch.setattr(git, "_cmd", without)
     try:
         for c in git.line():
             for f in git.changes(c):

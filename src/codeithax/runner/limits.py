@@ -106,12 +106,17 @@ def _reap(mark: str) -> None:
     now, so its group ID may already belong to an unrelated process (a timed-out run's group was killed
     before the wait, in _kill_tree)."""
     me = os.getpid()
-    for p in psutil.process_iter():
-        try:
-            if p.pid != me and p.environ().get(MARK) == mark:
-                p.kill()
-        except psutil.Error:
-            pass  # gone, or another user's process
+    for _ in range(5):  # again while a pass finds some: one may have forked while the last was scanning
+        found = 0
+        for p in psutil.process_iter():
+            try:
+                if p.pid != me and p.environ().get(MARK) == mark:
+                    p.kill()
+                    found += 1
+            except psutil.Error:
+                pass  # gone, or another user's process
+        if not found:
+            break
 
 
 def _tree_rss(pid: int) -> int:
