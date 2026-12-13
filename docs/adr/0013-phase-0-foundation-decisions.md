@@ -78,7 +78,12 @@ holds it. `GET /api/v1/prove?challenge=` (16-128 URL-safe characters) is the one
 token (Host and Origin are still checked) and answers HMAC-SHA256(token, "codeithax-prove:" + challenge);
 the CLI and the Jupyter extension check it before `/hello`. It gives nothing a caller can use without the
 token. The runtime folder must be the user's own folder, not a link. An agent over MCP cannot open the file
-system root, the home folder or one above it, or Code-Ithax's data folder as a workspace; the UI still can.
+system root, the home folder or one above it, or Code-Ithax's data folder as a workspace; the UI still can. Consequences:
+a client of this version cannot use a server from before `/prove`. The CLI names such a server (it answers
+`unauthorized` on `/hello`) and asks for it to be stopped rather than starting a second one beside it; the
+Jupyter extension finds no server. The VS Code extension checks the proof too (frontend PR 310). A folder
+that holds Code-Ithax's data folder is refused to agents as well. What the proof rules out is only a
+stranger on the port; a process of the same user that reads the discovery file still has the token.
 
 ## ADR-19 Two-way messages on the WebSocket
 
