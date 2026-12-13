@@ -266,10 +266,12 @@ combined graph and code view in the browser app (ADPT-06, #97).
 **Simplicity lane** (owner, 2026-12-13: cut the UI's cognitive load and polish the design; next to the
 frontend lane, which keeps the screens it is changing)
 
-1. Calmer shell and Explorer (this PR): the rail's screens in groups with the project's upkeep folded; ⌘K
-   named once; no empty inspector on the Explorer; one toolbar row, with the filter bar behind Filters.
-2. The symbol inspector: the daily tabs with the rest under More, docstring code shown as code; then
-   visual polish (page headings, spacing, the active screen) across the shell.
+1. Done (#274): calmer shell and Explorer: the rail's screens in groups with the project's upkeep folded;
+   ⌘K named once; no empty inspector on the Explorer; one toolbar row, with the filter bar behind Filters.
+2. Done (#282): the symbol inspector's daily tabs (Code, Relations, Tests, Notes) with the rest under More, docstring code shown as
+   code, long signatures cut at three lines, no Explorer heading while a symbol is open; #274's minors.
+3. Next: the same review for Overview, Flows and Impact once the NumPy journey fixes land there (forms
+   that apply alike, fewer explanatory lines), then a design-token pass with the frontend lane.
 
 ## Repository layout
 

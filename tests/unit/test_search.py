@@ -203,6 +203,8 @@ def test_ranking_and_folding_edges(tmp_path: Path) -> None:
         "lib/widget.d.ts": (
             "/** gauge: draws a gauge, the gauge of gauges. */\nexport declare function gauge(gauge: number): void;\n"
             "export declare function dial(a: string): void;\nexport declare function dial(a: number): void;\n"
+            # declaration merging: a var beside an interface is not an extra overload
+            "export interface Knob { size: number }\nexport declare var Knob: { new (): Knob };\n"
         ),
         "app/widget.py": "def widget():\n    pass\n",
         "app/gauge.ts": "export function gauge(): void {}\n",
@@ -225,6 +227,7 @@ def test_ranking_and_folding_edges(tmp_path: Path) -> None:
     gauge = ids("gauge")
     assert gauge.index("ts:app/gauge.ts:gauge") < gauge.index("ts:lib/widget.d.ts:gauge")
     assert ids("dial") == ["ts:lib/widget.d.ts:dial"]  # dial~2 folded into the first overload
+    assert set(ids("Knob")) == {"ts:lib/widget.d.ts:Knob", "ts:lib/widget.d.ts:Knob~2"}
     area = ids("area")
     assert area.index("ts:app/geo.ts:geo.area") < area.index("ts:app/shape.ts:Shape.area")
     st.close()

@@ -9,6 +9,7 @@ import { CodeSnippets } from "./explorer/CodeSnippets.tsx";
 import { EdgeLegend, ExplorerToolbar, type ViewMode, type Zoom, zoomed } from "./explorer/ExplorerToolbar.tsx";
 import { FileTree } from "./explorer/FileTree.tsx";
 import {
+  disputedParam,
   type Filters,
   FocusFilters,
   isNarrowed,
@@ -131,10 +132,11 @@ export function ExplorerScreen() {
         setZoomAt((at) => ({ ...at, zoom: zoomed(at.zoom, e.key === "+" || e.key === "=" ? 1 : -1) }));
         return;
       }
-      // Without a symbol the bar shows only while a filter is on.
+      // Without a symbol the bar shows only while a filter is on, and F leaves the toolbar's toggle as it
+      // was, so the next symbol opens with the bar as the person left it.
       if (!symbolRef.current && !document.querySelector(".cx-filterbar")) return;
       e.preventDefault();
-      setFiltersOpen(true);
+      if (symbolRef.current) setFiltersOpen(true);
       setFocusBar((n) => n + 1);
     };
     document.addEventListener("keydown", onKey);
@@ -155,6 +157,8 @@ export function ExplorerScreen() {
   return (
     <Panes
       title="Explorer"
+      // With a symbol open the location bar names it, so the graph gets the heading's room.
+      quietTitle={Boolean(symbol)}
       meta={files.data ? `${files.data.length} files indexed` : undefined}
       // No inspector until a symbol is open (Screens.md "Explorer"): the search and summaries get the width.
       inspector={
@@ -202,6 +206,7 @@ export function ExplorerScreen() {
                 filters={filtersOpen}
                 onFilters={setFiltersOpen}
                 narrowed={narrowedCount(filters)}
+                disputed={"include_disputed" in disputedParam(filters)}
               />
               {filterBar && <FocusFilters value={filters} langs={langCounts} onChange={setFilters} />}
               {legend && <EdgeLegend />}

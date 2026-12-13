@@ -375,6 +375,13 @@ _LANG_FAMILY: dict[str, tuple[str, ...]] = {"js": ("js", "ts"), "ts": ("js", "ts
 _STUB_FILE = "(fp.s GLOB '*.pyi' OR fp.s GLOB '*.d.ts' OR fp.s GLOB '*.d.[mc]ts')"
 # A collision suffix at the end of the qualified name (`mean~2`): in a stub, an extra overload.
 _OVERLOAD_SUFFIX = "(q.s GLOB '*~[0-9]' OR q.s GLOB '*~[0-9][0-9]' OR q.s GLOB '*~[0-9][0-9][0-9]')"
+# an extra overload: a stub symbol with a collision suffix whose unsuffixed twin in the same file has its
+# kind (a merged declaration of another kind, `interface W` + `declare var W`, is not an overload)
+_FOLDED_OVERLOAD = (
+    "(" + _STUB_FILE + " AND " + _OVERLOAD_SUFFIX + " AND EXISTS (SELECT 1 FROM idx.symbols o "
+    "WHERE o.qualname_sid=(SELECT id FROM idx.strs WHERE s=rtrim(rtrim(q.s, '0123456789'), '~')) "
+    "AND o.file_id=sy.file_id AND o.kind=sy.kind))"
+)
 # Search ranking ahead of the text rank (Store.search_symbols). The four ? are the query, trimmed.
 _SEARCH_ORDER = (
     "CASE WHEN n.s=? OR q.s=? THEN 0 WHEN n.s=? COLLATE NOCASE OR q.s=? COLLATE NOCASE THEN 1 ELSE 2 END, "
@@ -1059,12 +1066,15 @@ class Store:
             c.execute("INSERT OR REPLACE INTO idx.meta(key, value) VALUES (?, ?)", (key, value))
 
     def import_bindings(self) -> dict[int, dict[str, tuple[str, str | None]]]:
-        """file_id -> {alias: (module, name)}; the last binding of an alias in a file wins."""
+        """file_id -> {alias: (module, name)}; the last binding of an alias in a file wins, and the
+        aliases are in the order of their last binding (a star import after an explicit one rebinds)."""
         out: dict[int, dict[str, tuple[str, str | None]]] = {}
         for fid, alias, module, name in self._own(
             "SELECT file_id, alias, module, name FROM idx.imports ORDER BY file_id, line, id"
         ):
-            out.setdefault(int(fid), {})[alias] = (module, name)
+            file = out.setdefault(int(fid), {})
+            file.pop(alias, None)
+            file[alias] = (module, name)
         return out
 
     def module_symbols(self, lang: str) -> list[tuple[str, int, int]]:
@@ -1712,7 +1722,7 @@ class Store:
         if not terms:
             return []
         match = " ".join(f'"{t}"*' for t in terms)
-        where = " WHERE symbols_fts MATCH ? AND NOT (" + _STUB_FILE + " AND " + _OVERLOAD_SUFFIX + ")"
+        where = " WHERE symbols_fts MATCH ? AND NOT " + _FOLDED_OVERLOAD
         params: list[object] = [match]
         if kinds:
             where += f" AND sy.kind IN ({','.join('?' * len(kinds))})"
@@ -3143,6 +3153,7 @@ class Store:
                 f"""SELECT r.name_sid, f.lang, COUNT(*) FROM idx.refs r INDEXED BY refs_name
                     JOIN idx.files f ON f.id=r.file_id
                     WHERE r.name_sid IN (SELECT value FROM json_each(?)) AND {unbound}
+                      AND f.is_generated=0
                     GROUP BY r.name_sid, f.lang""",
                 (json.dumps(sorted(langs)), int(EdgeKind.CALLS)),
             )

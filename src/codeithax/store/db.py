@@ -14,7 +14,7 @@ from pathlib import Path
 
 from codeithax.core.models import CODE_TABLES
 
-INDEX_SCHEMA_VERSION = 34
+INDEX_SCHEMA_VERSION = 35
 # 2: imports table (Python import resolution); 3: files.mtime_ns, files.error;
 # 4: files.content_hash is the hash of the facts held, even for failed and skipped files; imports.id
 # 5: no table change. Since #16 the Python adapter extracts definitions and calls inside
@@ -81,6 +81,7 @@ INDEX_SCHEMA_VERSION = 34
 #     import tier, so refs through it that an older index marked external are bound.
 # 34: no table change. The Python adapter records `from m import *` as an import binding (alias '*m')
 #     and an import of m, which the import tier follows for names the file or package does not bind.
+# 35: no table change. A star import after an explicit `from a import f` binds f (Python's last binding).
 STATE_SCHEMA_VERSION = 16  # 2: index on test_runs(test_id), for each test's last result
 # 3: index on coverage_links(symbol_id), for the tests that cover one symbol (/tests/for)
 # 4: observed_calls, the calls seen during test runs (ADR-35)

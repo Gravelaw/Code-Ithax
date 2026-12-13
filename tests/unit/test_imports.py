@@ -230,6 +230,24 @@ def test_star_imports_are_followed(tmp_path: Path) -> None:
     assert ("py:pkg/__init__.py:<module>", "py:pkg/core/__init__.py:<module>", "imports", "medium") in edges
 
 
+def test_a_star_after_an_explicit_import_rebinds_the_name(tmp_path: Path) -> None:
+    """Python binds a name to its last import: ``from .a import f`` then ``from .b import *`` calls b.f,
+    the other order calls a.f. A plain private name never comes from a star."""
+    files = {
+        "pkg/__init__.py": "",
+        "pkg/a.py": "def f():\n    pass\n\ndef _priv():\n    pass\n",
+        "pkg/b.py": "def f():\n    pass\n\ndef _priv():\n    pass\n",
+        "pkg/one.py": "from .a import f\nfrom .b import *\n\ndef run():\n    f()\n    _priv()\n",
+        "pkg/two.py": "from .b import *\nfrom .a import f\n\ndef run():\n    f()\n",
+    }
+    edges = _edges(_project(tmp_path / "p", files), tmp_path / "d")
+    assert ("py:pkg/one.py:run", "py:pkg/b.py:f", "calls", "medium") in edges
+    assert ("py:pkg/one.py:run", "py:pkg/a.py:f", "calls", "medium") not in edges
+    assert ("py:pkg/two.py:run", "py:pkg/a.py:f", "calls", "medium") in edges
+    assert ("py:pkg/two.py:run", "py:pkg/b.py:f", "calls", "medium") not in edges
+    assert not any(e[0] == "py:pkg/one.py:run" and e[1].endswith(":_priv") and e[3] == "medium" for e in edges)
+
+
 def test_module_added_later_resolves_on_next_index(tmp_path: Path) -> None:
     root = _project(tmp_path / "p", {"app.py": "from shapes import area\n\ndef run():\n    area(1)\n"})
     st = Store(tmp_path / "d")
@@ -342,6 +360,16 @@ def test_module_added_later_resolves_on_next_index(tmp_path: Path) -> None:
             },
             {"pkg/m.pyi": "def f() -> None: ...\n"},
         ),
+        # a plain call in a star-importing file, whose star module gains the name later
+        (
+            {
+                "pkg/__init__.py": "",
+                "pkg/stats.py": "",
+                "pkg/m.py": "from .stats import *\n\ndef run():\n    mean()\n",
+                "other.py": "def mean():\n    pass\n",
+            },
+            {"pkg/stats.py": "def mean():\n    pass\n"},
+        ),
     ],
     ids=[
         "add_ambiguous_module",
@@ -356,6 +384,7 @@ def test_module_added_later_resolves_on_next_index(tmp_path: Path) -> None:
         "plain_folder_becomes_a_package",
         "star_module_gains_the_name",
         "stub_added_beside_module",
+        "plain_star_name_gained",
     ],
 )
 def test_incremental_equals_full_when_modules_change(

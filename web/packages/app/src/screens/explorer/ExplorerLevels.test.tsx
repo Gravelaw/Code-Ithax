@@ -1,7 +1,7 @@
 import { createApiClient } from "@codeithax/api-client";
 import type { Edge, SymbolDetail } from "@codeithax/ui-core/model.ts";
 import { CARDS_SHOWN, cardsOf, unfollowedNote } from "@codeithax/ui-core/views/explorer/CallCards.tsx";
-import { zoomed } from "@codeithax/ui-core/views/explorer/ExplorerToolbar.tsx";
+import { filtersLabel, zoomed } from "@codeithax/ui-core/views/explorer/ExplorerToolbar.tsx";
 import { NO_FILTERS } from "@codeithax/ui-core/views/explorer/FocusFilters.tsx";
 import { relationCount } from "@codeithax/ui-core/views/explorer/SymbolInspector.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -97,6 +97,7 @@ function setup(path: string) {
                 { id: "billing/invoice.py", files: 1, symbols: 6, external_in: 0, external_out: 0 },
                 { id: "billing/tax.py", files: 1, symbols: 3, external_in: 0, external_out: 0 },
                 { id: "billing/deep/x.py", files: 1, symbols: 1, external_in: 0, external_out: 0 },
+                { id: "billing/__init__.py", files: 1, symbols: 1, external_in: 0, external_out: 0 },
               ],
               edges: [{ src: "billing/invoice.py", dst: "billing/tax.py", kind: "calls", count: 5 }],
               truncated: false,
@@ -259,6 +260,9 @@ describe("Explorer zoom levels", () => {
     expect(own.getAttribute("aria-current")).toBe("true");
     expect(within(project).getByText("5")).toBeTruthy();
     expect(within(project).queryByRole("button", { name: /billing\/deep\/x.py/ })).toBeNull(); // not its own file
+    // the name sits in an isolated <bdi>, so the start-side ellipsis cannot reorder `__init__.py`
+    const init = within(project).getByRole("button", { name: /billing\/__init__.py/ });
+    expect(init.querySelector(".cx-mod-name > bdi")?.textContent).toBe("__init__.py");
     await user.keyboard("+");
     expect(await screen.findByRole("region", { name: "Focus" })).toBeTruthy();
     await user.keyboard("=");
@@ -371,7 +375,7 @@ describe("Explorer code view and inspector sections", () => {
     expect(tab("Relations").textContent).toBe("Relations16");
     await waitFor(() => expect(tab("Tests").textContent).toBe("Tests1"));
     await waitFor(() => expect(tab("Notes").textContent).toBe("Notes2"));
-    expect(tab("History").textContent).toBe("History");
+    expect(within(inspector).getByRole("button", { name: /^More/ }).textContent).toBe("More ▾");
   });
 
   it("opens every relation group again when another symbol shows, also one already loaded", async () => {
@@ -412,6 +416,33 @@ describe("Explorer code view and inspector sections", () => {
     await waitFor(() => expect(tab().textContent).toBe("Relations15")); // the low guess is left out
   });
 
+  it("shows the daily tabs and keeps the rest under More, one picked there shown after them", async () => {
+    const user = userEvent.setup();
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}`);
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const names = () =>
+      within(inspector)
+        .getAllByRole("tab")
+        .map((t) => t.textContent?.replace(/\d+$/, ""));
+    await waitFor(() => expect(names()).toEqual(["Code", "Relations", "Tests", "Notes"]));
+    await user.click(within(inspector).getByRole("button", { name: /^More/ }));
+    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
+      "References",
+      "Call tree",
+      "Flows",
+      "Run",
+      "History",
+      "Style",
+    ]);
+    await user.click(screen.getByRole("menuitem", { name: "Call tree" }));
+    const picked = within(inspector).getByRole("tab", { name: "Call tree" });
+    expect(picked.getAttribute("aria-selected")).toBe("true");
+    expect(names()).toEqual(["Code", "Relations", "Tests", "Notes", "Call tree"]);
+    // Back on a daily tab, the extra one leaves the row.
+    await user.click(within(inspector).getByRole("tab", { name: /^Notes/ }));
+    expect(names()).toEqual(["Code", "Relations", "Tests", "Notes"]);
+  });
+
   it("counts only the rows Relations lists", () => {
     const s = { callers: CALLERS, callees: CALLEES } as unknown as SymbolDetail;
     expect(relationCount(s, NO_FILTERS)).toBe(16);
@@ -430,6 +461,13 @@ describe("call cards", () => {
     expect(cardsOf(edges, ["tests", "covers"], NO_FILTERS, true)).toHaveLength(1);
     const high = cardsOf(edges, ["calls"], { ...NO_FILTERS, minConfidence: "high" });
     expect(high.some((e) => e.other_name === "guess")).toBe(false);
+  });
+
+  it("names the filters on and disputed calls on the Filters button", () => {
+    expect(filtersLabel(0, false)).toBe("Filters");
+    expect(filtersLabel(2, false)).toBe("Filters · 2 on");
+    expect(filtersLabel(0, true)).toBe("Filters · with disputed");
+    expect(filtersLabel(1, true)).toBe("Filters · 1 on, with disputed");
   });
 
   it("words the note on calls not followed, and has none when every call was followed", () => {
