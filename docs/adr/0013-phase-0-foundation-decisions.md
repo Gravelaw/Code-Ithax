@@ -2715,13 +2715,15 @@ an object handed to a framework (a test reporter's `onTestResult`).
   - The file's text as read is opened in the server, and the lookup waits until the server has
     checked it (its first diagnostics for the file, at most 20 s): servers answer before they have
     loaded the project, and tsserver then stops at the import instead of the definition.
-  - Each call and read inside the symbol's lines is asked about at its name on its line: a whole word at
-    or after where it starts, the first one after a member access (`.`, `->`, `::`) when there is one,
-    since a method call's site starts at its receiver; two sites on one name are asked about once
-    (UTF-16 positions, LSP's default). An answer in an indexed
+  - Each call and read inside the symbol's lines is asked about at its name on its line, as a whole
+    word (UTF-16 positions, LSP's default). A read, and a call with no receiver, is asked about only
+    when its name stands where it starts. A method call starts at its receiver, so its name is the first
+    one after a receiver chain from there (names, member operators, balanced brackets, no space or
+    comma: `self.items[0].add`, not the `f` in `f(a.f)`). Two sites on one name are asked about once. An answer in an indexed
     project file names the identifier at the definition; it is an answer only when the index holds a
     symbol of that name around that line (an import the server stops at is not). An answer outside the
-    workspace (a package, the standard library) is looked at with no project target. No answer, or one
+    workspace (a package, the standard library) is looked at with no project target, unless its path
+    as the server gives it lies in the workspace (a link out of it), which is not looked at. No answer, or one
     in a project file that is not indexed, is not looked at. The answers go through
     `Store.apply_precise` with `resolver=LSP`, the highest static tier: LSP evidence at high
     confidence, refs rebound, a low-confidence call edge whose sites in the file were all looked at and

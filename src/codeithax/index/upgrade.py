@@ -247,10 +247,8 @@ def upgrade_with_lsp(
     content_hash, refs = sites
     mine = [r for r in refs if symbol.start_line <= r[1] <= symbol.end_line]
     report.sites = len(mine)
-    found, checked = lsp.answers(
-        client, root, symbol.path, raw, [lsp.Site(r, line, col, name) for r, line, col, name, _ in mine],
-        indexed.__contains__, cancelled,
-    )  # fmt: skip
+    asked = [lsp.Site(r, line, col, name, kind == EdgeKind.READS) for r, line, col, name, kind in mine]
+    found, checked = lsp.answers(client, root, symbol.path, raw, asked, indexed.__contains__, cancelled)
     if cancelled and cancelled():
         report.cancelled = True
         return report

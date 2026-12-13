@@ -179,6 +179,8 @@ class LspClient:
                 if length is None:
                     continue
                 msg = json.loads(out.read(length))
+                if not isinstance(msg, dict) or not isinstance(msg.get("params", {}), dict):
+                    continue  # not a message this client reads
                 if msg.get("method") == "textDocument/publishDiagnostics":
                     where = path_of(str(msg.get("params", {}).get("uri", "")))
                     with self._state:
@@ -195,7 +197,7 @@ class LspClient:
                         fut.set_exception(LspError(str(msg["error"].get("message", "error"))))
                     else:
                         fut.set_result(msg.get("result"))
-        except (OSError, ValueError, LspError):
+        except (OSError, ValueError, AttributeError, TypeError, LspError):
             pass
         finally:
             with self._state:
@@ -254,16 +256,35 @@ class Site:
     line: int  # 1-based
     col: int  # byte column where the site starts (its object, for a method call)
     name: str
+    read: bool = False
 
 
 def _word(byte: int) -> bool:
     return chr(byte).isalnum() or byte in b"_$~" or byte >= 0x80
 
 
+def _chain(between: bytes) -> bool:
+    """Whether text between a call's start and its name is only the call's receiver: names, member
+    operators and balanced brackets (``self.items[0].``, ``make().``), with no space or comma."""
+    if not between.endswith((b".", b"->", b"::")):
+        return False
+    depth = 0
+    for byte in between:
+        if byte in b"([":
+            depth += 1
+        elif byte in b")]":
+            depth -= 1
+            if depth < 0:
+                return False
+        elif not (_word(byte) or byte in b".-:>"):
+            return False
+    return depth == 0
+
+
 def place(text: bytes, site: Site) -> int | None:
-    """The byte column of the site's name on its line: a whole word at or after where the site starts,
-    the first one after a member access (``.``, ``->``, ``::``) when there is one, since a method
-    call's site starts at its receiver (``logger.log()``, ``x.x()``)."""
+    """The byte column of the site's name on its line, as a whole word. A read starts at its own name.
+    A method call starts at its receiver (``logger.log()``, ``x.x()``): its name is the first one after
+    a receiver chain from where it starts. Otherwise the name must stand where the site starts."""
     name = site.name.encode("utf-8")
     words = []
     at = text.find(name, site.col)
@@ -273,10 +294,11 @@ def place(text: bytes, site: Site) -> int | None:
         if not _word(before) and not _word(after):
             words.append(at)
         at = text.find(name, at + 1)
-    for at in words:
-        if text[site.col : at].rstrip().endswith((b".", b"->", b"::")):
-            return at
-    return words[0] if words else None
+    if not site.read:
+        for at in words:
+            if _chain(text[site.col : at]):
+                return at
+    return site.col if site.col in words else None
 
 
 def answers(
@@ -310,8 +332,9 @@ def answers(
         try:
             rel = target.resolve().relative_to(top).as_posix()
         except ValueError:
-            checked.add(site.ref_id)  # outside the workspace: no project target
-            continue
+            if not (target.is_relative_to(root) or target.is_relative_to(top)):
+                checked.add(site.ref_id)  # outside the workspace: no project target
+            continue  # a project path that leads out through a link: not looked at
         if not indexed(rel):
             continue
         try:

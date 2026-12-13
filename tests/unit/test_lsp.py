@@ -308,8 +308,8 @@ def test_real_servers_confirm_calls_across_files(tmp_path: Path, store: Store) -
 
 
 def test_a_site_is_placed_on_its_whole_name_after_a_member_access() -> None:
-    def at(text: str, col: int, name: str) -> int | None:
-        return lsp.place(text.encode(), lsp.Site(1, 1, col, name))
+    def at(text: str, col: int, name: str, read: bool = False) -> int | None:
+        return lsp.place(text.encode(), lsp.Site(1, 1, col, name, read))
 
     assert at("    logger.log('x')", 4, "log") == 11  # not inside `logger`
     assert at("    x.x()", 4, "x") == 6  # the method, not the receiver
@@ -317,6 +317,11 @@ def test_a_site_is_placed_on_its_whole_name_after_a_member_access() -> None:
     assert at("    helper()", 4, "helper") == 4
     assert at("    helpers()", 4, "helper") is None
     assert at("    y = old_helper()", 4, "helper") is None
+    assert at("    self.items[0].add(1)", 4, "add") == 18  # a receiver chain with brackets
+    assert at("f(a.f)", 0, "f") == 0  # the argument's attribute is not the call
+    assert at("save(self.save)", 0, "save") == 0
+    assert at("    return print(x, x.x)", 17, "x", read=True) == 17  # a read starts at its own name
+    assert at("    return o.x", 11, "x", read=True) is None  # not at its name: not asked
 
 
 def test_two_sites_on_one_name_are_asked_about_once(tmp_path: Path) -> None:
@@ -330,3 +335,54 @@ def test_two_sites_on_one_name_are_asked_about_once(tmp_path: Path) -> None:
         client.close()
     assert found == [(1, "a.py", 1, "helper")] and checked == {1}
     assert log.read_text().split().count("textDocument/definition") == 1
+
+
+def test_a_read_is_confirmed_on_its_own_name(tmp_path: Path, store: Store) -> None:
+    root = _root(tmp_path)
+    (root / "c.py").write_text("from a import LIMIT\n\n\ndef use(o):\n    return print(LIMIT, o.LIMIT)\n")
+    index_workspace(root, store)
+    # Only the read's own position has an answer: one asked about at `o.LIMIT` would get none.
+    argv, _ = _server(tmp_path, {"c.py:4:17": _loc(root, "a.py", 7, 0)})
+    client = lsp.LspClient(argv, root)
+    try:
+        symbol = store.get_symbol("py:c.py:use")
+        assert symbol is not None
+        rep = upgrade_with_lsp(root, store, threading.Lock(), client, symbol)
+    finally:
+        client.close()
+    assert (rep.confirmed_reads, rep.confirmed) == (1, 0), rep
+    rows = store._read("SELECT dst, confidence, resolver FROM idx.v_edges WHERE kind='reads' AND src='py:c.py:use'")
+    assert [tuple(r) for r in rows] == [("py:a.py:LIMIT", "high", "lsp")]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
+def test_a_definition_through_a_link_out_of_the_workspace_is_not_looked_at(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    outside = tmp_path / "shared"
+    outside.mkdir()
+    (outside / "lib.py").write_text("def helper():\n    return 0\n")
+    (root / "lib").symlink_to(outside)
+    linked = {"uri": (root.resolve() / "lib" / "lib.py").as_uri(), "range": {"start": {"line": 0, "character": 4}}}
+    argv, _ = _server(tmp_path, {"b.py:1:8": linked})  # the server names the path through the link
+    client = lsp.LspClient(argv, root)
+    try:
+        found, checked = lsp.answers(client, root, "b.py", B.encode(), [lsp.Site(1, 2, 8, "helper")], lambda _p: True)
+    finally:
+        client.close()
+    assert found == [] and checked == set()
+
+
+def test_a_malformed_message_is_skipped(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    script = tmp_path / "odd.py"
+    script.write_text(FAKE.replace(
+        'send({"jsonrpc": "2.0", "id": msg["id"], "result": {"capabilities": {}}})',
+        'send([1, 2]); send({"jsonrpc": "2.0", "method": "x", "params": 3}); '
+        'send({"jsonrpc": "2.0", "id": msg["id"], "result": {"capabilities": {}}})',
+    ))  # fmt: skip
+    _, log = _server(tmp_path, {})
+    client = lsp.LspClient([sys.executable, str(script), str(tmp_path / "table.json"), str(log)], root)
+    try:
+        assert client.alive and client.definition(root / "b.py", 0, 0) == []  # the reader still reads
+    finally:
+        client.close()
