@@ -162,6 +162,21 @@ const GRAPH: ErrorGraph = {
 
 type Seen = { url: URL; method: string; body: unknown };
 
+const HYPOTHESIS = {
+  id: "h1",
+  batch: "b1",
+  title: "h is zero for a flat shape",
+  text: "area divides by h, and a flat shape has no height.",
+  check: "Run test_flat with h=0 and see it raise.",
+  symbol_id: "py:app/area.py:area",
+  status: "pending",
+  author: "anthropic:claude-x",
+  route: "api_key",
+  created_at: "2026-12-13T09:00:00Z",
+  suggestion: true,
+};
+const LLM = { route: "api_key", model: "claude-x", provider: "anthropic", key_stored: true, cli: "codeithax llm set" };
+
 function app(
   path: string,
   opts: {
@@ -172,6 +187,9 @@ function app(
     deleteFails?: boolean;
     suspects?: Suspects | 500;
     graph?: ErrorGraph | 500;
+    llm?: Record<string, unknown>;
+    hypotheses?: unknown[];
+    explain?: "done" | "busy" | "cancelled";
   } = {},
 ) {
   const seen: Seen[] = [];
@@ -179,7 +197,8 @@ function app(
   const workspaces = [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
-    const body = req.method === "POST" ? await req.json() : undefined;
+    const text = req.method === "POST" ? await req.text() : "";
+    const body = text ? JSON.parse(text) : undefined;
     seen.push({ url, method: req.method, body });
     const json = (status: number, b: unknown) =>
       new Response(status === 204 ? null : JSON.stringify(b), {
@@ -190,6 +209,27 @@ function app(
     if (p === "/api/v1/hello") return json(200, { version: "0.1.0" });
     if (p === "/api/v1/ws") return json(200, workspaces);
     if (p === "/api/v1/ws/w2/errors") return json(200, { items: [], total: 0 });
+    if (p === "/api/v1/llm") return json(200, opts.llm ?? { route: null, cli: "codeithax llm set" });
+    let hypotheses = opts.hypotheses ?? [];
+    const guessed = p.match(/^\/api\/v1\/ws\/w1\/errors\/([^/]+)\/(hypotheses|explain)$/);
+    if (guessed?.[2] === "hypotheses") return json(200, { error_id: guessed[1], items: hypotheses });
+    if (guessed?.[2] === "explain") {
+      if (opts.explain === "busy")
+        return json(409, {
+          status: 409,
+          code: "busy",
+          detail: "the model is busy with another request; try again when it ends",
+        });
+      if (opts.explain === "done") {
+        hypotheses = [{ ...HYPOTHESIS, id: "h2", title: "w is reset to zero" }, ...hypotheses];
+        opts.hypotheses = hypotheses;
+      }
+      return json(202, { job_id: "x1" });
+    }
+    if (p === "/api/v1/ws/w1/jobs/x1")
+      return opts.explain === "cancelled"
+        ? json(200, { id: "x1", state: "cancelled", result: null })
+        : json(200, { id: "x1", state: "done", result: { error_id: "e1", batch: "b2", hypotheses: 1 } });
     if (p === "/api/v1/ws/w1/errors" && req.method === "GET") {
       if (opts.listFails) return json(500, { status: 500, detail: "store busy" });
       const limit = Number(url.searchParams.get("limit") ?? 100);
@@ -245,6 +285,52 @@ function app(
 afterEach(cleanup);
 
 describe("errors", () => {
+  it("lists the model's guesses as suggestions, each blaming a symbol, and explains again on request (TRACE-06)", async () => {
+    const user = userEvent.setup();
+    const { seen, history } = app("/errors?error=e1", { llm: LLM, hypotheses: [HYPOTHESIS], explain: "done" });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const causes = await within(inspector).findByRole("region", { name: "Possible causes" });
+    const list = await within(causes).findByRole("list", { name: "Suggested causes" });
+    expect(within(list).getByRole("listitem").textContent).toBe(
+      "Suggestion h is zero for a flat shapearea divides by h, and a flat shape has no height.Blames areaTo check: Run test_flat with h=0 and see it raise.Not checked yet · anthropic:claude-x · " +
+        (within(list).getByRole("listitem").querySelector("time")?.textContent ?? ""),
+    );
+    expect(causes.textContent).toContain("and latest change to Anthropic's API. What comes back are guesses to check");
+    await user.click(within(causes).getByRole("button", { name: "Explain again with claude-x" }));
+    await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(2));
+    expect(within(list).getAllByText("Suggestion")).toHaveLength(2);
+    expect(within(list).getAllByRole("listitem")[0]?.textContent).toContain("w is reset to zero");
+    expect(seen.find((x) => x.url.pathname.endsWith("/explain"))?.method).toBe("POST");
+    await user.click(within(list).getAllByRole("button", { name: "area" })[0] as HTMLElement);
+    expect(history.location.pathname).toBe("/explorer");
+  });
+
+  it("says how to set up a model, when it is busy, and when an explanation was stopped (TRACE-06)", async () => {
+    const user = userEvent.setup();
+    app("/errors?error=e1");
+    const causes = await screen.findByRole("region", { name: "Possible causes" });
+    await waitFor(() =>
+      expect(causes.textContent).toContain("No model is set up to explain errors. Run codeithax llm set"),
+    );
+    expect(within(causes).queryByRole("button", { name: /^Explain/ })).toBeNull();
+    cleanup();
+    app("/errors?error=e1", { llm: LLM, explain: "busy" });
+    const busy = await screen.findByRole("region", { name: "Possible causes" });
+    expect(within(busy).getByText(/^No explanation yet/)).toBeTruthy();
+    await user.click(await within(busy).findByRole("button", { name: "Explain with claude-x" }));
+    expect((await within(busy).findByRole("alert")).textContent).toBe(
+      "Could not start the explanation. the model is busy with another request; try again when it ends",
+    );
+    cleanup();
+    app("/errors?error=e1", { llm: LLM, explain: "cancelled" });
+    const stopped = await screen.findByRole("region", { name: "Possible causes" });
+    await user.click(await within(stopped).findByRole("button", { name: "Explain with claude-x" }));
+    expect((await within(stopped).findByRole("status")).textContent).toBe(
+      "The explanation was stopped before the model answered.",
+    );
+    expect(within(stopped).getByRole("button", { name: "Retry the explanation" })).toBeTruthy();
+  });
+
   it("traces a pasted stack trace, groups a repeat, and maps its frames to symbols (TRACE-02, -03, -10)", async () => {
     const user = userEvent.setup();
     const { seen, history } = app("/errors");
