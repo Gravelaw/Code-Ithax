@@ -1,6 +1,9 @@
 """Run a child process with resource limits. This is NOT a sandbox (principal-engineer review, gap 6):
 
-- the whole process tree is killed on timeout (process group on POSIX, a new group on Windows);
+- the whole process tree is killed on timeout (process group on POSIX, a new group on Windows), and when
+  the run ends every process still carrying the run's marker variable is killed too, so a daemon that
+  double-forked out of the tree, or a child left running after a normal exit, does not outlive the run
+  (one that clears its environment still can: this is not a sandbox);
 - memory is capped by polling the RSS of the whole tree, not RLIMIT_AS (which breaks V8 and is
   ignored on macOS);
 - the environment is an explicit allowlist, so tokens and keys in the server's env don't leak;
@@ -17,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -94,6 +98,25 @@ def _kill_tree(proc: subprocess.Popen[bytes]) -> None:
         pass
 
 
+MARK = "CODEITHAX_RUN_ID"  # set on every run; descendants inherit it, wherever they are reparented
+
+
+def _reap(proc: subprocess.Popen[bytes], mark: str) -> None:
+    """Kill what the run left behind: its process group (POSIX) and every process with its marker."""
+    if sys.platform != "win32":
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    me = os.getpid()
+    for p in psutil.process_iter():
+        try:
+            if p.pid != me and p.environ().get(MARK) == mark:
+                p.kill()
+        except psutil.Error:
+            pass  # gone, or another user's process
+
+
 def _tree_rss(pid: int) -> int:
     try:
         p = psutil.Process(pid)
@@ -120,7 +143,8 @@ def run_limited(
     whole tree is killed then and the result says ``timed_out``)."""
     limits = limits or Limits()
     scratch = tempfile.mkdtemp(prefix="codeithax-run-")
-    full_env = safe_env({"TMPDIR": scratch, "TEMP": scratch, "TMP": scratch, **(env or {})})
+    mark = uuid.uuid4().hex
+    full_env = safe_env({"TMPDIR": scratch, "TEMP": scratch, "TMP": scratch, **(env or {}), MARK: mark})
     kwargs: dict[str, object] = {}
     if sys.platform == "win32":
         kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
@@ -140,6 +164,7 @@ def run_limited(
                 break
             time.sleep(0.1)
         proc.wait()
+        _reap(proc, mark)
         out.seek(0)
         err.seek(0)
         return RunResult(

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -82,13 +83,53 @@ def test_owner_lock_is_exclusive(py_small: Path) -> None:
     b.close_all()
 
 
+def _gone(pid_file: Path) -> bool:
+    import psutil
+
+    deadline = time.monotonic() + 5
+    while not pid_file.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    pid = int(pid_file.read_text())
+    while time.monotonic() < deadline:
+        try:
+            if psutil.Process(pid).status() == psutil.STATUS_ZOMBIE:
+                return True
+        except psutil.NoSuchProcess:
+            return True
+        time.sleep(0.05)
+    return False
+
+
 def test_limits_timeout_kills_tree(tmp_path: Path) -> None:
+    pid = tmp_path / "grandchild.pid"
     code = (
         "import subprocess,sys,time; "
-        "subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']); time.sleep(60)"
+        "p=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']); "
+        f"open({str(pid)!r},'w').write(str(p.pid)); time.sleep(60)"
     )
     res = run_limited([sys.executable, "-c", code], tmp_path, Limits(timeout_s=1.0))
     assert res.timed_out and res.duration_s < 10
+    assert _gone(pid)  # the grandchild too, not only the child run_limited waits on
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="double fork and setsid are POSIX")
+@pytest.mark.parametrize("timed_out", [True, False])
+def test_a_daemon_that_left_the_tree_does_not_outlive_the_run(tmp_path: Path, timed_out: bool) -> None:
+    """A double-forked, setsid daemon is reparented out of the tree and its group; the run then times out,
+    or exits normally and leaves it behind. Either way it is killed when the run ends (security review)."""
+    pid = tmp_path / "daemon.pid"
+    daemon = (
+        "import os,sys,time\n"
+        "if os.fork(): sys.exit(0)\n"
+        "os.setsid()\n"
+        "if os.fork(): sys.exit(0)\n"
+        f"open({str(pid)!r},'w').write(str(os.getpid())); time.sleep(120)\n"
+    )
+    wait = 60 if timed_out else 0.5
+    code = f"import subprocess,sys,time; subprocess.run([sys.executable,'-c',{daemon!r}]); time.sleep({wait})"
+    res = run_limited([sys.executable, "-c", code], tmp_path, Limits(timeout_s=3.0 if timed_out else 30.0))
+    assert res.timed_out == timed_out
+    assert _gone(pid)
 
 
 def test_limits_env_allowlist(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -229,11 +229,14 @@ combined graph and code view in the browser app (ADPT-06, #97).
     is unchanged (`Store.layout_gen`), lists only the named files, and syncs test, coverage and runtime
     links through partial indexes (INDEX_SCHEMA_VERSION 36). Next: NFR-04 frame rate is the frontend's;
     the full index at a million lines (87 s) and its query times are recorded, not budgeted.
-31. In review: security review, part 1 (NFR-08, NFR-09): the stdio MCP proxy checks and percent-encodes
-    every id it puts in a REST path (an agent could steer a tool to approve its own request or reach
-    POST /blocks/run); every string of a summary's LLM context is redacted, and the redaction patterns
-    match a keyword inside a longer name; PR 300 minor. Next: the git fallback in untrusted folders,
-    the process-tree kill, LLM jobs and workspace trust, framing headers, then a written report.
+31. Done (#301): security review, part 1 (NFR-08, NFR-09): the stdio MCP proxy checks and percent-encodes
+    every id it puts in a REST path; every string of a summary's LLM context is redacted.
+32. In review: security review, part 2 (NFR-08): the history walker's `git` fallback never reaches a
+    remote (every transport off; promisor remotes found through included config) and runs `git` by
+    absolute path; `codeithax mcp` starts the server in the home folder; a run's leftover processes
+    (double-forked daemons, children after a normal exit) are killed by a per-run marker (ADR-24
+    addendum). Next: LLM jobs and workspace trust, trust revoke under a trusted parent, framing
+    headers, discovery hardening, redaction over-matching (PR 301 minors), then a written report.
 
 **Phase 5 and 6 lane** (parallel to the others; tasks that need neither Phase 4's block runner nor the ui-core views)
 

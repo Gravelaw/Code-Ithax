@@ -123,6 +123,13 @@ by polling the tree's RSS (RLIMIT_AS breaks V8 and is ignored on macOS), passes 
 allowlist and points temp folders outside the repo. It gives no file-system or network isolation, so it
 is called "limits" everywhere, and only trusted workspaces (ADR-18) run project code.
 
+Addendum (security review, 2026-12): a process that double-forks and calls `setsid` leaves both the tree
+and the process group, and a child left running after a normal exit was never killed. Every run now
+carries a marker variable (`CODEITHAX_RUN_ID`, one value per run), and when the run ends, by exit,
+timeout, memory or stop, its process group and every process with that marker are killed. A process
+that clears its own environment still escapes, and the RSS cap still counts only the live tree: the
+limits stay limits, not a sandbox.
+
 ## ADR-15 addendum: the owner process
 
 The server that opens a workspace holds `owner.lock` in its data folder (flock, or msvcrt on Windows).
@@ -998,8 +1005,12 @@ history is slow, so it cannot be redone on every request, and it must not run th
   repository's own configuration can name programs, so the settings that would run one while reading
   are turned off (`core.fsmonitor`, signature display and every `gpg.*.program`); replace refs are
   ignored, as libgit2 ignores them; and a partial clone's missing objects are not fetched
-  (`GIT_NO_LAZY_FETCH`, git 2.45 or later; an older git refuses a partial clone), so a missing blob is
-  not read. No hook, filter, text conversion or external diff runs. Both paths give the same rows,
+  (`GIT_NO_LAZY_FETCH`, git 2.45 or later; an older git refuses a partial clone, found also through
+  included config files), so a missing blob is not read. Every transport is turned off for these calls
+  (`protocol.allow=never` and each `protocol.<name>.allow`, `core.sshCommand=false`), so even a git that
+  ignores `GIT_NO_LAZY_FETCH` cannot reach a remote or run its upload-pack or ssh command. `git` is run
+  by its absolute path, looked up in PATH's absolute entries only, never in the workspace (security
+  review, 2026-12). No hook, filter, text conversion or external diff runs. Both paths give the same rows,
   messages and authors included (a test checks this). With no `git` on PATH such a repository fails the job with a clear
   error.
 - The symbol IDs stored are those of the adapters at walk time; an adapter that later names symbols

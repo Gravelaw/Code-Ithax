@@ -652,3 +652,70 @@ def test_a_partial_clone_is_not_fetched_from_while_reading(tmp_path: Path) -> No
         finally:
             git.close()
     assert missing() == before
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs the git program")
+def test_a_promisor_remote_in_an_included_config_is_seen(tmp_path: Path) -> None:
+    """`git config --local` reads .git/config alone; git also honours the files it includes, where a
+    repository can hide a promisor remote (security review, 2026-12)."""
+    r = Repo(tmp_path / "repo")
+    r.commit("first", {"calc.py": ADD})
+    root = tmp_path / "repo"
+    (root / ".git" / "extra").write_text('[remote "origin"]\n\turl = /nowhere\n\tpromisor = true\n')
+    _git(root, "config", "--local", "include.path", "extra")
+    if source._git_version(_git(root, "version").encode()) < source.LAZY_FETCH_OFF:
+        with pytest.raises(HistoryError, match="partial clone"):
+            source._GitProgram(root, "forced")
+    else:
+        source._GitProgram(root, "forced").close()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs the git program")
+def test_reading_a_partial_clone_never_reaches_its_remote(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Even past the version guard, the git program is told never to use a transport, so an older git
+    cannot lazy-fetch (and so run a repository's uploadpack or ssh command)."""
+    r = Repo(tmp_path / "origin")
+    r.commit("first", {"calc.py": ADD})
+    r.commit("second", {"calc.py": ADD + "\n\n" + SUB})
+    origin = tmp_path / "origin"
+    _git(origin, "config", "uploadpack.allowFilter", "true")
+    clone = tmp_path / "clone"
+    _clone(origin, clone, "--filter=blob:none", "--no-checkout")
+    _git(clone, "config", "--local", "protocol.file.allow", "always")  # the repository's own say is overruled
+
+    def missing() -> int:
+        out = _git(clone, "rev-list", "--objects", "--all", "--missing=print")
+        return sum(1 for line in out.splitlines() if line.startswith("?"))
+
+    before = missing()
+    monkeypatch.setattr(source, "LAZY_FETCH_OFF", (0, 0))  # as if git honoured GIT_NO_LAZY_FETCH
+    monkeypatch.setenv("GIT_NO_LAZY_FETCH", "0")
+    git = source._GitProgram(clone, "forced")
+    monkeypatch.setattr(git, "_env", lambda: {**source.safe_env(), "GIT_NO_LAZY_FETCH": "0"})
+    try:
+        for c in git.line():
+            for f in git.changes(c):
+                assert f.new_blob is None or git.blob(f.new_blob) is None
+    finally:
+        git.close()
+    assert missing() == before
+
+
+@pytest.mark.skipif(shutil.which("git") is None or os.name == "nt", reason="needs git and a shell script")
+def test_a_git_program_in_the_workspace_is_never_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    r = Repo(tmp_path / "repo")
+    r.commit("first", {"calc.py": ADD})
+    root = tmp_path / "repo"
+    marker = tmp_path / "ran"
+    planted = root / "git"
+    planted.write_text(f"#!/bin/sh\ntouch {marker}\nexit 1\n")
+    planted.chmod(0o755)
+    monkeypatch.chdir(root)
+    monkeypatch.setenv("PATH", "." + os.pathsep + os.pathsep + os.environ["PATH"])  # relative and empty entries
+    git = source._GitProgram(root, "forced")
+    try:
+        assert os.path.isabs(git.git) and Path(git.git) != planted
+        assert [c.message for c in git.line()] == ["first"]
+    finally:
+        git.close()
+    assert not marker.exists()
