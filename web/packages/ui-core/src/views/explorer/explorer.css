@@ -176,10 +176,10 @@ textarea.cx-input {
 .cx-tablist {
   display: flex;
   gap: var(--space-3);
+  /* A tab picked from More may not fit beside the others: it wraps to a second line, never out of view. */
+  flex-wrap: wrap;
+  row-gap: 0;
   min-width: 0;
-  /* On a narrow inspector the row scrolls rather than running under More. */
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 .cx-tab {
   white-space: nowrap;

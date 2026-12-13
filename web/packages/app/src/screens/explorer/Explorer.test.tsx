@@ -810,7 +810,7 @@ describe("explorer", () => {
     expect(within(inspector).getByText("Area of a rectangle.")).toBeTruthy();
     // The location bar names the symbol, so the screen's heading is kept for screen readers only.
     expect(screen.getByRole("heading", { level: 1, name: "Explorer" }).className).toBe("cx-visually-hidden");
-    expect(screen.queryByText("3 files indexed")).toBeNull();
+    expect(screen.getByText("3 files indexed").className).toBe("cx-visually-hidden");
   });
 
   it("heads the inspector with the signature, the summary and a failing-test line that opens Tests", async () => {
@@ -897,7 +897,7 @@ describe("explorer", () => {
     const git = { walked: 0 };
     const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { git });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await user.click(await within(inspector).findByRole("tab", { name: "History" }));
+    await openTab(user, inspector, "History");
     const panel = await within(inspector).findByRole("region", { name: "History" });
     expect(await within(panel).findByText(/The git history has not been read yet/)).toBeTruthy();
     // Reading it starts a history.walk job; the tab reads the history again when the job ends.
@@ -925,7 +925,7 @@ describe("explorer", () => {
     const user = userEvent.setup();
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { git: { walked: 40, changes: "none" } });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await user.click(await within(inspector).findByRole("tab", { name: "History" }));
+    await openTab(user, inspector, "History");
     const panel = await within(inspector).findByRole("region", { name: "History" });
     expect(await within(panel).findByText("No change to this symbol in the 40 commits read.")).toBeTruthy();
     expect(within(panel).getByRole("button", { name: "Read more of the git history" })).toBeTruthy();
@@ -938,7 +938,7 @@ describe("explorer", () => {
       git: { walked: 900, changes: "many" },
     });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await user.click(await within(inspector).findByRole("tab", { name: "History" }));
+    await openTab(user, inspector, "History");
     expect(
       await within(inspector).findByText(
         `The ${HISTORY_LIMIT} latest changes in the 900 commits read, newest first; older ones are not shown`,
@@ -957,7 +957,7 @@ describe("explorer", () => {
     const user = userEvent.setup();
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { git: { walked: 900, changes: "exact" } });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await user.click(await within(inspector).findByRole("tab", { name: "History" }));
+    await openTab(user, inspector, "History");
     expect(
       await within(inspector).findByText(`${HISTORY_LIMIT} changes in the 900 commits read, newest first`),
     ).toBeTruthy();
@@ -967,14 +967,14 @@ describe("explorer", () => {
     const user = userEvent.setup();
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { git: { walked: 0, reads: 0 } });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await user.click(await within(inspector).findByRole("tab", { name: "History" }));
+    await openTab(user, inspector, "History");
     const panel = await within(inspector).findByRole("region", { name: "History" });
     await user.click(await within(panel).findByRole("button", { name: "Read the git history" }));
     expect(await within(panel).findByText("This repository has no commits to read yet.")).toBeTruthy();
     cleanup();
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { git: { walked: 40, reads: 0, changes: "none" } });
     const again = await screen.findByRole("complementary", { name: "Inspector" });
-    await user.click(await within(again).findByRole("tab", { name: "History" }));
+    await openTab(user, again, "History");
     const tab = await within(again).findByRole("region", { name: "History" });
     expect(within(tab).queryByText(/No commits left to read/)).toBeNull();
     await user.click(await within(tab).findByRole("button", { name: "Read more of the git history" }));
@@ -999,7 +999,7 @@ describe("explorer", () => {
     const user = userEvent.setup();
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { git: { walked: 0, walkFails: true } });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await user.click(await within(inspector).findByRole("tab", { name: "History" }));
+    await openTab(user, inspector, "History");
     const panel = await within(inspector).findByRole("region", { name: "History" });
     await user.click(await within(panel).findByRole("button", { name: "Read the git history" }));
     expect(
@@ -1012,7 +1012,7 @@ describe("explorer", () => {
     const user = userEvent.setup();
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { git: { walked: 0, status: 500 } });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await user.click(await within(inspector).findByRole("tab", { name: "History" }));
+    await openTab(user, inspector, "History");
     expect(await within(inspector).findByText(/Could not load the history\./)).toBeTruthy();
   });
 

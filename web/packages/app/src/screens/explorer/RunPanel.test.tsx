@@ -412,7 +412,7 @@ describe("block runs", () => {
     const noRun = async (id: string, kind: string, lang: string) => {
       app(id, kind, [], lang);
       const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-      await within(inspector).findByRole("tab", { name: "History" });
+      await within(inspector).findByRole("tab", { name: /^Notes/ });
       expect(within(inspector).queryByRole("tab", { name: "Run" })).toBeNull();
       // Nor under More.
       await userEvent.setup().click(within(inspector).getByRole("button", { name: /^More/ }));

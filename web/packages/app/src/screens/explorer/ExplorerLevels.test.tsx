@@ -365,7 +365,7 @@ describe("Explorer code view and inspector sections", () => {
     expect(tab("Relations").textContent).toBe("Relations16");
     await waitFor(() => expect(tab("Tests").textContent).toBe("Tests1"));
     await waitFor(() => expect(tab("Notes").textContent).toBe("Notes2"));
-    expect(tab("History").textContent).toBe("History");
+    expect(within(inspector).getByRole("button", { name: /^More/ }).textContent).toBe("More ▾");
   });
 
   it("opens every relation group again when another symbol shows, also one already loaded", async () => {
@@ -414,22 +414,23 @@ describe("Explorer code view and inspector sections", () => {
       within(inspector)
         .getAllByRole("tab")
         .map((t) => t.textContent?.replace(/\d+$/, ""));
-    await waitFor(() => expect(names()).toEqual(["Code", "Relations", "Tests", "Notes", "History"]));
+    await waitFor(() => expect(names()).toEqual(["Code", "Relations", "Tests", "Notes"]));
     await user.click(within(inspector).getByRole("button", { name: /^More/ }));
     expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
       "References",
       "Call tree",
       "Flows",
       "Run",
+      "History",
       "Style",
     ]);
     await user.click(screen.getByRole("menuitem", { name: "Call tree" }));
     const picked = within(inspector).getByRole("tab", { name: "Call tree" });
     expect(picked.getAttribute("aria-selected")).toBe("true");
-    expect(names()).toEqual(["Code", "Relations", "Tests", "Notes", "History", "Call tree"]);
+    expect(names()).toEqual(["Code", "Relations", "Tests", "Notes", "Call tree"]);
     // Back on a daily tab, the extra one leaves the row.
     await user.click(within(inspector).getByRole("tab", { name: /^Notes/ }));
-    expect(names()).toEqual(["Code", "Relations", "Tests", "Notes", "History"]);
+    expect(names()).toEqual(["Code", "Relations", "Tests", "Notes"]);
   });
 
   it("counts only the rows Relations lists", () => {

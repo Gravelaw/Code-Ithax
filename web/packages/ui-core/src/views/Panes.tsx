@@ -1,6 +1,7 @@
 import { type ReactNode, useContext, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { RailContext } from "./chrome.ts";
+import "./panes.css";
 
 const WIDTH_KEY = "codeithax.inspectorWidth";
 /** The inspector's default width (the `inspector-width` token) and the widest it is let go, as a share of
@@ -118,7 +119,7 @@ export function Panes({
         <h1 id="cx-title" className={quietTitle ? "cx-visually-hidden" : "cx-title"}>
           {title}
         </h1>
-        {meta && !quietTitle && <p className="cx-meta">{meta}</p>}
+        {meta && <p className={quietTitle ? "cx-visually-hidden" : "cx-meta"}>{meta}</p>}
         {children}
       </main>
       {inspector !== undefined && <InspectorEdge width={width} setWidth={setWidth} />}

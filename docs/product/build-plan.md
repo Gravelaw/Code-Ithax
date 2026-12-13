@@ -260,7 +260,7 @@ frontend lane, which keeps the screens it is changing)
 
 1. Done (#274): calmer shell and Explorer: the rail's screens in groups with the project's upkeep folded;
    ⌘K named once; no empty inspector on the Explorer; one toolbar row, with the filter bar behind Filters.
-2. Done (this PR): the symbol inspector's daily tabs with the rest under More, docstring code shown as
+2. Done (#282): the symbol inspector's daily tabs (Code, Relations, Tests, Notes) with the rest under More, docstring code shown as
    code, long signatures cut at three lines, no Explorer heading while a symbol is open; #274's minors.
 3. Next: the same review for Overview, Flows and Impact once the NumPy journey fixes land there (forms
    that apply alike, fewer explanatory lines), then a design-token pass with the frontend lane.

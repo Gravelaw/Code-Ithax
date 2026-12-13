@@ -304,13 +304,15 @@ export function breakable(qualname: string): ReactNode[] {
   return out;
 }
 
-/** The inspector's tabs in view (Screens.md "Explorer"); the others are under More. */
-const DAILY_TABS = ["code", "relations", "tests", "notes", "history"];
+/** The inspector's tabs in view (Screens.md "Explorer"), which fit the default 360 px inspector with More;
+ * the others are under More. */
+const DAILY_TABS = ["code", "relations", "tests", "notes"];
 const MORE_TABS: [string, string][] = [
   ["references", "References"],
   ["calls", "Call tree"],
   ["flows", "Flows"],
   ["run", "Run"],
+  ["history", "History"],
   ["style", "Style"],
 ];
 
@@ -527,9 +529,6 @@ export function SymbolInspector({
             <Tab id="notes" className="cx-tab">
               Notes
               <TabCount n={notes.data?.total} />
-            </Tab>
-            <Tab id="history" className="cx-tab">
-              History
             </Tab>
             {extra && (
               <Tab key={extra[0]} id={extra[0]} className="cx-tab">
