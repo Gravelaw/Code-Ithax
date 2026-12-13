@@ -1535,7 +1535,9 @@ class Services:
             raise CodeIthaxError("unsupported", "no LLM is set up: run `codeithax llm set` first")
         key = llm_config.get_key(str(cfg.provider)) if cfg.route == "api_key" else None
         if cfg.route == "api_key" and not key:
-            raise CodeIthaxError("unsupported", f"no API key is stored: run `codeithax llm key {cfg.provider}`")
+            raise CodeIthaxError(
+                "unsupported", f"no API key is stored: run `codeithax llm key --provider {cfg.provider}`"
+            )
 
         def run(ctx: JobContext) -> dict[str, Any]:
             with ws.store.snapshot():
@@ -1548,8 +1550,12 @@ class Services:
                 return {"path": folder}
             except llm_client.LlmError as e:
                 raise JobFailed(f"the model failed: {e}", "environment") from e
+            text = summaries.unwrap(answer)[: summaries.MAX_MARKDOWN]
+            if not text.strip():
+                raise JobFailed("the model gave no Markdown", "environment")
             author = f"{cfg.provider or 'local'}:{cfg.model}"
-            draft = summaries.save(ws, folder, summaries.unwrap(answer)[: summaries.MAX_MARKDOWN], author, cfg.route)
+            basis = (context["source_hash"], context["doc_hash"])  # as read before the model wrote
+            draft = summaries.save(ws, folder, text, author, cfg.route, basis)
             self.bus.publish("summary.updated", ws.id, summaries=[draft["id"]])
             return {"path": folder, "summary_id": draft["id"], "model": cfg.model, "route": cfg.route}
 

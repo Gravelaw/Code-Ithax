@@ -201,6 +201,7 @@ def context(ws: Workspace, path: str) -> dict[str, Any]:
         "doc_path": doc_path(folder),
         "doc": doc.decode("utf-8", "replace")[:MAX_DOC] if doc is not None else None,
         "doc_is_link": linked,
+        "doc_hash": _hash(doc),
         "files": files,
         "files_total": len(app),
         "outline_truncated": len(outline) > MAX_OUTLINE,
@@ -231,7 +232,7 @@ SYSTEM = (
 def prompt(ctx: dict[str, Any]) -> tuple[str, str]:
     """The system and user text a provider gets for one summary (DOC-01): the context as JSON, cut to
     ``MAX_PROMPT`` characters by listing fewer files' outlines, never by cutting JSON in two."""
-    data = {k: v for k, v in ctx.items() if k != "source_hash"}
+    data = {k: v for k, v in ctx.items() if k not in ("source_hash", "doc_hash")}
     files = list(data.get("files", []))
     while True:
         text = json.dumps(data | {"files": files}, separators=(",", ":"), ensure_ascii=False)
@@ -240,6 +241,8 @@ def prompt(ctx: dict[str, Any]) -> tuple[str, str]:
         files = files[: len(files) // 2]
     if len(text) > MAX_PROMPT:  # still too long without an outline: leave out the old README too
         text = json.dumps(data | {"files": [], "doc": None}, separators=(",", ":"), ensure_ascii=False)
+    # Without files and doc the rest is bounded by the context's own caps (25 key symbols with 800
+    # characters of docstring, 20 links per list, stats), far below MAX_PROMPT.
     where = f"the folder {ctx['path']}" if ctx["path"] else "the whole project"
     return SYSTEM, f"Write the README for {where}. Context (JSON):\n{text}"
 
@@ -304,21 +307,26 @@ def check_markdown(markdown: str) -> str:
     return markdown
 
 
-def save(ws: Workspace, path: str, markdown: str, author: str, route: str) -> dict[str, Any]:
+def save(
+    ws: Workspace, path: str, markdown: str, author: str, route: str, basis: tuple[str, str | None] | None = None
+) -> dict[str, Any]:
     """Store a draft summary of a folder or the project, for the user to review (DOC-03). Nothing is
-    written to the repository."""
+    written to the repository. ``basis`` is the (source hash, doc hash) of the context the draft was
+    written from, when that was read earlier than now (a model's answer), so a change made meanwhile still
+    counts as stale or as a changed doc."""
     folder = scope(ws, path)
     check_markdown(markdown)
+    source, doc = basis if basis is not None else (source_hash(ws, folder), _hash(_read_doc(ws, folder)))
     row = {
         "id": uuid.uuid4().hex,
         "target": folder,
         "kind": "module" if folder else "readme",
         "draft": markdown,
         "status": "draft",
-        "source_hash": source_hash(ws, folder),
+        "source_hash": source,
         "route": route,
         "author": author,
-        "doc_hash": _hash(_read_doc(ws, folder)),
+        "doc_hash": doc,
         "created_at": _now(),
         "decided_at": None,
     }

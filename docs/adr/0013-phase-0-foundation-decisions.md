@@ -2827,7 +2827,10 @@ an object handed to a framework (a test reporter's `onTestResult`).
     context, sends it as JSON with a fixed instruction to use only its facts (at most 120,000
     characters: fewer files' outlines first, then without the old README), and saves the answer,
     without a code fence around it, as a draft (author `<provider or local>:<model>`, route
-    `api_key` or `local`). Nothing is written to the repository. A provider error fails the job with
+    `api_key` or `local`), with the source and doc hashes of the context it was written from (also given
+    as `doc_hash` in the context), so a README edited or code changed while the model wrote still shows
+    as changed or stale. An answer with no Markdown fails the job with cause `environment`. Without files
+    and doc the rest of the context is bounded by its own caps. Nothing is written to the repository. A provider error fails the job with
     cause `environment` and the provider's message (status and at most 300 characters), never the key.
   - The request runs on a thread of its own; the job checks for a cancel every 0.2 s and closes the
     connection, so a cancel ends it at once and saves nothing. The local route is reached directly,

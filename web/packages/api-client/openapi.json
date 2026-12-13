@@ -4278,6 +4278,16 @@
               }
             ]
           },
+          "doc_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "doc_is_link": {
             "type": "boolean"
           },
@@ -4331,6 +4341,7 @@
           "doc_path",
           "doc",
           "doc_is_link",
+          "doc_hash",
           "files",
           "files_total",
           "outline_truncated",

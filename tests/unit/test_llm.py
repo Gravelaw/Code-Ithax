@@ -220,7 +220,7 @@ def test_the_summary_job_writes_a_draft_with_the_route_set_up(
     llm_config.save(llm_config.check({"route": "api_key", "model": "c", "provider": "anthropic"}))
     with pytest.raises(CodeIthaxError) as e:
         services.start_summary(wid, "pkg")
-    assert e.value.code == "unsupported" and "llm key" in e.value.detail
+    assert e.value.code == "unsupported" and "llm key --provider anthropic" in e.value.detail
 
     llm_config.save(llm_config.check(LOCAL))
     asked: list[tuple[str, str]] = []
@@ -242,6 +242,23 @@ def test_the_summary_job_writes_a_draft_with_the_route_set_up(
     assert draft["author"] == "local:qwen" and draft["route"] == "local"
     assert not (root / "pkg" / "README.md").exists()  # a draft, never a file
     assert any(x.type == "summary.updated" for x in services.bus.since(seq) or [])
+
+    def edits_meanwhile(*a: Any, **kw: Any) -> str:
+        (root / "pkg" / "README.md").write_text("# Written by hand while the model wrote\n")
+        return "# pkg\n"
+
+    monkeypatch.setattr(llm_client, "complete", edits_meanwhile)
+    late = _finish(services, wid, services.start_summary(wid, "pkg")["job_id"])["result"]["summary_id"]
+    assert services.get_summary(wid, late)["doc_changed"] is True  # hashed as read, not as saved
+    with pytest.raises(CodeIthaxError) as e:
+        services.accept_summary(wid, late)
+    assert e.value.code == "conflict"
+    assert (root / "pkg" / "README.md").read_text() == "# Written by hand while the model wrote\n"
+    (root / "pkg" / "README.md").unlink()
+
+    monkeypatch.setattr(llm_client, "complete", lambda *a, **kw: "```\n```")
+    empty = _finish(services, wid, services.start_summary(wid, "pkg")["job_id"])
+    assert empty["state"] == "failed" and empty["result"]["cause"] == "environment"
 
     def fail(*a: Any, **kw: Any) -> str:
         raise llm_client.LlmError("HTTP 500: down")
@@ -274,6 +291,10 @@ def test_prompts_stay_bounded_and_whole() -> None:
     body = json.loads(user.split("\n", 1)[1])
     assert len(user) <= summaries.MAX_PROMPT + 200 and 0 < len(body["files"]) < 200 and "source_hash" not in body
     assert summaries.unwrap("# T\n") == "# T\n" and summaries.unwrap("```md\n# T\n```") == "# T\n"
+    huge = {"path": "p", "doc": "d" * (summaries.MAX_PROMPT + 10), "files": files[:1], "key_symbols": []}
+    _, user = summaries.prompt(huge)
+    body = json.loads(user.split("\n", 1)[1])
+    assert body["doc"] is None and body["files"] == [] and len(user) <= summaries.MAX_PROMPT
     _, project = summaries.prompt({"path": "", "files": []})
     assert "the whole project" in project
 
