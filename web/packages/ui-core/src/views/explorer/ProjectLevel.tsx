@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { must, useApi } from "../../api.tsx";
+import { fitLabel } from "../overview/label.ts";
 import { BOX, layout } from "../overview/layout.ts";
 import "../overview/overview.css";
 import { ScrollCanvas } from "../ScrollCanvas.tsx";
@@ -97,7 +98,7 @@ export function ProjectLevel({ ws, path, onOpen }: { ws: string; path: string; o
                   >
                     {/* Named by what it shows (WCAG 2.5.3); aria-current marks the symbol's own file. */}
                     <span className="cx-mod-name">
-                      <bdi>{name(n.id)}</bdi>
+                      <bdi>{fitLabel(name(n.id))}</bdi>
                     </span>{" "}
                     <span className="cx-mod-meta">{plural(n.symbols, "symbol")}</span>
                   </button>

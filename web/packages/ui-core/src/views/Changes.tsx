@@ -9,6 +9,7 @@ import "./changes.css";
 import { parentLabel } from "./explorer/focus/layout.ts";
 import { GraphChanges } from "./GraphChanges.tsx";
 import "./notes/notes.css";
+import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { Panes } from "./Panes.tsx";
 import { SyntaxText } from "./Syntax.tsx";
 import { highlight, langOf } from "./syntax.ts";
@@ -259,9 +260,13 @@ export function ChangesScreen() {
   if (selected && chosenOld && oldOf[selected] !== chosenOld) setOldOf({ ...oldOf, [selected]: chosenOld });
   // A row the list holds now decides; one it does not hold keeps what an earlier list said.
   const oldId = chosen ? chosenOld : selected ? oldOf[selected] : undefined;
+  // Files opens to the changed symbol picked while Sync is on.
+  useFollow(ws, selected ? { symbol: selected } : undefined);
+  const side = useFilesSide(ws, { selected });
   return (
     <Panes
       title="Changes"
+      side={side}
       meta={
         c
           ? `${c.total} ${c.total === 1 ? "symbol" : "symbols"} in ${c.files} ${c.files === 1 ? "file" : "files"}`

@@ -128,8 +128,12 @@ describe("flows", () => {
     // One call deep: every step left was run by a test.
     await user.selectOptions(within(inspector).getByRole("combobox", { name: "Calls deep" }), "1");
     expect(await within(inspector).findByText("Every step was run by a test (2 of 2).")).toBeTruthy();
-    // A step opens on the graph.
-    await user.click(within(inspector).getByRole("button", { name: /area app\/shapes\.py/ }));
+    // A click picks a step; a double click opens it on the graph.
+    const step = within(inspector).getByRole("button", { name: /area app\/shapes\.py/ });
+    await user.click(step);
+    expect(step.getAttribute("aria-pressed")).toBe("true");
+    expect(history.location.pathname).toBe("/flows");
+    await user.dblClick(step);
     await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
     expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:app/shapes.py:area");
   });

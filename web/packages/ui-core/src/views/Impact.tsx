@@ -10,6 +10,7 @@ import { JobRetry } from "./JobRetry.tsx";
 import { useJobRun } from "./jobs.ts";
 import "./notes/notes.css";
 import { entryKey } from "./Flows.tsx";
+import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { Panes } from "./Panes.tsx";
 import { MAX_IDS, testName } from "./Tests.tsx";
 import { distanceText, noTestsText, useTestsFound } from "./testsFound.ts";
@@ -97,8 +98,18 @@ export function ImpactScreen() {
       </select>
     </label>
   );
+  // Files opens to the symbol weighed while Sync is on; a symbol picked there is weighed here.
+  useFollow(ws, symbol ? { symbol } : undefined);
+  const side = useFilesSide(ws, {
+    selected: symbol || undefined,
+    onSymbol: (id) => navigate({ to: "/impact", search: { symbol: id } }),
+  });
   return (
-    <Panes title="Impact" meta={r ? `${r.changed.length} changed · ${r.tests.length} tests to run` : undefined}>
+    <Panes
+      title="Impact"
+      side={side}
+      meta={r ? `${r.changed.length} changed · ${r.tests.length} tests to run` : undefined}
+    >
       <p className="cx-intro">
         What a change reaches: the tests to run first, the symbols it changes, their callers and the entry points among
         them.

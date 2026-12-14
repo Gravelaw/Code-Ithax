@@ -15,6 +15,15 @@
   font-size: var(--type-meta-size);
   font-weight: var(--type-title-weight);
 }
+/* Files' Sync beside its fold button, at the pane's top right. */
+.cx-pane-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.cx-files-sync[aria-pressed="true"] {
+  color: var(--accent);
+}
 .cx-pane-toggle {
   display: inline-grid;
   place-items: center;
