@@ -13,7 +13,7 @@ import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/rea
 import { StrictMode, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { Bridge, PANEL_BASE } from "./bridge.ts";
-import { destination, isHostMessage, themeFor } from "./follow.ts";
+import { onHostMessage, themeFor } from "./follow.ts";
 import { PanelRoot } from "./PanelRoot.tsx";
 
 declare function acquireVsCodeApi(): { postMessage(message: unknown): void };
@@ -52,12 +52,16 @@ const router = createRouter({
 });
 
 window.addEventListener("message", (e: MessageEvent) => {
-  if (bridge.receive(e.data) || !isHostMessage(e.data)) return;
-  const at = router.state.location;
-  const to = destination(e.data, { pathname: at.pathname, search: at.search as Record<string, unknown> }, following);
-  if (!to) return;
-  useChosenWorkspace.getState().choose(e.data.ws);
-  router.history.push(to);
+  onHostMessage(e.data, {
+    bridge,
+    location: () => ({
+      pathname: router.state.location.pathname,
+      search: router.state.location.search as Record<string, unknown>,
+    }),
+    following: () => following,
+    choose: (ws) => useChosenWorkspace.getState().choose(ws),
+    push: (to) => router.history.push(to),
+  });
 });
 
 // VS Code's theme picks Paper or Ink, and follows when the person switches themes.

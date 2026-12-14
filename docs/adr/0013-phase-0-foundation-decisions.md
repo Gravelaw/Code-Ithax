@@ -2226,6 +2226,13 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   open, the cursor's symbol (`GET /definition`, as the commands use) is sent 300 ms after the cursor
   rests, and the graph moves to it while Follow cursor is on and the graph is showing, keeping its
   inspector tab and zoom. VS Code's dark and high-contrast themes show ui-core's Ink, the others Paper.
+  Run block opens the panel on the symbol's Run tab (`tab=run`), where its inputs are typed and it runs
+  as in the browser app (RUN-01, ADR-57); a symbol that cannot run as a block (the same `runnable` rule
+  as the Run tab, `views/explorer/runnable.ts`, which the extension host imports) gets a message
+  instead of a panel. In the Testing view, each test's description names the code it is linked to
+  (`covers` on `GET /tests`), and its menu has Show tested code, which reads `GET /tests/links` and opens
+  the panel on that symbol, or on the one the user picks when there are several. VS Code's own API for
+  test-to-code links (related code) is still proposed, so the extension does not use it.
   Consequences: the panel and the browser app share every view and route, and the extension's bundle
   grows by the webview (React and ui-core, about 1 MB, loaded only when a panel opens). Rules out: a
   token or server port in the webview, a panel reaching the server or the network directly, and a

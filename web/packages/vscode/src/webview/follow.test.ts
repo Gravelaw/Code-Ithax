@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { destination, isHostMessage, themeFor } from "./follow.ts";
+import { destination, isHostMessage, onHostMessage, themeFor } from "./follow.ts";
 
 describe("where the panel goes", () => {
   const graph = { pathname: "/explorer", search: { symbol: "a", tab: "history", zoom: "file" } };
@@ -21,5 +21,26 @@ describe("where the panel goes", () => {
     expect(themeFor("vscode-high-contrast")).toBe("ink");
     expect(themeFor("vscode-high-contrast-light")).toBe("paper");
     expect(themeFor("vscode-light")).toBe("paper");
+  });
+
+  it("switches workspace and screen for a show, leaves bridge answers to the bridge, and stops following when off", () => {
+    const went: string[] = [];
+    let following = true;
+    let bridged = 0;
+    const panel = {
+      bridge: { receive: (m: unknown) => (m as { kind?: string }).kind === "fetch" && ++bridged > 0 },
+      location: () => graph,
+      following: () => following,
+      choose: (ws: string) => went.push(`ws ${ws}`),
+      push: (to: string) => went.push(to),
+    };
+    expect(onHostMessage({ kind: "fetch", id: 1, status: 200 }, panel)).toBeNull();
+    expect(bridged).toBe(1);
+    onHostMessage({ kind: "show", ws: "w2", to: "/stats" }, panel);
+    onHostMessage({ kind: "follow", ws: "w1", symbol: "b" }, panel);
+    following = false;
+    expect(onHostMessage({ kind: "follow", ws: "w1", symbol: "c" }, panel)).toBeNull();
+    expect(onHostMessage({ kind: "nonsense" }, panel)).toBeNull();
+    expect(went).toEqual(["ws w2", "/stats", "ws w1", "/explorer?tab=history&zoom=file&symbol=b"]);
   });
 });

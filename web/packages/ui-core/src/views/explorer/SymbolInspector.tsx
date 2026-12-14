@@ -23,7 +23,8 @@ import { History } from "./History.tsx";
 import { LspCheck } from "./LspCheck.tsx";
 import { OpenInEditor } from "./OpenInEditor.tsx";
 import { References } from "./References.tsx";
-import { RunPanel, runnable } from "./RunPanel.tsx";
+import { RunPanel } from "./RunPanel.tsx";
+import { runnable } from "./runnable.ts";
 
 function EdgeRow({ edge, showKind, onSelect }: { edge: Edge; showKind: boolean; onSelect: (id: string) => void }) {
   return (

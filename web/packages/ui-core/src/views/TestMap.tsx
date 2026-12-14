@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { Input, Label, SearchField, ToggleButton } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import type { TestRow } from "../model.ts";
+import { CONFIDENCE_MARK } from "./explorer/Evidence.tsx";
 import { useFolderHint } from "./folderHint.ts";
 import { testName, testStatus } from "./Tests.tsx";
 
@@ -54,11 +55,13 @@ export function mapLayout(map: MapOut, live: Map<string, TestRow>): MapLayout {
       ? []
       : [{ link, from, to, tone: toneOf.get(link.test_id) ?? "neutral" }];
   });
-  const symbols = map.symbols.map((symbol) => {
-    const tones = lines.filter((l) => l.link.symbol_id === symbol.id).map((l) => l.tone);
-    const tone = tones.length ? (WORST.find((w) => tones.includes(w)) ?? "neutral") : ("untested" as const);
-    return { symbol, tone };
-  });
+  // Each symbol's worst tone in one pass over the lines (WORST order: a lower index is worse).
+  const worst = new Map<string, Tone>();
+  for (const l of lines) {
+    const had = worst.get(l.link.symbol_id);
+    if (had === undefined || WORST.indexOf(l.tone) < WORST.indexOf(had)) worst.set(l.link.symbol_id, l.tone);
+  }
+  const symbols = map.symbols.map((symbol) => ({ symbol, tone: worst.get(symbol.id) ?? ("untested" as const) }));
   return { tests, symbols, lines };
 }
 
@@ -75,6 +78,14 @@ const FUNCTION_WORD: Record<Tone | "untested", string> = {
  * case, so the eye goes to what is not), where no word then means passing. */
 function Said({ word, quiet }: { word: string; quiet: boolean }) {
   return <span className={quiet ? "cx-visually-hidden" : "cx-faint"}>{word}</span>;
+}
+
+/** A line's hover text: the test, the function, the test's result and how sure the link is. */
+export function lineTitle(l: MapLayout["lines"][number], layout: MapLayout): string {
+  const test = layout.tests[l.from]?.test;
+  const symbol = layout.symbols[l.to]?.symbol;
+  const result = test ? testStatus(test).word : "not run";
+  return `${test ? testName(test).name : l.link.test_id} → ${symbol?.qualname ?? l.link.symbol_id} · ${result} · linked by ${l.link.types.map((k) => LINKED_BY[k] ?? k).join(", ")}, ${l.link.confidence} confidence`;
 }
 
 const LINKED_BY: Record<string, string> = { static: "a call", naming: "its name", coverage: "coverage" };
@@ -188,26 +199,43 @@ export function TestMap({
                 </li>
               ))}
             </ul>
-            <svg
-              className="cx-tmap-lines"
-              aria-hidden="true"
-              height={height}
-              viewBox={`0 0 100 ${height}`}
-              preserveAspectRatio="none"
-            >
-              {layout.lines.map((l) => {
-                const y1 = l.from * ROW + ROW / 2;
-                const y2 = l.to * ROW + ROW / 2;
-                return (
-                  <path
+            <div className="cx-tmap-wires" aria-hidden="true">
+              <svg
+                className="cx-tmap-lines"
+                aria-hidden="true"
+                height={height}
+                viewBox={`0 0 100 ${height}`}
+                preserveAspectRatio="none"
+              >
+                {layout.lines.map((l) => {
+                  const y1 = l.from * ROW + ROW / 2;
+                  const y2 = l.to * ROW + ROW / 2;
+                  return (
+                    <path
+                      key={`${l.link.test_id}\u0000${l.link.symbol_id}`}
+                      d={`M0 ${y1} C50 ${y1} 50 ${y2} 100 ${y2}`}
+                      className={`cx-tmap-line cx-tmap-${l.tone} cx-tmap-${l.link.confidence}${lit(l) ? " cx-tmap-on" : ""}`}
+                      vectorEffect="non-scaling-stroke"
+                    >
+                      <title>{lineTitle(l, layout)}</title>
+                    </path>
+                  );
+                })}
+              </svg>
+              {/* The confidence mark at each line's midpoint, as on the Focus graph. It is HTML over the
+                  drawing, because the drawing stretches sideways and would stretch text with it. */}
+              {layout.lines.map((l) =>
+                CONFIDENCE_MARK[l.link.confidence] ? (
+                  <span
                     key={`${l.link.test_id}\u0000${l.link.symbol_id}`}
-                    d={`M0 ${y1} C50 ${y1} 50 ${y2} 100 ${y2}`}
-                    className={`cx-tmap-line cx-tmap-${l.tone} cx-tmap-${l.link.confidence}${lit(l) ? " cx-tmap-on" : ""}`}
-                    vectorEffect="non-scaling-stroke"
-                  />
-                );
-              })}
-            </svg>
+                    className="cx-tmap-mark"
+                    style={{ top: ((l.from + l.to) * ROW) / 2 + ROW / 2 }}
+                  >
+                    {CONFIDENCE_MARK[l.link.confidence]}
+                  </span>
+                ) : null,
+              )}
+            </div>
             <ul className="cx-tmap-col" aria-label="Functions">
               {layout.symbols.map(({ symbol, tone }) => (
                 <li key={symbol.id} className={litEnds.has(symbol.id) ? "cx-tmap-lit" : undefined}>

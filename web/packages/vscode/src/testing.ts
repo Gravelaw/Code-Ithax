@@ -36,3 +36,13 @@ export function outcome(test: Test): "passed" | "failed" | "skipped" | "errored"
       return null;
   }
 }
+
+/** What a test is linked to, as its description in the Testing view: the strongest two symbols the server
+ * links it to (`covers` on `GET /tests`), then how many more; undefined when nothing is linked. */
+export function testCovers(test: Test): string | undefined {
+  const covers = test.covers;
+  if (!covers?.count) return undefined;
+  const names = covers.first.map((s) => s.name).join(", ");
+  const more = covers.count - covers.first.length;
+  return `tests ${names}${more > 0 ? ` +${more} more` : ""}`;
+}

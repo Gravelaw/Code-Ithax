@@ -149,9 +149,26 @@
   border: 1px solid var(--edge);
   border-radius: 50%;
 }
+.cx-tmap-wires {
+  position: relative;
+  min-width: 0;
+}
 .cx-tmap-lines {
   width: 100%;
   overflow: visible;
+}
+/* A medium (~) or low (?) link's mark at the line's midpoint; `top` is set inline from the rows. */
+.cx-tmap-mark {
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, -100%);
+  padding: 0 var(--space-1);
+  background: var(--ground);
+  color: var(--text-muted);
+  font-family: var(--type-code-sm-family);
+  font-size: var(--type-code-sm-size);
+  line-height: var(--type-code-sm-line);
+  pointer-events: none;
 }
 .cx-tmap-line {
   fill: none;

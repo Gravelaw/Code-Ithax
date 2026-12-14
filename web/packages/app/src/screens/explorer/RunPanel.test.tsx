@@ -1,5 +1,6 @@
 import { createApiClient } from "@codeithax/api-client";
-import { type BlockResult, parseInputs, runnable } from "@codeithax/ui-core/views/explorer/RunPanel.tsx";
+import { type BlockResult, parseInputs } from "@codeithax/ui-core/views/explorer/RunPanel.tsx";
+import { runnable } from "@codeithax/ui-core/views/explorer/runnable.ts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";

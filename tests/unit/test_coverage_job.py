@@ -957,3 +957,21 @@ def test_the_test_map_keeps_a_test_for_every_tested_function_past_the_limit(proj
     assert len(cut["tests"]) == 2 and cut["truncated"] is True
     assert {lk["symbol_id"] for lk in cut["links"]} == {"py:calc.py:add", "py:calc.py:Box.size"}
     assert {t["id"] for t in cut["tests"]} == {"pytest:test_a.py::test_a1", "pytest:test_calc.py::test_box"}
+
+
+def test_the_test_map_keeps_a_failing_test_of_a_function_past_the_limit(project: Path, services: Services) -> None:
+    """A function's kept test is its worst by last result, so a cut never shows a function with a failing
+    test as passing: test_a2 fails and comes after test_a1, yet add keeps test_a2."""
+    (project / "test_a.py").write_text(
+        "from calc import add\n\n\ndef test_a1():\n    assert add(1, 1) == 2\n\n\n"
+        "def test_a2():\n    assert add(2, 2) == 5\n"
+    )
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    a1, a2 = "pytest:test_a.py::test_a1", "pytest:test_a.py::test_a2"
+    _done(services, wid, services.start_test_run(wid, [a1, a2])["job_id"])
+    cut = services.test_map(wid, "calc.py", limit=2)
+    by_id = {t["id"]: t for t in cut["tests"]}
+    assert set(by_id) == {a2, "pytest:test_calc.py::test_box"}
+    assert by_id[a2]["last_status"] == "failed"

@@ -702,6 +702,19 @@ describe("Tests screen", () => {
       "cx-tmap-line cx-tmap-pass cx-tmap-low",
       "cx-tmap-line cx-tmap-fail cx-tmap-medium",
     ]);
+    // Each line names its ends, result and confidence on hover; medium and low links carry ~ and ? at the
+    // midpoint, as on the Focus graph.
+    expect([...map.querySelectorAll("path title")].map((t) => t.textContent)).toEqual([
+      "test_total → area · Passed · linked by coverage, a call, high confidence",
+      "test_total → Shape.scale · Passed · linked by its name, low confidence",
+      "TestShape::test_scale[2] → Shape.scale · Failed · linked by coverage, medium confidence",
+    ]);
+    expect(
+      [...map.querySelectorAll(".cx-tmap-mark")].map((m) => [m.textContent, (m as HTMLElement).style.top]),
+    ).toEqual([
+      ["?", "28px"],
+      ["~", "42px"],
+    ]);
     // A function takes its worst test's result: Shape.scale has a failing test.
     const dot = (name: string) =>
       within(map).getByRole("button", { name }).querySelector("span")?.getAttribute("class");

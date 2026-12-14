@@ -49,12 +49,14 @@ export function dotIcon(color: string): string {
   return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
 }
 
-export type Page = "graph" | "history" | "changes" | "impact";
+export type Page = "graph" | "history" | "changes" | "impact" | "run";
 
 /** The app page a command opens for a symbol: its graph, its history (the Explorer's History tab),
  * its changes since the last commit, or its impact. */
 export function symbolPage(view: Page, symbolId: string): string {
-  const path = { graph: "/explorer", history: "/explorer", changes: "/changes", impact: "/impact" }[view];
-  const tab = view === "history" ? "&tab=history" : "";
+  const path = { graph: "/explorer", history: "/explorer", changes: "/changes", impact: "/impact", run: "/explorer" }[
+    view
+  ];
+  const tab = view === "history" || view === "run" ? `&tab=${view}` : "";
   return `${path}?symbol=${encodeURIComponent(symbolId)}${tab}`;
 }

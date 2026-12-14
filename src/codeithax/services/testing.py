@@ -624,6 +624,10 @@ def gaps(ws: Workspace, path_prefix: str, limit: int, offset: int) -> dict[str, 
     }
 
 
+# A test's last result, worst first, as the Test map colours a function by its worst test.
+_WORST = {"failed": 0, "error": 0, "skipped": 1, "passed": 2, "none": 3}
+
+
 def test_map(ws: Workspace, path_prefix: str, limit: int) -> dict[str, Any]:
     """The Test map (spec "Graph pane modes"; TEST-02, TEST-03): the functions and methods of application
     code under ``path_prefix`` on one side, the discovered tests linked to them on the other, and the links
@@ -643,11 +647,17 @@ def test_map(ws: Workspace, path_prefix: str, limit: int) -> dict[str, Any]:
                 links.append({"test_id": test_id, "symbol_id": dst, "confidence": _NAMES[rank], "types": sorted(types)})
     by_file = sorted({lk["test_id"] for lk in links}, key=lambda t: (tests[t].file or "", tests[t].line or 0, t))
     order = {t: i for i, t in enumerate(by_file)}
-    # At most `limit` tests, but every shown symbol that has a test keeps one: first each symbol's first
-    # test (at most one per symbol, so at most `limit`), then the rest in file order while there is room.
+
+    # At most `limit` tests, but every shown symbol that has a test keeps one: first each symbol's worst
+    # test by last result, so a cut never hides a failure (failed or error, then skipped, passed, not run;
+    # ties in file order; at most one per symbol, so at most `limit`), then the rest in file order while
+    # there is room.
+    def worst_first(t: str) -> tuple[int, int]:
+        return _WORST.get(tests[t].last_status or "none", len(_WORST)), order[t]
+
     first: dict[str, str] = {}
     for lk in links:
-        if lk["symbol_id"] not in first or order[lk["test_id"]] < order[first[lk["symbol_id"]]]:
+        if lk["symbol_id"] not in first or worst_first(lk["test_id"]) < worst_first(first[lk["symbol_id"]]):
             first[lk["symbol_id"]] = lk["test_id"]
     kept = set(first.values())
     for t in order:
