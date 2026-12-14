@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { relative, sep } from "node:path";
 import { ApiError, type components } from "@codeithax/api-client";
+import { runnable } from "@codeithax/ui-core/views/explorer/runnable.ts";
 import * as vscode from "vscode";
 import { ConnectError, Connection, type Server } from "./connection.ts";
 import { discoveryPath } from "./discovery.ts";
@@ -439,12 +440,17 @@ export function activate(context: vscode.ExtensionContext): void {
     () => connection.reset(),
   );
 
-  /** Opens the panel on the symbol at the cursor: the graph, its history, its changes or its impact. */
+  /** Opens the panel on the symbol at the cursor: the graph, its history, its changes, its impact, or its
+   * Run tab (Run block), which takes the inputs and runs it there (RUN-01). */
   async function openPage(view: Page): Promise<void> {
     // null: the connection failed, and ask() has said so; "none": no indexed symbol at the cursor.
     const found = await ask(async (client) => (await symbolAtCursor(client)) ?? ("none" as const));
     if (found === "none")
       void vscode.window.showInformationMessage("Code-Ithax: put the cursor in an indexed symbol first.");
+    else if (found && view === "run" && !runnable(found.symbol))
+      void vscode.window.showInformationMessage(
+        `Code-Ithax: ${found.symbol.qualname} cannot run as a block. Put the cursor in a function or method.`,
+      );
     else if (found) panels.show({ ws: found.ws, to: symbolPage(view, found.symbol.id) });
   }
 
@@ -683,7 +689,7 @@ export function activate(context: vscode.ExtensionContext): void {
       shownError = "";
       refreshAll();
     }),
-    ...(["graph", "history", "changes", "impact"] as const).map((view) =>
+    ...(["graph", "history", "changes", "impact", "run"] as const).map((view) =>
       vscode.commands.registerCommand(`codeithax.show.${view}`, () => openPage(view)),
     ),
     vscode.commands.registerCommand("codeithax.runTests", runTests),

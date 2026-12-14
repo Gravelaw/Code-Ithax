@@ -18,8 +18,9 @@ export class Panels {
   private ready = false;
   private queued: unknown[] = [];
   private readonly sockets = new Map<number, EventSocket>();
-  /** Sockets the webview closed before the server's socket was open: not opened at all. */
-  private readonly closedEarly = new Set<number>();
+  /** Sockets of the current webview whose server socket is still being opened, and whether the webview
+   * closed them meanwhile (then they are not opened at all). */
+  private readonly pending = new Map<number, { closed: boolean }>();
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -63,7 +64,7 @@ export class Panels {
       this.queued = [];
       for (const s of this.sockets.values()) s.close();
       this.sockets.clear();
-      this.closedEarly.clear();
+      this.pending.clear();
     });
   }
 
@@ -114,8 +115,13 @@ export class Panels {
       });
       post(answer);
     } else if (m.kind === "socket.open") {
+      const wait = { closed: false };
+      this.pending.set(id, wait);
       const server = await this.server().catch(() => null);
-      if (this.closedEarly.delete(id) || !panel || this.panel !== panel) return;
+      // A panel closed meanwhile has dropped its pending sockets; a new panel's ids are its own.
+      if (!panel || this.panel !== panel) return;
+      if (this.pending.get(id) === wait) this.pending.delete(id);
+      if (wait.closed) return;
       if (!server) return post({ kind: "socket.close", id });
       const s = server.openEvents();
       this.sockets.set(id, s);
@@ -128,7 +134,8 @@ export class Panels {
       this.sockets.get(id)?.send(m.data);
     } else if (m.kind === "socket.close") {
       const s = this.sockets.get(id);
-      if (!s) this.closedEarly.add(id);
+      const wait = this.pending.get(id);
+      if (wait) wait.closed = true;
       this.sockets.delete(id);
       s?.close();
     }

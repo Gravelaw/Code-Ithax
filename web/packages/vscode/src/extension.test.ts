@@ -180,7 +180,7 @@ function server(url: URL, request: Request): Response | Promise<Response> {
         column: 6,
         name: "f",
         match: "reference",
-        symbol: sym("f", "function", 3),
+        symbol: sym("f", defKind, 3),
         confidence: "high",
         how: "import",
       });
@@ -203,7 +203,9 @@ let untrusted = false;
 let staleRunAt: string | null = null;
 let deselected: string[] = [];
 let onJobPoll: (() => void) | null = null;
+let defKind = "function";
 beforeEach(async () => {
+  defKind = "function";
   cancelled = [];
   ranIn = [];
   untrusted = false;
@@ -422,9 +424,18 @@ describe("the extension", () => {
     expect(fake.panels).toHaveLength(1);
     expect(panel.revealed).toBe(1);
     expect(panel.posted.at(-1)).toEqual({ kind: "show", ws: "w1", to: "/explorer?symbol=f&tab=history" });
+    // Run block opens the symbol's Run tab, where it takes the inputs; a class cannot run, and says so.
+    await fake.commands.get("codeithax.show.run")?.();
+    expect(panel.posted.at(-1)).toEqual({ kind: "show", ws: "w1", to: "/explorer?symbol=f&tab=run" });
+    defKind = "class";
+    await fake.commands.get("codeithax.show.run")?.();
+    expect(panel.posted.at(-1)).toEqual({ kind: "show", ws: "w1", to: "/explorer?symbol=f&tab=run" });
     fake.active = undefined;
     await fake.commands.get("codeithax.show.impact")?.();
-    expect(fake.infos).toEqual(["Code-Ithax: put the cursor in an indexed symbol first."]);
+    expect(fake.infos).toEqual([
+      "Code-Ithax: pkg.m.f cannot run as a block. Put the cursor in a function or method.",
+      "Code-Ithax: put the cursor in an indexed symbol first.",
+    ]);
   });
 
   it("moves the panel's graph with the cursor once it rests, and only while a panel is open", async () => {

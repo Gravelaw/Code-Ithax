@@ -68,7 +68,7 @@ combined graph and code view in the browser app (ADPT-06, #97).
 5. Phase 2 and 3 web leftovers: the Test map graph mode, live test results on the graph (done, #329: the
    Tests screen's Map view, `GET /tests/map`, recoloured as each `tests.result` event arrives).
 6. Phase 5: VS Code panels from ui-core (graph, call tree, test map, stats, the graph and code view)
-   that follow the cursor (the editor panel done, #336), with a Run block command; test-to-code links in the Testing view; the
+   that follow the cursor (the editor panel done, #336), with a Run block command (done, #337); test-to-code links in the Testing view; the
    JupyterLab frontend (side panel, cell toolbar, note markers, ui-core panels); remote setups (SSH,
    WSL, containers, Codespaces) checked end to end; the extensions' end-to-end tests.
 7. Waiting on the owner: merging PR 320 and setting Pages to GitHub Actions; pre-release builds on the
@@ -593,7 +593,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] Server discovery file, headless start, API version check (the server writes `server.json`, starts headless and serves its `api_version`; the VS Code extension and the Jupyter server extension find or start it and check that version, ADR-60, ADR-65)
 
-- [ ] *In progress.* VS Code extension: connection, CodeLens, gutter marks, hovers, commands (`web/packages/vscode`, ADR-60 and its addenda; Show in graph, history, changes and impact open the editor panel). Open: a Run block command
+- [x] VS Code extension: connection, CodeLens, gutter marks, hovers, commands (`web/packages/vscode`, ADR-60 and its addenda; Show in graph, history, changes and impact open the editor panel, and Run block opens its Run tab)
 
 - [ ] *In progress.* VS Code Testing view integration; notes as comment threads (Testing view: ADR-60 addendum 2; notes: addendum 3). Open: test-to-code links in the Testing view
 
