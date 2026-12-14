@@ -5,6 +5,7 @@ import { symbolName } from "@codeithax/ui-core/views/notes/NoteParts.tsx";
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Button } from "react-aria-components";
+import "@codeithax/ui-core/views/a11y.css";
 
 type Approval = components["schemas"]["ApprovalOut"];
 

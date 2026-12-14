@@ -170,10 +170,16 @@ def test_edges_and_call_nodes_carry_the_other_symbols_kind(nav: tuple[Services, 
     callees = services.symbol_edges(wid, "py:pkg/app.py:total_area", "out")["items"]
     assert ("py:pkg/geometry.py:Circle", "class") in {(e["other_id"], e["other_kind"]) for e in callees}
     callers = services.get_symbol(wid, SQUARE)["callers"]
-    assert {(e["other_id"], e["other_kind"]) for e in callers} == {
-        ("py:pkg/app.py:main", "function"),
-        ("py:pkg/geometry.py:Circle.area", "method"),
+    # Every kind of relation but contains (beta run: only calls were listed, so the inspector's other
+    # Relations groups and the Explorer's Reads and Covered by were always empty).
+    assert {(e["other_id"], e["other_kind"], e["kind"]) for e in callers} == {
+        ("py:pkg/app.py:main", "function", "calls"),
+        ("py:pkg/geometry.py:Circle.area", "method", "calls"),
+        ("py:pkg/app.py:<module>", "module", "imports"),
     }
+    module = services.get_symbol(wid, "py:pkg/app.py:<module>")
+    kinds = {e["kind"] for e in module["callees"]}
+    assert "imports" in kinds and "contains" not in kinds and module["children"]  # children stand for contains
     nodes = services.call_hierarchy(wid, SQUARE, "in", 2)["nodes"]
     kinds = {n["id"]: n["kind"] for n in nodes}
     assert kinds[SQUARE] == "function" and kinds["py:pkg/geometry.py:Circle.area"] == "method"

@@ -16,7 +16,7 @@ run the local server (UI, REST, WebSocket, MCP over HTTP)
 | `--no-watch` | do not re-index files when they are saved |
 | `--no-precise` | do not upgrade Python call edges with Jedi after indexing |
 | `--headless` | do not print the address to open |
-| `--quiet` | log to the log folder only, not to the terminal |
+| `--quiet` | log to the log folder only; without it the terminal shows warnings and errors |
 | `--log-level` `LOG_LEVEL` | DEBUG, INFO, WARNING or ERROR Default: `INFO`. |
 
 ## `codeithax mcp`

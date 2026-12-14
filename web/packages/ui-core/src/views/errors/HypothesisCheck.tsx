@@ -6,6 +6,7 @@ import { type BlockResult, type Fields, parseInputs, partsOf } from "../explorer
 import { JobRetry } from "../JobRetry.tsx";
 import { useJobRun } from "../jobs.ts";
 import { TrustNotice } from "../TrustNotice.tsx";
+import "../a11y.css";
 
 type Hypothesis = components["schemas"]["HypothesisOut"];
 type Verdict = "confirmed" | "ruled_out" | "inconclusive";

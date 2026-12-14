@@ -1,7 +1,7 @@
 import { type ReactNode, useContext, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { RailContext } from "./chrome.ts";
-import "./panes.css";
+import "./a11y.css";
 
 const WIDTH_KEY = "codeithax.inspectorWidth";
 /** The inspector's default width (the `inspector-width` token) and the widest it is let go, as a share of

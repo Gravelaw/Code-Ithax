@@ -73,13 +73,37 @@ describe("error path layout", () => {
     expect(width).toBe(3 * SIZE.colW + 2 * SIZE.colGap);
   });
 
+  it("leaves out an empty side, so the path alone starts at the left edge", () => {
+    const path = (nodes: ErrorGraph["nodes"], edges: ErrorGraph["edges"]): ErrorGraph => ({
+      error_id: "e1",
+      path: ["main", "area"],
+      gaps: [],
+      truncated: false,
+      nodes: [node("main", "path", 0), node("area", "path", 1), ...nodes],
+      edges: [edge("main", "area"), ...edges],
+    });
+    const step = SIZE.colW + SIZE.colGap;
+    const xs = (g: ErrorGraph) => Object.fromEntries(layoutPath(g).placed.map((n) => [n.id, [n.column, n.x]]));
+    const alone = path([], []);
+    expect(xs(alone)).toEqual({ main: [1, 0], area: [1, 0] });
+    expect(layoutPath(alone).width).toBe(SIZE.colW);
+    const tested = path([node("t", "test")], [edge("t", "area", "tests")]);
+    expect(xs(tested)).toEqual({ main: [1, 0], area: [1, 0], t: [2, step] });
+    expect(layoutPath(tested).width).toBe(step + SIZE.colW);
+    const called = path([node("cli", "caller")], [edge("cli", "main")]);
+    expect(xs(called)).toEqual({ main: [1, step], area: [1, step], cli: [0, 0] });
+    expect(layoutPath(called).width).toBe(step + SIZE.colW);
+    expect([layoutPath(alone).pathX, layoutPath(called).pathX]).toEqual([0, step]);
+  });
+
   it("draws nothing for an error with no mapped step, and a straight line between steps", () => {
     expect(
       layoutPath({ error_id: "e1", path: [], gaps: [], nodes: [node("x", "caller")], edges: [], truncated: false }),
     ).toEqual({
       placed: [],
       breaks: [],
-      width: 3 * SIZE.colW + 2 * SIZE.colGap,
+      pathX: 0,
+      width: SIZE.colW,
       height: 0,
     });
     const a = { x: 10, y: 0, w: 100, column: 1 };

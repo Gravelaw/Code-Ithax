@@ -50,6 +50,26 @@ def test_logs_are_json_and_redacted(tmp_path: Path) -> None:
     assert "hunter2" not in line["msg"] and line["level"] == "info"
 
 
+def test_the_terminal_gets_plain_redacted_lines_from_its_level(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Beta run: JSON lines in the terminal that started the server. The terminal gets one plain line per
+    record at its own level (here WARNING); the file keeps every record as JSON."""
+    try:
+        setup_logging(tmp_path, "INFO", to_stderr=True, stderr_level="WARNING")
+        get_logger("watcher").info("pass done")
+        get_logger("watcher").warning("cannot read a.py: token=abcdefgh123")
+        err = capsys.readouterr().err.splitlines()
+        assert len(err) == 1 and not err[0].startswith("{")
+        assert err[0].endswith(" warning watcher: cannot read a.py: token=[redacted]")
+        for h in logging.getLogger("codeithax").handlers:
+            h.flush()
+        lines = [json.loads(x) for x in (tmp_path / "codeithax.log").read_text().splitlines()]
+        assert [x["msg"] for x in lines][-2:] == ["pass done", "cannot read a.py: token=[redacted]"]
+    finally:
+        setup_logging(tmp_path, to_stderr=False)  # no handler left on a stream pytest closes
+
+
 def test_trust_is_inherited(tmp_path: Path) -> None:
     sub = tmp_path / "a" / "b"
     sub.mkdir(parents=True)

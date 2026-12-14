@@ -11,6 +11,7 @@ import "../overview/overview.css";
 import "./focus/focus.css";
 import { type Bookmark, BookmarkMark, bookmarkWords, useBookmarkMarks } from "../bookmarks/BookmarkParts.tsx";
 import { type Mark, markWords, NoteMark, useNoteMarks } from "../notes/marks.tsx";
+import { ScrollCanvas } from "../ScrollCanvas.tsx";
 import { accent, StyleLabel, useNodeStyles } from "../styles/NodeStyles.tsx";
 
 type Focus = components["schemas"]["FocusGraphOut"];
@@ -237,7 +238,7 @@ export function FocusGraph({
         </p>
       )}
       {drawn && drawnEdges.length > 0 && !asTable && (
-        <figure className="cx-overview-canvas" aria-label="Focus graph: callers on the left, callees on the right">
+        <ScrollCanvas label="Focus graph: callers on the left, callees on the right">
           <svg width={drawn.width + PAD * 2} height={(view?.height ?? drawn.height) + PAD * 2}>
             <title>{`${drawn.placed.length} symbols and ${drawnEdges.length} links; the table view lists them`}</title>
             <defs>
@@ -403,7 +404,7 @@ export function FocusGraph({
               ))}
             </g>
           </svg>
-        </figure>
+        </ScrollCanvas>
       )}
       {drawn && drawnEdges.length > 0 && asTable && (
         <table className="cx-table">

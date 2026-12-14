@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { must, useApi } from "../../api.tsx";
 import { BOX, layout } from "../overview/layout.ts";
 import "../overview/overview.css";
+import { ScrollCanvas } from "../ScrollCanvas.tsx";
 
 const PAD = 24;
 /** As many files as the Overview lists when a folder box opens. */
@@ -45,7 +46,7 @@ export function ProjectLevel({ ws, path, onOpen }: { ws: string; path: string; o
       </p>
       {graph.isError && <p className="cx-empty">Could not load the files around this one. {graph.error.message}</p>}
       {drawn && (
-        <figure className="cx-overview-canvas" aria-label={`Files in ${prefix || "the project root"}`}>
+        <ScrollCanvas label={`Files in ${prefix || "the project root"}`}>
           <svg width={drawn.width + PAD * 2} height={drawn.height + PAD * 2}>
             <title>{`${drawn.placed.length} files and ${drawn.links.length} dependencies`}</title>
             <defs>
@@ -104,7 +105,7 @@ export function ProjectLevel({ ws, path, onOpen }: { ws: string; path: string; o
               ))}
             </g>
           </svg>
-        </figure>
+        </ScrollCanvas>
       )}
       {graph.data?.truncated && (
         <p className="cx-faint">

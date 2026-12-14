@@ -8,7 +8,15 @@ import { paletteKey, RailContext } from "@codeithax/ui-core/views/chrome.ts";
 import { symbolName } from "@codeithax/ui-core/views/notes/NoteParts.tsx";
 import { useChosenWorkspace, useWorkspace } from "@codeithax/ui-core/workspace.ts";
 import { useQuery } from "@tanstack/react-query";
-import { Link, type LinkProps, Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
+import {
+  Link,
+  type LinkProps,
+  Outlet,
+  useLocation,
+  useNavigate,
+  useRouter,
+  useRouterState,
+} from "@tanstack/react-router";
 import { type ReactNode, useContext, useEffect, useState } from "react";
 import { Button, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 import { Approvals } from "./Approvals.tsx";
@@ -95,10 +103,11 @@ function useCount(ws: string | undefined, what: Counted): number | undefined {
 const visitLink = (v: Visit) => ({ to: "/explorer" as const, search: { symbol: v.id } });
 
 /** The workspace's name in the location. With more than one workspace open it is a menu that switches to
- * another one (opening it on the Explorer, as Workspaces' Open does) or goes to the Workspaces screen. */
+ * another one, on the screen the person is on, or goes to the Workspaces screen. */
 function WorkspaceCrumb({ ws, workspaces }: { ws: Workspace; workspaces: Workspace[] }) {
   const choose = useChosenWorkspace((s) => s.choose);
   const navigate = useNavigate();
+  const pathname = useLocation({ select: (l) => l.pathname });
   if (workspaces.length < 2)
     return (
       <Link to="/workspaces" className="cx-crumb-ws" title="Workspaces">
@@ -119,7 +128,11 @@ function WorkspaceCrumb({ ws, workspaces }: { ws: Workspace; workspaces: Workspa
             if (key === "all") navigate({ to: "/workspaces" });
             else {
               choose(String(key));
-              navigate({ to: "/explorer" });
+              // The same screen in the other workspace (beta run: it always went to the Explorer), without
+              // what the screen had open, which named this workspace's symbols, files or tests. From
+              // Workspaces it opens the Explorer, as Workspaces' Open does.
+              if (pathname === "/workspaces") navigate({ to: "/explorer" });
+              else navigate({ to: ".", search: {} });
             }
           }}
         >

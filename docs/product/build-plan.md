@@ -42,22 +42,22 @@ combined graph and code view in the browser app (ADPT-06, #97).
 
 **Now** (as of 2026-12-14, after #321; the lanes below are finished unless they name a next item)
 
-1. Bugs from the owner's beta run that #321 did not fix (VIEW-01, STATS-05, WS-01, NFR-08): Project
-   stats says "No tests found" on an untrusted workspace while Flows lists its tests (say the tests need
-   trust, as the Tests screen does); the Overview is wider than its pane and scrolls sideways with no
-   hint; the server's JSON log lines show in the terminal that started it; switching workspace from the
-   location bar opens the Explorer instead of the screen the person was on.
-2. Open review minors (`code-ithax/review-minors.md`): Journeys PR 309 item 1 (a screen test for "It is
-   a test itself" and "No tests found in this folder yet"); Simplicity #282 (where `cx-visually-hidden`
-   lives; tests that the header summary goes through `withCode` and the signature keeps its full text in
-   `title`); Docs site PR 320 (the workflow's `paths` miss `pyproject.toml` and `uv.lock`; owner's
-   `.github/`).
+1. Done (#324): the beta-run and tutorial-run bugs #321 and #323 left (VIEW-01, VIEW-02, STATS-05,
+   WS-01, NAV-02, ADPT-02, TRACE-04, NOTE-01): Project stats says finding tests needs trust on an
+   untrusted workspace; a graph wider than its pane says so and scrolls by keys; the server's terminal
+   shows plain warning lines, not JSON; switching workspace keeps the screen; `GET /symbol` lists every
+   kind of relation (the inspector's Reads, Tests and Inherits groups were always empty) and Covered by
+   lists the tests the Tests tab lists; a package's `__main__.py` is an entry point; the error path no
+   longer sits right of an empty column; long names stay in their Explorer cards; note bodies are
+   rendered Markdown. The build uses another pnpm 10 when corepack's cannot download pnpm.
+2. Done (#324): the open review minors (#282's `cx-visually-hidden` home and `withCode` tests, #323's
+   traceability row; #309's were fixed in #314). Left for the owner: Docs site PR 320's `paths` miss
+   `pyproject.toml` and `uv.lock` (`.github/`).
 3. Simplicity lane item 3: Overview, Flows and Impact reviewed for cognitive load, then a design-token
    pass with the frontend lane.
 4. Phase 6, frontend: the NFR-04 frame rate measured in the browser, and the WCAG 2.1 AA accessibility
    audit of the screens and the list-based graph views.
-5. Phase 2 and 3 web leftovers: the Test map graph mode, live test results on the graph, note bodies
-   shown as rendered Markdown.
+5. Phase 2 and 3 web leftovers: the Test map graph mode, live test results on the graph.
 6. Phase 5: VS Code panels from ui-core (graph, call tree, test map, stats, the graph and code view)
    that follow the cursor, with a Run block command; test-to-code links in the Testing view; the
    JupyterLab frontend (side panel, cell toolbar, note markers, ui-core panels); remote setups (SSH,
@@ -533,7 +533,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 ### Phase 3: Notes, history and error tracing
 
-- [ ] *In progress.* Notes CRUD, markdown editor, tags, status; markers in tree, graph and code gutter (ADR-45; Notes screen, Notes tab, markers on tree rows, Focus graph nodes and the Code tab). Open: Markdown shown rendered (bodies are shown as written)
+- [x] Notes CRUD, markdown editor, tags, status; markers in tree, graph and code gutter (ADR-45; Notes screen, Notes tab, markers on tree rows, Focus graph nodes and the Code tab; bodies shown as rendered Markdown, #324)
 
 - [x] Re-anchoring on every index event: symbol ID, fingerprint, block path, text context (ADR-45, block paths ADR-49)
 
@@ -600,7 +600,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] Export: JSON, GraphML, DOT, Mermaid. Done: the focus and module graphs over REST and MCP (ADR-67), and the web app's Export (Download, Copy) on the Overview and the Focus graph
 
-- [ ] *In progress.* Beta with 5–10 outside users on real repos; fix list; 1.0 release (the owner's own runs so far: first run #254, #257, #258; NumPy and learner journeys #305 to #319; beta run from a clone #321). Open: the beta-run bugs in "Now", outside users, the 1.0 release
+- [ ] *In progress.* Beta with 5–10 outside users on real repos; fix list; 1.0 release (the owner's own runs so far: first run #254, #257, #258; NumPy and learner journeys #305 to #319; beta run from a clone #321; its leftovers and the tutorial run #324). Open: outside users, the 1.0 release
 
 ### Backlog: after 1.0
 

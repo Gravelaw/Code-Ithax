@@ -50,7 +50,7 @@ const TREND = {
   items: [snap("a".repeat(40), 1000, 8, 2, null), snap("b".repeat(40), 1200, 10, 0, 0.8)],
 };
 
-function setup(trend: unknown = TREND) {
+function setup(trend: unknown = TREND, trusted?: boolean) {
   const requests: URL[] = [];
   const history = createMemoryHistory({ initialEntries: ["/stats"] });
   const fetch = (async (req: Request) => {
@@ -59,7 +59,7 @@ function setup(trend: unknown = TREND) {
     if (url.searchParams.get("prefix") === "slow") await new Promise<void>((go) => (release = go));
     const body = (() => {
       if (url.pathname === "/api/v1/hello") return { version: "0.1.0" };
-      if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
+      if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/s", watch: "off", trusted }];
       if (url.pathname === "/api/v1/ws/w1/stats")
         return {
           path_prefix: "",
@@ -253,6 +253,22 @@ function setup(trend: unknown = TREND) {
 afterEach(cleanup);
 
 describe("project stats", () => {
+  it("says tests need trust where none were found in an untrusted workspace (beta run)", async () => {
+    const user = userEvent.setup();
+    setup(TREND, false);
+    const block = await screen.findByRole("region", { name: "Tests" });
+    // Some were found: the numbers stand.
+    expect(await within(block).findByText("30 of 40 in the project")).toBeTruthy();
+    expect(within(block).queryByRole("note", { name: "Trust this workspace" })).toBeNull();
+    await user.type(within(block).getByRole("searchbox", { name: "Folder or file" }), "docs{Enter}");
+    const note = await within(block).findByRole("note", { name: "Trust this workspace" });
+    expect(
+      within(note).getByText(/No tests have been found yet\. Finding tests runs the project's own code/),
+    ).toBeTruthy();
+    expect(within(note).getByText("codeithax trust /s")).toBeTruthy();
+    expect(within(block).queryByText(/No tests found under docs/)).toBeNull();
+  });
+
   it("shows test stats under a folder: functions with a test, lines reached and tests by last result", async () => {
     const user = userEvent.setup();
     const { requests } = setup();
@@ -578,6 +594,7 @@ describe("shareSeries", () => {
     const fetch = (async (req: Request) => {
       const url = new URL(req.url);
       if (url.pathname.startsWith("/api/v1/ws/w2/")) await new Promise<void>((go) => (releaseW2 = go));
+      if (url.pathname === "/api/v1/ws") return new Response("[]", { headers: { "content-type": "application/json" } });
       const prefix = url.searchParams.get("prefix") ?? "";
       const w1 = url.pathname.startsWith("/api/v1/ws/w1/");
       const body = {

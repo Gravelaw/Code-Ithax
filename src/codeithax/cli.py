@@ -104,7 +104,10 @@ def cmd_serve(args: argparse.Namespace) -> int:
     from codeithax.core.logging import get_logger, setup_logging
     from codeithax.services.core import Services
 
-    setup_logging(logs_dir(), args.log_level, to_stderr=not args.quiet)
+    # The terminal shows warnings and errors; the log file has everything at --log-level. A level asked for
+    # below INFO (DEBUG) shows in the terminal too.
+    level = args.log_level.upper()
+    setup_logging(logs_dir(), level, to_stderr=not args.quiet, stderr_level=level if level == "DEBUG" else "WARNING")
     log = get_logger("cli")
     runtime_dir()  # a refused runtime folder stops us before anything starts
     if (existing := _read_discovery()) is not None:
@@ -390,7 +393,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-precise", action="store_true", help="do not upgrade Python call edges with Jedi after indexing"
     )
     s.add_argument("--headless", action="store_true", help="do not print the address to open")
-    s.add_argument("--quiet", action="store_true", help="log to the log folder only, not to the terminal")
+    s.add_argument(
+        "--quiet",
+        action="store_true",
+        help="log to the log folder only; without it the terminal shows warnings and errors",
+    )
     s.add_argument("--log-level", default="INFO", help="DEBUG, INFO, WARNING or ERROR")
     s.set_defaults(fn=cmd_serve)
 

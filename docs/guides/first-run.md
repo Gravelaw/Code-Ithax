@@ -18,7 +18,11 @@ one exists.
   `git --version`.
 - **Node.js 22.22.2 or newer**, to build the web app, for example with
   [nvm](https://github.com/nvm-sh/nvm): `nvm install 22`.
-- **pnpm**, which comes with Node: run `corepack enable pnpm` once.
+- **pnpm 10**, which comes with Node: run `corepack enable pnpm` once. Corepack downloads pnpm from the
+  npm registry the first time; where it cannot (a proxy that re-signs TLS gives a certificate error),
+  install pnpm with `npm install -g pnpm@10` instead, or point `NODE_EXTRA_CA_CERTS` at the proxy's
+  certificate. The build uses any pnpm 10 it finds on `PATH` (or the one `PNPM` names) when corepack's
+  cannot start.
 - On Windows, a bash shell for the build script (Git Bash or WSL).
 
 ### Build from a clone (works today)

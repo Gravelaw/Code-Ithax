@@ -205,7 +205,9 @@ describe("notes", () => {
     expect(history.location.search).toContain("note=n1");
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     const card = await within(inspector).findByRole("article", { name: "Note by Ann" });
-    expect(card.textContent).toContain("Note n1\nmore lines");
+    // The body is Markdown: its line break is kept as one.
+    const body = card.querySelector(".cx-note-body p");
+    expect(body?.innerHTML).toBe("Note n1<br>more lines");
     expect(card.textContent).toContain("On Shape.area");
     await user.click(within(card).getByRole("button", { name: "Resolve" }));
     await waitFor(() => expect(seen.find((x) => x.method === "PATCH")?.body).toEqual({ status: "resolved" }));

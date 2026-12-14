@@ -394,6 +394,36 @@ describe("overview", () => {
     ]).toEqual(["c1", "file", "2000"]);
   });
 
+  it("says when the graph is wider than its pane, shades the side that goes on, and lets keys scroll it", async () => {
+    // jsdom lays nothing out: give every box the sizes of a wide graph in a narrow pane.
+    const sizes = { scrollWidth: 4096, clientWidth: 600 };
+    const saved = Object.keys(sizes).map(
+      (k) => [k, Object.getOwnPropertyDescriptor(HTMLElement.prototype, k)] as const,
+    );
+    for (const [k, v] of Object.entries(sizes))
+      Object.defineProperty(HTMLElement.prototype, k, { configurable: true, get: () => v });
+    try {
+      setup();
+      await screen.findByRole("button", { name: "app/api: 2 files, 9 symbols" });
+      const canvas = screen.getByRole("figure", { name: "Dependencies between folders" });
+      await waitFor(() => expect(screen.getByText(/wider than this pane: scroll sideways/)).toBeTruthy());
+      expect(canvas.classList.contains("cx-more-right")).toBe(true);
+      expect(canvas.classList.contains("cx-more-left")).toBe(false);
+      expect(canvas.tabIndex).toBe(0);
+      canvas.scrollLeft = 3496; // the end
+      act(() => {
+        canvas.dispatchEvent(new Event("scroll"));
+      });
+      await waitFor(() => expect(screen.getByText(/scroll back to the left/)).toBeTruthy());
+      expect(canvas.classList.contains("cx-more-right")).toBe(false);
+    } finally {
+      for (const [k, d] of saved) {
+        if (d) Object.defineProperty(HTMLElement.prototype, k, d);
+        else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[k];
+      }
+    }
+  });
+
   it("draws folders, lists the same dependencies as a table, and drills into a folder", async () => {
     const user = userEvent.setup();
     const requests = setup();

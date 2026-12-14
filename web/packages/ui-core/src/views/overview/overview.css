@@ -153,3 +153,22 @@
   margin-bottom: var(--space-1);
   overflow-wrap: anywhere;
 }
+/* The side of a scrolling drawing that goes on is shaded (ScrollCanvas). */
+.cx-overview-canvas.cx-more-right {
+  box-shadow: inset -14px 0 12px -12px var(--text-faint);
+}
+.cx-overview-canvas.cx-more-left {
+  box-shadow: inset 14px 0 12px -12px var(--text-faint);
+}
+.cx-overview-canvas.cx-more-left.cx-more-right {
+  box-shadow:
+    inset -14px 0 12px -12px var(--text-faint),
+    inset 14px 0 12px -12px var(--text-faint);
+}
+.cx-overview-canvas:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+.cx-canvas-more {
+  margin: 0 0 var(--space-2);
+}

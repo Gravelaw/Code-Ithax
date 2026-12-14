@@ -28,7 +28,8 @@ const edge = (name: string, path: string, kind: string, line: number | null, arg
   disputed: false,
   ...over,
 });
-// Ten callers, so the list shows CARDS_SHOWN and offers the rest.
+// Ten callers, so the list shows CARDS_SHOWN and offers the rest. Covered by reads /tests/for, not these
+// tests and covers edges.
 const CALLERS = [
   edge("checkout_view", "api/checkout.py", "calls", 44, "(cart.invoice, region=r)"),
   ...Array.from({ length: 9 }, (_, i) => edge(`job_${i}`, "jobs/rebill.py", "calls", 10 + i, "(inv)")),
@@ -131,8 +132,8 @@ function setup(path: string, opts: { isTest?: boolean; testsFound?: number } = {
             {
               items: [
                 {
-                  id: "t1",
-                  symbol_id: null,
+                  id: "pytest:tests/test_invoice.py::test_total",
+                  symbol_id: "py:tests/test_invoice.py:test_total",
                   framework: "pytest",
                   file: "tests/test_invoice.py",
                   line: 3,
@@ -144,7 +145,23 @@ function setup(path: string, opts: { isTest?: boolean; testsFound?: number } = {
                   last_message: null,
                   last_run_at: null,
                   link_confidence: "high",
-                  link_types: ["coverage"],
+                  link_types: ["coverage", "static"],
+                },
+                {
+                  id: "pytest:tests/test_receipt.py::test_receipt",
+                  symbol_id: "py:tests/test_receipt.py:test_receipt",
+                  framework: "pytest",
+                  file: "tests/test_receipt.py",
+                  line: 5,
+                  params: {},
+                  state: "runnable",
+                  collect_error: null,
+                  last_status: "passed",
+                  last_duration_ms: 1,
+                  last_message: null,
+                  last_run_at: null,
+                  link_confidence: "medium",
+                  link_types: ["static"],
                 },
               ],
             },
@@ -153,12 +170,12 @@ function setup(path: string, opts: { isTest?: boolean; testsFound?: number } = {
           return [
             200,
             {
-              test_id: "t1",
+              test_id: "pytest:tests/test_invoice.py::test_total",
               run_id: "r",
               measured: true,
               items: [
                 {
-                  symbol_id: url.searchParams.get("test") === "t1" ? ID : "",
+                  symbol_id: url.searchParams.get("test") === "pytest:tests/test_invoice.py::test_total" ? ID : "",
                   lines: [118, 119],
                   line_ratio: 1,
                   stale: false,
@@ -235,7 +252,12 @@ describe("Explorer zoom levels", () => {
     expect(within(calls).queryByText(/could not be followed/)).toBeNull();
     // A value read on two lines and a test linked twice get one card each.
     expect(within(level).getByRole("region", { name: "Reads · 1" })).toBeTruthy();
-    expect(within(level).getByRole("region", { name: "Covered by · 1" })).toBeTruthy();
+    // Covered by lists the tests the inspector's Tests tab lists (tutorial run: 0 beside Tests 2).
+    // The second test reaches it through its module, so no edge of its own leads here.
+    const covered = await within(level).findByRole("region", { name: "Covered by · 2" });
+    expect(within(covered).getByRole("button", { name: "test test_total in tests/test_invoice.py" })).toBeTruthy();
+    expect(within(covered).getByText("high · coverage")).toBeTruthy();
+    expect(within(covered).getByText("medium · parse tree")).toBeTruthy();
     expect(within(level).getByText("def compute_total(invoice, *, region)")).toBeTruthy();
     expect(within(level).getByText(/\? low: matched by name only/)).toBeTruthy();
     // A card click focuses that symbol.
@@ -404,7 +426,7 @@ describe("Explorer code view and inspector sections", () => {
     // Counts sit after the tab names, outside their accessible names.
     const tab = (name: string) => within(inspector).getByRole("tab", { name });
     expect(tab("Relations").textContent).toBe("Relations16");
-    await waitFor(() => expect(tab("Tests").textContent).toBe("Tests1"));
+    await waitFor(() => expect(tab("Tests").textContent).toBe("Tests2"));
     await waitFor(() => expect(tab("Notes").textContent).toBe("Notes2"));
     expect(within(inspector).getByRole("button", { name: /^More/ }).textContent).toBe("More ▾");
   });
