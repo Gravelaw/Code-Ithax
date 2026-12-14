@@ -84,3 +84,100 @@
   flex-wrap: wrap;
   gap: 0 var(--space-2);
 }
+/* Test map (TestMap.tsx): tests left, functions right, one line per link between rows of equal height. */
+.cx-tmap-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+.cx-tmap-legend {
+  margin: var(--space-2) 0;
+}
+.cx-tmap {
+  display: grid;
+  grid-template-columns: minmax(10rem, 1fr) minmax(4rem, 0.6fr) minmax(10rem, 1fr);
+  margin-top: var(--space-2);
+}
+.cx-tmap-col {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+.cx-tmap-col li {
+  height: 28px; /* ROW in TestMap.tsx */
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.cx-tmap-col:last-child li {
+  justify-content: flex-start;
+}
+.cx-tmap-col:first-child li {
+  justify-content: flex-end;
+}
+.cx-tmap-node {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  padding: 2px var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.cx-tmap-node:hover,
+.cx-tmap-lit .cx-tmap-node {
+  border-color: var(--line-control);
+  background: var(--surface);
+}
+.cx-tmap-node[aria-current="true"] {
+  border-color: var(--accent);
+}
+.cx-tmap-untested {
+  box-sizing: border-box;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+}
+.cx-tmap-lines {
+  width: 100%;
+  overflow: visible;
+}
+.cx-tmap-line {
+  fill: none;
+  stroke: var(--edge);
+  stroke-width: 1.25;
+}
+.cx-tmap-pass {
+  stroke: var(--pass);
+}
+.cx-tmap-fail {
+  stroke: var(--fail);
+}
+.cx-tmap-warn {
+  stroke: var(--warn);
+}
+.cx-tmap-medium {
+  stroke-opacity: 0.7;
+}
+.cx-tmap-low {
+  stroke-opacity: 0.6;
+  stroke-dasharray: 4 3;
+}
+.cx-tmap-hot .cx-tmap-line {
+  stroke-opacity: 0.15;
+}
+.cx-tmap-hot .cx-tmap-line.cx-tmap-on {
+  stroke-opacity: 1;
+  stroke-width: 2;
+}

@@ -202,6 +202,39 @@ function setup(
           items: head.offset === 0 ? [area] : [shapes],
         };
       }
+      if (url.pathname === "/api/v1/ws/w1/tests/map") {
+        const prefix = url.searchParams.get("prefix") ?? "";
+        if (prefix === "docs")
+          return { path_prefix: "docs", functions: 0, truncated: false, symbols: [], tests: [], links: [] };
+        const fn = (qualname: string, line: number) => ({
+          id: `py:app/area.py:${qualname}`,
+          name: qualname.split(".").at(-1),
+          qualname,
+          kind: qualname.includes(".") ? "method" : "function",
+          path: "app/area.py",
+          start_line: line,
+          end_line: line + 2,
+          lang: "py",
+          signature: null,
+          docstring: null,
+          parent_id: null,
+          is_test: false,
+        });
+        const [total, scale] = TESTS as [TestRow, TestRow];
+        return {
+          path_prefix: prefix,
+          functions: 4,
+          truncated: true,
+          symbols: [fn("area", 4), fn("Shape.scale", 9), fn("perimeter", 14)],
+          // The server lists test_scale first (file order); it sits lower, nearer the one function it tests.
+          tests: [scale, total],
+          links: [
+            { test_id: total.id, symbol_id: "py:app/area.py:area", confidence: "high", types: ["coverage", "static"] },
+            { test_id: total.id, symbol_id: "py:app/area.py:Shape.scale", confidence: "low", types: ["naming"] },
+            { test_id: scale.id, symbol_id: "py:app/area.py:Shape.scale", confidence: "medium", types: ["coverage"] },
+          ],
+        };
+      }
       if (url.pathname === "/api/v1/ws/w1/tests/gaps") {
         const prefix = url.searchParams.get("prefix") ?? "";
         if (prefix === "docs") return { path_prefix: "docs", functions: 0, tested: 0, total: 0, offset: 0, items: [] };
@@ -270,13 +303,14 @@ function setup(
     return new Response(JSON.stringify(json), { status: 200, headers: { "content-type": "application/json" } });
   }) as unknown as typeof globalThis.fetch;
   const history = createMemoryHistory({ initialEntries: [opts.path ?? "/tests"] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <App api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })} history={history} />
     </QueryClientProvider>,
   );
   const posts = (end: string) => seen.filter((s) => s.method === "POST" && s.url.pathname.endsWith(end));
-  return { seen, posts, history, trust };
+  return { seen, posts, history, trust, client };
 }
 
 afterEach(cleanup);
@@ -327,6 +361,7 @@ describe("Tests screen", () => {
       "Flaky 0",
       "Broken 1",
       "Not run 1",
+      "Map",
       "Coverage gaps",
       "Unreached lines",
     ]);
@@ -636,6 +671,96 @@ describe("Tests screen", () => {
     expect(lineRuns([9, 3, 4, 5, 5])).toBe("3-5, 9");
     expect(lineRuns([])).toBe("");
     expect(lineRuns([7])).toBe("7");
+  });
+
+  it("maps tests to the functions they test, lit on hover and recoloured live as results arrive", async () => {
+    const user = userEvent.setup();
+    const { seen, history, client } = setup();
+    await screen.findByRole("region", { name: "tests/test_area.py" });
+    await user.click(screen.getByRole("radio", { name: "Map" }));
+    const map = await screen.findByRole("region", { name: "Test map" });
+    expect(screen.queryByRole("region", { name: "tests/test_area.py" })).toBeNull();
+    expect(
+      (await within(map).findByText(/3 of 4 functions in the project · 2 linked tests · 1 untested/)).textContent,
+    ).toContain("showing the first ones");
+    const names = (list: string) =>
+      within(within(map).getByRole("list", { name: list }))
+        .getAllByRole("button")
+        .map((b) => b.textContent);
+    // Tests sit by the mean row of what they test: test_total (rows 0 and 1) above test_scale (row 1).
+    expect(names("Tests")).toEqual(["test_total, Passed", "TestShape::test_scale[2], Failed"]);
+    expect(names("Functions")).toEqual(["area", "Shape.scale", "perimeter no test"]);
+    const lines = () => [...map.querySelectorAll("path")].map((p) => p.getAttribute("class"));
+    expect(lines()).toEqual([
+      "cx-tmap-line cx-tmap-pass cx-tmap-high",
+      "cx-tmap-line cx-tmap-pass cx-tmap-low",
+      "cx-tmap-line cx-tmap-fail cx-tmap-medium",
+    ]);
+    // A function takes its worst test's result: Shape.scale has a failing test.
+    const dot = (name: string) =>
+      within(map).getByRole("button", { name }).querySelector("span")?.getAttribute("class");
+    expect(dot("area")).toBe("cx-dot cx-dot-pass");
+    expect(dot("Shape.scale")).toBe("cx-dot cx-dot-fail");
+    expect(dot("perimeter no test")).toBe("cx-tmap-untested");
+    // Hovering a function lights its lines and the tests at their other ends.
+    await user.hover(within(map).getByRole("button", { name: "area" }));
+    expect(lines().map((c) => c?.includes("cx-tmap-on"))).toEqual([true, false, false]);
+    expect(within(map).getByRole("button", { name: "test_total, Passed" }).closest("li")?.className).toBe(
+      "cx-tmap-lit",
+    );
+    expect(
+      within(map)
+        .getByRole("button", { name: /test_scale/ })
+        .closest("li")?.className,
+    ).toBe("");
+    await user.unhover(within(map).getByRole("button", { name: "area" }));
+    // A result arriving during a run recolours the test, its lines and its functions at once.
+    act(() =>
+      applyEvent(client, {
+        type: "tests.result",
+        workspace: "w1",
+        data: { run_id: "j9", test_id: "pytest:tests/test_area.py::test_total", status: "failed", duration_ms: 5 },
+      } as never),
+    );
+    expect(await within(map).findByRole("button", { name: "test_total, Failed" })).toBeTruthy();
+    expect(lines()[0]).toBe("cx-tmap-line cx-tmap-fail cx-tmap-high");
+    expect(dot("area")).toBe("cx-dot cx-dot-fail");
+    // The same links as a table.
+    await user.click(within(map).getByRole("button", { name: "Show as table" }));
+    expect(
+      within(map)
+        .getAllByRole("row")
+        .map((r) => r.textContent),
+    ).toEqual([
+      "TestResultFunctionLinked byConfidence",
+      "test_totalFailedareacoverage, a callhigh",
+      "test_totalFailedShape.scaleits namelow",
+      "TestShape::test_scale[2]FailedShape.scalecoveragemedium",
+    ]);
+    await user.click(within(map).getByRole("button", { name: "Show as table" }));
+    // A test opens in the inspector; a function on the Explorer.
+    await user.click(within(map).getByRole("button", { name: /test_scale/ }));
+    await waitFor(() => expect(history.location.search).toContain("test_scale"));
+    expect(
+      within(map)
+        .getByRole("button", { name: /test_scale/ })
+        .getAttribute("aria-current"),
+    ).toBe("true");
+    // A folder narrows the map once applied with Enter.
+    await user.type(within(map).getByRole("searchbox", { name: "Folder or file" }), "docs{Enter}");
+    expect(await within(map).findByText("No functions under docs.")).toBeTruthy();
+    expect(
+      seen
+        .filter((x) => x.url.pathname.endsWith("/tests/map"))
+        .at(-1)
+        ?.url.searchParams.get("prefix"),
+    ).toBe("docs");
+    const field = within(map).getByRole("searchbox", { name: "Folder or file" });
+    await user.click(field);
+    await user.keyboard("{Escape}");
+    await user.click(await within(map).findByRole("button", { name: "area" }));
+    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
+    expect(history.location.search).toContain("area");
   });
 
   it("lists coverage gaps with the tested share, under a folder, page by page", async () => {

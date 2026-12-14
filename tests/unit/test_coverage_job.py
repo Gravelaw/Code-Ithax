@@ -893,3 +893,50 @@ async def test_flaky_tests_run_history_and_grouped_test_stats(
     assert after["runs"][0]["status"] == "error" and after["runs"][0]["code_rev"] is None
     assert after["runs"][1]["status"] == "passed" and after["flaky"] is False
     assert services.test_summary(wid)["tests"]["flaky"] == 1  # test_flip only
+
+
+async def test_the_test_map_pairs_code_under_a_path_with_its_tests(project: Path, services: Services) -> None:
+    """Test map (TEST-02, TEST-03): the functions under a path on one side, their tests on the other, links
+    with confidence and type between; untested functions are kept with no link."""
+    import httpx
+
+    from codeithax.api.app import create_app
+
+    (project / "util.py").write_text("def unused():\n    return 0\n")
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+
+    whole = services.test_map(wid)
+    assert [s["id"] for s in whole["symbols"]] == [
+        "py:calc.py:add", "py:calc.py:Box.size", "js:twice.js:twice", "py:util.py:unused",
+    ]  # fmt: skip
+    assert whole["functions"] == 4 and whole["truncated"] is False
+    tests = [t["id"] for t in whole["tests"]]
+    assert tests == ["pytest:test_calc.py::test_add", "pytest:test_calc.py::test_box"]  # linked ones only
+    pairs = {(lk["test_id"], lk["symbol_id"]) for lk in whole["links"]}
+    assert ("pytest:test_calc.py::test_add", "py:calc.py:add") in pairs
+    assert ("pytest:test_calc.py::test_box", "py:calc.py:Box.size") in pairs
+    assert not {p for p in pairs if p[1] in ("py:util.py:unused", "js:twice.js:twice")}  # untested: no link
+    assert all(lk["confidence"] in ("high", "medium", "low") and lk["types"] for lk in whole["links"])
+
+    # A path narrows the code side, and the tests follow it; a limit cuts symbols and says so.
+    one = services.test_map(wid, "util.py")
+    assert [s["id"] for s in one["symbols"]] == ["py:util.py:unused"] and one["tests"] == [] == one["links"]
+    cut = services.test_map(wid, "calc.py", limit=1)
+    assert [s["id"] for s in cut["symbols"]] == ["py:calc.py:add"] and cut["truncated"] is True
+    assert {lk["symbol_id"] for lk in cut["links"]} == {"py:calc.py:add"}
+    with pytest.raises(CodeIthaxError) as e:
+        services.test_map(wid, limit=0)
+    assert e.value.code == "bad_request"
+
+    # The same over REST.
+    port, token = 47130, "t" * 40
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(services, token, port)),
+        base_url=f"http://127.0.0.1:{port}",
+        headers={"Authorization": f"Bearer {token}"},
+    ) as client:
+        got = (await client.get(f"/api/v1/ws/{wid}/tests/map", params={"prefix": "calc.py"})).json()
+    assert [s["id"] for s in got["symbols"]] == ["py:calc.py:add", "py:calc.py:Box.size"]
+    assert len(got["tests"]) == 2 and got["path_prefix"] == "calc.py"

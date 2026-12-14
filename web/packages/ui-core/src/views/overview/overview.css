@@ -136,10 +136,6 @@
   margin: 0;
 }
 /* Start here: the README's reading order, above the inspector's hint. */
-/* The last folder's reading order, shown while the next folder's loads. */
-.cx-start-stale {
-  opacity: 0.6;
-}
 .cx-start-here {
   margin-bottom: var(--space-4);
 }

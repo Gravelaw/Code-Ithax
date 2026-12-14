@@ -27,13 +27,15 @@ export function StartHere({ ws, folder, onFolder }: { ws: string; folder: string
   if (steps.length === 0) return null;
   return (
     <section
-      className={q.isPlaceholderData ? "cx-start-here cx-start-stale" : "cx-start-here"}
+      className="cx-start-here"
       aria-labelledby="cx-start-here-title"
       aria-busy={q.isPlaceholderData || undefined}
     >
       <h2 id="cx-start-here-title" className="cx-start-title">
         Start here
       </h2>
+      {/* Said in words, not by dimming, so the text keeps its contrast (WCAG 1.4.3). */}
+      {q.isPlaceholderData && <p className="cx-faint">Loading this folder's reading order; this is the last one.</p>}
       <p className="cx-faint">
         The reading order <span className="cx-mono">{q.data?.doc_path}</span> gives
         {q.data?.truncated ? ", its first 100 links" : ""}:

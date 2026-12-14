@@ -308,6 +308,22 @@ class CoverageGapsOut(BaseModel):
     items: list[SymbolOut]
 
 
+class TestMapLinkOut(BaseModel):
+    test_id: str
+    symbol_id: str
+    confidence: Literal["high", "medium", "low"]
+    types: list[Literal["static", "naming", "coverage"]]
+
+
+class TestMapOut(BaseModel):
+    path_prefix: str
+    functions: int  # functions and methods of application code under the prefix
+    truncated: bool  # more symbols, or more tests linked to them, than the limit
+    symbols: list[SymbolOut]
+    tests: list[TestFields]
+    links: list[TestMapLinkOut]
+
+
 class TestCountsOut(BaseModel):
     passed: int
     failed: int

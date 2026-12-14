@@ -22,8 +22,15 @@ function setup(opts: { clustersFail?: boolean; marks?: boolean; busy?: boolean; 
     symbols: 9,
     members: ["app/api/routes.py", "lib/shapes.py"],
   };
+  const workspaces = [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
+  // A second workspace answers as the first, but its reading order waits until the test lets it go.
+  let letGo = () => {};
+  const held = new Promise<void>((r) => {
+    letGo = r;
+  });
   const fetch = (async (req: Request) => {
-    const url = new URL(req.url);
+    if (req.url.includes("/ws/w2/start-here")) await held;
+    const url = new URL(req.url.replace("/ws/w2/", "/ws/w1/"));
     requests.push(url);
     if (url.pathname === "/api/v1/ws/w1/clusters/c1" && req.method === "PATCH") {
       const p = (await req.json()) as { name?: string; pinned?: boolean };
@@ -42,7 +49,7 @@ function setup(opts: { clustersFail?: boolean; marks?: boolean; busy?: boolean; 
     const n = (id: string) => ({ id, files: 2, symbols: 9, external_in: 0, external_out: 0 });
     const body = (() => {
       if (url.pathname === "/api/v1/hello") return { version: "0.1.0" };
-      if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
+      if (url.pathname === "/api/v1/ws") return workspaces;
       if (url.pathname === "/api/v1/ws/w1/clusters/c1") return c1;
       // The project's README links a file and a folder in its reading order; app/api's links one file;
       // app/core has none.
@@ -209,15 +216,16 @@ function setup(opts: { clustersFail?: boolean; marks?: boolean; busy?: boolean; 
       });
     return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
   }) as unknown as typeof globalThis.fetch;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <App
         api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })}
         history={createMemoryHistory({ initialEntries: [opts.at ?? "/overview"] })}
       />
     </QueryClientProvider>,
   );
-  return Object.assign(requests, { patches });
+  return Object.assign(requests, { patches, workspaces, client, letGo });
 }
 
 afterEach(cleanup);
@@ -336,13 +344,26 @@ describe("overview", () => {
       // The last folder's reading order, while it stands in for the next, says it is loading.
       if (document.querySelector('.cx-start-here[aria-busy="true"]')) busy = true;
     });
-    watch.observe(document.body, { childList: true, subtree: true });
+    watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-busy"] });
     await user.click(screen.getByRole("button", { name: "app/api 2 files · 9 symbols" }));
     await waitFor(() => expect(screen.getByText("app/api/README.md")).toBeTruthy());
     watch.disconnect();
     expect(dropped).toBe(false);
     expect(busy).toBe(true);
     expect(screen.getByRole("region", { name: "Start here" }).getAttribute("aria-busy")).toBeNull();
+  });
+
+  it("never shows another workspace's reading order while the next one's loads", async () => {
+    const { workspaces, client, letGo } = setup();
+    await within(await screen.findByRole("complementary", { name: "Inspector" })).findByRole("region", {
+      name: "Start here",
+    });
+    workspaces.splice(0, 1, { id: "w2", name: "other", root: "/o", watch: "off" });
+    await client.invalidateQueries({ queryKey: ["workspaces"] });
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Start here" })).toBeNull());
+    letGo();
+    // w2 answers as w1 does: its own reading order shows once it has loaded.
+    expect(await screen.findByRole("region", { name: "Start here" })).toBeTruthy();
   });
 
   it("redraws only the lines a hover changes, not every box (NFR-04)", async () => {

@@ -64,7 +64,8 @@ combined graph and code view in the browser app (ADPT-06, #97).
    in both colour schemes and a keyboard pass; the Overview and Project-level box names fixed; left:
    screen reader runs by a person, 400% zoom and reflow, the Phase 5 panels; see
    `docs/reviews/accessibility-2026-12.md`).
-5. Phase 2 and 3 web leftovers: the Test map graph mode, live test results on the graph.
+5. Phase 2 and 3 web leftovers: the Test map graph mode, live test results on the graph (done, #329: the
+   Tests screen's Map view, `GET /tests/map`, recoloured as each `tests.result` event arrives).
 6. Phase 5: VS Code panels from ui-core (graph, call tree, test map, stats, the graph and code view)
    that follow the cursor, with a Run block command; test-to-code links in the Testing view; the
    JupyterLab frontend (side panel, cell toolbar, note markers, ui-core panels); remote setups (SSH,
@@ -530,9 +531,9 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] GoogleTest, Catch2 and CTest adapters with LLVM per-test coverage; gcov fallback
 
-- [ ] *In progress.* Tests screen (list by file, find and run, live results), inspector Tests tab, Test map graph mode, coverage gaps view. Open: the Test map graph mode
+- [x] Tests screen (list by file, find and run, live results), inspector Tests tab, Test map graph mode (the Tests screen's Map view), coverage gaps view
 
-- [ ] *In progress.* Live results on the graph (web); run history and flaky test detection (ADR-40). Open: live results on the graph
+- [x] Live results on the graph (web: the Test map recolours its tests, lines and functions as each result arrives); run history and flaky test detection (ADR-40)
 
 - [x] MCP tools: get_tests_for, get_code_for_test, coverage_gaps, run_tests, job_status, with approval policy (ADR-37; the UI approvals prompt: Agent requests in the shell)
 
