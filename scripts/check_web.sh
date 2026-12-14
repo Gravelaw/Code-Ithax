@@ -27,3 +27,4 @@ pnpm test
 pnpm --filter @codeithax/app build
 pnpm --filter @codeithax/vscode build
 pnpm --filter @codeithax/jupyterlab build
+pnpm --filter @codeithax/jupyterlab-extension build

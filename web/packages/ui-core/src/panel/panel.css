@@ -55,13 +55,14 @@ body,
     grid-template-rows: auto minmax(0, 1fr) auto;
     grid-template-areas: "side" "main" "inspector";
   }
+  /* Most of a narrow, tall panel (a JupyterLab side panel) goes to the graph. */
   .cx-panel-body .cx-side {
-    max-height: 30vh;
+    max-height: 22vh;
     overflow: auto;
     border-bottom: 1px solid var(--soft);
   }
   .cx-panel-body .cx-inspector {
-    max-height: 45vh;
+    max-height: 33vh;
     border-left: 0;
     border-top: 1px solid var(--soft);
   }

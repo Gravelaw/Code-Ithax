@@ -14,7 +14,7 @@ import json
 import re
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qsl, unquote, urlencode
+from urllib.parse import parse_qsl, quote, unquote, urlencode
 
 from jupyter_server.auth.decorator import authorized
 from jupyter_server.base.handlers import APIHandler, AuthenticatedFileHandler, JupyterHandler
@@ -138,15 +138,32 @@ class HelloHandler(_Base):
 
 
 class WorkspaceHandler(_Base):
-    """Opens Jupyter's root folder as a Code-Ithax workspace (``POST /api/v1/ws``) and returns it."""
+    """Opens Jupyter's root folder as a Code-Ithax workspace (``POST /api/v1/ws``) and returns it. The
+    first time this Jupyter server opens it, an index pass is started too, as the VS Code extension does
+    for a folder (indexing parses files and runs no project code); the server's watcher keeps it fresh."""
 
     @web.authenticated
     @authorized
     async def post(self) -> None:
         body = json.dumps({"root": str(self.settings["codeithax_root"])}).encode()
         response = await self.call("POST", "/api/v1/ws", body, "application/json")
-        if response is not None:
-            self.answer(response)
+        if response is None:
+            return
+        if response.code == 200:
+            await self._index_once(json.loads(response.body).get("id"))
+        self.answer(response)
+
+    async def _index_once(self, wid: object) -> None:
+        indexed: set[str] = self.settings.setdefault("codeithax_indexed", set())
+        if not isinstance(wid, str) or wid in indexed:
+            return
+        try:
+            server = await self.connection.get()
+        except NotConnected:
+            return
+        started = await _fetch(server, "POST", f"/api/v1/ws/{quote(wid, safe='')}/index", b"", None)
+        if isinstance(started, HTTPResponse) and started.code == 200:
+            indexed.add(wid)
 
     def answer(self, response: HTTPResponse) -> None:
         self.set_status(response.code)
@@ -256,6 +273,9 @@ class PanelHandler(JupyterHandler):
             self.set_status(503)
             self.finish("Code-Ithax's panel was not built: run `pnpm --filter @codeithax/jupyterlab build` in web/.")
             return
+        # Reading the token sets Jupyter's `_xsrf` cookie, which the page's writes send back; a page opened
+        # on its own (no JupyterLab page before it) would otherwise have none.
+        _ = self.xsrf_token
         static = url_path_join(self.base_url, "codeithax", "static")
         self.set_header("Content-Type", "text/html; charset=utf-8")
         self.finish(

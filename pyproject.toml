@@ -51,6 +51,8 @@ dev = [
   "coverage>=7.6",
   "codeithax-jupyter",
   "pytest-jupyter[server]>=0.10",
+  # Builds the JupyterLab extension (web/packages/jupyterlab-extension: `jupyter labextension build`).
+  "jupyterlab>=4.5.11,<4.6",
   "mkdocs>=1.6,<2",
   "mkdocs-material>=9.7.5,<10",
 ]

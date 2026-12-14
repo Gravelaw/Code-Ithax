@@ -13,5 +13,11 @@ def _jupyter_server_extension_points() -> list[dict[str, str]]:
     return [{"module": "codeithax_jupyter"}]
 
 
+def _jupyter_labextension_paths() -> list[dict[str, str]]:
+    """The JupyterLab extension, built into the package (for `jupyter labextension develop`); the wheel
+    also installs it under ``share/jupyter/labextensions``."""
+    return [{"src": "labextension", "dest": "@codeithax/jupyterlab-extension"}]
+
+
 def _load_jupyter_server_extension(server_app: Any) -> None:
     setup_handlers(server_app)

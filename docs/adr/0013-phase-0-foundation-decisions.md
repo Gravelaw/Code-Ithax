@@ -2541,6 +2541,22 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   server directly. Without the events WebSocket the page reads again on its own actions only. The
   JupyterLab extension that frames the page (side panel following the active cell, cell toolbar) comes
   next.
+- Addendum 3 (the JupyterLab extension): `web/packages/jupyterlab-extension` (built with
+  `@jupyterlab/builder` 4.5 into the package's `labextension/`, shipped as a prebuilt extension under
+  `share/jupyter/labextensions`, so no JupyterLab rebuild) frames `/codeithax/panel` three ways: a right
+  side panel whose graph follows the active code cell 300 ms after it rests, "Show in graph" on each
+  code cell's toolbar (and the palette), which opens one main-area graph beside the notebook and moves
+  it after, and a marker in the prompt of each code cell with open notes, which opens its Notes tab. A
+  cell's symbol is the outline's `cell[<nbformat id>]`, else the code cell at the same place (older
+  notebooks name cells by a fingerprint). The side panel loads when first shown, so JupyterLab alone never
+  starts the server. The frames allow scripts and same-origin (the page signs in with Jupyter's cookie and
+  reads JupyterLab's theme), so the sandbox does not confine them: they hold only this package's page.
+  The extension's own reads (the workspace, a notebook's outline and notes) go through the same routes
+  with JupyterLab's `ServerConnection`. `POST /codeithax/workspace` now starts an index pass the first
+  time a Jupyter server opens the folder, as the VS Code extension does (indexing runs no project code;
+  the server's watcher keeps it fresh), so a notebook has symbols to follow. Rules out: a JupyterLab
+  rebuild on install, and a JupyterLab that starts Code-Ithax before the person opens one of its views.
+  Notebook 7 loads the same prebuilt extension; its right panel holds the side panel.
 
 ## ADR-66 A C++ block that calls other files links against the project's built objects
 

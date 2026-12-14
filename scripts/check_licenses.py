@@ -21,6 +21,11 @@ EXCEPTIONS = {
 NPM_EXCEPTIONS = {
     "@fontsource/inter": "OFL-1.1 font, bundled unmodified so the UI makes no font request (NFR-09)",
     "@fontsource/jetbrains-mono": "OFL-1.1 font, bundled unmodified so the UI makes no font request (NFR-09)",
+    # Reached only through the @jupyterlab/* packages the JupyterLab extension builds against: JupyterLab
+    # provides those at run time, so the prebuilt extension bundles none of them (its
+    # third-party-licenses.json lists css-loader and style-loader only; ADR-65 addendum 3).
+    "elkjs": "EPL-2.0, a mermaid dependency of JupyterLab's own packages; not shipped by Code-Ithax",
+    "khroma": "MIT in its license file (no licence field in package.json); a mermaid dependency of JupyterLab",
 }
 WEB = Path(__file__).resolve().parents[1] / "web"
 
