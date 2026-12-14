@@ -13,7 +13,7 @@ import { listen } from "./live.ts";
 import { flatten, LIVE_EVENTS, noteAuthor, noteLabel, noteLine, symbolAt } from "./notes.ts";
 import { Panels } from "./panel.ts";
 import { makeStarter, serverEnv } from "./starter.ts";
-import { outcome, type Test, testLabel, testsByFile } from "./testing.ts";
+import { outcome, type Test, testCovers, testLabel, testsByFile } from "./testing.ts";
 
 type Where = { folder: vscode.WorkspaceFolder; path: string };
 type SymbolLens = vscode.CodeLens & { symbolId?: string; slot?: number; where?: Where };
@@ -545,6 +545,7 @@ export function activate(context: vscode.ExtensionContext): void {
             list.map((test) => {
               const item = controller.createTestItem(`${ws}\u0000${test.id}`, testLabel(test), uri);
               if (test.line) item.range = new vscode.Range(test.line - 1, 0, test.line - 1, 0);
+              item.description = testCovers(test);
               known.set(item.id, { ws, test, item });
               return item;
             }),
@@ -565,6 +566,46 @@ export function activate(context: vscode.ExtensionContext): void {
     }
     controller.items.replace([...roots.values()]);
   }
+  /** Show tested code, from a test's menu in the Testing view: the code the server links the test to
+   * (`GET /tests/links`), opened in the editor panel; with more than one, the user picks one. */
+  async function showTestedCode(item?: vscode.TestItem): Promise<void> {
+    const k = item && known.get(item.id);
+    if (!k) {
+      void vscode.window.showInformationMessage("Code-Ithax: pick a test, not a file or folder.");
+      return;
+    }
+    const linked = await ask(
+      async (client) =>
+        (
+          await client.GET("/api/v1/ws/{ws}/tests/links", {
+            params: { path: { ws: k.ws }, query: { test: k.test.id } },
+          })
+        ).data?.items ?? [],
+    );
+    if (!linked) return;
+    if (!linked.length) {
+      void vscode.window.showInformationMessage(
+        `Code-Ithax: no code is linked to ${testLabel(k.test)} yet. Measure its coverage to link it by what it runs.`,
+      );
+      return;
+    }
+    const picked =
+      linked.length === 1
+        ? linked[0]
+        : (
+            await vscode.window.showQuickPick(
+              linked.map((s) => ({
+                label: s.qualname,
+                description: `${s.path}:${s.start_line}`,
+                detail: `${s.link_confidence} confidence, linked by ${s.link_types.join(", ")}`,
+                symbol: s,
+              })),
+              { placeHolder: `Code tested by ${testLabel(k.test)}` },
+            )
+          )?.symbol;
+    if (picked) panels.show({ ws: k.ws, to: symbolPage("graph", picked.id) });
+  }
+
   controller.resolveHandler = async (item) => {
     if (!item) await loadTests(false);
   };
@@ -694,6 +735,7 @@ export function activate(context: vscode.ExtensionContext): void {
     ),
     vscode.commands.registerCommand("codeithax.runTests", runTests),
     vscode.commands.registerCommand("codeithax.panel.open", openPanel),
+    vscode.commands.registerCommand("codeithax.tests.showCode", showTestedCode),
     vscode.window.onDidChangeTextEditorSelection(followCursor),
     panels,
     { dispose: () => clearTimeout(followTimer) },

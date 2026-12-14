@@ -109,6 +109,7 @@ export const TestRunProfileKind = { Run: 1, Debug: 2, Coverage: 3 };
 /** A Testing view item: its id, label, file, line and children. */
 export class FakeTestItem {
   range?: Range;
+  description?: string;
   readonly children = new FakeItems();
   constructor(
     readonly id: string,
@@ -220,7 +221,12 @@ export const fake = {
   configChanged: null as null | ((section: string) => void),
   panels: [] as FakePanel[],
   selected: null as null | (() => void),
+  /** Each quick pick shown (its items' labels and placeholder) and the index the fake user picks. */
+  quickPicks: [] as { labels: string[]; placeHolder?: string }[],
+  pickAt: 0 as number | undefined,
   reset(): void {
+    this.quickPicks = [];
+    this.pickAt = 0;
     this.panels = [];
     this.selected = null;
     this.folders = [];
@@ -350,6 +356,10 @@ export const window = {
     name: ["failing", "passing", "notRun", "notes", "unreached"][fake.decorationTypes++] ?? "other",
     dispose() {},
   }),
+  showQuickPick: async <T extends { label: string }>(items: T[], options?: { placeHolder?: string }) => {
+    fake.quickPicks.push({ labels: items.map((i) => i.label), placeHolder: options?.placeHolder });
+    return fake.pickAt === undefined ? undefined : items[fake.pickAt];
+  },
   showInformationMessage: async (message: string) => {
     fake.infos.push(message);
   },

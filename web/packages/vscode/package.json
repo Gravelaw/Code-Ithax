@@ -71,6 +71,11 @@
         "category": "Code-Ithax"
       },
       {
+        "command": "codeithax.tests.showCode",
+        "title": "Show tested code",
+        "category": "Code-Ithax"
+      },
+      {
         "command": "codeithax.notes.add",
         "title": "Add note",
         "category": "Code-Ithax",
@@ -203,6 +208,10 @@
         {
           "command": "codeithax.notes.delete",
           "when": "false"
+        },
+        {
+          "command": "codeithax.tests.showCode",
+          "when": "false"
         }
       ],
       "comments/commentThread/context": [
@@ -246,6 +255,13 @@
           "command": "codeithax.notes.save",
           "group": "inline@2",
           "when": "commentController == codeithax-notes && comment == note"
+        }
+      ],
+      "testing/item/context": [
+        {
+          "command": "codeithax.tests.showCode",
+          "when": "controllerId == codeithax",
+          "group": "codeithax@0"
         }
       ]
     },
