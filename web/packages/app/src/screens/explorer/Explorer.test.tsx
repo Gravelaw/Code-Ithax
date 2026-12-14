@@ -1788,6 +1788,16 @@ describe("focus graph", () => {
     expect(within(graph).getByRole("button", { name: "method stop in main.py" })).toBeTruthy();
   });
 
+  it("opens in the view a ?view= link asks for, until the person picks another", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file&view=split");
+    expect(await screen.findByRole("figure", { name: /Focus graph/ })).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "Where it is used" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Split" }).getAttribute("aria-checked")).toBe("true");
+    await user.click(screen.getByRole("radio", { name: "Graph" }));
+    expect(screen.queryByRole("region", { name: "Where it is used" })).toBeNull();
+  });
+
   it("shows each use as code in Split and Code views, loads more on request, and hides it in Graph", async () => {
     const user = userEvent.setup();
     const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file");

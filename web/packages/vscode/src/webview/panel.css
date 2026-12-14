@@ -46,6 +46,29 @@ body,
     --inspector-width: 280px;
   }
 }
+/* A tab too narrow for three columns stacks them, as the browser app does on a narrow window: the
+   files, then the graph and code, then the inspector, which keeps under half the height. */
+@media (max-width: 720px) {
+  .cx-panel-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: "side" "main" "inspector";
+  }
+  .cx-panel-body .cx-side {
+    max-height: 30vh;
+    overflow: auto;
+    border-bottom: 1px solid var(--soft);
+  }
+  .cx-panel-body .cx-inspector {
+    max-height: 45vh;
+    border-left: 0;
+    border-top: 1px solid var(--soft);
+  }
+  .cx-panel-body .cx-inspector-edge,
+  .cx-panel-body .cx-inspector-widen {
+    display: none;
+  }
+}
 .cx-panel-bar .cx-segmented {
   margin: 0;
 }

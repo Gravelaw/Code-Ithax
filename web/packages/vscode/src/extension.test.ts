@@ -428,7 +428,7 @@ describe("the extension", () => {
     const panel = fake.panels[0] as FakePanel;
     expect(panel.viewType).toBe("codeithax.panel");
     expect(panel.options.localResourceRoots).toEqual([Uri.file("/ext/dist")]);
-    expect(panel.webview.html).toContain('data-ws="w1" data-to="/explorer?symbol=f"');
+    expect(panel.webview.html).toContain('data-ws="w1" data-to="/explorer?symbol=f&amp;view=split"');
     expect(panel.webview.html).toContain("connect-src 'none'");
     expect(panel.webview.html).toContain('src="file:/ext/dist/webview.js"');
     // The page asks the API by message; the extension adds the token, and anything but the API is refused.
@@ -577,7 +577,7 @@ describe("the extension", () => {
     await show(f);
     expect(fake.quickPicks).toEqual([{ labels: ["pkg.m.f", "pkg.m.g"], placeHolder: "Code tested by test_f" }]);
     const panel = fake.panels[0] as FakePanel;
-    expect(panel.webview.html).toContain('data-ws="w1" data-to="/explorer?symbol=g"');
+    expect(panel.webview.html).toContain('data-ws="w1" data-to="/explorer?symbol=g&amp;view=split"');
     // Dismissing the pick opens nothing; a test with no link, or a file, says why.
     fake.pickAt = undefined;
     panel.post({ kind: "ready" });

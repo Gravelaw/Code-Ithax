@@ -68,7 +68,7 @@ combined graph and code view in the browser app (ADPT-06, #97).
 5. Phase 2 and 3 web leftovers: the Test map graph mode, live test results on the graph (done, #329: the
    Tests screen's Map view, `GET /tests/map`, recoloured as each `tests.result` event arrives).
 6. Phase 5: VS Code panels from ui-core (graph, call tree, test map, stats, the graph and code view)
-   that follow the cursor (the editor panel done, #336), with a Run block command (done, #337); test-to-code links in the Testing view (done, #337); the
+   that follow the cursor (done, #336, #339, the graph and code view as the panel's graph), with a Run block command (done, #337); test-to-code links in the Testing view (done, #337); the
    JupyterLab frontend (side panel, cell toolbar, note markers, ui-core panels); remote setups (SSH,
    WSL, containers, Codespaces) checked end to end; the extensions' end-to-end tests.
 7. Waiting on the owner: merging PR 320 and setting Pages to GitHub Actions; pre-release builds on the
@@ -526,7 +526,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] Line counts per file (code, comment, blank); Project Stats screen with language share, size by folder and symbol counts (#30, #48)
 
-- [ ] *In progress.* Adopted features, part 1 (clean-room): combined graph and code view (browser app, #97), module clusters for the overview (ADR-43, ADR-47), bookmarks and custom node labels, colours and tooltips (ADR-48). Open: the graph and code view (in ui-core now) in VS Code and JupyterLab, with those hosts (Phase 5)
+- [ ] *In progress.* Adopted features, part 1 (clean-room): combined graph and code view (browser app, #97), module clusters for the overview (ADR-43, ADR-47), bookmarks and custom node labels, colours and tooltips (ADR-48). Open: the graph and code view in JupyterLab (Phase 5; in the VS Code panel since #339)
 
 ### Phase 2: Tests and test map
 
@@ -597,7 +597,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] VS Code Testing view integration; notes as comment threads (Testing view: ADR-60 addendum 2; notes: addendum 3; test-to-code links: addendum 5)
 
-- [ ] *In progress.* VS Code panels with ui-core (graph, call tree, test map, stats, and the graph and code view of ADPT-06, all in ui-core) that follow the cursor. Done: the editor panel with the graph, Tests and the Test map, and Stats, fed by message through the extension host and following the cursor (ADR-60 addendum 5). Open: the graph and code view as a panel layout
+- [x] VS Code panels with ui-core (graph, call tree, test map, stats, and the graph and code view of ADPT-06, all in ui-core) that follow the cursor: the editor panel with the graph as Split beside the code of each use, Tests and the Test map, and Stats, fed by message through the extension host and following the cursor (ADR-60 addendum 5)
 
 - [ ] *In progress.* VS Code MCP server registration; remote setups (SSH, WSL, containers, Codespaces) (MCP: ADR-60 addendum 2; the extension runs on the workspace side, ADR-60). Open: remote setups checked end to end
 

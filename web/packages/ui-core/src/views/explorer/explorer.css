@@ -433,7 +433,9 @@ textarea.cx-input {
   gap: var(--space-4);
   align-items: start;
 }
-@media (max-width: 1200px) {
+/* Side by side only while the main pane itself is wide enough, so it works in a browser window and in a
+   narrower editor panel alike. */
+@container cx-main (max-width: 760px) {
   .cx-graph-code {
     grid-template-columns: minmax(0, 1fr);
   }

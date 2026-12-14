@@ -1,8 +1,8 @@
 import { Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 
-/** The screens a panel offers (VSC-06): the graph with its call tree and inspector, the tests with the
- * Test map, and the project's stats. */
+/** The screens a panel offers (VSC-06): the graph with its call tree and inspector, beside the code of each
+ * use (Split, ADPT-06), the tests with the Test map, and the project's stats. */
 export const SCREENS = [
   ["/explorer", "Graph"],
   ["/tests", "Tests"],
@@ -25,7 +25,8 @@ export function PanelRoot({ following, onFollow }: { following: boolean; onFollo
           selectedKeys={current ? [current] : []}
           onSelectionChange={(keys) => {
             const to = [...keys][0];
-            if (typeof to === "string") void navigate({ to });
+            if (to === "/explorer") void navigate({ to, search: { view: "split" } });
+            else if (typeof to === "string") void navigate({ to });
           }}
         >
           {SCREENS.map(([path, label]) => (

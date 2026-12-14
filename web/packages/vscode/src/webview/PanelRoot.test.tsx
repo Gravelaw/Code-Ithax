@@ -47,6 +47,10 @@ describe("the panel's root", () => {
     expect(screen.getByRole("radio", { name: "Stats" }).getAttribute("aria-checked")).toBe("true");
     await user.click(screen.getByRole("radio", { name: "Tests" }));
     expect(router.state.location.pathname).toBe("/tests");
+    // Graph opens beside the code of each use (Split).
+    await user.click(screen.getByRole("radio", { name: "Graph" }));
+    expect([router.state.location.pathname, router.state.location.search]).toEqual(["/explorer", { view: "split" }]);
+    await user.click(screen.getByRole("radio", { name: "Tests" }));
     const follow = screen.getByRole("button", { name: "Follow cursor" });
     expect(follow.getAttribute("aria-pressed")).toBe("true");
     await user.click(follow);

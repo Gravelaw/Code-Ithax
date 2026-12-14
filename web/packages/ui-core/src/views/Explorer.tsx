@@ -74,7 +74,7 @@ function WaysIn() {
 }
 
 export function ExplorerScreen() {
-  const { symbol, tab, zoom: askedZoom } = route.useSearch();
+  const { symbol, tab, zoom: askedZoom, view: askedView } = route.useSearch();
   const navigate = useNavigate();
   const { workspace, isSuccess: loaded, isError: failed } = useWorkspace();
   const files = useFiles(workspace?.id);
@@ -84,7 +84,14 @@ export function ExplorerScreen() {
   // One set of filters for the focus graph, the file tree and the inspector lists (Screens.md "Filter bar").
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   // Graph, Code (the code of each use, ADPT-06) or both side by side; kept while other symbols are opened.
-  const [mode, setMode] = useState<ViewMode>("graph");
+  // The asked one (`?view=`, split in the editor panel) applies until the person picks another, as ?zoom= does.
+  const [modeAt, setModeAt] = useState<{ asked?: ViewMode; mode: ViewMode }>({
+    asked: askedView,
+    mode: askedView ?? "graph",
+  });
+  if (modeAt.asked !== askedView) setModeAt({ asked: askedView, mode: askedView ?? modeAt.mode });
+  const mode = modeAt.mode;
+  const setMode = (m: ViewMode) => setModeAt((at) => ({ ...at, mode: m }));
   // The zoom level (spec: Zoom levels and edges): the asked one (`?zoom=`) until the person picks another,
   // else Function, the one symbol and its call cards.
   const [zoomAt, setZoomAt] = useState<{ asked?: Zoom; zoom: Zoom }>({
