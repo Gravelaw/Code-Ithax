@@ -280,6 +280,35 @@ describe("overview", () => {
     }
   });
 
+  it("folds the inspector to a strip and opens it again, kept in the browser", async () => {
+    const user = userEvent.setup();
+    try {
+      setup();
+      const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+      const hide = within(inspector).getByRole("button", { name: "Hide inspector" });
+      expect(hide.getAttribute("aria-expanded")).toBe("true");
+      await user.click(hide);
+      const show = within(inspector).getByRole("button", { name: "Show inspector" });
+      expect(show.getAttribute("aria-expanded")).toBe("false");
+      expect(inspector.classList.contains("cx-pane-collapsed")).toBe(true);
+      // Its content, the width handle and Widen are out of the way while folded.
+      expect(document.getElementById(show.getAttribute("aria-controls") ?? "")?.hidden).toBe(true);
+      expect(screen.queryByRole("separator", { name: "Inspector width" })).toBeNull();
+      expect(within(inspector).queryByRole("button", { name: "Widen" })).toBeNull();
+      expect(localStorage.getItem("codeithax.inspectorOpen")).toBe("0");
+      // The next visit opens it folded, until it is shown again.
+      cleanup();
+      setup();
+      const again = await screen.findByRole("button", { name: "Show inspector" });
+      await user.click(again);
+      expect(screen.getByRole("button", { name: "Hide inspector" })).toBeTruthy();
+      expect(await screen.findByRole("separator", { name: "Inspector width" })).toBeTruthy();
+      expect(localStorage.getItem("codeithax.inspectorOpen")).toBeNull();
+    } finally {
+      localStorage.removeItem("codeithax.inspectorOpen");
+    }
+  });
+
   it("draws a width kept on a wider window no wider than this one allows, also after a resize", async () => {
     localStorage.setItem("codeithax.inspectorWidth", "5000");
     const width = () => document.documentElement.style.getPropertyValue("--inspector-width");

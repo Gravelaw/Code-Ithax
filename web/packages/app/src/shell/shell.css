@@ -2,11 +2,68 @@
    palette and search-trigger sizes are the fixed measures from the CommandPalette and SearchTrigger
    components (design/system/components). */
 .cx-shell {
+  /* The rail, a screen's own list (the Explorer's Files) and the inspector each fold away, the rail
+     entirely (its button stays in the top bar) and the others to a strip with their button
+     (Panes.tsx). A pane-strip is wide enough for that one icon button. */
+  --pane-strip: 44px;
+  --nav-column: var(--sidebar-width);
+  --side-column: 0px;
   display: grid;
-  grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--inspector-width);
+  grid-template-columns: var(--nav-column) var(--side-column) minmax(0, 1fr) var(--inspector-width);
   grid-template-rows: var(--topbar-height) minmax(0, 1fr) var(--statusline-height);
-  grid-template-areas: "top top top" "nav main inspector" "status status status";
+  grid-template-areas: "top top top top" "nav side main inspector" "status status status status";
   height: 100vh;
+}
+.cx-shell.cx-nav-hidden {
+  --nav-column: 0px;
+}
+.cx-shell:has(.cx-side) {
+  --side-column: var(--sidebar-width);
+}
+.cx-shell:has(.cx-side.cx-pane-collapsed) {
+  --side-column: var(--pane-strip);
+}
+.cx-shell:has(.cx-inspector.cx-pane-collapsed) {
+  --inspector-width: var(--pane-strip);
+}
+.cx-nav[hidden] {
+  display: none;
+}
+.cx-pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 28px;
+}
+.cx-pane-title {
+  margin: 0 var(--space-1);
+  color: var(--text-faint);
+  font-size: var(--type-meta-size);
+  font-weight: 600;
+}
+.cx-pane-toggle {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+}
+.cx-side {
+  grid-area: side;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  padding: var(--space-3) var(--space-2);
+  border-right: 1px solid var(--soft);
+}
+.cx-side-body {
+  min-height: 0;
+  overflow: auto;
+}
+.cx-side.cx-pane-collapsed,
+.cx-inspector.cx-pane-collapsed {
+  padding: var(--space-3) var(--space-2);
+  overflow: hidden;
 }
 .cx-topbar {
   grid-area: top;
@@ -165,16 +222,6 @@
 .cx-nav-fold:disabled {
   cursor: default;
 }
-.cx-rail {
-  margin-top: var(--space-4);
-  border-top: 1px solid var(--soft);
-  padding-top: var(--space-3);
-  min-height: 0;
-  overflow: auto;
-}
-.cx-rail:empty {
-  display: none;
-}
 .cx-rail-list {
   display: flex;
   flex-direction: column;
@@ -226,9 +273,13 @@
   outline: none;
   background: var(--accent);
 }
+.cx-inspector > .cx-pane-head {
+  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-2)) var(--space-2);
+}
+.cx-inspector.cx-pane-collapsed > .cx-pane-head {
+  margin: 0;
+}
 .cx-inspector-widen {
-  float: right;
-  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-2)) 0 var(--space-2);
   font-size: var(--type-meta-size);
 }
 .cx-title {
@@ -345,8 +396,8 @@
 @media (max-width: 900px) {
   .cx-shell {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: var(--topbar-height) auto minmax(0, 1fr) auto var(--statusline-height);
-    grid-template-areas: "top" "nav" "main" "inspector" "status";
+    grid-template-rows: var(--topbar-height) auto auto minmax(0, 1fr) auto var(--statusline-height);
+    grid-template-areas: "top" "nav" "side" "main" "inspector" "status";
   }
   .cx-nav {
     flex-direction: row;

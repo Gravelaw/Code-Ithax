@@ -4,8 +4,9 @@ import { jobWords, useLiveEvents, useWorkspaceLive, watchWords } from "@codeitha
 import type { Workspace } from "@codeithax/ui-core/model.ts";
 import { recentOf, tailOf, useTrail, type Visit } from "@codeithax/ui-core/trail.ts";
 import { useBookmarks } from "@codeithax/ui-core/views/bookmarks/BookmarkParts.tsx";
-import { paletteKey, RailContext } from "@codeithax/ui-core/views/chrome.ts";
+import { paletteKey } from "@codeithax/ui-core/views/chrome.ts";
 import { symbolName } from "@codeithax/ui-core/views/notes/NoteParts.tsx";
+import { PaneToggle, usePaneOpen } from "@codeithax/ui-core/views/Panes.tsx";
 import { useChosenWorkspace, useWorkspace } from "@codeithax/ui-core/workspace.ts";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -66,6 +67,8 @@ const GROUPS: readonly { name: string; folded?: true; items: readonly NavItem[] 
 ];
 const NAV: readonly NavItem[] = GROUPS.flatMap((g) => g.items);
 const FOLD_KEY = "codeithax.projectGroupOpen";
+/** The navigation rail folds away, as a chat app's sidebar does, kept in the browser. */
+export const NAV_OPEN_KEY = "codeithax.navOpen";
 
 /** Rail lists: this many recent symbols and bookmarks; the status line's trail shows the last steps. */
 export const RAIL_LISTED = 5;
@@ -288,7 +291,7 @@ function NavGroup({
 export function Shell() {
   const api = useApi();
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [rail, setRail] = useState<HTMLElement | null>(null);
+  const [navOpen, setNavOpen] = usePaneOpen(NAV_OPEN_KEY);
   const hello = useHello();
   const {
     workspace: ws,
@@ -353,8 +356,9 @@ export function Shell() {
       </>
     );
   return (
-    <div className="cx-shell">
+    <div className={navOpen ? "cx-shell" : "cx-shell cx-nav-hidden"}>
       <header className="cx-topbar">
+        <PaneToggle label="screens" open={navOpen} onOpen={setNavOpen} controls="cx-nav" side="left" />
         <span className="cx-product">
           <span className="cx-mark" aria-hidden="true">
             C
@@ -399,14 +403,13 @@ export function Shell() {
           <kbd className="cx-kbd">{paletteKey}</kbd>
         </button>
       </header>
-      <nav className="cx-nav" aria-label="Screens">
+      <nav id="cx-nav" className="cx-nav" aria-label="Screens" hidden={!navOpen}>
         {GROUPS.map((g) => (
           <NavGroup key={g.name} name={g.name} folded={g.folded === true} items={g.items} counts={counts} />
         ))}
         {ws && <RailLists ws={ws.id} trail={trail} />}
-        <div ref={setRail} className="cx-rail" />
       </nav>
-      <RailContext.Provider value={rail}>{hello.isSuccess ? <Outlet /> : null}</RailContext.Provider>
+      {hello.isSuccess ? <Outlet /> : null}
       <footer className="cx-status">
         <span>{hello.data ? (hello.data.version ? `Server ${hello.data.version}` : "Connected") : "Connecting"}</span>
         {events !== undefined && live.status === "reconnecting" && (

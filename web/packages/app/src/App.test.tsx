@@ -81,6 +81,27 @@ describe("shell", () => {
     expect(within(nav).getByRole("link", { name: "Settings" })).toBeTruthy();
   });
 
+  it("hides the screens list from the top bar and shows it again, kept in the browser", async () => {
+    const user = userEvent.setup();
+    renderApp(SERVER);
+    const nav = await screen.findByRole("navigation", { name: "Screens" });
+    const hide = screen.getByRole("button", { name: "Hide screens" });
+    expect(hide.getAttribute("aria-controls")).toBe(nav.id);
+    expect(hide.getAttribute("aria-expanded")).toBe("true");
+    await user.click(hide);
+    expect(nav.hidden).toBe(true);
+    expect(screen.queryByRole("navigation", { name: "Screens" })).toBeNull();
+    expect(nav.closest(".cx-shell")?.classList.contains("cx-nav-hidden")).toBe(true);
+    expect(localStorage.getItem("codeithax.navOpen")).toBe("0");
+    cleanup();
+    renderApp(SERVER);
+    const show = await screen.findByRole("button", { name: "Show screens" });
+    expect(show.getAttribute("aria-expanded")).toBe("false");
+    await user.click(show);
+    expect(screen.getByRole("navigation", { name: "Screens" })).toBeTruthy();
+    expect(localStorage.getItem("codeithax.navOpen")).toBeNull();
+  });
+
   it("opens the folded group while one of its screens is shown", async () => {
     renderApp(SERVER, "/jobs");
     const nav = await screen.findByRole("navigation", { name: "Screens" });

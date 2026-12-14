@@ -6,6 +6,29 @@
   max-width: 760px;
   margin-top: var(--space-6);
 }
+/* Where to start, for a newcomer and for a maintainer, while nothing is open: two columns, one when narrow. */
+.cx-ways {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-4);
+  max-width: 760px;
+  margin-top: var(--space-6);
+}
+.cx-way {
+  padding: var(--space-4);
+  border: 1px solid var(--soft);
+  border-radius: var(--radius-lg);
+  color: var(--text-muted);
+}
+.cx-way p {
+  margin: 0;
+}
+.cx-way-title {
+  margin: 0 0 var(--space-2);
+  color: var(--text);
+  font-size: var(--type-body-size);
+  font-weight: 600;
+}
 .cx-field {
   display: flex;
   flex-direction: column;

@@ -92,8 +92,8 @@ export function SymbolSearch(props: {
       )}
       {!text.trim() && (
         <p className="cx-faint">
-          Type a function, class or other name to open its code, callers and tests here. The folder tree on the left
-          lists every file and its symbols. For the map of folders and files, see Overview.
+          Type a function, class or other name to open its code, callers and tests here. Files, on the left, lists every
+          file and its symbols.
         </p>
       )}
       {q && (
