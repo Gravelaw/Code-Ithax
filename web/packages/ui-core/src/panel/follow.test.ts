@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { destination, isHostMessage, onHostMessage, themeFor } from "./follow.ts";
+import { destination, isHostMessage, onHostMessage } from "./follow.ts";
 
 describe("where the panel goes", () => {
   const graph = { pathname: "/explorer", search: { symbol: "a", tab: "history", zoom: "file" } };
@@ -13,14 +13,10 @@ describe("where the panel goes", () => {
     expect(destination({ kind: "follow", ws: "w1", symbol: "b" }, { pathname: "/tests", search: {} }, true)).toBeNull();
   });
 
-  it("knows the host's messages and VS Code's dark themes", () => {
+  it("knows the host's messages", () => {
     expect(isHostMessage({ kind: "follow", ws: "w1", symbol: "a" })).toBe(true);
     expect(isHostMessage({ kind: "show", ws: "w1" })).toBe(false);
     expect(isHostMessage({ kind: "fetch", id: 1 })).toBe(false);
-    expect(themeFor("vscode-body vscode-dark")).toBe("ink");
-    expect(themeFor("vscode-high-contrast")).toBe("ink");
-    expect(themeFor("vscode-high-contrast-light")).toBe("paper");
-    expect(themeFor("vscode-light")).toBe("paper");
   });
 
   it("switches workspace and screen for a show, leaves bridge answers to the bridge, and stops following when off", () => {
@@ -42,5 +38,8 @@ describe("where the panel goes", () => {
     expect(onHostMessage({ kind: "follow", ws: "w1", symbol: "c" }, panel)).toBeNull();
     expect(onHostMessage({ kind: "nonsense" }, panel)).toBeNull();
     expect(went).toEqual(["ws w2", "/stats", "ws w1", "/explorer?tab=history&zoom=file&symbol=b"]);
+    // A host with no bridge (a JupyterLab panel, which calls the API itself) gets the same moves.
+    const { bridge: _, ...plain } = panel;
+    expect(onHostMessage({ kind: "show", ws: "w3", to: "/tests" }, plain)).toBe("/tests");
   });
 });

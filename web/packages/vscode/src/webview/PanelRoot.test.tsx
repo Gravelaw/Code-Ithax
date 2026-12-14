@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { createApiClient } from "@codeithax/api-client";
 import { ApiContext } from "@codeithax/ui-core/api.tsx";
+import { PanelRoot } from "@codeithax/ui-core/panel/PanelRoot.tsx";
 import { makeRouteTree } from "@codeithax/ui-core/routes.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
@@ -8,7 +9,6 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { PanelRoot } from "./PanelRoot.tsx";
 
 afterEach(cleanup);
 

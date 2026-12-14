@@ -9,6 +9,7 @@ answer comes back with its status, content type and body only.
 
 from __future__ import annotations
 
+import html
 import json
 import re
 from pathlib import Path
@@ -16,7 +17,7 @@ from typing import Any
 from urllib.parse import parse_qsl, unquote, urlencode
 
 from jupyter_server.auth.decorator import authorized
-from jupyter_server.base.handlers import APIHandler
+from jupyter_server.base.handlers import APIHandler, AuthenticatedFileHandler, JupyterHandler
 from jupyter_server.utils import ensure_async, url_path_join
 from tornado import web
 from tornado.httpclient import AsyncHTTPClient, HTTPClientError, HTTPRequest, HTTPResponse
@@ -228,6 +229,50 @@ class ForwardHandler(WorkspaceHandler):
         await self.forward("DELETE")
 
 
+# The page's script, styles and fonts, built from web/packages/jupyterlab (`pnpm --filter
+# @codeithax/jupyterlab build`, which scripts/check_web.sh runs) into the package.
+STATIC = Path(__file__).parent / "static"
+# The page may load only its own files and call only Jupyter's origin; only Jupyter's own pages frame it.
+_PANEL_CSP = (
+    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
+    "img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+)
+
+
+class PanelHandler(JupyterHandler):
+    """``/codeithax/panel``: ui-core's screens for a JupyterLab panel's frame or a tab of their own (NB-04,
+    NB-05). ``?to=`` is the screen it opens on. It reaches the server only through the routes above."""
+
+    auth_resource = "codeithax"
+
+    @property
+    def content_security_policy(self) -> str:
+        return _PANEL_CSP
+
+    @web.authenticated
+    @authorized
+    def get(self) -> None:
+        if not (STATIC / "panel.js").is_file():
+            self.set_status(503)
+            self.finish("Code-Ithax's panel was not built: run `pnpm --filter @codeithax/jupyterlab build` in web/.")
+            return
+        static = url_path_join(self.base_url, "codeithax", "static")
+        self.set_header("Content-Type", "text/html; charset=utf-8")
+        self.finish(
+            "<!DOCTYPE html>\n"
+            '<html lang="en"><head><meta charset="utf-8"><title>Code-Ithax</title>'
+            f'<link rel="stylesheet" href="{html.escape(static)}/panel.css"></head>'
+            f'<body><div id="root" data-base="{html.escape(self.base_url)}"></div>'
+            f'<script src="{html.escape(static)}/panel.js"></script></body></html>'
+        )
+
+
+class StaticHandler(AuthenticatedFileHandler):
+    """The page's built files, behind Jupyter's login."""
+
+    auth_resource = "codeithax"
+
+
 def setup_handlers(server_app: Any) -> None:
     config = CodeIthax(config=server_app.config)
     app = server_app.web_app
@@ -240,5 +285,7 @@ def setup_handlers(server_app: Any) -> None:
             (url_path_join(base, "codeithax", "hello"), HelloHandler),
             (url_path_join(base, "codeithax", "workspace"), WorkspaceHandler),
             (url_path_join(base, "codeithax", "api", "v1", "(.*)"), ForwardHandler),
+            (url_path_join(base, "codeithax", "panel"), PanelHandler),
+            (url_path_join(base, "codeithax", "static", "(.*)"), StaticHandler, {"path": str(STATIC)}),
         ],
     )

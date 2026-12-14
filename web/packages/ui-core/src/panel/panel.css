@@ -1,4 +1,5 @@
-/* A VS Code panel (VSC-06): ui-core's screens under a strip of screen choices, filling the editor tab.
+/* A panel (the VS Code editor panel, VSC-06; a JupyterLab panel, NB-05): ui-core's screens under a strip
+   of screen choices, filling its tab.
    The body is the grid that the browser app's shell gives Panes.tsx: side list, main and inspector. */
 html,
 body,

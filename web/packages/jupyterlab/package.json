@@ -1,0 +1,26 @@
+{
+  "name": "@codeithax/jupyterlab",
+  "description": "Code-Ithax in JupyterLab 4 and Notebook 7: ui-core's screens in a page the Jupyter server extension serves.",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/page/main.tsx --bundle --format=iife --target=es2023 --jsx=automatic --minify --loader:.woff2=file --loader:.woff=file --define:process.env.NODE_ENV=\\\"production\\\" --outdir=../../../jupyter/src/codeithax_jupyter/static --entry-names=panel",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@codeithax/api-client": "workspace:*",
+    "@codeithax/ui-core": "workspace:*",
+    "@tanstack/react-query": "5.108.7",
+    "@tanstack/react-router": "1.171.0",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vitest": "5.1.2"
+  }
+}

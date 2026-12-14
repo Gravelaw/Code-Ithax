@@ -603,7 +603,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] NotebookAdapter: cells as symbols, magic handling, cross-cell resolution, cell-ID note anchors, cell history (ADR-61)
 
-- [ ] *In progress.* Jupyter server extension (request forwarding) and JupyterLab frontend: side panel, cell toolbar, note markers, ui-core panels (server extension: `jupyter/`, ADR-65). Open: the JupyterLab frontend
+- [ ] *In progress.* Jupyter server extension (request forwarding) and JupyterLab frontend: side panel, cell toolbar, note markers, ui-core panels (server extension: `jupyter/`, ADR-65). Done: `/codeithax/panel`, ui-core's screens in a page the server extension serves (ADR-65 addendum 2). Open: the JupyterLab extension that frames it (side panel following the active cell, cell toolbar, note markers)
 
 - [ ] Extension end-to-end tests; pre-release builds on the VS Code Marketplace, Open VSX and PyPI
 

@@ -1,10 +1,12 @@
 import "@codeithax/ui-core/fonts.css";
 import "@codeithax/ui-core/tokens.css";
 import "@codeithax/ui-core/base.css";
-import "./panel.css";
+import "@codeithax/ui-core/panel/panel.css";
 import { createApiClient } from "@codeithax/api-client";
 import { ApiContext, EventsContext } from "@codeithax/ui-core/api.tsx";
 import { useLiveEvents } from "@codeithax/ui-core/live.ts";
+import { onHostMessage } from "@codeithax/ui-core/panel/follow.ts";
+import { PanelRoot } from "@codeithax/ui-core/panel/PanelRoot.tsx";
 import { makeRouteTree } from "@codeithax/ui-core/routes.tsx";
 import { applyTheme } from "@codeithax/ui-core/theme.ts";
 import { useChosenWorkspace, useWorkspace } from "@codeithax/ui-core/workspace.ts";
@@ -13,8 +15,7 @@ import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/rea
 import { StrictMode, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { Bridge, PANEL_BASE } from "./bridge.ts";
-import { onHostMessage, themeFor } from "./follow.ts";
-import { PanelRoot } from "./PanelRoot.tsx";
+import { themeFor } from "./theme.ts";
 
 declare function acquireVsCodeApi(): { postMessage(message: unknown): void };
 

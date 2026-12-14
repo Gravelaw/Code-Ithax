@@ -975,3 +975,24 @@ def test_the_test_map_keeps_a_failing_test_of_a_function_past_the_limit(project:
     by_id = {t["id"]: t for t in cut["tests"]}
     assert set(by_id) == {a2, "pytest:test_calc.py::test_box"}
     assert by_id[a2]["last_status"] == "failed"
+
+
+def test_the_test_map_keeps_a_broken_test_file_of_a_function_past_the_limit(
+    project: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A test file that fails to collect is kept for the function its module calls, as a failed test would
+    be (the map colours it failing): t/b.test.js is broken and comes after t/a.test.js, whose tests have not
+    run, yet twice keeps it."""
+    (project / "t").mkdir()
+    (project / "t" / "a.test.js").write_text("import { twice } from '../twice.js';\ntwice(1);\n")
+    (project / "t" / "b.test.js").write_text("import { twice } from '../twice.js';\ntwice(2);\n")
+    found = FakeJest.discover(FakeJest(), SubProject(project, ".", "node"))
+    broken = Case("t/b.test.js", "jest", "t/b.test.js", error="SyntaxError: not today")
+    monkeypatch.setattr(FakeJest, "discover", lambda self, project, opts=None: [*found, broken])
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    every = services.test_map(wid, "twice.js", limit=1000)
+    assert {lk["test_id"] for lk in every["links"]} >= {"jest:t/a.test.js::twice", "jest:t/b.test.js"}
+    cut = services.test_map(wid, "twice.js", limit=1)
+    assert [(t["id"], t["state"]) for t in cut["tests"]] == [("jest:t/b.test.js", "broken")]

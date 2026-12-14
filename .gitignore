@@ -14,3 +14,4 @@ node_modules/
 src/codeithax/webui/
 web/packages/*/src/generated/
 site/
+jupyter/src/codeithax_jupyter/static/

@@ -2525,6 +2525,22 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   working folder). Both checks match the decoded path, the form the server routes on, so an encoded
   path cannot get around them. Known limit: the server is the user's own, so workspaces opened
   elsewhere (from VS Code or the browser) are listed and readable through it by the same user.
+- Addendum 2 (the JupyterLab page): JupyterLab 4 ships React 18 and global styles of its own, and
+  ui-core needs React 19 and its tokens. So ui-core's screens run in a page of their own that the server
+  extension serves on Jupyter's origin, behind Jupyter's login: `GET /codeithax/panel?to=<screen>`
+  (built from `web/packages/jupyterlab` into the package's `static/` folder, shipped in the wheel, not in
+  git; `/codeithax/static/*` needs the login too). JupyterLab will frame it, in the main area and the
+  side panel, so it shares no React or CSS with JupyterLab. The page calls only `/codeithax/*` with
+  Jupyter's `_xsrf` cookie as `X-XSRFToken` on writes, so the forwarding above (and its `execute` check)
+  is the only way it reaches the server. Its CSP allows only its own files (`default-src 'none';
+  script-src 'self'; connect-src 'self'; frame-ancestors 'self'`). It takes host messages (`show`,
+  `follow`, as the VS Code panel does: `ui-core/src/panel/follow.ts`) only from its parent frame on the
+  same origin, and its theme from the parent's `data-jp-theme-light`. The VS Code panel's frame
+  (`PanelRoot`, `panel.css`, `follow.ts`) moved to `ui-core/src/panel/` so both hosts share it. Rules
+  out: a JupyterLab widget rendering ui-core in JupyterLab's own React, and a page that calls the
+  server directly. Without the events WebSocket the page reads again on its own actions only. The
+  JupyterLab extension that frames the page (side panel following the active cell, cell toolbar) comes
+  next.
 
 ## ADR-66 A C++ block that calls other files links against the project's built objects
 

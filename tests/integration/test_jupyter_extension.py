@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 import uvicorn
+from codeithax_jupyter import handlers
 from codeithax_jupyter.discovery import discovery_file, read_server, server_env
 from codeithax_jupyter.handlers import forwardable
 
@@ -77,7 +78,16 @@ def runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture
-def jp_server_config(runtime: Path, command: list[str]) -> dict[str, Any]:
+def static(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The panel page's built files: a stand-in folder, empty until a test writes it."""
+    path = tmp_path / "static"
+    path.mkdir()
+    monkeypatch.setattr(handlers, "STATIC", path)
+    return path
+
+
+@pytest.fixture
+def jp_server_config(runtime: Path, command: list[str], static: Path) -> dict[str, Any]:
     return {"ServerApp": {"jpserver_extensions": {"codeithax_jupyter": True}}, "CodeIthax": {"command": command}}
 
 
@@ -612,3 +622,42 @@ async def test_a_body_over_the_limit_is_not_sent(
         r = await http_server_client.fetch(url, method="POST", body=body, headers=jp_auth_header, raise_error=False)
         assert r.code == code
         assert len(stub.lines) == (code == 400)
+
+
+@on_jupyter_loop
+async def test_the_panel_page_loads_its_built_files_under_jupyters_sign_in(
+    http_server_client: Any, jp_serverapp: Any, jp_base_url: str, jp_auth_header: dict[str, str], static: Path
+) -> None:
+    (static / "panel.js").write_text("console.log(1)")
+    (static / "panel.css").write_text("body{}")
+    r = await http_server_client.fetch(f"{jp_base_url}codeithax/panel", headers=jp_auth_header)
+    page = r.body.decode()
+    assert r.code == 200 and r.headers["Content-Type"].startswith("text/html")
+    assert f'data-base="{jp_base_url}"' in page
+    assert f'src="{jp_base_url}codeithax/static/panel.js"' in page
+    assert f'href="{jp_base_url}codeithax/static/panel.css"' in page
+    csp = r.headers["Content-Security-Policy"]
+    assert "script-src 'self'" in csp and "frame-ancestors 'self'" in csp and "default-src 'none'" in csp
+    assert TOKEN not in page
+    js = await http_server_client.fetch(f"{jp_base_url}codeithax/static/panel.js", headers=jp_auth_header)
+    assert js.code == 200 and js.body == b"console.log(1)"
+    # Signed out: the page sends to Jupyter's login and the files are not served.
+    out = await http_server_client.fetch(f"{jp_base_url}codeithax/panel", follow_redirects=False, raise_error=False)
+    assert out.code == 302 and "login" in out.headers["Location"]
+    out = await http_server_client.fetch(
+        f"{jp_base_url}codeithax/static/panel.js", follow_redirects=False, raise_error=False
+    )
+    assert out.code == 302 and "login" in out.headers["Location"]
+    # Only files in the build folder.
+    up = await http_server_client.fetch(
+        f"{jp_base_url}codeithax/static/..%2F..%2Frun", headers=jp_auth_header, raise_error=False
+    )
+    assert up.code in (403, 404)
+
+
+@on_jupyter_loop
+async def test_the_panel_page_says_when_it_was_not_built(
+    http_server_client: Any, jp_serverapp: Any, jp_base_url: str, jp_auth_header: dict[str, str]
+) -> None:
+    r = await http_server_client.fetch(f"{jp_base_url}codeithax/panel", headers=jp_auth_header, raise_error=False)
+    assert r.code == 503 and b"pnpm --filter @codeithax/jupyterlab build" in r.body
