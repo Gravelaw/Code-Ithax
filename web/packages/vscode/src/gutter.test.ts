@@ -55,5 +55,6 @@ describe("dotIcon and symbolPage", () => {
     expect(symbolPage("changes", "s")).toBe("/changes?symbol=s");
     expect(symbolPage("history", "py:a.py:f")).toBe("/explorer?symbol=py%3Aa.py%3Af&tab=history");
     expect(symbolPage("impact", "s")).toBe("/impact?symbol=s");
+    expect(symbolPage("run", "py:a.py:f")).toBe("/explorer?symbol=py%3Aa.py%3Af&tab=run");
   });
 });

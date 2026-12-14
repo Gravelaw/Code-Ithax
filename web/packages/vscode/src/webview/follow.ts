@@ -34,3 +34,26 @@ export function themeFor(bodyClass: string): "ink" | "paper" {
   const classes = bodyClass.split(/\s+/);
   return classes.includes("vscode-dark") || classes.includes("vscode-high-contrast") ? "ink" : "paper";
 }
+
+/**
+ * Applies one message from the extension host: an answer or socket frame goes to the bridge; a `show`
+ * or `follow` that moves the panel switches to its workspace and pushes its screen. Returns where it
+ * went, or null.
+ */
+export function onHostMessage(
+  data: unknown,
+  panel: {
+    bridge: { receive(m: unknown): boolean };
+    location: () => { pathname: string; search: Record<string, unknown> };
+    following: () => boolean;
+    choose: (ws: string) => void;
+    push: (to: string) => void;
+  },
+): string | null {
+  if (panel.bridge.receive(data) || !isHostMessage(data)) return null;
+  const to = destination(data, panel.location(), panel.following());
+  if (!to) return null;
+  panel.choose(data.ws);
+  panel.push(to);
+  return to;
+}

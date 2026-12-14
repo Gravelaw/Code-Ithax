@@ -29,8 +29,6 @@ export type Server = {
   version: string;
   apiVersion: string;
   client: ApiClient;
-  /** The URL that opens a page of the browser app, signed in (`/launch`, which drops the token). */
-  pageUrl: (next: string) => string;
   /** A socket to the server's events (`/api/v1/events`), signed in with the token. */
   openEvents: () => EventSocket;
   /** An API request (a path under `/api/v1/` with its query), signed in with the token: an editor
@@ -206,8 +204,6 @@ export class Connection {
       version: String(hello.version ?? info.version),
       apiVersion: String(hello.api_version),
       client,
-      pageUrl: (next) =>
-        `http://127.0.0.1:${info.port}/launch?${new URLSearchParams({ token: info.token, next }).toString()}`,
       request: (path, init) => {
         const request = new Request(`http://127.0.0.1:${info.port}${path}`, init);
         request.headers.set("Authorization", `Bearer ${info.token}`);

@@ -147,12 +147,33 @@ function server(url: URL, request: Request): Response | Promise<Response> {
         collect_error: null,
         params: {},
         symbol_id: null,
+        covers: id.endsWith("test_f")
+          ? {
+              count: 3,
+              first: [
+                { id: "f", name: "f" },
+                { id: "g", name: "g" },
+              ],
+            }
+          : { count: 0, first: [] },
       });
       const all = second
         ? [t("tests/test_m.py::test_f", 2, "failed", "assert 3 == 4"), t("tests/test_m.py::test_g", 6, "passed")]
         : [t("tests/test_m.py::test_f", 2, "passed"), t("tests/test_m.py::test_g", 6, "failed", "assert 1 == 2")];
       const offset = Number(q.get("offset") ?? 0);
       return json({ total: all.length, offset, items: all.slice(offset, offset + 1) }); // one per page
+    }
+    case "/api/v1/ws/w1/tests/links": {
+      const linked = (id: string, line: number, confidence: string) => ({
+        ...sym(id, "function", line),
+        link_confidence: confidence,
+        link_types: ["static"],
+      });
+      const test = q.get("test");
+      if (test === "tests/test_m.py::test_f")
+        return json({ test_id: test, items: [linked("f", 3, "high"), linked("g", 9, "low")] });
+      if (test === "tests/test_m.py::test_g") return json({ test_id: test, items: [] });
+      return json({ test_id: test, items: [linked("h", 12, "medium")] });
     }
     case "/api/v1/ws/w1/tests/discover":
       if (untrusted)
@@ -180,7 +201,7 @@ function server(url: URL, request: Request): Response | Promise<Response> {
         column: 6,
         name: "f",
         match: "reference",
-        symbol: sym("f", "function", 3),
+        symbol: sym("f", defKind, 3),
         confidence: "high",
         how: "import",
       });
@@ -203,7 +224,9 @@ let untrusted = false;
 let staleRunAt: string | null = null;
 let deselected: string[] = [];
 let onJobPoll: (() => void) | null = null;
+let defKind = "function";
 beforeEach(async () => {
+  defKind = "function";
   cancelled = [];
   ranIn = [];
   untrusted = false;
@@ -422,9 +445,18 @@ describe("the extension", () => {
     expect(fake.panels).toHaveLength(1);
     expect(panel.revealed).toBe(1);
     expect(panel.posted.at(-1)).toEqual({ kind: "show", ws: "w1", to: "/explorer?symbol=f&tab=history" });
+    // Run block opens the symbol's Run tab, where it takes the inputs; a class cannot run, and says so.
+    await fake.commands.get("codeithax.show.run")?.();
+    expect(panel.posted.at(-1)).toEqual({ kind: "show", ws: "w1", to: "/explorer?symbol=f&tab=run" });
+    defKind = "class";
+    await fake.commands.get("codeithax.show.run")?.();
+    expect(panel.posted.at(-1)).toEqual({ kind: "show", ws: "w1", to: "/explorer?symbol=f&tab=run" });
     fake.active = undefined;
     await fake.commands.get("codeithax.show.impact")?.();
-    expect(fake.infos).toEqual(["Code-Ithax: put the cursor in an indexed symbol first."]);
+    expect(fake.infos).toEqual([
+      "Code-Ithax: pkg.m.f cannot run as a block. Put the cursor in a function or method.",
+      "Code-Ithax: put the cursor in an indexed symbol first.",
+    ]);
   });
 
   it("moves the panel's graph with the cursor once it rests, and only while a panel is open", async () => {
@@ -529,6 +561,34 @@ describe("the extension", () => {
     expect(discovered).toBe(0); // listing never runs project code; Refresh discovers
     await c?.refreshHandler?.();
     expect(discovered).toBe(1);
+  });
+
+  it("describes each test by the code it is linked to and opens that code from the test's menu", async () => {
+    await serverRuns();
+    activate({ subscriptions: [], extensionUri: Uri.file("/ext") } as never);
+    const c = fake.testController;
+    await c?.resolveHandler?.();
+    const file = c?.items.map.get("w1\u0000")?.children.map.get("w1\u0000file:tests/test_m.py");
+    const [f, g] = [...(file?.children.map.values() ?? [])];
+    expect([f?.description, g?.description]).toEqual(["tests f, g +1 more", undefined]);
+    const show = fake.commands.get("codeithax.tests.showCode") as unknown as (item?: unknown) => Promise<void>;
+    // Two linked symbols: the user picks one, which opens in the editor panel.
+    fake.pickAt = 1;
+    await show(f);
+    expect(fake.quickPicks).toEqual([{ labels: ["pkg.m.f", "pkg.m.g"], placeHolder: "Code tested by test_f" }]);
+    const panel = fake.panels[0] as FakePanel;
+    expect(panel.webview.html).toContain('data-ws="w1" data-to="/explorer?symbol=g"');
+    // Dismissing the pick opens nothing; a test with no link, or a file, says why.
+    fake.pickAt = undefined;
+    panel.post({ kind: "ready" });
+    await show(f);
+    expect(panel.posted).toEqual([]);
+    await show(g);
+    await show(file);
+    expect(fake.infos).toEqual([
+      "Code-Ithax: no code is linked to test_g yet. Measure its coverage to link it by what it runs.",
+      "Code-Ithax: pick a test, not a file or folder.",
+    ]);
   });
 
   it("runs the chosen tests through the server and reports each result", async () => {

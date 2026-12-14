@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Server } from "./connection.ts";
-import { Panels } from "./panel.ts";
+import { Panels, panelHtml } from "./panel.ts";
 import { type FakePanel, fake, Uri } from "./testing/vscode.ts";
 
 const at = { ws: "w1", to: "/explorer" };
@@ -73,5 +73,37 @@ describe("the panel host", () => {
     await new Promise((r) => setTimeout(r, 10));
     expect(opened).toEqual([]);
     expect([first.posted, second.posted]).toEqual([[], []]);
+  });
+
+  it("keeps a new panel's early close when an old panel's socket with the same id is still opening", async () => {
+    const reaches: ((s: Server) => void)[] = [];
+    const opened: unknown[] = [];
+    const panels = new Panels(Uri.file("/ext") as never, () => new Promise<Server>((r) => reaches.push(r)));
+    panels.show(at);
+    const first = fake.panels[0] as FakePanel;
+    first.post({ kind: "ready" });
+    first.post({ kind: "socket.open", id: 1 });
+    first.dispose();
+    panels.show(at);
+    const second = fake.panels[1] as FakePanel;
+    second.post({ kind: "ready" });
+    second.post({ kind: "socket.open", id: 1 });
+    second.post({ kind: "socket.close", id: 1 });
+    const s = server(async () => new Response(""), opened);
+    for (const reach of reaches) reach(s);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(opened).toEqual([]);
+  });
+
+  it("escapes the workspace and screen it writes into the page", () => {
+    const html = panelHtml({
+      script: "s.js",
+      style: "s.css",
+      cspSource: "src",
+      nonce: "n",
+      at: { ws: 'w"1', to: '/explorer?symbol=a"><script>&' },
+    });
+    expect(html).toContain('data-ws="w&quot;1" data-to="/explorer?symbol=a&quot;>&lt;script>&amp;"');
+    expect(html.match(/<script/g)).toHaveLength(1);
   });
 });

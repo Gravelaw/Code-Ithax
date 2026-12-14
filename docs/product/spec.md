@@ -290,7 +290,7 @@ The UI is a browser app served from localhost. Its main screen, the Explorer, ha
 - **Overview.** Modules or files as nodes, aggregated edges with counts. Built for whole-repo views.
 - **Focus.** One symbol and its neighbours up to N hops. Files and classes are boxes that contain their members and can collapse.
 - **Call tree.** A layered tree of calls into or out of one symbol.
-- **Test map.** Tests on one side, application symbols on the other, coverage edges between them.
+- **Test map.** Tests on one side, application symbols on the other, coverage edges between them. It is the Tests screen's Map view, not a mode of the Explorer's graph pane, so a test picked on it runs from the Tests inspector beside it.
 - **Error path.** The chain from a stack trace, drawn over the focus graph, with ranked suspects beside it.
 - **Flows.** Execution flows from an entry point (main, CLI command, route, test) through the call graph.
 - **Graph and code.** The selected node's references shown as code snippets beside the graph.
