@@ -311,8 +311,9 @@ class Services:
         if full and not rep.cancelled:
             trend.take(ws, refresh=False)
         if self.precise and not self._closing and self._precise_allowed(ws):
-            if full and not rep.cancelled and self._precise_interrupted(ws):
-                # a server that stopped part way left files unchecked that no pass will write again
+            if full and not rep.cancelled and self._precise_owed(ws):
+                # files no upgrade has reached that no pass will write again: a server that stopped part
+                # way, or a workspace first indexed by `codeithax index`, which runs no upgrade
                 self._submit_precise(ws, None, "system")
             elif rep.written:
                 self._submit_precise(ws, rep.written, "system")
@@ -426,10 +427,12 @@ class Services:
         return {"job_id": self.jobs.submit(ws.id, ws.store, "lsp", run, {"id": symbol_id}, started_by, exclusive=False)}
 
     @staticmethod
-    def _precise_interrupted(ws: Workspace) -> bool:
-        """Whether the newest precise job was cut off by a server that stopped (``fail_interrupted_jobs``)."""
+    def _precise_owed(ws: Workspace) -> bool:
+        """Whether files may hold calls no upgrade has checked: no precise job ever ran in this workspace
+        (it was indexed by the command line), or the newest was cut off by a server that stopped
+        (``fail_interrupted_jobs``)."""
         last = ws.store.newest_job("precise")
-        return last is not None and last.state == "failed" and (last.result or {}).get("cause") == "interrupted"
+        return last is None or (last.state == "failed" and (last.result or {}).get("cause") == "interrupted")
 
     @staticmethod
     def _precise_allowed(ws: Workspace) -> bool:

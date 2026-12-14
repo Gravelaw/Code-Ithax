@@ -250,7 +250,12 @@ combined graph and code view in the browser app (ADPT-06, #97).
     a test keeps it current); every CLI argument has help. PR 311 minor (a project's own `main::` lambda
     stays). Next: publishing needs a GitHub Pages workflow (owner); the rest of Phase 6 is the owner's beta,
     the frontend's NFR-04 frame rate and accessibility audit.
-37. In review: Journeys PR 317 minor (the precise job's result carries the `skipped` count; services test).
+37. Done (#318): Journeys PR 317 minor (the precise job's result carries the `skipped` count; services test).
+38. In review: fixes from the owner's beta run (installed from a clone, httpx, ky and a small trusted
+    project): a workspace first indexed by `codeithax index` gets its Jedi check on the server's first
+    pass (IDX-07); `codeithax index` prints how many files it wrote, not every path; an MCP call that
+    names no workspace takes the open one holding the agent's folder; Flows says where each registration
+    of a handler registered many times is (ADPT-02).
 
 **Phase 5 and 6 lane** (parallel to the others; tasks that need neither Phase 4's block runner nor the ui-core views)
 
