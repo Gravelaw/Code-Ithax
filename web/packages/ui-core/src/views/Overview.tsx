@@ -1,10 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ToggleButton } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
-import { BookmarkCountMark, countBookmarks, countWords, useBookmarks } from "./bookmarks/BookmarkParts.tsx";
+import {
+  type BookmarkCount,
+  BookmarkCountMark,
+  countBookmarks,
+  countWords,
+  useBookmarks,
+} from "./bookmarks/BookmarkParts.tsx";
 import { GraphExport } from "./GraphExport.tsx";
 import { type Mark, markWords, NoteMark, pathOf, useNoteMarks } from "./notes/marks.tsx";
 import { ClusterPanel } from "./overview/ClusterPanel.tsx";
@@ -39,6 +45,79 @@ function relative(id: string, prefix: string) {
 function edgeWidth(count: number) {
   return Math.min(1 + Math.log2(count), 6);
 }
+
+type Link = ReturnType<typeof layout>["links"][number];
+
+/** One dependency line. Lines and boxes are memoised one by one, so pointing at a box redraws only the
+ * lines whose look changes, not the 2,000 boxes and their lines at the cap (NFR-04: measured at 23 frames
+ * per second before, by `scripts/overview_fps.mjs`). */
+const EdgeLine = memo(function EdgeLine(props: {
+  l: Link;
+  a: Placed;
+  b: Placed;
+  hot: boolean;
+  faint: boolean;
+  title: string;
+}) {
+  const { l, a, b, hot, faint } = props;
+  const x1 = a.x + BOX.w;
+  const y1 = a.y + BOX.h / 2;
+  const x2 = b.x;
+  const y2 = b.y + BOX.h / 2;
+  const bend = l.back ? BOX.h * 2 : 0; // backwards edges curve below the row
+  const d = `M${x1} ${y1} C${x1 + 60} ${y1 + bend}, ${x2 - 60} ${y2 + bend}, ${x2} ${y2}`;
+  return (
+    <path
+      d={d}
+      className={`cx-mod-edge${hot ? " cx-mod-edge-sel" : ""}${faint ? " cx-mod-edge-faint" : ""}`}
+      strokeWidth={edgeWidth(l.count)}
+      markerEnd="url(#cx-arrow)"
+    >
+      <title>{props.title}</title>
+    </path>
+  );
+});
+
+/** One folder, file or cluster box. */
+const ModBox = memo(function ModBox(props: {
+  n: Placed;
+  label: string;
+  aria: string;
+  title: string;
+  selected: boolean;
+  pressed: boolean | undefined;
+  notes: Mark | undefined;
+  bookmarks: BookmarkCount | undefined;
+  onOpen: (n: Placed) => void;
+  onHover: (id: string | undefined, leaving?: boolean) => void;
+}) {
+  const { n, onHover } = props;
+  return (
+    <foreignObject x={n.x} y={n.y} width={BOX.w} height={BOX.h}>
+      <button
+        type="button"
+        className={props.selected ? "cx-mod cx-mod-sel" : "cx-mod"}
+        aria-label={props.aria}
+        aria-pressed={props.pressed}
+        title={props.title}
+        onClick={() => props.onOpen(n)}
+        onPointerEnter={() => onHover(n.id)}
+        onPointerLeave={() => onHover(n.id, true)}
+        onFocus={() => onHover(n.id)}
+        onBlur={() => onHover(n.id, true)}
+      >
+        <span className="cx-mod-name">
+          <bdi>{props.label}</bdi>
+        </span>
+        <span className="cx-mod-meta">
+          {plural(n.files, "file")} · {plural(n.symbols, "symbol")}
+          <NoteMark mark={props.notes} />
+          <BookmarkCountMark count={props.bookmarks} />
+        </span>
+      </button>
+    </foreignObject>
+  );
+});
 
 /** Folders or files and the dependencies between them (VIEW-01), with a table view of the same edges. */
 export function OverviewScreen() {
@@ -103,7 +182,7 @@ export function OverviewScreen() {
       return { ...data, nodes: data.nodes.filter((n) => own(n.id)) };
     },
   });
-  const drawn = graph.data ? layout(graph.data.nodes, graph.data.edges) : undefined;
+  const drawn = useMemo(() => (graph.data ? layout(graph.data.nodes, graph.data.edges) : undefined), [graph.data]);
   // Open notes and bookmarks in each folder and file box (NOTE-05, ADPT-08); a cluster box has none. A
   // folder box holds only the files right in its folder, "." those in the project root, as the server
   // groups them, so a box counts what is on its own files' symbols.
@@ -148,7 +227,7 @@ export function OverviewScreen() {
   );
   const folderOf = new Map((graph.data?.nodes ?? []).map((n) => [n.id, n.folder ?? ""]));
   const label = (id: string) => names.get(id) ?? relative(id, prefix);
-  const at = new Map((drawn?.placed ?? []).map((p) => [p.id, p]));
+  const at = useMemo(() => new Map((drawn?.placed ?? []).map((p) => [p.id, p])), [drawn]);
   const focus = hovered !== undefined && at.has(hovered) ? hovered : selected;
   const touches = (l: { src: string; dst: string }) => focus !== undefined && (l.src === focus || l.dst === focus);
   const open = (n: Placed) => {
@@ -164,6 +243,14 @@ export function OverviewScreen() {
       setSelected(undefined);
     } else setSelected(n.id === selected ? undefined : n.id);
   };
+  // Stable for the memoised boxes: they call the latest open through a ref.
+  const openRef = useRef(open);
+  openRef.current = open;
+  const onOpen = useCallback((n: Placed) => openRef.current(n), []);
+  const onHover = useCallback(
+    (id: string | undefined, leaving = false) => setHovered((h) => (leaving ? (h === id ? undefined : h) : id)),
+    [],
+  );
   // Stepping back to a path shows the folders under it, or the clusters there when clusters are shown.
   const goTo = (p: string) => {
     setPrefix(p);
@@ -347,52 +434,33 @@ export function OverviewScreen() {
                   const a = at.get(l.src);
                   const b = at.get(l.dst);
                   if (!a || !b) return null;
-                  const x1 = a.x + BOX.w;
-                  const y1 = a.y + BOX.h / 2;
-                  const x2 = b.x;
-                  const y2 = b.y + BOX.h / 2;
-                  const bend = l.back ? BOX.h * 2 : 0; // backwards edges curve below the row
-                  const d = `M${x1} ${y1} C${x1 + 60} ${y1 + bend}, ${x2 - 60} ${y2 + bend}, ${x2} ${y2}`;
                   const hot = touches(l);
-                  const faint = focus !== undefined ? !hot : drawn.links.length > BUSY;
                   return (
-                    <path
+                    <EdgeLine
                       key={`${l.src}>${l.dst}`}
-                      d={d}
-                      className={`cx-mod-edge${hot ? " cx-mod-edge-sel" : ""}${faint ? " cx-mod-edge-faint" : ""}`}
-                      strokeWidth={edgeWidth(l.count)}
-                      markerEnd="url(#cx-arrow)"
-                    >
-                      <title>{`${label(l.src)} uses ${label(l.dst)}: ${l.count} (${l.kinds.join(", ")})`}</title>
-                    </path>
+                      l={l}
+                      a={a}
+                      b={b}
+                      hot={hot}
+                      faint={focus !== undefined ? !hot : drawn.links.length > BUSY}
+                      title={`${label(l.src)} uses ${label(l.dst)}: ${l.count} (${l.kinds.join(", ")})`}
+                    />
                   );
                 })}
               {drawn.placed.map((n) => (
-                <foreignObject key={n.id} x={n.x} y={n.y} width={BOX.w} height={BOX.h}>
-                  <button
-                    type="button"
-                    className={n.id === selected ? "cx-mod cx-mod-sel" : "cx-mod"}
-                    aria-label={`${names.get(n.id) ?? n.id}: ${plural(n.files, "file")}, ${plural(n.symbols, "symbol")}${markText(n.id)}`}
-                    aria-pressed={level === "file" ? n.id === selected : undefined}
-                    title={
-                      names.has(n.id) ? `${names.get(n.id)}, in ${folderOf.get(n.id) || "the project root"}` : n.id
-                    }
-                    onClick={() => open(n)}
-                    onPointerEnter={() => setHovered(n.id)}
-                    onPointerLeave={() => setHovered((h) => (h === n.id ? undefined : h))}
-                    onFocus={() => setHovered(n.id)}
-                    onBlur={() => setHovered((h) => (h === n.id ? undefined : h))}
-                  >
-                    <span className="cx-mod-name">
-                      <bdi>{label(n.id)}</bdi>
-                    </span>
-                    <span className="cx-mod-meta">
-                      {plural(n.files, "file")} · {plural(n.symbols, "symbol")}
-                      <NoteMark mark={notesIn(n.id)} />
-                      <BookmarkCountMark count={bookmarksIn(n.id)} />
-                    </span>
-                  </button>
-                </foreignObject>
+                <ModBox
+                  key={n.id}
+                  n={n}
+                  label={label(n.id)}
+                  aria={`${names.get(n.id) ?? n.id}: ${plural(n.files, "file")}, ${plural(n.symbols, "symbol")}${markText(n.id)}`}
+                  title={names.has(n.id) ? `${names.get(n.id)}, in ${folderOf.get(n.id) || "the project root"}` : n.id}
+                  selected={n.id === selected}
+                  pressed={level === "file" ? n.id === selected : undefined}
+                  notes={notesIn(n.id)}
+                  bookmarks={bookmarksIn(n.id)}
+                  onOpen={onOpen}
+                  onHover={onHover}
+                />
               ))}
             </g>
           </svg>

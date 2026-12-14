@@ -43,16 +43,26 @@ function setup(opts: { clustersFail?: boolean; marks?: boolean; busy?: boolean; 
       if (url.pathname === "/api/v1/hello") return { version: "0.1.0" };
       if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
       if (url.pathname === "/api/v1/ws/w1/clusters/c1") return c1;
-      // The project's README links a file and a folder in its reading order; app/core has none.
+      // The project's README links a file and a folder in its reading order; app/api's links one file;
+      // app/core has none.
       if (url.pathname === "/api/v1/ws/w1/start-here") {
         const path = url.searchParams.get("path") ?? "";
+        const api = [{ label: "Routes", path: "app/api/routes.py", kind: "file", symbol_id: null }];
         const steps = path
-          ? []
+          ? path === "app/api"
+            ? api
+            : []
           : [
               { label: "Shapes", path: "app/api/routes.py", kind: "file", symbol_id: "py:app/api/routes.py:<module>" },
               { label: "The core", path: "app/core", kind: "folder", symbol_id: null },
             ];
-        return { path, doc_path: path ? `${path}/README.md` : "README.md", found: !path, steps, truncated: false };
+        return {
+          path,
+          doc_path: path ? `${path}/README.md` : "README.md",
+          found: steps.length > 0,
+          steps,
+          truncated: false,
+        };
       }
       if (url.pathname === "/api/v1/ws/w1/graph/export") {
         const format = url.searchParams.get("format") ?? "json";
@@ -310,6 +320,23 @@ describe("overview", () => {
     expect(requests.some((u) => u.pathname.endsWith("/start-here") && u.searchParams.get("path") === "app/core")).toBe(
       true,
     );
+  });
+
+  it("keeps the inspector up while the next folder's reading order loads", async () => {
+    const user = userEvent.setup();
+    setup();
+    await within(await screen.findByRole("complementary", { name: "Inspector" })).findByRole("region", {
+      name: "Start here",
+    });
+    let dropped = false;
+    const watch = new MutationObserver(() => {
+      if (!document.querySelector("aside.cx-inspector")) dropped = true;
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    await user.click(screen.getByRole("button", { name: "app/api: 2 files, 9 symbols" }));
+    await waitFor(() => expect(screen.getByText("app/api/README.md")).toBeTruthy());
+    watch.disconnect();
+    expect(dropped).toBe(false);
   });
 
   it("opens the files of the folder a link names (?path=, Explorer's Show in Overview)", async () => {
