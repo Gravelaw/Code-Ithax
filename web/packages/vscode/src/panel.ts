@@ -18,11 +18,15 @@ export class Panels {
   private ready = false;
   private queued: unknown[] = [];
   private readonly sockets = new Map<number, EventSocket>();
+  /** Sockets the webview closed before the server's socket was open: not opened at all. */
+  private readonly closedEarly = new Set<number>();
 
   constructor(
     private readonly extensionUri: vscode.Uri,
     /** The connected server, connecting first if need be; null when none can be reached. */
     private readonly server: () => Promise<Server | null>,
+    /** The server refused the token (401, 403) or did not answer: find or start it again next time. */
+    private readonly stale: () => void = () => undefined,
   ) {}
 
   /** Whether a panel is open, so the cursor is worth following. */
@@ -59,6 +63,7 @@ export class Panels {
       this.queued = [];
       for (const s of this.sockets.values()) s.close();
       this.sockets.clear();
+      this.closedEarly.clear();
     });
   }
 
@@ -88,18 +93,30 @@ export class Panels {
     }
     if (typeof m.id !== "number") return;
     const id = m.id;
-    const post = (reply: unknown) => void this.panel?.webview.postMessage(reply);
+    // Answers go to the webview that asked: a panel closed (and maybe another opened) while the server
+    // was being reached gets nothing, and its sockets are not opened.
+    const panel = this.panel;
+    const post = (reply: unknown) => {
+      if (panel && this.panel === panel) void panel.webview.postMessage(reply);
+    };
     if (m.kind === "fetch") {
       const server = await this.server().catch(() => null);
-      const ask = message as FetchAsk;
-      post(
-        await forward(ask, (path, init) =>
-          server ? server.request(path, init) : Promise.reject(new Error("no server is connected")),
-        ),
-      );
+      const answer = await forward(message as FetchAsk, async (path, init) => {
+        if (!server) throw new Error("no server is connected");
+        try {
+          const r = await server.request(path, init);
+          if (r.status === 401 || r.status === 403) this.stale();
+          return r;
+        } catch (e) {
+          this.stale();
+          throw e;
+        }
+      });
+      post(answer);
     } else if (m.kind === "socket.open") {
       const server = await this.server().catch(() => null);
-      if (!server || !this.panel) return post({ kind: "socket.close", id });
+      if (this.closedEarly.delete(id) || !panel || this.panel !== panel) return;
+      if (!server) return post({ kind: "socket.close", id });
       const s = server.openEvents();
       this.sockets.set(id, s);
       s.onopen = () => post({ kind: "socket.open", id });
@@ -111,6 +128,7 @@ export class Panels {
       this.sockets.get(id)?.send(m.data);
     } else if (m.kind === "socket.close") {
       const s = this.sockets.get(id);
+      if (!s) this.closedEarly.add(id);
       this.sockets.delete(id);
       s?.close();
     }

@@ -29,7 +29,11 @@ export function allowed(method: string, path: string): boolean {
   if (!METHODS.has(method)) return false;
   if (!path.startsWith("/api/v1/")) return false;
   const bare = path.split(/[?#]/, 1)[0] ?? "";
-  return !bare.split("/").some((s) => s === ".." || s === ".") && !bare.includes("\\") && !bare.includes("//");
+  if (bare.split("/").some((s) => s === ".." || s === ".") || bare.includes("\\") || bare.includes("//")) return false;
+  // An encoded dot, slash or backslash would become a dot segment or a separator once the URL is parsed
+  // (`%2e%2e` is `..`), so it is refused, and the parsed path must be the path given.
+  if (/%(2e|2f|5c)/i.test(bare)) return false;
+  return new URL(path, "http://127.0.0.1").pathname === bare;
 }
 
 /** Sends a panel's request to the server with `send` (the connection's signed-in fetch, given an API

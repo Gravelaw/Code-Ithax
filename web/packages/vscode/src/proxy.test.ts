@@ -12,6 +12,11 @@ describe("panel requests", () => {
       ["GET", "/api/v1//evil"],
       ["GET", "/api/v1/ws\\..\\x"],
       ["GET", "http://example.com/api/v1/ws"],
+      ["GET", "/api/v1/%2e%2e/%2e%2e/launch?next=/x"],
+      ["GET", "/api/v1/.%2E/.%2e/launch"],
+      ["GET", "/api/v1/ws%2f..%2flaunch"],
+      ["GET", "/api/v1/ws%5C..%5Claunch"],
+      ["GET", "/api/v1/ws/\t../launch"],
       ["CONNECT", "/api/v1/ws"],
       ["get", "/api/v1/ws"],
     ])

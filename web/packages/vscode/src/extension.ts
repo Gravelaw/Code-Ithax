@@ -433,7 +433,11 @@ export function activate(context: vscode.ExtensionContext): void {
   }
 
   // The editor panel (VSC-06): ui-core's screens in a webview, fed by message through this connection.
-  const panels = new Panels(context.extensionUri, () => ask(async (_client, server) => server));
+  const panels = new Panels(
+    context.extensionUri,
+    () => ask(async (_client, server) => server),
+    () => connection.reset(),
+  );
 
   /** Opens the panel on the symbol at the cursor: the graph, its history, its changes or its impact. */
   async function openPage(view: Page): Promise<void> {
