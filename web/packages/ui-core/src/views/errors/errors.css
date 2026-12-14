@@ -8,7 +8,7 @@
   border-color: var(--accent);
 }
 .cx-fnode-suspect {
-  font-weight: 600;
+  font-weight: var(--type-title-weight);
 }
 /* Frames left out between two steps of the path (a library, code not in the index): no line, a break. */
 .cx-path-break {
@@ -53,5 +53,5 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   border-radius: var(--radius-sm);
-  background: var(--surface-2);
+  background: var(--code-bg);
 }

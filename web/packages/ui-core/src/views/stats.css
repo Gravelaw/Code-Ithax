@@ -15,7 +15,7 @@
   flex-direction: column;
   gap: var(--space-1);
   min-width: 160px;
-  padding: var(--space-4) 18px;
+  padding: var(--space-4) var(--space-5);
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);
   background: var(--surface);
@@ -65,7 +65,7 @@
   display: inline-block;
   width: 10px;
   height: 10px;
-  margin-right: 6px;
+  margin-right: var(--space-2);
   border-radius: 2px;
 }
 .cx-stats-block .cx-input {
@@ -93,7 +93,7 @@
 .cx-largest {
   display: flex;
   flex-direction: column;
-  padding: 6px 0;
+  padding: var(--space-2) 0;
   border-top: 1px solid var(--soft);
 }
 .cx-largest a {

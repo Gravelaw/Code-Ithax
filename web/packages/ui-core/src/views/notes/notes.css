@@ -94,7 +94,7 @@
   box-shadow: var(--shadow-focus, 0 0 0 2px var(--accent-soft));
 }
 .cx-note-card .cx-note-line {
-  font-weight: 500;
+  font-weight: var(--type-label-weight);
 }
 .cx-note-meta,
 .cx-note-tags {

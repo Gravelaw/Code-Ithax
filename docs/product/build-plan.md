@@ -57,7 +57,8 @@ combined graph and code view in the browser app (ADPT-06, #97).
 3. Simplicity lane item 3. Done (#326): Overview, Flows and Impact reviewed for cognitive load: no empty
    inspector (Overview shows one for Start here or a cluster, Flows for a selected entry point), one-line
    intros in place of the hint paragraphs, Flows' Kind as a segmented control on one row with the folder
-   filter, Impact's diff field as wide as the pane with its controls under it. Left: the design-token pass.
+   filter, Impact's diff field as wide as the pane with its controls under it. The design-token pass
+   followed (Simplicity lane item 4).
 4. Phase 6, frontend: the NFR-04 frame rate measured in the browser (done, #327: 23 frames per second
    while pointing at 2,000 Overview boxes, 42 to 48 after memoising them), and the WCAG 2.1 AA
    accessibility audit of the screens and the list-based graph views (done, #328: axe over every screen
@@ -358,13 +359,18 @@ frontend lane, which keeps the screens it is changing)
    ⌘K named once; no empty inspector on the Explorer; one toolbar row, with the filter bar behind Filters.
 2. Done (#282): the symbol inspector's daily tabs (Code, Relations, Tests, Notes) with the rest under More, docstring code shown as
    code, long signatures cut at three lines, no Explorer heading while a symbol is open; #274's minors.
-3. Next: the same review for Overview, Flows and Impact once the NumPy journey fixes land there (forms
-   that apply alike, fewer explanatory lines), then a design-token pass with the frontend lane.
-4. Done (this PR, owner 2026-12-14): the Explorer's file tree moved from under the rail's lists to a Files
+3. Done (#326): the same review for Overview, Flows and Impact (forms that apply alike, fewer explanatory
+   lines).
+4. Done (#331, owner 2026-12-14): the Explorer's file tree moved from under the rail's lists to a Files
    pane beside the main pane; the rail, Files and every inspector fold away by a button, as a chat app's
    sidebar does; "Where to start" on the empty Explorer for a newcomer and for a maintainer; the screens can sit in a
    VS Code-like menu bar at the top instead (Settings, Appearance, or the palette). Left: Files
    opening down to the open symbol.
+5. Done (#334): design-token pass. Every stylesheet takes its type weights and sizes, radii and spacing
+   from the tokens (colours already did); new layout tokens `control-inset` (10px) and `tree-indent`
+   (14px); the palette's input, headings, items and key hints share one 20px left edge; two references
+   to tokens that never existed fixed (call cards and the Legend had no border, a failing line in
+   Errors no background); `ui-core/src/tokens/usage.test.ts` keeps it so.
 
 **Journeys lane** (owner, 2026-12-13: walk a maintainer taking over NumPy and a person learning to code
 through the app, then fix what they hit)

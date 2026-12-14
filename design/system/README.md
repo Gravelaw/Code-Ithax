@@ -58,7 +58,8 @@ Two families, self-hosted: Inter (`--font-sans`) and JetBrains Mono (`--font-mon
 ## Space, layout and shape
 
 - Spacing steps of 4px: `space-1` (4) to `space-8` (32). Pane padding `space-6`, card padding `space-5`, row gaps `space-3`.
-- App shell: `topbar-height` 48, `sidebar-width` 240, `inspector-width` 360, `statusline-height` 30, `row-height` 34, `control-height` 30.
+- App shell: `topbar-height` 48, `sidebar-width` 240, `inspector-width` 360, `statusline-height` 30, `row-height` 34, `control-height` 30, `control-inset` 10 (inline padding of inputs, chips, nav and menu items), `tree-indent` 14.
+- Stylesheets use these tokens for every colour, type weight and size, radius and space. Only 1-2px hairlines are written as numbers, and any other raw value carries a `/* raw: why */` comment. `web/packages/ui-core/src/tokens/usage.test.ts` checks this, and checks that every `var(--x)` names a property that exists.
 - Radii: `radius-sm` 4 (kbd), `radius-md` 6 (rows), `radius-lg` 8 (buttons, inputs, nodes), `radius-xl` 10 (cards), `radius-2xl` 14 (palette).
 - Elevation is flat. Only overlays cast a shadow (`shadow-popover`). The selected card or focused node gets `shadow-focus`, a soft halo, not a shadow.
 
