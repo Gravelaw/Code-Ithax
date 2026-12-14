@@ -6,6 +6,7 @@ import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import "./notes/notes.css";
+import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { useFolderHint } from "./folderHint.ts";
 import { Panes } from "./Panes.tsx";
 import { Segmented } from "./Segmented.tsx";
@@ -51,6 +52,9 @@ export function FlowView({ ws, entry }: { ws: string; entry: string }) {
   const api = useApi();
   const navigate = useNavigate();
   const [depth, setDepth] = useState(3);
+  // The step picked: Files opens to it while Sync is on; a double click or Enter opens it in the Explorer.
+  const [step, setStep] = useState<string>();
+  useFollow(step ? { symbol: step } : undefined);
   const trace = useQuery({
     queryKey: ["flow-trace", ws, entry, depth],
     queryFn: async () =>
@@ -93,14 +97,24 @@ export function FlowView({ ws, entry }: { ws: string; entry: string }) {
               : `${flow.confirmed_steps} of ${flow.steps.length} steps run by a test.`}
             {trace.data?.truncated ? " Cut at 2,000 steps: lower the depth to see a whole flow." : ""}
           </p>
+          <p className="cx-faint">
+            Click a step to find its file in Files; double-click it to open it in the Explorer.
+          </p>
           <ol className="cx-rel-list" aria-label="Steps">
             {flow.steps.map((s) => (
               <li key={s.id} style={{ paddingLeft: `calc(${s.depth} * var(--space-3))` }}>
                 <button
                   type="button"
                   className="cx-edge-row"
-                  title={s.id}
-                  onClick={() => navigate({ to: "/explorer", search: { symbol: s.id } })}
+                  aria-pressed={s.id === step}
+                  title={`${s.id}\nDouble-click or Enter opens it in the Explorer.`}
+                  onClick={() => setStep(s.id)}
+                  onDoubleClick={() => navigate({ to: "/explorer", search: { symbol: s.id } })}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter") return;
+                    e.preventDefault();
+                    navigate({ to: "/explorer", search: { symbol: s.id } });
+                  }}
                 >
                   <span className="cx-kind-tag">{s.kind}</span> <span className="cx-mono">{s.name}</span>{" "}
                   <span className="cx-faint">{s.path}</span>{" "}
@@ -222,9 +236,19 @@ export function FlowsScreen() {
   const seenIds = new Map<string, number>();
   for (const e of items) seenIds.set(e.id, (seenIds.get(e.id) ?? 0) + 1);
   const total = entries.data?.pages[0]?.total ?? 0;
+  // Files beside the list: it opens to the selected entry point while Sync is on, and a folder or file
+  // picked there lists the entry points in it.
+  useFollow(selected ? { symbol: selected } : undefined);
+  const side = useFilesSide(ws, {
+    onPath: (p) => {
+      setDraft(p.path);
+      setPrefix(p.path);
+    },
+  });
   return (
     <Panes
       title="Flows"
+      side={side}
       meta={entries.data ? `${total} entry points${kindWords(entries.data.pages[0]?.by_kind)}` : undefined}
       // No inspector until an entry point is selected: an empty one only took room from the list.
       inspector={ws && selected ? <FlowView key={selected} ws={ws} entry={selected} /> : undefined}

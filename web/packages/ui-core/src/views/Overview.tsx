@@ -9,10 +9,12 @@ import { GraphExport } from "./GraphExport.tsx";
 import { type Mark, NoteMark, pathOf, useNoteMarks } from "./notes/marks.tsx";
 import { ClusterPanel } from "./overview/ClusterPanel.tsx";
 import { isHidden, useHidden } from "./overview/hidden.ts";
+import { fitLabel } from "./overview/label.ts";
 import { BOX, layout, type Placed } from "./overview/layout.ts";
 import { StartHere, useStartHere } from "./overview/StartHere.tsx";
 import { fitZoom, MAX_ZOOM, MIN_ZOOM, stepZoom } from "./overview/zoom.ts";
 import "./overview/overview.css";
+import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { useFolderHint } from "./folderHint.ts";
 import { Panes } from "./Panes.tsx";
 import { ScrollCanvas } from "./ScrollCanvas.tsx";
@@ -86,11 +88,13 @@ const EdgeLine = memo(function EdgeLine(props: {
 const ModBox = memo(function ModBox(props: {
   n: Placed;
   label: string;
+  /** The name before it was cut to fit, for the Hide button. */
+  full: string;
   title: string;
   selected: boolean;
-  pressed: boolean | undefined;
   notes: Mark | undefined;
   bookmarks: BookmarkCount | undefined;
+  onPick: (n: Placed) => void;
   onOpen: (n: Placed) => void;
   onHover: (id: string | undefined, leaving?: boolean) => void;
   onHide: (id: string) => void;
@@ -112,9 +116,16 @@ const ModBox = memo(function ModBox(props: {
         <button
           type="button"
           className={props.selected ? "cx-mod cx-mod-sel" : "cx-mod"}
-          aria-pressed={props.pressed}
+          aria-pressed={props.selected}
           title={props.title}
-          onClick={() => props.onOpen(n)}
+          // A click keeps the box's lines lit; a double click, or Enter, opens it (owner, 2026-12-14).
+          onClick={() => props.onPick(n)}
+          onDoubleClick={() => props.onOpen(n)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            e.preventDefault(); // not a click as well
+            props.onOpen(n);
+          }}
         >
           {/* Named by what it shows (WCAG 2.5.3, label in name): its label, counts and marks; the full
             path is in the tooltip. */}
@@ -133,7 +144,7 @@ const ModBox = memo(function ModBox(props: {
         <button
           type="button"
           className="cx-mod-hide"
-          aria-label={`Hide ${props.label}`}
+          aria-label={`Hide ${props.full}`}
           title="Hide this box and its lines (Show all brings it back)"
           onClick={() => props.onHide(n.id)}
         >
@@ -284,12 +295,14 @@ export function OverviewScreen() {
       setLevel("file");
       setDirect(true);
       setSelected(undefined);
-    } else setSelected(n.id === selected ? undefined : n.id);
+    } else setSelected(n.id); // a file: the double click's two clicks leave it as it was, so pick it
   };
+
   // Stable for the memoised boxes: they call the latest open through a ref.
   const openRef = useRef(open);
   openRef.current = open;
   const onOpen = useCallback((n: Placed) => openRef.current(n), []);
+  const onPick = useCallback((n: Placed) => setSelected((s) => (s === n.id ? undefined : n.id)), []);
   const onHover = useCallback(
     (id: string | undefined, leaving = false) => setHovered((h) => (leaving ? (h === id ? undefined : h) : id)),
     [],
@@ -399,12 +412,37 @@ export function OverviewScreen() {
     },
     [hide],
   );
+  // Files beside the drawing (owner, 2026-12-14): with Sync on it opens to the picked box, or to the folder
+  // whose files are shown; a folder picked there opens here, and a file opens its folder with it picked.
+  const node = selected !== undefined ? graph.data?.nodes.find((x) => x.id === selected) : undefined;
+  useFollow(
+    selected !== undefined
+      ? level === "cluster"
+        ? node?.folder
+          ? { path: node.folder, folder: true }
+          : undefined
+        : { path: selected, folder: level === "folder" }
+      : direct && !cluster
+        ? { path: prefix, folder: true }
+        : undefined,
+  );
+  const side = useFilesSide(ws, {
+    onPath: (p) => {
+      const folder = p.folder ? p.path : p.path.includes("/") ? p.path.slice(0, p.path.lastIndexOf("/")) : "";
+      if (!(direct && !cluster && prefix === folder)) {
+        setTrail((t) => [...t, here]);
+        showView({ prefix: folder, level: "file", direct: true, cluster: undefined });
+      }
+      setSelected(p.folder ? undefined : p.path);
+    },
+  });
   const noun = level === "folder" ? "folders" : level === "cluster" ? "clusters" : "files";
   const rootFiles = direct && prefix === "";
   const crumbs = prefix ? prefix.split("/") : [];
   return (
     <Panes
       title="Overview"
+      side={side}
       meta={graph.data ? `${shown?.length ?? 0} ${noun} · ${drawn?.links.length ?? 0} dependencies` : undefined}
       // No inspector until there is something in it: an opened cluster, or the folder's reading order.
       inspector={
@@ -421,13 +459,14 @@ export function OverviewScreen() {
       }
     >
       <p className="cx-intro">
-        Which folders, files or clusters use which.{" "}
+        Which folders, files or clusters use which. Point at a box to highlight what it uses and what uses it; click it
+        to keep them highlighted
         {level === "cluster"
-          ? "Click a cluster to see its files;"
+          ? ", double-click a cluster to see its files."
           : level === "folder"
-            ? "Click a folder to see its files;"
-            : "Click a file to keep its dependencies highlighted;"}{" "}
-        point at a box to highlight what it uses and what uses it. Thicker edges mean more uses.
+            ? ", double-click a folder to see its files."
+            : "."}{" "}
+        Thicker edges mean more uses.
       </p>
       <div className="cx-crumbs-row">
         {canGoBack && (
@@ -611,6 +650,11 @@ export function OverviewScreen() {
         <div
           ref={canvasRef}
           onKeyDown={(e) => {
+            if (e.key === "Escape" && selected !== undefined) {
+              setSelected(undefined); // from a box too: the pinned lines go back to faint
+              e.preventDefault();
+              return;
+            }
             if (!(e.target instanceof HTMLElement) || e.target.tagName !== "FIGURE") return; // not on a box
             const step = e.key === "+" || e.key === "=" ? 1 : e.key === "-" ? -1 : 0;
             if (step) setZoom((z) => stepZoom(z, step));
@@ -661,14 +705,15 @@ export function OverviewScreen() {
                   <ModBox
                     key={n.id}
                     n={n}
-                    label={label(n.id)}
+                    label={names.has(n.id) ? label(n.id) : fitLabel(label(n.id))}
+                    full={label(n.id)}
                     title={
                       names.has(n.id) ? `${names.get(n.id)}, in ${folderOf.get(n.id) || "the project root"}` : n.id
                     }
                     selected={n.id === selected}
-                    pressed={level === "file" ? n.id === selected : undefined}
                     notes={notesIn(n.id)}
                     bookmarks={bookmarksIn(n.id)}
+                    onPick={onPick}
                     onOpen={onOpen}
                     onHover={onHover}
                     onHide={onHide}

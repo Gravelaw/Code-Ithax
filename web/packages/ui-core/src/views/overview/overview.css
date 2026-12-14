@@ -29,6 +29,10 @@
 .cx-overview-path .cx-input {
   width: 16rem;
 }
+/* The field and Show on one line: a button's own top margin set it lower than the field. */
+.cx-overview-path .cx-button {
+  margin: 0;
+}
 .cx-overview-controls {
   display: flex;
   flex-wrap: wrap;
@@ -80,20 +84,14 @@
   border-color: var(--accent);
   box-shadow: var(--shadow-focus);
 }
+/* Long paths come cut to fit (label.ts), all the same way, so every name starts at the left edge. */
 .cx-mod-name {
   overflow: hidden;
-  direction: rtl; /* long paths keep their last part visible */
   text-align: left;
   font-family: var(--font-mono);
   font-size: var(--type-code-sm-size);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-/* The name inside reads left to right, so the rtl box above only moves the ellipsis to the left:
- * without it, `__init__.py` would show as `init__.py__` (leading punctuation goes to the end). */
-.cx-mod-name > bdi {
-  direction: ltr;
-  unicode-bidi: isolate;
 }
 .cx-mod-meta {
   color: var(--text-faint);

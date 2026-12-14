@@ -8,6 +8,7 @@ import { jobWords, useLiveJob } from "../live.ts";
 import type { TestRow } from "../model.ts";
 import { useWorkspace } from "../workspace.ts";
 import { OpenInEditor } from "./explorer/OpenInEditor.tsx";
+import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { JobRetry } from "./JobRetry.tsx";
 import { useJobRun } from "./jobs.ts";
 import { Panes } from "./Panes.tsx";
@@ -444,9 +445,13 @@ export function TestsScreen() {
   ) as Record<Show, number>;
   const chosen = rows.find((t) => t.id === selected);
   const count = (f: (t: TestRow) => boolean) => rows.filter(f).length;
+  // Files opens to the test picked while Sync is on.
+  useFollow(selected ? { symbol: selected } : undefined);
+  const side = useFilesSide(ws);
   return (
     <Panes
       title="Tests"
+      side={side}
       meta={
         tests.data
           ? `${rows.length} tests · ${count((t) => t.last_status === "passed")} passed · ${counts.failed} failed · ${counts.none} not run${counts.broken ? ` · ${counts.broken} broken` : ""}`

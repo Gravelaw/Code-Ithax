@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import "./a11y.css";
 
 const WIDTH_KEY = "codeithax.inspectorWidth";
@@ -148,15 +148,18 @@ export function PaneToggle({
   );
 }
 
-/** A screen's own list beside the main pane (the Explorer's files): its heading and a button that folds
- * it to a strip, so the main pane can take the room. */
-function SidePane({ label, children }: { label: string; children: ReactNode }) {
+/** A screen's own list beside the main pane (the Files pane): its heading, its own tools (Files' Sync)
+ * and a button that folds it to a strip, so the main pane can take the room. */
+function SidePane({ label, tools, children }: { label: string; tools?: ReactNode; children: ReactNode }) {
   const [open, setOpen] = usePaneOpen(SIDE_OPEN_KEY);
   return (
     <aside className={open ? "cx-side" : "cx-side cx-pane-collapsed"} aria-label={label}>
       <div className="cx-pane-head">
         {open && <h2 className="cx-pane-title">{label}</h2>}
-        <PaneToggle label={label.toLowerCase()} open={open} onOpen={setOpen} controls="cx-side-body" side="left" />
+        <span className="cx-pane-tools">
+          {open && tools}
+          <PaneToggle label={label.toLowerCase()} open={open} onOpen={setOpen} controls="cx-side-body" side="left" />
+        </span>
       </div>
       <div id="cx-side-body" className="cx-side-body" hidden={!open}>
         {children}
@@ -175,7 +178,11 @@ export function Panes({
   inspector,
   side,
   quietTitle = false,
+  inspectorFor,
 }: {
+  /** What the inspector shows (the open symbol and tab): a folded inspector opens when it changes, so a
+   * symbol or tab link is never opened out of sight. */
+  inspectorFor?: string;
   title: string;
   /** Keep the heading for screen readers only, when the location bar already names what is shown. */
   quietTitle?: boolean;
@@ -183,13 +190,23 @@ export function Panes({
   children: ReactNode;
   inspector?: ReactNode;
   /** The screen's own list, left of the main pane, under its name (the Explorer's "Files"). */
-  side?: { label: string; content: ReactNode };
+  side?: { label: string; content: ReactNode; tools?: ReactNode };
 }) {
   const [width, setWidth] = useInspectorWidth();
   const [open, setOpen] = usePaneOpen(INSPECTOR_OPEN_KEY);
+  const shownFor = useRef(inspectorFor);
+  useEffect(() => {
+    if (inspectorFor === shownFor.current) return; // as it was when the screen opened: the fold stays
+    shownFor.current = inspectorFor;
+    if (inspectorFor !== undefined && !open) setOpen(true);
+  }, [inspectorFor, open, setOpen]);
   return (
     <>
-      {side && <SidePane label={side.label}>{side.content}</SidePane>}
+      {side && (
+        <SidePane label={side.label} tools={side.tools}>
+          {side.content}
+        </SidePane>
+      )}
       <main className={inspector === undefined ? "cx-main cx-main-wide" : "cx-main"} aria-labelledby="cx-title">
         <h1 id="cx-title" className={quietTitle ? "cx-visually-hidden" : "cx-title"}>
           {title}
