@@ -92,13 +92,13 @@ export function ProjectLevel({ ws, path, onOpen }: { ws: string; path: string; o
                   <button
                     type="button"
                     className={n.id === path ? "cx-mod cx-mod-sel" : "cx-mod"}
-                    aria-label={`${n.id}: ${plural(n.symbols, "symbol")}${n.id === path ? " (holds the symbol in focus)" : ""}`}
                     aria-current={n.id === path ? "true" : undefined}
                     onClick={() => onOpen(n.id)}
                   >
+                    {/* Named by what it shows (WCAG 2.5.3); aria-current marks the symbol's own file. */}
                     <span className="cx-mod-name">
                       <bdi>{name(n.id)}</bdi>
-                    </span>
+                    </span>{" "}
                     <span className="cx-mod-meta">{plural(n.symbols, "symbol")}</span>
                   </button>
                 </foreignObject>

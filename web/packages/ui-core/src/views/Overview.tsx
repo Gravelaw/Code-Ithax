@@ -4,15 +4,9 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ToggleButton } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
-import {
-  type BookmarkCount,
-  BookmarkCountMark,
-  countBookmarks,
-  countWords,
-  useBookmarks,
-} from "./bookmarks/BookmarkParts.tsx";
+import { type BookmarkCount, BookmarkCountMark, countBookmarks, useBookmarks } from "./bookmarks/BookmarkParts.tsx";
 import { GraphExport } from "./GraphExport.tsx";
-import { type Mark, markWords, NoteMark, pathOf, useNoteMarks } from "./notes/marks.tsx";
+import { type Mark, NoteMark, pathOf, useNoteMarks } from "./notes/marks.tsx";
 import { ClusterPanel } from "./overview/ClusterPanel.tsx";
 import { BOX, layout, type Placed } from "./overview/layout.ts";
 import { StartHere, useStartHere } from "./overview/StartHere.tsx";
@@ -48,6 +42,9 @@ function edgeWidth(count: number) {
 
 type Link = ReturnType<typeof layout>["links"][number];
 
+/** How many times boxes and lines were drawn, for the test that a hover redraws only what changes. */
+export const overviewDraws = { boxes: 0, lines: 0 };
+
 /** One dependency line. Lines and boxes are memoised one by one, so pointing at a box redraws only the
  * lines whose look changes, not the 2,000 boxes and their lines at the cap (NFR-04: measured at 23 frames
  * per second before, by `scripts/overview_fps.mjs`). */
@@ -60,6 +57,7 @@ const EdgeLine = memo(function EdgeLine(props: {
   title: string;
 }) {
   const { l, a, b, hot, faint } = props;
+  overviewDraws.lines++;
   const x1 = a.x + BOX.w;
   const y1 = a.y + BOX.h / 2;
   const x2 = b.x;
@@ -82,7 +80,6 @@ const EdgeLine = memo(function EdgeLine(props: {
 const ModBox = memo(function ModBox(props: {
   n: Placed;
   label: string;
-  aria: string;
   title: string;
   selected: boolean;
   pressed: boolean | undefined;
@@ -92,12 +89,12 @@ const ModBox = memo(function ModBox(props: {
   onHover: (id: string | undefined, leaving?: boolean) => void;
 }) {
   const { n, onHover } = props;
+  overviewDraws.boxes++;
   return (
     <foreignObject x={n.x} y={n.y} width={BOX.w} height={BOX.h}>
       <button
         type="button"
         className={props.selected ? "cx-mod cx-mod-sel" : "cx-mod"}
-        aria-label={props.aria}
         aria-pressed={props.pressed}
         title={props.title}
         onClick={() => props.onOpen(n)}
@@ -106,12 +103,17 @@ const ModBox = memo(function ModBox(props: {
         onFocus={() => onHover(n.id)}
         onBlur={() => onHover(n.id, true)}
       >
+        {/* Named by what it shows (WCAG 2.5.3, label in name): its label, counts and marks; the full
+            path is in the tooltip. */}
         <span className="cx-mod-name">
           <bdi>{props.label}</bdi>
-        </span>
+        </span>{" "}
         <span className="cx-mod-meta">
           {plural(n.files, "file")} · {plural(n.symbols, "symbol")}
+          {/* Spaces between the marks, so the box's name reads "… 9 symbols 1 open note 1 bookmark". */}
+          {(props.notes?.open ?? 0) > 0 && " "}
           <NoteMark mark={props.notes} />
+          {(props.bookmarks?.count ?? 0) > 0 && " "}
           <BookmarkCountMark count={props.bookmarks} />
         </span>
       </button>
@@ -186,25 +188,27 @@ export function OverviewScreen() {
   // Open notes and bookmarks in each folder and file box (NOTE-05, ADPT-08); a cluster box has none. A
   // folder box holds only the files right in its folder, "." those in the project root, as the server
   // groups them, so a box counts what is on its own files' symbols.
-  const boxOf = (path: string) =>
-    level === "file" ? path : path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
   const noteMarks = useNoteMarks(ws);
-  const notesByBox = new Map<string, Mark>();
-  for (const [symbol, m] of noteMarks.symbols) {
-    const path = pathOf(symbol);
-    if (path === undefined) continue;
-    const was = notesByBox.get(boxOf(path)) ?? { open: 0, review: 0 };
-    notesByBox.set(boxOf(path), { open: was.open + m.open, review: was.review + m.review });
-  }
   const bookmarks = useBookmarks(ws, {});
-  const bookmarkCounts = countBookmarks(Array.isArray(bookmarks.data?.items) ? bookmarks.data.items : [], boxOf);
+  const bookmarkItems = bookmarks.data?.items;
+  // Kept between renders, so a hover hands each memoised box the same mark objects as before.
+  const { notesByBox, bookmarkCounts } = useMemo(() => {
+    const boxOf = (path: string) =>
+      level === "file" ? path : path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
+    const notes = new Map<string, Mark>();
+    for (const [symbol, m] of noteMarks.symbols) {
+      const path = pathOf(symbol);
+      if (path === undefined) continue;
+      const was = notes.get(boxOf(path)) ?? { open: 0, review: 0 };
+      notes.set(boxOf(path), { open: was.open + m.open, review: was.review + m.review });
+    }
+    return {
+      notesByBox: notes,
+      bookmarkCounts: countBookmarks(Array.isArray(bookmarkItems) ? bookmarkItems : [], boxOf),
+    };
+  }, [level, noteMarks, bookmarkItems]);
   const notesIn = (id: string) => (level === "cluster" ? undefined : notesByBox.get(id));
   const bookmarksIn = (id: string) => (level === "cluster" ? undefined : bookmarkCounts.get(id));
-  const markText = (id: string) => {
-    const n = notesIn(id);
-    const b = bookmarksIn(id);
-    return `${n?.open ? `, ${markWords(n)}` : ""}${b ? `, ${countWords(b)}` : ""}`;
-  };
   // Cluster nodes are named by the server; their ids ("cluster:<id>") are not for people. Names come from
   // shared words, so two clusters can share one: those also carry their folder.
   const named = (graph.data?.nodes ?? []).filter((n) => n.name);
@@ -452,7 +456,6 @@ export function OverviewScreen() {
                   key={n.id}
                   n={n}
                   label={label(n.id)}
-                  aria={`${names.get(n.id) ?? n.id}: ${plural(n.files, "file")}, ${plural(n.symbols, "symbol")}${markText(n.id)}`}
                   title={names.has(n.id) ? `${names.get(n.id)}, in ${folderOf.get(n.id) || "the project root"}` : n.id}
                   selected={n.id === selected}
                   pressed={level === "file" ? n.id === selected : undefined}
