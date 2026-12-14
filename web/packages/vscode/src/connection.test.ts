@@ -17,7 +17,7 @@ const json = (body: unknown, status = 200) =>
 
 /** A fake server on port 5123 with token "tok": /prove, /hello, and POST /ws that opens a folder. `prove`
  * is how it answers `/prove`: with the token's proof, a wrong one (another program), or 404 (an older server). */
-function fakeServer(apiVersion = "1.0", jobStates: string[] = [], prove: "ok" | "wrong" | "old" = "ok") {
+function fakeServer(apiVersion = "1.0", jobStates: string[] = [], prove: "ok" | "wrong" | "old" | "foreign" = "ok") {
   const seen: Request[] = [];
   const fetch = vi.fn(async (input: RequestInfo | URL) => {
     const request = input as Request;
@@ -26,9 +26,12 @@ function fakeServer(apiVersion = "1.0", jobStates: string[] = [], prove: "ok" | 
     if (url.host !== "127.0.0.1:5123") throw new TypeError("fetch failed");
     if (url.pathname === "/api/v1/prove") {
       if (prove === "old") return json({ status: 401, code: "unauthorized" }, 401);
+      if (prove === "foreign") return json({ error: "nope" }, 404);
       const challenge = url.searchParams.get("challenge") ?? "";
       return json({ proof: proofFor(prove === "ok" ? "tok" : "other", challenge) });
     }
+    // Another program that took the port answers 401 too, but not with Code-Ithax's problem code.
+    if (prove === "foreign") return json({ error: "login required" }, 401);
     if (request.headers.get("Authorization") !== "Bearer tok") return json({ status: 401, code: "unauthorized" }, 401);
     if (url.pathname === "/api/v1/hello") return json({ version: "0.9", api_version: apiVersion });
     if (url.pathname === "/api/v1/ws" && request.method === "POST") {
@@ -231,6 +234,26 @@ describe("Connection", () => {
       "A Code-Ithax server of an older version is running (process 1, port 5123). Stop it, then reconnect.",
     );
     expect(start).not.toHaveBeenCalled();
+    expect(seen.every((r) => r.headers.get("Authorization") === null)).toBe(true);
+  });
+
+  it("starts a server when another program holds a live process's port", async () => {
+    await running();
+    const { fetch, seen } = fakeServer("1.0", [], "foreign");
+    const start = vi.fn(async () => {
+      throw new Error("spawn codeithax ENOENT");
+    });
+    const c = new Connection({
+      discoveryFile: file,
+      startCommand: () => ["codeithax"],
+      start,
+      fetch,
+      alive: () => true,
+      startTimeoutMs: 0,
+    });
+    await expect(c.connect()).rejects.toThrow(/Could not start the Code-Ithax server/);
+    expect(start).toHaveBeenCalled();
+    expect(seen.some((r) => new URL(r.url).pathname === "/api/v1/hello")).toBe(true);
     expect(seen.every((r) => r.headers.get("Authorization") === null)).toBe(true);
   });
 
