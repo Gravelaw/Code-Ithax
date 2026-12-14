@@ -1,6 +1,4 @@
-import { type ReactNode, useContext, useEffect, useState } from "react";
-import { createPortal } from "react-dom";
-import { RailContext } from "./chrome.ts";
+import { type ReactNode, useEffect, useState } from "react";
 import "./a11y.css";
 
 const WIDTH_KEY = "codeithax.inspectorWidth";
@@ -93,14 +91,89 @@ function WidenButton({ width, setWidth }: { width: number | null; setWidth: (px:
   );
 }
 
-/** Main pane, an inspector (left out on screens that have none) and an optional rail list
- * (design/system/Screens.md, "The shell"). The inspector can be made wider, for long code. */
+/** Whether a pane is open, kept in this browser between visits (open unless the person closed it). */
+export function usePaneOpen(key: string): [boolean, (open: boolean) => void] {
+  const [open, setOpen] = useState(() => localStorage.getItem(key) !== "0");
+  return [
+    open,
+    (next) => {
+      if (next) localStorage.removeItem(key);
+      else localStorage.setItem(key, "0");
+      setOpen(next);
+    },
+  ];
+}
+
+export const SIDE_OPEN_KEY = "codeithax.sideOpen";
+export const INSPECTOR_OPEN_KEY = "codeithax.inspectorOpen";
+
+/** A window-with-a-bar glyph: the bar on the side of the pane the button opens or closes. */
+export function PaneGlyph({ side }: { side: "left" | "right" }) {
+  const x = side === "left" ? 6 : 10;
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
+      <rect x="1.5" y="2.5" width="13" height="11" rx="2" stroke="currentColor" />
+      <path d={`M${x} 2.5v11`} stroke="currentColor" />
+    </svg>
+  );
+}
+
+/** The button that closes a pane to a narrow strip and opens it again (like a chat app's sidebar). */
+export function PaneToggle({
+  label,
+  open,
+  onOpen,
+  controls,
+  side,
+}: {
+  label: string;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  controls: string;
+  side: "left" | "right";
+}) {
+  const words = `${open ? "Hide" : "Show"} ${label}`;
+  return (
+    <button
+      type="button"
+      className="cx-icon-button cx-pane-toggle"
+      aria-label={words}
+      title={words}
+      aria-expanded={open}
+      aria-controls={controls}
+      onClick={() => onOpen(!open)}
+    >
+      <PaneGlyph side={side} />
+    </button>
+  );
+}
+
+/** A screen's own list beside the main pane (the Explorer's files): its heading and a button that folds
+ * it to a strip, so the main pane can take the room. */
+function SidePane({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = usePaneOpen(SIDE_OPEN_KEY);
+  return (
+    <aside className={open ? "cx-side" : "cx-side cx-pane-collapsed"} aria-label={label}>
+      <div className="cx-pane-head">
+        {open && <h2 className="cx-pane-title">{label}</h2>}
+        <PaneToggle label={label.toLowerCase()} open={open} onOpen={setOpen} controls="cx-side-body" side="left" />
+      </div>
+      <div id="cx-side-body" className="cx-side-body" hidden={!open}>
+        {children}
+      </div>
+    </aside>
+  );
+}
+
+/** Main pane, an inspector (left out on screens that have none) and an optional list of the screen's own
+ * beside the main pane (design/system/Screens.md, "The shell"). The inspector can be made wider, for long
+ * code, and folded to a strip; so can the side list. */
 export function Panes({
   title,
   meta,
   children,
   inspector,
-  rail,
+  side,
   quietTitle = false,
 }: {
   title: string;
@@ -109,12 +182,14 @@ export function Panes({
   meta?: ReactNode;
   children: ReactNode;
   inspector?: ReactNode;
-  rail?: ReactNode;
+  /** The screen's own list, left of the main pane, under its name (the Explorer's "Files"). */
+  side?: { label: string; content: ReactNode };
 }) {
-  const railEl = useContext(RailContext);
   const [width, setWidth] = useInspectorWidth();
+  const [open, setOpen] = usePaneOpen(INSPECTOR_OPEN_KEY);
   return (
     <>
+      {side && <SidePane label={side.label}>{side.content}</SidePane>}
       <main className={inspector === undefined ? "cx-main cx-main-wide" : "cx-main"} aria-labelledby="cx-title">
         <h1 id="cx-title" className={quietTitle ? "cx-visually-hidden" : "cx-title"}>
           {title}
@@ -122,14 +197,18 @@ export function Panes({
         {meta && <p className={quietTitle ? "cx-visually-hidden" : "cx-meta"}>{meta}</p>}
         {children}
       </main>
-      {inspector !== undefined && <InspectorEdge width={width} setWidth={setWidth} />}
+      {inspector !== undefined && open && <InspectorEdge width={width} setWidth={setWidth} />}
       {inspector !== undefined && (
-        <aside className="cx-inspector" aria-label="Inspector">
-          <WidenButton width={width} setWidth={setWidth} />
-          {inspector}
+        <aside className={open ? "cx-inspector" : "cx-inspector cx-pane-collapsed"} aria-label="Inspector">
+          <div className="cx-pane-head">
+            <PaneToggle label="inspector" open={open} onOpen={setOpen} controls="cx-inspector-body" side="right" />
+            {open && <WidenButton width={width} setWidth={setWidth} />}
+          </div>
+          <div id="cx-inspector-body" hidden={!open}>
+            {inspector}
+          </div>
         </aside>
       )}
-      {rail && railEl && createPortal(rail, railEl)}
     </>
   );
 }

@@ -360,6 +360,11 @@ frontend lane, which keeps the screens it is changing)
    code, long signatures cut at three lines, no Explorer heading while a symbol is open; #274's minors.
 3. Next: the same review for Overview, Flows and Impact once the NumPy journey fixes land there (forms
    that apply alike, fewer explanatory lines), then a design-token pass with the frontend lane.
+4. Done (this PR, owner 2026-12-14): the Explorer's file tree moved from under the rail's lists to a Files
+   pane beside the main pane; the rail, Files and every inspector fold away by a button, as a chat app's
+   sidebar does; "Where to start" on the empty Explorer for a newcomer and for a maintainer; the screens can sit in a
+   VS Code-like menu bar at the top instead (Settings, Appearance, or the palette). Left: Files
+   opening down to the open symbol.
 
 **Journeys lane** (owner, 2026-12-13: walk a maintainer taking over NumPy and a person learning to code
 through the app, then fix what they hit)

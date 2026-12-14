@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
-import { type ThemeChoice, useTheme } from "../theme.ts";
+import { type NavPlace, type ThemeChoice, useLayout, useTheme } from "../theme.ts";
 import { useWorkspace } from "../workspace.ts";
 import { SET_HINT, showCommand } from "./explorer/OpenInEditor.tsx";
 import { Panes } from "./Panes.tsx";
@@ -240,10 +240,17 @@ const THEMES: [ThemeChoice, string][] = [
   ["ink", "Ink (dark)"],
 ];
 
-/** The theme, kept in this browser (the palette sets it too). */
+const NAV_PLACES: [NavPlace, string][] = [
+  ["side", "In a rail on the left"],
+  ["top", "In a menu bar at the top"],
+];
+
+/** The theme and where the screens are listed, kept in this browser (the palette sets both too). */
 function ThemeSection() {
   const choice = useTheme((s) => s.choice);
   const setChoice = useTheme((s) => s.setChoice);
+  const nav = useLayout((s) => s.nav);
+  const setNav = useLayout((s) => s.setNav);
   return (
     <section className="cx-settings-section" aria-labelledby="set-theme">
       <h2 id="set-theme" className="cx-rel-head">
@@ -260,6 +267,15 @@ function ThemeSection() {
               checked={choice === value}
               onChange={() => setChoice(value)}
             />
+            {label}
+          </label>
+        ))}
+      </fieldset>
+      <fieldset className="cx-settings-radios">
+        <legend className="cx-faint">Screens list</legend>
+        {NAV_PLACES.map(([value, label]) => (
+          <label key={value} className="cx-ws-check">
+            <input type="radio" name="nav-place" value={value} checked={nav === value} onChange={() => setNav(value)} />
             {label}
           </label>
         ))}

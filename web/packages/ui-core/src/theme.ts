@@ -23,3 +23,12 @@ export const useTheme = create<ThemeState>()(
     { name: "codeithax.theme", onRehydrateStorage: () => (state) => state && applyTheme(state.choice) },
   ),
 );
+
+/** Where the screens are listed: a rail on the left, or a menu bar under the top bar (as VS Code's). */
+export type NavPlace = "side" | "top";
+
+type LayoutState = { nav: NavPlace; setNav: (nav: NavPlace) => void };
+
+export const useLayout = create<LayoutState>()(
+  persist((set) => ({ nav: "side", setNav: (nav) => set({ nav }) }), { name: "codeithax.layout" }),
+);

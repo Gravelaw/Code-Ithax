@@ -2,10 +2,12 @@ import { ApiError } from "@codeithax/api-client";
 import { EventsContext, must, useApi, useHello } from "@codeithax/ui-core/api.tsx";
 import { jobWords, useLiveEvents, useWorkspaceLive, watchWords } from "@codeithax/ui-core/live.ts";
 import type { Workspace } from "@codeithax/ui-core/model.ts";
+import { useLayout } from "@codeithax/ui-core/theme.ts";
 import { recentOf, tailOf, useTrail, type Visit } from "@codeithax/ui-core/trail.ts";
 import { useBookmarks } from "@codeithax/ui-core/views/bookmarks/BookmarkParts.tsx";
-import { paletteKey, RailContext } from "@codeithax/ui-core/views/chrome.ts";
+import { paletteKey } from "@codeithax/ui-core/views/chrome.ts";
 import { symbolName } from "@codeithax/ui-core/views/notes/NoteParts.tsx";
+import { PaneToggle, usePaneOpen } from "@codeithax/ui-core/views/Panes.tsx";
 import { useChosenWorkspace, useWorkspace } from "@codeithax/ui-core/workspace.ts";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -66,6 +68,8 @@ const GROUPS: readonly { name: string; folded?: true; items: readonly NavItem[] 
 ];
 const NAV: readonly NavItem[] = GROUPS.flatMap((g) => g.items);
 const FOLD_KEY = "codeithax.projectGroupOpen";
+/** The navigation rail folds away, as a chat app's sidebar does, kept in the browser. */
+export const NAV_OPEN_KEY = "codeithax.navOpen";
 
 /** Rail lists: this many recent symbols and bookmarks; the status line's trail shows the last steps. */
 export const RAIL_LISTED = 5;
@@ -284,11 +288,66 @@ function NavGroup({
   );
 }
 
+/** The screens in a menu bar under the top bar, as VS Code's (Settings, Appearance): the daily screens as
+ * links in their groups, and the project's upkeep under a Project ▾ menu, which names the screen shown. */
+function MenuBar({ counts }: { counts: Record<Counted, number | undefined> }) {
+  const navigate = useNavigate();
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  return (
+    <nav id="cx-nav" className="cx-menubar" aria-label="Screens">
+      {GROUPS.map((g) => {
+        if (g.folded) {
+          const here = g.items.find((n) => path.startsWith(n.to));
+          return (
+            <MenuTrigger key={g.name}>
+              <Button className="cx-menubar-item" aria-current={here ? "page" : undefined}>
+                {here ? `${g.name}: ${here.label}` : g.name} ▾
+              </Button>
+              <Popover className="cx-popover" placement="bottom start">
+                <Menu
+                  aria-label={g.name}
+                  className="cx-menu"
+                  onAction={(key) => navigate({ to: key as NavItem["to"] })}
+                >
+                  {g.items.map((n) => (
+                    <MenuItem key={n.to} id={n.to} className="cx-menu-item">
+                      {n.label}
+                    </MenuItem>
+                  ))}
+                </Menu>
+              </Popover>
+            </MenuTrigger>
+          );
+        }
+        return (
+          // biome-ignore lint/a11y/useSemanticElements: a group of links under a name, not form fields
+          <div key={g.name} className="cx-menubar-group" role="group" aria-label={g.name}>
+            {g.items.map((n) => {
+              const count = n.count ? counts[n.count] : undefined;
+              return (
+                <Link key={n.to} to={n.to} className="cx-menubar-item" activeProps={{ "aria-current": "page" }}>
+                  {n.label}
+                  {n.count && count !== undefined && count > 0 && (
+                    <span className="cx-nav-count" title={COUNT_TITLE[n.count](count)}>
+                      {count.toLocaleString()}
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
+          </div>
+        );
+      })}
+    </nav>
+  );
+}
+
 /** The app shell: top bar, navigation rail, the screen's panes and the status line. */
 export function Shell() {
   const api = useApi();
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [rail, setRail] = useState<HTMLElement | null>(null);
+  const [navOpen, setNavOpen] = usePaneOpen(NAV_OPEN_KEY);
+  const navTop = useLayout((s) => s.nav) === "top";
   const hello = useHello();
   const {
     workspace: ws,
@@ -353,8 +412,9 @@ export function Shell() {
       </>
     );
   return (
-    <div className="cx-shell">
+    <div className={navTop ? "cx-shell cx-nav-top" : navOpen ? "cx-shell" : "cx-shell cx-nav-hidden"}>
       <header className="cx-topbar">
+        {!navTop && <PaneToggle label="screens" open={navOpen} onOpen={setNavOpen} controls="cx-nav" side="left" />}
         <span className="cx-product">
           <span className="cx-mark" aria-hidden="true">
             C
@@ -399,14 +459,17 @@ export function Shell() {
           <kbd className="cx-kbd">{paletteKey}</kbd>
         </button>
       </header>
-      <nav className="cx-nav" aria-label="Screens">
-        {GROUPS.map((g) => (
-          <NavGroup key={g.name} name={g.name} folded={g.folded === true} items={g.items} counts={counts} />
-        ))}
-        {ws && <RailLists ws={ws.id} trail={trail} />}
-        <div ref={setRail} className="cx-rail" />
-      </nav>
-      <RailContext.Provider value={rail}>{hello.isSuccess ? <Outlet /> : null}</RailContext.Provider>
+      {navTop ? (
+        <MenuBar counts={counts} />
+      ) : (
+        <nav id="cx-nav" className="cx-nav" aria-label="Screens" hidden={!navOpen}>
+          {GROUPS.map((g) => (
+            <NavGroup key={g.name} name={g.name} folded={g.folded === true} items={g.items} counts={counts} />
+          ))}
+          {ws && <RailLists ws={ws.id} trail={trail} />}
+        </nav>
+      )}
+      {hello.isSuccess ? <Outlet /> : null}
       <footer className="cx-status">
         <span>{hello.data ? (hello.data.version ? `Server ${hello.data.version}` : "Connected") : "Connecting"}</span>
         {events !== undefined && live.status === "reconnecting" && (

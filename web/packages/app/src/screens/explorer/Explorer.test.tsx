@@ -689,6 +689,40 @@ describe("explorer", () => {
     expect(screen.queryByText(/Type a function, class or other name/)).toBeNull();
   });
 
+  it("lists the files beside the main pane, not in the screens list, and folds them away", async () => {
+    const user = userEvent.setup();
+    try {
+      setup();
+      const files = await screen.findByRole("complementary", { name: "Files" });
+      expect(within(files).getByRole("heading", { name: "Files" })).toBeTruthy();
+      const tree = await within(files).findByRole("treegrid", { name: "Files" });
+      expect(screen.getByRole("navigation", { name: "Screens" }).contains(tree)).toBe(false);
+      await user.click(within(files).getByRole("button", { name: "Hide files" }));
+      expect(files.classList.contains("cx-pane-collapsed")).toBe(true);
+      expect(screen.queryByRole("treegrid", { name: "Files" })).toBeNull();
+      expect(localStorage.getItem("codeithax.sideOpen")).toBe("0");
+      await user.click(within(files).getByRole("button", { name: "Show files" }));
+      expect(within(files).getByRole("treegrid", { name: "Files" })).toBeTruthy();
+      expect(localStorage.getItem("codeithax.sideOpen")).toBeNull();
+    } finally {
+      localStorage.removeItem("codeithax.sideOpen");
+    }
+  });
+
+  it("says where to start, for someone new to the code and for someone changing it, until something is open", async () => {
+    const user = userEvent.setup();
+    setup();
+    const ways = await screen.findByRole("region", { name: "Where to start" });
+    expect(within(ways).getByRole("heading", { name: "New to this code" })).toBeTruthy();
+    expect(within(ways).getByRole("heading", { name: "Changing code you know" })).toBeTruthy();
+    expect(within(ways).getByRole("link", { name: "Overview" }).getAttribute("href")).toBe("/overview");
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    await waitFor(() => expect(within(tree).getByText("web/")).toBeTruthy());
+    await user.click(within(tree).getByText("web/").closest('[role="row"]') as HTMLElement);
+    await screen.findByRole("region", { name: "Folder web" });
+    expect(screen.queryByRole("region", { name: "Where to start" })).toBeNull();
+  });
+
   it("summarises a folder or file picked in the tree, with its files and symbols, until a symbol is picked", async () => {
     const user = userEvent.setup();
     const history = createMemoryHistory({ initialEntries: ["/explorer"] });
