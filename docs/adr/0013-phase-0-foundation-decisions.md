@@ -3120,3 +3120,7 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   that check is skipped. Only a worker whose program cannot be launched leaves the check to the server's process.
   The worker's log records (the guards' "not importing" lines among them) travel back with each answer
   and are written to the server's log, which redacts them; the worker writes no log of its own.
+  Second addendum (2026-12-13 review of #316). A file the worker did not check counts in the job's
+  result as `skipped`, not among the files checked, and its edges keep their state. A refusal fails the
+  `precise` job with cause `untrusted`, as the server's own check does, so the user is asked for trust
+  rather than shown a check that confirmed nothing. Only the worker's `main` takes over its log.

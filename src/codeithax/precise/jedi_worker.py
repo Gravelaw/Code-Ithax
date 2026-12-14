@@ -50,7 +50,9 @@ class JediProcess:
     """``JediResolver.resolve`` for one workspace, answered by a worker process. Close it when done.
 
     ``trusted`` says whether the workspace is trusted: an untrusted one is checked only while the worker's
-    own import path neither holds nor lies inside it (``safe_for``, as the server checks its own)."""
+    own import path neither holds nor lies inside it (``safe_for``, as the server checks its own).
+    ``resolve`` answers None for a file it did not check: one that stopped the worker, any file after the
+    last restart, and every file once the worker refused the workspace (``refused``)."""
 
     def __init__(self, root: Path, trusted: bool = False) -> None:
         self.root = root.resolve()
@@ -62,15 +64,20 @@ class JediProcess:
         self._refused = False
         self._lock = threading.Lock()
 
-    def resolve(self, path: str, data: bytes, sites: list[CallSite]) -> tuple[list[Target], set[int]]:
+    @property
+    def refused(self) -> bool:
+        """The worker refused this untrusted workspace: trusting it is the way to check its calls."""
+        return self._refused
+
+    def resolve(self, path: str, data: bytes, sites: list[CallSite]) -> tuple[list[Target], set[int]] | None:
         with self._lock:
             if self._local is not None:
                 return self._local.resolve(path, data, sites)
             if self._refused or self._restarts > MAX_RESTARTS:
-                return [], set()
+                return None
             answer = self._ask(path, data, sites)
             if answer is not None:
-                return answer
+                return None if self._refused else answer
             self._stop()
             if self._started:
                 # The file in flight may be what stopped it: never re-run it here, where it would hit the server.
@@ -79,7 +86,7 @@ class JediProcess:
                     log.warning("jedi: the worker stopped on %s; the rest of this check is skipped", path)
                 else:
                     log.warning("jedi: the worker stopped on %s; that file is skipped and a new worker started", path)
-                return [], set()
+                return None
             log.warning("jedi: the worker process could not start; checking in the server process")
             self._local = JediResolver(self.root)
             return self._local.resolve(path, data, sites)
@@ -153,13 +160,9 @@ class _Kept(logging.Handler):
         self.lines.append([record.levelno, record.getMessage()])
 
 
-def serve(requests: IO[str], answers: IO[str]) -> None:
-    """The worker's loop: one request per line, one answer per line, until the input ends."""
-    kept = _Kept()
-    top = logging.getLogger("codeithax")
-    top.setLevel(logging.INFO)
-    top.handlers[:] = [kept]
-    top.propagate = False  # nothing reaches Python's last-resort handler unredacted
+def serve(requests: IO[str], answers: IO[str], kept: _Kept | None = None) -> None:
+    """The worker's loop: one request per line, one answer per line, until the input ends. Each answer
+    carries the records ``kept`` collected since the last one (none without it)."""
     resolvers: dict[str, JediResolver] = {}
     for line in requests:
         req: dict[str, Any] = json.loads(line)
@@ -174,7 +177,9 @@ def serve(requests: IO[str], answers: IO[str]) -> None:
             sites = [CallSite(int(r), int(n), int(c), str(name), bool(read)) for r, n, c, name, read in req["sites"]]
             found, checked = resolver.resolve(str(req["path"]), base64.b64decode(req["data"]), sites)
             out = {"targets": [[t.ref_id, t.path, t.line, t.name] for t in found], "checked": sorted(checked)}
-        out["logs"], kept.lines = kept.lines, []
+        out["logs"] = []
+        if kept is not None:
+            out["logs"], kept.lines = kept.lines, []
         answers.write(json.dumps(out) + "\n")
         answers.flush()
 
@@ -185,7 +190,13 @@ def main() -> None:
     answers = os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="utf-8")
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
     sys.stdout = sys.stderr
-    serve(sys.stdin, answers)
+    # The worker's whole log goes back with its answers: set here, in the worker process only.
+    kept = _Kept()
+    top = logging.getLogger("codeithax")
+    top.setLevel(logging.INFO)
+    top.handlers[:] = [kept]
+    top.propagate = False  # nothing reaches Python's last-resort handler unredacted
+    serve(sys.stdin, answers, kept)
 
 
 if __name__ == "__main__":

@@ -95,6 +95,25 @@ def test_the_worker_loop_reads_and_writes_one_line_each(tmp_path: Path) -> None:
     assert len(lines) == 2 and json.loads(lines[0]) == ANSWER
 
 
+def test_the_worker_loop_leaves_the_callers_logging_alone(tmp_path: Path) -> None:
+    from codeithax.precise.jedi_worker import _Kept
+
+    top = logging.getLogger("codeithax")
+    handlers, propagate = list(top.handlers), top.propagate
+    req = {"root": str(_project(tmp_path)), "path": "m.py", "data": "", "sites": []}
+    serve(io.StringIO(json.dumps(req) + "\n"), io.StringIO())
+    assert top.handlers == handlers and top.propagate == propagate  # only the worker's main() takes it over
+    kept = _Kept()
+    top.addHandler(kept)
+    try:
+        logging.getLogger("codeithax.precise").warning("kept for the answer")
+        out = io.StringIO()
+        serve(io.StringIO(json.dumps(req) + "\n"), out, kept)
+    finally:
+        top.removeHandler(kept)
+    assert json.loads(out.getvalue())["logs"] == [[logging.WARNING, "kept for the answer"]] and kept.lines == []
+
+
 def test_an_upgrade_closes_its_worker_when_cancelled_or_failed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from codeithax.index import upgrade
     from codeithax.index.indexer import index_workspace
@@ -141,7 +160,7 @@ def test_a_print_in_the_worker_goes_to_stderr_not_into_the_answers(tmp_path: Pat
     script = (
         "import builtins, codeithax.precise.jedi_worker as w\n"
         "real = w.serve\n"
-        "def noisy(a, b):\n    print('stray')\n    real(a, b)\n"
+        "def noisy(*args):\n    print('stray')\n    real(*args)\n"
         "w.serve = noisy\nw.main()\n"
     )
     out = subprocess.run(
@@ -176,12 +195,12 @@ def test_a_worker_that_stops_on_a_file_is_started_again_and_that_file_is_skipped
     try:
         assert worker.resolve("m.py", CODE, SITES)[1] == {1}
         first = worker._proc
-        assert worker.resolve("bad.py", CODE, SITES) == ([], set())  # skipped
+        assert worker.resolve("bad.py", CODE, SITES) is None  # skipped
         assert worker.resolve("m.py", CODE, SITES)[1] == {1}  # a new worker answers
         assert worker._proc is not None and worker._proc is not first and worker._local is None
         for _ in range(jedi_worker.MAX_RESTARTS):
             worker.resolve("bad.py", CODE, SITES)
-        assert worker.resolve("m.py", CODE, SITES) == ([], set())  # stopped too often: the rest is skipped
+        assert worker.resolve("m.py", CODE, SITES) is None  # stopped too often: the rest is skipped
     finally:
         worker.close()
 
@@ -200,10 +219,10 @@ def test_a_worker_that_stops_on_its_first_file_skips_it_rather_than_checking_it_
     try:
         with caplog.at_level(logging.WARNING, logger=jedi_worker.log.name):
             for _ in range(jedi_worker.MAX_RESTARTS + 1):
-                assert worker.resolve("bad.py", CODE, SITES) == ([], set())
+                assert worker.resolve("bad.py", CODE, SITES) is None
             assert worker._local is None
             assert "the rest of this check is skipped" in caplog.records[-1].getMessage()
-            assert worker.resolve("m.py", CODE, SITES) == ([], set())
+            assert worker.resolve("m.py", CODE, SITES) is None
         assert len(caplog.records) == jedi_worker.MAX_RESTARTS + 1  # one line each, none after the limit
     finally:
         worker.close()
@@ -224,11 +243,12 @@ def test_an_untrusted_workspace_on_the_workers_own_path_is_refused_and_logs_reac
     caplog.set_level("INFO", logger="codeithax")
     worker = JediProcess(root)
     try:
-        assert worker.resolve("m.py", CODE, SITES) == ([], set())
-        assert worker.resolve("m.py", CODE, SITES) == ([], set())  # not asked again
+        assert worker.resolve("m.py", CODE, SITES) is None and worker.refused
+        assert worker.resolve("m.py", CODE, SITES) is None  # not asked again
     finally:
         worker.close()
-    assert "hello from the worker" in caplog.text and "overlaps the workspace" in caplog.text
+    assert caplog.text.count("hello from the worker") == 1  # the worker answered one request only
+    assert "overlaps the workspace" in caplog.text
     trusted = JediProcess(root, trusted=True)
     try:
         assert trusted.resolve("m.py", CODE, SITES)[1] == {1}
