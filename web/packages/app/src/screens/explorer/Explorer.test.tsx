@@ -773,6 +773,25 @@ describe("explorer", () => {
     await waitFor(() => expect(screen.queryByRole("region", { name: "Folder web" })).toBeNull());
   });
 
+  it("opens a folded inspector when another symbol opens, and leaves it folded until then", async () => {
+    const user = userEvent.setup();
+    setup(`/explorer?symbol=${encodeURIComponent("py:app/area.py:total_area")}`);
+    await user.click(await screen.findByRole("button", { name: "Hide inspector" }));
+    expect(screen.getByRole("button", { name: "Show inspector" })).toBeTruthy();
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    await user.click(await within(tree).findByText("Shape"));
+    expect(await screen.findByRole("button", { name: "Hide inspector" })).toBeTruthy();
+  });
+
+  it("opens Files down to the open symbol, the class of a method included", async () => {
+    setup(`/explorer?symbol=${encodeURIComponent("py:app/area.py:Shape.area")}`, { notes: "members" });
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    const row = (text: string) => within(tree).getByText(text).closest('[role="row"]');
+    await waitFor(() => expect(row("Shape")?.getAttribute("aria-expanded")).toBe("true"));
+    expect(row("app/")?.getAttribute("aria-expanded")).toBe("true");
+    expect(row("area")?.getAttribute("aria-selected")).toBe("true");
+  });
+
   it("searches with kind and language facets and selects a result", async () => {
     const user = userEvent.setup();
     const requests = setup();

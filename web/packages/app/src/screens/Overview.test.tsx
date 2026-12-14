@@ -342,7 +342,7 @@ describe("overview", () => {
     const api = await screen.findByRole("button", { name: "api 2 files · 9 symbols" });
     await user.click(screen.getByRole("button", { name: "Zoom out" }));
     expect(screen.getByLabelText("Zoom level").textContent).toBe("80%");
-    await user.click(api);
+    await user.dblClick(api);
     await waitFor(() => expect(lastModules()).toEqual(["app/api", "file"]));
     // The opened folder's drawing starts at 100%, not at the zoom that suited the folders.
     expect((await screen.findByLabelText("Zoom level")).textContent).toBe("100%");
@@ -576,7 +576,7 @@ describe("overview", () => {
       if (document.querySelector('.cx-start-here[aria-busy="true"]')) busy = true;
     });
     watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-busy"] });
-    await user.click(screen.getByRole("button", { name: "app/api 2 files · 9 symbols" }));
+    await user.dblClick(screen.getByRole("button", { name: "app/api 2 files · 9 symbols" }));
     await waitFor(() => expect(screen.getByText("app/api/README.md")).toBeTruthy());
     watch.disconnect();
     expect(dropped).toBe(false);
@@ -689,7 +689,7 @@ describe("overview", () => {
     expect(await within(box).findByText("Could not export the graph. disk full")).toBeTruthy();
     // An opened cluster exports that cluster's files.
     await user.click(screen.getByRole("radio", { name: "Clusters" }));
-    await user.click(await screen.findByRole("button", { name: /^api routes/ }));
+    await user.dblClick(await screen.findByRole("button", { name: /^api routes/ }));
     await screen.findByRole("button", { name: "lib/shapes.py 2 files · 9 symbols" });
     await user.click(within(box).getByRole("radio", { name: "JSON" }));
     await user.click(within(box).getByRole("button", { name: "Copy" }));
@@ -750,7 +750,7 @@ describe("overview", () => {
           ?.searchParams.get("min_confidence"),
       ).toBe("high"),
     );
-    await user.click(await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" }));
+    await user.dblClick(await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" }));
     await waitFor(() => {
       const last = requests.filter((u) => u.pathname.endsWith("/modules")).at(-1);
       expect([last?.searchParams.get("prefix"), last?.searchParams.get("level")]).toEqual(["app/api", "file"]);
@@ -819,7 +819,7 @@ describe("overview", () => {
   it("opens the root folder as the files directly in the project root", async () => {
     const user = userEvent.setup();
     const requests = setup();
-    await user.click(await screen.findByRole("button", { name: ". 2 files · 9 symbols" }));
+    await user.dblClick(await screen.findByRole("button", { name: ". 2 files · 9 symbols" }));
     expect(await screen.findByRole("button", { name: "setup.py 2 files · 9 symbols" })).toBeTruthy();
     // A name in the right-to-left box (its ellipsis is on the left) is isolated left to right, so the
     // underscores of __init__.py stay where they are.
@@ -873,7 +873,7 @@ describe("overview", () => {
     await user.click(screen.getByRole("button", { name: "Show as table" }));
     expect(screen.getByRole("row", { name: /api routes shapes calls 4/ })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Show as graph" }));
-    await user.click(screen.getByRole("button", { name: "api routes 2 files · 9 symbols" }));
+    await user.dblClick(screen.getByRole("button", { name: "api routes 2 files · 9 symbols" }));
     // An opened cluster lists all its files, wherever they are.
     expect(await screen.findByRole("button", { name: /^lib\/shapes.py / })).toBeTruthy();
     const files = requests.filter((u) => u.searchParams.get("cluster")).at(-1);
@@ -891,7 +891,7 @@ describe("overview", () => {
         .at(-1)
         ?.searchParams.get("prefix"),
     ).toBe("app");
-    await user.click(screen.getByRole("button", { name: "api routes 2 files · 9 symbols" }));
+    await user.dblClick(screen.getByRole("button", { name: "api routes 2 files · 9 symbols" }));
     await screen.findByRole("button", { name: /^lib\/shapes.py / });
     await user.click(within(crumbs).getByRole("button", { name: "Clusters" }));
     expect(await screen.findByRole("button", { name: "api routes 2 files · 9 symbols" })).toBeTruthy();
@@ -908,7 +908,7 @@ describe("overview", () => {
     const { patches } = setup();
     await screen.findByRole("button", { name: /^app\/api / });
     await user.click(screen.getByRole("radio", { name: "Clusters" }));
-    await user.click(await screen.findByRole("button", { name: "api routes 2 files · 9 symbols" }));
+    await user.dblClick(await screen.findByRole("button", { name: "api routes 2 files · 9 symbols" }));
     const panel = await screen.findByRole("region", { name: "This cluster" });
     const field = within(panel).getByRole("textbox", { name: "Cluster name" });
     expect((field as HTMLInputElement).value).toBe("api routes");
@@ -943,7 +943,7 @@ describe("overview", () => {
     setup({ clustersFail: true });
     await screen.findByRole("button", { name: /^app\/api / });
     await user.click(screen.getByRole("radio", { name: "Clusters" }));
-    await user.click(await screen.findByRole("button", { name: "api routes 2 files · 9 symbols" }));
+    await user.dblClick(await screen.findByRole("button", { name: "api routes 2 files · 9 symbols" }));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     expect(await within(inspector).findByText(/Could not load the clusters\. .*disk full/)).toBeTruthy();
     expect(within(inspector).queryByRole("textbox", { name: "Cluster name" })).toBeNull();
@@ -954,7 +954,7 @@ describe("overview", () => {
     setup();
     await screen.findByRole("button", { name: /^app\/api / });
     await user.click(screen.getByRole("radio", { name: "Clusters" }));
-    await user.click(await screen.findByRole("button", { name: "shapes 2 files · 9 symbols" }));
+    await user.dblClick(await screen.findByRole("button", { name: "shapes 2 files · 9 symbols" }));
     expect(
       await screen.findByText(/Could not load this cluster's files: the clusters may have changed\./),
     ).toBeTruthy();

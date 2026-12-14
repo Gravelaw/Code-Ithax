@@ -2,12 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { must, useApi } from "../api.tsx";
-import type { FileItem } from "../model.ts";
 import { useWorkspace } from "../workspace.ts";
 import { CallCards } from "./explorer/CallCards.tsx";
 import { CodeSnippets } from "./explorer/CodeSnippets.tsx";
 import { EdgeLegend, ExplorerToolbar, type ViewMode, type Zoom, zoomed } from "./explorer/ExplorerToolbar.tsx";
-import { FileTree } from "./explorer/FileTree.tsx";
 import {
   disputedParam,
   type Filters,
@@ -18,37 +16,17 @@ import {
   testsNarrowed,
 } from "./explorer/FocusFilters.tsx";
 import { FocusGraph } from "./explorer/FocusGraph.tsx";
-import { type Place, PlaceSummary } from "./explorer/PlaceSummary.tsx";
+import { PlaceSummary } from "./explorer/PlaceSummary.tsx";
 import { ProjectLevel } from "./explorer/ProjectLevel.tsx";
 import { SymbolCode } from "./explorer/SymbolCode.tsx";
 import { SymbolInspector } from "./explorer/SymbolInspector.tsx";
 import { SymbolSearch } from "./explorer/SymbolSearch.tsx";
 import { pathOf } from "./notes/marks.tsx";
 import "./explorer/explorer.css";
+import { type Place, reveal, useFiles, useFilesSide, useFilesState, useFollow } from "./files/FilesPane.tsx";
 import { Panes } from "./Panes.tsx";
 
 const route = getRouteApi("/explorer");
-
-/** All indexed files, page by page (the API caps a page at 500). */
-export function useFiles(ws: string | undefined) {
-  const api = useApi();
-  return useQuery({
-    queryKey: ["files", ws],
-    enabled: Boolean(ws),
-    queryFn: async () => {
-      const all: FileItem[] = [];
-      for (let offset = 0; ; offset += 500) {
-        const res = await api.GET("/api/v1/ws/{ws}/files", {
-          params: { path: { ws: ws ?? "" }, query: { limit: 500, offset } },
-        });
-        const data = must(res.data);
-        all.push(...data.items);
-        const total = Object.values(data.counts).reduce((a: number, b: number) => a + b, 0);
-        if (all.length >= total || data.items.length === 0) return all;
-      }
-    },
-  });
-}
 
 /** How to begin, for someone new to the code and for someone who knows it and is changing it, while
  * nothing is open yet (owner, 2026-12-14: the screen did not say how either would use it). */
@@ -78,9 +56,9 @@ export function ExplorerScreen() {
   const navigate = useNavigate();
   const { workspace, isSuccess: loaded, isError: failed } = useWorkspace();
   const files = useFiles(workspace?.id);
-  const [expanded, setExpanded] = useState(new Set<string>());
-  // The folder or file row last picked: shown in the main pane while no symbol is selected.
-  const [place, setPlace] = useState<Place>();
+  // The folder or file row last picked (shared with the Files pane of other screens): shown in the main
+  // pane while no symbol is selected.
+  const { place } = useFilesState(workspace?.id ?? "");
   // One set of filters for the focus graph, the file tree and the inspector lists (Screens.md "Filter bar").
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   // Graph, Code (the code of each use, ADPT-06) or both side by side; kept while other symbols are opened.
@@ -124,19 +102,10 @@ export function ExplorerScreen() {
   // A folder or file row's summary shows while no symbol is selected; a picked symbol keeps its graph,
   // so opening folders to reach another symbol does not lose it. Picked from a summary, the tree opens
   // down to it.
-  const pick = (p: Place) => {
-    setPlace(p);
-    const parts = p.path.split("/");
-    const open = parts.slice(0, p.folder ? parts.length : -1).map((_, i) => `#dir:${parts.slice(0, i + 1).join("/")}`);
-    setExpanded((e) => new Set([...e, ...open, ...(p.folder ? [] : [`#file:${p.path}`])]));
-  };
+  const pick = (p: Place) => reveal(p);
   const ws = workspace?.id;
-  // Another workspace has other folders: its tree starts closed, with no folder or file picked.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the workspace changes
-  useEffect(() => {
-    setPlace(undefined);
-    setExpanded(new Set());
-  }, [ws]);
+  // With Sync on, Files opens down to the open symbol.
+  useFollow(ws, symbol ? { symbol } : undefined);
   const langs = [...new Set((files.data ?? []).map((f) => f.lang))].sort();
   const langCounts: [string, number][] = langs.map((l) => [l, (files.data ?? []).filter((f) => f.lang === l).length]);
   // Read by the key handler, which outlives a render.
@@ -177,6 +146,7 @@ export function ExplorerScreen() {
     if (focusBar > 0) document.querySelector<HTMLElement>(".cx-filterbar button")?.focus();
   }, [focusBar]);
   const symbolPath = symbol ? pathOf(symbol) : undefined;
+  const side = useFilesSide(ws, { filters: applied, selected: symbol, onSymbol: select });
   const filterBar = symbol ? filtersOpen : isNarrowed(filters);
   // At the Project level a click on the symbol's own file goes back in; another file opens its summary.
   const openFile = (path: string) => {
@@ -189,6 +159,7 @@ export function ExplorerScreen() {
       title="Explorer"
       // With a symbol open the location bar names it, so the graph gets the heading's room.
       quietTitle={Boolean(symbol)}
+      inspectorFor={symbol ? `${symbol}\n${tab ?? ""}` : undefined}
       meta={files.data ? `${files.data.length} files indexed` : undefined}
       // No inspector until a symbol is open (Screens.md "Explorer"): the search and summaries get the width.
       inspector={
@@ -197,26 +168,7 @@ export function ExplorerScreen() {
         ) : undefined
       }
       // The files beside the search and the graph, not under the screens' list (owner, 2026-12-14).
-      side={
-        ws && files.data
-          ? {
-              label: "Files",
-              content: (
-                <FileTree
-                  ws={ws}
-                  files={files.data}
-                  filters={applied}
-                  expanded={expanded}
-                  onExpandedChange={setExpanded}
-                  selected={symbol}
-                  onSelectSymbol={select}
-                  selectedPath={place}
-                  onSelectPath={(path, folder) => setPlace({ path, folder })} // the row itself opens or closes
-                />
-              ),
-            }
-          : undefined
-      }
+      side={side}
     >
       {ws ? (
         <>

@@ -1,6 +1,6 @@
 import { ApiError } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
-import { createContext, type ReactNode, useContext, useMemo } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useMemo } from "react";
 import { Button, Tree, TreeItem, TreeItemContent } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { type CodeSymbol, type FileItem, KIND_TAG } from "../../model.ts";
@@ -19,6 +19,10 @@ const MarksContext = createContext<Marks>({
 /** Custom labels, colours and tooltips by symbol, for symbol rows (ADPT-07). */
 const StylesContext = createContext<Map<string, NodeStyle>>(new Map());
 const BookmarksContext = createContext<Map<string, Bookmark>>(new Map());
+/** The symbol the tree was asked to show, and how to open the class it is in once its file's outline is in. */
+const RevealContext = createContext<{ id?: string; expanded: Set<string>; open?: (id: string) => void }>({
+  expanded: new Set(),
+});
 
 type Folder = { name: string; path: string; folders: Map<string, Folder>; files: FileItem[] };
 
@@ -133,6 +137,13 @@ function FileNode({
   const items = outline.data ? filterOutline(outline.data.items, filters) : [];
   const rows = (list: OutlineItem[]) => list.reduce((n, s) => n + 1 + s.children.length, 0);
   const hiddenRows = outline.data ? rows(outline.data.items) - rows(items) : 0;
+  // A method asked for shows under its class: the class row opens once the outline says which it is, also
+  // when it is open already, since `open` ends the reveal and the person can then fold it.
+  const want = useContext(RevealContext);
+  const parent = want.id ? items.find((s) => s.children.some((c) => c.id === want.id))?.id : undefined;
+  useEffect(() => {
+    if (parent) want.open?.(parent);
+  }, [parent, want]);
   return (
     <TreeItem id={`#file:${file.path}`} textValue={name}>
       <TreeItemContent>
@@ -230,6 +241,9 @@ export function FileTree(props: {
   /** The folder or file row picked, when no symbol is: the Explorer shows a summary of it. */
   selectedPath?: { path: string; folder: boolean };
   onSelectPath?: (path: string, folder: boolean) => void;
+  /** A symbol to show: the class it is in opens through `onExpand` once its file's outline is loaded. */
+  reveal?: string;
+  onExpand?: (id: string) => void;
 }) {
   const filters = props.filters ?? NO_FILTERS;
   const marks = useNoteMarks(props.ws, filters.hideLangs);
@@ -242,45 +256,53 @@ export function FileTree(props: {
   const root = useMemo(() => buildTree(shown), [shown]);
   const hidden = props.files.length - shown.length;
   // The selected symbol stays in focus when the tree hides it, as the Focus graph keeps its focus.
+  const want = useMemo(
+    () => ({ id: props.reveal, expanded: props.expanded, open: props.onExpand }),
+    [props.reveal, props.expanded, props.onExpand],
+  );
   const selectedHidden = Boolean(props.selected && filters.hideLangs.includes(props.selected.split(":", 1)[0] ?? ""));
   return (
     <MarksContext.Provider value={marks}>
       <StylesContext.Provider value={styles}>
         <BookmarksContext.Provider value={bookmarks}>
-          {hidden > 0 && (
-            <p className="cx-faint">
-              {hidden} {hidden === 1 ? "file is" : "files are"} hidden by the Language filter.
-              {selectedHidden && " The selected symbol is among them; it stays in focus."}
-            </p>
-          )}
-          <Tree
-            aria-label="Files"
-            className="cx-tree"
-            selectionMode="single"
-            selectedKeys={
-              props.selected
-                ? [props.selected]
-                : props.selectedPath
-                  ? [`${props.selectedPath.folder ? "#dir:" : "#file:"}${props.selectedPath.path}`]
-                  : []
-            }
-            expandedKeys={props.expanded}
-            onExpandedChange={(keys) => props.onExpandedChange(new Set([...keys].map(String)))}
-            onSelectionChange={(keys) => {
-              const id = [...(keys as Set<string>)][0];
-              if (id && !id.startsWith("#"))
-                props.onSelectSymbol(id); // # marks folder, file and status rows
-              else if (id?.startsWith("#dir:")) props.onSelectPath?.(id.slice(5), true);
-              else if (id?.startsWith("#file:")) props.onSelectPath?.(id.slice(6), false);
-            }}
-            renderEmptyState={() => (
-              <p className="cx-empty">
-                {hidden > 0 ? "No files match these filters. Clear filters to see them all." : "No indexed files yet."}
+          <RevealContext.Provider value={want}>
+            {hidden > 0 && (
+              <p className="cx-faint">
+                {hidden} {hidden === 1 ? "file is" : "files are"} hidden by the Language filter.
+                {selectedHidden && " The selected symbol is among them; it stays in focus."}
               </p>
             )}
-          >
-            <Children ws={props.ws} folder={root} expanded={props.expanded} filters={filters} />
-          </Tree>
+            <Tree
+              aria-label="Files"
+              className="cx-tree"
+              selectionMode="single"
+              selectedKeys={
+                props.selected
+                  ? [props.selected]
+                  : props.selectedPath
+                    ? [`${props.selectedPath.folder ? "#dir:" : "#file:"}${props.selectedPath.path}`]
+                    : []
+              }
+              expandedKeys={props.expanded}
+              onExpandedChange={(keys) => props.onExpandedChange(new Set([...keys].map(String)))}
+              onSelectionChange={(keys) => {
+                const id = [...(keys as Set<string>)][0];
+                if (id && !id.startsWith("#"))
+                  props.onSelectSymbol(id); // # marks folder, file and status rows
+                else if (id?.startsWith("#dir:")) props.onSelectPath?.(id.slice(5), true);
+                else if (id?.startsWith("#file:")) props.onSelectPath?.(id.slice(6), false);
+              }}
+              renderEmptyState={() => (
+                <p className="cx-empty">
+                  {hidden > 0
+                    ? "No files match these filters. Clear filters to see them all."
+                    : "No indexed files yet."}
+                </p>
+              )}
+            >
+              <Children ws={props.ws} folder={root} expanded={props.expanded} filters={filters} />
+            </Tree>
+          </RevealContext.Provider>
         </BookmarksContext.Provider>
       </StylesContext.Provider>
     </MarksContext.Provider>
