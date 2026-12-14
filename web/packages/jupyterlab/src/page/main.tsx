@@ -13,7 +13,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { StrictMode, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
-import { apiBase, jupyterFetch, openWorkspace, themeFor } from "./client.ts";
+import { apiBase, followTheme, fromHost, jupyterFetch, openWorkspace } from "./client.ts";
 
 // The page the Jupyter server extension serves at /codeithax/panel (NB-04, NB-05): ui-core's screens,
 // shown in a JupyterLab panel's frame or on their own in a tab. Its data-base is Jupyter's base URL.
@@ -48,7 +48,7 @@ const router = createRouter({
 // JupyterLab (the frame's parent, same origin) moves the panel: a command opens a screen, the active
 // cell is followed. Messages from anything else are ignored.
 window.addEventListener("message", (e: MessageEvent) => {
-  if (e.origin !== location.origin || e.source !== window.parent) return;
+  if (!fromHost(e, window)) return;
   onHostMessage(e.data, {
     location: () => ({
       pathname: router.state.location.pathname,
@@ -61,10 +61,7 @@ window.addEventListener("message", (e: MessageEvent) => {
 });
 
 // JupyterLab's theme picks Paper or Ink, and follows when the person switches themes.
-const host = window.parent === window ? undefined : window.parent.document.body;
-const theme = () => applyTheme(themeFor(host?.dataset.jpThemeLight));
-theme();
-if (host) new MutationObserver(theme).observe(host, { attributes: true, attributeFilter: ["data-jp-theme-light"] });
+followTheme(window, applyTheme);
 
 if (mount) {
   // Jupyter's root folder is the workspace: opened (and the server started) before the screens ask.

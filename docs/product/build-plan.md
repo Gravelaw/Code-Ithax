@@ -69,7 +69,7 @@ combined graph and code view in the browser app (ADPT-06, #97).
    Tests screen's Map view, `GET /tests/map`, recoloured as each `tests.result` event arrives).
 6. Phase 5: VS Code panels from ui-core (graph, call tree, test map, stats, the graph and code view)
    that follow the cursor (done, #336, #339, the graph and code view as the panel's graph), with a Run block command (done, #337); test-to-code links in the Testing view (done, #337); the
-   JupyterLab frontend (side panel, cell toolbar, note markers, ui-core panels); remote setups (SSH,
+   JupyterLab frontend (side panel, cell toolbar, note markers, ui-core panels; done, #340 and this PR); remote setups (SSH,
    WSL, containers, Codespaces) checked end to end; the extensions' end-to-end tests.
 7. Waiting on the owner: merging PR 320 and setting Pages to GitHub Actions; pre-release builds on the
    VS Code Marketplace, Open VSX and PyPI; the subscription route for LLM features (MCP deprecated
@@ -526,7 +526,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] Line counts per file (code, comment, blank); Project Stats screen with language share, size by folder and symbol counts (#30, #48)
 
-- [ ] *In progress.* Adopted features, part 1 (clean-room): combined graph and code view (browser app, #97), module clusters for the overview (ADR-43, ADR-47), bookmarks and custom node labels, colours and tooltips (ADR-48). Open: the graph and code view in JupyterLab (Phase 5; in the VS Code panel since #339)
+- [ ] *In progress.* Adopted features, part 1 (clean-room): combined graph and code view (browser app, #97), module clusters for the overview (ADR-43, ADR-47), bookmarks and custom node labels, colours and tooltips (ADR-48). Done: the graph and code view in the VS Code panel (#339) and JupyterLab (the Jupyter page and extension)
 
 ### Phase 2: Tests and test map
 
@@ -603,7 +603,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] NotebookAdapter: cells as symbols, magic handling, cross-cell resolution, cell-ID note anchors, cell history (ADR-61)
 
-- [ ] *In progress.* Jupyter server extension (request forwarding) and JupyterLab frontend: side panel, cell toolbar, note markers, ui-core panels (server extension: `jupyter/`, ADR-65). Done: `/codeithax/panel`, ui-core's screens in a page the server extension serves (ADR-65 addendum 2). Open: the JupyterLab extension that frames it (side panel following the active cell, cell toolbar, note markers)
+- [x] Jupyter server extension (request forwarding) and JupyterLab frontend: side panel, cell toolbar, note markers, ui-core panels (server extension: `jupyter/`, ADR-65). Done: `/codeithax/panel`, ui-core's screens in a page the server extension serves (ADR-65 addendum 2), and the JupyterLab extension that frames it: side panel following the active cell, Show in graph on the cell toolbar, note markers (addendum 3). Left for later: NB-06 (a cell's calls with their test status, a Should); end-to-end tests are the box below
 
 - [ ] Extension end-to-end tests; pre-release builds on the VS Code Marketplace, Open VSX and PyPI
 

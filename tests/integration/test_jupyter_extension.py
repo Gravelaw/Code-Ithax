@@ -639,6 +639,8 @@ async def test_the_panel_page_loads_its_built_files_under_jupyters_sign_in(
     csp = r.headers["Content-Security-Policy"]
     assert "script-src 'self'" in csp and "frame-ancestors 'self'" in csp and "default-src 'none'" in csp
     assert TOKEN not in page
+    # The page sets Jupyter's XSRF cookie for its writes, even when no JupyterLab page set it first.
+    assert any(c.startswith("_xsrf=") for c in r.headers.get_list("Set-Cookie"))
     js = await http_server_client.fetch(f"{jp_base_url}codeithax/static/panel.js", headers=jp_auth_header)
     assert js.code == 200 and js.body == b"console.log(1)"
     # Signed out: the page sends to Jupyter's login and the files are not served.
@@ -661,3 +663,22 @@ async def test_the_panel_page_says_when_it_was_not_built(
 ) -> None:
     r = await http_server_client.fetch(f"{jp_base_url}codeithax/panel", headers=jp_auth_header, raise_error=False)
     assert r.code == 503 and b"pnpm --filter @codeithax/jupyterlab build" in r.body
+
+
+@on_jupyter_loop
+async def test_the_first_open_of_jupyters_folder_indexes_it(
+    jp_fetch: Fetch, jp_serverapp: Any, jp_root_dir: Path, live: Live
+) -> None:
+    (jp_root_dir / "a.py").write_text("def f():\n    return 1\n")
+    code, ws = await _json(jp_fetch, "codeithax", "workspace", method="POST", body="")
+    assert code == 200
+    _, jobs = await _json(jp_fetch, "codeithax", "api", "v1", "ws", ws["id"], "jobs")
+    index = [j for j in jobs if j["type"] == "index"]
+    assert len(index) == 1
+    live.services.jobs.wait(index[0]["id"], timeout=30)
+    code, found = await _json(jp_fetch, "codeithax", "api", "v1", "ws", ws["id"], "symbols", params={"q": "f"})
+    assert [s["id"] for s in found["items"]] == ["py:a.py:f"]
+    # Opened again (another panel, a reload): no second pass; the server's watcher keeps it fresh.
+    assert (await _json(jp_fetch, "codeithax", "workspace", method="POST", body=""))[0] == 200
+    _, jobs = await _json(jp_fetch, "codeithax", "api", "v1", "ws", ws["id"], "jobs")
+    assert len([j for j in jobs if j["type"] == "index"]) == 1

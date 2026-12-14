@@ -1,0 +1,10 @@
+{
+  "title": "Code-Ithax",
+  "description": "Code-Ithax in JupyterLab: Show in graph on each code cell's toolbar.",
+  "jupyter.lab.toolbars": {
+    "Cell": [{ "name": "codeithax-show-in-graph", "command": "codeithax:show-in-graph", "rank": 60 }]
+  },
+  "properties": {},
+  "additionalProperties": false,
+  "type": "object"
+}

@@ -1,7 +1,7 @@
 [project]
 name = "codeithax-jupyter"
 version = "0.0.1"
-description = "Code-Ithax in JupyterLab and Notebook 7: a Jupyter server extension that forwards /codeithax/* to the local Code-Ithax server."
+description = "Code-Ithax in JupyterLab and Notebook 7: a side panel and Show in graph for notebook cells, and a Jupyter server extension that forwards /codeithax/* to the local Code-Ithax server."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -21,8 +21,11 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/codeithax_jupyter"]
-# The panel page's built files (web/packages/jupyterlab), ignored by git but shipped.
-artifacts = ["src/codeithax_jupyter/static/"]
+# The panel page and the JupyterLab extension, built from web/packages/jupyterlab and
+# web/packages/jupyterlab-extension (scripts/check_web.sh), ignored by git but shipped.
+artifacts = ["src/codeithax_jupyter/static/", "src/codeithax_jupyter/labextension/"]
 
 [tool.hatch.build.targets.wheel.shared-data]
 "jupyter-config/jupyter_server_config.d" = "etc/jupyter/jupyter_server_config.d"
+"src/codeithax_jupyter/labextension" = "share/jupyter/labextensions/@codeithax/jupyterlab-extension"
+"install.json" = "share/jupyter/labextensions/@codeithax/jupyterlab-extension/install.json"

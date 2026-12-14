@@ -1,0 +1,42 @@
+{
+  "name": "@codeithax/jupyterlab-extension",
+  "description": "Code-Ithax in JupyterLab 4 and Notebook 7: a side panel that follows the active cell, Show in graph on each cell, note markers. Frames the page /codeithax/panel.",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "main": "lib/index.js",
+  "style": "style/index.css",
+  "files": [
+    "lib/",
+    "style/",
+    "schema/"
+  ],
+  "sideEffects": [
+    "style/*.css"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && uv run --project ../../.. jupyter labextension build .",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "jupyterlab": {
+    "extension": true,
+    "schemaDir": "schema",
+    "outputDir": "../../../jupyter/src/codeithax_jupyter/labextension"
+  },
+  "dependencies": {
+    "@jupyterlab/application": "4.5.11",
+    "@jupyterlab/apputils": "4.6.11",
+    "@jupyterlab/coreutils": "6.5.11",
+    "@jupyterlab/notebook": "4.5.11",
+    "@jupyterlab/services": "7.5.11",
+    "@jupyterlab/ui-components": "4.5.11"
+  },
+  "devDependencies": {
+    "@jupyterlab/builder": "4.5.11",
+    "@types/node": "26.6.11",
+    "jsdom": "31.1.0",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

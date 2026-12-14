@@ -1,0 +1,23 @@
+/* A code cell's open notes (NB-04): a small count in the cell's prompt, in JupyterLab's own colours. */
+/* On its own line under the prompt's "[ ]:", which JupyterLab clips to the prompt's width. */
+.jp-InputPrompt:has(> .cx-jp-notes) {
+  overflow: visible;
+}
+.jp-InputPrompt .cx-jp-notes {
+  display: block;
+  margin: 4px 0 0 auto;
+  padding: 0 5px;
+  border: 1px solid var(--jp-warn-color1);
+  border-radius: 8px;
+  background: var(--jp-warn-color3);
+  color: var(--jp-ui-font-color1);
+  font: inherit;
+  font-size: var(--jp-ui-font-size0);
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+#codeithax-side,
+#codeithax-main iframe {
+  min-width: 240px;
+}

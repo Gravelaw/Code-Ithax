@@ -42,6 +42,27 @@ export function themeFor(light: string | undefined): "ink" | "paper" | "system" 
   return "system";
 }
 
+/** Whether a message comes from JupyterLab: the page's parent frame, on the page's own origin. A child
+ * frame, another window or another origin cannot move the panel. */
+export function fromHost(
+  e: { origin: string; source: unknown },
+  page: { location: { origin: string }; parent: unknown },
+) {
+  return e.origin === page.location.origin && e.source === page.parent && page.parent !== page;
+}
+
+/** Applies JupyterLab's theme now and whenever the person switches it (the parent frame's body says
+ * `data-jp-theme-light`); with no parent frame, the system's. Returns a function that stops watching. */
+export function followTheme(page: Window, apply: (theme: "ink" | "paper" | "system") => void): () => void {
+  const host = page.parent === page ? undefined : page.parent.document.body;
+  const now = () => apply(themeFor(host?.dataset.jpThemeLight));
+  now();
+  if (!host) return () => {};
+  const watch = new MutationObserver(now);
+  watch.observe(host, { attributes: true, attributeFilter: ["data-jp-theme-light"] });
+  return () => watch.disconnect();
+}
+
 const NOT_CONNECTED: Record<string, string> = {
   not_running: "Code-Ithax is not running, and Jupyter is set not to start it (c.CodeIthax.command).",
   start_failed: "Code-Ithax could not be started. Check that `codeithax` is installed where Jupyter runs.",

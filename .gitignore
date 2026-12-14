@@ -15,3 +15,5 @@ src/codeithax/webui/
 web/packages/*/src/generated/
 site/
 jupyter/src/codeithax_jupyter/static/
+jupyter/src/codeithax_jupyter/labextension/
+web/packages/jupyterlab-extension/lib/
