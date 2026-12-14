@@ -79,7 +79,8 @@ describe("token usage", () => {
   it("refers only to custom properties that exist", () => {
     // Set at run time by react-aria's Tree on each row.
     const defined = new Set<string>(["--tree-item-level"]);
-    for (const f of files) {
+    // Test files are left out: their fixtures would define what they only mention.
+    for (const f of files.filter((x) => !/\.test\.tsx?$/.test(x.path))) {
       for (const m of f.text.matchAll(/(--[a-zA-Z][\w-]*)\s*:/g)) defined.add(m[1] as string);
       for (const m of f.text.matchAll(/["'](--[a-zA-Z][\w-]*)["']/g)) defined.add(m[1] as string);
     }
