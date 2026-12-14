@@ -1,0 +1,18 @@
+{
+  "name": "@codeithax/vscode-e2e",
+  "description": "End-to-end tests of the VS Code extension: a real VS Code (@vscode/test-electron), the extension, and a Code-Ithax server it starts.",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "build": "esbuild src/run.ts src/suite.ts --bundle --platform=node --format=cjs --target=node22 --external:vscode --external:@vscode/test-electron --outdir=dist",
+    "e2e": "node dist/run.js",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@types/vscode": "1.125.0",
+    "@vscode/test-electron": "3.1.0",
+    "esbuild": "0.28.2"
+  }
+}

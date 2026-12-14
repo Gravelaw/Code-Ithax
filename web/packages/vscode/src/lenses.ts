@@ -31,6 +31,15 @@ export function lensSymbols(items: readonly OutlineItem[]): { id: string; line: 
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/**
+ * A symbol's call edges both ways. `/symbol` returns edges of every kind (imports, reads, tests, ...),
+ * so the counts of callers and callees take only the `calls` ones.
+ */
+export function callsOf(detail: SymbolDetail): Pick<SymbolDetail, "callers" | "callees"> {
+  const calls = (e: SymbolDetail["callers"][number]) => e.kind === "calls";
+  return { callers: detail.callers.filter(calls), callees: detail.callees.filter(calls) };
+}
+
 /** The words for a set of linked tests' last results: "2 tests, 1 failing". */
 export function testsSummary(tests: readonly LinkedTest[]): string {
   if (tests.length === 0) return "no tests";
@@ -51,9 +60,10 @@ export function symbolLenses(detail: SymbolDetail, tests: readonly LinkedTest[],
   // A call seen only at run time has no line: a caller's then opens its file, a callee's this symbol.
   const site = (e: SymbolDetail["callers"][number], self: boolean): Place =>
     self ? { path: detail.path, line: e.line ?? detail.start_line } : { path: e.other_path, line: e.line ?? 1 };
+  const { callers, callees } = callsOf(detail);
   const lenses: LensInfo[] = [
-    { title: plural(detail.callers.length, "caller"), places: detail.callers.map((e) => site(e, false)) },
-    { title: plural(detail.callees.length, "callee"), places: detail.callees.map((e) => site(e, true)) },
+    { title: plural(callers.length, "caller"), places: callers.map((e) => site(e, false)) },
+    { title: plural(callees.length, "callee"), places: callees.map((e) => site(e, true)) },
     {
       title: testsSummary(tests),
       places: tests.flatMap((t) => (t.file ? [{ path: t.file, line: t.line ?? 1 }] : [])),

@@ -19,3 +19,4 @@ jupyter/src/codeithax_jupyter/labextension/
 web/packages/jupyterlab-extension/lib/
 web/packages/jupyterlab-e2e/test-results/
 web/packages/jupyterlab-e2e/playwright-report/
+web/packages/vscode-e2e/.vscode-test/

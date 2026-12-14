@@ -43,6 +43,30 @@ describe("hoverMarkdown", () => {
     );
   });
 
+  it("counts only call edges", () => {
+    const e = {
+      other_id: "g",
+      other_name: "g",
+      other_path: "pkg/a.py",
+      other_kind: "function",
+      other_parent: null,
+      kind: "calls",
+      confidence: "high",
+      resolver: "import",
+      line: 3,
+      args: null,
+      disputed: false,
+    } satisfies Detail["callers"][number];
+    const mixed = {
+      ...detail,
+      callers: [e, { ...e, kind: "imports" }, { ...e, kind: "tests" }],
+      callees: [{ ...e, kind: "reads" }],
+    };
+    expect(hoverMarkdown(def("definition"), mixed, [])).toBe(
+      "**Code-Ithax** function `pkg.m.f'x`\n\n1 caller, 0 callees, no tests.",
+    );
+  });
+
   it("leaves the resolution out on a definition, and callees out for a class", () => {
     const cls = { ...detail, kind: "class" };
     expect(hoverMarkdown(def("definition", { symbol: { ...symbol, kind: "class" } }), cls, [])).toBe(
