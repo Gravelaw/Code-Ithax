@@ -605,8 +605,10 @@ describe("the extension", () => {
     const c = fake.testController;
     await c?.resolveHandler?.();
     const file = c?.items.map.get("w1\u0000")?.children.map.get("w1\u0000file:tests/test_m.py");
+    const lensesAsked = EventEmitter.all[0]?.fired ?? 0;
     await c?.runHandler?.({ include: file ? [file] : [] }, { onCancellationRequested: () => ({ dispose() {} }) });
     expect(ran).toEqual(["tests/test_m.py::test_f", "tests/test_m.py::test_g"]);
+    expect(EventEmitter.all[0]?.fired).toBe(lensesAsked + 1); // lenses asked for again with the results
     expect(c?.reported).toEqual([
       ["started", "w1\u0000tests/test_m.py::test_f"],
       ["started", "w1\u0000tests/test_m.py::test_g"],

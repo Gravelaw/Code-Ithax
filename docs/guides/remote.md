@@ -1,0 +1,48 @@
+# Remote setups
+
+Code-Ithax runs next to the code. In VS Code over SSH, in WSL, in a dev container and in GitHub Codespaces,
+the extension runs on the machine that holds the folder (its `extensionKind` is `workspace`). It finds or
+starts `codeithax serve` there and talks to it on that machine's `127.0.0.1`. The editor panel reaches the
+server only through the extension, so no port has to be forwarded for the extension, its CodeLens, gutter
+marks, Testing view, notes or panel (ADR-60).
+
+## What to install where
+
+| Setup | Install Code-Ithax on | Extension runs on |
+| --- | --- | --- |
+| Remote - SSH | the SSH host | the SSH host |
+| WSL | the WSL distribution, not Windows | WSL |
+| Dev container | the container (for example in its `postCreateCommand`) | the container |
+| GitHub Codespaces | the codespace (for example in `.devcontainer/devcontainer.json`) | the codespace |
+| JupyterLab on a remote server | the machine Jupyter runs on, in Jupyter's environment | the browser (it calls Jupyter only) |
+
+Set `codeithax.server.command` in the **remote** settings (Remote [SSH: host] or the container's), because
+the setting is machine-scoped: a path on your laptop means nothing on the SSH host.
+
+## The browser app over a remote
+
+The browser app (`codeithax serve --open .`) accepts only requests whose `Host` is `127.0.0.1`, `localhost`
+or `[::1]` with the server's own port (ADR-18). So:
+
+- **SSH**: forward the same port number, for example `codeithax serve --port 8765 --open .` on the host and
+  `ssh -L 8765:127.0.0.1:8765 host` on your laptop, then open the printed address.
+- **VS Code port forwarding** (desktop): works when VS Code forwards to the same local port. If it picks
+  another port, the server refuses the page; forward the port again with the same number.
+- **Codespaces in a web browser** and other forwarding through a public host name (`*.app.github.dev`):
+  refused on purpose. The server never answers a host name other than the loopback ones. Use the editor
+  panel there, or a desktop VS Code connected to the codespace.
+
+## Checklist for checking a setup by hand
+
+The automated end-to-end tests (`scripts/check_e2e.sh`) run VS Code and JupyterLab on one machine. For a
+remote setup, check these on a small Python project with one test:
+
+1. Open a Python file. The status bar shows Code-Ithax connected, and `server.json` exists on the remote
+   (`$XDG_RUNTIME_DIR/codeithax/` or `~/.codeithax/run/`), not on your laptop.
+2. CodeLens above a function counts its callers and callees; a hover says how a name was resolved.
+3. Trust the folder (`codeithax trust <folder>` on the remote). Refresh in the Testing view lists the test,
+   and running it reports a result; the lens above the tested function then shows it.
+4. **Code-Ithax: Show in graph** opens the panel on the function under the cursor and follows the cursor.
+5. Reload the window: the extension connects to the same server instead of starting a second one.
+6. For JupyterLab on a remote server: open a notebook, open the Code-Ithax side panel, and check that it
+   follows the active cell.

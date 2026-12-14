@@ -1,5 +1,5 @@
 /**
- * Runs the VS Code extension's end-to-end suite (VSC-01, -02, -04, -06; build plan Phase 5): downloads VS Code once
+ * Runs the VS Code extension's end-to-end suite (VSC-01, -02, -06; build plan Phase 5): downloads VS Code once
  * (cached in `.vscode-test`), opens a small Python folder with the extension under development and no
  * other extension, and lets the extension start a Code-Ithax server from this repository's environment,
  * in a home and runtime folder of its own. Afterwards the server is stopped and the folders removed.

@@ -3,7 +3,7 @@
  * the real extension through VS Code's own API, against the Code-Ithax server the extension starts.
  */
 import { strict as assert } from "node:assert";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as vscode from "vscode";
 
@@ -45,7 +45,20 @@ const checks: [string, () => Promise<void>][] = [
     async () => {
       await openA(); // a Python file activates the extension
       const runtime = process.env.CODEITHAX_E2E_RUNTIME ?? "";
-      await eventually(async () => assert.ok(existsSync(join(runtime, "codeithax", "server.json"))));
+      const found = join(runtime, "codeithax", "server.json");
+      await eventually(async () => assert.ok(existsSync(found)));
+      // The server answers with the token it wrote, and has the folder open: the extension opened it.
+      const { port, token } = JSON.parse(readFileSync(found, "utf8")) as { port: number; token: string };
+      const get = async (path: string) => {
+        const res = await fetch(`http://127.0.0.1:${port}${path}`, { headers: { Authorization: `Bearer ${token}` } });
+        assert.equal(res.status, 200, `GET ${path}`);
+        return res.json();
+      };
+      assert.match(String(((await get("/api/v1/hello")) as { api_version: unknown }).api_version), /^1\./);
+      await eventually(async () => {
+        const roots = ((await get("/api/v1/ws")) as { root: string }[]).map((w) => w.root);
+        assert.ok(roots.includes(folder().fsPath), `open folders: ${JSON.stringify(roots)}`);
+      });
     },
   ],
   [
@@ -72,6 +85,13 @@ const checks: [string, () => Promise<void>][] = [
         const shown = await lenses();
         assert.ok(shown.includes("1 test, not run"), `lenses above total: ${JSON.stringify(shown)}`);
       });
+      // Run the linked test from the editor (Run linked tests): the server runs it, the lens shows the result.
+      editor.selection = new vscode.Selection(at(editor, "total"), at(editor, "total"));
+      await vscode.commands.executeCommand("codeithax.runTests");
+      await eventually(async () => {
+        const shown = await lenses();
+        assert.ok(shown.includes("1 test"), `lenses above total after the run: ${JSON.stringify(shown)}`);
+      }, 120_000);
     },
   ],
   [
