@@ -50,11 +50,12 @@ vi.mock("@jupyterlab/coreutils", () => ({
 vi.mock("@jupyterlab/notebook", () => ({ INotebookTracker: {} }));
 const requests: string[] = [];
 // What the fake server has indexed: the outline's cells, and how many outline reads fail first.
-const server = { cells: ["c1", "c2"], failures: 0 };
+const server = { cells: ["c1", "c2"], failures: 0, hold: undefined as Promise<void> | undefined };
 vi.mock("@jupyterlab/services", () => ({
   ServerConnection: {
     makeRequest: async (url: string, init: RequestInit) => {
       requests.push(`${init.method ?? "GET"} ${url}`);
+      if (url.includes("/outline")) await server.hold;
       if (url.includes("/outline") && server.failures > 0) {
         server.failures -= 1;
         return new Response(JSON.stringify({ code: "not_found", detail: "no indexed file n.ipynb" }), { status: 404 });
@@ -100,6 +101,7 @@ beforeEach(() => {
   requests.length = 0;
   server.cells = ["c1", "c2"];
   server.failures = 0;
+  server.hold = undefined;
   notify.warning.mockClear();
   vi.stubGlobal(
     "ResizeObserver",
@@ -303,5 +305,40 @@ describe("the JupyterLab extension", () => {
     await vi.advanceTimersByTimeAsync(2000);
     await settle();
     expect(second?.inputArea.promptNode.querySelector(".cx-jp-notes")?.textContent).toBe("1");
+  });
+
+  it("drops a follow whose outline answer comes after the person has moved on", async () => {
+    const { added, panel, tracker } = await start();
+    const side = added.find((a) => a.area === "right")?.widget as unknown as { isVisible: boolean };
+    posted.set("codeithax-side", []);
+    let release: () => void = () => {};
+    server.hold = new Promise<void>((r) => {
+      release = r;
+    });
+    side.isVisible = true;
+    resize();
+    loads.get("codeithax-side")?.(); // follows c1, whose outline answer is held
+    await settle();
+    panel.content.activeCell = panel.content.widgets[2] as never;
+    tracker.activeCellChanged.emit(null);
+    await vi.advanceTimersByTimeAsync(300); // follows c2, waiting on the same answer
+    release();
+    await settle();
+    expect(posted.get("codeithax-side")).toEqual([{ kind: "follow", ws: "w1", symbol: "py:n.ipynb:cell[c2]" }]);
+  });
+
+  it("does not read again or retry for a cell added since the last save", async () => {
+    const { commands, tracker, panel } = await start();
+    tracker.widgetAdded.emit(panel); // loaded with c1 and c2
+    await settle();
+    const added3 = { model: { id: "c3", type: "code" }, inputArea: { promptNode: document.createElement("div") } };
+    panel.content.widgets.push(added3 as never);
+    await commands.get("codeithax:open")?.execute();
+    await settle();
+    await vi.advanceTimersByTimeAsync(10_000);
+    await settle();
+    expect(requests.filter((r) => r.includes("/outline"))).toHaveLength(1);
+    expect(requests.filter((r) => r.includes("/notes"))).toHaveLength(1);
+    expect(panel.content.widgets[2]?.inputArea.promptNode.querySelector(".cx-jp-notes")?.textContent).toBe("1");
   });
 });

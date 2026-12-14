@@ -99,8 +99,14 @@ const plugin: JupyterFrontEndPlugin<void> = {
       return found;
     };
     const codeCells = (panel: NotebookPanel) => panel.content.widgets.filter((c) => c.model.type === "code");
+    // Each notebook's code cell IDs as of its last load or save: the cells the server can have indexed.
+    // A cell added since has no symbol until the next save, so its absence is no reason to read again.
+    const saved = new WeakMap<NotebookPanel, Set<string>>();
+    const remember = (panel: NotebookPanel) => saved.set(panel, new Set(codeCells(panel).map((c) => c.model.id)));
+    const isSaved = (panel: NotebookPanel, id: string) => saved.get(panel)?.has(id) ?? true;
+
     /** The notebook's code cells, each with its symbol or undefined (not indexed yet). The outline is
-     * read again when one of the cells asked about (`wanted`, else all) is missing, and is not kept then. */
+     * read again when a saved cell asked about (`wanted`, else any) is missing, and is not kept then. */
     async function cellSymbols(panel: NotebookPanel, wanted?: number) {
       const path = panel.context.path;
       const cells = codeCells(panel);
@@ -109,7 +115,9 @@ const plugin: JupyterFrontEndPlugin<void> = {
         const items = await outline(path);
         return cells.map((c, i) => cellSymbol(items, c.model.id, i, ids));
       };
-      const missing = (s: (string | undefined)[]) => (wanted === undefined ? s.some((x) => !x) : !s[wanted]);
+      const lacks = (s: (string | undefined)[], i: number) => !s[i] && isSaved(panel, ids[i] ?? "");
+      const missing = (s: (string | undefined)[]) =>
+        wanted === undefined ? ids.some((_, i) => lacks(s, i)) : lacks(s, wanted);
       let symbols = await read();
       if (missing(symbols)) {
         outlines.delete(path);
@@ -158,10 +166,11 @@ const plugin: JupyterFrontEndPlugin<void> = {
       const panel = notebooks.currentWidget;
       if (!sideLoaded || !side.isVisible || !panel) return;
       const started = move;
-      const symbol = await symbolOf(panel).catch(() => undefined);
+      const cell = panel.content.activeCell;
+      const symbol = await symbolOf(panel, cell).catch(() => undefined);
       if (started !== move) return;
       if (symbol) post(side, { kind: "follow", ws: await ws(), symbol });
-      else if (left > 0 && panel.content.activeCell?.model.type === "code") {
+      else if (left > 0 && cell?.model.type === "code" && isSaved(panel, cell.model.id)) {
         retry = window.setTimeout(() => void follow(left - 1), RETRY_MS); // not indexed yet: ask again
       }
     }
@@ -244,7 +253,7 @@ const plugin: JupyterFrontEndPlugin<void> = {
         });
         prompt.append(button);
       });
-      return symbols.every(Boolean);
+      return cells.every((c, i) => symbols[i] || !isSaved(panel, c.model.id)); // unsaved cells wait for a save
     }
     const marks = (panel: NotebookPanel, left = RETRIES) => {
       const again = () => {
@@ -253,9 +262,13 @@ const plugin: JupyterFrontEndPlugin<void> = {
       void mark(panel).then((done) => (done ? undefined : again()), again);
     };
     notebooks.widgetAdded.connect((_, panel) => {
-      void panel.context.ready.then(() => marks(panel));
+      void panel.context.ready.then(() => {
+        remember(panel);
+        marks(panel);
+      });
       panel.context.saveState.connect((_, state) => {
         if (state !== "completed") return;
+        remember(panel);
         outlines.delete(panel.context.path);
         window.setTimeout(() => marks(panel), NOTES_AFTER_SAVE_MS);
       });

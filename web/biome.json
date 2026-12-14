@@ -1,7 +1,15 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "files": {
-    "includes": ["**", "!**/generated", "!**/dist", "!**/openapi.json", "!packages/jupyterlab-extension/lib"]
+    "includes": [
+      "**",
+      "!**/generated",
+      "!**/dist",
+      "!**/openapi.json",
+      "!packages/jupyterlab-extension/lib",
+      "!packages/jupyterlab-e2e/playwright-report",
+      "!packages/jupyterlab-e2e/test-results"
+    ]
   },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
   "linter": {
