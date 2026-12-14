@@ -2,10 +2,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 /** Owner's beta run: test folders link to almost everything, so their lines bury the rest. A box can be
  * hidden from the Overview; the list is kept per workspace in the browser. A hidden folder or file also
- * hides everything under it at any level (hiding `tests` hides `tests/unit` and its files); a cluster is
- * hidden by its own id. */
-export function isHidden(id: string, hidden: readonly string[]): boolean {
-  return hidden.some((h) => id === h || (!h.startsWith("cluster:") && h !== "." && id.startsWith(`${h}/`)));
+ * hides everything under it at any level (hiding `tests` hides `tests/unit` and its files); "." (the
+ * folder box of the files in the project root) hides those files at the Files level, where their ids have
+ * no "/"; a cluster is hidden by its own id. */
+export function isHidden(id: string, hidden: readonly string[], level?: "folder" | "file" | "cluster"): boolean {
+  return hidden.some(
+    (h) =>
+      id === h ||
+      (h === "." ? level === "file" && !id.includes("/") : !h.startsWith("cluster:") && id.startsWith(`${h}/`)),
+  );
 }
 
 const key = (ws: string) => `codeithax.overview.hidden.${ws}`;

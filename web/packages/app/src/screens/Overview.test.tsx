@@ -390,6 +390,46 @@ describe("overview", () => {
     expect(localStorage.getItem("codeithax.overview.hidden.w1")).toBeNull();
   });
 
+  it("hides the root folder's files with its box at the Files level, and keeps focus near what changed", async () => {
+    const user = userEvent.setup();
+    setup();
+    await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" });
+    // By keys: focus the root box's ×, press it; focus moves to Show all, not to the page.
+    screen.getByRole("button", { name: "Hide ." }).focus();
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Show all" }));
+    await user.click(screen.getByRole("button", { name: "Hide app/core" }));
+    await user.click(screen.getByRole("radio", { name: "Files" }));
+    await screen.findByRole("button", { name: "app/api/routes.py 2 files · 9 symbols" });
+    expect(screen.queryByRole("button", { name: /^setup\.py / })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^__init__\.py / })).toBeNull();
+    // Showing one again focuses the chip that takes its place; the last one, the drawing.
+    await user.click(screen.getByRole("button", { name: "Show . again" }));
+    expect(await screen.findByRole("button", { name: "setup.py 2 files · 9 symbols" })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Show app/core again" }));
+    await user.click(screen.getByRole("button", { name: "Show app/core again" }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("figure", { name: "Dependencies between files" })),
+    );
+  });
+
+  it("zooms one step per mouse notch, and a trackpad pinch's small steps add up to one", async () => {
+    setup({ busy: true });
+    await screen.findByRole("button", { name: "hub 2 files · 9 symbols" });
+    const figure = screen.getByRole("figure", { name: "Dependencies between folders" });
+    const level = () => screen.getByLabelText("Zoom level").textContent;
+    const pinch = (deltaY: number) =>
+      act(() => {
+        figure.dispatchEvent(new WheelEvent("wheel", { deltaY, ctrlKey: true, bubbles: true, cancelable: true }));
+      });
+    for (let i = 0; i < 4; i++) pinch(-10);
+    expect(level()).toBe("100%"); // 40 is less than a step
+    pinch(-10);
+    expect(level()).toBe("125%");
+    for (let i = 0; i < 20; i++) pinch(-3); // a light pinch: 60, one step, not to the end
+    expect(level()).toBe("150%");
+  });
+
   it("says when every box here is hidden, and Show all brings them back", async () => {
     const user = userEvent.setup();
     setup();
