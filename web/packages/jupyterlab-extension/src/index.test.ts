@@ -129,6 +129,7 @@ async function start() {
     activeCell: panel.content.activeCell,
     activeCellChanged: new Signal<unknown>(),
     widgetAdded: new Signal<typeof panel>(),
+    forEach: (f: (p: typeof panel) => void) => f(panel),
   };
   plugin.activate(app as never, tracker as never, null as never);
   return { added, commands, activated, panel, tracker };
@@ -184,21 +185,29 @@ describe("the JupyterLab extension", () => {
     expect(activated).toEqual(["codeithax-main", "codeithax-main"]);
   });
 
-  it("marks each code cell with open notes, and the marker opens the cell's Notes tab", async () => {
-    const { added, tracker, panel } = await start();
+  it("marks each code cell with open notes once a view opens, and the marker opens the cell's Notes tab", async () => {
+    const { added, commands, tracker, panel } = await start();
     tracker.widgetAdded.emit(panel);
     await settle();
+    // Opening a notebook alone asks nothing, so it never starts the server or indexes the folder.
+    expect(requests).toEqual([]);
     const [, first, second] = panel.content.widgets;
+    expect(second?.inputArea.promptNode.querySelector(".cx-jp-notes")).toBeNull();
+
+    await commands.get("codeithax:open")?.execute();
+    await settle();
     expect(first?.inputArea.promptNode.querySelector(".cx-jp-notes")).toBeNull();
     const mark = second?.inputArea.promptNode.querySelector<HTMLButtonElement>(".cx-jp-notes");
     expect(mark?.textContent).toBe("1");
     expect(mark?.getAttribute("aria-label")).toBe("1 open note: show them");
     expect(requests).toContain(`GET /lab-base/codeithax/api/v1/ws/w1/notes?status=open&prefix=n.ipynb`);
+    const main = added.find((a) => a.area === "main")?.widget.content?.url ?? "";
+    posted.set(main, []);
     mark?.click();
     await settle();
-    expect(added.find((a) => a.area === "main")?.widget.content?.url).toBe(
-      `/lab-base/codeithax/panel?to=${encodeURIComponent("/explorer?symbol=py%3An.ipynb%3Acell%5Bc2%5D&tab=notes")}`,
-    );
+    expect(posted.get(main)).toEqual([
+      { kind: "show", ws: "w1", to: "/explorer?symbol=py%3An.ipynb%3Acell%5Bc2%5D&tab=notes" },
+    ]);
 
     // Marked again after a save, once the server has re-indexed it: never twice.
     panel.context.saveState.emit("completed");

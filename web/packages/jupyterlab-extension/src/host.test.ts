@@ -18,12 +18,21 @@ describe("a cell's symbol", () => {
   ];
 
   it("is the outline's cell named by the cell's ID", () => {
-    expect(cellSymbol(outline, "b2", 0)).toBe("py:n.ipynb:cell[b2]");
+    expect(cellSymbol(outline, "b2", 0, ["a1", "b2"])).toBe("py:n.ipynb:cell[b2]");
   });
 
-  it("is the code cell at its place when no cell has its ID, skipping definitions", () => {
-    expect(cellSymbol(outline, "new", 1)).toBe("py:n.ipynb:cell[b2]");
-    expect(cellSymbol(outline, "new", 2)).toBeUndefined();
+  it("is none for a cell added since the last save, not the saved cell at its place", () => {
+    expect(cellSymbol(outline, "new", 1, ["a1", "new", "b2"])).toBeUndefined();
+  });
+
+  it("is the code cell at its place in a notebook the index names by fingerprints, skipping definitions", () => {
+    const old = [
+      { id: "py:o.ipynb:cell[3f2a]", qualname: "cell[3f2a]" },
+      { id: "py:o.ipynb:cell[3f2a].f", qualname: "cell[3f2a].f" },
+      { id: "py:o.ipynb:cell[9c1d]", qualname: "cell[9c1d]" },
+    ];
+    expect(cellSymbol(old, "x", 1, ["w", "x"])).toBe("py:o.ipynb:cell[9c1d]");
+    expect(cellSymbol(old, "y", 2, ["w", "x", "y"])).toBeUndefined();
   });
 });
 

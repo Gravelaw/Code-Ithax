@@ -19,12 +19,21 @@ export type OutlineItem = { id: string; qualname: string; kind?: string };
 
 /**
  * A code cell's symbol in the notebook's outline (`GET /outline?path=`): the item named `cell[<id>]`
- * after the cell's nbformat ID, else (an older notebook, named by a fingerprint of its code; or a cell
- * edited since the last save) the code cell at the same place among the notebook's code cells.
+ * after the cell's nbformat ID. Only in an older notebook, whose cells the index names by a fingerprint
+ * of their code (no outline cell carries any of the notebook's cell IDs), the code cell at the same place
+ * among the notebook's code cells. A cell added since the last save has none: it is not indexed yet.
  */
-export function cellSymbol(items: OutlineItem[], cellId: string, codeIndex: number): string | undefined {
+export function cellSymbol(
+  items: OutlineItem[],
+  cellId: string,
+  codeIndex: number,
+  cellIds: readonly string[],
+): string | undefined {
   const cells = items.filter((i) => i.qualname.startsWith("cell[") && !i.qualname.includes("."));
-  return (cells.find((c) => c.qualname === `cell[${cellId}]`) ?? cells[codeIndex])?.id;
+  const named = cells.find((c) => c.qualname === `cell[${cellId}]`);
+  if (named) return named.id;
+  const byId = cells.some((c) => cellIds.some((id) => c.qualname === `cell[${id}]`));
+  return byId ? undefined : cells[codeIndex]?.id;
 }
 
 /** How many open notes each symbol of a notebook has, counting a note on a definition inside a cell, or

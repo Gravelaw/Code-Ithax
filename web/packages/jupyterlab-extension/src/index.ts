@@ -96,10 +96,23 @@ const plugin: JupyterFrontEndPlugin<void> = {
     const codeCells = (panel: NotebookPanel) => panel.content.widgets.filter((c) => c.model.type === "code");
     async function symbolOf(panel: NotebookPanel, cell = panel.content.activeCell): Promise<string | undefined> {
       if (cell?.model.type !== "code") return undefined;
-      return cellSymbol(await outline(panel.context.path), cell.model.id, codeCells(panel).indexOf(cell));
+      const cells = codeCells(panel);
+      const ids = cells.map((c) => c.model.id);
+      return cellSymbol(await outline(panel.context.path), cell.model.id, cells.indexOf(cell), ids);
     }
 
-    // The side panel: loaded when first shown, so JupyterLab alone never starts the server.
+    // Code-Ithax is in use once one of its views opens: only then do note markers ask the server, so
+    // JupyterLab alone (opening notebooks included) never starts it or indexes the folder.
+    let inUse = false;
+    const use = () => {
+      if (inUse) return;
+      inUse = true;
+      notebooks.forEach((panel) => {
+        marks(panel);
+      });
+    };
+
+    // The side panel: loaded when first shown.
     const side = frame(null, "");
     side.id = "codeithax-side";
     app.shell.add(side, "right", { rank: 900 });
@@ -108,6 +121,7 @@ const plugin: JupyterFrontEndPlugin<void> = {
       if (!sideLoaded && side.isVisible) {
         sideLoaded = true;
         side.url = panelUrl(base, "/explorer?view=split");
+        use();
         void follow();
       }
     };
@@ -129,6 +143,7 @@ const plugin: JupyterFrontEndPlugin<void> = {
     // The main-area graph: one, reused and moved by Show in graph.
     let main: MainAreaWidget<IFrame> | undefined;
     async function open(to: string, beside?: NotebookPanel) {
+      use();
       if (main && !main.isDisposed) {
         post(main.content, { kind: "show", ws: await ws(), to });
         app.shell.activateById(main.id);
@@ -169,18 +184,22 @@ const plugin: JupyterFrontEndPlugin<void> = {
     palette?.addItem({ command: "codeithax:open", category: "Code-Ithax" });
     palette?.addItem({ command: "codeithax:show-in-graph", category: "Code-Ithax" });
 
-    // Note markers: each code cell with open notes, after the notebook opens and after each save.
+    // Note markers: each code cell with open notes, once Code-Ithax is in use, when a notebook opens and
+    // after each save.
     async function mark(panel: NotebookPanel) {
+      if (!inUse) return;
       const path = panel.context.path;
       const notes = await ask<{ items: { anchor_symbol: string | null }[] }>(
         await wsApi(`notes?status=open&prefix=${encodeURIComponent(path)}`),
       );
       const per = notesPerCell(notes.items);
       const items = await outline(path);
-      codeCells(panel).forEach((cell, i) => {
+      const cells = codeCells(panel);
+      const ids = cells.map((c) => c.model.id);
+      cells.forEach((cell, i) => {
         const prompt = cell.inputArea?.promptNode;
         prompt?.querySelector(".cx-jp-notes")?.remove();
-        const symbol = cellSymbol(items, cell.model.id, i);
+        const symbol = cellSymbol(items, cell.model.id, i, ids);
         const n = symbol ? (per.get(symbol) ?? 0) : 0;
         if (!prompt || !symbol || n === 0) return;
         const button = document.createElement("button");
