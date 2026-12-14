@@ -245,11 +245,12 @@ combined graph and code view in the browser app (ADPT-06, #97).
     folders; WebSocket and discovery-file tests; the review's report (`docs/security/review-2026-12.md`).
 35. Done (#311): review minors of PRs 302 and 308 (a namespace `main::` frame stays in sanitizer reports;
     a dangling link or a file in place of the runtime folder is a message; ADR-18 addendum 2 consequences).
-36. In review: the docs site (ADR-79): MkDocs 1.x with Material 9.x over `docs/`, offline, strict; the
+36. Done (#313): the docs site (ADR-79): MkDocs 1.x with Material 9.x over `docs/`, offline, strict; the
     command line, MCP tools and REST API reference written from the code (`scripts/gen_reference.py`,
     a test keeps it current); every CLI argument has help. PR 311 minor (a project's own `main::` lambda
     stays). Next: publishing needs a GitHub Pages workflow (owner); the rest of Phase 6 is the owner's beta,
     the frontend's NFR-04 frame rate and accessibility audit.
+37. In review: Journeys PR 317 minor (the precise job's result carries the `skipped` count; services test).
 
 **Phase 5 and 6 lane** (parallel to the others; tasks that need neither Phase 4's block runner nor the ui-core views)
 
