@@ -1,0 +1,122 @@
+/**
+ * The suite VS Code runs in its extension host (@vscode/test-electron calls `run`). Each check drives
+ * the real extension through VS Code's own API, against the Code-Ithax server the extension starts.
+ */
+import { strict as assert } from "node:assert";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import * as vscode from "vscode";
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Retries `check` until it passes or `ms` runs out, then throws its last failure. */
+async function eventually<T>(check: () => Promise<T>, ms = 60_000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    try {
+      return await check();
+    } catch (e) {
+      if (Date.now() > end) throw e;
+      await sleep(500);
+    }
+  }
+}
+
+function folder(): vscode.Uri {
+  const f = vscode.workspace.workspaceFolders?.[0];
+  assert.ok(f, "VS Code opened no folder");
+  return f.uri;
+}
+
+async function openA(): Promise<vscode.TextEditor> {
+  const doc = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(folder(), "a.py"));
+  return vscode.window.showTextDocument(doc);
+}
+
+/** The position of `name` where it is defined in a.py. */
+function at(editor: vscode.TextEditor, name: string): vscode.Position {
+  const offset = editor.document.getText().indexOf(`def ${name}`) + 4;
+  return editor.document.positionAt(offset);
+}
+
+const checks: [string, () => Promise<void>][] = [
+  [
+    "starts a server when none runs, and connects to it",
+    async () => {
+      await openA(); // a Python file activates the extension
+      const runtime = process.env.CODEITHAX_E2E_RUNTIME ?? "";
+      await eventually(async () => assert.ok(existsSync(join(runtime, "codeithax", "server.json"))));
+    },
+  ],
+  [
+    "shows callers, callees and tests above a function (CodeLens)",
+    async () => {
+      const editor = await openA();
+      const titles = await eventually(async () => {
+        const lenses = await vscode.commands.executeCommand<vscode.CodeLens[]>(
+          "vscode.executeCodeLensProvider",
+          editor.document.uri,
+          100,
+        );
+        const near = lenses.filter((l) => l.range.start.line === at(editor, "total").line);
+        const shown = near.map((l) => l.command?.title ?? "");
+        // report and test_total call total; the import in test_a.py is not a call.
+        assert.ok(shown.includes("2 callers"), `lenses above total: ${JSON.stringify(shown)}`);
+        return shown;
+      });
+      assert.ok(
+        titles.some((t) => /test/.test(t)),
+        `a test lens above total: ${JSON.stringify(titles)}`,
+      );
+    },
+  ],
+  [
+    "describes a function on hover",
+    async () => {
+      const editor = await openA();
+      const hovers = await eventually(async () => {
+        const found = await vscode.commands.executeCommand<vscode.Hover[]>(
+          "vscode.executeHoverProvider",
+          editor.document.uri,
+          at(editor, "total"),
+        );
+        const text = found
+          .flatMap((h) => h.contents)
+          .map((c) => (typeof c === "string" ? c : c.value))
+          .join("\n");
+        assert.ok(/caller/.test(text), `hover text: ${text}`);
+        return text;
+      });
+      assert.ok(hovers.length > 0);
+    },
+  ],
+  [
+    "opens the graph panel on the symbol at the cursor (Show in graph)",
+    async () => {
+      const editor = await openA();
+      const where = at(editor, "report");
+      editor.selection = new vscode.Selection(where, where);
+      await vscode.commands.executeCommand("codeithax.show.graph");
+      await eventually(async () => {
+        const tabs = vscode.window.tabGroups.all.flatMap((g) => g.tabs);
+        const panel = tabs.find((t) => t.input instanceof vscode.TabInputWebview && t.label === "Code-Ithax");
+        assert.ok(panel, `tabs: ${JSON.stringify(tabs.map((t) => t.label))}`);
+      }, 20_000);
+    },
+  ],
+];
+
+export async function run(): Promise<void> {
+  const failed: string[] = [];
+  for (const [name, check] of checks) {
+    try {
+      await check();
+      console.log(`  ✓ ${name}`);
+    } catch (e) {
+      failed.push(name);
+      console.log(`  ✘ ${name}\n    ${String(e).split("\n").join("\n    ")}`);
+    }
+  }
+  console.log(`${checks.length - failed.length} passed, ${failed.length} failed`);
+  if (failed.length > 0) throw new Error(`${failed.length} end-to-end check(s) failed`);
+}

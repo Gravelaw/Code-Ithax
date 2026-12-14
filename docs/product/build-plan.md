@@ -70,7 +70,7 @@ combined graph and code view in the browser app (ADPT-06, #97).
 6. Phase 5: VS Code panels from ui-core (graph, call tree, test map, stats, the graph and code view)
    that follow the cursor (done, #336, #339, the graph and code view as the panel's graph), with a Run block command (done, #337); test-to-code links in the Testing view (done, #337); the
    JupyterLab frontend (side panel, cell toolbar, note markers, ui-core panels; done, #340 and this PR); remote setups (SSH,
-   WSL, containers, Codespaces) checked end to end; the extensions' end-to-end tests.
+   WSL, containers, Codespaces) checked end to end; the extensions' end-to-end tests (done for both, #343 and this PR; running them in CI is the owner's `.github` change).
 7. Waiting on the owner: merging PR 320 and setting Pages to GitHub Actions; pre-release builds on the
    VS Code Marketplace, Open VSX and PyPI; the subscription route for LLM features (MCP deprecated
    sampling in its 2026-07-28 spec, SEP-2577); outside beta users. Seen in the beta but not planned: ava
@@ -605,7 +605,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] Jupyter server extension (request forwarding) and JupyterLab frontend: side panel, cell toolbar, note markers, ui-core panels (server extension: `jupyter/`, ADR-65). Done: `/codeithax/panel`, ui-core's screens in a page the server extension serves (ADR-65 addendum 2), and the JupyterLab extension that frames it: side panel following the active cell, Show in graph on the cell toolbar, note markers (addendum 3). Left for later: NB-06 (a cell's calls with their test status, a Should); end-to-end tests are the box below
 
-- [ ] *In progress.* Extension end-to-end tests; pre-release builds on the VS Code Marketplace, Open VSX and PyPI. Done: JupyterLab with Galata against a real JupyterLab and a Code-Ithax server the server extension starts (`web/packages/jupyterlab-e2e`, `scripts/check_e2e.sh`). Open: VS Code (@vscode/test-electron); running both in CI (a `.github` change, the owner's); the pre-release builds (owner)
+- [ ] *In progress.* Extension end-to-end tests; pre-release builds on the VS Code Marketplace, Open VSX and PyPI. Done: JupyterLab with Galata against a real JupyterLab and a Code-Ithax server the server extension starts (`web/packages/jupyterlab-e2e`, `scripts/check_e2e.sh`); VS Code with @vscode/test-electron against a downloaded VS Code and a Code-Ithax server the extension starts (`web/packages/vscode-e2e`, same script, under xvfb-run on Linux). Open: running both in CI (a `.github` change, the owner's); the pre-release builds (owner)
 
 ### Phase 6: Hardening and 1.0
 

@@ -341,4 +341,25 @@ describe("the JupyterLab extension", () => {
     expect(requests.filter((r) => r.includes("/notes"))).toHaveLength(1);
     expect(panel.content.widgets[2]?.inputArea.promptNode.querySelector(".cx-jp-notes")?.textContent).toBe("1");
   });
+
+  it("does not retry following a cell added since the last save: it waits for the save", async () => {
+    const { added, panel, tracker } = await start();
+    tracker.widgetAdded.emit(panel); // loaded with c1 and c2
+    await settle();
+    const side = added.find((a) => a.area === "right")?.widget as unknown as { isVisible: boolean };
+    posted.set("codeithax-side", []);
+    const c3 = { model: { id: "c3", type: "code" }, inputArea: { promptNode: document.createElement("div") } };
+    panel.content.widgets.push(c3 as never);
+    panel.content.activeCell = c3 as never;
+    side.isVisible = true;
+    resize();
+    loads.get("codeithax-side")?.();
+    await settle();
+    expect(vi.getTimerCount()).toBe(0); // no retry is waiting
+    requests.length = 0;
+    await vi.advanceTimersByTimeAsync(10_000);
+    await settle();
+    expect(requests.filter((r) => r.includes("/outline"))).toEqual([]);
+    expect(posted.get("codeithax-side")).toEqual([]);
+  });
 });

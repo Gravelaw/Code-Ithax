@@ -105,6 +105,22 @@ describe("symbolLenses", () => {
     ]);
   });
 
+  it("counts only calls, not the imports, reads or tests that /symbol also returns", () => {
+    const other = (kind: string, e: Edge): Edge => ({ ...e, kind });
+    const lenses = symbolLenses(
+      detail(
+        [edge("g", "pkg/a.py", 20), other("imports", edge("a", "pkg/a.py", 1)), other("tests", edge("t", "t.py", 4))],
+        [edge("h", "pkg/b.py", 6), other("reads", edge("X", "pkg/b.py", 2))],
+      ),
+      [],
+      0,
+    );
+    expect(lenses.slice(0, 2)).toEqual([
+      { title: "1 caller", places: [{ path: "pkg/a.py", line: 20 }] },
+      { title: "1 callee", places: [{ path: "pkg/m.py", line: 6 }] },
+    ]);
+  });
+
   it("opens a caller's file at its top when only a run saw the call", () => {
     const lenses = symbolLenses(detail([edge("g", "pkg/a.py", null)], []), [], 0);
     expect(lenses[0]).toEqual({ title: "1 caller", places: [{ path: "pkg/a.py", line: 1 }] });
