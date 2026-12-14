@@ -54,7 +54,8 @@ function StatusText({ file }: { file: FileItem }) {
   );
 }
 
-/** What a finished Jedi check did: calls and reads it confirmed, and calls it disputed (IDX-07). */
+/** What a finished Jedi check did: calls and reads it confirmed, calls it disputed, and files its worker
+ * did not check (`skipped`, IDX-07). */
 export function jediWords(done: Record<string, number>): string {
   const n = (k: string) => (typeof done[k] === "number" ? done[k] : undefined);
   const [confirmed, calls, files] = [n("confirmed"), n("calls"), n("files")];
@@ -65,10 +66,11 @@ export function jediWords(done: Record<string, number>): string {
   const parts = [`${confirmed} of ${calls} calls`];
   if (reads !== undefined && readsDone !== undefined && reads > 0) parts.push(`${readsDone} of ${reads} reads`);
   // Disputed calls are hidden only until the person turns on "Show disputed calls" in the Explorer.
+  const skipped = n("skipped") ?? 0;
   const tail =
-    disputed > 0
+    (disputed > 0
       ? `; ${disputed} disputed ${disputed === 1 ? "call is" : "calls are"} hidden unless Show disputed calls is on`
-      : "";
+      : "") + (skipped > 0 ? `; ${skipped} ${skipped === 1 ? "file was" : "files were"} not checked` : "");
   return `Jedi confirmed ${parts.join(" and ")} in ${files} ${files === 1 ? "file" : "files"}${tail}.`;
 }
 
