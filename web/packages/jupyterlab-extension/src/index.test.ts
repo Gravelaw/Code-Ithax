@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const posted = new Map<string, unknown[]>();
+const loads = new Map<string, () => void>(); // a framed page's load, fired by the test
 vi.mock("@jupyterlab/ui-components", () => {
   class IFrame {
     url = "";
@@ -15,7 +16,12 @@ vi.mock("@jupyterlab/ui-components", () => {
     title = { label: "", icon: undefined as unknown, caption: "" };
     node = document.createElement("div");
     constructor(public options: { sandbox: string[] }) {
-      const frame = { contentWindow: { postMessage: (m: unknown) => posted.get(this.id || this.url)?.push(m) } };
+      const frame = {
+        contentWindow: { postMessage: (m: unknown) => posted.get(this.id || this.url)?.push(m) },
+        addEventListener: (type: string, f: () => void) => {
+          if (type === "load") loads.set(this.id || this.url, f);
+        },
+      };
       this.node.querySelector = (() => frame) as never;
     }
   }
@@ -24,6 +30,7 @@ vi.mock("@jupyterlab/ui-components", () => {
   }
   return { IFrame, LabIcon };
 });
+const notify = vi.hoisted(() => ({ warning: vi.fn(), error: vi.fn() }));
 vi.mock("@jupyterlab/apputils", () => {
   class MainAreaWidget {
     id = "";
@@ -34,7 +41,7 @@ vi.mock("@jupyterlab/apputils", () => {
       this.content = o.content;
     }
   }
-  return { ICommandPalette: {}, MainAreaWidget, Notification: { warning: vi.fn(), error: vi.fn() } };
+  return { ICommandPalette: {}, MainAreaWidget, Notification: notify };
 });
 vi.mock("@jupyterlab/coreutils", () => ({
   PageConfig: { getBaseUrl: () => "/lab-base/" },
@@ -42,25 +49,21 @@ vi.mock("@jupyterlab/coreutils", () => ({
 }));
 vi.mock("@jupyterlab/notebook", () => ({ INotebookTracker: {} }));
 const requests: string[] = [];
+// What the fake server has indexed: the outline's cells, and how many outline reads fail first.
+const server = { cells: ["c1", "c2"], failures: 0 };
 vi.mock("@jupyterlab/services", () => ({
   ServerConnection: {
     makeRequest: async (url: string, init: RequestInit) => {
       requests.push(`${init.method ?? "GET"} ${url}`);
+      if (url.includes("/outline") && server.failures > 0) {
+        server.failures -= 1;
+        return new Response(JSON.stringify({ code: "not_found", detail: "no indexed file n.ipynb" }), { status: 404 });
+      }
+      const cells = server.cells.map((id) => ({ id: `py:n.ipynb:cell[${id}]`, qualname: `cell[${id}]`, children: [] }));
       const body = url.endsWith("/workspace")
         ? { id: "w1" }
         : url.includes("/outline")
-          ? {
-              items: [
-                {
-                  id: "py:n.ipynb:<module>",
-                  qualname: "<module>",
-                  children: [
-                    { id: "py:n.ipynb:cell[c1]", qualname: "cell[c1]", children: [] },
-                    { id: "py:n.ipynb:cell[c2]", qualname: "cell[c2]" },
-                  ],
-                },
-              ],
-            }
+          ? { items: [{ id: "py:n.ipynb:<module>", qualname: "<module>", children: cells }] }
           : { items: [{ anchor_symbol: "py:n.ipynb:cell[c2].f" }], total: 1 };
       return new Response(JSON.stringify(body), { status: 200 });
     },
@@ -84,6 +87,7 @@ function notebook() {
   const cells = [cell("m", "markdown"), cell("c1"), cell("c2")];
   return {
     id: "nb1",
+    isDisposed: false,
     content: { widgets: cells, activeCell: cells[1] },
     context: { path: "n.ipynb", ready: Promise.resolve(), saveState: new Signal<string>() },
   };
@@ -92,7 +96,11 @@ function notebook() {
 let resize: () => void = () => {};
 beforeEach(() => {
   posted.clear();
+  loads.clear();
   requests.length = 0;
+  server.cells = ["c1", "c2"];
+  server.failures = 0;
+  notify.warning.mockClear();
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -152,6 +160,10 @@ describe("the JupyterLab extension", () => {
     side.isVisible = true;
     resize();
     expect(side.url).toBe(`/lab-base/codeithax/panel?to=${encodeURIComponent("/explorer?view=split")}`);
+    await settle();
+    // The first follow waits for the page to load, since a message before it listens is lost.
+    expect(posted.get("codeithax-side")).toEqual([]);
+    loads.get("codeithax-side")?.();
     await settle();
     expect(posted.get("codeithax-side")).toEqual([{ kind: "follow", ws: "w1", symbol: "py:n.ipynb:cell[c1]" }]);
 
@@ -214,5 +226,82 @@ describe("the JupyterLab extension", () => {
     await vi.advanceTimersByTimeAsync(1500);
     await settle();
     expect(second?.inputArea.promptNode.querySelectorAll(".cx-jp-notes")).toHaveLength(1);
+  });
+
+  it("reads the outline again when it lacks a cell, so a cell indexed after a save is found", async () => {
+    const { added, commands, panel } = await start();
+    const added3 = { model: { id: "c3", type: "code" }, inputArea: { promptNode: document.createElement("div") } };
+    panel.content.widgets.push(added3 as never);
+    panel.content.activeCell = added3 as never;
+    const show = commands.get("codeithax:show-in-graph");
+    await show?.execute();
+    expect(notify.warning).toHaveBeenCalledTimes(1); // not indexed yet: save first
+    server.cells = ["c1", "c2", "c3"]; // saved and indexed since
+    await show?.execute();
+    expect(added.find((a) => a.area === "main")?.widget.content?.url).toBe(
+      `/lab-base/codeithax/panel?to=${encodeURIComponent("/explorer?symbol=py%3An.ipynb%3Acell%5Bc3%5D&view=split")}`,
+    );
+  });
+
+  it("marks again once the folder's first index pass has reached the notebook", async () => {
+    const { commands, tracker, panel } = await start();
+    tracker.widgetAdded.emit(panel);
+    server.failures = 1; // the first pass has not reached the notebook yet
+    await commands.get("codeithax:open")?.execute();
+    await settle();
+    const second = panel.content.widgets[2];
+    expect(second?.inputArea.promptNode.querySelector(".cx-jp-notes")).toBeNull();
+    await vi.advanceTimersByTimeAsync(2000);
+    await settle();
+    expect(second?.inputArea.promptNode.querySelector(".cx-jp-notes")?.textContent).toBe("1");
+  });
+
+  it("follows a cell the server has not indexed yet once it has, unless the person moves on", async () => {
+    const { added, panel, tracker } = await start();
+    const side = added.find((a) => a.area === "right")?.widget as unknown as { isVisible: boolean };
+    posted.set("codeithax-side", []);
+    server.cells = ["c1"]; // the active cell c2 is not indexed yet
+    panel.content.activeCell = panel.content.widgets[2] as never;
+    side.isVisible = true;
+    resize();
+    loads.get("codeithax-side")?.();
+    await settle();
+    expect(posted.get("codeithax-side")).toEqual([]);
+    server.cells = ["c1", "c2"];
+    await vi.advanceTimersByTimeAsync(2000);
+    await settle();
+    expect(posted.get("codeithax-side")).toEqual([{ kind: "follow", ws: "w1", symbol: "py:n.ipynb:cell[c2]" }]);
+
+    // Moving to another cell drops the retries of the one before: c3, added and not indexed yet, is
+    // never followed once the person is back on c2, even after the server indexes it.
+    const c3 = { model: { id: "c3", type: "code" }, inputArea: { promptNode: document.createElement("div") } };
+    panel.content.widgets.push(c3 as never);
+    panel.content.activeCell = c3 as never;
+    tracker.activeCellChanged.emit(null);
+    await vi.advanceTimersByTimeAsync(300);
+    await settle();
+    panel.content.activeCell = panel.content.widgets[2] as never;
+    tracker.activeCellChanged.emit(null);
+    server.cells = ["c1", "c2", "c3"];
+    await vi.advanceTimersByTimeAsync(300);
+    await settle();
+    await vi.advanceTimersByTimeAsync(6000);
+    await settle();
+    expect(posted.get("codeithax-side")?.slice(1)).toEqual([
+      { kind: "follow", ws: "w1", symbol: "py:n.ipynb:cell[c2]" },
+    ]);
+  });
+
+  it("marks again a cell missing from the outline once the server has indexed it", async () => {
+    const { commands, panel } = await start();
+    server.cells = ["c1"];
+    await commands.get("codeithax:open")?.execute();
+    await settle();
+    const second = panel.content.widgets[2];
+    expect(second?.inputArea.promptNode.querySelector(".cx-jp-notes")).toBeNull();
+    server.cells = ["c1", "c2"];
+    await vi.advanceTimersByTimeAsync(2000);
+    await settle();
+    expect(second?.inputArea.promptNode.querySelector(".cx-jp-notes")?.textContent).toBe("1");
   });
 });

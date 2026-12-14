@@ -2550,7 +2550,7 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   cell's symbol is the outline's `cell[<nbformat id>]`, else the code cell at the same place (older
   notebooks name cells by a fingerprint; a cell added since the last save has no symbol yet). The side
   panel loads when first shown, and note markers are read only once one of these views has opened, so
-  JupyterLab alone, opening notebooks included, never starts the server. The frames allow scripts and same-origin (the page signs in with Jupyter's cookie and
+  JupyterLab alone, opening notebooks included, never starts the server. A notebook's outline is read again whenever it lacks one of the notebook's code cells, and a notebook the server has not indexed yet (the folder's first pass) is asked again a few times, two seconds apart; the side panel's first follow waits for the page to load. The frames allow scripts and same-origin (the page signs in with Jupyter's cookie and
   reads JupyterLab's theme), so the sandbox does not confine them: they hold only this package's page.
   The extension's own reads (the workspace, a notebook's outline and notes) go through the same routes
   with JupyterLab's `ServerConnection`. `POST /codeithax/workspace` now starts an index pass the first

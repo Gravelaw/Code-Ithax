@@ -21,7 +21,8 @@ export type OutlineItem = { id: string; qualname: string; kind?: string };
  * A code cell's symbol in the notebook's outline (`GET /outline?path=`): the item named `cell[<id>]`
  * after the cell's nbformat ID. Only in an older notebook, whose cells the index names by a fingerprint
  * of their code (no outline cell carries any of the notebook's cell IDs), the code cell at the same place
- * among the notebook's code cells. A cell added since the last save has none: it is not indexed yet.
+ * among the notebook's code cells, while there are as many as the index has. A cell added since the last
+ * save has none: it is not indexed yet.
  */
 export function cellSymbol(
   items: OutlineItem[],
@@ -32,8 +33,9 @@ export function cellSymbol(
   const cells = items.filter((i) => i.qualname.startsWith("cell[") && !i.qualname.includes("."));
   const named = cells.find((c) => c.qualname === `cell[${cellId}]`);
   if (named) return named.id;
+  // By place only while the cells are the saved ones: an inserted or removed cell shifts every place below.
   const byId = cells.some((c) => cellIds.some((id) => c.qualname === `cell[${id}]`));
-  return byId ? undefined : cells[codeIndex]?.id;
+  return byId || cells.length !== cellIds.length ? undefined : cells[codeIndex]?.id;
 }
 
 /** How many open notes each symbol of a notebook has, counting a note on a definition inside a cell, or
