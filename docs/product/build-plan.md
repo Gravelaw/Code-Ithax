@@ -284,7 +284,7 @@ combined graph and code view in the browser app (ADPT-06, #97).
 36. Done (#313): the docs site (ADR-79): MkDocs 1.x with Material 9.x over `docs/`, offline, strict; the
     command line, MCP tools and REST API reference written from the code (`scripts/gen_reference.py`,
     a test keeps it current); every CLI argument has help. PR 311 minor (a project's own `main::` lambda
-    stays). Publishing it is PR 320's GitHub Pages workflow, which waits on the owner (`.github/`).
+    stays). Published to GitHub Pages by `.github/workflows/docs.yml` (#320, owner's go-ahead, ADR-79 addendum).
 37. Done (#318): Journeys PR 317 minor (the precise job's result carries the `skipped` count; services test).
 38. Done (#321): fixes from the owner's beta run (installed from a clone, httpx, ky and a small trusted
     project): a workspace first indexed by `codeithax index` gets its Jedi check on the server's first

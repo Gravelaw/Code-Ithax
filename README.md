@@ -95,7 +95,8 @@ has the configuration for VS Code, Cursor and Codex, and how to run it straight 
 | [Design](design/README.md) | mockups and the design system |
 | [Security](docs/security/threat-model.md) | threat model and the December 2026 security review |
 
-`scripts/build_docs.sh` builds all of this into a docs site in `site/`.
+`scripts/build_docs.sh` builds all of this into a docs site in `site/`; the one published from `main` is at
+<https://gravelaw.github.io/Code-Ithax/>.
 
 ## Contributing
 
