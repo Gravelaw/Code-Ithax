@@ -687,6 +687,7 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     }
     run.end();
+    refreshAll(); // lenses and gutter marks show the new results
   });
 
   // MCP (VSC-09): VS Code's agents reach the server's tools through `codeithax mcp` over stdio, the

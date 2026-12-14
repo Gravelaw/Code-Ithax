@@ -43,6 +43,7 @@ nav:
       - First run: guides/first-run.md
       - Tutorial: guides/tutorial.md
       - Agents (MCP setup): guides/mcp-setup.md
+      - Remote setups: guides/remote.md
   - Reference:
       - Command line: reference/cli.md
       - MCP tools: reference/mcp-tools.md
