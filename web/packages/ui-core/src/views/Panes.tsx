@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
+import "./frame.css";
 import "./a11y.css";
 
 const WIDTH_KEY = "codeithax.inspectorWidth";
