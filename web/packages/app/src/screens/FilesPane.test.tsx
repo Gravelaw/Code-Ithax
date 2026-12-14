@@ -240,6 +240,16 @@ describe("the Files pane on other screens", () => {
     await waitFor(() => expect(row(tree, "Shape").getAttribute("aria-expanded")).toBe("false"));
     await new Promise((r) => setTimeout(r, 50));
     expect(row(tree, "Shape").getAttribute("aria-expanded")).toBe("false");
+    // Revealed again while its class is open already, the class still folds.
+    await user.click(within(inspector).getByRole("button", { name: /get app\/api\/routes\.py/ }));
+    await user.click(chevron(row(tree, "Shape")));
+    await waitFor(() => expect(row(tree, "Shape").getAttribute("aria-expanded")).toBe("true"));
+    await user.click(within(inspector).getByRole("button", { name: /area app\/core\/model\.py/ }));
+    await waitFor(() => expect(row(tree, "area").getAttribute("aria-selected")).toBe("true"));
+    await user.click(chevron(row(tree, "Shape")));
+    await waitFor(() => expect(row(tree, "Shape").getAttribute("aria-expanded")).toBe("false"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(row(tree, "Shape").getAttribute("aria-expanded")).toBe("false");
     // The Explorer with no symbol open picks no symbol row; the class opened again opens its method.
     history.push("/explorer");
     await screen.findByRole("heading", { name: "Explorer" });

@@ -60,7 +60,7 @@ export function useFilesState(ws: string) {
 /** Closes every row, as a new page does (for tests). */
 export const resetFilesPane = () =>
   set({ ws: "", expanded: new Set(), place: undefined, symbol: undefined, scrollTo: undefined });
-/** Opens the class of the method being revealed, once: the person can fold it again. */
+/** Opens the class of the method being revealed and ends the reveal, so the person can fold it again. */
 const openClass = (id: string) => set({ expanded: new Set([...state.expanded, id]), symbol: undefined });
 export const setExpanded = (expanded: Set<string>) => set({ expanded });
 export const setPlace = (place: Place | undefined) => set({ place, symbol: undefined });

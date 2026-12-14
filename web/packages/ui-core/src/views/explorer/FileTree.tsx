@@ -137,11 +137,12 @@ function FileNode({
   const items = outline.data ? filterOutline(outline.data.items, filters) : [];
   const rows = (list: OutlineItem[]) => list.reduce((n, s) => n + 1 + s.children.length, 0);
   const hiddenRows = outline.data ? rows(outline.data.items) - rows(items) : 0;
-  // A method asked for shows under its class: the class row opens once the outline says which it is.
+  // A method asked for shows under its class: the class row opens once the outline says which it is, also
+  // when it is open already, since `open` ends the reveal and the person can then fold it.
   const want = useContext(RevealContext);
   const parent = want.id ? items.find((s) => s.children.some((c) => c.id === want.id))?.id : undefined;
   useEffect(() => {
-    if (parent && !want.expanded.has(parent)) want.open?.(parent);
+    if (parent) want.open?.(parent);
   }, [parent, want]);
   return (
     <TreeItem id={`#file:${file.path}`} textValue={name}>
