@@ -42,7 +42,7 @@ combined graph and code view in the browser app (ADPT-06, #97).
 
 **Now** (as of 2026-12-14, after #321; the lanes below are finished unless they name a next item)
 
-1. Done (#PRNUM): the beta-run and tutorial-run bugs #321 and #323 left (VIEW-01, VIEW-02, STATS-05,
+1. Done (#324): the beta-run and tutorial-run bugs #321 and #323 left (VIEW-01, VIEW-02, STATS-05,
    WS-01, NAV-02, ADPT-02, TRACE-04, NOTE-01): Project stats says finding tests needs trust on an
    untrusted workspace; a graph wider than its pane says so and scrolls by keys; the server's terminal
    shows plain warning lines, not JSON; switching workspace keeps the screen; `GET /symbol` lists every
@@ -50,7 +50,7 @@ combined graph and code view in the browser app (ADPT-06, #97).
    lists the tests the Tests tab lists; a package's `__main__.py` is an entry point; the error path no
    longer sits right of an empty column; long names stay in their Explorer cards; note bodies are
    rendered Markdown. The build uses another pnpm 10 when corepack's cannot download pnpm.
-2. Done (#PRNUM): the open review minors (#282's `cx-visually-hidden` home and `withCode` tests, #323's
+2. Done (#324): the open review minors (#282's `cx-visually-hidden` home and `withCode` tests, #323's
    traceability row; #309's were fixed in #314). Left for the owner: Docs site PR 320's `paths` miss
    `pyproject.toml` and `uv.lock` (`.github/`).
 3. Simplicity lane item 3: Overview, Flows and Impact reviewed for cognitive load, then a design-token
@@ -533,7 +533,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 ### Phase 3: Notes, history and error tracing
 
-- [x] Notes CRUD, markdown editor, tags, status; markers in tree, graph and code gutter (ADR-45; Notes screen, Notes tab, markers on tree rows, Focus graph nodes and the Code tab; bodies shown as rendered Markdown, #PRNUM)
+- [x] Notes CRUD, markdown editor, tags, status; markers in tree, graph and code gutter (ADR-45; Notes screen, Notes tab, markers on tree rows, Focus graph nodes and the Code tab; bodies shown as rendered Markdown, #324)
 
 - [x] Re-anchoring on every index event: symbol ID, fingerprint, block path, text context (ADR-45, block paths ADR-49)
 
@@ -600,7 +600,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] Export: JSON, GraphML, DOT, Mermaid. Done: the focus and module graphs over REST and MCP (ADR-67), and the web app's Export (Download, Copy) on the Overview and the Focus graph
 
-- [ ] *In progress.* Beta with 5–10 outside users on real repos; fix list; 1.0 release (the owner's own runs so far: first run #254, #257, #258; NumPy and learner journeys #305 to #319; beta run from a clone #321; its leftovers and the tutorial run #PRNUM). Open: outside users, the 1.0 release
+- [ ] *In progress.* Beta with 5–10 outside users on real repos; fix list; 1.0 release (the owner's own runs so far: first run #254, #257, #258; NumPy and learner journeys #305 to #319; beta run from a clone #321; its leftovers and the tutorial run #324). Open: outside users, the 1.0 release
 
 ### Backlog: after 1.0
 
