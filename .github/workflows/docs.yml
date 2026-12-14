@@ -1,0 +1,68 @@
+name: docs
+
+# Publishes the docs site (ADR-79) to GitHub Pages from main. The site is built by scripts/build_docs.sh,
+# the same build that tests/unit/test_docs_site.py runs on every pull request, so a page that breaks the
+# strict build never reaches main. workflow_dispatch builds any branch; only main is deployed.
+# Needs Settings > Pages > Build and deployment > Source: "GitHub Actions" (a one-time owner step).
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "mkdocs.yml"
+      - "scripts/build_docs.sh"
+      - "scripts/gen_reference.py"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time; a newer push waits rather than cancelling one that is half deployed.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # This repository uses SHA-256 object IDs. actions/checkout creates a SHA-1 repository and then
+      # cannot fetch a 64-character commit ID ("couldn't find remote ref"), so check out by hand.
+      - name: Checkout (SHA-256 repository)
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch -q --no-tags --depth=1 origin "$GITHUB_REF"
+          git checkout -q --detach FETCH_HEAD
+          git log --oneline -1
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - run: uv sync --locked
+      - run: scripts/build_docs.sh
+      # The reference pages are committed; the build regenerates them and must not change them.
+      - name: The committed reference pages are current
+        run: git diff --exit-code -- docs/reference
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site/
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

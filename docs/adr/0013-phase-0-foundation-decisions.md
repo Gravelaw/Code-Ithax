@@ -3066,6 +3066,14 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
     committed page differs, as for `openapi.json`. Every CLI argument has help text for it.
   - Publishing (GitHub Pages) needs a workflow under `.github/`, which is the owner's; until then the site
     is built locally.
+  - Addendum (2026-12-14, owner's go-ahead): `.github/workflows/docs.yml` builds the site with
+    `scripts/build_docs.sh` on every push to `main` that touches the docs, checks that the committed
+    reference pages are current, and deploys `site/` to GitHub Pages
+    (`https://gravelaw.github.io/Code-Ithax/`) with the official upload and deploy actions. Only `main`
+    is deployed; the deploy job alone gets `pages: write` and `id-token: write`. `site_url` stays unset:
+    it would add a canonical link to an absolute address, which the offline check refuses, and without
+    it the 404 page of a nested missing path loses its styles (it still says the page is missing). The Pages source must be set to "GitHub
+    Actions" once in the repository settings.
 - Consequences: the reference cannot drift from the code, and the site needs no network to build or read.
   Moving to Zensical later should need no change to the Markdown, since it reads `mkdocs.yml`; that move
   waits until it is past 0.x. Ruled out: MkDocs 2.0 (no Material theme), Sphinx (a second markup for
