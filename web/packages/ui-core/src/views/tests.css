@@ -147,7 +147,7 @@
   width: 6px;
   height: 6px;
   border: 1px solid var(--edge);
-  border-radius: 3px;
+  border-radius: 50%;
 }
 .cx-tmap-lines {
   width: 100%;
