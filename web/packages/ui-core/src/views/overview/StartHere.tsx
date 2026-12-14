@@ -2,17 +2,23 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { must, useApi } from "../../api.tsx";
 
-/** "Start here" (VIEW-01, ADR-80): the files and folders a folder's README links to, in its order, so a
- * person new to the project can follow the reading order its authors wrote. Nothing shows when the folder
- * has no README or the README links to no indexed file. */
-export function StartHere({ ws, folder, onFolder }: { ws: string; folder: string; onFolder: (path: string) => void }) {
+/** The reading order the folder's docs give (`GET /start-here`); the Overview shows its inspector only
+ * when there is one. */
+export function useStartHere(ws: string, folder: string) {
   const api = useApi();
-  const q = useQuery({
+  return useQuery({
     queryKey: ["start-here", ws, folder],
     queryFn: async () =>
       must((await api.GET("/api/v1/ws/{ws}/start-here", { params: { path: { ws }, query: { path: folder } } })).data),
     enabled: ws !== "",
   });
+}
+
+/** "Start here" (VIEW-01, ADR-80): the files and folders a folder's README links to, in its order, so a
+ * person new to the project can follow the reading order its authors wrote. Nothing shows when the folder
+ * has no README or the README links to no indexed file. */
+export function StartHere({ ws, folder, onFolder }: { ws: string; folder: string; onFolder: (path: string) => void }) {
+  const q = useStartHere(ws, folder);
   const steps = q.data?.steps ?? [];
   if (steps.length === 0) return null;
   return (

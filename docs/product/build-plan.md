@@ -54,8 +54,10 @@ combined graph and code view in the browser app (ADPT-06, #97).
    traceability row; #309's were fixed in #314), and #324's three in the next PR (a comment before a
    `__main__.py` docstring, tests with no symbol in Covered by, Reading mode's caller count). Left for the owner: Docs site PR 320's `paths` miss
    `pyproject.toml` and `uv.lock` (`.github/`).
-3. Simplicity lane item 3: Overview, Flows and Impact reviewed for cognitive load, then a design-token
-   pass with the frontend lane.
+3. Simplicity lane item 3. Done (#326): Overview, Flows and Impact reviewed for cognitive load: no empty
+   inspector (Overview shows one for Start here or a cluster, Flows for a selected entry point), one-line
+   intros in place of the hint paragraphs, Flows' Kind as a segmented control on one row with the folder
+   filter, Impact's diff field as wide as the pane with its controls under it. Left: the design-token pass.
 4. Phase 6, frontend: the NFR-04 frame rate measured in the browser, and the WCAG 2.1 AA accessibility
    audit of the screens and the list-based graph views.
 5. Phase 2 and 3 web leftovers: the Test map graph mode, live test results on the graph.
