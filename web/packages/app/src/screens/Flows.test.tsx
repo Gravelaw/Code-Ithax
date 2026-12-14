@@ -132,6 +132,27 @@ describe("flows", () => {
     expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:app/shapes.py:area");
   });
 
+  it("says where each registration of a handler registered many times is", async () => {
+    // A test server per test registers one handler again and again (ky's test/headers.ts, beta run).
+    const handler = { path: "test/headers.ts", line: 11, detail: "GET /", framework: "express" };
+    app([
+      entry("ts:test/headers.ts:echoHeaders", { ...handler, declared_at: { path: "test/headers.ts", line: 18 } }),
+      entry("ts:test/headers.ts:echoHeaders", { ...handler, declared_at: { path: "test/headers.ts", line: 37 } }),
+      entry("py:app/web.py:list_shapes"),
+    ]);
+    const list = await screen.findByRole("list", { name: "Entry points" });
+    await within(list).findByRole("button", { name: /list_shapes/ });
+    expect(
+      within(list)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual([
+      "route echoHeaders GET / · registered at test/headers.ts:18",
+      "route echoHeaders GET / · registered at test/headers.ts:37",
+      "route list_shapes GET /shapes · app/web.py:10",
+    ]);
+  });
+
   it("pages through many entry points, says when none match, and when one is gone", async () => {
     const user = userEvent.setup();
     const many = Array.from({ length: 150 }, (_, i) => entry(`py:app/web.py:r${i}`));

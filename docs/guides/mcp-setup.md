@@ -10,7 +10,8 @@ from a checkout instead, use the command `uv` with the arguments
 `["run", "--directory", "/path/to/Code-Ithax", "codeithax", "mcp"]` everywhere below.
 
 Agents name a project by its absolute folder path (the `workspace` argument), or call `list_workspaces`
-first. A folder an agent names is opened and watched. If it has never been indexed, the agent starts
+first. A call that names none uses the only open workspace, or else the open workspace that holds the
+folder the agent started `codeithax mcp` in (your project, when the agent runs there). A folder an agent names is opened and watched. If it has never been indexed, the agent starts
 that with `index_workspace` and waits on `job_status`, or you open it once with
 `codeithax serve --open FOLDER`.
 

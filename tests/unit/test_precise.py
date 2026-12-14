@@ -669,6 +669,27 @@ def test_an_upgrade_a_stopped_server_cut_off_runs_again_after_the_next_whole_pas
         services.close()
 
 
+def test_a_workspace_indexed_by_the_command_line_is_upgraded_by_the_first_whole_pass(tmp_path: Path) -> None:
+    """`codeithax index` runs no upgrade, and the server's first pass afterwards writes no file: without a
+    precise job of its own the workspace would keep unchecked calls until each file changed (beta run)."""
+    root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": USER})
+    services = Services(workers=2, precise=True)
+    try:
+        wid = str(services.open_workspace(root)["id"])
+        ws = services.workspaces.get(wid)
+        index_workspace(root, ws.store)  # what `codeithax index` does
+        assert ws.store.newest_job("precise") is None
+        services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+        assert ws.precise_job is not None  # the pass wrote nothing, yet the upgrade runs
+        services.jobs.wait(ws.precise_job, timeout=60)
+        assert (GO, ENGINE_START, "high") in _calls(ws.store)
+        ws.precise_job = None  # once one has run, a pass that writes nothing queues nothing
+        services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+        assert ws.precise_job is None
+    finally:
+        services.close()
+
+
 class _Unchecked:
     """A Jedi worker stand-in that checks nothing: every file skipped, or the workspace refused."""
 

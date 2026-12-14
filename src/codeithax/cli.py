@@ -173,7 +173,11 @@ def cmd_mcp(args: argparse.Namespace) -> int:
     setup_logging(logs_dir(), "INFO", to_stderr=True)  # stderr only: stdout is the protocol
     logging.getLogger("httpx").setLevel(logging.WARNING)
     info = _ensure_server()
-    mcp = build_mcp(RemoteBackend(f"http://127.0.0.1:{info['port']}", info["token"]))
+    try:
+        here: Path | None = Path.cwd()  # the agent's project: the workspace a call that names none uses
+    except OSError:  # a folder deleted under the agent
+        here = None
+    mcp = build_mcp(RemoteBackend(f"http://127.0.0.1:{info['port']}", info["token"], here))
     mcp.run("stdio")
     return 0
 
@@ -191,7 +195,12 @@ def cmd_index(args: argparse.Namespace) -> int:
         ws = reg.open(Path(args.folder))
         start = time.monotonic()
         rep = index_workspace(ws.root, ws.store)
-        out = {**asdict(rep), "counts": ws.store.counts(), "seconds": round(time.monotonic() - start, 2)}
+        out = {
+            **asdict(rep),
+            "written": len(rep.written),  # how many, not which: a first index would list every file
+            "counts": ws.store.counts(),
+            "seconds": round(time.monotonic() - start, 2),
+        }
         print(json.dumps(out, indent=2))
     finally:
         reg.close_all()
