@@ -69,7 +69,9 @@ def test_a_package_main_file_is_an_entry_point_at_its_first_statement() -> None:
     assert _entries(PythonAdapter().extract("shop/__main__.py", guarded)) == [
         ("main", "", "__main__", "<module>", None)
     ]
-    quiet = b'"""Nothing runs."""\nimport shop\ndef f():\n    pass\n'
+    shebang = b'#!/usr/bin/env python\n# -*- coding: utf-8 -*-\n"""Run the shop."""\nimport shop\nshop.run()\n'
+    assert [e.line for e in PythonAdapter().extract("shop/__main__.py", shebang).entries] == [5]
+    quiet = b'#!/usr/bin/env python\n"""Nothing runs."""\nimport shop\ndef f():\n    pass\n'
     assert PythonAdapter().extract("shop/__main__.py", quiet).entries == []
     # Another file name with top-level code is a module that runs on import, not an entry point.
     assert PythonAdapter().extract("shop/run.py", src).entries == []
