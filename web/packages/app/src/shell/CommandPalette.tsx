@@ -1,5 +1,5 @@
 import { must, useApi } from "@codeithax/ui-core/api.tsx";
-import { type ThemeChoice, useTheme } from "@codeithax/ui-core/theme.ts";
+import { type ThemeChoice, useLayout, useTheme } from "@codeithax/ui-core/theme.ts";
 import { useWorkspace } from "@codeithax/ui-core/workspace.ts";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
@@ -52,6 +52,8 @@ export function CommandPalette({ isOpen, onOpenChange }: { isOpen: boolean; onOp
       s.location.pathname === "/explorer" ? (s.location.search as { symbol?: string }).symbol : undefined,
   });
   const setTheme = useTheme((s) => s.setChoice);
+  const navPlace = useLayout((s) => s.nav);
+  const setNavPlace = useLayout((s) => s.setNav);
   const { workspace } = useWorkspace();
   const ws = workspace?.id;
   const [query, setQuery] = useState("");
@@ -103,6 +105,9 @@ export function CommandPalette({ isOpen, onOpenChange }: { isOpen: boolean; onOp
     theme("paper", "Use the Paper theme (light)"),
     theme("ink", "Use the Ink theme (dark)"),
     theme("system", "Follow the system theme"),
+    navPlace === "side"
+      ? { id: "nav-top", label: "List the screens in a menu bar at the top", run: () => setNavPlace("top") }
+      : { id: "nav-side", label: "List the screens in a rail on the left", run: () => setNavPlace("side") },
   ];
 
   const open = (id: string) => () => navigate({ to: "/explorer", search: { symbol: id } });
