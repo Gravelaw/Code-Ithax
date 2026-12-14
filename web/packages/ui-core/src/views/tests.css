@@ -167,12 +167,9 @@
 .cx-tmap-warn {
   stroke: var(--warn);
 }
-.cx-tmap-medium {
-  stroke-opacity: 0.7;
-}
+/* Low confidence is dashed, never fainter (GraphEdge rules). */
 .cx-tmap-low {
-  stroke-opacity: 0.6;
-  stroke-dasharray: 4 3;
+  stroke-dasharray: 6 4;
 }
 .cx-tmap-hot .cx-tmap-line {
   stroke-opacity: 0.15;

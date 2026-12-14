@@ -62,6 +62,21 @@ export function mapLayout(map: MapOut, live: Map<string, TestRow>): MapLayout {
   return { tests, symbols, lines };
 }
 
+/** A function's result in words, beside its dot: colour is never the only signal (design README). */
+const FUNCTION_WORD: Record<Tone | "untested", string> = {
+  fail: "failing",
+  warn: "skipped",
+  pass: "passing",
+  neutral: "not run",
+  untested: "no test",
+};
+
+/** A status word after a name: shown faint, or only to screen readers when `quiet` (passing, the usual
+ * case, so the eye goes to what is not), where no word then means passing. */
+function Said({ word, quiet }: { word: string; quiet: boolean }) {
+  return <span className={quiet ? "cx-visually-hidden" : "cx-faint"}>{word}</span>;
+}
+
 const LINKED_BY: Record<string, string> = { static: "a call", naming: "its name", coverage: "coverage" };
 
 /** The Test map (spec "Graph pane modes", TEST-02, TEST-03, TEST-05; Screens.md "Tests"): the tests on
@@ -168,8 +183,7 @@ export function TestMap({
                     {...ends(test.id)}
                   >
                     <span className={`cx-dot cx-dot-${tone}`} aria-hidden="true" />
-                    {testName(test).name}
-                    <span className="cx-visually-hidden">{`, ${testStatus(test).word}`}</span>
+                    {testName(test).name} <Said word={testStatus(test).word} quiet={tone === "pass"} />
                   </button>
                 </li>
               ))}
@@ -208,9 +222,7 @@ export function TestMap({
                       className={tone === "untested" ? "cx-tmap-untested" : `cx-dot cx-dot-${tone}`}
                       aria-hidden="true"
                     />
-                    {symbol.qualname}
-                    {tone === "untested" && " "}
-                    {tone === "untested" && <span className="cx-faint">no test</span>}
+                    {symbol.qualname} <Said word={FUNCTION_WORD[tone]} quiet={tone === "pass"} />
                   </button>
                 </li>
               ))}

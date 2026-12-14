@@ -688,8 +688,14 @@ describe("Tests screen", () => {
         .getAllByRole("button")
         .map((b) => b.textContent);
     // Tests sit by the mean row of what they test: test_total (rows 0 and 1) above test_scale (row 1).
-    expect(names("Tests")).toEqual(["test_total, Passed", "TestShape::test_scale[2], Failed"]);
-    expect(names("Functions")).toEqual(["area", "Shape.scale", "perimeter no test"]);
+    expect(names("Tests")).toEqual(["test_total Passed", "TestShape::test_scale[2] Failed"]);
+    expect(names("Functions")).toEqual(["area passing", "Shape.scale failing", "perimeter no test"]);
+    // Only passing goes unsaid on screen: every other result is a word beside its dot.
+    expect([...map.querySelectorAll(".cx-tmap-node .cx-faint")].map((w) => w.textContent)).toEqual([
+      "Failed",
+      "failing",
+      "no test",
+    ]);
     const lines = () => [...map.querySelectorAll("path")].map((p) => p.getAttribute("class"));
     expect(lines()).toEqual([
       "cx-tmap-line cx-tmap-pass cx-tmap-high",
@@ -699,21 +705,19 @@ describe("Tests screen", () => {
     // A function takes its worst test's result: Shape.scale has a failing test.
     const dot = (name: string) =>
       within(map).getByRole("button", { name }).querySelector("span")?.getAttribute("class");
-    expect(dot("area")).toBe("cx-dot cx-dot-pass");
-    expect(dot("Shape.scale")).toBe("cx-dot cx-dot-fail");
+    expect(dot("area passing")).toBe("cx-dot cx-dot-pass");
+    expect(dot("Shape.scale failing")).toBe("cx-dot cx-dot-fail");
     expect(dot("perimeter no test")).toBe("cx-tmap-untested");
     // Hovering a function lights its lines and the tests at their other ends.
-    await user.hover(within(map).getByRole("button", { name: "area" }));
+    await user.hover(within(map).getByRole("button", { name: "area passing" }));
     expect(lines().map((c) => c?.includes("cx-tmap-on"))).toEqual([true, false, false]);
-    expect(within(map).getByRole("button", { name: "test_total, Passed" }).closest("li")?.className).toBe(
-      "cx-tmap-lit",
-    );
+    expect(within(map).getByRole("button", { name: "test_total Passed" }).closest("li")?.className).toBe("cx-tmap-lit");
     expect(
       within(map)
         .getByRole("button", { name: /test_scale/ })
         .closest("li")?.className,
     ).toBe("");
-    await user.unhover(within(map).getByRole("button", { name: "area" }));
+    await user.unhover(within(map).getByRole("button", { name: "area passing" }));
     // A result arriving during a run recolours the test, its lines and its functions at once.
     act(() =>
       applyEvent(client, {
@@ -722,9 +726,9 @@ describe("Tests screen", () => {
         data: { run_id: "j9", test_id: "pytest:tests/test_area.py::test_total", status: "failed", duration_ms: 5 },
       } as never),
     );
-    expect(await within(map).findByRole("button", { name: "test_total, Failed" })).toBeTruthy();
+    expect(await within(map).findByRole("button", { name: "test_total Failed" })).toBeTruthy();
     expect(lines()[0]).toBe("cx-tmap-line cx-tmap-fail cx-tmap-high");
-    expect(dot("area")).toBe("cx-dot cx-dot-fail");
+    expect(dot("area failing")).toBe("cx-dot cx-dot-fail");
     // The same links as a table.
     await user.click(within(map).getByRole("button", { name: "Show as table" }));
     expect(
@@ -758,7 +762,7 @@ describe("Tests screen", () => {
     const field = within(map).getByRole("searchbox", { name: "Folder or file" });
     await user.click(field);
     await user.keyboard("{Escape}");
-    await user.click(await within(map).findByRole("button", { name: "area" }));
+    await user.click(await within(map).findByRole("button", { name: /^area / }));
     await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
     expect(history.location.search).toContain("area");
   });
