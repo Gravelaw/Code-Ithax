@@ -6,6 +6,7 @@ import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { localDate } from "../explorer/History.tsx";
 import { MoveTo } from "./MoveTo.tsx";
+import { Markdown } from "./markdown.tsx";
 
 export type Note = components["schemas"]["NoteOut"];
 export type SymbolBlock = components["schemas"]["SymbolBlockOut"];
@@ -233,7 +234,7 @@ export function NoteView({
           again or the note is moved to another symbol.
         </p>
       )}
-      <p className="cx-note-body">{note.body}</p>
+      <Markdown className="cx-note-body" text={note.body} />
       <p className="cx-faint">
         {note.status === "resolved" ? "Resolved" : "Open"} · {note.author || "someone"}
         {note.author_kind === "agent" ? " (an agent)" : ""} · {localDate(note.updated_at)}

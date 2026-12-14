@@ -265,7 +265,11 @@ def build_mcp(backend: Backend) -> MCPServer:
             "search_symbols", workspace=workspace, query=query, kind=kind, lang=lang, limit=limit, offset=offset
         )
 
-    @mcp.tool(description="One symbol: location, signature, docstring, children, callers and callees.")
+    @mcp.tool(
+        description="One symbol: location, signature, docstring, children, callers and callees. callers and "
+        "callees hold its incoming and outgoing relations of every kind but contains (calls, reads, "
+        "writes, inherits, overrides, imports, references, tests, covers), each with its kind."
+    )
     async def get_symbol(*, workspace: str = "", symbol_id: str, include_disputed: bool = False) -> Any:
         return await backend.call(
             "get_symbol", workspace=workspace, symbol_id=symbol_id, include_disputed=include_disputed

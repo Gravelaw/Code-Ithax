@@ -127,7 +127,10 @@ describe("impact", () => {
   it("weighs a pasted diff: changed code, callers, entry points and the tests to run, which it runs (ADPT-03, UC-09)", async () => {
     const user = userEvent.setup();
     const { seen, history, impacts } = app("/impact");
-    expect(await screen.findByText(/Paste a diff, or choose Impact on a symbol/)).toBeTruthy();
+    expect(await screen.findByText(/What a change reaches/)).toBeTruthy();
+    // The controls sit under the diff, Show impact after Callers up to.
+    const form = screen.getByRole("textbox", { name: "Diff" }).closest("form") as HTMLElement;
+    expect(within(form).getByRole("combobox", { name: "Callers up to" })).toBeTruthy();
     expect(impacts()).toHaveLength(0);
     await user.click(screen.getByRole("textbox", { name: "Diff" }));
     await user.paste(DIFF);
@@ -204,6 +207,9 @@ describe("impact", () => {
     expect(screen.getByText("Nothing calls the changed code.")).toBeTruthy();
     expect(screen.queryByText(/could not be followed/)).toBeNull();
     expect(screen.getByText("No entry point reaches the changed code.")).toBeTruthy();
+    // Callers up to sits beside the symbol too, and asks again for that symbol.
+    await user.selectOptions(screen.getByRole("combobox", { name: "Callers up to" }), "1");
+    await waitFor(() => expect(impacts().at(-1)?.body).toMatchObject({ symbol_id: "py:app/area.py:area", depth: 1 }));
     await user.click(screen.getByRole("button", { name: "Paste a diff instead" }));
     await waitFor(() => expect(history.location.search).toBe(""));
     expect(await screen.findByRole("textbox", { name: "Diff" })).toBeTruthy();
@@ -285,7 +291,8 @@ describe("impact", () => {
     await screen.findByRole("region", { name: "Tests to run" });
     workspaces.splice(0, 1, { id: "w2", name: "other", root: "/o", watch: "off" });
     await client.invalidateQueries({ queryKey: ["workspaces"] });
-    expect(await screen.findByText(/Paste a diff, or choose Impact on a symbol/)).toBeTruthy();
+    expect(await screen.findByRole("textbox", { name: "Diff" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Tests to run" })).toBeNull();
     expect((screen.getByRole("textbox", { name: "Diff" }) as HTMLTextAreaElement).value).toBe("");
     // w1's diff was never sent to w2.
     expect(seen.some((x) => x.url.pathname === "/api/v1/ws/w2/impact")).toBe(false);

@@ -8,6 +8,7 @@ import { useWorkspace } from "../workspace.ts";
 import "./notes/notes.css";
 import { useFolderHint } from "./folderHint.ts";
 import { Panes } from "./Panes.tsx";
+import { Segmented } from "./Segmented.tsx";
 
 export type Entry = components["schemas"]["EntryOut"];
 export type Flow = components["schemas"]["FlowOut"];
@@ -17,11 +18,11 @@ const route = getRouteApi("/flows");
 
 /** Entry point kinds as the server names them (ADR-51), in words. */
 const KINDS = [
-  ["", "Any kind"],
-  ["main", "Main"],
-  ["cli", "Command"],
-  ["route", "HTTP route"],
-  ["test", "Test"],
+  ["", "All"],
+  ["main", "Mains"],
+  ["cli", "Commands"],
+  ["route", "HTTP routes"],
+  ["test", "Tests"],
 ] as const;
 const KIND_WORD: Record<string, string> = { main: "main", cli: "command", route: "route", test: "test" };
 const PAGE = 100;
@@ -187,7 +188,7 @@ export function FlowsScreen() {
   const hint = useFolderHint(ws);
   const navigate = useNavigate();
   const selected = route.useSearch().entry;
-  const [kind, setKind] = useState("");
+  const [kind, setKind] = useState<(typeof KINDS)[number][0]>("");
   const [draft, setDraft] = useState("");
   const [prefix, setPrefix] = useState("");
   const [filtersOf, setFiltersOf] = useState(ws);
@@ -225,33 +226,12 @@ export function FlowsScreen() {
     <Panes
       title="Flows"
       meta={entries.data ? `${total} entry points${kindWords(entries.data.pages[0]?.by_kind)}` : undefined}
-      inspector={
-        ws ? (
-          selected ? (
-            <FlowView key={selected} ws={ws} entry={selected} />
-          ) : (
-            <p className="cx-empty">Select an entry point to follow the calls it makes.</p>
-          )
-        ) : null
-      }
+      // No inspector until an entry point is selected: an empty one only took room from the list.
+      inspector={ws && selected ? <FlowView key={selected} ws={ws} entry={selected} /> : undefined}
     >
+      <p className="cx-intro">Where the code starts running. Select an entry point to follow the calls it makes.</p>
       <div className="cx-note-filters">
-        <label className="cx-field-label">
-          Kind
-          <select
-            className="cx-input"
-            value={kind}
-            onChange={(e) => {
-              setKind(e.target.value);
-            }}
-          >
-            {KINDS.map(([k, label]) => (
-              <option key={k} value={k}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Segmented<(typeof KINDS)[number][0]> label="Kind" value={kind} options={KINDS} onChange={setKind} />
         <form
           className="cx-note-fields"
           onSubmit={(e) => {

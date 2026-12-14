@@ -2,7 +2,8 @@
 # Check the tools a release build needs (scripts/build_release.sh runs this first), so a missing one is
 # named up front instead of failing halfway through the web build.
 #   scripts/release_prereqs.sh
-# Node's minimum matches "engines" in web/package.json; pnpm's version comes from its packageManager.
+# Node's minimum matches "engines" in web/package.json; pnpm's major version comes from its packageManager,
+# and a pnpm that does not start (corepack unable to download it) is named with how to get another.
 set -euo pipefail
 NODE_MIN=(22 22 2)
 
@@ -23,4 +24,9 @@ fi
 if ((major < NODE_MIN[0] || (major == NODE_MIN[0] && (minor < NODE_MIN[1] || (minor == NODE_MIN[1] && patch < NODE_MIN[2]))))); then
   fail "Node.js $version is too old: ${NODE_MIN[0]}.${NODE_MIN[1]}.${NODE_MIN[2]} or later is needed. With nvm: nvm install ${NODE_MIN[0]}"
 fi
-command -v pnpm >/dev/null || fail "pnpm is missing. Turn it on with Node's corepack: corepack enable pnpm"
+# shellcheck source=web_pnpm.sh
+here=${BASH_SOURCE[0]%/*} # bash alone: the checks run with nothing but the tools on PATH
+[[ "$here" == "${BASH_SOURCE[0]}" ]] && here=.
+source "$here/web_pnpm.sh"
+trap '[[ -z "$web_pnpm_bin" ]] || rm -rf "$web_pnpm_bin"' EXIT
+use_web_pnpm "$here/../web" || fail "$web_pnpm_error"

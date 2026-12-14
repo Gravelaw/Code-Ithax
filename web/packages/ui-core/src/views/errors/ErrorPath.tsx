@@ -9,6 +9,7 @@ import "../explorer/focus/focus.css";
 import { SIZE } from "../explorer/focus/layout.ts";
 import "../overview/overview.css";
 import "./errors.css";
+import { ScrollCanvas } from "../ScrollCanvas.tsx";
 import { type ErrorGraph, layoutPath, pathSteps, stepLine } from "./pathLayout.ts";
 import { useSuspects } from "./suspects.ts";
 
@@ -119,10 +120,7 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
         </>
       )}
       {g && drawn && g.path.length > 0 && !asTable && (
-        <figure
-          className="cx-overview-canvas"
-          aria-label="Error path: from the entry at the top to the raise, callers on the left, data and tests on the right"
-        >
+        <ScrollCanvas label="Error path: from the entry at the top to the raise, callers on the left, data and tests on the right">
           <svg width={drawn.width + PAD * 2} height={drawn.height + PAD * 2}>
             <title>{`${steps.length} steps and ${edges.length} links; the table view lists them`}</title>
             <defs>
@@ -193,12 +191,7 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
               })}
               {drawn.breaks.map((b) =>
                 b.y === null ? null : (
-                  <text
-                    key={`break@${b.at}`}
-                    x={SIZE.colW + SIZE.colGap + SIZE.colW / 2}
-                    y={b.y}
-                    className="cx-path-break"
-                  >
+                  <text key={`break@${b.at}`} x={drawn.pathX + SIZE.colW / 2} y={b.y} className="cx-path-break">
                     <title>{`Frames left out between ${names.get(b.from)} and ${names.get(b.to)}`}</title>⋮ frames left
                     out
                   </text>
@@ -227,7 +220,7 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
               })}
             </g>
           </svg>
-        </figure>
+        </ScrollCanvas>
       )}
       {g && g.path.length > 0 && asTable && (
         <table className="cx-table">

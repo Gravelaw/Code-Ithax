@@ -103,12 +103,14 @@ describe("flows", () => {
         .getAllByRole("button")
         .map((b) => b.textContent),
     ).toEqual(["route list_shapes GET /shapes · app/web.py:10", "command main shapes · tools/cli.py:10"]);
-    await user.selectOptions(screen.getByRole("combobox", { name: "Kind" }), "cli");
+    await user.click(within(screen.getByRole("radiogroup", { name: "Kind" })).getByRole("radio", { name: "Commands" }));
     await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(1));
     expect(seen.at(-1)?.url.searchParams.get("kind")).toBe("cli");
-    await user.selectOptions(screen.getByRole("combobox", { name: "Kind" }), "");
+    await user.click(within(screen.getByRole("radiogroup", { name: "Kind" })).getByRole("radio", { name: "All" }));
     await user.type(screen.getByRole("textbox", { name: "Folder or file" }), "app{Enter}");
     await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(1));
+    // Nothing selected yet: no empty inspector beside the list.
+    expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull();
     await user.click(within(list).getByRole("button", { name: /list_shapes/ }));
     expect(history.location.search).toBe("?entry=py%3Aapp%2Fweb.py%3Alist_shapes");
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
@@ -170,7 +172,7 @@ describe("flows", () => {
     ]);
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     expect(await within(inspector).findByText("This entry point is no longer in the index.")).toBeTruthy();
-    await user.selectOptions(screen.getByRole("combobox", { name: "Kind" }), "main");
+    await user.click(within(screen.getByRole("radiogroup", { name: "Kind" })).getByRole("radio", { name: "Mains" }));
     expect(await screen.findByText(/No entry points match/)).toBeTruthy();
   });
 
@@ -201,7 +203,9 @@ describe("flows", () => {
   it("starts the filters again in another workspace", async () => {
     const user = userEvent.setup();
     const { seen, client, workspaces } = app([entry("py:app/web.py:list_shapes")]);
-    await user.selectOptions(await screen.findByRole("combobox", { name: "Kind" }), "cli");
+    await user.click(
+      within(await screen.findByRole("radiogroup", { name: "Kind" })).getByRole("radio", { name: "Commands" }),
+    );
     await user.type(screen.getByRole("textbox", { name: "Folder or file" }), "app{Enter}");
     await waitFor(() => expect(seen.at(-1)?.url.searchParams.get("prefix")).toBe("app"));
     expect(seen.at(-1)?.url.searchParams.get("kind")).toBe("cli");
@@ -213,7 +217,11 @@ describe("flows", () => {
     // Asked with no filters, and w1's filters were never asked of w2.
     const q = flowsOf("w2")[0]?.url.searchParams;
     expect([q?.get("kind"), q?.get("prefix")]).toEqual(["", ""]);
-    expect((screen.getByRole("combobox", { name: "Kind" }) as HTMLSelectElement).value).toBe("");
+    expect(
+      within(screen.getByRole("radiogroup", { name: "Kind" }))
+        .getByRole("radio", { name: "All" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
     expect((screen.getByRole("textbox", { name: "Folder or file" }) as HTMLInputElement).value).toBe("");
   });
 });

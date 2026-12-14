@@ -1,6 +1,6 @@
 import { createApiClient } from "@codeithax/api-client";
 import type { Edge, SymbolDetail } from "@codeithax/ui-core/model.ts";
-import { CARDS_SHOWN, cardsOf, unfollowedNote } from "@codeithax/ui-core/views/explorer/CallCards.tsx";
+import { CARDS_SHOWN, cardsOf, testCard, unfollowedNote } from "@codeithax/ui-core/views/explorer/CallCards.tsx";
 import { filtersLabel, zoomed } from "@codeithax/ui-core/views/explorer/ExplorerToolbar.tsx";
 import { NO_FILTERS } from "@codeithax/ui-core/views/explorer/FocusFilters.tsx";
 import { relationCount } from "@codeithax/ui-core/views/explorer/SymbolInspector.tsx";
@@ -28,7 +28,8 @@ const edge = (name: string, path: string, kind: string, line: number | null, arg
   disputed: false,
   ...over,
 });
-// Ten callers, so the list shows CARDS_SHOWN and offers the rest.
+// Ten callers, so the list shows CARDS_SHOWN and offers the rest. Covered by reads /tests/for, not these
+// tests and covers edges.
 const CALLERS = [
   edge("checkout_view", "api/checkout.py", "calls", 44, "(cart.invoice, region=r)"),
   ...Array.from({ length: 9 }, (_, i) => edge(`job_${i}`, "jobs/rebill.py", "calls", 10 + i, "(inv)")),
@@ -131,8 +132,8 @@ function setup(path: string, opts: { isTest?: boolean; testsFound?: number } = {
             {
               items: [
                 {
-                  id: "t1",
-                  symbol_id: null,
+                  id: "pytest:tests/test_invoice.py::test_total",
+                  symbol_id: "py:tests/test_invoice.py:test_total",
                   framework: "pytest",
                   file: "tests/test_invoice.py",
                   line: 3,
@@ -144,7 +145,23 @@ function setup(path: string, opts: { isTest?: boolean; testsFound?: number } = {
                   last_message: null,
                   last_run_at: null,
                   link_confidence: "high",
-                  link_types: ["coverage"],
+                  link_types: ["coverage", "static"],
+                },
+                {
+                  id: "pytest:tests/test_receipt.py::test_receipt",
+                  symbol_id: "py:tests/test_receipt.py:test_receipt",
+                  framework: "pytest",
+                  file: "tests/test_receipt.py",
+                  line: 5,
+                  params: {},
+                  state: "runnable",
+                  collect_error: null,
+                  last_status: "passed",
+                  last_duration_ms: 1,
+                  last_message: null,
+                  last_run_at: null,
+                  link_confidence: "medium",
+                  link_types: ["static"],
                 },
               ],
             },
@@ -153,12 +170,12 @@ function setup(path: string, opts: { isTest?: boolean; testsFound?: number } = {
           return [
             200,
             {
-              test_id: "t1",
+              test_id: "pytest:tests/test_invoice.py::test_total",
               run_id: "r",
               measured: true,
               items: [
                 {
-                  symbol_id: url.searchParams.get("test") === "t1" ? ID : "",
+                  symbol_id: url.searchParams.get("test") === "pytest:tests/test_invoice.py::test_total" ? ID : "",
                   lines: [118, 119],
                   line_ratio: 1,
                   stale: false,
@@ -235,7 +252,12 @@ describe("Explorer zoom levels", () => {
     expect(within(calls).queryByText(/could not be followed/)).toBeNull();
     // A value read on two lines and a test linked twice get one card each.
     expect(within(level).getByRole("region", { name: "Reads · 1" })).toBeTruthy();
-    expect(within(level).getByRole("region", { name: "Covered by · 1" })).toBeTruthy();
+    // Covered by lists the tests the inspector's Tests tab lists (tutorial run: 0 beside Tests 2).
+    // The second test reaches it through its module, so no edge of its own leads here.
+    const covered = await within(level).findByRole("region", { name: "Covered by · 2" });
+    expect(within(covered).getByRole("button", { name: "test test_total in tests/test_invoice.py" })).toBeTruthy();
+    expect(within(covered).getByText("high · coverage")).toBeTruthy();
+    expect(within(covered).getByText("medium · parse tree")).toBeTruthy();
     expect(within(level).getByText("def compute_total(invoice, *, region)")).toBeTruthy();
     expect(within(level).getByText(/\? low: matched by name only/)).toBeTruthy();
     // A card click focuses that symbol.
@@ -286,13 +308,13 @@ describe("Explorer zoom levels", () => {
     expect(modules?.searchParams.get("prefix")).toBe("billing");
     expect(modules?.searchParams.get("level")).toBe("file");
     const own = within(project).getByRole("button", {
-      name: "billing/invoice.py: 6 symbols (holds the symbol in focus)",
+      name: "invoice.py 6 symbols",
     });
     expect(own.getAttribute("aria-current")).toBe("true");
     expect(within(project).getByText("5")).toBeTruthy();
-    expect(within(project).queryByRole("button", { name: /billing\/deep\/x.py/ })).toBeNull(); // not its own file
+    expect(within(project).queryByRole("button", { name: /^(deep\/)?x\.py / })).toBeNull(); // not its own file
     // the name sits in an isolated <bdi>, so the start-side ellipsis cannot reorder `__init__.py`
-    const init = within(project).getByRole("button", { name: /billing\/__init__.py/ });
+    const init = within(project).getByRole("button", { name: /^__init__.py / });
     expect(init.querySelector(".cx-mod-name > bdi")?.textContent).toBe("__init__.py");
     await user.keyboard("+");
     expect(await screen.findByRole("region", { name: "Focus" })).toBeTruthy();
@@ -302,7 +324,7 @@ describe("Explorer zoom levels", () => {
     await user.click(screen.getByRole("radio", { name: "Project" }));
     await screen.findByRole("region", { name: "Project level" });
     await user.click(
-      within(screen.getByRole("region", { name: "Project level" })).getByRole("button", { name: /holds/ }),
+      within(screen.getByRole("region", { name: "Project level" })).getByRole("button", { name: /^invoice\.py / }),
     );
     expect(await screen.findByRole("region", { name: "Focus" })).toBeTruthy();
   });
@@ -311,7 +333,7 @@ describe("Explorer zoom levels", () => {
     const user = userEvent.setup();
     const { history } = setup(`/explorer?symbol=${encodeURIComponent(ID)}&zoom=project`);
     const project = await screen.findByRole("region", { name: "Project level" });
-    await user.click(await within(project).findByRole("button", { name: "billing/tax.py: 3 symbols" }));
+    await user.click(await within(project).findByRole("button", { name: "tax.py 3 symbols" }));
     await waitFor(() => expect(history.location.search).toBe(""));
     expect(screen.queryByRole("region", { name: "Project level" })).toBeNull();
     expect(await screen.findAllByText(/billing\/tax.py/)).not.toHaveLength(0);
@@ -404,7 +426,7 @@ describe("Explorer code view and inspector sections", () => {
     // Counts sit after the tab names, outside their accessible names.
     const tab = (name: string) => within(inspector).getByRole("tab", { name });
     expect(tab("Relations").textContent).toBe("Relations16");
-    await waitFor(() => expect(tab("Tests").textContent).toBe("Tests1"));
+    await waitFor(() => expect(tab("Tests").textContent).toBe("Tests2"));
     await waitFor(() => expect(tab("Notes").textContent).toBe("Notes2"));
     expect(within(inspector).getByRole("button", { name: /^More/ }).textContent).toBe("More ▾");
   });
@@ -492,6 +514,29 @@ describe("call cards", () => {
     expect(cardsOf(edges, ["tests", "covers"], NO_FILTERS, true)).toHaveLength(1);
     const high = cardsOf(edges, ["calls"], { ...NO_FILTERS, minConfidence: "high" });
     expect(high.some((e) => e.other_name === "guess")).toBe(false);
+  });
+
+  it("keeps a card for each test with no symbol of its own, and one for a test listed twice", () => {
+    const ctest = (name: string) => ({
+      id: `build/tests::${name}`,
+      framework: "ctest",
+      file: "tests/CMakeLists.txt",
+      line: null,
+      symbol_id: null,
+      params: { name },
+      state: "runnable" as const,
+      link_types: ["naming" as const],
+      link_confidence: "low" as const,
+      collect_error: null,
+      last_status: null,
+      last_message: null,
+      last_duration_ms: null,
+      last_run_at: null,
+    });
+    const cards = [ctest("parses"), ctest("prints"), ctest("parses")].map(testCard);
+    const kept = cardsOf(cards, ["tests", "covers"], NO_FILTERS, true);
+    expect(kept.map((e) => e.other_name)).toHaveLength(2);
+    expect(new Set(kept.map((e) => e.other_name)).size).toBe(2);
   });
 
   it("names the filters on and disputed calls on the Filters button", () => {

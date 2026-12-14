@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, useNavigate } from "@tanstack/react-router";
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { must, useApi } from "../api.tsx";
 import type { FileItem } from "../model.ts";
@@ -48,6 +48,29 @@ export function useFiles(ws: string | undefined) {
       }
     },
   });
+}
+
+/** How to begin, for someone new to the code and for someone who knows it and is changing it, while
+ * nothing is open yet (owner, 2026-12-14: the screen did not say how either would use it). */
+function WaysIn() {
+  return (
+    <section className="cx-ways" aria-label="Where to start">
+      <div className="cx-way">
+        <h2 className="cx-way-title">New to this code</h2>
+        <p>
+          Open a folder in Files to see what it holds, or let <Link to="/overview">Overview</Link> pick the files to
+          read first. Open a function to read its code with what calls it and the tests that run it.
+        </p>
+      </div>
+      <div className="cx-way">
+        <h2 className="cx-way-title">Changing code you know</h2>
+        <p>
+          Find the function or class above. Relations lists what calls it and what it calls, Tests the tests that run
+          it, and Impact what a change would reach and which tests to run first.
+        </p>
+      </div>
+    </section>
+  );
 }
 
 export function ExplorerScreen() {
@@ -166,20 +189,26 @@ export function ExplorerScreen() {
           <SymbolInspector ws={ws} id={symbol} tab={tab} filters={applied} langs={langs} onSelect={select} />
         ) : undefined
       }
-      rail={
-        ws && files.data ? (
-          <FileTree
-            ws={ws}
-            files={files.data}
-            filters={applied}
-            expanded={expanded}
-            onExpandedChange={setExpanded}
-            selected={symbol}
-            onSelectSymbol={select}
-            selectedPath={place}
-            onSelectPath={(path, folder) => setPlace({ path, folder })} // the row itself opens or closes
-          />
-        ) : null
+      // The files beside the search and the graph, not under the screens' list (owner, 2026-12-14).
+      side={
+        ws && files.data
+          ? {
+              label: "Files",
+              content: (
+                <FileTree
+                  ws={ws}
+                  files={files.data}
+                  filters={applied}
+                  expanded={expanded}
+                  onExpandedChange={setExpanded}
+                  selected={symbol}
+                  onSelectSymbol={select}
+                  selectedPath={place}
+                  onSelectPath={(path, folder) => setPlace({ path, folder })} // the row itself opens or closes
+                />
+              ),
+            }
+          : undefined
       }
     >
       {ws ? (
@@ -191,6 +220,7 @@ export function ExplorerScreen() {
               Could not load the test states, so the Tests filter hides nothing. {status.error.message}
             </p>
           )}
+          {!symbol && !place && <WaysIn />}
           {!symbol && place && files.data && (
             <PlaceSummary ws={ws} place={place} files={files.data} onPick={pick} onSelect={select} />
           )}

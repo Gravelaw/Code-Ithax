@@ -9,6 +9,12 @@
   gap: var(--space-3);
   margin: var(--space-3) 0;
 }
+/* A form or segmented control inside a filter row lines up with the controls beside it (Flows: Kind and
+ * Folder or file). */
+.cx-note-filters > .cx-note-fields,
+.cx-note-filters > .cx-segmented {
+  margin: 0;
+}
 .cx-note-form {
   display: flex;
   flex-direction: column;
@@ -20,8 +26,37 @@
   border-bottom: 1px solid var(--line);
 }
 .cx-note-body {
-  white-space: pre-wrap;
   margin: 0 0 var(--space-2);
+}
+/* A note's Markdown (markdown.tsx): compact, as a note is short. */
+.cx-md > :first-child {
+  margin-top: 0;
+}
+.cx-md > :last-child {
+  margin-bottom: 0;
+}
+.cx-md p,
+.cx-md ul,
+.cx-md ol,
+.cx-md blockquote,
+.cx-md pre {
+  margin: 0 0 var(--space-2);
+}
+.cx-md ul,
+.cx-md ol {
+  padding-left: 1.4em;
+}
+.cx-md blockquote {
+  padding-left: var(--space-2);
+  border-left: 2px solid var(--soft);
+  color: var(--text-faint);
+}
+.cx-md pre {
+  overflow-x: auto;
+  white-space: pre;
+}
+.cx-md-h {
+  font-size: 1.05em;
 }
 .cx-note-line {
   overflow: hidden;

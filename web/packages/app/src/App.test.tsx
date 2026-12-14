@@ -1,5 +1,5 @@
 import { createApiClient } from "@codeithax/api-client";
-import { applyTheme, useTheme } from "@codeithax/ui-core/theme.ts";
+import { applyTheme, useLayout, useTheme } from "@codeithax/ui-core/theme.ts";
 import { recentOf, TRAIL_KEPT, tailOf, useTrail } from "@codeithax/ui-core/trail.ts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -36,6 +36,7 @@ const SERVER: Routes = {
 afterEach(() => {
   cleanup();
   useTheme.getState().setChoice("system");
+  useLayout.getState().setNav("side");
   useTrail.setState({ trails: {}, shown: {} });
   localStorage.clear();
 });
@@ -79,6 +80,60 @@ describe("shell", () => {
     expect(localStorage.getItem("codeithax.projectGroupOpen")).toBe("1");
     await user.click(fold); // its screen is shown: it stays open
     expect(within(nav).getByRole("link", { name: "Settings" })).toBeTruthy();
+  });
+
+  it("hides the screens list from the top bar and shows it again, kept in the browser", async () => {
+    const user = userEvent.setup();
+    renderApp(SERVER);
+    const nav = await screen.findByRole("navigation", { name: "Screens" });
+    const hide = screen.getByRole("button", { name: "Hide screens" });
+    expect(hide.getAttribute("aria-controls")).toBe(nav.id);
+    expect(hide.getAttribute("aria-expanded")).toBe("true");
+    await user.click(hide);
+    expect(nav.hidden).toBe(true);
+    expect(screen.queryByRole("navigation", { name: "Screens" })).toBeNull();
+    expect(nav.closest(".cx-shell")?.classList.contains("cx-nav-hidden")).toBe(true);
+    expect(localStorage.getItem("codeithax.navOpen")).toBe("0");
+    cleanup();
+    renderApp(SERVER);
+    const show = await screen.findByRole("button", { name: "Show screens" });
+    expect(show.getAttribute("aria-expanded")).toBe("false");
+    await user.click(show);
+    expect(screen.getByRole("navigation", { name: "Screens" })).toBeTruthy();
+    expect(localStorage.getItem("codeithax.navOpen")).toBeNull();
+  });
+
+  it("lists the screens in a menu bar at the top when Settings says so, and back in the rail", async () => {
+    const user = userEvent.setup();
+    renderApp(SERVER, "/settings");
+    await user.click(await screen.findByRole("radio", { name: "In a menu bar at the top" }));
+    const bar = screen.getByRole("navigation", { name: "Screens" });
+    expect(bar.classList.contains("cx-menubar")).toBe(true);
+    expect(bar.closest(".cx-shell")?.classList.contains("cx-nav-top")).toBe(true);
+    // No rail to fold, so no fold button in the top bar.
+    expect(screen.queryByRole("button", { name: /screens$/ })).toBeNull();
+    expect(
+      within(within(bar).getByRole("group", { name: "Check" }))
+        .getAllByRole("link")
+        .map((a) => a.textContent),
+    ).toEqual(["Tests", "Impact", "Changes", "Errors"]);
+    // The upkeep screens are a menu that names the one shown.
+    const project = within(bar).getByRole("button", { name: /^Project: Settings/ });
+    expect(project.getAttribute("aria-current")).toBe("page");
+    await user.click(project);
+    await user.click(await screen.findByRole("menuitem", { name: "Jobs" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Jobs" })).toBeTruthy();
+    await user.click(within(bar).getByRole("link", { name: "Explorer" }));
+    expect(await screen.findByRole("heading", { name: "Explorer" })).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem("codeithax.layout") ?? "{}").state.nav).toBe("top");
+    // The palette puts it back in the rail.
+    await user.keyboard("{Control>}k{/Control}");
+    const dialog = await screen.findByRole("dialog", { name: "Command palette" });
+    await user.keyboard("rail on the left");
+    await user.click(within(dialog).getByRole("menuitem", { name: "List the screens in a rail on the left" }));
+    await waitFor(() =>
+      expect(screen.getByRole("navigation", { name: "Screens" }).classList.contains("cx-nav")).toBe(true),
+    );
   });
 
   it("opens the folded group while one of its screens is shown", async () => {

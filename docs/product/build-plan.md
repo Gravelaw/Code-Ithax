@@ -40,6 +40,41 @@ Explorer search (#22), inspector Code and Relations tabs (#27), file tree (#29),
 check (#50), review minors (#56), Focus graph and filter bar (#60 to #82), show disputed calls (#89),
 combined graph and code view in the browser app (ADPT-06, #97).
 
+**Now** (as of 2026-12-14, after #321; the lanes below are finished unless they name a next item)
+
+1. Done (#324): the beta-run and tutorial-run bugs #321 and #323 left (VIEW-01, VIEW-02, STATS-05,
+   WS-01, NAV-02, ADPT-02, TRACE-04, NOTE-01): Project stats says finding tests needs trust on an
+   untrusted workspace; a graph wider than its pane says so and scrolls by keys; the server's terminal
+   shows plain warning lines, not JSON; switching workspace keeps the screen; `GET /symbol` lists every
+   kind of relation (the inspector's Reads, Tests and Inherits groups were always empty) and Covered by
+   lists the tests the Tests tab lists; a package's `__main__.py` is an entry point; the error path no
+   longer sits right of an empty column; long names stay in their Explorer cards; note bodies are
+   rendered Markdown. The build uses another pnpm 10 when corepack's cannot download pnpm.
+2. Done (#324): the open review minors (#282's `cx-visually-hidden` home and `withCode` tests, #323's
+   traceability row; #309's were fixed in #314), and #324's three in the next PR (a comment before a
+   `__main__.py` docstring, tests with no symbol in Covered by, Reading mode's caller count). Left for the owner: Docs site PR 320's `paths` miss
+   `pyproject.toml` and `uv.lock` (`.github/`).
+3. Simplicity lane item 3. Done (#326): Overview, Flows and Impact reviewed for cognitive load: no empty
+   inspector (Overview shows one for Start here or a cluster, Flows for a selected entry point), one-line
+   intros in place of the hint paragraphs, Flows' Kind as a segmented control on one row with the folder
+   filter, Impact's diff field as wide as the pane with its controls under it. Left: the design-token pass.
+4. Phase 6, frontend: the NFR-04 frame rate measured in the browser (done, #327: 23 frames per second
+   while pointing at 2,000 Overview boxes, 42 to 48 after memoising them), and the WCAG 2.1 AA
+   accessibility audit of the screens and the list-based graph views (done, #328: axe over every screen
+   in both colour schemes and a keyboard pass; the Overview and Project-level box names fixed; left:
+   screen reader runs by a person, 400% zoom and reflow, the Phase 5 panels; see
+   `docs/reviews/accessibility-2026-12.md`).
+5. Phase 2 and 3 web leftovers: the Test map graph mode, live test results on the graph (done, #329: the
+   Tests screen's Map view, `GET /tests/map`, recoloured as each `tests.result` event arrives).
+6. Phase 5: VS Code panels from ui-core (graph, call tree, test map, stats, the graph and code view)
+   that follow the cursor, with a Run block command; test-to-code links in the Testing view; the
+   JupyterLab frontend (side panel, cell toolbar, note markers, ui-core panels); remote setups (SSH,
+   WSL, containers, Codespaces) checked end to end; the extensions' end-to-end tests.
+7. Waiting on the owner: merging PR 320 and setting Pages to GitHub Actions; pre-release builds on the
+   VS Code Marketplace, Open VSX and PyPI; the subscription route for LLM features (MCP deprecated
+   sampling in its 2026-07-28 spec, SEP-2577); outside beta users. Seen in the beta but not planned: ava
+   tests (ky's) are not recognized; a new test framework needs a spec change first.
+
 **Backend lane**
 
 1. C++ and JS/TS follow-ups. Done (#96, #101): the #55 review minors in extraction and the name
@@ -50,7 +85,7 @@ combined graph and code view in the browser app (ADPT-06, #97).
    Their review minors (#117), and #117's: CTest properties that change results, probes per place
    and only for the executables a run needs. The per-workspace build command run before C++ tests
    (WS-02, ADR-36) and environment detection (uv, Poetry, conda, pnpm and yarn).
-2. Done (#143, #149 and this PR): C++ follow-ups. `using` declarations and directives; calls looked up in
+2. Done (#143, #149): C++ follow-ups. `using` declarations and directives; calls looked up in
    the files a file includes, with argument counts from their declarations (ADR-41); C++ in the
    benchmark (`scripts/bench_index.py --cpp`) and the dogfood check (`scripts/dogfood.py`, every
    language of this repository, C++ from its fixtures); the per-pass C++ store check bounded to what
@@ -90,7 +125,7 @@ combined graph and code view in the browser app (ADPT-06, #97).
    ADR-45; REST `/notes`, MCP `list_notes`; #157). The #157 minors (re-anchoring under the
    index lock, peers left out of the likeness step, state.db version 9; #159). Git sharing as
    `.codeithax/notes` JSON files (NOTE-04, ADR-46, state.db version 10; #162). MCP `add_note`
-   under the agent policy (ADR-37 addendum) with the #162 minors (#164). In review: bookmarks anchored
+   under the agent policy (ADR-37 addendum) with the #162 minors (#164). Bookmarks anchored
    as notes are and node labels, colours and tooltips by symbol ID (ADPT-07, -08; ADR-48, state.db
    version 12; REST `/bookmarks`, `/node-styles`; #169). Notes on inner blocks by block path
    confirmed by text (NOTE-01, -02; ADR-49, state.db version 13) with the #169 minors (#170). The #170
@@ -104,14 +139,14 @@ combined graph and code view in the browser app (ADPT-06, #97).
    (TRACE-04 server side, ADR-53; the screen is the frontend's) and the #190 minors (#194). Runtime
    edges from traces (TRACE-08, ADR-53 addendum) and the #194 minors (#196). Errors captured
    from failing tests (TRACE-01, ADR-50 addendum 3, state.db version 15) and the #196 minors (#199).
-   Node source maps (TRACE-02, ADR-50 addendum 4) and the #199 minor (#202). In review: the #202 minors
-   (long inline maps, links out of the workspace, one map read per run). Errors from block runs wait for
-   the block runner (Phase 4). Calls seen in JS and C++ runs stay optional (G2 asks
+   Node source maps (TRACE-02, ADR-50 addendum 4) and the #199 minor (#202). The #202 minors
+   (long inline maps, links out of the workspace, one map read per run; #204). Errors from block runs
+   came with the block runner (Phase 4, ADR-57). Calls seen in JS and C++ runs stay optional (G2 asks
    only for pytest's). The JavaScript and C++ test adapters are other lanes' work, on the same interface.
 6. Module clusters on the server (ADPT-01; C++ lane). Done (#155, ADR-43): Louvain clusters per
    sub-project stored in `index.db` (INDEX_SCHEMA_VERSION 26) and computed again only when a
    sub-project's input changes; `GET /clusters`, `level=cluster` and `cluster=` on `/graph/modules`,
-   `cluster` on file and folder nodes. In review (this PR, ADR-47): renames and pins in `state.db`
+   `cluster` on file and folder nodes. Done (#163, #166, ADR-47): renames and pins in `state.db`
    (version 11, `cluster_overrides`), `PATCH /clusters/{id}`, MCP `list_clusters`, and #155's review
    minors. CI runs `scripts/dogfood.py` and `bench_index.py --cpp` (#160).
 
@@ -178,16 +213,17 @@ combined graph and code view in the browser app (ADPT-06, #97).
     minors.
 14. Done (#223): JavaScript and TypeScript blocks in Node (RUN-01, RUN-03, ADR-59), with the #220
     minors.
-15. In review: C++ blocks (RUN-04, ADR-63): a generated stub includes the block's file, declares each
-    argument with the parameter's type, and is built with the file's flags from the compilation
-    database (only what the call reaches is linked); with the #223 minor (private `#methods`, setters).
-    Next: linking a block that needs other files against the project's built target, sanitizer traces
-    for crashes.
+15. Done (#225, #231, #236): C++ blocks (RUN-04, ADR-63): a generated stub includes the block's file,
+    declares each argument with the parameter's type, and is built with the file's flags from the
+    compilation database (only what the call reaches is linked); with the #223 minor (private
+    `#methods`, setters). Then (#247, #249, #252): a block that calls other files links the project's
+    built code (ADR-66), and a crash runs again with the sanitizers, whose report is the traced error
+    (ADR-68).
 16. Done (#239): JavaScript and TypeScript blocks in the project's Vitest or Jest (RUN-01, ADR-64): a
     scratch test beside the file, so `.tsx`, `.jsx`, TypeScript transforms, aliases and DOM code run;
     with the #236 minors.
-17. In review: a JavaScript or TypeScript case exported as a Vitest or Jest test (RUN-02, ADR-64
-    addendum), with the #239 minors. Next: linking C++ blocks against the project's built target.
+17. Done (#241): a JavaScript or TypeScript case exported as a Vitest or Jest test (RUN-02, ADR-64
+    addendum), with the #239 minors.
 18. Done (#261): the workspace settings page's API (WS-01, WS-02, ADR-71): more detail on `GET /ws/{ws}`,
     `DELETE /ws/{ws}` (keeps `state.db` unless `purge`), `GET|PUT /ws/{ws}/settings` (skip patterns,
     test run time limit; commands stay CLI-only).
@@ -248,10 +284,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
 36. Done (#313): the docs site (ADR-79): MkDocs 1.x with Material 9.x over `docs/`, offline, strict; the
     command line, MCP tools and REST API reference written from the code (`scripts/gen_reference.py`,
     a test keeps it current); every CLI argument has help. PR 311 minor (a project's own `main::` lambda
-    stays). Published to GitHub Pages by `.github/workflows/docs.yml` (owner's go-ahead, ADR-79 addendum); the rest of Phase 6 is the owner's beta,
-    the frontend's NFR-04 frame rate and accessibility audit.
+    stays). Published to GitHub Pages by `.github/workflows/docs.yml` (#320, owner's go-ahead, ADR-79 addendum).
 37. Done (#318): Journeys PR 317 minor (the precise job's result carries the `skipped` count; services test).
-38. In review: fixes from the owner's beta run (installed from a clone, httpx, ky and a small trusted
+38. Done (#321): fixes from the owner's beta run (installed from a clone, httpx, ky and a small trusted
     project): a workspace first indexed by `codeithax index` gets its Jedi check on the server's first
     pass (IDX-07); `codeithax index` prints how many files it wrote, not every path; an MCP call that
     names no workspace takes the open one holding the agent's folder; Flows says where each registration
@@ -274,10 +309,10 @@ combined graph and code view in the browser app (ADPT-06, #97).
    addendum).
 7. Done (#242): graph export as JSON, GraphML, DOT and Mermaid over REST and MCP (WS-03, ADR-67), with
    the #238 minors (ADR-65 addendum).
-8. In review: the first-run guide and MCP setup guides (`docs/guides/`), checked by a test that every
-   command parses and every MCP tool named exists. Next: nothing left that is independent; the JupyterLab
-   frontend waits for the ui-core panels. Waiting: VS Code and JupyterLab panels (ui-core views, Phase 0 lane),
-   Marketplace pre-releases (owner), the performance pass and security review (after Phase 4).
+8. Done (#243, #245): the first-run guide and MCP setup guides (`docs/guides/`), checked by a test that
+   every command parses and every MCP tool named exists. Then #251 (VS Code looks for a server again after
+   taking the start lock), #310 and #319 (the extension checks the server's proof before sending the token).
+   The lane has no independent work left: the VS Code and JupyterLab panels are in the "Now" list above.
 
 **Frontend lane** (restarted by the owner)
 
@@ -325,6 +360,11 @@ frontend lane, which keeps the screens it is changing)
    code, long signatures cut at three lines, no Explorer heading while a symbol is open; #274's minors.
 3. Next: the same review for Overview, Flows and Impact once the NumPy journey fixes land there (forms
    that apply alike, fewer explanatory lines), then a design-token pass with the frontend lane.
+4. Done (this PR, owner 2026-12-14): the Explorer's file tree moved from under the rail's lists to a Files
+   pane beside the main pane; the rail, Files and every inspector fold away by a button, as a chat app's
+   sidebar does; "Where to start" on the empty Explorer for a newcomer and for a maintainer; the screens can sit in a
+   VS Code-like menu bar at the top instead (Settings, Appearance, or the palette). Left: Files
+   opening down to the open symbol.
 
 **Journeys lane** (owner, 2026-12-13: walk a maintainer taking over NumPy and a person learning to code
 through the app, then fix what they hit)
@@ -348,7 +388,8 @@ through the app, then fix what they hit)
 5. Done (#315): Jedi runs in a worker process of its own (ADR-81), so a long check no longer slows the
    server's other requests (IDX-07); the #314 minor (a wrapped sentence is no generated mark, STATS-06).
    Then its review minors (a worker that stops is restarted and the file skipped; the worker checks its
-   own import path; a title line above no longer hides a generated mark). The Journeys lane ends with them.
+   own import path; a title line above no longer hides a generated mark; #316, #317), the `skipped` count
+   on the precise job (#318) and in Index status (#319). The Journeys lane ended with them.
 
 ## Repository layout
 
@@ -495,9 +536,9 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] GoogleTest, Catch2 and CTest adapters with LLVM per-test coverage; gcov fallback
 
-- [ ] *In progress.* Tests screen (list by file, find and run, live results), inspector Tests tab, Test map graph mode, coverage gaps view. Open: the Test map graph mode
+- [x] Tests screen (list by file, find and run, live results), inspector Tests tab, Test map graph mode (placed on the Tests screen as its Map view, beside the test inspector that runs a picked test; the Explorer's graph pane does not offer it), coverage gaps view
 
-- [ ] *In progress.* Live results on the graph (web); run history and flaky test detection (ADR-40). Open: live results on the graph
+- [x] Live results on the graph (web: the Test map recolours its tests, lines and functions as each result arrives); run history and flaky test detection (ADR-40)
 
 - [x] MCP tools: get_tests_for, get_code_for_test, coverage_gaps, run_tests, job_status, with approval policy (ADR-37; the UI approvals prompt: Agent requests in the shell)
 
@@ -505,7 +546,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 ### Phase 3: Notes, history and error tracing
 
-- [ ] *In progress.* Notes CRUD, markdown editor, tags, status; markers in tree, graph and code gutter (ADR-45; Notes screen, Notes tab, markers on tree rows, Focus graph nodes and the Code tab). Open: Markdown shown rendered (bodies are shown as written)
+- [x] Notes CRUD, markdown editor, tags, status; markers in tree, graph and code gutter (ADR-45; Notes screen, Notes tab, markers on tree rows, Focus graph nodes and the Code tab; bodies shown as rendered Markdown, #324)
 
 - [x] Re-anchoring on every index event: symbol ID, fingerprint, block path, text context (ADR-45, block paths ADR-49)
 
@@ -562,17 +603,17 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 ### Phase 6: Hardening and 1.0
 
-- [ ] *In progress.* Performance pass against all NFR targets on benchmark repos (NFR-01 to NFR-03 at 100,000 lines and NFR-05 at a million lines measured by `scripts/bench_index.py`; CI checks the first). Open: NFR-04 frame rate in the browser; a saved file at a million lines re-indexes in 0.02 s
+- [ ] *In progress.* Performance pass against all NFR targets on benchmark repos (NFR-01 to NFR-03 at 100,000 lines and NFR-05 at a million lines measured by `scripts/bench_index.py`; CI checks the first). A saved file at a million lines re-indexes in 0.02 s (#300). NFR-04 measured in the browser by `scripts/overview_fps.mjs` (#327): 23 frames per second while pointing at the 2,000-box Overview, 42 to 48 once its boxes and lines were memoised.
 
-- [ ] *In progress.* Accessibility audit (WCAG 2.1 AA) and the list-based graph alternative (table views beside the Overview and Focus graphs). Open: the audit
+- [ ] *In progress.* Accessibility audit (WCAG 2.1 AA) and the list-based graph alternative (table views beside the Overview and Focus graphs). Automated audit and keyboard pass done (#328, `docs/reviews/accessibility-2026-12.md`). Open: screen reader runs by a person, 400% zoom and reflow
 
 - [x] Security review of the sandbox, token flow, MCP approval paths and LLM data handling (redaction, what is sent). Done: #301, #303, #306, #308; report in `docs/security/review-2026-12.md`
 
-- [x] codeithax doctor, first-run guide, docs site, MCP setup guides for common agent clients (`codeithax doctor` runs in CI). Done: the first-run guide and MCP setup guides (`docs/guides/`); the docs site (ADR-79, `scripts/build_docs.sh`; publishing it needs a `.github/` workflow, the owner's)
+- [x] codeithax doctor, first-run guide, docs site, MCP setup guides for common agent clients (`codeithax doctor` runs in CI). Done: the first-run guide and MCP setup guides (`docs/guides/`); the docs site (ADR-79, `scripts/build_docs.sh`; publishing it is PR 320's GitHub Pages workflow, waiting on the owner)
 
 - [x] Export: JSON, GraphML, DOT, Mermaid. Done: the focus and module graphs over REST and MCP (ADR-67), and the web app's Export (Download, Copy) on the Overview and the Focus graph
 
-- [ ] Beta with 5–10 outside users on real repos; fix list; 1.0 release
+- [ ] *In progress.* Beta with 5–10 outside users on real repos; fix list; 1.0 release (the owner's own runs so far: first run #254, #257, #258; NumPy and learner journeys #305 to #319; beta run from a clone #321; its leftovers and the tutorial run #324). Open: outside users, the 1.0 release
 
 ### Backlog: after 1.0
 

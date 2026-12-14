@@ -12,6 +12,7 @@ import { JobRetry } from "./JobRetry.tsx";
 import { useJobRun } from "./jobs.ts";
 import { Panes } from "./Panes.tsx";
 import { TestGaps } from "./TestGaps.tsx";
+import { TestMap } from "./TestMap.tsx";
 import { TestRuns, useFlakyTests } from "./TestRuns.tsx";
 import { TestUnreached } from "./TestUnreached.tsx";
 import { TrustNotice, trustCommandFor } from "./TrustNotice.tsx";
@@ -406,7 +407,7 @@ export function TestsScreen() {
   const api = useApi();
   const { workspace } = useWorkspace();
   const ws = workspace?.id;
-  const [show, setShow] = useState<Show | "gaps" | "unreached">("all");
+  const [show, setShow] = useState<Show | "gaps" | "unreached" | "map">("all");
   const [name, setName] = useState("");
   const navigate = useNavigate();
   const selected = route.useSearch().test;
@@ -432,7 +433,7 @@ export function TestsScreen() {
   // Until the flaky list is read, the Flaky view cannot say that no test is flaky.
   const flakyUnknown = show === "flaky" && !flakyQuery.data;
   // Coverage gaps and unreached lines replace the list of tests (TEST-07).
-  const listed = show !== "gaps" && show !== "unreached";
+  const listed = show !== "gaps" && show !== "unreached" && show !== "map";
   const groups = listed ? groupTests(rows, show, flaky, name) : [];
   // Each view's count, on its tab (the name filter does not change them).
   const counts = Object.fromEntries(
@@ -469,7 +470,7 @@ export function TestsScreen() {
         selectionMode="single"
         disallowEmptySelection
         selectedKeys={[show]}
-        onSelectionChange={(keys) => setShow([...keys][0] as Show | "gaps" | "unreached")}
+        onSelectionChange={(keys) => setShow([...keys][0] as Show | "gaps" | "unreached" | "map")}
       >
         {(
           [
@@ -487,6 +488,9 @@ export function TestsScreen() {
             )}
           </ToggleButton>
         ))}
+        <ToggleButton id="map" className="cx-seg-item">
+          Map
+        </ToggleButton>
         <ToggleButton id="gaps" className="cx-seg-item">
           Coverage gaps
         </ToggleButton>
@@ -506,8 +510,9 @@ export function TestsScreen() {
       )}
       {ws && show === "gaps" && <TestGaps ws={ws} />}
       {ws && show === "unreached" && <TestUnreached ws={ws} />}
+      {ws && show === "map" && <TestMap ws={ws} live={rows} selected={selected} onSelect={setSelected} />}
       {tests.isError && <p className="cx-empty">Could not load the tests. {tests.error.message}</p>}
-      {tests.data && rows.length === 0 && show !== "gaps" && show !== "unreached" && (
+      {tests.data && rows.length === 0 && listed && (
         <p className="cx-empty">No tests found yet. Find tests to look for them with the project's own Python.</p>
       )}
       {flakyUnknown && flakyQuery.isError && (
@@ -516,20 +521,15 @@ export function TestsScreen() {
         </p>
       )}
       {flakyUnknown && !flakyQuery.isError && ws && <p className="cx-empty">Reading the flaky tests…</p>}
-      {tests.data &&
-        rows.length > 0 &&
-        groups.length === 0 &&
-        show !== "gaps" &&
-        show !== "unreached" &&
-        !flakyUnknown && (
-          <p className="cx-empty">
-            {name.trim()
-              ? `No test or file name here contains “${name.trim()}”.`
-              : show === "flaky"
-                ? "No flaky tests: none has passed and failed on the same code."
-                : "No tests match. Show all to see every test."}
-          </p>
-        )}
+      {tests.data && rows.length > 0 && groups.length === 0 && listed && !flakyUnknown && (
+        <p className="cx-empty">
+          {name.trim()
+            ? `No test or file name here contains “${name.trim()}”.`
+            : show === "flaky"
+              ? "No flaky tests: none has passed and failed on the same code."
+              : "No tests match. Show all to see every test."}
+        </p>
+      )}
       {groups.map((g) => (
         <TestFile
           key={g.file}

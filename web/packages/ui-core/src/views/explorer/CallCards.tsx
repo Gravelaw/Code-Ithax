@@ -1,13 +1,24 @@
+import type { components } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { must, useApi } from "../../api.tsx";
 import { type Edge, KIND_TAG } from "../../model.ts";
+import { testName } from "../Tests.tsx";
 import { noTestsText, useTestsFound } from "../testsFound.ts";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
 import { disputedParam, type Filters, passes, showsSymbol } from "./FocusFilters.tsx";
+import { useLinkedTests } from "./SymbolInspector.tsx";
+
+type LinkedTest = components["schemas"]["LinkedTestOut"];
 
 /** Cards shown in each list before "Show N more". */
 export const CARDS_SHOWN = 8;
+
+/** What tells one card's symbol from another's: its id, or for a test with no symbol of its own (a C++
+ * CTest case, which has no id to focus) its file and name. */
+export function cardKey(e: Edge): string {
+  return e.other_id || `${e.other_path}\u0000${e.other_name}`;
+}
 
 /** The edges of one list, once each: a symbol called on two lines gets a card per line, a test once. */
 export function cardsOf(edges: Edge[], kinds: string[], filters: Filters, once = false): Edge[] {
@@ -15,11 +26,35 @@ export function cardsOf(edges: Edge[], kinds: string[], filters: Filters, once =
   return edges.filter((e) => {
     if (!kinds.includes(e.kind) || !passes(filters, e.kind, e.confidence)) return false;
     if (!showsSymbol(filters, e.other_kind, e.other_id)) return false;
-    const key = once ? e.other_id : `${e.other_id}:${e.line ?? ""}`;
+    const key = once ? cardKey(e) : `${cardKey(e)}:${e.line ?? ""}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
   });
+}
+
+/** A linked test (GET /tests/for, as the inspector's Tests tab lists them) as a card: a `covers` card when
+ * a coverage run links it, else a `tests` card; found by coverage, else by name or the parse tree. A test
+ * with no symbol of its own (a C++ CTest case) has no symbol to focus. */
+export function testCard(t: LinkedTest): Edge {
+  const how = t.link_types.includes("coverage")
+    ? "coverage"
+    : t.link_types.includes("static")
+      ? "treesitter"
+      : "naming";
+  return {
+    other_id: t.symbol_id ?? "",
+    other_name: testName(t).name,
+    other_path: t.file ?? "",
+    other_kind: "test",
+    other_parent: null,
+    kind: how === "coverage" ? "covers" : "tests",
+    confidence: t.link_confidence,
+    resolver: how,
+    line: null,
+    args: null,
+    disputed: false,
+  };
 }
 
 function Card({ edge: e, onSelect }: { edge: Edge; onSelect: (id: string) => void }) {
@@ -29,6 +64,7 @@ function Card({ edge: e, onSelect }: { edge: Edge; onSelect: (id: string) => voi
       <button
         type="button"
         className="cx-callcard"
+        disabled={!e.other_id}
         aria-label={`${e.other_kind} ${e.other_name} in ${e.other_path}${e.line ? `, line ${e.line}` : ""}${e.args ? `, passing ${e.args}` : ""}`}
         onClick={() => onSelect(e.other_id)}
       >
@@ -86,7 +122,7 @@ function CardList({
       ) : (
         <ul className="cx-cardlist-items">
           {shown.map((e) => (
-            <Card key={`${e.kind}:${e.other_id}:${e.line ?? ""}`} edge={e} onSelect={onSelect} />
+            <Card key={`${e.kind}:${cardKey(e)}:${e.line ?? ""}`} edge={e} onSelect={onSelect} />
           ))}
         </ul>
       )}
@@ -123,6 +159,9 @@ export function CallCards({
     queryFn: async () =>
       must((await api.GET("/api/v1/ws/{ws}/symbol", { params: { path: { ws }, query: { id, ...disputed } } })).data),
   });
+  // The tests that cover it are the ones the inspector's Tests tab lists, so the two always agree (tutorial
+  // run: "Covered by 0" beside "Tests 2").
+  const linked = useLinkedTests(ws, id);
   const found = useTestsFound(ws);
   if (detail.isError) return <p className="cx-empty">Could not load this symbol. {detail.error.message}</p>;
   const s = detail.data;
@@ -131,7 +170,7 @@ export function CallCards({
   const callers = cardsOf(s.callers, ["calls"], filters);
   const callees = cardsOf(s.callees, ["calls"], filters);
   const reads = cardsOf(s.callees, ["reads", "writes"], filters, true);
-  const tests = cardsOf(s.callers, ["tests", "covers"], filters, true);
+  const tests = cardsOf((linked.data ?? []).map(testCard), ["tests", "covers"], filters, true);
   return (
     <section className="cx-level" aria-label="Function level">
       <div className="cx-callcards">

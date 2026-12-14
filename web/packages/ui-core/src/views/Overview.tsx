@@ -1,29 +1,37 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ToggleButton } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
-import { BookmarkCountMark, countBookmarks, countWords, useBookmarks } from "./bookmarks/BookmarkParts.tsx";
+import { type BookmarkCount, BookmarkCountMark, countBookmarks, useBookmarks } from "./bookmarks/BookmarkParts.tsx";
 import { GraphExport } from "./GraphExport.tsx";
-import { type Mark, markWords, NoteMark, pathOf, useNoteMarks } from "./notes/marks.tsx";
+import { type Mark, NoteMark, pathOf, useNoteMarks } from "./notes/marks.tsx";
 import { ClusterPanel } from "./overview/ClusterPanel.tsx";
+import { isHidden, useHidden } from "./overview/hidden.ts";
 import { BOX, layout, type Placed } from "./overview/layout.ts";
-import { StartHere } from "./overview/StartHere.tsx";
+import { StartHere, useStartHere } from "./overview/StartHere.tsx";
+import { fitZoom, MAX_ZOOM, MIN_ZOOM, stepZoom } from "./overview/zoom.ts";
 import "./overview/overview.css";
 import { useFolderHint } from "./folderHint.ts";
 import { Panes } from "./Panes.tsx";
+import { ScrollCanvas } from "./ScrollCanvas.tsx";
+import { Segmented } from "./Segmented.tsx";
 
 type Level = "folder" | "file" | "cluster";
 /** A module cluster opened from its box (ADPT-01): the view lists all its files, wherever they are, and
  * going back shows the clusters under the path it was opened from. */
 type OpenCluster = { id: string; name: string; from: string };
+/** What the graph shows, kept when a box is opened so Back returns to it. */
+type View = { prefix: string; level: Level; direct: boolean; cluster: OpenCluster | undefined };
 type Confidence = "low" | "medium" | "high";
 const PAD = 24;
 /** A folder opened from its box lists its own files: up to the server cap, then filtered to direct children. */
 const DIRECT_LIMIT = 2000;
 /** Past this many dependencies the lines are drawn faint until a box is hovered or selected. */
 const BUSY = 40;
+/** Ctrl+wheel distance for one zoom step: one mouse-wheel notch (about 100), or a few pinch events. */
+const WHEEL_STEP = 50;
 
 const route = getRouteApi("/overview");
 
@@ -38,29 +46,103 @@ function edgeWidth(count: number) {
   return Math.min(1 + Math.log2(count), 6);
 }
 
-function Segmented<T extends string>(props: {
-  label: string;
-  value: T;
-  options: [T, string][];
-  onChange: (v: T) => void;
+type Link = ReturnType<typeof layout>["links"][number];
+
+/** How many times boxes and lines were drawn, for the test that a hover redraws only what changes. */
+export const overviewDraws = { boxes: 0, lines: 0 };
+
+/** One dependency line. Lines and boxes are memoised one by one, so pointing at a box redraws only the
+ * lines whose look changes, not the 2,000 boxes and their lines at the cap (NFR-04: measured at 23 frames
+ * per second before, by `scripts/overview_fps.mjs`). */
+const EdgeLine = memo(function EdgeLine(props: {
+  l: Link;
+  a: Placed;
+  b: Placed;
+  hot: boolean;
+  faint: boolean;
+  title: string;
 }) {
+  const { l, a, b, hot, faint } = props;
+  overviewDraws.lines++;
+  const x1 = a.x + BOX.w;
+  const y1 = a.y + BOX.h / 2;
+  const x2 = b.x;
+  const y2 = b.y + BOX.h / 2;
+  const bend = l.back ? BOX.h * 2 : 0; // backwards edges curve below the row
+  const d = `M${x1} ${y1} C${x1 + 60} ${y1 + bend}, ${x2 - 60} ${y2 + bend}, ${x2} ${y2}`;
   return (
-    <ToggleButtonGroup
-      aria-label={props.label}
-      className="cx-segmented"
-      selectionMode="single"
-      disallowEmptySelection
-      selectedKeys={[props.value]}
-      onSelectionChange={(keys) => props.onChange([...keys][0] as T)}
+    <path
+      d={d}
+      className={`cx-mod-edge${hot ? " cx-mod-edge-sel" : ""}${faint ? " cx-mod-edge-faint" : ""}`}
+      strokeWidth={edgeWidth(l.count)}
+      markerEnd="url(#cx-arrow)"
     >
-      {props.options.map(([v, text]) => (
-        <ToggleButton key={v} id={v} className="cx-seg-item">
-          {text}
-        </ToggleButton>
-      ))}
-    </ToggleButtonGroup>
+      <title>{props.title}</title>
+    </path>
   );
-}
+});
+
+/** One folder, file or cluster box. */
+const ModBox = memo(function ModBox(props: {
+  n: Placed;
+  label: string;
+  title: string;
+  selected: boolean;
+  pressed: boolean | undefined;
+  notes: Mark | undefined;
+  bookmarks: BookmarkCount | undefined;
+  onOpen: (n: Placed) => void;
+  onHover: (id: string | undefined, leaving?: boolean) => void;
+  onHide: (id: string) => void;
+}) {
+  const { n, onHover } = props;
+  overviewDraws.boxes++;
+  return (
+    <foreignObject x={n.x} y={n.y} width={BOX.w} height={BOX.h}>
+      {/* The pointer and focus are followed on the box and its Hide button together, so moving from one
+          to the other keeps the box's lines lit. */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: it only follows the hover of the buttons inside */}
+      <div
+        className="cx-mod-wrap"
+        onPointerEnter={() => onHover(n.id)}
+        onPointerLeave={() => onHover(n.id, true)}
+        onFocus={() => onHover(n.id)}
+        onBlur={() => onHover(n.id, true)}
+      >
+        <button
+          type="button"
+          className={props.selected ? "cx-mod cx-mod-sel" : "cx-mod"}
+          aria-pressed={props.pressed}
+          title={props.title}
+          onClick={() => props.onOpen(n)}
+        >
+          {/* Named by what it shows (WCAG 2.5.3, label in name): its label, counts and marks; the full
+            path is in the tooltip. */}
+          <span className="cx-mod-name">
+            <bdi>{props.label}</bdi>
+          </span>{" "}
+          <span className="cx-mod-meta">
+            {plural(n.files, "file")} · {plural(n.symbols, "symbol")}
+            {/* Spaces between the marks, so the box's name reads "… 9 symbols 1 open note 1 bookmark". */}
+            {(props.notes?.open ?? 0) > 0 && " "}
+            <NoteMark mark={props.notes} />
+            {(props.bookmarks?.count ?? 0) > 0 && " "}
+            <BookmarkCountMark count={props.bookmarks} />
+          </span>
+        </button>
+        <button
+          type="button"
+          className="cx-mod-hide"
+          aria-label={`Hide ${props.label}`}
+          title="Hide this box and its lines (Show all brings it back)"
+          onClick={() => props.onHide(n.id)}
+        >
+          ×
+        </button>
+      </div>
+    </foreignObject>
+  );
+});
 
 /** Folders or files and the dependencies between them (VIEW-01), with a table view of the same edges. */
 export function OverviewScreen() {
@@ -69,6 +151,7 @@ export function OverviewScreen() {
   const ws = workspace?.id ?? "";
   const hint = useFolderHint(ws);
   const [prefix, setPrefix] = useState("");
+  const startHere = (useStartHere(ws, prefix).data?.steps.length ?? 0) > 0;
   const [level, setLevel] = useState<Level>("folder");
   // True when a folder box was opened: the view shows that folder's own files, as its box counts them.
   const [direct, setDirect] = useState(false);
@@ -79,6 +162,10 @@ export function OverviewScreen() {
   const [hovered, setHovered] = useState<string>();
   const [pathInput, setPathInput] = useState("");
   const [cluster, setCluster] = useState<OpenCluster>();
+  // The views opened boxes came from, newest last: Back returns to the last.
+  const [trail, setTrail] = useState<View[]>([]);
+  const [zoom, setZoom] = useState(1);
+  const { hidden, hide, show, showAll } = useHidden(ws);
   // ?path= (Explorer's "Show in Overview") opens that folder's own files, as clicking its box does.
   const { path: asked } = route.useSearch();
   useEffect(() => {
@@ -88,6 +175,7 @@ export function OverviewScreen() {
     setDirect(true);
     setCluster(undefined);
     setSelected(undefined);
+    setTrail([]);
   }, [asked]);
   const graph = useQuery({
     queryKey: ["modules", ws, prefix, level, direct, minConfidence, cluster?.id],
@@ -124,29 +212,37 @@ export function OverviewScreen() {
       return { ...data, nodes: data.nodes.filter((n) => own(n.id)) };
     },
   });
-  const drawn = graph.data ? layout(graph.data.nodes, graph.data.edges) : undefined;
+  // Hidden boxes are left out before the layout, so the rest close up; their lines go with them.
+  const shown = useMemo(
+    () => graph.data?.nodes.filter((n) => !isHidden(n.id, hidden, level)),
+    [graph.data, hidden, level],
+  );
+  const hiddenHere = (graph.data?.nodes.length ?? 0) - (shown?.length ?? 0);
+  const drawn = useMemo(() => (graph.data && shown ? layout(shown, graph.data.edges) : undefined), [graph.data, shown]);
   // Open notes and bookmarks in each folder and file box (NOTE-05, ADPT-08); a cluster box has none. A
   // folder box holds only the files right in its folder, "." those in the project root, as the server
   // groups them, so a box counts what is on its own files' symbols.
-  const boxOf = (path: string) =>
-    level === "file" ? path : path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
   const noteMarks = useNoteMarks(ws);
-  const notesByBox = new Map<string, Mark>();
-  for (const [symbol, m] of noteMarks.symbols) {
-    const path = pathOf(symbol);
-    if (path === undefined) continue;
-    const was = notesByBox.get(boxOf(path)) ?? { open: 0, review: 0 };
-    notesByBox.set(boxOf(path), { open: was.open + m.open, review: was.review + m.review });
-  }
   const bookmarks = useBookmarks(ws, {});
-  const bookmarkCounts = countBookmarks(Array.isArray(bookmarks.data?.items) ? bookmarks.data.items : [], boxOf);
+  const bookmarkItems = bookmarks.data?.items;
+  // Kept between renders, so a hover hands each memoised box the same mark objects as before.
+  const { notesByBox, bookmarkCounts } = useMemo(() => {
+    const boxOf = (path: string) =>
+      level === "file" ? path : path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
+    const notes = new Map<string, Mark>();
+    for (const [symbol, m] of noteMarks.symbols) {
+      const path = pathOf(symbol);
+      if (path === undefined) continue;
+      const was = notes.get(boxOf(path)) ?? { open: 0, review: 0 };
+      notes.set(boxOf(path), { open: was.open + m.open, review: was.review + m.review });
+    }
+    return {
+      notesByBox: notes,
+      bookmarkCounts: countBookmarks(Array.isArray(bookmarkItems) ? bookmarkItems : [], boxOf),
+    };
+  }, [level, noteMarks, bookmarkItems]);
   const notesIn = (id: string) => (level === "cluster" ? undefined : notesByBox.get(id));
   const bookmarksIn = (id: string) => (level === "cluster" ? undefined : bookmarkCounts.get(id));
-  const markText = (id: string) => {
-    const n = notesIn(id);
-    const b = bookmarksIn(id);
-    return `${n?.open ? `, ${markWords(n)}` : ""}${b ? `, ${countWords(b)}` : ""}`;
-  };
   // Cluster nodes are named by the server; their ids ("cluster:<id>") are not for people. Names come from
   // shared words, so two clusters can share one: those also carry their folder.
   const named = (graph.data?.nodes ?? []).filter((n) => n.name);
@@ -169,10 +265,15 @@ export function OverviewScreen() {
   );
   const folderOf = new Map((graph.data?.nodes ?? []).map((n) => [n.id, n.folder ?? ""]));
   const label = (id: string) => names.get(id) ?? relative(id, prefix);
-  const at = new Map((drawn?.placed ?? []).map((p) => [p.id, p]));
+  const at = useMemo(() => new Map((drawn?.placed ?? []).map((p) => [p.id, p])), [drawn]);
   const focus = hovered !== undefined && at.has(hovered) ? hovered : selected;
   const touches = (l: { src: string; dst: string }) => focus !== undefined && (l.src === focus || l.dst === focus);
+  const here: View = { prefix, level, direct, cluster };
   const open = (n: Placed) => {
+    if (level !== "file") {
+      setTrail((t) => [...t, here]);
+      setZoom(1);
+    }
     if (level === "cluster") {
       setCluster({ id: n.id.replace(/^cluster:/, ""), name: names.get(n.id) ?? n.id, from: prefix });
       setPrefix("");
@@ -185,31 +286,127 @@ export function OverviewScreen() {
       setSelected(undefined);
     } else setSelected(n.id === selected ? undefined : n.id);
   };
+  // Stable for the memoised boxes: they call the latest open through a ref.
+  const openRef = useRef(open);
+  openRef.current = open;
+  const onOpen = useCallback((n: Placed) => openRef.current(n), []);
+  const onHover = useCallback(
+    (id: string | undefined, leaving = false) => setHovered((h) => (leaving ? (h === id ? undefined : h) : id)),
+    [],
+  );
+  const showView = (v: View) => {
+    setPrefix(v.prefix);
+    setLevel(v.level);
+    setDirect(v.direct);
+    setCluster(v.cluster);
+    setSelected(undefined);
+    setZoom(1); // a zoom that fitted the last drawing would shrink the next one
+  };
   // Stepping back to a path shows the folders under it, or the clusters there when clusters are shown.
   const goTo = (p: string) => {
-    setPrefix(p);
-    setLevel(level === "cluster" || cluster ? "cluster" : "folder");
-    setDirect(false);
-    setCluster(undefined);
-    setSelected(undefined);
+    showView({
+      prefix: p,
+      level: level === "cluster" || cluster ? "cluster" : "folder",
+      direct: false,
+      cluster: undefined,
+    });
+    setTrail([]);
   };
   const switchLevel = (l: Level) => {
-    setLevel(l);
-    setDirect(false);
-    setCluster(undefined);
-    setSelected(undefined);
+    showView({ prefix, level: l, direct: false, cluster: undefined });
+    setTrail([]);
   };
+  // Back to the graph an opened box came from; a folder opened by a link goes back to the whole project.
+  const last = trail.at(-1);
+  const canGoBack = last !== undefined || direct || cluster !== undefined;
+  const back = () => {
+    if (last) {
+      showView(last);
+      setTrail((t) => t.slice(0, -1));
+    } else if (cluster) backToClusters();
+    else goTo("");
+  };
+  const backText = last
+    ? `Back to ${last.level === "cluster" ? "clusters" : last.level === "folder" ? "folders" : "files"}`
+    : cluster
+      ? "Back to clusters"
+      : "Back to all folders";
+  // Zoom: the buttons, Ctrl or ⌘ with the mouse wheel over the drawing, or + − 0 once it has focus.
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const size = drawn ? { w: drawn.width + PAD * 2, h: drawn.height + PAD * 2 } : undefined;
+  const fit = () => {
+    const box = canvasRef.current?.querySelector("figure");
+    if (!size || !box) return;
+    setZoom(fitZoom(size.w, size.h, box.clientWidth, window.innerHeight * 0.7));
+  };
+  const hasCanvas = Boolean(drawn && drawn.placed.length > 0 && !asTable);
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el || !hasCanvas) return;
+    // A trackpad pinch sends many small Ctrl+wheel events: they add up to a step, as one mouse notch does.
+    let pending = 0;
+    const wheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault(); // not the browser's own zoom
+      pending += e.deltaY;
+      if (Math.abs(pending) < WHEEL_STEP) return;
+      const dir = pending < 0 ? 1 : -1;
+      pending = 0;
+      setZoom((z) => stepZoom(z, dir));
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, [hasCanvas]);
   const backToClusters = () => {
-    if (cluster) setPrefix(cluster.from);
-    switchLevel("cluster");
+    showView({ prefix: cluster ? cluster.from : prefix, level: "cluster", direct: false, cluster: undefined });
+    setTrail([]);
   };
+  // Hiding or showing a box takes away the button that had focus: focus moves to Show all after hiding,
+  // and after showing to the chip that takes its place, or to the drawing when none is left.
+  const focusNext = useRef<"show-all" | number | "drawing">(undefined);
+  const hiddenRef = useRef<HTMLFieldSetElement>(null);
+  // Where focus goes when there is no drawing to take it (the table view, nothing to draw, a failed load).
+  const viewToggleRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const want = focusNext.current;
+    if (want === undefined) return;
+    const list = hiddenRef.current;
+    const chips = list ? [...list.querySelectorAll<HTMLElement>(".cx-hidden-chip")] : [];
+    const target =
+      want === "show-all"
+        ? list?.querySelector<HTMLElement>(".cx-link")
+        : typeof want === "number" && chips.length > 0
+          ? chips[Math.min(want, chips.length - 1)]
+          : canvasRef.current?.querySelector("figure");
+    // Settled now either way: a request left waiting would move focus much later, out of the blue.
+    focusNext.current = undefined;
+    (target ?? viewToggleRef.current)?.focus();
+  });
+  const showAgain = (h: string) => {
+    focusNext.current = hidden.indexOf(h);
+    show(h);
+  };
+  const showEvery = () => {
+    focusNext.current = "drawing";
+    showAll();
+  };
+  const onHide = useCallback(
+    (id: string) => {
+      focusNext.current = "show-all";
+      hide(id);
+      setHovered((h) => (h === id ? undefined : h));
+      setSelected((s) => (s === id ? undefined : s));
+    },
+    [hide],
+  );
   const noun = level === "folder" ? "folders" : level === "cluster" ? "clusters" : "files";
   const rootFiles = direct && prefix === "";
   const crumbs = prefix ? prefix.split("/") : [];
   return (
     <Panes
       title="Overview"
-      meta={graph.data ? `${graph.data.nodes.length} ${noun} · ${drawn?.links.length ?? 0} dependencies` : undefined}
+      meta={graph.data ? `${shown?.length ?? 0} ${noun} · ${drawn?.links.length ?? 0} dependencies` : undefined}
+      // No inspector until there is something in it: an opened cluster, or the folder's reading order.
       inspector={
         cluster ? (
           <ClusterPanel
@@ -218,48 +415,50 @@ export function OverviewScreen() {
             id={cluster.id}
             onRenamed={(name) => setCluster((c) => (c ? { ...c, name } : c))}
           />
-        ) : (
-          <>
-            <StartHere ws={ws} folder={prefix} onFolder={goTo} />
-            <p className="cx-empty">
-              {level === "cluster"
-                ? "Clusters group files that use each other most. Click a cluster to see its files."
-                : level === "folder"
-                  ? "Click a folder to see its files."
-                  : "Click a file to keep its dependencies highlighted."}{" "}
-              Point at a box to highlight what it uses and what uses it. Edge width grows with the number of uses.
-            </p>
-          </>
-        )
+        ) : startHere ? (
+          <StartHere ws={ws} folder={prefix} onFolder={goTo} />
+        ) : undefined
       }
     >
       <p className="cx-intro">
-        The map of the project: folders, files or clusters, and which ones use which. To read one function or class, its
-        code, callers and tests, find it in Explorer.
+        Which folders, files or clusters use which.{" "}
+        {level === "cluster"
+          ? "Click a cluster to see its files;"
+          : level === "folder"
+            ? "Click a folder to see its files;"
+            : "Click a file to keep its dependencies highlighted;"}{" "}
+        point at a box to highlight what it uses and what uses it. Thicker edges mean more uses.
       </p>
-      <nav aria-label="Path" className="cx-crumbs">
-        <button type="button" className="cx-link" onClick={() => goTo("")}>
-          Project
-        </button>
-        {rootFiles && <span> / files in the root</span>}
-        {cluster && (
-          <span>
-            {" / "}
-            <button type="button" className="cx-link" onClick={backToClusters}>
-              Clusters
-            </button>
-            {` / ${cluster.name}`}
-          </span>
+      <div className="cx-crumbs-row">
+        {canGoBack && (
+          <button type="button" className="cx-button cx-back" onClick={back}>
+            ← {backText}
+          </button>
         )}
-        {crumbs.map((c, i) => (
-          <span key={crumbs.slice(0, i + 1).join("/")}>
-            {" / "}
-            <button type="button" className="cx-link" onClick={() => goTo(crumbs.slice(0, i + 1).join("/"))}>
-              {c}
-            </button>
-          </span>
-        ))}
-      </nav>
+        <nav aria-label="Path" className="cx-crumbs">
+          <button type="button" className="cx-link" onClick={() => goTo("")}>
+            Project
+          </button>
+          {rootFiles && <span> / files in the root</span>}
+          {cluster && (
+            <span>
+              {" / "}
+              <button type="button" className="cx-link" onClick={backToClusters}>
+                Clusters
+              </button>
+              {` / ${cluster.name}`}
+            </span>
+          )}
+          {crumbs.map((c, i) => (
+            <span key={crumbs.slice(0, i + 1).join("/")}>
+              {" / "}
+              <button type="button" className="cx-link" onClick={() => goTo(crumbs.slice(0, i + 1).join("/"))}>
+                {c}
+              </button>
+            </span>
+          ))}
+        </nav>
+      </div>
       <form
         className="cx-overview-path"
         onSubmit={(e) => {
@@ -301,7 +500,7 @@ export function OverviewScreen() {
           ]}
           onChange={setMinConfidence}
         />
-        <ToggleButton isSelected={asTable} onChange={setAsTable} className="cx-button">
+        <ToggleButton ref={viewToggleRef} isSelected={asTable} onChange={setAsTable} className="cx-button">
           {asTable ? "Show as graph" : "Show as table"}
         </ToggleButton>
         <GraphExport
@@ -328,7 +527,33 @@ export function OverviewScreen() {
         ) : (
           <p className="cx-empty">Could not load the overview. {graph.error.message}</p>
         ))}
-      {drawn && drawn.placed.length === 0 && <p className="cx-empty">Nothing indexed under this path.</p>}
+      {hidden.length > 0 && (
+        <fieldset ref={hiddenRef} className="cx-hidden-list" aria-label="Hidden boxes">
+          <span className="cx-faint">Hidden{hiddenHere > 0 ? ` (${hiddenHere} here)` : ""}:</span>
+          {hidden.map((h) => (
+            <button
+              key={h}
+              type="button"
+              className="cx-hidden-chip"
+              aria-label={`Show ${names.get(h) ?? h} again`}
+              title="Show it again"
+              onClick={() => showAgain(h)}
+            >
+              <bdi>{names.get(h) ?? h}</bdi> ×
+            </button>
+          ))}
+          <button type="button" className="cx-link" onClick={showEvery}>
+            Show all
+          </button>
+        </fieldset>
+      )}
+      {drawn && drawn.placed.length === 0 && (
+        <p className="cx-empty">
+          {hiddenHere > 0
+            ? "Every box here is hidden: choose Show all to bring them back."
+            : "Nothing indexed under this path."}
+        </p>
+      )}
       {graph.data?.truncated && (
         <p className="cx-empty">
           {direct || cluster
@@ -340,88 +565,119 @@ export function OverviewScreen() {
                 : `Only the ${graph.data.nodes.length} files with the most symbols are shown. Switch to Folders, or type a folder path above, and open a folder box to see the files in it.`}
         </p>
       )}
-      {drawn && drawn.links.length > BUSY && !asTable && focus === undefined && (
-        <p className="cx-faint">
-          {drawn.links.length} dependencies are drawn faint: point at a box to see its own, open a folder, or choose
-          Show as table.
+      {/* One line whether or not a box is pointed at: a line that came and went moved the drawing under
+          the pointer, which then pointed at another box (the hover flicker of the owner's beta run). */}
+      {drawn && drawn.links.length > BUSY && !asTable && (
+        <p className="cx-faint cx-one-line">
+          {focus === undefined
+            ? `${drawn.links.length} dependencies are drawn faint: point at a box to see its own, open a folder, or choose Show as table.`
+            : `Showing what ${label(focus)} uses and what uses it; the other dependencies are faint.`}
         </p>
       )}
-      {drawn && drawn.placed.length > 0 && !asTable && (
-        <figure className="cx-overview-canvas" aria-label={`Dependencies between ${noun}`}>
-          <svg width={drawn.width + PAD * 2} height={drawn.height + PAD * 2}>
-            <title>{`${drawn.placed.length} ${noun} and ${drawn.links.length} dependencies; the table view lists them`}</title>
-            <defs>
-              {/* In user units, so a wide edge keeps a small head. */}
-              <marker
-                id="cx-arrow"
-                viewBox="0 0 8 8"
-                refX="7"
-                refY="4"
-                markerUnits="userSpaceOnUse"
-                markerWidth="8"
-                markerHeight="8"
-                orient="auto"
-              >
-                <path d="M0 0 L8 4 L0 8 z" className="cx-mk" />
-              </marker>
-            </defs>
-            <g transform={`translate(${PAD} ${PAD})`}>
-              {[...drawn.links]
-                .sort((x, y) => Number(touches(x)) - Number(touches(y))) // highlighted ones drawn on top
-                .map((l) => {
-                  const a = at.get(l.src);
-                  const b = at.get(l.dst);
-                  if (!a || !b) return null;
-                  const x1 = a.x + BOX.w;
-                  const y1 = a.y + BOX.h / 2;
-                  const x2 = b.x;
-                  const y2 = b.y + BOX.h / 2;
-                  const bend = l.back ? BOX.h * 2 : 0; // backwards edges curve below the row
-                  const d = `M${x1} ${y1} C${x1 + 60} ${y1 + bend}, ${x2 - 60} ${y2 + bend}, ${x2} ${y2}`;
-                  const hot = touches(l);
-                  const faint = focus !== undefined ? !hot : drawn.links.length > BUSY;
-                  return (
-                    <path
-                      key={`${l.src}>${l.dst}`}
-                      d={d}
-                      className={`cx-mod-edge${hot ? " cx-mod-edge-sel" : ""}${faint ? " cx-mod-edge-faint" : ""}`}
-                      strokeWidth={edgeWidth(l.count)}
-                      markerEnd="url(#cx-arrow)"
-                    >
-                      <title>{`${label(l.src)} uses ${label(l.dst)}: ${l.count} (${l.kinds.join(", ")})`}</title>
-                    </path>
-                  );
-                })}
-              {drawn.placed.map((n) => (
-                <foreignObject key={n.id} x={n.x} y={n.y} width={BOX.w} height={BOX.h}>
-                  <button
-                    type="button"
-                    className={n.id === selected ? "cx-mod cx-mod-sel" : "cx-mod"}
-                    aria-label={`${names.get(n.id) ?? n.id}: ${plural(n.files, "file")}, ${plural(n.symbols, "symbol")}${markText(n.id)}`}
-                    aria-pressed={level === "file" ? n.id === selected : undefined}
+      {hasCanvas && (
+        <fieldset className="cx-zoom" aria-label="Zoom">
+          <button
+            type="button"
+            className="cx-button"
+            aria-label="Zoom out"
+            disabled={zoom <= MIN_ZOOM}
+            onClick={() => setZoom((z) => stepZoom(z, -1))}
+          >
+            −
+          </button>
+          <output className="cx-zoom-level" aria-label="Zoom level">
+            {Math.round(zoom * 100)}%
+          </output>
+          <button
+            type="button"
+            className="cx-button"
+            aria-label="Zoom in"
+            disabled={zoom >= MAX_ZOOM}
+            onClick={() => setZoom((z) => stepZoom(z, 1))}
+          >
+            +
+          </button>
+          <button type="button" className="cx-button" onClick={fit}>
+            Fit
+          </button>
+          <button type="button" className="cx-button" disabled={zoom === 1} onClick={() => setZoom(1)}>
+            100%
+          </button>
+          <span className="cx-faint">Ctrl and the mouse wheel zoom too</span>
+        </fieldset>
+      )}
+      {drawn && size && hasCanvas && (
+        // biome-ignore lint/a11y/noStaticElementInteractions: keys reach it from the focusable drawing inside
+        <div
+          ref={canvasRef}
+          onKeyDown={(e) => {
+            if (!(e.target instanceof HTMLElement) || e.target.tagName !== "FIGURE") return; // not on a box
+            const step = e.key === "+" || e.key === "=" ? 1 : e.key === "-" ? -1 : 0;
+            if (step) setZoom((z) => stepZoom(z, step));
+            else if (e.key === "0") setZoom(1);
+            else return;
+            e.preventDefault();
+          }}
+        >
+          <ScrollCanvas label={`Dependencies between ${noun}`}>
+            <svg width={size.w * zoom} height={size.h * zoom} viewBox={`0 0 ${size.w} ${size.h}`}>
+              <title>{`${drawn.placed.length} ${noun} and ${drawn.links.length} dependencies; the table view lists them`}</title>
+              <defs>
+                {/* In user units, so a wide edge keeps a small head. */}
+                <marker
+                  id="cx-arrow"
+                  viewBox="0 0 8 8"
+                  refX="7"
+                  refY="4"
+                  markerUnits="userSpaceOnUse"
+                  markerWidth="8"
+                  markerHeight="8"
+                  orient="auto"
+                >
+                  <path d="M0 0 L8 4 L0 8 z" className="cx-mk" />
+                </marker>
+              </defs>
+              <g transform={`translate(${PAD} ${PAD})`}>
+                {[...drawn.links]
+                  .sort((x, y) => Number(touches(x)) - Number(touches(y))) // highlighted ones drawn on top
+                  .map((l) => {
+                    const a = at.get(l.src);
+                    const b = at.get(l.dst);
+                    if (!a || !b) return null;
+                    const hot = touches(l);
+                    return (
+                      <EdgeLine
+                        key={`${l.src}>${l.dst}`}
+                        l={l}
+                        a={a}
+                        b={b}
+                        hot={hot}
+                        faint={focus !== undefined ? !hot : drawn.links.length > BUSY}
+                        title={`${label(l.src)} uses ${label(l.dst)}: ${l.count} (${l.kinds.join(", ")})`}
+                      />
+                    );
+                  })}
+                {drawn.placed.map((n) => (
+                  <ModBox
+                    key={n.id}
+                    n={n}
+                    label={label(n.id)}
                     title={
                       names.has(n.id) ? `${names.get(n.id)}, in ${folderOf.get(n.id) || "the project root"}` : n.id
                     }
-                    onClick={() => open(n)}
-                    onPointerEnter={() => setHovered(n.id)}
-                    onPointerLeave={() => setHovered((h) => (h === n.id ? undefined : h))}
-                    onFocus={() => setHovered(n.id)}
-                    onBlur={() => setHovered((h) => (h === n.id ? undefined : h))}
-                  >
-                    <span className="cx-mod-name">
-                      <bdi>{label(n.id)}</bdi>
-                    </span>
-                    <span className="cx-mod-meta">
-                      {plural(n.files, "file")} · {plural(n.symbols, "symbol")}
-                      <NoteMark mark={notesIn(n.id)} />
-                      <BookmarkCountMark count={bookmarksIn(n.id)} />
-                    </span>
-                  </button>
-                </foreignObject>
-              ))}
-            </g>
-          </svg>
-        </figure>
+                    selected={n.id === selected}
+                    pressed={level === "file" ? n.id === selected : undefined}
+                    notes={notesIn(n.id)}
+                    bookmarks={bookmarksIn(n.id)}
+                    onOpen={onOpen}
+                    onHover={onHover}
+                    onHide={onHide}
+                  />
+                ))}
+              </g>
+            </svg>
+          </ScrollCanvas>
+        </div>
       )}
       {drawn && drawn.placed.length > 0 && drawn.links.length === 0 && asTable && (
         <p className="cx-empty">No dependencies between these {noun}.</p>

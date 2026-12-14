@@ -2,24 +2,40 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { must, useApi } from "../../api.tsx";
 
-/** "Start here" (VIEW-01, ADR-80): the files and folders a folder's README links to, in its order, so a
- * person new to the project can follow the reading order its authors wrote. Nothing shows when the folder
- * has no README or the README links to no indexed file. */
-export function StartHere({ ws, folder, onFolder }: { ws: string; folder: string; onFolder: (path: string) => void }) {
+/** The reading order the folder's docs give (`GET /start-here`); the Overview shows its inspector only
+ * when there is one. */
+export function useStartHere(ws: string, folder: string) {
   const api = useApi();
-  const q = useQuery({
+  return useQuery({
     queryKey: ["start-here", ws, folder],
     queryFn: async () =>
       must((await api.GET("/api/v1/ws/{ws}/start-here", { params: { path: { ws }, query: { path: folder } } })).data),
     enabled: ws !== "",
+    // The last folder's answer stands, marked as loading, while the next one loads, so the inspector does
+    // not drop out and come back (and the graph reflow twice) on each folder change; never another
+    // workspace's.
+    placeholderData: (previous, query) => (query?.queryKey[1] === ws ? previous : undefined),
   });
+}
+
+/** "Start here" (VIEW-01, ADR-80): the files and folders a folder's README links to, in its order, so a
+ * person new to the project can follow the reading order its authors wrote. Nothing shows when the folder
+ * has no README or the README links to no indexed file. */
+export function StartHere({ ws, folder, onFolder }: { ws: string; folder: string; onFolder: (path: string) => void }) {
+  const q = useStartHere(ws, folder);
   const steps = q.data?.steps ?? [];
   if (steps.length === 0) return null;
   return (
-    <section className="cx-start-here" aria-labelledby="cx-start-here-title">
+    <section
+      className="cx-start-here"
+      aria-labelledby="cx-start-here-title"
+      aria-busy={q.isPlaceholderData || undefined}
+    >
       <h2 id="cx-start-here-title" className="cx-start-title">
         Start here
       </h2>
+      {/* Said in words, not by dimming, so the text keeps its contrast (WCAG 1.4.3). */}
+      {q.isPlaceholderData && <p className="cx-faint">Loading this folder's reading order; this is the last one.</p>}
       <p className="cx-faint">
         The reading order <span className="cx-mono">{q.data?.doc_path}</span> gives
         {q.data?.truncated ? ", its first 100 links" : ""}:

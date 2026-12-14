@@ -221,7 +221,7 @@ What a README for a folder (path relative to the root) or the project (path '') 
 
 ## `get_symbol`
 
-One symbol: location, signature, docstring, children, callers and callees.
+One symbol: location, signature, docstring, children, callers and callees. callers and callees hold its incoming and outgoing relations of every kind but contains (calls, reads, writes, inherits, overrides, imports, references, tests, covers), each with its kind.
 
 | Parameter | Required | Description |
 |---|---|---|

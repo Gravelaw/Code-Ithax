@@ -14,7 +14,7 @@ from pathlib import Path
 
 from codeithax.core.models import CODE_TABLES
 
-INDEX_SCHEMA_VERSION = 40
+INDEX_SCHEMA_VERSION = 42
 # 2: imports table (Python import resolution); 3: files.mtime_ns, files.error;
 # 4: files.content_hash is the hash of the facts held, even for failed and skipped files; imports.id
 # 5: no table change. Since #16 the Python adapter extracts definitions and calls inside
@@ -92,6 +92,10 @@ INDEX_SCHEMA_VERSION = 40
 #     lang/common.py generated_comments), so such files are read again.
 # 40: no table change. Only a lowercase "this" carries a sentence on; a line that starts with "This" after a
 #     title line marks the file generated again, so such files are read again.
+# 41: no table change. A package's __main__.py is an entry point (ADR-51 addendum 4), so Python files are
+#     read again.
+# 42: no table change. A shebang or coding comment before a __main__.py docstring no longer makes the
+#     docstring its entry line, so Python files are read again.
 STATE_SCHEMA_VERSION = 19  # 2: index on test_runs(test_id), for each test's last result
 # 3: index on coverage_links(symbol_id), for the tests that cover one symbol (/tests/for)
 # 4: observed_calls, the calls seen during test runs (ADR-35)

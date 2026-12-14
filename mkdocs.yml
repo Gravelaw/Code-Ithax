@@ -41,6 +41,7 @@ nav:
   - Home: index.md
   - Guides:
       - First run: guides/first-run.md
+      - Tutorial: guides/tutorial.md
       - Agents (MCP setup): guides/mcp-setup.md
   - Reference:
       - Command line: reference/cli.md
@@ -49,6 +50,7 @@ nav:
   - Security:
       - Threat model: security/threat-model.md
       - Security review, 2026-12: security/review-2026-12.md
+      - Accessibility audit, 2026-12: reviews/accessibility-2026-12.md
   - Design:
       - Specification: product/spec.md
       - Architecture: product/architecture.md

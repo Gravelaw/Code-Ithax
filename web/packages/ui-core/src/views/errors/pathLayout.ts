@@ -30,10 +30,12 @@ export function pathSteps(g: ErrorGraph): string[] {
 /** Lays out an error's path (TRACE-04, ADR-53): one band per path step, top to bottom from where the trace
  * enters the project to the symbol that raised it. Each neighbour sits in the band of the first step it
  * links to, callers to the left and data and tests to the right, so its lines stay short. A band is as
- * tall as its longest side. */
+ * tall as its longest side. A side with no symbol is left out of the width. */
 export function layoutPath(g: ErrorGraph): {
   placed: PlacedPathNode[];
   breaks: PathBreak[];
+  /** Where the path's column starts. */
+  pathX: number;
   width: number;
   height: number;
 } {
@@ -77,7 +79,11 @@ export function layoutPath(g: ErrorGraph): {
     if (g.path.indexOf(to) === i && band !== undefined && band > 0) broken.set(band, gap);
   }
   const placed: PlacedPathNode[] = [];
-  const x = (column: number) => column * (SIZE.colW + SIZE.colGap);
+  // A side with nobody on it takes no room (tutorial run: the path alone sat right of an empty callers
+  // column, out of sight in the narrow middle pane). Columns keep their numbers; only x moves.
+  const first = left.some((s) => s.length > 0) ? 0 : 1;
+  const last = right.some((s) => s.length > 0) ? 2 : 1;
+  const x = (column: number) => (column - first) * (SIZE.colW + SIZE.colGap);
   let y = 0;
   steps.forEach((id, i) => {
     const gap = broken.get(i);
@@ -98,7 +104,7 @@ export function layoutPath(g: ErrorGraph): {
       });
     y += rows * SIZE.row + GAP;
   });
-  return { placed, breaks, width: x(2) + SIZE.colW, height: Math.max(0, y - GAP) };
+  return { placed, breaks, pathX: x(1), width: x(last) + SIZE.colW, height: Math.max(0, y - GAP) };
 }
 
 /** The line between two steps of the path, one under the other: straight down the middle column. */

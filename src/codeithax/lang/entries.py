@@ -97,8 +97,29 @@ def _py_decorator(dec: Node, found: set[str]) -> tuple[str, str, str] | None:
     return None
 
 
+_PY_QUIET = frozenset(
+    {"import_statement", "import_from_statement", "future_import_statement", "function_definition",
+     "class_definition", "decorated_definition", "pass_statement", "comment"}
+)  # fmt: skip
+
+
+def _package_main(root: Node, facts: FileFacts) -> None:
+    """A package's ``__main__.py`` is what ``python -m package`` runs, guard or not (tutorial run: its
+    ``raise SystemExit(main())`` started no flow). Its first statement that does something, other than
+    imports, definitions and the docstring, is the entry point's line; a file with only those has none."""
+    if facts.path.rsplit("/", 1)[-1] != "__main__.py" or any(e.kind == "main" for e in facts.entries):
+        return
+    code = [n for n in root.named_children if n.type != "comment"]  # a shebang or coding line comes first
+    for i, node in enumerate(code):
+        docstring = i == 0 and node.type == "expression_statement" and node.named_children[0].type == "string"
+        if node.type not in _PY_QUIET and not docstring:
+            facts.entries.append(EntryFact("main", "", "python -m", node.start_point[0] + 1, target="<module>"))
+            return
+
+
 def python_entries(root: Node, facts: FileFacts) -> None:
-    """Routes (FastAPI, Flask, Django ``path``), CLI commands (click, typer) and the ``__main__`` guard."""
+    """Routes (FastAPI, Flask, Django ``path``), CLI commands (click, typer), the ``__main__`` guard and a
+    package's ``__main__.py``."""
     found = _frameworks(facts)
     at = {(d.start_line, d.start_col): d.key for d in facts.definitions if d.kind in _CALLABLE}
     for node in _walk(root, frozenset({"decorated_definition", "if_statement", "call"})):
@@ -126,6 +147,7 @@ def python_entries(root: Node, facts: FileFacts) -> None:
                 if view.type in {"identifier", "attribute"}:
                     row, col = view.start_point
                     facts.entries.append(EntryFact("route", "django", route, row + 1, ref_col=col))
+    _package_main(root, facts)
 
 
 # -- JavaScript and TypeScript ---------------------------------------------------------------------------

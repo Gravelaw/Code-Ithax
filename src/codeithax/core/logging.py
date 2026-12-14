@@ -1,5 +1,6 @@
-"""Logging: JSON lines to a rotating file; stderr only. Nothing ever goes to stdout,
-because stdout carries the MCP protocol in stdio mode (principal-engineer review, gap 7)."""
+"""Logging: JSON lines to a rotating file, and plain lines to stderr for the person watching the terminal.
+Nothing ever goes to stdout, because stdout carries the MCP protocol in stdio mode (principal-engineer
+review, gap 7)."""
 
 from __future__ import annotations
 
@@ -75,7 +76,23 @@ class _JsonFormatter(logging.Formatter):
         return json.dumps(out, ensure_ascii=False)
 
 
-def setup_logging(log_dir: Path, level: str = "INFO", to_stderr: bool = True) -> None:
+class _PlainFormatter(logging.Formatter):
+    """One readable line per record for a terminal (beta run: JSON lines there read as noise): the time,
+    the level, the part of Code-Ithax and the redacted message; an exception adds its redacted traceback."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        line = (
+            f"{self.formatTime(record, '%H:%M:%S')} {record.levelname.lower()} "
+            f"{record.name.removeprefix('codeithax.')}: {redact(record.getMessage())}"
+        )
+        if record.exc_info:
+            line += "\n" + redact(self.formatException(record.exc_info))
+        return line
+
+
+def setup_logging(log_dir: Path, level: str = "INFO", to_stderr: bool = True, stderr_level: str | None = None) -> None:
+    """Every record at ``level`` goes to the log file as JSON; with ``to_stderr``, those at ``stderr_level``
+    (default ``level``) and above also go to stderr as plain lines."""
     root = logging.getLogger("codeithax")
     root.setLevel(level)
     root.handlers.clear()
@@ -88,7 +105,8 @@ def setup_logging(log_dir: Path, level: str = "INFO", to_stderr: bool = True) ->
     root.addHandler(fh)
     if to_stderr:
         sh = logging.StreamHandler(sys.stderr)
-        sh.setFormatter(_JsonFormatter())
+        sh.setFormatter(_PlainFormatter())
+        sh.setLevel(stderr_level or level)
         root.addHandler(sh)
 
 

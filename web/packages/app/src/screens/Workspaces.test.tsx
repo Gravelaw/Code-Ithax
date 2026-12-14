@@ -200,6 +200,18 @@ describe("Workspaces screen", () => {
     expect(await screen.findByRole("table", { name: "Workspaces" })).toBeTruthy();
   });
 
+  it("switches workspace on the screen the person is on, leaving what it had open (beta run)", async () => {
+    const user = userEvent.setup();
+    useChosenWorkspace.setState({ chosen: "w1" });
+    const { history } = setup("/tests?test=pytest%3Atests%2Ftest_pay.py%3A%3Atest_refund");
+    await user.click(await screen.findByRole("button", { name: "Workspace: payments. Switch workspace" }));
+    await user.click(await screen.findByRole("menuitem", { name: "geo" }));
+    await waitFor(() => expect(useChosenWorkspace.getState().chosen).toBe("w2"));
+    expect(history.location.pathname).toBe("/tests");
+    expect(history.location.search).toBe("");
+    expect(await screen.findByRole("heading", { level: 1, name: "Tests" })).toBeTruthy();
+  });
+
   it("keeps the workspace name a link to Workspaces when only one is open", async () => {
     setup("/workspaces", { single: true });
     const where = await screen.findByRole("navigation", { name: "Location" });

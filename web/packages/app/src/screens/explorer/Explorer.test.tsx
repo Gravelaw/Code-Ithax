@@ -689,6 +689,40 @@ describe("explorer", () => {
     expect(screen.queryByText(/Type a function, class or other name/)).toBeNull();
   });
 
+  it("lists the files beside the main pane, not in the screens list, and folds them away", async () => {
+    const user = userEvent.setup();
+    try {
+      setup();
+      const files = await screen.findByRole("complementary", { name: "Files" });
+      expect(within(files).getByRole("heading", { name: "Files" })).toBeTruthy();
+      const tree = await within(files).findByRole("treegrid", { name: "Files" });
+      expect(screen.getByRole("navigation", { name: "Screens" }).contains(tree)).toBe(false);
+      await user.click(within(files).getByRole("button", { name: "Hide files" }));
+      expect(files.classList.contains("cx-pane-collapsed")).toBe(true);
+      expect(screen.queryByRole("treegrid", { name: "Files" })).toBeNull();
+      expect(localStorage.getItem("codeithax.sideOpen")).toBe("0");
+      await user.click(within(files).getByRole("button", { name: "Show files" }));
+      expect(within(files).getByRole("treegrid", { name: "Files" })).toBeTruthy();
+      expect(localStorage.getItem("codeithax.sideOpen")).toBeNull();
+    } finally {
+      localStorage.removeItem("codeithax.sideOpen");
+    }
+  });
+
+  it("says where to start, for someone new to the code and for someone changing it, until something is open", async () => {
+    const user = userEvent.setup();
+    setup();
+    const ways = await screen.findByRole("region", { name: "Where to start" });
+    expect(within(ways).getByRole("heading", { name: "New to this code" })).toBeTruthy();
+    expect(within(ways).getByRole("heading", { name: "Changing code you know" })).toBeTruthy();
+    expect(within(ways).getByRole("link", { name: "Overview" }).getAttribute("href")).toBe("/overview");
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    await waitFor(() => expect(within(tree).getByText("web/")).toBeTruthy());
+    await user.click(within(tree).getByText("web/").closest('[role="row"]') as HTMLElement);
+    await screen.findByRole("region", { name: "Folder web" });
+    expect(screen.queryByRole("region", { name: "Where to start" })).toBeNull();
+  });
+
   it("summarises a folder or file picked in the tree, with its files and symbols, until a symbol is picked", async () => {
     const user = userEvent.setup();
     const history = createMemoryHistory({ initialEntries: ["/explorer"] });
@@ -780,7 +814,9 @@ describe("explorer", () => {
     expect(await screen.findByText(/not in the index any more/)).toBeTruthy();
     cleanup();
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Abroken", { symbolStatus: 500 });
-    expect(await screen.findByText(/Could not load this symbol/)).toBeTruthy();
+    // The Function level and the inspector both say so, each in its own words.
+    expect(await screen.findByText("Could not load this symbol. HTTP 500")).toBeTruthy();
+    expect(await screen.findByText("Could not load this symbol. Reload to try again.")).toBeTruthy();
   });
 
   it("lists edge kinds no group names under Other, with their kind", async () => {
@@ -2197,6 +2233,23 @@ describe("inspector header helpers", () => {
       "<p>Takes <code>kind</code> or <code>lang</code>; see <code>search</code> and <code>a.B</code>. A ` alone stays, ``x` too.</p>",
     );
     cleanup();
+  });
+
+  it("sets inline code as code in the header summary and above the code, and keeps the whole signature in its tooltip", async () => {
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { docstring: "Calls ``area`` for each `shape`." });
+    let inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const summary = await within(inspector).findByTitle("Calls ``area`` for each `shape`.");
+    expect([...summary.querySelectorAll("code")].map((c) => c.textContent)).toEqual(["area", "shape"]);
+    const sig = within(inspector).getByText("def total_area(w, h)");
+    expect(sig.getAttribute("title")).toBe("def total_area(w, h)");
+    cleanup();
+    const long = `${"Sums every ``line`` item. ".repeat(10).trim()}\n\nArgs: none.`;
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { docstring: long });
+    inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await within(inspector).findByTitle(/^Sums every/);
+    const reading = inspector.querySelector(".cx-reading");
+    expect(reading?.querySelectorAll("code")).toHaveLength(10);
+    expect(reading?.textContent).not.toContain("``");
   });
 
   it("shows a summary the header may cut in full above the code, and in its tooltip", async () => {

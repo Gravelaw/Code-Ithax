@@ -9,6 +9,7 @@ import { splitDocstring } from "./explorer/SymbolInspector.tsx";
 import { MarkedLines, MarksLegend, useLineMarks } from "./MarkedCode.tsx";
 import { type Note, useNotes } from "./notes/NoteParts.tsx";
 import "./reading.css";
+import { Markdown } from "./notes/markdown.tsx";
 
 const route = getRouteApi("/read");
 
@@ -83,6 +84,8 @@ export function ReadingScreen() {
   const [summary] = splitDocstring(s.docstring);
   const testCount = tests.data?.length;
   const folders = s.path.split("/");
+  // The lists hold every incoming relation (imports, reads, tests too); the line counts call sites.
+  const callers = s.callers.filter((e) => e.kind === "calls").length;
   return (
     <article className="cx-reading-mode" aria-label={`Reading ${s.qualname}`}>
       <header className="cx-reading-top">
@@ -95,7 +98,7 @@ export function ReadingScreen() {
       </header>
       <p className="cx-faint cx-reading-meta">
         {KIND_TAG[s.kind] === "fn" ? (s.kind === "method" ? "Method" : "Function") : s.kind} ·{" "}
-        {s.callers.length === 1 ? "1 caller" : `${s.callers.length} callers`}
+        {callers === 1 ? "1 caller" : `${callers} callers`}
         {s.is_test ? " · a test" : testCount !== undefined && ` · ${testCount === 1 ? "1 test" : `${testCount} tests`}`}
       </p>
       <h1 className="cx-reading-name">{s.qualname}</h1>
@@ -118,7 +121,7 @@ export function ReadingScreen() {
                       <p className="cx-faint">
                         Line {line} · {n.author ?? (n.author_kind === "agent" ? "an agent" : "someone")}
                       </p>
-                      <p>{n.body}</p>
+                      <Markdown text={n.body} />
                     </div>
                   ))}
                 </aside>

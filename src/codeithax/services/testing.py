@@ -624,6 +624,47 @@ def gaps(ws: Workspace, path_prefix: str, limit: int, offset: int) -> dict[str, 
     }
 
 
+def test_map(ws: Workspace, path_prefix: str, limit: int) -> dict[str, Any]:
+    """The Test map (spec "Graph pane modes"; TEST-02, TEST-03): the functions and methods of application
+    code under ``path_prefix`` on one side, the discovered tests linked to them on the other, and the links
+    between them with their best confidence and types (static, naming, coverage). At most ``limit``
+    symbols, by path and line, and the tests linked to those; untested symbols are kept, with no link."""
+    if not 1 <= limit <= 1000:
+        raise CodeIthaxError("bad_request", "limit must be 1 to 1000")
+    prefix = path_prefix.strip("/")
+    every = ws.store.code_functions(prefix)
+    shown = every[:limit]
+    wanted = {s.id for s in shown}
+    _, _, tests = _tests_by_source(ws)
+    links: list[dict[str, Any]] = []
+    for test_id, mine in _links_by_test(ws, list(tests.values())).items():
+        for dst, (rank, types) in mine.items():
+            if dst in wanted:
+                links.append({"test_id": test_id, "symbol_id": dst, "confidence": _NAMES[rank], "types": sorted(types)})
+    by_file = sorted({lk["test_id"] for lk in links}, key=lambda t: (tests[t].file or "", tests[t].line or 0, t))
+    order = {t: i for i, t in enumerate(by_file)}
+    # At most `limit` tests, but every shown symbol that has a test keeps one: first each symbol's first
+    # test (at most one per symbol, so at most `limit`), then the rest in file order while there is room.
+    first: dict[str, str] = {}
+    for lk in links:
+        if lk["symbol_id"] not in first or order[lk["test_id"]] < order[first[lk["symbol_id"]]]:
+            first[lk["symbol_id"]] = lk["test_id"]
+    kept = set(first.values())
+    for t in order:
+        if len(kept) >= limit:
+            break
+        kept.add(t)
+    linked = sorted(kept, key=order.__getitem__)
+    return {
+        "path_prefix": prefix,
+        "functions": len(every),
+        "truncated": len(every) > limit or len(order) > len(kept),
+        "symbols": [asdict(s) for s in shown],
+        "tests": [_item(tests[t]) for t in linked],
+        "links": sorted((lk for lk in links if lk["test_id"] in kept), key=lambda lk: (lk["test_id"], lk["symbol_id"])),
+    }
+
+
 TEST_GROUPS = ("framework", "language", "folder")
 _TS = (".ts", ".tsx", ".mts", ".cts")
 
