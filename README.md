@@ -39,8 +39,8 @@ or by insane Valve programmers.
 Code-Ithax runs entirely on your computer. The server listens on `127.0.0.1` only and every request needs
 its session token. Your project's code runs (tests, builds, the Run tab) only in folders you have trusted
 with `codeithax trust`, and agents get only what `codeithax policy` allows. Code goes to a language model
-only when you ask for a summary or an explanation, through the provider you set with `codeithax llm`,
-with secrets redacted first. See the [threat model](docs/security/threat-model.md).
+only when you ask for it (a summary, an error explanation or call suggestions), through the provider you
+set with `codeithax llm`, with secrets redacted first. See the [threat model](docs/security/threat-model.md).
 
 ## Quick start
 
@@ -67,6 +67,10 @@ codeithax trust path/to/project
 clone with git instead. The [first-run guide](docs/guides/first-run.md) covers updating, the editor
 command, C++ build settings and where your data is kept.
 
+**New to Code-Ithax?** The [tutorial](docs/guides/tutorial.md) walks you through a small sample project in
+about 20 minutes: the project map, a function's callers, running tests, tracing an error, notes, and what
+a change affects.
+
 ## Use it from a coding agent
 
 With `codeithax` on your PATH, for example in Claude Code:
@@ -83,6 +87,7 @@ has the configuration for VS Code, Cursor and Codex, and how to run it straight 
 | | |
 |---|---|
 | [First run](docs/guides/first-run.md) | install, open a project, find your way around |
+| [Tutorial](docs/guides/tutorial.md) | a 20-minute walk through a sample project, step by step |
 | [MCP setup](docs/guides/mcp-setup.md) | connect Claude Code, VS Code, Cursor, Codex and other agents |
 | [Command line](docs/reference/cli.md), [MCP tools](docs/reference/mcp-tools.md), [REST API](docs/reference/rest-api.md) | every command, tool and route, generated from the code |
 | [Specification](docs/product/spec.md), [architecture](docs/product/architecture.md), [decisions](docs/adr) | what it does and why |

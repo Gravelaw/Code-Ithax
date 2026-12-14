@@ -13,6 +13,8 @@ the route you set with `codeithax llm`, with secrets redacted first.
 ## Start here
 
 - [First run](guides/first-run.md): install, open a project, find your way around.
+- [Tutorial](guides/tutorial.md): a 20-minute walk through a sample project: the map, a function's
+  callers, tests, an error, a note and the impact of a change.
 - [Agents (MCP setup)](guides/mcp-setup.md): use Code-Ithax from Claude Code, VS Code, Cursor, Codex and
   other MCP clients.
 - [Command line](reference/cli.md), [MCP tools](reference/mcp-tools.md) and [REST API](reference/rest-api.md):

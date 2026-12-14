@@ -41,6 +41,7 @@ nav:
   - Home: index.md
   - Guides:
       - First run: guides/first-run.md
+      - Tutorial: guides/tutorial.md
       - Agents (MCP setup): guides/mcp-setup.md
   - Reference:
       - Command line: reference/cli.md
