@@ -361,16 +361,16 @@ frontend lane, which keeps the screens it is changing)
    code, long signatures cut at three lines, no Explorer heading while a symbol is open; #274's minors.
 3. Done (#326): the same review for Overview, Flows and Impact (forms that apply alike, fewer explanatory
    lines).
-4. Done (this PR): design-token pass. Every stylesheet takes its type weights and sizes, radii and spacing
-   from the tokens (colours already did); new layout tokens `control-inset` (10px) and `tree-indent`
-   (14px); the palette's input, headings, items and key hints share one 20px left edge; two references
-   to tokens that never existed fixed (call cards and the Legend had no border, a failing line in
-   Errors no background); `ui-core/src/tokens/usage.test.ts` keeps it so. The lane is finished.
-4. Done (this PR, owner 2026-12-14): the Explorer's file tree moved from under the rail's lists to a Files
+4. Done (#331, owner 2026-12-14): the Explorer's file tree moved from under the rail's lists to a Files
    pane beside the main pane; the rail, Files and every inspector fold away by a button, as a chat app's
    sidebar does; "Where to start" on the empty Explorer for a newcomer and for a maintainer; the screens can sit in a
    VS Code-like menu bar at the top instead (Settings, Appearance, or the palette). Left: Files
    opening down to the open symbol.
+5. Done (#334): design-token pass. Every stylesheet takes its type weights and sizes, radii and spacing
+   from the tokens (colours already did); new layout tokens `control-inset` (10px) and `tree-indent`
+   (14px); the palette's input, headings, items and key hints share one 20px left edge; two references
+   to tokens that never existed fixed (call cards and the Legend had no border, a failing line in
+   Errors no background); `ui-core/src/tokens/usage.test.ts` keeps it so.
 
 **Journeys lane** (owner, 2026-12-13: walk a maintainer taking over NumPy and a person learning to code
 through the app, then fix what they hit)
