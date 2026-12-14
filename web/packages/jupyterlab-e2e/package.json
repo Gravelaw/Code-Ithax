@@ -1,0 +1,17 @@
+{
+  "name": "@codeithax/jupyterlab-e2e",
+  "description": "End-to-end tests of the JupyterLab extension with Galata: a real JupyterLab, the server extension, and a Code-Ithax server it starts.",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "e2e": "playwright test",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "@jupyterlab/galata": "5.5.11",
+    "@playwright/test": "1.63.0",
+    "@types/node": "26.6.11"
+  }
+}
