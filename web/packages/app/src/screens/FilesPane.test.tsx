@@ -22,7 +22,7 @@ const sym = (id: string, name: string, kind: string) => ({
 });
 
 /** One project: app/api/routes.py, app/core/model.py (class Shape, method area) and setup.py. */
-function setup(at: string) {
+function setup(at: string, opts: { lateWorkspaces?: boolean } = {}) {
   const requests: URL[] = [];
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
@@ -30,6 +30,8 @@ function setup(at: string) {
     const p = url.pathname;
     const q = url.searchParams;
     const n = (id: string) => ({ id, files: 1, symbols: 3, external_in: 0, external_out: 0 });
+    // The workspace list can answer after the screen is drawn, as on a fresh page load.
+    if (p === "/api/v1/ws" && opts.lateWorkspaces) await new Promise((r) => setTimeout(r, 200));
     const body = (() => {
       if (p === "/api/v1/hello") return { version: "0.1.0" };
       if (p === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
@@ -280,5 +282,12 @@ describe("the Files pane on other screens", () => {
     setup("/tests?test=py%3Aapp%2Fcore%2Fmodel.py%3AShape");
     tree = await screen.findByRole("treegrid", { name: "Files" });
     await waitFor(() => expect(row(tree, "Shape").getAttribute("aria-selected")).toBe("true"));
+  });
+
+  it("opens Files to a linked symbol when the workspace list answers after the screen is drawn", async () => {
+    setup("/impact?symbol=py%3Aapp%2Fcore%2Fmodel.py%3AShape", { lateWorkspaces: true });
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    await waitFor(() => expect(row(tree, "Shape").getAttribute("aria-selected")).toBe("true"));
+    expect(row(tree, "app/").getAttribute("aria-expanded")).toBe("true");
   });
 });

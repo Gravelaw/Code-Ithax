@@ -113,9 +113,10 @@ export function useFollow(ws: string | undefined, target: Target | undefined) {
   const [sync] = useFilesSync();
   const key = target ? JSON.stringify(target) : "";
   // biome-ignore lint/correctness/useExhaustiveDependencies: the key stands for the target
+  // Not before the workspace is known: its arrival starts the tree afresh, which would undo the reveal.
   useEffect(() => {
-    if (sync && target) reveal(target);
-  }, [key, sync]);
+    if (ws && sync && target) reveal(target);
+  }, [key, sync, ws]);
 }
 
 /** Scrolls the row last revealed into view once it is drawn (a symbol's row waits for its file's outline). */
