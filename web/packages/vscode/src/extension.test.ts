@@ -459,6 +459,14 @@ describe("the extension", () => {
     ]);
   });
 
+  it("opens the panel on the folder's graph and code view when no editor is open", async () => {
+    await serverRuns();
+    fake.active = undefined;
+    activate({ subscriptions: [], extensionUri: Uri.file("/ext") } as never);
+    await fake.commands.get("codeithax.panel.open")?.();
+    expect((fake.panels[0] as FakePanel).webview.html).toContain('data-ws="w1" data-to="/explorer?view=split"');
+  });
+
   it("moves the panel's graph with the cursor once it rests, and only while a panel is open", async () => {
     await serverRuns();
     fake.active = new FakeEditor(doc("/proj/pkg/a.py", "😀 = f()"), { active: new Position(8, 6) });
