@@ -1,4 +1,5 @@
-/* Panes.tsx: a heading kept for screen readers only (quietTitle). */
+/* Text kept for screen readers only, not shown: Panes' quiet headings, the approval prompt's inputs, a
+ * hypothesis check's verdict. Each file that uses the class imports this one. */
 .cx-visually-hidden {
   position: absolute;
   width: 1px;

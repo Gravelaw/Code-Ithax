@@ -1725,6 +1725,12 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   each kind they come after the rest (a file under a folder named `fixtures`), and `GET /flows` answers
   `by_kind`, the count of each kind for the whole query, so a list of 990 says it is mostly tests.
   Rules out hiding fixtures: a project whose real code lives under a `fixtures` folder keeps its entries.
+- Addendum 4 (2026-12-14, a package's `__main__.py`): `python -m package` runs the package's
+  `__main__.py`, which usually has no `__name__` guard (`raise SystemExit(main())`), so the file is a
+  `main` entry point with detail `python -m`, at its first statement other than imports, definitions,
+  `pass` and the docstring; the module is the entry, as for a guard. A file with a guard keeps the guard's
+  entry, and one with nothing to run has none. Index schema 41. Rules out treating any other file's
+  module-level code as an entry point: it runs on import, not from outside.
 
 ## ADR-52 Suspects of an error are ranked on request from coverage, distance, changes, writes and tests
 

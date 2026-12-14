@@ -13,6 +13,7 @@ import { StartHere } from "./overview/StartHere.tsx";
 import "./overview/overview.css";
 import { useFolderHint } from "./folderHint.ts";
 import { Panes } from "./Panes.tsx";
+import { ScrollCanvas } from "./ScrollCanvas.tsx";
 
 type Level = "folder" | "file" | "cluster";
 /** A module cluster opened from its box (ADPT-01): the view lists all its files, wherever they are, and
@@ -347,7 +348,7 @@ export function OverviewScreen() {
         </p>
       )}
       {drawn && drawn.placed.length > 0 && !asTable && (
-        <figure className="cx-overview-canvas" aria-label={`Dependencies between ${noun}`}>
+        <ScrollCanvas label={`Dependencies between ${noun}`}>
           <svg width={drawn.width + PAD * 2} height={drawn.height + PAD * 2}>
             <title>{`${drawn.placed.length} ${noun} and ${drawn.links.length} dependencies; the table view lists them`}</title>
             <defs>
@@ -421,7 +422,7 @@ export function OverviewScreen() {
               ))}
             </g>
           </svg>
-        </figure>
+        </ScrollCanvas>
       )}
       {drawn && drawn.placed.length > 0 && drawn.links.length === 0 && asTable && (
         <p className="cx-empty">No dependencies between these {noun}.</p>

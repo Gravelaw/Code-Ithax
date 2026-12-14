@@ -699,10 +699,15 @@ class Services:
         }
 
     def get_symbol(self, wid: str, symbol_id: str, include_disputed: bool = False) -> dict[str, Any]:
-        """A symbol, its children, callers and callees; calls a precise indexer disputed (IDX-07) only
-        with ``include_disputed``."""
+        """A symbol, its children, and its relations both ways: ``callers`` are the edges into it, of every
+        kind but ``contains`` (calls, references, reads and writes, tests and covers, inherits, overrides,
+        imports), ``callees`` the edges out of it; calls a precise indexer disputed (IDX-07) only with
+        ``include_disputed``. Its children stand for its ``contains`` edges."""
         self._check_id(symbol_id)
         store = self.workspaces.get(wid).store
+        # Every kind: the inspector's Relations groups and the Explorer's Reads and Covered by read them here
+        # (beta run: they were always empty, as only calls were listed).
+        kinds = [k for k in EdgeKind if k != EdgeKind.CONTAINS]
         with store.snapshot():  # the symbol and its relations from one committed index
             sym = store.get_symbol(symbol_id)
             if sym is None:
@@ -710,8 +715,8 @@ class Services:
             return {
                 **asdict(sym),
                 "children": [asdict(c) for c in store.children(symbol_id)],
-                "callers": [asdict(e) for e in store.edges(symbol_id, "in", include_disputed=include_disputed)],
-                "callees": [asdict(e) for e in store.edges(symbol_id, "out", include_disputed=include_disputed)],
+                "callers": [asdict(e) for e in store.edges(symbol_id, "in", kinds, include_disputed=include_disputed)],
+                "callees": [asdict(e) for e in store.edges(symbol_id, "out", kinds, include_disputed=include_disputed)],
                 "unfollowed": dict(zip(("calls_in", "calls_out"), store.unfollowed_calls([symbol_id]), strict=True)),
             }
 

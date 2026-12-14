@@ -562,7 +562,6 @@
   gap: var(--space-2);
 }
 
-/* Read by screen readers, not shown. */
 .cx-approval-inputs {
   margin: 0 0 var(--space-1);
 }

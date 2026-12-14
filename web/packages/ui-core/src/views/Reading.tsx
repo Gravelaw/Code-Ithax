@@ -9,6 +9,7 @@ import { splitDocstring } from "./explorer/SymbolInspector.tsx";
 import { MarkedLines, MarksLegend, useLineMarks } from "./MarkedCode.tsx";
 import { type Note, useNotes } from "./notes/NoteParts.tsx";
 import "./reading.css";
+import { Markdown } from "./notes/markdown.tsx";
 
 const route = getRouteApi("/read");
 
@@ -118,7 +119,7 @@ export function ReadingScreen() {
                       <p className="cx-faint">
                         Line {line} · {n.author ?? (n.author_kind === "agent" ? "an agent" : "someone")}
                       </p>
-                      <p>{n.body}</p>
+                      <Markdown text={n.body} />
                     </div>
                   ))}
                 </aside>

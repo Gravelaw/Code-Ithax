@@ -3,7 +3,9 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Input, Label, SearchField } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
+import { useWorkspace } from "../workspace.ts";
 import { useFolderHint } from "./folderHint.ts";
+import { TrustNotice, trustCommandFor } from "./TrustNotice.tsx";
 
 type Counts = components["schemas"]["TestCountsOut"];
 type GroupBy = "framework" | "language" | "folder";
@@ -53,6 +55,7 @@ export function TestStats({ ws }: { ws: string }) {
 function WorkspaceTestStats({ ws }: { ws: string }) {
   const hint = useFolderHint(ws, " (Enter to apply)");
   const api = useApi();
+  const workspace = useWorkspace().data?.find((w) => w.id === ws);
   const [draft, setDraft] = useState("");
   const [prefix, setPrefix] = useState("");
   const [groupBy, setGroupBy] = useState<GroupBy>("framework");
@@ -115,7 +118,15 @@ function WorkspaceTestStats({ ws }: { ws: string }) {
               </span>
             </div>
           </div>
-          {tests === 0 ? (
+          {tests === 0 && workspace?.trusted === false ? (
+            // Beta run: "No tests found" on an untrusted workspace while Flows listed its tests. Finding
+            // tests runs the project's code, so none can be found until the folder is trusted.
+            <TrustNotice
+              command={trustCommandFor(workspace.root)}
+              what="No tests have been found yet. Finding tests"
+              folder={workspace.root}
+            />
+          ) : tests === 0 ? (
             <p className="cx-empty">No tests found {where}. Find tests on the Tests screen.</p>
           ) : (
             <>

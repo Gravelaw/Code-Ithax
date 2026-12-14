@@ -359,7 +359,7 @@ function FailingBanner({ ws, id, onOpen }: { ws: string; id: string; onOpen: () 
   );
 }
 
-function useLinkedTests(ws: string, id: string) {
+export function useLinkedTests(ws: string, id: string) {
   const api = useApi();
   return useQuery({
     queryKey: ["tests-for", ws, id],
