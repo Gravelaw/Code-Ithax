@@ -1729,7 +1729,7 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   `__main__.py`, which usually has no `__name__` guard (`raise SystemExit(main())`), so the file is a
   `main` entry point with detail `python -m`, at its first statement other than imports, definitions,
   `pass` and the docstring; the module is the entry, as for a guard. A file with a guard keeps the guard's
-  entry, and one with nothing to run has none. Index schema 41. Rules out treating any other file's
+  entry, and one with nothing to run has none. Index schema 41 (42: comments before the docstring are skipped). Rules out treating any other file's
   module-level code as an entry point: it runs on import, not from outside.
 
 ## ADR-52 Suspects of an error are ranked on request from coverage, distance, changes, writes and tests

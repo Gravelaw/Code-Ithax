@@ -24,7 +24,11 @@ const SYMBOL = {
   is_test: false,
   // A function defined inside it, at line 13, with a note of its own.
   children: [{ id: `${ID}.inner`, kind: "function", name: "inner", qualname: "compute_total.inner", start_line: 13 }],
-  callers: [{ other_id: "py:api.py:checkout", other_name: "checkout" }],
+  // One call and one import: "1 caller" counts the call only.
+  callers: [
+    { other_id: "py:api.py:checkout", other_name: "checkout", kind: "calls" },
+    { other_id: "py:api.py", other_name: "api", kind: "imports" },
+  ],
   callees: [],
 };
 const test = (id: string, last_status: string) => ({

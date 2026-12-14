@@ -14,13 +14,19 @@ type LinkedTest = components["schemas"]["LinkedTestOut"];
 /** Cards shown in each list before "Show N more". */
 export const CARDS_SHOWN = 8;
 
+/** What tells one card's symbol from another's: its id, or for a test with no symbol of its own (a C++
+ * CTest case, which has no id to focus) its file and name. */
+export function cardKey(e: Edge): string {
+  return e.other_id || `${e.other_path}\u0000${e.other_name}`;
+}
+
 /** The edges of one list, once each: a symbol called on two lines gets a card per line, a test once. */
 export function cardsOf(edges: Edge[], kinds: string[], filters: Filters, once = false): Edge[] {
   const seen = new Set<string>();
   return edges.filter((e) => {
     if (!kinds.includes(e.kind) || !passes(filters, e.kind, e.confidence)) return false;
     if (!showsSymbol(filters, e.other_kind, e.other_id)) return false;
-    const key = once ? e.other_id : `${e.other_id}:${e.line ?? ""}`;
+    const key = once ? cardKey(e) : `${cardKey(e)}:${e.line ?? ""}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -116,7 +122,7 @@ function CardList({
       ) : (
         <ul className="cx-cardlist-items">
           {shown.map((e) => (
-            <Card key={`${e.kind}:${e.other_id}:${e.line ?? ""}`} edge={e} onSelect={onSelect} />
+            <Card key={`${e.kind}:${cardKey(e)}:${e.line ?? ""}`} edge={e} onSelect={onSelect} />
           ))}
         </ul>
       )}

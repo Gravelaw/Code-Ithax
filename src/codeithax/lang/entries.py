@@ -109,7 +109,8 @@ def _package_main(root: Node, facts: FileFacts) -> None:
     imports, definitions and the docstring, is the entry point's line; a file with only those has none."""
     if facts.path.rsplit("/", 1)[-1] != "__main__.py" or any(e.kind == "main" for e in facts.entries):
         return
-    for i, node in enumerate(root.named_children):
+    code = [n for n in root.named_children if n.type != "comment"]  # a shebang or coding line comes first
+    for i, node in enumerate(code):
         docstring = i == 0 and node.type == "expression_statement" and node.named_children[0].type == "string"
         if node.type not in _PY_QUIET and not docstring:
             facts.entries.append(EntryFact("main", "", "python -m", node.start_point[0] + 1, target="<module>"))

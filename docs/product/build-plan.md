@@ -51,7 +51,8 @@ combined graph and code view in the browser app (ADPT-06, #97).
    longer sits right of an empty column; long names stay in their Explorer cards; note bodies are
    rendered Markdown. The build uses another pnpm 10 when corepack's cannot download pnpm.
 2. Done (#324): the open review minors (#282's `cx-visually-hidden` home and `withCode` tests, #323's
-   traceability row; #309's were fixed in #314). Left for the owner: Docs site PR 320's `paths` miss
+   traceability row; #309's were fixed in #314), and #324's three in the next PR (a comment before a
+   `__main__.py` docstring, tests with no symbol in Covered by, Reading mode's caller count). Left for the owner: Docs site PR 320's `paths` miss
    `pyproject.toml` and `uv.lock` (`.github/`).
 3. Simplicity lane item 3: Overview, Flows and Impact reviewed for cognitive load, then a design-token
    pass with the frontend lane.

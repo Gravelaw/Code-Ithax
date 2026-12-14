@@ -1,6 +1,6 @@
 import { createApiClient } from "@codeithax/api-client";
 import type { Edge, SymbolDetail } from "@codeithax/ui-core/model.ts";
-import { CARDS_SHOWN, cardsOf, unfollowedNote } from "@codeithax/ui-core/views/explorer/CallCards.tsx";
+import { CARDS_SHOWN, cardsOf, testCard, unfollowedNote } from "@codeithax/ui-core/views/explorer/CallCards.tsx";
 import { filtersLabel, zoomed } from "@codeithax/ui-core/views/explorer/ExplorerToolbar.tsx";
 import { NO_FILTERS } from "@codeithax/ui-core/views/explorer/FocusFilters.tsx";
 import { relationCount } from "@codeithax/ui-core/views/explorer/SymbolInspector.tsx";
@@ -514,6 +514,29 @@ describe("call cards", () => {
     expect(cardsOf(edges, ["tests", "covers"], NO_FILTERS, true)).toHaveLength(1);
     const high = cardsOf(edges, ["calls"], { ...NO_FILTERS, minConfidence: "high" });
     expect(high.some((e) => e.other_name === "guess")).toBe(false);
+  });
+
+  it("keeps a card for each test with no symbol of its own, and one for a test listed twice", () => {
+    const ctest = (name: string) => ({
+      id: `build/tests::${name}`,
+      framework: "ctest",
+      file: "tests/CMakeLists.txt",
+      line: null,
+      symbol_id: null,
+      params: { name },
+      state: "runnable" as const,
+      link_types: ["naming" as const],
+      link_confidence: "low" as const,
+      collect_error: null,
+      last_status: null,
+      last_message: null,
+      last_duration_ms: null,
+      last_run_at: null,
+    });
+    const cards = [ctest("parses"), ctest("prints"), ctest("parses")].map(testCard);
+    const kept = cardsOf(cards, ["tests", "covers"], NO_FILTERS, true);
+    expect(kept.map((e) => e.other_name)).toHaveLength(2);
+    expect(new Set(kept.map((e) => e.other_name)).size).toBe(2);
   });
 
   it("names the filters on and disputed calls on the Filters button", () => {
