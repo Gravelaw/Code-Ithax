@@ -649,11 +649,12 @@ def test_map(ws: Workspace, path_prefix: str, limit: int) -> dict[str, Any]:
     order = {t: i for i, t in enumerate(by_file)}
 
     # At most `limit` tests, but every shown symbol that has a test keeps one: first each symbol's worst
-    # test by last result, so a cut never hides a failure (failed or error, then skipped, passed, not run;
-    # ties in file order; at most one per symbol, so at most `limit`), then the rest in file order while
-    # there is room.
+    # test by last result, so a cut never hides a failure (failed, error or broken, as the map colours a
+    # file that fails to collect; then skipped, passed, not run; ties in file order; at most one per
+    # symbol, so at most `limit`), then the rest in file order while there is room.
     def worst_first(t: str) -> tuple[int, int]:
-        return _WORST.get(tests[t].last_status or "none", len(_WORST)), order[t]
+        status = "failed" if tests[t].state == "broken" else tests[t].last_status or "none"
+        return _WORST.get(status, len(_WORST)), order[t]
 
     first: dict[str, str] = {}
     for lk in links:

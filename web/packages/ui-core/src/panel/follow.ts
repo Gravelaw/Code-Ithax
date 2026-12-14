@@ -1,5 +1,6 @@
-/** What a panel does with the host's messages (VSC-06): `show` opens a screen (a command such as Show in
- * graph), `follow` is the editor's cursor on a symbol, which the graph follows while following is on. */
+/** What a panel does with its host's messages (the VS Code editor panel, VSC-06; the JupyterLab panels,
+ * NB-04, NB-05): `show` opens a screen (a command such as Show in graph), `follow` is the editor's cursor
+ * or the notebook's active cell on a symbol, which the graph follows while following is on. */
 
 export type HostMessage = { kind: "show"; ws: string; to: string } | { kind: "follow"; ws: string; symbol: string };
 
@@ -28,29 +29,22 @@ export function destination(
   return `/explorer?${search.toString()}`;
 }
 
-/** ui-core's theme for VS Code's: the body's `vscode-dark` or `vscode-high-contrast` class is Ink,
- * anything else Paper. */
-export function themeFor(bodyClass: string): "ink" | "paper" {
-  const classes = bodyClass.split(/\s+/);
-  return classes.includes("vscode-dark") || classes.includes("vscode-high-contrast") ? "ink" : "paper";
-}
-
 /**
- * Applies one message from the extension host: an answer or socket frame goes to the bridge; a `show`
+ * Applies one message from the host: an answer or socket frame goes to the bridge, if the host has one; a `show`
  * or `follow` that moves the panel switches to its workspace and pushes its screen. Returns where it
  * went, or null.
  */
 export function onHostMessage(
   data: unknown,
   panel: {
-    bridge: { receive(m: unknown): boolean };
+    bridge?: { receive(m: unknown): boolean };
     location: () => { pathname: string; search: Record<string, unknown> };
     following: () => boolean;
     choose: (ws: string) => void;
     push: (to: string) => void;
   },
 ): string | null {
-  if (panel.bridge.receive(data) || !isHostMessage(data)) return null;
+  if (panel.bridge?.receive(data) || !isHostMessage(data)) return null;
   const to = destination(data, panel.location(), panel.following());
   if (!to) return null;
   panel.choose(data.ws);
