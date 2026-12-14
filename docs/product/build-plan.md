@@ -531,7 +531,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] GoogleTest, Catch2 and CTest adapters with LLVM per-test coverage; gcov fallback
 
-- [x] Tests screen (list by file, find and run, live results), inspector Tests tab, Test map graph mode (the Tests screen's Map view), coverage gaps view
+- [x] Tests screen (list by file, find and run, live results), inspector Tests tab, Test map graph mode (placed on the Tests screen as its Map view, beside the test inspector that runs a picked test; the Explorer's graph pane does not offer it), coverage gaps view
 
 - [x] Live results on the graph (web: the Test map recolours its tests, lines and functions as each result arrives); run history and flaky test detection (ADR-40)
 

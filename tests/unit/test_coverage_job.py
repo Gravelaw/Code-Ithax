@@ -940,3 +940,20 @@ async def test_the_test_map_pairs_code_under_a_path_with_its_tests(project: Path
         got = (await client.get(f"/api/v1/ws/{wid}/tests/map", params={"prefix": "calc.py"})).json()
     assert [s["id"] for s in got["symbols"]] == ["py:calc.py:add", "py:calc.py:Box.size"]
     assert len(got["tests"]) == 2 and got["path_prefix"] == "calc.py"
+
+
+def test_the_test_map_keeps_a_test_for_every_tested_function_past_the_limit(project: Path, services: Services) -> None:
+    """With more linked tests than the limit, a function shown with tests never loses them all: the two
+    tests of test_a.py come first and test only add, yet Box.size keeps test_box."""
+    (project / "test_a.py").write_text(
+        "from calc import add\n\n\ndef test_a1():\n    assert add(1, 1) == 2\n\n\n"
+        "def test_a2():\n    assert add(2, 2) == 4\n"
+    )
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    cut = services.test_map(wid, "calc.py", limit=2)
+    assert [s["id"] for s in cut["symbols"]] == ["py:calc.py:add", "py:calc.py:Box.size"]
+    assert len(cut["tests"]) == 2 and cut["truncated"] is True
+    assert {lk["symbol_id"] for lk in cut["links"]} == {"py:calc.py:add", "py:calc.py:Box.size"}
+    assert {t["id"] for t in cut["tests"]} == {"pytest:test_a.py::test_a1", "pytest:test_calc.py::test_box"}

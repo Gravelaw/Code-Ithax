@@ -211,6 +211,7 @@ describe("job end", () => {
       ["test-coverage", "w1", "pytest:t.py::test_f"],
       ["test-gaps", "w1", ""],
       ["test-unreached", "w1", ""],
+      ["test-map", "w1", ""],
       ["history", "w1", "py:a.py:f"],
       ["hotspots", "w1", "", 500],
       ["test-summary", "w1", ""],

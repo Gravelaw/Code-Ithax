@@ -274,6 +274,8 @@ export function applyEvent(
         "test-coverage",
         "test-gaps",
         "test-unreached",
+        // The Test map's symbols, tests and links follow discovery, coverage and indexing.
+        "test-map",
         "history",
         // A history walk adds commits to the window (ADR-55).
         "hotspots",

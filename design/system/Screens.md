@@ -161,7 +161,8 @@ the inspector ("Fixed it? Re-index to check"). Empty state: "All 412 files are f
 
 - **Graph modes** (spec: Graph pane modes): a `SegmentedControl` in the Explorer toolbar beside the zoom
   control: Overview, Focus, Call tree, Test map, Flows. Error path is an overlay opened from Errors.
-  Built: the Test map as the Tests screen's Map view (`GET /tests/map`): a folder or file field, tests on
+  Built: the Test map as the Tests screen's Map view (`GET /tests/map`), not in the Explorer's mode
+  control, so a test picked on the map runs from the Tests inspector beside it: a folder or file field, tests on
   the left placed by the mean row of what they test, the functions on the right in path order, one line
   per link coloured by its test's last result (live as each `tests.result` arrives; a dashed line is a
   low-confidence link), a function's dot its worst test's result or an outline with "no test"; hover or
