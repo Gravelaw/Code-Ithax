@@ -2207,6 +2207,29 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   run another client made after the list was read is not taken for this run's result. Threads of a file
   open in a tab that is not in view are read again with the visible ones, and a file's threads are
   dropped when it is closed.
+- Addendum 5 (editor panel, VSC-06, VSC-07): the panel is a webview in the editor area (one at a time,
+  `codeithax.panel` in `panel.ts`) that mounts ui-core's own screens under a small root: a strip with
+  Graph, Tests (with the Test map) and Stats, and a Follow cursor switch, on by default. Every screen's
+  route now lives in ui-core (`makeRouteTree(Root)` in `routes.tsx`), and the browser app and the panel
+  each give it their own root, so links between screens work the same in both; the frame styles the
+  panes need (`views/frame.css`, `base.css`) moved to ui-core with them. The webview gets no token and
+  no network: its content security policy allows only the extension's own script by nonce, its styles
+  and fonts, and `connect-src 'none'`. Its API client's `fetch` posts each request (method, path with
+  query, content type, body) to the extension host, which sends it to the server with the token
+  (`Server.request`) and posts the answer back (`proxy.ts`); a path outside `/api/v1/`, with a `.` or
+  `..` segment, a backslash or `//`, or a method that is not GET, POST, PUT, PATCH or DELETE, is
+  answered 400 without reaching the server, so a panel cannot sign a browser in (`/launch`) or reach
+  anything else. Event sockets are relayed the same way, one server socket per panel socket, closed
+  with the panel, so ui-core's live stream (hello, resync, results) runs unchanged. Show in graph, Show
+  history, Show changes and Show impact open the panel on the symbol at the cursor instead of the
+  browser app, for any workspace folder; `Code-Ithax: Open panel` opens it on the graph. While it is
+  open, the cursor's symbol (`GET /definition`, as the commands use) is sent 300 ms after the cursor
+  rests, and the graph moves to it while Follow cursor is on and the graph is showing, keeping its
+  inspector tab and zoom. VS Code's dark and high-contrast themes show ui-core's Ink, the others Paper.
+  Consequences: the panel and the browser app share every view and route, and the extension's bundle
+  grows by the webview (React and ui-core, about 1 MB, loaded only when a panel opens). Rules out: a
+  token or server port in the webview, a panel reaching the server or the network directly, and a
+  second copy of the routes per host.
 
 ## ADR-61 Notebooks are indexed as Python through a virtual file of their code cells
 

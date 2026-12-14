@@ -8,6 +8,7 @@ import {
   type CodeLens,
   EventEmitter,
   FakeEditor,
+  type FakePanel,
   FakeThread,
   fake,
   type Hover,
@@ -395,34 +396,104 @@ describe("the extension", () => {
     await vi.waitFor(() => expect(editor.marks.get("failing")).toEqual([]));
   });
 
-  it("opens the symbol at the cursor in the browser app, signed in", async () => {
+  it("opens the symbol at the cursor in the editor panel, which asks the server only through the extension", async () => {
     await serverRuns();
     fake.active = new FakeEditor(doc("/proj/pkg/a.py", "😀 = f()"), { active: new Position(8, 6) });
-    activate({ subscriptions: [] } as never);
+    activate({ subscriptions: [], extensionUri: Uri.file("/ext") } as never);
     await fake.commands.get("codeithax.show.graph")?.();
-    const url = new URL(fake.opened[0] ?? "");
-    expect([url.host, url.pathname, url.searchParams.get("token"), url.searchParams.get("next")]).toEqual([
-      "127.0.0.1:5123",
-      "/launch",
-      "tok",
-      "/explorer?symbol=f",
-    ]);
+    expect(fake.opened).toEqual([]); // no browser
+    const panel = fake.panels[0] as FakePanel;
+    expect(panel.viewType).toBe("codeithax.panel");
+    expect(panel.options.localResourceRoots).toEqual([Uri.file("/ext/dist")]);
+    expect(panel.webview.html).toContain('data-ws="w1" data-to="/explorer?symbol=f"');
+    expect(panel.webview.html).toContain("connect-src 'none'");
+    expect(panel.webview.html).toContain('src="file:/ext/dist/webview.js"');
+    // The page asks the API by message; the extension adds the token, and anything but the API is refused.
+    panel.post({ kind: "ready" });
+    panel.post({ kind: "fetch", id: 1, method: "GET", path: "/api/v1/ws" });
+    panel.post({ kind: "fetch", id: 2, method: "GET", path: "/launch?token=x" });
+    await vi.waitFor(() => expect(panel.posted).toHaveLength(2));
+    const answers = panel.posted as { id: number; status: number; body: string }[];
+    const byId = (id: number) => answers.find((a) => a.id === id);
+    expect([byId(1)?.status, JSON.parse(byId(1)?.body ?? "null")[0].id]).toEqual([200, "w1"]);
+    expect(byId(2)?.status).toBe(400);
+    // Another command moves the open panel instead of opening a second one.
     await fake.commands.get("codeithax.show.history")?.();
-    expect(new URL(fake.opened[1] ?? "").searchParams.get("next")).toBe("/explorer?symbol=f&tab=history");
+    expect(fake.panels).toHaveLength(1);
+    expect(panel.revealed).toBe(1);
+    expect(panel.posted.at(-1)).toEqual({ kind: "show", ws: "w1", to: "/explorer?symbol=f&tab=history" });
     fake.active = undefined;
     await fake.commands.get("codeithax.show.impact")?.();
-    expect(fake.opened).toHaveLength(2);
     expect(fake.infos).toEqual(["Code-Ithax: put the cursor in an indexed symbol first."]);
   });
 
-  it("does not open another project's page in the browser app", async () => {
+  it("moves the panel's graph with the cursor once it rests, and only while a panel is open", async () => {
     await serverRuns();
-    firstWs = "w0";
     fake.active = new FakeEditor(doc("/proj/pkg/a.py", "😀 = f()"), { active: new Position(8, 6) });
-    activate({ subscriptions: [] } as never);
-    await fake.commands.get("codeithax.show.graph")?.();
-    expect(fake.opened).toEqual([]);
-    expect(fake.infos[0]).toMatch(/^Code-Ithax: the browser app shows other, not this folder\./);
+    activate({ subscriptions: [], extensionUri: Uri.file("/ext") } as never);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fake.selected?.(); // no panel yet: nothing asked
+      await vi.advanceTimersByTimeAsync(400);
+      expect(fake.panels).toEqual([]);
+      await fake.commands.get("codeithax.panel.open")?.();
+      const panel = fake.panels[0] as FakePanel;
+      panel.post({ kind: "ready" });
+      fake.selected?.();
+      fake.selected?.(); // a burst of moves asks once
+      await vi.advanceTimersByTimeAsync(400);
+      await vi.waitFor(() => expect(panel.posted).toEqual([{ kind: "follow", ws: "w1", symbol: "f" }]));
+      panel.dispose();
+      fake.selected?.();
+      await vi.advanceTimersByTimeAsync(400);
+      expect(panel.posted).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("relays the panel's event socket to the server's, both ways", async () => {
+    const sockets: { url: string; sent: string[]; closed: boolean; s: Record<string, unknown> }[] = [];
+    vi.stubGlobal(
+      "WebSocket",
+      class {
+        sent: string[] = [];
+        closed = false;
+        onopen: (() => void) | null = null;
+        onmessage: ((m: { data: string }) => void) | null = null;
+        onclose: (() => void) | null = null;
+        constructor(url: string) {
+          sockets.push({ url, sent: this.sent, closed: false, s: this as unknown as Record<string, unknown> });
+        }
+        send(data: string) {
+          this.sent.push(data);
+        }
+        close() {
+          (sockets.find((x) => x.s === (this as unknown)) as { closed: boolean }).closed = true;
+        }
+      },
+    );
+    await serverRuns();
+    fake.active = new FakeEditor(doc("/proj/pkg/a.py", "😀 = f()"), { active: new Position(8, 6) });
+    activate({ subscriptions: [], extensionUri: Uri.file("/ext") } as never);
+    await fake.commands.get("codeithax.panel.open")?.();
+    const panel = fake.panels[0] as FakePanel;
+    panel.post({ kind: "ready" });
+    panel.post({ kind: "socket.open", id: 7 });
+    await vi.waitFor(() => expect(sockets.map((s) => s.url)).toContain("ws://127.0.0.1:5123/api/v1/events"));
+    const relay = sockets.at(-1) as (typeof sockets)[number];
+    const server = relay.s as { onopen: () => void; onmessage: (m: { data: string }) => void; onclose: () => void };
+    server.onopen();
+    panel.post({ kind: "socket.send", id: 7, data: '{"type":"hello"}' });
+    server.onmessage({ data: '{"type":"job.done","seq":3}' });
+    expect(relay.sent).toEqual(['{"type":"hello"}']);
+    expect(panel.posted.filter((m) => (m as { id?: number }).id === 7)).toEqual([
+      { kind: "socket.open", id: 7 },
+      { kind: "socket.message", id: 7, data: '{"type":"job.done","seq":3}' },
+    ]);
+    // Closing the panel closes its server sockets.
+    panel.dispose();
+    expect(relay.closed).toBe(true);
   });
 
   it("says when a test run failed", async () => {

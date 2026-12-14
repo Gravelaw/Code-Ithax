@@ -33,6 +33,9 @@ export type Server = {
   pageUrl: (next: string) => string;
   /** A socket to the server's events (`/api/v1/events`), signed in with the token. */
   openEvents: () => EventSocket;
+  /** An API request (a path under `/api/v1/` with its query), signed in with the token: an editor
+   * panel's requests go through it (VSC-06, `proxy.ts`). */
+  request: (path: string, init: RequestInit) => Promise<Response>;
 };
 
 /** A failure to reach a usable server, with a message for the user. */
@@ -205,6 +208,11 @@ export class Connection {
       client,
       pageUrl: (next) =>
         `http://127.0.0.1:${info.port}/launch?${new URLSearchParams({ token: info.token, next }).toString()}`,
+      request: (path, init) => {
+        const request = new Request(`http://127.0.0.1:${info.port}${path}`, init);
+        request.headers.set("Authorization", `Bearer ${info.token}`);
+        return this.fetch(request);
+      },
       // Node's WebSocket (undici) takes headers, which the DOM type does not show.
       openEvents: () =>
         new (WebSocket as unknown as new (url: string, init: { headers: Record<string, string> }) => EventSocket)(

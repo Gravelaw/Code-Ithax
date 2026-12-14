@@ -10,6 +10,7 @@ import { hoverMarkdown } from "./hover.ts";
 import { LANGUAGES, type LensInfo, lensSymbols, type Place, symbolLenses } from "./lenses.ts";
 import { listen } from "./live.ts";
 import { flatten, LIVE_EVENTS, noteAuthor, noteLabel, noteLine, symbolAt } from "./notes.ts";
+import { Panels } from "./panel.ts";
 import { makeStarter, serverEnv } from "./starter.ts";
 import { outcome, type Test, testLabel, testsByFile } from "./testing.ts";
 
@@ -431,22 +432,46 @@ export function activate(context: vscode.ExtensionContext): void {
     return def?.symbol ? { ws, symbol: def.symbol } : null;
   }
 
-  /** Opens the browser app's page for the symbol at the cursor (until panels come, VSC-06). */
+  // The editor panel (VSC-06): ui-core's screens in a webview, fed by message through this connection.
+  const panels = new Panels(
+    context.extensionUri,
+    () => ask(async (_client, server) => server),
+    () => connection.reset(),
+  );
+
+  /** Opens the panel on the symbol at the cursor: the graph, its history, its changes or its impact. */
   async function openPage(view: Page): Promise<void> {
-    const outcome = await ask(async (client, server) => {
-      const found = await symbolAtCursor(client);
-      if (!found) return { say: "put the cursor in an indexed symbol first." };
-      // The browser app shows the server's first workspace; another folder's page would be wrong.
-      const first = (await client.GET("/api/v1/ws")).data?.[0];
-      if (first && first.id !== found.ws) {
-        return {
-          say: `the browser app shows ${first.name}, not this folder. Pages for other folders come with the editor panels.`,
-        };
-      }
-      return { url: server.pageUrl(symbolPage(view, found.symbol.id)) };
-    });
-    if (outcome?.url) await vscode.env.openExternal(vscode.Uri.parse(outcome.url, true));
-    else if (outcome?.say) void vscode.window.showInformationMessage(`Code-Ithax: ${outcome.say}`);
+    // null: the connection failed, and ask() has said so; "none": no indexed symbol at the cursor.
+    const found = await ask(async (client) => (await symbolAtCursor(client)) ?? ("none" as const));
+    if (found === "none")
+      void vscode.window.showInformationMessage("Code-Ithax: put the cursor in an indexed symbol first.");
+    else if (found) panels.show({ ws: found.ws, to: symbolPage(view, found.symbol.id) });
+  }
+
+  /** Opens the panel on a screen of the cursor's workspace folder (or the first folder's). */
+  async function openPanel(): Promise<void> {
+    const editor = vscode.window.activeTextEditor;
+    const folder =
+      (editor && vscode.workspace.getWorkspaceFolder(editor.document.uri)) ?? vscode.workspace.workspaceFolders?.[0];
+    if (!folder) {
+      void vscode.window.showInformationMessage("Code-Ithax: open a folder first.");
+      return;
+    }
+    const ws = await ask(() => connection.workspace(folder.uri.fsPath));
+    if (!ws) return;
+    const found = await ask(symbolAtCursor);
+    panels.show({ ws, to: found ? symbolPage("graph", found.symbol.id) : "/explorer" });
+  }
+
+  // While the panel is open, its graph follows the cursor to the symbol there, once the cursor rests.
+  let followTimer: ReturnType<typeof setTimeout> | undefined;
+  function followCursor(): void {
+    if (!panels.open) return;
+    clearTimeout(followTimer);
+    followTimer = setTimeout(async () => {
+      const found = await ask(symbolAtCursor);
+      if (found) panels.follow(found.ws, found.symbol.id);
+    }, 300);
   }
 
   /** Runs the tests linked to the symbol at the cursor, then repaints the gutter with their results. */
@@ -662,6 +687,10 @@ export function activate(context: vscode.ExtensionContext): void {
       vscode.commands.registerCommand(`codeithax.show.${view}`, () => openPage(view)),
     ),
     vscode.commands.registerCommand("codeithax.runTests", runTests),
+    vscode.commands.registerCommand("codeithax.panel.open", openPanel),
+    vscode.window.onDidChangeTextEditorSelection(followCursor),
+    panels,
+    { dispose: () => clearTimeout(followTimer) },
     vscode.window.onDidChangeActiveTextEditor((editor) => {
       if (!editor) return;
       void paint(editor);

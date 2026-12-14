@@ -142,6 +142,49 @@ export class McpStdioServerDefinition {
   cwd?: Uri;
 }
 
+/** A webview panel: its page, what the extension posted to it, and a way to post to the extension. */
+export class FakePanel {
+  posted: unknown[] = [];
+  revealed = 0;
+  disposed = false;
+  private receive: ((m: unknown) => void) | undefined;
+  private onDispose: (() => void) | undefined;
+  readonly webview = {
+    html: "",
+    cspSource: "vscode-webview://panel",
+    asWebviewUri: (uri: Uri) => uri,
+    postMessage: async (m: unknown) => {
+      this.posted.push(m);
+      return true;
+    },
+    onDidReceiveMessage: (listener: (m: unknown) => void) => {
+      this.receive = listener;
+      return { dispose() {} };
+    },
+  };
+  constructor(
+    readonly viewType: string,
+    readonly options: Record<string, unknown>,
+  ) {}
+  /** The webview posts a message to the extension. */
+  post(m: unknown): void {
+    this.receive?.(m);
+  }
+  reveal(): void {
+    this.revealed++;
+  }
+  onDidDispose(listener: () => void) {
+    this.onDispose = listener;
+    return { dispose() {} };
+  }
+  dispose(): void {
+    this.disposed = true;
+    this.onDispose?.();
+  }
+}
+
+export const ViewColumn = { Active: -1, Beside: -2 };
+
 /** What the extension registered and showed, for tests to drive and read. */
 export const fake = {
   folders: [] as WorkspaceFolder[],
@@ -175,7 +218,11 @@ export const fake = {
   close: null as null | ((document: { uri: Uri }) => void),
   clipboard: "",
   configChanged: null as null | ((section: string) => void),
+  panels: [] as FakePanel[],
+  selected: null as null | (() => void),
   reset(): void {
+    this.panels = [];
+    this.selected = null;
     this.folders = [];
     this.settings = {};
     this.userSettings = {};
@@ -290,6 +337,15 @@ export const window = {
     return fake.active;
   },
   onDidChangeActiveTextEditor: (_listener: unknown) => ({ dispose() {} }),
+  onDidChangeTextEditorSelection: (listener: () => void) => {
+    fake.selected = listener;
+    return { dispose() {} };
+  },
+  createWebviewPanel: (viewType: string, _title: string, _column: unknown, options: Record<string, unknown>) => {
+    const panel = new FakePanel(viewType, options);
+    fake.panels.push(panel);
+    return panel;
+  },
   createTextEditorDecorationType: (_options: unknown) => ({
     name: ["failing", "passing", "notRun", "notes", "unreached"][fake.decorationTypes++] ?? "other",
     dispose() {},
