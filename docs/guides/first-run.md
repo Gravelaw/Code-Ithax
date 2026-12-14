@@ -93,6 +93,8 @@ It prints the counts of files, symbols and edges.
 
 ## 3. Find your way around
 
+For a guided walk through every step below on a sample project, see the [tutorial](tutorial.md).
+
 - **Overview** shows folders, files or module clusters and how they depend on each other. Click a
   folder to zoom in.
 - **Explorer** has the file tree and a search that finds functions, classes, methods and variables by
