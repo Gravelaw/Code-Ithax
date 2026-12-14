@@ -27,8 +27,8 @@ from codeithax.core.errors import CodeIthaxError
 from codeithax.services.core import Services
 
 INSTRUCTIONS = """Code-Ithax answers questions about a codebase from a local index.
-With one workspace open, `workspace` may be left out; else call list_workspaces first,
-or pass an absolute folder path as `workspace`.
+With one workspace open, or one holding the folder the agent runs in, `workspace` may be left out;
+else call list_workspaces first, or pass an absolute folder path as `workspace`.
 Symbol IDs look like `py:pkg/app.py:Circle.area`. Edges carry a confidence
 (high, medium, low): treat low-confidence edges as hints, not facts."""
 
@@ -37,15 +37,24 @@ class Backend(Protocol):
     async def call(self, method: str, **params: Any) -> Any: ...
 
 
-def only_workspace(workspaces: list[dict[str, Any]]) -> str:
-    """The id to use when a tool call names no workspace: the one open workspace, else an error that lists
-    them, so an agent can pick one."""
+def only_workspace(workspaces: list[dict[str, Any]], here: Path | None = None) -> str:
+    """The id to use when a tool call names no workspace: the one open workspace, else the innermost open
+    workspace that holds ``here`` (the folder the agent started ``codeithax mcp`` in), else an error that
+    lists them, so an agent can pick one. ``here`` only chooses among open workspaces: it opens nothing."""
     if len(workspaces) == 1:
         return str(workspaces[0]["id"])
+    if here is not None:
+        holding = [w for w in workspaces if w.get("root") and _holds(Path(str(w["root"])), here)]
+        if holding:
+            return str(max(holding, key=lambda w: len(Path(str(w["root"])).parts))["id"])
     if not workspaces:
         raise ToolError("bad_request: no workspace is open; give workspace as a folder path to open one")
     listed = ", ".join(f"{w['id']} ({w.get('root', '')})" for w in workspaces)
     raise ToolError(f"bad_request: {len(workspaces)} workspaces are open; give workspace, one of: {listed}")
+
+
+def _holds(root: Path, folder: Path) -> bool:
+    return folder == root or root in folder.parents
 
 
 def agent_folder(workspace: str) -> Path:
@@ -178,15 +187,16 @@ class RemoteBackend:
     }
     REPEATED: ClassVar[frozenset[str]] = frozenset({"old_id"})  # list parameters sent repeated, not joined
 
-    def __init__(self, base_url: str, token: str) -> None:
+    def __init__(self, base_url: str, token: str, here: Path | None = None) -> None:
         self.client = httpx.AsyncClient(base_url=base_url, headers={"Authorization": f"Bearer {token}"}, timeout=60.0)
         self._ids: dict[str, str] = {}
+        self.here = here.resolve() if here is not None else None  # the agent's folder, see only_workspace
 
     async def _workspace_id(self, workspace: str) -> str:
         if not workspace:
             r = await self.client.get("/api/v1/ws")
             self._raise(r)
-            return only_workspace(r.json())
+            return only_workspace(r.json(), self.here)
         if workspace in self._ids:
             return self._ids[workspace]
         if workspace.startswith(("/", "~")) or (len(workspace) > 2 and workspace[1] == ":"):

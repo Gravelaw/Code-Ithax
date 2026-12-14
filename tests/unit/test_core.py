@@ -161,6 +161,8 @@ def test_doctor_and_cli(py_small: Path, capsys: pytest.CaptureFixture[str]) -> N
     assert main(["index", str(py_small)]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["counts"]["symbols"] == 11
+    # counts, not a line per file: the first index of a large project printed every path (beta run)
+    assert out["written"] == out["changed"] > 0
     assert main(["trust", str(py_small)]) == 0
     assert json.loads(capsys.readouterr().out)["trusted"] is True
 

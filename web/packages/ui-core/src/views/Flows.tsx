@@ -216,6 +216,10 @@ export function FlowsScreen() {
       ),
   });
   const items = entries.data?.pages.flatMap((p) => p.entries) ?? [];
+  // One handler can be registered many times (a test server per test): each row then says where it was
+  // registered, or the rows read as one entry repeated.
+  const seenIds = new Map<string, number>();
+  for (const e of items) seenIds.set(e.id, (seenIds.get(e.id) ?? 0) + 1);
   const total = entries.data?.pages[0]?.total ?? 0;
   return (
     <Panes
@@ -282,7 +286,9 @@ export function FlowsScreen() {
               <span className="cx-tag">{KIND_WORD[e.kind] ?? e.kind}</span> <span className="cx-mono">{e.name}</span>{" "}
               <span className="cx-faint">
                 {e.detail ? `${e.detail} · ` : ""}
-                {e.path}:{e.line}
+                {(seenIds.get(e.id) ?? 0) > 1 && e.declared_at
+                  ? `registered at ${e.declared_at.path}:${e.declared_at.line}`
+                  : `${e.path}:${e.line}`}
               </span>
             </button>
           </li>

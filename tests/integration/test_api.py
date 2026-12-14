@@ -694,6 +694,45 @@ async def test_mcp_tools_take_the_one_open_workspace(services: Services, py_smal
         await remote.client.aclose()
 
 
+async def test_the_stdio_proxy_takes_the_workspace_that_holds_the_agents_folder(
+    services: Services, py_small: Path, tmp_path: Path
+) -> None:
+    """With several workspaces open (the UI's own, say), an agent started in a project's folder, or in a
+    folder inside it, gets that project when it names none; the innermost one when two hold it. Outside
+    every workspace the call still fails and lists them, and nothing new is opened (beta run)."""
+    import httpx
+
+    from codeithax.mcp.server import RemoteBackend
+
+    app = create_app(services, TOKEN, PORT)
+    outer = tmp_path / "outer"
+    inner = outer / "inner"
+    (inner / "src").mkdir(parents=True)
+    wid = services.open_workspace(py_small)["id"]
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+    outer_id = services.open_workspace(outer)["id"]
+    inner_id = services.open_workspace(inner)["id"]
+
+    async def workspace_for(here: Path) -> str:
+        remote = RemoteBackend(BASE, TOKEN, here)
+        await remote.client.aclose()
+        remote.client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url=BASE, headers={"Authorization": f"Bearer {TOKEN}"}
+        )
+        try:
+            return await remote._workspace_id("")
+        finally:
+            await remote.client.aclose()
+
+    assert await workspace_for(py_small) == wid
+    assert await workspace_for(py_small / "pkg") == wid
+    assert await workspace_for(inner / "src") == inner_id
+    assert await workspace_for(outer) == outer_id
+    with pytest.raises(ToolError, match="3 workspaces are open"):
+        await workspace_for(tmp_path)
+    assert len(services.list_workspaces()) == 3
+
+
 async def test_the_stdio_proxy_keeps_agent_values_out_of_the_route(services: Services, py_small: Path) -> None:
     """A workspace, job or error id an agent passes never moves a proxied request to another route: a `?`,
     `#`, `/` or `..` in it once let an agent approve its own request or reach POST /blocks/run."""
