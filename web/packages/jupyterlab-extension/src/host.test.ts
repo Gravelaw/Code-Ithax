@@ -32,7 +32,8 @@ describe("a cell's symbol", () => {
       { id: "py:o.ipynb:cell[9c1d]", qualname: "cell[9c1d]" },
     ];
     expect(cellSymbol(old, "x", 1, ["w", "x"])).toBe("py:o.ipynb:cell[9c1d]");
-    expect(cellSymbol(old, "y", 2, ["w", "x", "y"])).toBeUndefined();
+    // A cell inserted above, not saved yet: no cell is matched by place until the notebook is saved.
+    expect(cellSymbol(old, "x", 1, ["new", "w", "x"])).toBeUndefined();
   });
 });
 

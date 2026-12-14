@@ -26,6 +26,10 @@ const SANDBOX: IFrame.SandboxExceptions[] = [
 ];
 const FOLLOW_MS = 300;
 const NOTES_AFTER_SAVE_MS = 1500; // the server re-indexes a saved notebook before its outline changes
+// A notebook not indexed yet (the folder's first pass, or a save the server is still reading): asked
+// again this many times, this far apart.
+const RETRIES = 3;
+const RETRY_MS = 2000;
 
 const graphIcon = new LabIcon({
   name: "codeithax:graph",
@@ -80,7 +84,8 @@ const plugin: JupyterFrontEndPlugin<void> = {
     };
     const wsApi = async (path: string) => url("api", "v1", "ws", encodeURIComponent(await ws()), path);
 
-    // A notebook's outline, read again after each save.
+    // A notebook's outline, read again after each save, and whenever it lacks one of the notebook's code
+    // cells (the save may have been read before the server indexed it).
     const outlines = new Map<string, Promise<OutlineItem[]>>();
     const outline = (path: string) => {
       let found = outlines.get(path);
@@ -94,11 +99,27 @@ const plugin: JupyterFrontEndPlugin<void> = {
       return found;
     };
     const codeCells = (panel: NotebookPanel) => panel.content.widgets.filter((c) => c.model.type === "code");
-    async function symbolOf(panel: NotebookPanel, cell = panel.content.activeCell): Promise<string | undefined> {
-      if (cell?.model.type !== "code") return undefined;
+    /** The notebook's code cells, each with its symbol or undefined (not indexed yet). */
+    async function cellSymbols(panel: NotebookPanel) {
+      const path = panel.context.path;
       const cells = codeCells(panel);
       const ids = cells.map((c) => c.model.id);
-      return cellSymbol(await outline(panel.context.path), cell.model.id, cells.indexOf(cell), ids);
+      const read = async () => {
+        const items = await outline(path);
+        return cells.map((c, i) => cellSymbol(items, c.model.id, i, ids));
+      };
+      let symbols = await read();
+      if (symbols.some((s) => !s)) {
+        outlines.delete(path);
+        symbols = await read();
+        if (symbols.some((s) => !s)) outlines.delete(path); // never kept while a cell is missing
+      }
+      return { cells, symbols };
+    }
+    async function symbolOf(panel: NotebookPanel, cell = panel.content.activeCell): Promise<string | undefined> {
+      if (cell?.model.type !== "code") return undefined;
+      const { cells, symbols } = await cellSymbols(panel);
+      return symbols[cells.indexOf(cell)];
     }
 
     // Code-Ithax is in use once one of its views opens: only then do note markers ask the server, so
@@ -122,17 +143,22 @@ const plugin: JupyterFrontEndPlugin<void> = {
         sideLoaded = true;
         side.url = panelUrl(base, "/explorer?view=split");
         use();
-        void follow();
+        // Its first follow waits for the page, which listens once loaded; a message before is lost.
+        side.node.querySelector("iframe")?.addEventListener("load", () => void follow(), { once: true });
       }
     };
     new ResizeObserver(showSide).observe(side.node); // a hidden panel has no size; shown, it gets one
 
     let timer: number | undefined;
-    async function follow() {
+    async function follow(left = RETRIES) {
       const panel = notebooks.currentWidget;
       if (!sideLoaded || !side.isVisible || !panel) return;
       const symbol = await symbolOf(panel).catch(() => undefined);
       if (symbol) post(side, { kind: "follow", ws: await ws(), symbol });
+      else if (left > 0 && panel.content.activeCell?.model.type === "code") {
+        // Not indexed yet: asked again, unless the person moves on first (followSoon clears it).
+        timer = window.setTimeout(() => void follow(left - 1), RETRY_MS);
+      }
     }
     const followSoon = () => {
       window.clearTimeout(timer);
@@ -186,20 +212,19 @@ const plugin: JupyterFrontEndPlugin<void> = {
 
     // Note markers: each code cell with open notes, once Code-Ithax is in use, when a notebook opens and
     // after each save.
-    async function mark(panel: NotebookPanel) {
-      if (!inUse) return;
+    /** Marks the notebook's cells; false when some code cell is not indexed yet. */
+    async function mark(panel: NotebookPanel): Promise<boolean> {
+      if (!inUse) return true;
       const path = panel.context.path;
       const notes = await ask<{ items: { anchor_symbol: string | null }[] }>(
         await wsApi(`notes?status=open&prefix=${encodeURIComponent(path)}`),
       );
       const per = notesPerCell(notes.items);
-      const items = await outline(path);
-      const cells = codeCells(panel);
-      const ids = cells.map((c) => c.model.id);
+      const { cells, symbols } = await cellSymbols(panel);
       cells.forEach((cell, i) => {
         const prompt = cell.inputArea?.promptNode;
         prompt?.querySelector(".cx-jp-notes")?.remove();
-        const symbol = cellSymbol(items, cell.model.id, i, ids);
+        const symbol = symbols[i];
         const n = symbol ? (per.get(symbol) ?? 0) : 0;
         if (!prompt || !symbol || n === 0) return;
         const button = document.createElement("button");
@@ -212,8 +237,14 @@ const plugin: JupyterFrontEndPlugin<void> = {
         });
         prompt.append(button);
       });
+      return symbols.every(Boolean);
     }
-    const marks = (panel: NotebookPanel) => void mark(panel).catch(() => undefined);
+    const marks = (panel: NotebookPanel, left = RETRIES) => {
+      const again = () => {
+        if (left > 0 && !panel.isDisposed) window.setTimeout(() => marks(panel, left - 1), RETRY_MS);
+      };
+      void mark(panel).then((done) => (done ? undefined : again()), again);
+    };
     notebooks.widgetAdded.connect((_, panel) => {
       void panel.context.ready.then(() => marks(panel));
       panel.context.saveState.connect((_, state) => {
