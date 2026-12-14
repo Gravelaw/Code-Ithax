@@ -704,6 +704,13 @@ def test_a_refusal_fails_the_precise_job_and_skipped_files_are_not_counted_as_ch
     assert rep.skipped == 2 and rep.files == 0 and not rep.refused  # both files have calls
     assert _calls(ws.store) == before  # a skipped file's edges keep their state
 
+    done = services.start_precise(wid)["job_id"]  # the job's result carries the skipped count too
+    services.jobs.wait(done, timeout=60)
+    ran = services.job_status(wid, done)
+    assert ran["state"] == "done", ran
+    assert ran["result"]["skipped"] == 2 and ran["result"]["files"] == 0
+    assert _calls(ws.store) == before
+
     monkeypatch.setattr(_Unchecked, "refuse", True)
     job = services.start_precise(wid)["job_id"]
     services.jobs.wait(job, timeout=60)
