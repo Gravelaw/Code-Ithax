@@ -29,10 +29,15 @@ describe("hidden boxes", () => {
     expect(isHidden("src/a.py", ["tests"])).toBe(false);
   });
 
-  it("hides the root box and a cluster only by their own ids", () => {
-    expect(isHidden(".", ["."])).toBe(true);
-    expect(isHidden("./x", ["."])).toBe(false);
-    expect(isHidden("cluster:c1", ["cluster:c1"])).toBe(true);
+  it("hides the root files with the root box, but at the Folders level only the box itself", () => {
+    expect(isHidden(".", ["."], "folder")).toBe(true);
+    expect(isHidden("src", ["."], "folder")).toBe(false); // a top-level folder, not a root file
+    expect(isHidden("setup.py", ["."], "file")).toBe(true);
+    expect(isHidden("src/a.py", ["."], "file")).toBe(false);
+  });
+
+  it("hides a cluster only by its own id", () => {
+    expect(isHidden("cluster:c1", ["cluster:c1"], "cluster")).toBe(true);
     expect(isHidden("cluster:c1/x", ["cluster:c1"])).toBe(false);
   });
 });
