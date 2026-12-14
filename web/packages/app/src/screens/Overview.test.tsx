@@ -413,6 +413,21 @@ describe("overview", () => {
     );
   });
 
+  it("with no drawing to focus (the table view), showing the last hidden box focuses the view toggle", async () => {
+    const user = userEvent.setup();
+    setup();
+    await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" });
+    await user.click(screen.getByRole("button", { name: "Hide app/core" }));
+    await user.click(screen.getByRole("button", { name: "Show as table" }));
+    await user.click(screen.getByRole("button", { name: "Show app/core again" }));
+    const toggle = screen.getByRole("button", { name: "Show as graph" });
+    expect(document.activeElement).toBe(toggle);
+    // Nothing is left waiting: going back to the graph does not pull focus onto the drawing.
+    await user.click(toggle);
+    await screen.findByRole("figure", { name: "Dependencies between folders" });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Show as table" }));
+  });
+
   it("zooms one step per mouse notch, and a trackpad pinch's small steps add up to one", async () => {
     setup({ busy: true });
     await screen.findByRole("button", { name: "hub 2 files · 9 symbols" });

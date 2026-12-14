@@ -365,6 +365,8 @@ export function OverviewScreen() {
   // and after showing to the chip that takes its place, or to the drawing when none is left.
   const focusNext = useRef<"show-all" | number | "drawing">(undefined);
   const hiddenRef = useRef<HTMLFieldSetElement>(null);
+  // Where focus goes when there is no drawing to take it (the table view, nothing to draw, a failed load).
+  const viewToggleRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const want = focusNext.current;
     if (want === undefined) return;
@@ -376,9 +378,9 @@ export function OverviewScreen() {
         : typeof want === "number" && chips.length > 0
           ? chips[Math.min(want, chips.length - 1)]
           : canvasRef.current?.querySelector("figure");
-    if (!target) return; // the drawing is not back yet: try again on the next render
+    // Settled now either way: a request left waiting would move focus much later, out of the blue.
     focusNext.current = undefined;
-    target.focus();
+    (target ?? viewToggleRef.current)?.focus();
   });
   const showAgain = (h: string) => {
     focusNext.current = hidden.indexOf(h);
@@ -498,7 +500,7 @@ export function OverviewScreen() {
           ]}
           onChange={setMinConfidence}
         />
-        <ToggleButton isSelected={asTable} onChange={setAsTable} className="cx-button">
+        <ToggleButton ref={viewToggleRef} isSelected={asTable} onChange={setAsTable} className="cx-button">
           {asTable ? "Show as graph" : "Show as table"}
         </ToggleButton>
         <GraphExport
