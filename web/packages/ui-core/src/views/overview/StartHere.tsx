@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { must, useApi } from "../../api.tsx";
 
@@ -11,6 +11,9 @@ export function useStartHere(ws: string, folder: string) {
     queryFn: async () =>
       must((await api.GET("/api/v1/ws/{ws}/start-here", { params: { path: { ws }, query: { path: folder } } })).data),
     enabled: ws !== "",
+    // The last folder's answer stands while the next one loads, so the inspector does not drop out and
+    // come back (and the graph reflow twice) on each folder change.
+    placeholderData: keepPreviousData,
   });
 }
 

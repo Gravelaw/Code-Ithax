@@ -207,6 +207,9 @@ describe("impact", () => {
     expect(screen.getByText("Nothing calls the changed code.")).toBeTruthy();
     expect(screen.queryByText(/could not be followed/)).toBeNull();
     expect(screen.getByText("No entry point reaches the changed code.")).toBeTruthy();
+    // Callers up to sits beside the symbol too, and asks again for that symbol.
+    await user.selectOptions(screen.getByRole("combobox", { name: "Callers up to" }), "1");
+    await waitFor(() => expect(impacts().at(-1)?.body).toMatchObject({ symbol_id: "py:app/area.py:area", depth: 1 }));
     await user.click(screen.getByRole("button", { name: "Paste a diff instead" }));
     await waitFor(() => expect(history.location.search).toBe(""));
     expect(await screen.findByRole("textbox", { name: "Diff" })).toBeTruthy();
