@@ -32,6 +32,8 @@ class UpgradeReport:
     confirmed: int = 0  # calls
     confirmed_reads: int = 0
     disputed: int = 0  # low-confidence call edges Jedi did not confirm
+    skipped: int = 0  # files the worker did not check (it stopped on them, or after its last restart)
+    refused: bool = False  # the worker refused the untrusted workspace: the rest was not checked
     cancelled: bool = False
 
 
@@ -91,9 +93,16 @@ def _check_files(
             continue
         if hashlib.blake2b(data, digest_size=16).digest() != content_hash:
             continue  # changed since it was indexed; the next index pass asks again
-        found, checked = resolver.resolve(
+        answer = resolver.resolve(
             path, data, [CallSite(r, line, col, name, kind == EdgeKind.READS) for r, line, col, name, kind in refs]
         )
+        if answer is None:  # not checked: its edges keep their state
+            if resolver.refused:
+                report.refused = True
+                break
+            report.skipped += 1
+            continue
+        found, checked = answer
         with lock:
             done, disputed = store.apply_precise(
                 path, content_hash, [(t.ref_id, t.path, t.line, t.name) for t in found], checked

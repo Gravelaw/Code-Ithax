@@ -470,7 +470,12 @@ class Services:
                 total.confirmed += rep.confirmed
                 total.confirmed_reads += rep.confirmed_reads
                 total.disputed += rep.disputed
+                total.skipped += rep.skipped
                 total.cancelled = rep.cancelled
+                if rep.refused:  # the worker's own import path holds the workspace (ADR-81 addendum)
+                    with ws.precise_lock:
+                        ws.precise_all, ws.precise_paths, ws.precise_job = False, set(), None
+                    raise JobFailed("the Jedi worker's import path overlaps the workspace: trust it first", "untrusted")
                 if rep.cancelled:  # what this pass took goes back in the queue for the next request
                     with ws.precise_lock:
                         ws.precise_all = ws.precise_all or take_all

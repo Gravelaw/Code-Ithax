@@ -667,3 +667,47 @@ def test_an_upgrade_a_stopped_server_cut_off_runs_again_after_the_next_whole_pas
         assert ws.precise_job is None
     finally:
         services.close()
+
+
+class _Unchecked:
+    """A Jedi worker stand-in that checks nothing: every file skipped, or the workspace refused."""
+
+    refuse = False
+
+    def __init__(self, root: Path, trusted: bool = False) -> None:
+        self.refused = False
+        self.asked = 0
+
+    def resolve(self, path: str, data: bytes, sites: object) -> None:
+        self.asked += 1
+        self.refused = self.refuse
+        return None
+
+    def close(self) -> None:
+        pass
+
+
+def test_a_refusal_fails_the_precise_job_and_skipped_files_are_not_counted_as_checked(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codeithax.index import upgrade
+
+    root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": USER})
+    wid = str(services.open_workspace(root)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+    ws = services.workspaces.get(wid)
+    if ws.precise_job is not None:  # the automatic upgrade after indexing, when the services run it
+        services.jobs.wait(ws.precise_job, timeout=60)
+    before = _calls(ws.store)
+    monkeypatch.setattr(upgrade, "JediProcess", _Unchecked)
+    rep = upgrade_calls(root, ws.store, ws.index_lock)
+    assert rep.skipped == 2 and rep.files == 0 and not rep.refused  # both files have calls
+    assert _calls(ws.store) == before  # a skipped file's edges keep their state
+
+    monkeypatch.setattr(_Unchecked, "refuse", True)
+    job = services.start_precise(wid)["job_id"]
+    services.jobs.wait(job, timeout=60)
+    failed = services.job_status(wid, job)
+    assert failed["state"] == "failed" and failed["result"]["cause"] == "untrusted"
+    assert "trust" in failed["result"]["error"]
+    assert ws.precise_job is None and _calls(ws.store) == before
