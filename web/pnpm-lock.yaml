@@ -4883,7 +4883,7 @@ snapshots:
       '@lumino/signaling': 2.1.6
       '@lumino/virtualdom': 2.0.5
       '@lumino/widgets': 2.11.0
-      '@rjsf/core': 5.24.13(@rjsf/utils@5.24.13(react@19.3.1))(react@18.3.1)
+      '@rjsf/core': 5.24.13(@rjsf/utils@5.24.13(react@18.3.1))(react@18.3.1)
       '@rjsf/utils': 5.24.13(react@18.3.1)
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
@@ -4937,7 +4937,7 @@ snapshots:
       '@lumino/signaling': 2.1.6
       '@lumino/virtualdom': 2.0.5
       '@lumino/widgets': 2.11.0
-      '@rjsf/core': 5.24.13(@rjsf/utils@5.24.13(react@19.3.1))(react@18.3.1)
+      '@rjsf/core': 5.24.13(@rjsf/utils@5.24.13(react@18.3.1))(react@18.3.1)
       '@rjsf/utils': 5.24.13(react@18.3.1)
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
@@ -5188,9 +5188,9 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@rjsf/core@5.24.13(@rjsf/utils@5.24.13(react@19.3.1))(react@18.3.1)':
+  '@rjsf/core@5.24.13(@rjsf/utils@5.24.13(react@18.3.1))(react@18.3.1)':
     dependencies:
-      '@rjsf/utils': 5.24.13(react@19.3.1)
+      '@rjsf/utils': 5.24.13(react@18.3.1)
       lodash: 4.18.1
       lodash-es: 4.18.1
       markdown-to-jsx: 7.7.17(react@18.3.1)

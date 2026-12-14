@@ -1,10 +1,11 @@
 /**
- * Runs the VS Code extension's end-to-end suite (VSC-01..07; build plan Phase 5): downloads VS Code once
+ * Runs the VS Code extension's end-to-end suite (VSC-01, -02, -04, -06; build plan Phase 5): downloads VS Code once
  * (cached in `.vscode-test`), opens a small Python folder with the extension under development and no
  * other extension, and lets the extension start a Code-Ithax server from this repository's environment,
  * in a home and runtime folder of its own. Afterwards the server is stopped and the folders removed.
  * On Linux without a display, run it under `xvfb-run` (scripts/check_e2e.sh does).
  */
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -51,6 +52,8 @@ async function main(): Promise<number> {
     join(user, "User", "settings.json"),
     JSON.stringify({ "codeithax.server.command": [program], "workbench.startupEditor": "none" }),
   );
+  // Trusted, so the Testing view's Refresh can discover test_total and the lens above total names it.
+  execFileSync(program, ["trust", folder], { env: { ...process.env, CODEITHAX_HOME: home }, stdio: "ignore" });
   try {
     const vscodeExecutablePath = await downloadAndUnzipVSCode(VSCODE);
     await runTests({

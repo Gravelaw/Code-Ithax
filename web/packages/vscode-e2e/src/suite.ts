@@ -52,22 +52,26 @@ const checks: [string, () => Promise<void>][] = [
     "shows callers, callees and tests above a function (CodeLens)",
     async () => {
       const editor = await openA();
-      const titles = await eventually(async () => {
-        const lenses = await vscode.commands.executeCommand<vscode.CodeLens[]>(
+      const lenses = async () => {
+        const all = await vscode.commands.executeCommand<vscode.CodeLens[]>(
           "vscode.executeCodeLensProvider",
           editor.document.uri,
           100,
         );
-        const near = lenses.filter((l) => l.range.start.line === at(editor, "total").line);
-        const shown = near.map((l) => l.command?.title ?? "");
+        return all.filter((l) => l.range.start.line === at(editor, "total").line).map((l) => l.command?.title ?? "");
+      };
+      await eventually(async () => {
+        const shown = await lenses();
         // report and test_total call total; the import in test_a.py is not a call.
         assert.ok(shown.includes("2 callers"), `lenses above total: ${JSON.stringify(shown)}`);
-        return shown;
+        assert.ok(shown.includes("0 callees"), `lenses above total: ${JSON.stringify(shown)}`);
       });
-      assert.ok(
-        titles.some((t) => /test/.test(t)),
-        `a test lens above total: ${JSON.stringify(titles)}`,
-      );
+      // Once the Testing view's Refresh has discovered test_total, the tests lens names it.
+      await vscode.commands.executeCommand("testing.refreshTests");
+      await eventually(async () => {
+        const shown = await lenses();
+        assert.ok(shown.includes("1 test, not run"), `lenses above total: ${JSON.stringify(shown)}`);
+      });
     },
   ],
   [
@@ -84,7 +88,7 @@ const checks: [string, () => Promise<void>][] = [
           .flatMap((h) => h.contents)
           .map((c) => (typeof c === "string" ? c : c.value))
           .join("\n");
-        assert.ok(/caller/.test(text), `hover text: ${text}`);
+        assert.ok(text.includes("2 callers, 0 callees"), `hover text: ${text}`);
         return text;
       });
       assert.ok(hovers.length > 0);
