@@ -255,4 +255,53 @@ describe("the JupyterLab extension", () => {
     await settle();
     expect(second?.inputArea.promptNode.querySelector(".cx-jp-notes")?.textContent).toBe("1");
   });
+
+  it("follows a cell the server has not indexed yet once it has, unless the person moves on", async () => {
+    const { added, panel, tracker } = await start();
+    const side = added.find((a) => a.area === "right")?.widget as unknown as { isVisible: boolean };
+    posted.set("codeithax-side", []);
+    server.cells = ["c1"]; // the active cell c2 is not indexed yet
+    panel.content.activeCell = panel.content.widgets[2] as never;
+    side.isVisible = true;
+    resize();
+    loads.get("codeithax-side")?.();
+    await settle();
+    expect(posted.get("codeithax-side")).toEqual([]);
+    server.cells = ["c1", "c2"];
+    await vi.advanceTimersByTimeAsync(2000);
+    await settle();
+    expect(posted.get("codeithax-side")).toEqual([{ kind: "follow", ws: "w1", symbol: "py:n.ipynb:cell[c2]" }]);
+
+    // Moving to another cell drops the retries of the one before: c3, added and not indexed yet, is
+    // never followed once the person is back on c2, even after the server indexes it.
+    const c3 = { model: { id: "c3", type: "code" }, inputArea: { promptNode: document.createElement("div") } };
+    panel.content.widgets.push(c3 as never);
+    panel.content.activeCell = c3 as never;
+    tracker.activeCellChanged.emit(null);
+    await vi.advanceTimersByTimeAsync(300);
+    await settle();
+    panel.content.activeCell = panel.content.widgets[2] as never;
+    tracker.activeCellChanged.emit(null);
+    server.cells = ["c1", "c2", "c3"];
+    await vi.advanceTimersByTimeAsync(300);
+    await settle();
+    await vi.advanceTimersByTimeAsync(6000);
+    await settle();
+    expect(posted.get("codeithax-side")?.slice(1)).toEqual([
+      { kind: "follow", ws: "w1", symbol: "py:n.ipynb:cell[c2]" },
+    ]);
+  });
+
+  it("marks again a cell missing from the outline once the server has indexed it", async () => {
+    const { commands, panel } = await start();
+    server.cells = ["c1"];
+    await commands.get("codeithax:open")?.execute();
+    await settle();
+    const second = panel.content.widgets[2];
+    expect(second?.inputArea.promptNode.querySelector(".cx-jp-notes")).toBeNull();
+    server.cells = ["c1", "c2"];
+    await vi.advanceTimersByTimeAsync(2000);
+    await settle();
+    expect(second?.inputArea.promptNode.querySelector(".cx-jp-notes")?.textContent).toBe("1");
+  });
 });

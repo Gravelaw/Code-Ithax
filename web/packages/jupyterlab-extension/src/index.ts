@@ -99,8 +99,9 @@ const plugin: JupyterFrontEndPlugin<void> = {
       return found;
     };
     const codeCells = (panel: NotebookPanel) => panel.content.widgets.filter((c) => c.model.type === "code");
-    /** The notebook's code cells, each with its symbol or undefined (not indexed yet). */
-    async function cellSymbols(panel: NotebookPanel) {
+    /** The notebook's code cells, each with its symbol or undefined (not indexed yet). The outline is
+     * read again when one of the cells asked about (`wanted`, else all) is missing, and is not kept then. */
+    async function cellSymbols(panel: NotebookPanel, wanted?: number) {
       const path = panel.context.path;
       const cells = codeCells(panel);
       const ids = cells.map((c) => c.model.id);
@@ -108,18 +109,19 @@ const plugin: JupyterFrontEndPlugin<void> = {
         const items = await outline(path);
         return cells.map((c, i) => cellSymbol(items, c.model.id, i, ids));
       };
+      const missing = (s: (string | undefined)[]) => (wanted === undefined ? s.some((x) => !x) : !s[wanted]);
       let symbols = await read();
-      if (symbols.some((s) => !s)) {
+      if (missing(symbols)) {
         outlines.delete(path);
         symbols = await read();
-        if (symbols.some((s) => !s)) outlines.delete(path); // never kept while a cell is missing
+        if (missing(symbols)) outlines.delete(path);
       }
       return { cells, symbols };
     }
     async function symbolOf(panel: NotebookPanel, cell = panel.content.activeCell): Promise<string | undefined> {
       if (cell?.model.type !== "code") return undefined;
-      const { cells, symbols } = await cellSymbols(panel);
-      return symbols[cells.indexOf(cell)];
+      const at = codeCells(panel).indexOf(cell);
+      return (await cellSymbols(panel, at)).symbols[at];
     }
 
     // Code-Ithax is in use once one of its views opens: only then do note markers ask the server, so
@@ -150,18 +152,23 @@ const plugin: JupyterFrontEndPlugin<void> = {
     new ResizeObserver(showSide).observe(side.node); // a hidden panel has no size; shown, it gets one
 
     let timer: number | undefined;
+    let retry: number | undefined;
+    let move = 0; // counts the person's cell changes: a follow started before the latest one gives up
     async function follow(left = RETRIES) {
       const panel = notebooks.currentWidget;
       if (!sideLoaded || !side.isVisible || !panel) return;
+      const started = move;
       const symbol = await symbolOf(panel).catch(() => undefined);
+      if (started !== move) return;
       if (symbol) post(side, { kind: "follow", ws: await ws(), symbol });
       else if (left > 0 && panel.content.activeCell?.model.type === "code") {
-        // Not indexed yet: asked again, unless the person moves on first (followSoon clears it).
-        timer = window.setTimeout(() => void follow(left - 1), RETRY_MS);
+        retry = window.setTimeout(() => void follow(left - 1), RETRY_MS); // not indexed yet: ask again
       }
     }
     const followSoon = () => {
+      move += 1;
       window.clearTimeout(timer);
+      window.clearTimeout(retry);
       timer = window.setTimeout(() => void follow(), FOLLOW_MS);
     };
     notebooks.activeCellChanged.connect(followSoon);
