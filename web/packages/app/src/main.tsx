@@ -1,6 +1,6 @@
 import "@codeithax/ui-core/fonts.css";
 import "@codeithax/ui-core/tokens.css";
-import "./base.css";
+import "@codeithax/ui-core/base.css";
 import { createApiClient } from "@codeithax/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";

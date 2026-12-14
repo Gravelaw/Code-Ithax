@@ -36,6 +36,11 @@
         "category": "Code-Ithax"
       },
       {
+        "command": "codeithax.panel.open",
+        "title": "Open panel",
+        "category": "Code-Ithax"
+      },
+      {
         "command": "codeithax.show.graph",
         "title": "Show in graph",
         "category": "Code-Ithax"
@@ -243,15 +248,23 @@
     ]
   },
   "scripts": {
-    "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node22 --external:vscode --outfile=dist/extension.js",
+    "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node22 --external:vscode --outfile=dist/extension.js && esbuild src/webview/main.tsx --bundle --format=iife --target=es2023 --jsx=automatic --minify --loader:.woff2=file --loader:.woff=file --define:process.env.NODE_ENV=\\\"production\\\" --outfile=dist/webview.js",
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run"
   },
   "devDependencies": {
     "@codeithax/api-client": "workspace:*",
+    "@codeithax/ui-core": "workspace:*",
+    "@tanstack/react-query": "5.108.7",
+    "@tanstack/react-router": "1.171.0",
     "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
     "@types/vscode": "1.125.0",
     "esbuild": "0.28.2",
+    "react": "19.3.1",
+    "react-aria-components": "1.23.0",
+    "react-dom": "19.3.1",
     "vitest": "5.1.2"
   }
 }

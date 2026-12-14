@@ -1,0 +1,57 @@
+/* A VS Code panel (VSC-06): ui-core's screens under a strip of screen choices, filling the editor tab.
+   The body is the grid that the browser app's shell gives Panes.tsx: side list, main and inspector. */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+.cx-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.cx-panel-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--soft);
+}
+.cx-panel-body {
+  --pane-strip: 44px;
+  --side-column: 0px;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: var(--side-column) minmax(0, 1fr) var(--inspector-width);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "side main inspector";
+}
+.cx-panel-body:has(.cx-side) {
+  --side-column: var(--sidebar-width);
+}
+.cx-panel-body:has(.cx-side.cx-pane-collapsed) {
+  --side-column: var(--pane-strip);
+}
+.cx-panel-body:has(.cx-inspector.cx-pane-collapsed) {
+  --inspector-width: var(--pane-strip);
+}
+/* A narrow editor tab gives the inspector less room than a browser window. */
+@media (max-width: 900px) {
+  .cx-panel-body {
+    --inspector-width: 280px;
+  }
+}
+.cx-panel-bar .cx-segmented {
+  margin: 0;
+}
+/* Follow cursor shows when it is on: pressed, with the accent edge. */
+.cx-panel-bar .cx-button[data-selected] {
+  border-color: var(--accent);
+  background: var(--surface);
+  color: var(--text);
+}
