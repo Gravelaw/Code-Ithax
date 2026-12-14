@@ -308,13 +308,13 @@ describe("Explorer zoom levels", () => {
     expect(modules?.searchParams.get("prefix")).toBe("billing");
     expect(modules?.searchParams.get("level")).toBe("file");
     const own = within(project).getByRole("button", {
-      name: "billing/invoice.py: 6 symbols (holds the symbol in focus)",
+      name: "invoice.py 6 symbols",
     });
     expect(own.getAttribute("aria-current")).toBe("true");
     expect(within(project).getByText("5")).toBeTruthy();
-    expect(within(project).queryByRole("button", { name: /billing\/deep\/x.py/ })).toBeNull(); // not its own file
+    expect(within(project).queryByRole("button", { name: /^(deep\/)?x\.py / })).toBeNull(); // not its own file
     // the name sits in an isolated <bdi>, so the start-side ellipsis cannot reorder `__init__.py`
-    const init = within(project).getByRole("button", { name: /billing\/__init__.py/ });
+    const init = within(project).getByRole("button", { name: /^__init__.py / });
     expect(init.querySelector(".cx-mod-name > bdi")?.textContent).toBe("__init__.py");
     await user.keyboard("+");
     expect(await screen.findByRole("region", { name: "Focus" })).toBeTruthy();
@@ -324,7 +324,7 @@ describe("Explorer zoom levels", () => {
     await user.click(screen.getByRole("radio", { name: "Project" }));
     await screen.findByRole("region", { name: "Project level" });
     await user.click(
-      within(screen.getByRole("region", { name: "Project level" })).getByRole("button", { name: /holds/ }),
+      within(screen.getByRole("region", { name: "Project level" })).getByRole("button", { name: /^invoice\.py / }),
     );
     expect(await screen.findByRole("region", { name: "Focus" })).toBeTruthy();
   });
@@ -333,7 +333,7 @@ describe("Explorer zoom levels", () => {
     const user = userEvent.setup();
     const { history } = setup(`/explorer?symbol=${encodeURIComponent(ID)}&zoom=project`);
     const project = await screen.findByRole("region", { name: "Project level" });
-    await user.click(await within(project).findByRole("button", { name: "billing/tax.py: 3 symbols" }));
+    await user.click(await within(project).findByRole("button", { name: "tax.py 3 symbols" }));
     await waitFor(() => expect(history.location.search).toBe(""));
     expect(screen.queryByRole("region", { name: "Project level" })).toBeNull();
     expect(await screen.findAllByText(/billing\/tax.py/)).not.toHaveLength(0);

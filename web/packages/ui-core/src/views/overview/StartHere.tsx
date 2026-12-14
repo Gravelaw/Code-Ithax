@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { must, useApi } from "../../api.tsx";
 
@@ -11,9 +11,10 @@ export function useStartHere(ws: string, folder: string) {
     queryFn: async () =>
       must((await api.GET("/api/v1/ws/{ws}/start-here", { params: { path: { ws }, query: { path: folder } } })).data),
     enabled: ws !== "",
-    // The last folder's answer stands while the next one loads, so the inspector does not drop out and
-    // come back (and the graph reflow twice) on each folder change.
-    placeholderData: keepPreviousData,
+    // The last folder's answer stands, marked as loading, while the next one loads, so the inspector does
+    // not drop out and come back (and the graph reflow twice) on each folder change; never another
+    // workspace's.
+    placeholderData: (previous, query) => (query?.queryKey[1] === ws ? previous : undefined),
   });
 }
 
@@ -25,7 +26,11 @@ export function StartHere({ ws, folder, onFolder }: { ws: string; folder: string
   const steps = q.data?.steps ?? [];
   if (steps.length === 0) return null;
   return (
-    <section className="cx-start-here" aria-labelledby="cx-start-here-title">
+    <section
+      className={q.isPlaceholderData ? "cx-start-here cx-start-stale" : "cx-start-here"}
+      aria-labelledby="cx-start-here-title"
+      aria-busy={q.isPlaceholderData || undefined}
+    >
       <h2 id="cx-start-here-title" className="cx-start-title">
         Start here
       </h2>

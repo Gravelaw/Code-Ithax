@@ -60,7 +60,10 @@ combined graph and code view in the browser app (ADPT-06, #97).
    filter, Impact's diff field as wide as the pane with its controls under it. Left: the design-token pass.
 4. Phase 6, frontend: the NFR-04 frame rate measured in the browser (done, #327: 23 frames per second
    while pointing at 2,000 Overview boxes, 42 to 48 after memoising them), and the WCAG 2.1 AA
-   accessibility audit of the screens and the list-based graph views.
+   accessibility audit of the screens and the list-based graph views (done, #328: axe over every screen
+   in both colour schemes and a keyboard pass; the Overview and Project-level box names fixed; left:
+   screen reader runs by a person, 400% zoom and reflow, the Phase 5 panels; see
+   `docs/reviews/accessibility-2026-12.md`).
 5. Phase 2 and 3 web leftovers: the Test map graph mode, live test results on the graph.
 6. Phase 5: VS Code panels from ui-core (graph, call tree, test map, stats, the graph and code view)
    that follow the cursor, with a Run block command; test-to-code links in the Testing view; the
@@ -596,7 +599,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [ ] *In progress.* Performance pass against all NFR targets on benchmark repos (NFR-01 to NFR-03 at 100,000 lines and NFR-05 at a million lines measured by `scripts/bench_index.py`; CI checks the first). A saved file at a million lines re-indexes in 0.02 s (#300). NFR-04 measured in the browser by `scripts/overview_fps.mjs` (#327): 23 frames per second while pointing at the 2,000-box Overview, 42 to 48 once its boxes and lines were memoised.
 
-- [ ] *In progress.* Accessibility audit (WCAG 2.1 AA) and the list-based graph alternative (table views beside the Overview and Focus graphs). Open: the audit
+- [ ] *In progress.* Accessibility audit (WCAG 2.1 AA) and the list-based graph alternative (table views beside the Overview and Focus graphs). Automated audit and keyboard pass done (#328, `docs/reviews/accessibility-2026-12.md`). Open: screen reader runs by a person, 400% zoom and reflow
 
 - [x] Security review of the sandbox, token flow, MCP approval paths and LLM data handling (redaction, what is sent). Done: #301, #303, #306, #308; report in `docs/security/review-2026-12.md`
 
