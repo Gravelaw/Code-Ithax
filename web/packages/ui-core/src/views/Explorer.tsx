@@ -98,7 +98,7 @@ export function ExplorerScreen() {
   const pick = (p: Place) => reveal(p);
   const ws = workspace?.id;
   // With Sync on, Files opens down to the open symbol.
-  useFollow(symbol ? { symbol } : undefined);
+  useFollow(ws, symbol ? { symbol } : undefined);
   const langs = [...new Set((files.data ?? []).map((f) => f.lang))].sort();
   const langCounts: [string, number][] = langs.map((l) => [l, (files.data ?? []).filter((f) => f.lang === l).length]);
   // Read by the key handler, which outlives a render.

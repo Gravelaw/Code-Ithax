@@ -416,6 +416,7 @@ export function OverviewScreen() {
   // whose files are shown; a folder picked there opens here, and a file opens its folder with it picked.
   const node = selected !== undefined ? graph.data?.nodes.find((x) => x.id === selected) : undefined;
   useFollow(
+    ws,
     selected !== undefined
       ? level === "cluster"
         ? node?.folder

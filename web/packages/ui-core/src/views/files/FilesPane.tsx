@@ -32,7 +32,9 @@ export type Place = { path: string; folder: boolean };
 /** What the Files pane points at: a folder or file row, or a symbol's row inside its file. */
 export type Target = Place | { symbol: string };
 
+/** `symbol` is a symbol being revealed: its class opens once its file's outline is in, then it is done. */
 type State = { ws: string; expanded: Set<string>; place?: Place; symbol?: string; scrollTo?: string };
+const EMPTY: State = { ws: "", expanded: new Set() };
 
 /** The Files pane's open rows and picked row, shared by every screen that shows the pane, so moving from
  * Overview to Explorer keeps the tree as it was. Per workspace: another one starts closed. */
@@ -48,11 +50,18 @@ const subscribe = (l: () => void) => {
 };
 
 export function useFilesState(ws: string) {
-  if (state.ws !== ws) state = { ws, expanded: new Set() };
-  return useSyncExternalStore(subscribe, () => state);
+  // Another workspace has other folders: its tree starts closed, with nothing picked.
+  useEffect(() => {
+    if (ws && state.ws !== ws)
+      set({ ws, expanded: new Set(), place: undefined, symbol: undefined, scrollTo: undefined });
+  }, [ws]);
+  return useSyncExternalStore(subscribe, () => (state.ws === ws ? state : EMPTY));
 }
 /** Closes every row, as a new page does (for tests). */
-export const resetFilesPane = () => set({ ws: "", expanded: new Set(), place: undefined, symbol: undefined });
+export const resetFilesPane = () =>
+  set({ ws: "", expanded: new Set(), place: undefined, symbol: undefined, scrollTo: undefined });
+/** Opens the class of the method being revealed, once: the person can fold it again. */
+const openClass = (id: string) => set({ expanded: new Set([...state.expanded, id]), symbol: undefined });
 export const setExpanded = (expanded: Set<string>) => set({ expanded });
 export const setPlace = (place: Place | undefined) => set({ place, symbol: undefined });
 
@@ -99,7 +108,8 @@ export function useFilesSync(): [boolean, (on: boolean) => void] {
 
 /** Points the Files pane at what the screen has picked, while Sync is on: when the pick changes, and when
  * Sync is turned on again. */
-export function useFollow(target: Target | undefined) {
+export function useFollow(ws: string | undefined, target: Target | undefined) {
+  useFilesState(ws ?? ""); // its workspace first, so a reveal is not undone by the switch
   const [sync] = useFilesSync();
   const key = target ? JSON.stringify(target) : "";
   // biome-ignore lint/correctness/useExhaustiveDependencies: the key stands for the target
@@ -175,6 +185,7 @@ export function useFilesSide(
 ): { label: string; content: ReactNode; tools: ReactNode } | undefined {
   const files = useFiles(ws);
   const s = useFilesState(ws ?? "");
+  const [sync] = useFilesSync();
   const navigate = useNavigate();
   useScrollTo(s.scrollTo);
   if (!ws || !files.data) return undefined;
@@ -188,9 +199,10 @@ export function useFilesSide(
         filters={opts.filters}
         expanded={s.expanded}
         onExpandedChange={setExpanded}
-        selected={opts.selected ?? s.symbol}
-        reveal={s.symbol ?? opts.selected}
-        onExpand={(id) => setExpanded(new Set([...state.expanded, id]))}
+        // The screen's own pick only: a symbol another screen revealed is not picked here.
+        selected={opts.selected}
+        reveal={sync ? s.symbol : undefined}
+        onExpand={openClass}
         onSelectSymbol={(id) =>
           opts.onSymbol ? opts.onSymbol(id) : navigate({ to: "/explorer", search: { symbol: id } })
         }

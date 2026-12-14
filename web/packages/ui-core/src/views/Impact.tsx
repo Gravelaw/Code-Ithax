@@ -99,8 +99,11 @@ export function ImpactScreen() {
     </label>
   );
   // Files opens to the symbol weighed while Sync is on; a symbol picked there is weighed here.
-  useFollow(symbol ? { symbol } : undefined);
-  const side = useFilesSide(ws, { onSymbol: (id) => navigate({ to: "/impact", search: { symbol: id } }) });
+  useFollow(ws, symbol ? { symbol } : undefined);
+  const side = useFilesSide(ws, {
+    selected: symbol || undefined,
+    onSymbol: (id) => navigate({ to: "/impact", search: { symbol: id } }),
+  });
   return (
     <Panes
       title="Impact"

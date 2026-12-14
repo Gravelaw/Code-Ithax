@@ -261,8 +261,8 @@ export function ChangesScreen() {
   // A row the list holds now decides; one it does not hold keeps what an earlier list said.
   const oldId = chosen ? chosenOld : selected ? oldOf[selected] : undefined;
   // Files opens to the changed symbol picked while Sync is on.
-  useFollow(selected ? { symbol: selected } : undefined);
-  const side = useFilesSide(ws);
+  useFollow(ws, selected ? { symbol: selected } : undefined);
+  const side = useFilesSide(ws, { selected });
   return (
     <Panes
       title="Changes"

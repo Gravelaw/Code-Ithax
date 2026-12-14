@@ -113,6 +113,20 @@ function setup(at: string) {
           ],
           truncated: false,
         };
+      if (p === "/api/v1/ws/w1/impact")
+        return {
+          changed: [],
+          removed: [],
+          affected: [],
+          tests: [],
+          flows: [],
+          unindexed: [],
+          unread: [],
+          unfollowed: 0,
+          truncated: false,
+        };
+      if (p === "/api/v1/ws/w1/history/uncommitted")
+        return { head: null, items: [], files: 0, total: 0, truncated: false };
       // Notes, bookmarks, styles and the reading order: none.
       return { items: [], total: 0, categories: [], styles: [], steps: [], found: false, path: "" };
     })();
@@ -128,6 +142,7 @@ function setup(at: string) {
 }
 
 const row = (tree: HTMLElement, text: string) => within(tree).getByText(text).closest('[role="row"]') as HTMLElement;
+const chevron = (r: HTMLElement) => r.querySelector(".cx-tree-caret") as HTMLElement;
 const selectedRow = (tree: HTMLElement) =>
   tree.querySelector('[role="row"][aria-selected="true"]')?.textContent?.trim() ?? null;
 
@@ -211,5 +226,49 @@ describe("the Files pane on other screens", () => {
       ),
     );
     expect(screen.getByRole("textbox", { name: "Folder or file" })).toHaveProperty("value", "app");
+  });
+
+  it("picks on a screen only what that screen has picked, and lets a revealed method's class fold", async () => {
+    const user = userEvent.setup();
+    const { history } = setup("/flows?entry=py%3Aapp%2Fapi%2Froutes.py%3Aget");
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("button", { name: /area app\/core\/model\.py/ }));
+    await waitFor(() => expect(row(tree, "area").getAttribute("aria-selected")).toBe("true"));
+    // The class opened once: a click on its chevron folds it, and it stays folded.
+    await user.click(chevron(row(tree, "Shape")));
+    await waitFor(() => expect(row(tree, "Shape").getAttribute("aria-expanded")).toBe("false"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(row(tree, "Shape").getAttribute("aria-expanded")).toBe("false");
+    // The Explorer with no symbol open picks no symbol row; the class opened again opens its method.
+    history.push("/explorer");
+    await screen.findByRole("heading", { name: "Explorer" });
+    const there = screen.getByRole("treegrid", { name: "Files" });
+    await user.click(chevron(row(there, "Shape")));
+    const area = (await within(there).findByText("area")).closest('[role="row"]') as HTMLElement;
+    expect(area.getAttribute("aria-selected")).not.toBe("true");
+    await user.click(within(area).getByText("area"));
+    await waitFor(() => expect(history.location.search).toContain("Shape.area"));
+  });
+
+  it("on Impact, Files opens to the symbol weighed, and a symbol picked there is weighed", async () => {
+    const user = userEvent.setup();
+    const { history } = setup("/impact?symbol=py%3Aapp%2Fcore%2Fmodel.py%3AShape");
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    await waitFor(() => expect(row(tree, "Shape").getAttribute("aria-selected")).toBe("true"));
+    await user.click(chevron(row(tree, "Shape")));
+    await user.click(await within(tree).findByText("area"));
+    await waitFor(() => expect(history.location.pathname).toBe("/impact"));
+    expect(decodeURIComponent(history.location.search)).toContain("py:app/core/model.py:Shape.area");
+  });
+
+  it("on Changes and Tests, Files opens to the symbol or test picked", async () => {
+    setup("/changes?symbol=py%3Aapp%2Fapi%2Froutes.py%3Aget");
+    let tree = await screen.findByRole("treegrid", { name: "Files" });
+    await waitFor(() => expect(row(tree, "routes.py").getAttribute("aria-expanded")).toBe("true"));
+    cleanup();
+    setup("/tests?test=py%3Aapp%2Fcore%2Fmodel.py%3AShape");
+    tree = await screen.findByRole("treegrid", { name: "Files" });
+    await waitFor(() => expect(row(tree, "Shape").getAttribute("aria-selected")).toBe("true"));
   });
 });

@@ -446,8 +446,8 @@ export function TestsScreen() {
   const chosen = rows.find((t) => t.id === selected);
   const count = (f: (t: TestRow) => boolean) => rows.filter(f).length;
   // Files opens to the test picked while Sync is on.
-  useFollow(selected ? { symbol: selected } : undefined);
-  const side = useFilesSide(ws);
+  useFollow(ws, selected ? { symbol: selected } : undefined);
+  const side = useFilesSide(ws, { selected });
   return (
     <Panes
       title="Tests"

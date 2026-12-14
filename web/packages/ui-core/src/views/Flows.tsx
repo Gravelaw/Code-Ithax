@@ -48,13 +48,21 @@ export const entryKey = (e: Entry) =>
   `${e.id}|${e.declared_at ? `${e.declared_at.path}:${e.declared_at.line}` : ""}|${e.detail ?? ""}`;
 
 /** The flow from one entry point, a few calls deep, each step marked when a test's coverage ran it. */
-export function FlowView({ ws, entry }: { ws: string; entry: string }) {
+export function FlowView({
+  ws,
+  entry,
+  step,
+  onStep,
+}: {
+  ws: string;
+  entry: string;
+  /** The step picked (the Flows screen keeps it, so Files can show it as picked). */
+  step?: string;
+  onStep: (id: string) => void;
+}) {
   const api = useApi();
   const navigate = useNavigate();
   const [depth, setDepth] = useState(3);
-  // The step picked: Files opens to it while Sync is on; a double click or Enter opens it in the Explorer.
-  const [step, setStep] = useState<string>();
-  useFollow(step ? { symbol: step } : undefined);
   const trace = useQuery({
     queryKey: ["flow-trace", ws, entry, depth],
     queryFn: async () =>
@@ -108,7 +116,7 @@ export function FlowView({ ws, entry }: { ws: string; entry: string }) {
                   className="cx-edge-row"
                   aria-pressed={s.id === step}
                   title={`${s.id}\nDouble-click or Enter opens it in the Explorer.`}
-                  onClick={() => setStep(s.id)}
+                  onClick={() => onStep(s.id)}
                   onDoubleClick={() => navigate({ to: "/explorer", search: { symbol: s.id } })}
                   onKeyDown={(e) => {
                     if (e.key !== "Enter") return;
@@ -238,8 +246,13 @@ export function FlowsScreen() {
   const total = entries.data?.pages[0]?.total ?? 0;
   // Files beside the list: it opens to the selected entry point while Sync is on, and a folder or file
   // picked there lists the entry points in it.
-  useFollow(selected ? { symbol: selected } : undefined);
+  // The step picked in the flow: Files opens to it while Sync is on; a double click or Enter opens it in
+  // the Explorer. Another entry point starts with none.
+  const [step, setStep] = useState<{ entry?: string; id?: string }>({});
+  const picked = step.entry === selected ? step.id : undefined;
+  useFollow(ws, picked ? { symbol: picked } : selected ? { symbol: selected } : undefined);
   const side = useFilesSide(ws, {
+    selected: picked ?? selected,
     onPath: (p) => {
       setDraft(p.path);
       setPrefix(p.path);
@@ -251,7 +264,17 @@ export function FlowsScreen() {
       side={side}
       meta={entries.data ? `${total} entry points${kindWords(entries.data.pages[0]?.by_kind)}` : undefined}
       // No inspector until an entry point is selected: an empty one only took room from the list.
-      inspector={ws && selected ? <FlowView key={selected} ws={ws} entry={selected} /> : undefined}
+      inspector={
+        ws && selected ? (
+          <FlowView
+            key={selected}
+            ws={ws}
+            entry={selected}
+            step={picked}
+            onStep={(id) => setStep({ entry: selected, id })}
+          />
+        ) : undefined
+      }
     >
       <p className="cx-intro">Where the code starts running. Select an entry point to follow the calls it makes.</p>
       <div className="cx-note-filters">
