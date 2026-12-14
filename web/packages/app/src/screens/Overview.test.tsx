@@ -228,7 +228,10 @@ function setup(opts: { clustersFail?: boolean; marks?: boolean; busy?: boolean; 
   return Object.assign(requests, { patches, workspaces, client, letGo });
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 
 describe("overview", () => {
   it("draws a busy graph faint, small-headed, and a box's own dependencies on top while it is pointed at", async () => {
@@ -247,12 +250,156 @@ describe("overview", () => {
     expect(hot).toHaveLength(1);
     expect(hot[0]?.classList.contains("cx-mod-edge-faint")).toBe(false);
     expect(edges().at(-1)).toBe(hot[0]); // drawn last, on top
-    expect(screen.queryByText(/drawn faint/)).toBeNull();
+    // The line above the drawing says what is lit instead of going away, so nothing under the pointer moves.
+    expect(screen.queryByText(/dependencies are drawn faint/)).toBeNull();
+    expect(screen.getByText("Showing what f3 uses and what uses it; the other dependencies are faint.")).toBeTruthy();
     // Pointing at the hub lights every edge.
     await user.hover(hub);
     expect(edges().filter((e) => e.classList.contains("cx-mod-edge-sel"))).toHaveLength(45);
     await user.unhover(hub);
     await waitFor(() => expect(edges().every((e) => e.classList.contains("cx-mod-edge-faint"))).toBe(true));
+  });
+
+  it("keeps the line above a busy drawing in place while boxes are pointed at, so the drawing never moves", async () => {
+    const user = userEvent.setup();
+    setup({ busy: true });
+    await screen.findByRole("button", { name: "hub 2 files · 9 symbols" });
+    const figure = screen.getByRole("figure", { name: "Dependencies between folders" });
+    const above = () => figure.parentElement?.previousElementSibling?.previousElementSibling;
+    const line = above();
+    expect(line?.textContent).toMatch(/45 dependencies are drawn faint/);
+    for (const name of ["f1", "f2", "hub"]) {
+      await user.hover(screen.getByRole("button", { name: `${name} 2 files · 9 symbols` }));
+      expect(above()).toBe(line); // the same paragraph, its text changed
+      expect(line?.classList.contains("cx-one-line")).toBe(true);
+    }
+    await user.unhover(screen.getByRole("button", { name: "hub 2 files · 9 symbols" }));
+    await waitFor(() => expect(line?.textContent).toMatch(/45 dependencies are drawn faint/));
+    expect(above()).toBe(line);
+  });
+
+  it("zooms the drawing by buttons, by Ctrl and the wheel, and by keys; Fit and 100% set it", async () => {
+    const user = userEvent.setup();
+    setup({ busy: true });
+    await screen.findByRole("button", { name: "hub 2 files · 9 symbols" });
+    const zoomBar = screen.getByRole("group", { name: "Zoom" });
+    const svg = () => screen.getByRole("figure", { name: "Dependencies between folders" }).querySelector("svg");
+    const width = Number(svg()?.getAttribute("width"));
+    const viewBox = svg()?.getAttribute("viewBox");
+    const level = () => within(zoomBar).getByLabelText("Zoom level").textContent;
+    expect(level()).toBe("100%");
+    await user.click(within(zoomBar).getByRole("button", { name: "Zoom out" }));
+    expect(level()).toBe("80%");
+    expect(Number(svg()?.getAttribute("width"))).toBeCloseTo(width * 0.8);
+    expect(svg()?.getAttribute("viewBox")).toBe(viewBox); // the drawing is scaled, not laid out again
+    await user.click(within(zoomBar).getByRole("button", { name: "Zoom in" }));
+    await user.click(within(zoomBar).getByRole("button", { name: "Zoom in" }));
+    expect(level()).toBe("125%");
+    // Ctrl and the wheel over the drawing zoom it, and keep the browser's own zoom out of it.
+    const figure = screen.getByRole("figure", { name: "Dependencies between folders" });
+    const wheel = new WheelEvent("wheel", { deltaY: 100, ctrlKey: true, bubbles: true, cancelable: true });
+    act(() => {
+      figure.dispatchEvent(wheel);
+    });
+    expect(wheel.defaultPrevented).toBe(true);
+    expect(level()).toBe("100%");
+    // A plain wheel scrolls as before.
+    const plain = new WheelEvent("wheel", { deltaY: 100, bubbles: true, cancelable: true });
+    act(() => {
+      figure.dispatchEvent(plain);
+    });
+    expect(plain.defaultPrevented).toBe(false);
+    expect(level()).toBe("100%");
+    // Keys on the focused drawing: - out, + in, 0 back to 100%.
+    figure.focus();
+    await user.keyboard("-");
+    expect(level()).toBe("80%");
+    await user.keyboard("+");
+    await user.keyboard("+");
+    expect(level()).toBe("125%");
+    await user.keyboard("0");
+    expect(level()).toBe("100%");
+    // Fit shrinks a drawing larger than the pane to fit it (the pane here is 500 by 700 * 0.7).
+    Object.defineProperty(figure, "clientWidth", { configurable: true, value: 500 });
+    await user.click(within(zoomBar).getByRole("button", { name: "Fit" }));
+    expect(Number.parseInt(level() ?? "", 10)).toBeLessThan(100);
+    await user.click(within(zoomBar).getByRole("button", { name: "100%" }));
+    expect(level()).toBe("100%");
+  });
+
+  it("goes back from an opened folder to the graph it was opened from", async () => {
+    const user = userEvent.setup();
+    const requests = setup();
+    const lastModules = () => {
+      const last = requests.filter((u) => u.pathname.endsWith("/modules")).at(-1);
+      return [last?.searchParams.get("prefix"), last?.searchParams.get("level")];
+    };
+    // From the folders of a typed path: Back returns to that path's folders, not the project's.
+    await user.type(await screen.findByRole("textbox", { name: "Folder path" }), "app{Enter}");
+    await waitFor(() => expect(lastModules()).toEqual(["app", "folder"]));
+    expect(screen.queryByRole("button", { name: /^← Back/ })).toBeNull();
+    // Under app, the box is named by its path below it.
+    const api = await screen.findByRole("button", { name: "api 2 files · 9 symbols" });
+    await user.click(screen.getByRole("button", { name: "Zoom out" }));
+    expect(screen.getByLabelText("Zoom level").textContent).toBe("80%");
+    await user.click(api);
+    await waitFor(() => expect(lastModules()).toEqual(["app/api", "file"]));
+    // The opened folder's drawing starts at 100%, not at the zoom that suited the folders.
+    expect((await screen.findByLabelText("Zoom level")).textContent).toBe("100%");
+    await user.click(screen.getByRole("button", { name: "← Back to folders" }));
+    await waitFor(() => expect(lastModules()).toEqual(["app", "folder"]));
+    expect(await screen.findByRole("button", { name: "api 2 files · 9 symbols" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^← Back/ })).toBeNull();
+  });
+
+  it("goes back from a folder a link opened to all the project's folders", async () => {
+    const user = userEvent.setup();
+    const requests = setup({ at: "/overview?path=app/api" });
+    await screen.findByRole("button", { name: "routes.py 2 files · 9 symbols" });
+    await user.click(screen.getByRole("button", { name: "← Back to all folders" }));
+    await waitFor(() => {
+      const last = requests.filter((u) => u.pathname.endsWith("/modules")).at(-1);
+      expect([last?.searchParams.get("prefix"), last?.searchParams.get("level")]).toEqual(["", "folder"]);
+    });
+  });
+
+  it("hides a box and its lines, keeps it hidden here and below it, and shows it again", async () => {
+    const user = userEvent.setup();
+    setup();
+    await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" });
+    const figure = () => screen.getByRole("figure", { name: "Dependencies between folders" });
+    expect(figure().querySelectorAll("path.cx-mod-edge")).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Hide app/api" }));
+    expect(screen.queryByRole("button", { name: "app/api 2 files · 9 symbols" })).toBeNull();
+    expect(figure().querySelectorAll("path.cx-mod-edge")).toHaveLength(0); // its line went with it
+    expect(screen.getByText("2 folders · 0 dependencies")).toBeTruthy();
+    const list = screen.getByRole("group", { name: "Hidden boxes" });
+    expect(list.textContent).toMatch(/Hidden \(1 here\)/);
+    // Kept in the browser for this workspace: it stays hidden after the screen is drawn again.
+    expect(JSON.parse(localStorage.getItem("codeithax.overview.hidden.w1") ?? "[]")).toEqual(["app/api"]);
+    // Files under a hidden folder are hidden too.
+    await user.click(screen.getByRole("radio", { name: "Files" }));
+    await screen.findByRole("button", { name: "setup.py 2 files · 9 symbols" });
+    expect(screen.queryByRole("button", { name: /routes\.py/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /views\.py/ })).toBeNull();
+    await user.click(
+      within(screen.getByRole("group", { name: "Hidden boxes" })).getByRole("button", { name: "Show app/api again" }),
+    );
+    expect(await screen.findByRole("button", { name: "app/api/routes.py 2 files · 9 symbols" })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Hidden boxes" })).toBeNull();
+    expect(localStorage.getItem("codeithax.overview.hidden.w1")).toBeNull();
+  });
+
+  it("says when every box here is hidden, and Show all brings them back", async () => {
+    const user = userEvent.setup();
+    setup();
+    await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" });
+    for (const name of [".", "app/api", "app/core"])
+      await user.click(screen.getByRole("button", { name: `Hide ${name}` }));
+    expect(screen.getByText("Every box here is hidden: choose Show all to bring them back.")).toBeTruthy();
+    expect(screen.queryByText("Nothing indexed under this path.")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Show all" }));
+    expect(await screen.findByRole("button", { name: "app/core 2 files · 9 symbols" })).toBeTruthy();
   });
 
   it("makes the inspector wider by keys or Widen, keeps the width, and goes back to the default", async () => {
@@ -680,6 +827,17 @@ describe("overview", () => {
     expect(files?.searchParams.get("prefix")).toBe("");
     const crumbs = screen.getByRole("navigation", { name: "Path" });
     expect(crumbs.textContent).toBe("Project / Clusters / api routes");
+    // Back returns to the clusters under the path the cluster was opened from, as the Clusters crumb does.
+    await user.click(screen.getByRole("button", { name: "← Back to clusters" }));
+    expect(await screen.findByRole("button", { name: "api routes 2 files · 9 symbols" })).toBeTruthy();
+    expect(
+      requests
+        .filter((u) => u.searchParams.get("level") === "cluster")
+        .at(-1)
+        ?.searchParams.get("prefix"),
+    ).toBe("app");
+    await user.click(screen.getByRole("button", { name: "api routes 2 files · 9 symbols" }));
+    await screen.findByRole("button", { name: /^lib\/shapes.py / });
     await user.click(within(crumbs).getByRole("button", { name: "Clusters" }));
     expect(await screen.findByRole("button", { name: "api routes 2 files · 9 symbols" })).toBeTruthy();
     expect(
