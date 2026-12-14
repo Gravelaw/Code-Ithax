@@ -726,6 +726,13 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         (statically, by name or by coverage), with how many functions there are and how many are tested."""
         return await call(services.coverage_gaps, ws, prefix, limit, offset)
 
+    @app.get("/api/v1/ws/{ws}/tests/map", response_model=m.TestMapOut)
+    async def test_map(ws: str, prefix: str = "", limit: int = 200) -> dict[str, Any]:
+        """The Test map: functions and methods of application code under a folder or file (at most
+        ``limit``, by path and line), the discovered tests linked to them, and each link's best confidence
+        and types. Untested functions are listed with no link."""
+        return await call(services.test_map, ws, prefix, limit)
+
     @app.get("/api/v1/ws/{ws}/tests", response_model=m.TestsOut)
     async def list_tests(ws: str, last: str | None = None, limit: int = 100, offset: int = 0) -> dict[str, Any]:
         """Discovered tests with their last result; last=passed|failed|skipped|error|none filters on it, and

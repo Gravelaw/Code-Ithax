@@ -2081,6 +2081,12 @@ class Services:
         with ws.store.snapshot():
             return testing.gaps(ws, path_prefix, limit, offset)
 
+    def test_map(self, wid: str, path_prefix: str = "", limit: int = 200) -> dict[str, Any]:
+        """Code symbols under a folder or file, the tests linked to them and the links between (Test map)."""
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return testing.test_map(ws, path_prefix, limit)
+
     def tests_for(self, wid: str, symbol_id: str) -> dict[str, Any]:
         """The discovered tests linked to a symbol, statically or by name (TEST-02)."""
         self._check_id(symbol_id)
