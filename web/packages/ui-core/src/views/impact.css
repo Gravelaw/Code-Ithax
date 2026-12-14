@@ -1,0 +1,11 @@
+/* Impact: the diff field takes the pane's width, up to a readable line. */
+.cx-impact-diff,
+.cx-impact-diff textarea {
+  width: 100%;
+  max-width: 80ch;
+  box-sizing: border-box;
+}
+.cx-impact-of {
+  margin: 0;
+  align-self: center;
+}

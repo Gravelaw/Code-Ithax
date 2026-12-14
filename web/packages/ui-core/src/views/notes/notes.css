@@ -9,6 +9,12 @@
   gap: var(--space-3);
   margin: var(--space-3) 0;
 }
+/* A form or segmented control inside a filter row lines up with the controls beside it (Flows: Kind and
+ * Folder or file). */
+.cx-note-filters > .cx-note-fields,
+.cx-note-filters > .cx-segmented {
+  margin: 0;
+}
 .cx-note-form {
   display: flex;
   flex-direction: column;

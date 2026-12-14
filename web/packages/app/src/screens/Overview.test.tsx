@@ -304,8 +304,9 @@ describe("overview", () => {
           ?.searchParams.get("prefix"),
       ).toBe("app/core"),
     );
-    // app/core has no README, so nothing is shown under Start here there.
-    await waitFor(() => expect(within(inspector).queryByRole("region", { name: "Start here" })).toBeNull());
+    // app/core has no README, so nothing is shown under Start here there, and no empty inspector either.
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Start here" })).toBeNull());
+    expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull();
     expect(requests.some((u) => u.pathname.endsWith("/start-here") && u.searchParams.get("path") === "app/core")).toBe(
       true,
     );

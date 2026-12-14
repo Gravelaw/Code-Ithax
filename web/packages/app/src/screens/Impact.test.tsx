@@ -127,7 +127,10 @@ describe("impact", () => {
   it("weighs a pasted diff: changed code, callers, entry points and the tests to run, which it runs (ADPT-03, UC-09)", async () => {
     const user = userEvent.setup();
     const { seen, history, impacts } = app("/impact");
-    expect(await screen.findByText(/Paste a diff, or choose Impact on a symbol/)).toBeTruthy();
+    expect(await screen.findByText(/What a change reaches/)).toBeTruthy();
+    // The controls sit under the diff, Show impact after Callers up to.
+    const form = screen.getByRole("textbox", { name: "Diff" }).closest("form") as HTMLElement;
+    expect(within(form).getByRole("combobox", { name: "Callers up to" })).toBeTruthy();
     expect(impacts()).toHaveLength(0);
     await user.click(screen.getByRole("textbox", { name: "Diff" }));
     await user.paste(DIFF);
@@ -285,7 +288,8 @@ describe("impact", () => {
     await screen.findByRole("region", { name: "Tests to run" });
     workspaces.splice(0, 1, { id: "w2", name: "other", root: "/o", watch: "off" });
     await client.invalidateQueries({ queryKey: ["workspaces"] });
-    expect(await screen.findByText(/Paste a diff, or choose Impact on a symbol/)).toBeTruthy();
+    expect(await screen.findByRole("textbox", { name: "Diff" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Tests to run" })).toBeNull();
     expect((screen.getByRole("textbox", { name: "Diff" }) as HTMLTextAreaElement).value).toBe("");
     // w1's diff was never sent to w2.
     expect(seen.some((x) => x.url.pathname === "/api/v1/ws/w2/impact")).toBe(false);

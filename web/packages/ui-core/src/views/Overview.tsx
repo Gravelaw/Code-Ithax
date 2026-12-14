@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
+import { ToggleButton } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import { BookmarkCountMark, countBookmarks, countWords, useBookmarks } from "./bookmarks/BookmarkParts.tsx";
@@ -9,11 +9,12 @@ import { GraphExport } from "./GraphExport.tsx";
 import { type Mark, markWords, NoteMark, pathOf, useNoteMarks } from "./notes/marks.tsx";
 import { ClusterPanel } from "./overview/ClusterPanel.tsx";
 import { BOX, layout, type Placed } from "./overview/layout.ts";
-import { StartHere } from "./overview/StartHere.tsx";
+import { StartHere, useStartHere } from "./overview/StartHere.tsx";
 import "./overview/overview.css";
 import { useFolderHint } from "./folderHint.ts";
 import { Panes } from "./Panes.tsx";
 import { ScrollCanvas } from "./ScrollCanvas.tsx";
+import { Segmented } from "./Segmented.tsx";
 
 type Level = "folder" | "file" | "cluster";
 /** A module cluster opened from its box (ADPT-01): the view lists all its files, wherever they are, and
@@ -39,30 +40,6 @@ function edgeWidth(count: number) {
   return Math.min(1 + Math.log2(count), 6);
 }
 
-function Segmented<T extends string>(props: {
-  label: string;
-  value: T;
-  options: [T, string][];
-  onChange: (v: T) => void;
-}) {
-  return (
-    <ToggleButtonGroup
-      aria-label={props.label}
-      className="cx-segmented"
-      selectionMode="single"
-      disallowEmptySelection
-      selectedKeys={[props.value]}
-      onSelectionChange={(keys) => props.onChange([...keys][0] as T)}
-    >
-      {props.options.map(([v, text]) => (
-        <ToggleButton key={v} id={v} className="cx-seg-item">
-          {text}
-        </ToggleButton>
-      ))}
-    </ToggleButtonGroup>
-  );
-}
-
 /** Folders or files and the dependencies between them (VIEW-01), with a table view of the same edges. */
 export function OverviewScreen() {
   const api = useApi();
@@ -70,6 +47,7 @@ export function OverviewScreen() {
   const ws = workspace?.id ?? "";
   const hint = useFolderHint(ws);
   const [prefix, setPrefix] = useState("");
+  const startHere = (useStartHere(ws, prefix).data?.steps.length ?? 0) > 0;
   const [level, setLevel] = useState<Level>("folder");
   // True when a folder box was opened: the view shows that folder's own files, as its box counts them.
   const [direct, setDirect] = useState(false);
@@ -211,6 +189,7 @@ export function OverviewScreen() {
     <Panes
       title="Overview"
       meta={graph.data ? `${graph.data.nodes.length} ${noun} · ${drawn?.links.length ?? 0} dependencies` : undefined}
+      // No inspector until there is something in it: an opened cluster, or the folder's reading order.
       inspector={
         cluster ? (
           <ClusterPanel
@@ -219,24 +198,19 @@ export function OverviewScreen() {
             id={cluster.id}
             onRenamed={(name) => setCluster((c) => (c ? { ...c, name } : c))}
           />
-        ) : (
-          <>
-            <StartHere ws={ws} folder={prefix} onFolder={goTo} />
-            <p className="cx-empty">
-              {level === "cluster"
-                ? "Clusters group files that use each other most. Click a cluster to see its files."
-                : level === "folder"
-                  ? "Click a folder to see its files."
-                  : "Click a file to keep its dependencies highlighted."}{" "}
-              Point at a box to highlight what it uses and what uses it. Edge width grows with the number of uses.
-            </p>
-          </>
-        )
+        ) : startHere ? (
+          <StartHere ws={ws} folder={prefix} onFolder={goTo} />
+        ) : undefined
       }
     >
       <p className="cx-intro">
-        The map of the project: folders, files or clusters, and which ones use which. To read one function or class, its
-        code, callers and tests, find it in Explorer.
+        Which folders, files or clusters use which.{" "}
+        {level === "cluster"
+          ? "Click a cluster to see its files;"
+          : level === "folder"
+            ? "Click a folder to see its files;"
+            : "Click a file to keep its dependencies highlighted;"}{" "}
+        point at a box to highlight what it uses and what uses it. Thicker edges mean more uses.
       </p>
       <nav aria-label="Path" className="cx-crumbs">
         <button type="button" className="cx-link" onClick={() => goTo("")}>

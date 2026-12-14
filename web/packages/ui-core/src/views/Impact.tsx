@@ -14,6 +14,7 @@ import { Panes } from "./Panes.tsx";
 import { MAX_IDS, testName } from "./Tests.tsx";
 import { distanceText, noTestsText, useTestsFound } from "./testsFound.ts";
 import "./explorer/explorer.css";
+import "./impact.css";
 
 export type ImpactResult = components["schemas"]["ImpactOut"];
 type TestToRun = components["schemas"]["ImpactTestOut"];
@@ -84,49 +85,60 @@ export function ImpactScreen() {
   );
   const busy = Boolean(useLiveJob(ws, "tests.run")) || run.running;
   const open = (id: string) => navigate({ to: "/explorer", search: { symbol: id } });
+  const depthField = (
+    <label className="cx-field-label">
+      Callers up to
+      <select className="cx-input" value={depth} onChange={(e) => setDepth(Number(e.target.value))}>
+        {[1, 2, 3, 4, 5].map((d) => (
+          <option key={d} value={d}>
+            {`${d} ${d === 1 ? "call" : "calls"}`}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
   return (
     <Panes title="Impact" meta={r ? `${r.changed.length} changed · ${r.tests.length} tests to run` : undefined}>
+      <p className="cx-intro">
+        What a change reaches: the tests to run first, the symbols it changes, their callers and the entry points among
+        them.
+      </p>
+      {/* One row of controls under the diff: how far up the callers go, then Show impact. */}
       {symbol ? (
-        <p>
-          Impact of <span className="cx-mono">{symbol}</span>{" "}
+        <div className="cx-note-filters">
+          <p className="cx-impact-of">
+            Impact of <span className="cx-mono">{symbol}</span>
+          </p>
+          {depthField}
           <Button className="cx-button" onPress={() => navigate({ to: "/impact", search: {} })}>
             Paste a diff instead
           </Button>
-        </p>
+        </div>
       ) : (
         <form
-          className="cx-note-fields"
           onSubmit={(e) => {
             e.preventDefault();
             setDiff(draft.trim() ? `${draft.trimEnd()}\n` : "");
           }}
         >
-          <label className="cx-field-label">
+          <label className="cx-field-label cx-impact-diff">
             Diff
             <textarea
               className="cx-input cx-mono"
               rows={8}
               value={draft}
-              placeholder="Paste the output of git diff --relative"
+              placeholder="Paste the output of git diff --relative, or choose Impact on a symbol in Explorer"
               onChange={(e) => setDraft(e.target.value)}
             />
           </label>
-          <Button type="submit" className="cx-button cx-primary">
-            Show impact
-          </Button>
+          <div className="cx-note-filters">
+            {depthField}
+            <Button type="submit" className="cx-button cx-primary">
+              Show impact
+            </Button>
+          </div>
         </form>
       )}
-      <label className="cx-field-label">
-        Callers up to
-        <select className="cx-input" value={depth} onChange={(e) => setDepth(Number(e.target.value))}>
-          {[1, 2, 3, 4, 5].map((d) => (
-            <option key={d} value={d}>
-              {`${d} ${d === 1 ? "call" : "calls"}`}
-            </option>
-          ))}
-        </select>
-      </label>
-      {!asked && <p className="cx-empty">Paste a diff, or choose Impact on a symbol, to see what it affects.</p>}
       {impact.isError &&
         (impact.error instanceof ApiError && impact.error.problem.status === 404 ? (
           <p className="cx-empty">This symbol is no longer in the index.</p>
