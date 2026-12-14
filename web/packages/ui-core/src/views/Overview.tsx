@@ -30,6 +30,8 @@ const PAD = 24;
 const DIRECT_LIMIT = 2000;
 /** Past this many dependencies the lines are drawn faint until a box is hovered or selected. */
 const BUSY = 40;
+/** Ctrl+wheel distance for one zoom step: one mouse-wheel notch (about 100), or a few pinch events. */
+const WHEEL_STEP = 50;
 
 const route = getRouteApi("/overview");
 
@@ -211,7 +213,10 @@ export function OverviewScreen() {
     },
   });
   // Hidden boxes are left out before the layout, so the rest close up; their lines go with them.
-  const shown = useMemo(() => graph.data?.nodes.filter((n) => !isHidden(n.id, hidden)), [graph.data, hidden]);
+  const shown = useMemo(
+    () => graph.data?.nodes.filter((n) => !isHidden(n.id, hidden, level)),
+    [graph.data, hidden, level],
+  );
   const hiddenHere = (graph.data?.nodes.length ?? 0) - (shown?.length ?? 0);
   const drawn = useMemo(() => (graph.data && shown ? layout(shown, graph.data.edges) : undefined), [graph.data, shown]);
   // Open notes and bookmarks in each folder and file box (NOTE-05, ADPT-08); a cluster box has none. A
@@ -338,10 +343,16 @@ export function OverviewScreen() {
   useEffect(() => {
     const el = canvasRef.current;
     if (!el || !hasCanvas) return;
+    // A trackpad pinch sends many small Ctrl+wheel events: they add up to a step, as one mouse notch does.
+    let pending = 0;
     const wheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault(); // not the browser's own zoom
-      setZoom((z) => stepZoom(z, e.deltaY < 0 ? 1 : -1));
+      pending += e.deltaY;
+      if (Math.abs(pending) < WHEEL_STEP) return;
+      const dir = pending < 0 ? 1 : -1;
+      pending = 0;
+      setZoom((z) => stepZoom(z, dir));
     };
     el.addEventListener("wheel", wheel, { passive: false });
     return () => el.removeEventListener("wheel", wheel);
@@ -350,8 +361,36 @@ export function OverviewScreen() {
     showView({ prefix: cluster ? cluster.from : prefix, level: "cluster", direct: false, cluster: undefined });
     setTrail([]);
   };
+  // Hiding or showing a box takes away the button that had focus: focus moves to Show all after hiding,
+  // and after showing to the chip that takes its place, or to the drawing when none is left.
+  const focusNext = useRef<"show-all" | number | "drawing">(undefined);
+  const hiddenRef = useRef<HTMLFieldSetElement>(null);
+  useEffect(() => {
+    const want = focusNext.current;
+    if (want === undefined) return;
+    const list = hiddenRef.current;
+    const chips = list ? [...list.querySelectorAll<HTMLElement>(".cx-hidden-chip")] : [];
+    const target =
+      want === "show-all"
+        ? list?.querySelector<HTMLElement>(".cx-link")
+        : typeof want === "number" && chips.length > 0
+          ? chips[Math.min(want, chips.length - 1)]
+          : canvasRef.current?.querySelector("figure");
+    if (!target) return; // the drawing is not back yet: try again on the next render
+    focusNext.current = undefined;
+    target.focus();
+  });
+  const showAgain = (h: string) => {
+    focusNext.current = hidden.indexOf(h);
+    show(h);
+  };
+  const showEvery = () => {
+    focusNext.current = "drawing";
+    showAll();
+  };
   const onHide = useCallback(
     (id: string) => {
+      focusNext.current = "show-all";
       hide(id);
       setHovered((h) => (h === id ? undefined : h));
       setSelected((s) => (s === id ? undefined : s));
@@ -487,7 +526,7 @@ export function OverviewScreen() {
           <p className="cx-empty">Could not load the overview. {graph.error.message}</p>
         ))}
       {hidden.length > 0 && (
-        <fieldset className="cx-hidden-list" aria-label="Hidden boxes">
+        <fieldset ref={hiddenRef} className="cx-hidden-list" aria-label="Hidden boxes">
           <span className="cx-faint">Hidden{hiddenHere > 0 ? ` (${hiddenHere} here)` : ""}:</span>
           {hidden.map((h) => (
             <button
@@ -496,12 +535,12 @@ export function OverviewScreen() {
               className="cx-hidden-chip"
               aria-label={`Show ${names.get(h) ?? h} again`}
               title="Show it again"
-              onClick={() => show(h)}
+              onClick={() => showAgain(h)}
             >
               <bdi>{names.get(h) ?? h}</bdi> ×
             </button>
           ))}
-          <button type="button" className="cx-link" onClick={showAll}>
+          <button type="button" className="cx-link" onClick={showEvery}>
             Show all
           </button>
         </fieldset>
