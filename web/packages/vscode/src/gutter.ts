@@ -57,6 +57,7 @@ export function symbolPage(view: Page, symbolId: string): string {
   const path = { graph: "/explorer", history: "/explorer", changes: "/changes", impact: "/impact", run: "/explorer" }[
     view
   ];
-  const tab = view === "history" || view === "run" ? `&tab=${view}` : "";
+  // The panel's graph opens beside the code of each use (Split, ADPT-06); a tab opens on its own.
+  const tab = view === "history" || view === "run" ? `&tab=${view}` : view === "graph" ? "&view=split" : "";
   return `${path}?symbol=${encodeURIComponent(symbolId)}${tab}`;
 }

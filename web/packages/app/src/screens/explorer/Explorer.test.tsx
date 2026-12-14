@@ -1807,6 +1807,27 @@ describe("focus graph", () => {
     expect(within(graph).getByRole("button", { name: "method stop in main.py" })).toBeTruthy();
   });
 
+  it("opens in the view a ?view= link asks for, until the person picks another", async () => {
+    const user = userEvent.setup();
+    const at = "/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file";
+    const history = createMemoryHistory({ initialEntries: [`${at}&view=split`] });
+    setup(`${at}&view=split`, { history });
+    expect(await screen.findByRole("figure", { name: /Focus graph/ })).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "Where it is used" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Split" }).getAttribute("aria-checked")).toBe("true");
+    await user.click(screen.getByRole("radio", { name: "Graph" }));
+    expect(screen.queryByRole("region", { name: "Where it is used" })).toBeNull();
+    // A link without ?view= (a card click, say) keeps the person's choice...
+    act(() => history.push(`${at}`));
+    await waitFor(() => expect(history.location.search).not.toContain("view"));
+    expect(screen.getByRole("radio", { name: "Graph" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.queryByRole("region", { name: "Where it is used" })).toBeNull();
+    // ...and a later link asking for Split (the editor panel's Show in graph) applies it again.
+    act(() => history.push(`${at}&view=split`));
+    expect(await screen.findByRole("region", { name: "Where it is used" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Split" }).getAttribute("aria-checked")).toBe("true");
+  });
+
   it("shows each use as code in Split and Code views, loads more on request, and hides it in Graph", async () => {
     const user = userEvent.setup();
     const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file");

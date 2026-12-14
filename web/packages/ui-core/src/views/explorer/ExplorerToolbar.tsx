@@ -3,6 +3,7 @@ import { Segmented } from "./FocusGraph.tsx";
 import "./focus/focus.css";
 
 export type ViewMode = "graph" | "code" | "split";
+export const VIEW_MODES: ViewMode[] = ["graph", "code", "split"];
 export type Zoom = "project" | "file" | "function";
 export const ZOOMS: Zoom[] = ["project", "file", "function"];
 

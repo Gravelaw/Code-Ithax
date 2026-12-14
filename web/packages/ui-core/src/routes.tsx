@@ -4,7 +4,7 @@ import { BookmarksScreen } from "./views/Bookmarks.tsx";
 import { ChangesScreen } from "./views/Changes.tsx";
 import { ErrorsScreen } from "./views/Errors.tsx";
 import { ExplorerScreen } from "./views/Explorer.tsx";
-import { ZOOMS, type Zoom } from "./views/explorer/ExplorerToolbar.tsx";
+import { VIEW_MODES, type ViewMode, ZOOMS, type Zoom } from "./views/explorer/ExplorerToolbar.tsx";
 import { FlowsScreen } from "./views/Flows.tsx";
 import { ImpactScreen } from "./views/Impact.tsx";
 import { IndexStatusScreen } from "./views/IndexStatus.tsx";
@@ -37,11 +37,13 @@ export function makeRouteTree(Root: () => ReactNode) {
     path: "/explorer",
     component: ExplorerScreen,
     // ?symbol=<id> is the selected symbol, so a selection is a deep link; ?tab= opens one of its inspector
-    // tabs (history, say), for links from an editor; ?zoom= opens the graph at project, file or function level.
-    validateSearch: (s: Record<string, unknown>): { symbol?: string; tab?: string; zoom?: Zoom } => ({
+    // tabs (history, say), for links from an editor; ?zoom= opens the graph at project, file or function level;
+    // ?view= opens it as the graph, the code of each use, or both side by side (split, the editor panel's).
+    validateSearch: (s: Record<string, unknown>): { symbol?: string; tab?: string; zoom?: Zoom; view?: ViewMode } => ({
       ...(typeof s.symbol === "string" ? { symbol: s.symbol } : {}),
       ...(typeof s.tab === "string" ? { tab: s.tab } : {}),
       ...(ZOOMS.includes(s.zoom as Zoom) ? { zoom: s.zoom as Zoom } : {}),
+      ...(VIEW_MODES.includes(s.view as ViewMode) ? { view: s.view as ViewMode } : {}),
     }),
   });
   const overview = createRoute({

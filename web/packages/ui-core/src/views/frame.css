@@ -67,6 +67,7 @@
 }
 .cx-main {
   grid-area: main;
+  container: cx-main / inline-size;
   overflow: auto;
   padding: var(--space-6) var(--space-7);
 }

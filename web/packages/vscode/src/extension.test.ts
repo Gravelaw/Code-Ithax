@@ -428,7 +428,7 @@ describe("the extension", () => {
     const panel = fake.panels[0] as FakePanel;
     expect(panel.viewType).toBe("codeithax.panel");
     expect(panel.options.localResourceRoots).toEqual([Uri.file("/ext/dist")]);
-    expect(panel.webview.html).toContain('data-ws="w1" data-to="/explorer?symbol=f"');
+    expect(panel.webview.html).toContain('data-ws="w1" data-to="/explorer?symbol=f&amp;view=split"');
     expect(panel.webview.html).toContain("connect-src 'none'");
     expect(panel.webview.html).toContain('src="file:/ext/dist/webview.js"');
     // The page asks the API by message; the extension adds the token, and anything but the API is refused.
@@ -457,6 +457,14 @@ describe("the extension", () => {
       "Code-Ithax: pkg.m.f cannot run as a block. Put the cursor in a function or method.",
       "Code-Ithax: put the cursor in an indexed symbol first.",
     ]);
+  });
+
+  it("opens the panel on the folder's graph and code view when no editor is open", async () => {
+    await serverRuns();
+    fake.active = undefined;
+    activate({ subscriptions: [], extensionUri: Uri.file("/ext") } as never);
+    await fake.commands.get("codeithax.panel.open")?.();
+    expect((fake.panels[0] as FakePanel).webview.html).toContain('data-ws="w1" data-to="/explorer?view=split"');
   });
 
   it("moves the panel's graph with the cursor once it rests, and only while a panel is open", async () => {
@@ -577,7 +585,7 @@ describe("the extension", () => {
     await show(f);
     expect(fake.quickPicks).toEqual([{ labels: ["pkg.m.f", "pkg.m.g"], placeHolder: "Code tested by test_f" }]);
     const panel = fake.panels[0] as FakePanel;
-    expect(panel.webview.html).toContain('data-ws="w1" data-to="/explorer?symbol=g"');
+    expect(panel.webview.html).toContain('data-ws="w1" data-to="/explorer?symbol=g&amp;view=split"');
     // Dismissing the pick opens nothing; a test with no link, or a file, says why.
     fake.pickAt = undefined;
     panel.post({ kind: "ready" });

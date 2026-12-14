@@ -466,7 +466,7 @@ export function activate(context: vscode.ExtensionContext): void {
     const ws = await ask(() => connection.workspace(folder.uri.fsPath));
     if (!ws) return;
     const found = await ask(symbolAtCursor);
-    panels.show({ ws, to: found ? symbolPage("graph", found.symbol.id) : "/explorer" });
+    panels.show({ ws, to: found ? symbolPage("graph", found.symbol.id) : "/explorer?view=split" });
   }
 
   // While the panel is open, its graph follows the cursor to the symbol there, once the cursor rests.
