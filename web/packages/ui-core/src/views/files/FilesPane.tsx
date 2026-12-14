@@ -112,8 +112,8 @@ export function useFollow(ws: string | undefined, target: Target | undefined) {
   useFilesState(ws ?? ""); // its workspace first, so a reveal is not undone by the switch
   const [sync] = useFilesSync();
   const key = target ? JSON.stringify(target) : "";
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the key stands for the target
   // Not before the workspace is known: its arrival starts the tree afresh, which would undo the reveal.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the key stands for the target
   useEffect(() => {
     if (ws && sync && target) reveal(target);
   }, [key, sync, ws]);
