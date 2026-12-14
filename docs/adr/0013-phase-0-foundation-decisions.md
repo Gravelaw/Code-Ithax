@@ -2235,7 +2235,7 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   test-to-code links (related code) is still proposed, so the extension does not use it.
   The panel's graph opens as the graph and code view (ADPT-06): Graph in its strip, Show in graph and
   Open panel go to `/explorer?view=split`, the code of each use beside the graph while the main pane is
-  at least 760 px wide (a container query, so the browser app follows the same rule), else under it; a
+  wider than 760 px (its content box; a container query, so the browser app follows the same rule), else under it; a
   tab under 720 px stacks the files, the main pane and the inspector, as the browser app does.
   Consequences: the panel and the browser app share every view and route, and the extension's bundle
   grows by the webview (React and ui-core, about 1 MB, loaded only when a panel opens). Rules out: a
