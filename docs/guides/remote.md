@@ -32,6 +32,14 @@ or `[::1]` with the server's own port (ADR-18). So:
   refused on purpose. The server never answers a host name other than the loopback ones. Use the editor
   panel there, or a desktop VS Code connected to the codespace.
 
+## What has been checked
+
+VS Code's remote extension host, the same one SSH, WSL, containers and Codespaces use, was checked with
+`code serve-web` (VS Code 1.150, December 2026): the extension started the server on the remote, showed
+CodeLens, opened the panel on the symbol at the cursor, and listed and ran the tests in the Testing view.
+VS Code asks to trust the folder before it runs tests, as it does for any test extension. Real SSH, WSL
+and Codespaces hosts have not been checked yet: use the checklist below.
+
 ## Checklist for checking a setup by hand
 
 The automated end-to-end tests (`scripts/check_e2e.sh`) run VS Code and JupyterLab on one machine. For a

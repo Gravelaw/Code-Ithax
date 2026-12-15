@@ -1,12 +1,12 @@
 /**
- * Runs the VS Code extension's end-to-end suite (VSC-01, -02, -06; build plan Phase 5): downloads VS Code once
+ * Runs the VS Code extension's end-to-end suite (VSC-01, -02, -04, -06; build plan Phase 5): downloads VS Code once
  * (cached in `.vscode-test`), opens a small Python folder with the extension under development and no
  * other extension, and lets the extension start a Code-Ithax server from this repository's environment,
  * in a home and runtime folder of its own. Afterwards the server is stopped and the folders removed.
  * On Linux without a display, run it under `xvfb-run` (scripts/check_e2e.sh does).
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { downloadAndUnzipVSCode, runTests } from "@vscode/test-electron";
@@ -39,7 +39,8 @@ function stopServer(runtime: string): void {
 }
 
 async function main(): Promise<number> {
-  const root = mkdtempSync(join(tmpdir(), "codeithax-vscode-e2e-"));
+  // Resolved, as the server stores folders (macOS tmpdir is a link to /private/var/...).
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "codeithax-vscode-e2e-")));
   const folder = join(root, "shop");
   const user = join(root, "user");
   const home = join(root, "home");

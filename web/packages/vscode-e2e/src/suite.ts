@@ -85,9 +85,8 @@ const checks: [string, () => Promise<void>][] = [
         const shown = await lenses();
         assert.ok(shown.includes("1 test, not run"), `lenses above total: ${JSON.stringify(shown)}`);
       });
-      // Run the linked test from the editor (Run linked tests): the server runs it, the lens shows the result.
-      editor.selection = new vscode.Selection(at(editor, "total"), at(editor, "total"));
-      await vscode.commands.executeCommand("codeithax.runTests");
+      // Run everything from the Testing view (VSC-04): the server runs it, the lens shows the result.
+      await vscode.commands.executeCommand("testing.runAll");
       await eventually(async () => {
         const shown = await lenses();
         assert.ok(shown.includes("1 test"), `lenses above total after the run: ${JSON.stringify(shown)}`);

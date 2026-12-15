@@ -70,7 +70,7 @@ combined graph and code view in the browser app (ADPT-06, #97).
 6. Phase 5: VS Code panels from ui-core (graph, call tree, test map, stats, the graph and code view)
    that follow the cursor (done, #336, #339, the graph and code view as the panel's graph), with a Run block command (done, #337); test-to-code links in the Testing view (done, #337); the
    JupyterLab frontend (side panel, cell toolbar, note markers, ui-core panels; done, #340 and this PR); remote setups (SSH,
-   WSL, containers, Codespaces) checked end to end (in progress: `docs/guides/remote.md` says what to install where and lists the checks; a run on a real SSH host, WSL and a codespace needs a person); the extensions' end-to-end tests (done for both, #343 and this PR; running them in CI is the owner's `.github` change).
+   WSL, containers, Codespaces) checked end to end (in progress: VS Code's remote extension host checked with `code serve-web`, which found and fixed Testing view IDs VS Code refused; `docs/guides/remote.md` says what to install where and lists the checks; a run on a real SSH host, WSL and a codespace needs a person); the extensions' end-to-end tests (done for both, #343 and this PR; running them in CI is the owner's `.github` change).
 7. Waiting on the owner: merging PR 320 and setting Pages to GitHub Actions; pre-release builds on the
    VS Code Marketplace, Open VSX and PyPI; the subscription route for LLM features (MCP deprecated
    sampling in its 2026-07-28 spec, SEP-2577); outside beta users. Seen in the beta but not planned: ava
