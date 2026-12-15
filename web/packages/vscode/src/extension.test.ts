@@ -559,8 +559,8 @@ describe("the extension", () => {
     activate({ subscriptions: [] } as never);
     const c = fake.testController;
     await c?.resolveHandler?.();
-    const root = c?.items.map.get("w1\u0000");
-    const file = root?.children.map.get("w1\u0000file:tests/test_m.py");
+    const root = c?.items.map.get("w1/");
+    const file = root?.children.map.get("w1/file:tests/test_m.py");
     expect([root?.label, file?.label, file?.uri?.fsPath]).toEqual(["proj", "tests/test_m.py", "/proj/tests/test_m.py"]);
     expect([...(file?.children.map.values() ?? [])].map((i) => [i.label, i.range?.start.line])).toEqual([
       ["test_f", 1],
@@ -576,7 +576,7 @@ describe("the extension", () => {
     activate({ subscriptions: [], extensionUri: Uri.file("/ext") } as never);
     const c = fake.testController;
     await c?.resolveHandler?.();
-    const file = c?.items.map.get("w1\u0000")?.children.map.get("w1\u0000file:tests/test_m.py");
+    const file = c?.items.map.get("w1/")?.children.map.get("w1/file:tests/test_m.py");
     const [f, g] = [...(file?.children.map.values() ?? [])];
     expect([f?.description, g?.description]).toEqual(["tests f, g +1 more", undefined]);
     const show = fake.commands.get("codeithax.tests.showCode") as unknown as (item?: unknown) => Promise<void>;
@@ -604,16 +604,16 @@ describe("the extension", () => {
     activate({ subscriptions: [] } as never);
     const c = fake.testController;
     await c?.resolveHandler?.();
-    const file = c?.items.map.get("w1\u0000")?.children.map.get("w1\u0000file:tests/test_m.py");
+    const file = c?.items.map.get("w1/")?.children.map.get("w1/file:tests/test_m.py");
     const lensesAsked = EventEmitter.all[0]?.fired ?? 0;
     await c?.runHandler?.({ include: file ? [file] : [] }, { onCancellationRequested: () => ({ dispose() {} }) });
     expect(ran).toEqual(["tests/test_m.py::test_f", "tests/test_m.py::test_g"]);
     expect(EventEmitter.all[0]?.fired).toBe(lensesAsked + 1); // lenses asked for again with the results
     expect(c?.reported).toEqual([
-      ["started", "w1\u0000tests/test_m.py::test_f"],
-      ["started", "w1\u0000tests/test_m.py::test_g"],
-      ["passed", "w1\u0000tests/test_m.py::test_f"],
-      ["failed", "w1\u0000tests/test_m.py::test_g", "assert 1 == 2"],
+      ["started", "w1/tests/test_m.py::test_f"],
+      ["started", "w1/tests/test_m.py::test_g"],
+      ["passed", "w1/tests/test_m.py::test_f"],
+      ["failed", "w1/tests/test_m.py::test_g", "assert 1 == 2"],
       ["end", ""],
     ]);
   });
@@ -624,18 +624,16 @@ describe("the extension", () => {
     activate({ subscriptions: [] } as never);
     const c = fake.testController;
     await c?.resolveHandler?.();
-    const files = ["w1", "w2"].map((ws) =>
-      c?.items.map.get(`${ws}\u0000`)?.children.map.get(`${ws}\u0000file:tests/test_m.py`),
-    );
+    const files = ["w1", "w2"].map((ws) => c?.items.map.get(`${ws}/`)?.children.map.get(`${ws}/file:tests/test_m.py`));
     await c?.runHandler?.(
       { include: files.flatMap((f) => (f ? [f] : [])) },
       { onCancellationRequested: () => ({ dispose() {} }) },
     );
     expect(c?.reported.filter(([what]) => what !== "started")).toEqual([
-      ["passed", "w1\u0000tests/test_m.py::test_f"],
-      ["failed", "w1\u0000tests/test_m.py::test_g", "assert 1 == 2"],
-      ["failed", "w2\u0000tests/test_m.py::test_f", "assert 3 == 4"],
-      ["passed", "w2\u0000tests/test_m.py::test_g"],
+      ["passed", "w1/tests/test_m.py::test_f"],
+      ["failed", "w1/tests/test_m.py::test_g", "assert 1 == 2"],
+      ["failed", "w2/tests/test_m.py::test_f", "assert 3 == 4"],
+      ["passed", "w2/tests/test_m.py::test_g"],
       ["end", ""],
     ]);
   });
@@ -645,7 +643,7 @@ describe("the extension", () => {
     activate({ subscriptions: [] } as never);
     const c = fake.testController;
     await c?.resolveHandler?.();
-    const file = c?.items.map.get("w1\u0000")?.children.map.get("w1\u0000file:tests/test_m.py");
+    const file = c?.items.map.get("w1/")?.children.map.get("w1/file:tests/test_m.py");
     let stop: (() => void) | null = null;
     let disposed = 0;
     const token = {
@@ -661,8 +659,8 @@ describe("the extension", () => {
     await c?.runHandler?.({ include: file ? [file] : [] }, token);
     expect([cancelled, disposed]).toEqual([["w1:j2"], 1]);
     expect(c?.reported.filter(([what]) => what !== "started")).toEqual([
-      ["errored", "w1\u0000tests/test_m.py::test_f", "The run was cancelled."],
-      ["errored", "w1\u0000tests/test_m.py::test_g", "The run was cancelled."],
+      ["errored", "w1/tests/test_m.py::test_f", "The run was cancelled."],
+      ["errored", "w1/tests/test_m.py::test_g", "The run was cancelled."],
       ["end", ""],
     ]);
   });
@@ -673,10 +671,10 @@ describe("the extension", () => {
     activate({ subscriptions: [] } as never);
     const c = fake.testController;
     await c?.resolveHandler?.();
-    expect([...(c?.items.map.keys() ?? [])]).toEqual(["w1\u0000", "w2\u0000"]);
+    expect([...(c?.items.map.keys() ?? [])]).toEqual(["w1/", "w2/"]);
     fake.folders.pop();
     await c?.resolveHandler?.();
-    expect([...(c?.items.map.keys() ?? [])]).toEqual(["w1\u0000"]);
+    expect([...(c?.items.map.keys() ?? [])]).toEqual(["w1/"]);
   });
 
   it("shows each note of a file as a comment thread on its block's or symbol's first line", async () => {
@@ -894,10 +892,10 @@ describe("the extension", () => {
     await c?.runHandler?.({ include: [...(c?.items.map.values() ?? [])] }, token);
     expect([ranIn, cancelled]).toEqual([["w1"], ["w1:j2"]]); // folder 2's job never started
     expect(c?.reported.filter(([what]) => what === "errored").map(([, id, why]) => [id, why])).toEqual([
-      ["w1\u0000tests/test_m.py::test_f", "The run was cancelled."],
-      ["w1\u0000tests/test_m.py::test_g", "The run was cancelled."],
-      ["w2\u0000tests/test_m.py::test_f", "The run was cancelled."],
-      ["w2\u0000tests/test_m.py::test_g", "The run was cancelled."],
+      ["w1/tests/test_m.py::test_f", "The run was cancelled."],
+      ["w1/tests/test_m.py::test_g", "The run was cancelled."],
+      ["w2/tests/test_m.py::test_f", "The run was cancelled."],
+      ["w2/tests/test_m.py::test_g", "The run was cancelled."],
     ]);
   });
 
@@ -906,14 +904,14 @@ describe("the extension", () => {
     activate({ subscriptions: [] } as never);
     const c = fake.testController;
     await c?.resolveHandler?.();
-    const file = c?.items.map.get("w1\u0000")?.children.map.get("w1\u0000file:tests/test_m.py");
-    const g = file?.children.map.get("w1\u0000tests/test_m.py::test_g");
+    const file = c?.items.map.get("w1/")?.children.map.get("w1/file:tests/test_m.py");
+    const g = file?.children.map.get("w1/tests/test_m.py::test_g");
     const none = { onCancellationRequested: () => ({ dispose() {} }) };
     await c?.runHandler?.({ include: file ? [file] : [], exclude: g ? [g] : [] }, none);
     expect(ran).toEqual(["tests/test_m.py::test_f"]);
     expect(c?.reported.map(([what, id]) => [what, id])).toEqual([
-      ["started", "w1\u0000tests/test_m.py::test_f"],
-      ["passed", "w1\u0000tests/test_m.py::test_f"],
+      ["started", "w1/tests/test_m.py::test_f"],
+      ["passed", "w1/tests/test_m.py::test_f"],
       ["end", ""],
     ]);
     // test_g was run once, long ago; the server leaves it out of this run (deselected).
@@ -923,8 +921,8 @@ describe("the extension", () => {
     c?.reported.splice(0);
     await c?.runHandler?.({ include: file ? [file] : [] }, none);
     expect(c?.reported.filter(([what]) => what !== "started")).toEqual([
-      ["passed", "w1\u0000tests/test_m.py::test_f"],
-      ["errored", "w1\u0000tests/test_m.py::test_g", "The run gave no result."],
+      ["passed", "w1/tests/test_m.py::test_f"],
+      ["errored", "w1/tests/test_m.py::test_g", "The run gave no result."],
       ["end", ""],
     ]);
     // Another client ran test_g after the list was read: its result is not this run's either.
@@ -932,8 +930,8 @@ describe("the extension", () => {
     c?.reported.splice(0);
     await c?.runHandler?.({ include: file ? [file] : [] }, none);
     expect(c?.reported.filter(([what]) => what !== "started")).toEqual([
-      ["passed", "w1\u0000tests/test_m.py::test_f"],
-      ["errored", "w1\u0000tests/test_m.py::test_g", "The run gave no result."],
+      ["passed", "w1/tests/test_m.py::test_f"],
+      ["errored", "w1/tests/test_m.py::test_g", "The run gave no result."],
       ["end", ""],
     ]);
   });
@@ -944,7 +942,7 @@ describe("the extension", () => {
     activate({ subscriptions: [] } as never);
     const c = fake.testController;
     await c?.resolveHandler?.();
-    const file = c?.items.map.get("w1\u0000")?.children.map.get("w1\u0000file:tests/test_m.py");
+    const file = c?.items.map.get("w1/")?.children.map.get("w1/file:tests/test_m.py");
     await c?.runHandler?.({ include: file ? [file] : [] }, { onCancellationRequested: () => ({ dispose() {} }) });
     expect(c?.reported.filter(([what]) => what === "errored").map(([, , why]) => why)).toEqual([
       "The run failed; see Index status.",
@@ -960,7 +958,7 @@ describe("the extension", () => {
     await c?.refreshHandler?.();
     expect(fake.warnings).toEqual(["Code-Ithax: trust this folder to run its code"]);
     expect(fake.status.text).toBe("$(type-hierarchy) Code-Ithax");
-    expect(c?.items.map.get("w1\u0000")?.children.map.size).toBe(1); // still listed
+    expect(c?.items.map.get("w1/")?.children.map.size).toBe(1); // still listed
     expect(indexed).toBe(1); // not reconnected: the folder was opened once
   });
 

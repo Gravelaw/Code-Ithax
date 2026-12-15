@@ -259,7 +259,11 @@ export const tests = {
     const c = {
       items: new FakeItems(),
       reported,
-      createTestItem: (id: string, label: string, uri?: Uri) => new FakeTestItem(id, label, uri),
+      createTestItem: (id: string, label: string, uri?: Uri) => {
+        // As VS Code: \0 separates the parts of its own test paths.
+        if (id.includes("\0")) throw new Error(`Test IDs may not include the ${JSON.stringify(id)} symbol`);
+        return new FakeTestItem(id, label, uri);
+      },
       createRunProfile: (_label: string, _kind: number, handler: never) => {
         c.runHandler = handler;
       },

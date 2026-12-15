@@ -537,13 +537,13 @@ export function activate(context: vscode.ExtensionContext): void {
       await ask(async (client) => {
         const ws = await connection.workspace(folder.uri.fsPath);
         const tests = await readTests(client, ws);
-        for (const id of [...known.keys()]) if (id.startsWith(`${ws}\u0000`)) known.delete(id);
+        for (const id of [...known.keys()]) if (id.startsWith(`${ws}/`)) known.delete(id);
         const files = testsByFile(tests).map(([file, list]) => {
           const uri = file ? vscode.Uri.joinPath(folder.uri, file) : undefined;
-          const parent = controller.createTestItem(`${ws}\u0000file:${file}`, file || "(no file)", uri);
+          const parent = controller.createTestItem(`${ws}/file:${file}`, file || "(no file)", uri);
           parent.children.replace(
             list.map((test) => {
-              const item = controller.createTestItem(`${ws}\u0000${test.id}`, testLabel(test), uri);
+              const item = controller.createTestItem(`${ws}/${test.id}`, testLabel(test), uri);
               if (test.line) item.range = new vscode.Range(test.line - 1, 0, test.line - 1, 0);
               item.description = testCovers(test);
               known.set(item.id, { ws, test, item });
@@ -552,7 +552,8 @@ export function activate(context: vscode.ExtensionContext): void {
           );
           return parent;
         });
-        const root = controller.createTestItem(`${ws}\u0000`, folder.name, folder.uri);
+        // IDs are `<ws>/<test id>`: VS Code refuses a test ID with \0 in it (its own path separator).
+        const root = controller.createTestItem(`${ws}/`, folder.name, folder.uri);
         root.children.replace(files);
         roots.set(folder.uri.fsPath, root);
       });
@@ -562,7 +563,7 @@ export function activate(context: vscode.ExtensionContext): void {
       if (open.has(path)) continue;
       roots.delete(path);
       const ws = root.id.slice(0, -1);
-      for (const id of [...known.keys()]) if (id.startsWith(`${ws}\u0000`)) known.delete(id);
+      for (const id of [...known.keys()]) if (id.startsWith(`${ws}/`)) known.delete(id);
     }
     controller.items.replace([...roots.values()]);
   }
@@ -644,7 +645,7 @@ export function activate(context: vscode.ExtensionContext): void {
       }
       const state = await ask(async (client) => {
         // Each test's last run as the server holds it now: another client may have run it since it was listed.
-        for (const t of await readTests(client, ws)) before.set(`${ws}\u0000${t.id}`, t.last_run_at);
+        for (const t of await readTests(client, ws)) before.set(`${ws}/${t.id}`, t.last_run_at);
         const job = (
           await client.POST("/api/v1/ws/{ws}/tests/run", { params: { path: { ws } }, body: { test_ids: ids } })
         ).data?.job_id;
@@ -665,7 +666,7 @@ export function activate(context: vscode.ExtensionContext): void {
     for (const [ws, ids] of byWs) {
       const state = ended.get(ws);
       for (const id of ids) {
-        const k = known.get(`${ws}\u0000${id}`);
+        const k = known.get(`${ws}/${id}`);
         if (!k) continue;
         if (state !== "done") {
           const why = state === "cancelled" ? "The run was cancelled." : "The run failed; see Index status.";
