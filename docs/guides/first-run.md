@@ -143,6 +143,13 @@ codeithax editor set -- code -g {path}:{line}:{column}
 
 - **VS Code:** the extension finds the running server, or starts one, and adds CodeLens, hovers, gutter
   marks, the Testing view and notes as comment threads.
+  Until it is on the Marketplace, build it from the clone and install the `.vsix`:
+
+  ```bash
+  cd web && pnpm install && pnpm tokens && pnpm api && pnpm --filter codeithax build
+  cd packages/vscode && npx @vscode/vsce package --no-dependencies
+  code --install-extension codeithax-0.1.0.vsix
+  ```
 - **JupyterLab and Notebook 7:** install the `codeithax-jupyter` server extension into Jupyter's own
   environment. Until it is on PyPI, install it from the clone with `pip install ./jupyter`. Notebooks are
   indexed cell by cell.

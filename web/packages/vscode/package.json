@@ -1,11 +1,37 @@
 {
-  "name": "@codeithax/vscode",
+  "name": "codeithax",
   "displayName": "Code-Ithax",
   "description": "Callers, callees, tests and notes from the local Code-Ithax server, beside your code.",
   "version": "0.1.0",
   "private": true,
   "license": "MIT",
   "publisher": "codeithax",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Gravelaw/Code-Ithax.git",
+    "directory": "web/packages/vscode"
+  },
+  "homepage": "https://github.com/Gravelaw/Code-Ithax#readme",
+  "bugs": {
+    "url": "https://github.com/Gravelaw/Code-Ithax/issues"
+  },
+  "categories": [
+    "Programming Languages",
+    "Testing",
+    "Visualization"
+  ],
+  "keywords": [
+    "call graph",
+    "callers",
+    "code intelligence",
+    "tests",
+    "mcp"
+  ],
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
   "main": "./dist/extension.js",
   "engines": {
     "vscode": "^1.125.0"

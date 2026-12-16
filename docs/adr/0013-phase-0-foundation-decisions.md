@@ -2098,7 +2098,7 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   hovers without parsing anything in the editor (NFR-13). The architecture's sketch of a discovery file
   per workspace with the API version in it is not what the server writes.
 - Decision:
-  - The extension lives in `web/packages/vscode` (`@codeithax/vscode`), a package of the pnpm workspace,
+  - The extension lives in `web/packages/vscode` (`@codeithax/vscode`, since addendum 6 `codeithax`), a package of the pnpm workspace,
     so CI's web job lints, type-checks and tests it, and it uses the generated client of ADR-23 typed
     from `openapi.json`. esbuild bundles it into one CommonJS file, `vscode` left external. Its
     `extensionKind` is `workspace`: in SSH, WSL, containers and Codespaces it runs where the code is,
@@ -2241,6 +2241,16 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   grows by the webview (React and ui-core, about 1 MB, loaded only when a panel opens). Rules out: a
   token or server port in the webview, a panel reaching the server or the network directly, and a
   second copy of the routes per host.
+- Addendum 6 (Marketplace package name): `vsce`, which builds the `.vsix` the VS Code Marketplace and
+  Open VSX take, refuses a scoped npm name, and the extension's ID is its publisher and name joined by a
+  dot. The package is now named `codeithax` (it was `@codeithax/vscode`), so the ID is
+  `codeithax.codeithax`; scripts and the reviewer's `pnpm --filter` name it so. The manifest names the
+  repository, ships only `dist`, the licence (a copy of the repository's, which a test keeps equal) and
+  a README for the Marketplace page, and stays `private`, so it is never published to npm. Consequences:
+  `vsce package --no-dependencies` builds the extension with no warnings (the bundle has every
+  dependency), and a clone can install it with `code --install-extension`. Rules out: a scoped name, and
+  changing the name or publisher once it is published, since that would be a different extension to
+  everyone who installed it.
 
 ## ADR-61 Notebooks are indexed as Python through a virtual file of their code cells
 

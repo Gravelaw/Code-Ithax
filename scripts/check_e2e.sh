@@ -37,7 +37,7 @@ pnpm --filter @codeithax/jupyterlab build
 pnpm --filter @codeithax/jupyterlab-extension build
 pnpm --filter @codeithax/jupyterlab-e2e e2e
 
-pnpm --filter @codeithax/vscode build
+pnpm --filter codeithax build
 pnpm --filter @codeithax/vscode-e2e build
 if [[ "$(uname)" == Linux && -z "${DISPLAY:-}" ]]; then
   xvfb-run -a pnpm --filter @codeithax/vscode-e2e e2e
