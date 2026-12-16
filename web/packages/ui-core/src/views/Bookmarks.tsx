@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Button, ToggleButton } from "react-aria-components";
 import { useWorkspace } from "../workspace.ts";
 import { BookmarkView, useBookmarks } from "./bookmarks/BookmarkParts.tsx";
+import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import "./notes/notes.css";
 import { useFolderHint } from "./folderHint.ts";
 import { symbolName } from "./notes/NoteParts.tsx";
@@ -38,9 +39,21 @@ export function BookmarksScreen() {
   const items = marks.data?.items ?? [];
   // The selected bookmark stays in the inspector while the filters leave it out.
   const chosen = items.find((b) => b.id === selected) ?? all.data?.items.find((b) => b.id === selected);
+  // Files beside the list: it opens to the selected bookmark's symbol while Sync is on, and a folder or file
+  // picked there lists the bookmarks in it.
+  const anchor = chosen?.anchor_symbol;
+  useFollow(ws, anchor ? { symbol: anchor } : undefined);
+  const side = useFilesSide(ws, {
+    selected: anchor,
+    onPath: (p) => {
+      setDraft(p.path);
+      setPrefix(p.path);
+    },
+  });
   return (
     <Panes
       title="Bookmarks"
+      side={side}
       meta={marks.data ? `${marks.data.total} bookmarks` : undefined}
       inspector={
         ws ? (

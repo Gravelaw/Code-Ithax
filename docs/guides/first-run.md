@@ -61,8 +61,8 @@ uv tool install ./codeithax-<version>-py3-none-any.whl
 
 ### From PyPI (later)
 
-Publishing to PyPI comes with the pre-release builds of the editor extensions. Then this will be all it
-takes:
+Publishing to PyPI comes with the pre-release builds of the editor extensions (the package is ready; see
+[Releasing to PyPI](release.md)). Then this will be all it takes:
 
 ```bash
 uv tool install codeithax                  # or: pipx install codeithax

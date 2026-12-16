@@ -72,7 +72,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
    JupyterLab frontend (side panel, cell toolbar, note markers, ui-core panels; done, #340 and this PR); remote setups (SSH,
    WSL, containers, Codespaces) checked end to end (in progress: VS Code's remote extension host checked with `code serve-web`, which found and fixed Testing view IDs VS Code refused; `docs/guides/remote.md` says what to install where and lists the checks; a run on a real SSH host, WSL and a codespace needs a person); the extensions' end-to-end tests (done for both, #343 and this PR; running them in CI is the owner's `.github` change).
 7. Waiting on the owner: merging PR 320 and setting Pages to GitHub Actions; pre-release builds on the
-   VS Code Marketplace, Open VSX and PyPI; the subscription route for LLM features (MCP deprecated
+   VS Code Marketplace, Open VSX and PyPI (the `codeithax` package is ready for PyPI: metadata, a README
+   with absolute links, checks; `docs/guides/release.md` lists the owner's one-time setup, a trusted
+   publisher and the upload job in `release.yml`, and the release steps); the subscription route for LLM features (MCP deprecated
    sampling in its 2026-07-28 spec, SEP-2577); outside beta users. Seen in the beta but not planned: ava
    tests (ky's) are not recognized; a new test framework needs a spec change first.
 
@@ -371,6 +373,11 @@ frontend lane, which keeps the screens it is changing)
    (14px); the palette's input, headings, items and key hints share one 20px left edge; two references
    to tokens that never existed fixed (call cards and the Legend had no border, a failing line in
    Errors no background); `ui-core/src/tokens/usage.test.ts` keeps it so.
+6. Done (#338, owner 2026-12-14): one Files pane, its open rows shared, on the Explorer, Overview, Flows,
+   Impact, Changes and Tests, with Sync (on by default) opening it to what the screen picks. Then (owner
+   2026-12-16) on Errors (the symbol the error was raised in), Notes and Bookmarks (the selected one's
+   symbol; a folder or file picked there filters the list), and the revealed row is scrolled to when the
+   files load after a deep link (VIEW-03). Left: a folder or file picked is shared by every screen.
 
 **Journeys lane** (owner, 2026-12-13: walk a maintainer taking over NumPy and a person learning to code
 through the app, then fix what they hit)

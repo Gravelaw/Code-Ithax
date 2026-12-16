@@ -119,10 +119,12 @@ export function useFollow(ws: string | undefined, target: Target | undefined) {
   }, [key, sync, ws]);
 }
 
-/** Scrolls the row last revealed into view once it is drawn (a symbol's row waits for its file's outline). */
-function useScrollTo(id: string | undefined) {
+/** Scrolls the row last revealed into view once it is drawn: when the pane itself is drawn (on a deep link
+ * the files load after the reveal), and a symbol's row once its file's outline is in. It gives up after a
+ * while, so a row a filter hides is not scrolled to long after. */
+function useScrollTo(id: string | undefined, drawn: boolean) {
   useEffect(() => {
-    if (!id) return;
+    if (!id || !drawn) return;
     const find = () => document.querySelector<HTMLElement>(`.cx-side [data-key="${CSS.escape(id)}"]`);
     const go = (el: HTMLElement) => {
       el.scrollIntoView?.({ block: "nearest" });
@@ -140,12 +142,12 @@ function useScrollTo(id: string | undefined) {
       }
     });
     watch.observe(tree, { childList: true, subtree: true });
-    const stop = setTimeout(() => watch.disconnect(), 3000);
+    const stop = setTimeout(() => watch.disconnect(), 10_000);
     return () => {
       watch.disconnect();
       clearTimeout(stop);
     };
-  }, [id]);
+  }, [id, drawn]);
 }
 
 /** Two arrows chasing each other: the files follow the screen. */
@@ -188,7 +190,7 @@ export function useFilesSide(
   const s = useFilesState(ws ?? "");
   const [sync] = useFilesSync();
   const navigate = useNavigate();
-  useScrollTo(s.scrollTo);
+  useScrollTo(s.scrollTo, Boolean(ws && files.data));
   if (!ws || !files.data) return undefined;
   return {
     label: "Files",
