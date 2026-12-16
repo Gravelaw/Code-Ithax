@@ -26,5 +26,6 @@ pnpm test
 (cd .. && uv run python scripts/check_licenses.py --web)
 pnpm --filter @codeithax/app build
 pnpm --filter codeithax build
+pnpm --filter codeithax package   # codeithax.vsix, the file the Marketplace and Open VSX take
 pnpm --filter @codeithax/jupyterlab build
 pnpm --filter @codeithax/jupyterlab-extension build

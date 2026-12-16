@@ -2248,7 +2248,10 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   repository, ships only `dist`, the licence (a copy of the repository's, which a test keeps equal) and
   a README for the Marketplace page, and stays `private`, so it is never published to npm. Consequences:
   `vsce package --no-dependencies` builds the extension with no warnings (the bundle has every
-  dependency), and a clone can install it with `code --install-extension`. Rules out: a scoped name, and
+  dependency), and a clone can install it with `code --install-extension`. `@vscode/vsce` is a pinned
+  dev dependency; `pnpm --filter codeithax package` writes `codeithax.vsix`, `scripts/check_web.sh`
+  runs it, so a manifest vsce refuses fails the check, and CI's web job keeps the file as the
+  `codeithax-vsix` artifact. Rules out: a scoped name, and
   changing the name or publisher once it is published, since that would be a different extension to
   everyone who installed it.
 

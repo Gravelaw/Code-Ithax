@@ -10,6 +10,8 @@ const manifest = JSON.parse(readFileSync(here("../package.json"), "utf8")) as {
   license: string;
   files: string[];
   repository: { url: string };
+  scripts: Record<string, string>;
+  devDependencies: Record<string, string>;
 };
 
 describe("the extension manifest", () => {
@@ -34,5 +36,10 @@ describe("the extension manifest", () => {
 
   it("names the repository, which vsce warns about when it is missing", () => {
     expect(manifest.repository.url).toBe("https://github.com/Gravelaw/Code-Ithax.git");
+  });
+
+  it("packages with a pinned vsce into one fixed file, the bundle's dependencies left out", () => {
+    expect(manifest.devDependencies["@vscode/vsce"]).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(manifest.scripts.package).toBe("vsce package --no-dependencies -o codeithax.vsix");
   });
 });
