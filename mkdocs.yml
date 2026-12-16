@@ -44,6 +44,7 @@ nav:
       - Tutorial: guides/tutorial.md
       - Agents (MCP setup): guides/mcp-setup.md
       - Remote setups: guides/remote.md
+      - Releasing to PyPI: guides/release.md
   - Reference:
       - Command line: reference/cli.md
       - MCP tools: reference/mcp-tools.md

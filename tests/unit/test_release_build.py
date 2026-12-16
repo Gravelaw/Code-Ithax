@@ -31,15 +31,21 @@ GOOD = [
     "codeithax/store/schema_index.sql",
     "codeithax/store/schema_state.sql",
     f"codeithax-{V}.dist-info/licenses/LICENSE",
+    f"codeithax-{V}.dist-info/METADATA",
 ]
+URLS = "".join(f"Project-URL: {label}, https://example.org/{label}\n" for label in check.URLS)
+METADATA = (
+    f"Metadata-Version: 2.4\nName: codeithax\nVersion: {V}\n{URLS}Description-Content-Type: text/markdown\n\n"
+    "# Code-Ithax\n\nSee the [guide](https://github.com/Gravelaw/Code-Ithax/blob/v1.2.3/docs/guides/first-run.md).\n"
+)
 
 
-def _dist(tmp: Path, wheel: list[str], sdist: list[str] | None = None) -> Path:
+def _dist(tmp: Path, wheel: list[str], sdist: list[str] | None = None, metadata: str = METADATA) -> Path:
     dist = tmp / "dist"
     dist.mkdir()
     with zipfile.ZipFile(dist / f"codeithax-{V}-py3-none-any.whl", "w") as z:
         for name in wheel:
-            z.writestr(name, "x")
+            z.writestr(name, metadata if name.endswith("/METADATA") else "x")
     with tarfile.open(dist / f"codeithax-{V}.tar.gz", "w:gz") as t:
         for name in sdist or ["src/codeithax/__init__.py"]:
             info = tarfile.TarInfo(f"codeithax-{V}/{name}")
@@ -89,3 +95,29 @@ def test_the_tag_the_version_the_files_and_the_licence(tmp_path: Path) -> None:
     (dist / "codeithax-0.0.0-py3-none-any.whl").write_bytes((dist / f"codeithax-{V}-py3-none-any.whl").read_bytes())
     assert any("expected one wheel" in p for p in check.problems(dist, V))
     assert check.main([str(dist)]) == 1
+
+
+@pytest.mark.parametrize(
+    ("metadata", "problem"),
+    [
+        (
+            METADATA.replace("https://github.com/Gravelaw/Code-Ithax/blob/v1.2.3/", ""),
+            "relative link in the description: docs/guides/first-run.md",
+        ),
+        (
+            METADATA.replace("# Code-Ithax", "![shot](docs/media/explorer.png)"),
+            "relative link in the description: docs/media/explorer.png",
+        ),
+        (METADATA.replace("Description-Content-Type: text/markdown\n", ""), "the description is not Markdown"),
+        (METADATA.split("\n\n")[0] + "\n\n", "no description (the README)"),
+        (METADATA.replace("Project-URL: Issues, https://example.org/Issues\n", ""), "no Project-URL Issues"),
+    ],
+)
+def test_what_pypi_would_show_wrong(tmp_path: Path, metadata: str, problem: str) -> None:
+    found = check.problems(_dist(tmp_path, GOOD, metadata=metadata), V)
+    assert any(problem in p for p in found), found
+
+
+def test_a_wheel_without_metadata_fails(tmp_path: Path) -> None:
+    found = check.problems(_dist(tmp_path, [n for n in GOOD if not n.endswith("METADATA")]), V)
+    assert any(p.endswith(f"no codeithax-{V}.dist-info/METADATA") for p in found)
