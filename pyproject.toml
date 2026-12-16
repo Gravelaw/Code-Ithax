@@ -2,17 +2,24 @@
 name = "codeithax"
 version = "0.0.1"
 description = "Local-first tool for understanding codebases: code graph, tests-to-code map, notes, history, error tracing and an MCP server for agents."
-readme = "README.md"
+# readme: README.md with its relative links made absolute for PyPI (hatch_build.py).
+dynamic = ["readme"]
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
 authors = [{ name = "Akshay Jain" }]
+keywords = ["code graph", "call graph", "code intelligence", "test coverage", "mcp", "tree-sitter"]
 classifiers = [
   "Development Status :: 2 - Pre-Alpha",
+  "Environment :: Console",
+  "Environment :: Web Environment",
   "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3 :: Only",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Topic :: Software Development",
+  "Topic :: Software Development :: Testing",
 ]
 # Exact pins for the parser stack and the MCP SDK (Build Plan: "Pin and verify").
 dependencies = [
@@ -34,6 +41,13 @@ dependencies = [
   "networkx>=3.5,<4",
   "keyring>=25,<26",
 ]
+
+[project.urls]
+Homepage = "https://github.com/Gravelaw/Code-Ithax"
+Documentation = "https://gravelaw.github.io/Code-Ithax/"
+Source = "https://github.com/Gravelaw/Code-Ithax"
+Issues = "https://github.com/Gravelaw/Code-Ithax/issues"
+Releases = "https://github.com/Gravelaw/Code-Ithax/releases"
 
 [project.scripts]
 codeithax = "codeithax.cli:main"
@@ -64,6 +78,14 @@ codeithax-jupyter = { path = "jupyter", editable = true }
 [build-system]
 requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
+
+[tool.hatch.metadata.hooks.custom]
+# hatch_build.py
+
+[tool.hatch.build.targets.sdist]
+# The sdist is the source a wheel can be rebuilt from (without the web app, which is gitignored): no CI
+# workflows or design mockups.
+exclude = [".github", "design"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/codeithax"]
