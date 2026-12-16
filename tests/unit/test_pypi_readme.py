@@ -6,6 +6,9 @@ import importlib.util
 from pathlib import Path
 from types import ModuleType
 
+from hatchling.metadata.core import ProjectMetadata
+from hatchling.plugin.manager import PluginManager
+
 
 def _load() -> ModuleType:
     path = Path(__file__).resolve().parents[2] / "scripts" / "pypi_readme.py"
@@ -47,3 +50,24 @@ def test_the_real_readme_has_relative_links_that_all_become_absolute() -> None:
     text = (Path(__file__).resolve().parents[2] / "README.md").read_text(encoding="utf-8")
     assert readme.relative_links(text), "the README links into the repository, which is what this fixes"
     assert readme.relative_links(readme.for_pypi(text, "0.0.1")) == []
+
+
+def test_code_is_left_alone_and_angle_bracket_targets_are_unwrapped() -> None:
+    text = (
+        "Inline `[x](docs/a.md)` stays.\n\n```md\n[y](docs/b.md)\n![z](docs/c.png)\n```\n\n"
+        "[r]: <docs/d.md>\n[s](docs/e.md)\n"
+    )
+    assert readme.relative_links(text) == ["docs/e.md", "docs/d.md"]
+    out = readme.for_pypi(text, "0.1.0")
+    assert "`[x](docs/a.md)`" in out and "[y](docs/b.md)\n![z](docs/c.png)" in out
+    assert f"[r]: {REPO}/blob/v0.1.0/docs/d.md" in out and f"[s]({REPO}/blob/v0.1.0/docs/e.md)" in out
+    assert readme.relative_links(out) == []
+
+
+def test_the_build_hook_gives_the_wheel_the_rewritten_readme() -> None:
+    # What hatchling writes to METADATA: hatch_build.py runs scripts/pypi_readme.py over the README.
+    root = Path(__file__).resolve().parents[2]
+    core = ProjectMetadata(str(root), PluginManager()).core
+    assert core.readme_content_type == "text/markdown"
+    assert readme.relative_links(core.readme) == []
+    assert f"{RAW}/v{core.version}/docs/media/" in core.readme and f"{REPO}/blob/v{core.version}/docs/" in core.readme
