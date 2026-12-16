@@ -10,6 +10,7 @@ import { ErrorPath } from "./errors/ErrorPath.tsx";
 import { Hypotheses } from "./errors/Hypotheses.tsx";
 import { errorMeaning } from "./errors/meaning.ts";
 import { type Suspects, useSuspects } from "./errors/suspects.ts";
+import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 
 export type { Suspects };
 
@@ -84,6 +85,22 @@ function FailedLine({ ws, frames, raw }: { ws: string; frames: Frame[]; raw: str
       <pre className="cx-mono">{text.trim()}</pre>
     </figure>
   );
+}
+
+/** One traced error (`GET /errors/{id}`): the inspector, the headline and the Files pane share it. */
+function useTracedError(ws: string, id: string | undefined) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["error", ws, id],
+    enabled: Boolean(ws && id),
+    queryFn: async () =>
+      must((await api.GET("/api/v1/ws/{ws}/errors/{error_id}", { params: { path: { ws, error_id: id ?? "" } } })).data),
+  });
+}
+
+/** The symbol an error was raised in: its innermost frame in the project that maps to a symbol. */
+export function raisedIn(frames: Frame[]): string | undefined {
+  return frames.filter((f) => f.state === "mapped" && f.symbol_id).at(-1)?.symbol_id ?? undefined;
 }
 
 /** What a frame is: in the project and mapped to a symbol, in a library, or a project file the index lacks. */
@@ -179,11 +196,7 @@ export function ErrorView(props: {
   const client = useQueryClient();
   const navigate = useNavigate();
   const [confirm, setConfirm] = useState(false);
-  const err = useQuery({
-    queryKey: ["error", ws, id],
-    queryFn: async () =>
-      must((await api.GET("/api/v1/ws/{ws}/errors/{error_id}", { params: { path: { ws, error_id: id } } })).data),
-  });
+  const err = useTracedError(ws, id);
   const remove = useMutation({
     mutationFn: async () => {
       await api.DELETE("/api/v1/ws/{ws}/errors/{error_id}", { params: { path: { ws, error_id: id } } });
@@ -276,12 +289,7 @@ export function ErrorView(props: {
 /** The selected error as the headline of the screen: its type and message, and when it was last seen.
  * Reads the inspector's query, so it costs no request of its own. */
 function ErrorHeadline({ ws, id }: { ws: string; id: string }) {
-  const api = useApi();
-  const err = useQuery({
-    queryKey: ["error", ws, id],
-    queryFn: async () =>
-      must((await api.GET("/api/v1/ws/{ws}/errors/{error_id}", { params: { path: { ws, error_id: id } } })).data),
-  });
+  const err = useTracedError(ws, id);
   const e = err.data;
   if (!e) return null;
   return (
@@ -370,9 +378,15 @@ export function ErrorsScreen() {
   });
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
   const total = list.data?.pages[0]?.total ?? 0;
+  // Files beside the list: it opens to where the shown error was raised while Sync is on.
+  const err = useTracedError(ws, shown);
+  const raised = shown && err.data && err.data.id === shown ? raisedIn(err.data.frames) : undefined;
+  useFollow(ws, raised ? { symbol: raised } : undefined);
+  const side = useFilesSide(ws, { selected: raised });
   return (
     <Panes
       title="Errors"
+      side={side}
       meta={list.data ? `${total} ${total === 1 ? "error" : "errors"}` : undefined}
       inspector={
         ws ? (

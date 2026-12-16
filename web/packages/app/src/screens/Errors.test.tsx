@@ -384,7 +384,7 @@ describe("errors", () => {
     cleanup();
     app("/errors?error=e1", { llm: LLM, explain: "busy" });
     const busy = await screen.findByRole("region", { name: "Possible causes" });
-    expect(within(busy).getByText(/^No explanation yet/)).toBeTruthy();
+    expect(await within(busy).findByText(/^No explanation yet/)).toBeTruthy();
     await user.click(await within(busy).findByRole("button", { name: "Explain with claude-x" }));
     expect((await within(busy).findByRole("alert")).textContent).toBe(
       "Could not start the explanation. the model is busy with another request; try again when it ends",

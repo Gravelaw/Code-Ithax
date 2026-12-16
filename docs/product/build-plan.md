@@ -371,6 +371,11 @@ frontend lane, which keeps the screens it is changing)
    (14px); the palette's input, headings, items and key hints share one 20px left edge; two references
    to tokens that never existed fixed (call cards and the Legend had no border, a failing line in
    Errors no background); `ui-core/src/tokens/usage.test.ts` keeps it so.
+6. Done (#338, owner 2026-12-14): one Files pane, its open rows shared, on the Explorer, Overview, Flows,
+   Impact, Changes and Tests, with Sync (on by default) opening it to what the screen picks. Then (owner
+   2026-12-16) on Errors (the symbol the error was raised in), Notes and Bookmarks (the selected one's
+   symbol; a folder or file picked there filters the list), and the revealed row is scrolled to when the
+   files load after a deep link (VIEW-03). Left: a folder or file picked is shared by every screen.
 
 **Journeys lane** (owner, 2026-12-13: walk a maintainer taking over NumPy and a person learning to code
 through the app, then fix what they hit)
