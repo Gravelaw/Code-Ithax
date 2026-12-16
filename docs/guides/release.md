@@ -120,6 +120,7 @@ nothing is deleted. Fix forward with the next patch version.
   carry the built JupyterLab extension and panel page, so it needs its own build and check before it goes
   to PyPI; until then it installs from a clone with `pip install ./jupyter`.
 - The VS Code extension goes to the Marketplace and Open VSX, not PyPI. Its package is named `codeithax`
-  (ID `codeithax.codeithax`, ADR-60 addendum 6), and `npx @vscode/vsce package --no-dependencies` in
-  `web/packages/vscode` builds the `.vsix` after `pnpm --filter codeithax build`; publishing it needs the
-  `codeithax` publisher on the Marketplace and a namespace on Open VSX.
+  (ID `codeithax.codeithax`, ADR-60 addendum 6). `pnpm --filter codeithax package` (a pinned
+  `@vscode/vsce`) builds `web/packages/vscode/codeithax.vsix` after `pnpm --filter codeithax build`, and
+  every CI run keeps it as the `codeithax-vsix` artifact. Publishing it needs the `codeithax` publisher on
+  the Marketplace and a namespace on Open VSX.
