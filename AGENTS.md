@@ -122,7 +122,7 @@ What the reviewer does:
    where `<commands>` is `uv run pytest -q <path>`, or for `web/`
    `cd web && pnpm install --frozen-lockfile && pnpm tokens && pnpm api && pnpm --filter <package> exec vitest run <path>`,
    with `<package>` the package that holds the test (`@codeithax/app`, `@codeithax/ui-core`,
-   `@codeithax/vscode` or `@codeithax/api-client`) and `<path>` relative to that package.
+   `codeithax` (the VS Code extension) or `@codeithax/api-client`) and `<path>` relative to that package.
    This hides the tokens from the environment only; it is not a sandbox. It changes no tracked file,
    commits or pushes nothing, and posts, comments or changes nothing on GitHub (fetching is its only
    use of GitHub).
