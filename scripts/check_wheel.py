@@ -10,11 +10,13 @@ scripts/build_release.sh builds both from the source tree. This check is what ca
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import sys
 import tarfile
 import tomllib
 import zipfile
 from pathlib import Path
+from types import ModuleType
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,6 +27,8 @@ REQUIRED = (
     "codeithax/store/schema_index.sql",
     "codeithax/store/schema_state.sql",
 )
+# Project-URL labels PyPI shows in the sidebar.
+URLS = ("Homepage", "Documentation", "Source", "Issues")
 # Never shipped: secrets, dependencies, sources of the web app, tests.
 FORBIDDEN = (".env", "node_modules/", "tests/", "web/")
 
@@ -52,11 +56,40 @@ def problems(dist: Path, version: str, tag: str | None = None) -> list[str]:
         if f"codeithax-{version}.dist-info/licenses/LICENSE" not in names:
             out.append(f"{wheel.name}: no LICENSE in its dist-info")
         out += [f"{wheel.name}: ships {n}" for n in names if any(_forbidden(n, f) for f in FORBIDDEN)]
+        out += [f"{wheel.name}: {p}" for p in _metadata_problems(wheel, f"codeithax-{version}.dist-info/METADATA")]
     for sdist in sdists:
         with tarfile.open(sdist) as t:
             names = [m.name.split("/", 1)[-1] for m in t.getmembers()]
         out += [f"{sdist.name}: ships {n}" for n in names if _forbidden(n, ".env") or "node_modules/" in n]
     return out
+
+
+def _metadata_problems(wheel: Path, member: str) -> list[str]:
+    """What PyPI would show wrong: no Markdown description, a link that only works in the repository, or a
+    missing project link."""
+    with zipfile.ZipFile(wheel) as z:
+        if member not in z.namelist():
+            return [f"no {member}"]
+        text = z.read(member).decode("utf-8")
+    head, _, body = text.partition("\n\n")
+    out: list[str] = []
+    if "Description-Content-Type: text/markdown" not in head.splitlines():
+        out.append("the description is not Markdown (Description-Content-Type: text/markdown)")
+    if not body.strip():
+        out.append("no description (the README)")
+    out += [f"relative link in the description: {t}" for t in _pypi_readme().relative_links(body)]
+    urls = [line.removeprefix("Project-URL:") for line in head.splitlines() if line.startswith("Project-URL:")]
+    labels = {url.split(",", 1)[0].strip() for url in urls}
+    out += [f"no Project-URL {label}" for label in URLS if label not in labels]
+    return out
+
+
+def _pypi_readme() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("pypi_readme", Path(__file__).with_name("pypi_readme.py"))
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def _forbidden(name: str, pattern: str) -> bool:
