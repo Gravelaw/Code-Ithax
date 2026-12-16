@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { App } from "../App.tsx";
 
 const sym = (id: string, name: string, kind: string) => ({
@@ -21,8 +21,67 @@ const sym = (id: string, name: string, kind: string) => ({
   is_test: false,
 });
 
+const AREA = "py:app/core/model.py:Shape.area";
+const GET = "py:app/api/routes.py:get";
+const when = "2026-12-11T09:00:00+00:00";
+/** A bookmark and a note on area, and one on get. */
+const MARKS = [
+  { id: "b1", anchor_symbol: AREA, category: "Math", comment: null, anchor_state: "attached" },
+  { id: "b2", anchor_symbol: GET, category: "Web", comment: null, anchor_state: "attached" },
+].map((b) => ({ ...b, created_at: when, updated_at: when }));
+const NOTES = [
+  { id: "n1", anchor_symbol: AREA, body: "Area is wrong for squares" },
+  { id: "n2", anchor_symbol: GET, body: "Route needs auth" },
+].map((n) => ({
+  ...n,
+  tags: [],
+  status: "open",
+  visibility: "shared",
+  author: "Ann",
+  author_kind: "human",
+  created_at: when,
+  updated_at: when,
+  anchor_state: "attached",
+}));
+/** An error raised in area, called from get, through a library frame. */
+const frame = (idx: number, path: string | null, name: string, symbol_id: string | null) => ({
+  idx,
+  file: `/s/${path ?? "lib.py"}`,
+  path,
+  line: 3,
+  name,
+  state: symbol_id ? "mapped" : "library",
+  symbol_id,
+  is_library: !symbol_id,
+  edge_from_caller: null,
+});
+const ERROR = {
+  id: "e1",
+  error_type: "ZeroDivisionError",
+  message: "division by zero",
+  causes: [],
+  count: 1,
+  first_seen: when,
+  last_seen: when,
+  lang: "python",
+  source: "paste",
+  path_fingerprint: "f1",
+  raw_trace: "ZeroDivisionError: division by zero",
+  test_id: null,
+  run_id: null,
+  frames: [
+    frame(0, "app/api/routes.py", "get", GET),
+    frame(1, "app/core/model.py", "area", AREA),
+    frame(2, null, "div", null),
+  ],
+};
+const under = (id: string, prefix: string | null) => {
+  const path = id.split(":")[1] ?? "";
+  return !prefix || path === prefix || path.startsWith(`${prefix}/`);
+};
+
 /** One project: app/api/routes.py, app/core/model.py (class Shape, method area) and setup.py. */
-function setup(at: string, opts: { lateWorkspaces?: boolean } = {}) {
+function setup(at: string, opts: { lateWorkspaces?: boolean; marks?: boolean } = {}) {
   const requests: URL[] = [];
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
@@ -127,6 +186,36 @@ function setup(at: string, opts: { lateWorkspaces?: boolean } = {}) {
           unfollowed: 0,
           truncated: false,
         };
+      if (p === "/api/v1/ws/w1/bookmarks" && opts.marks) {
+        const items = MARKS.filter((b) => under(b.anchor_symbol, q.get("prefix")));
+        return { items, total: items.length, categories: ["Math", "Web"] };
+      }
+      if (p === "/api/v1/ws/w1/notes/sharing") return { enabled: false };
+      if (p === "/api/v1/ws/w1/notes" && opts.marks) {
+        const items = NOTES.filter((n) => under(n.anchor_symbol, q.get("prefix")));
+        return { items: q.get("limit") === "0" ? [] : items, total: items.length };
+      }
+      if (p.startsWith("/api/v1/ws/w1/notes/")) return NOTES.find((n) => p.endsWith(`/${n.id}`));
+      if (p === "/api/v1/ws/w1/errors") {
+        const { frames: _f, raw_trace: _r, ...summary } = ERROR;
+        return { items: [summary], total: 1 };
+      }
+      if (p === "/api/v1/ws/w1/errors/e1") return ERROR;
+      if (p === "/api/v1/ws/w1/source")
+        return {
+          path: "app/core/model.py",
+          lang: "py",
+          start_line: 3,
+          end_line: 3,
+          total_lines: 9,
+          lines: ["return 1 / 0"],
+          stale: false,
+        };
+      if (p === "/api/v1/ws/w1/errors/e1/graph")
+        return { error_id: "e1", path: [], gaps: [], nodes: [], edges: [], truncated: false };
+      if (p === "/api/v1/ws/w1/errors/e1/suspects") return { error_id: "e1", failing_tests: 0, items: [] };
+      if (p === "/api/v1/ws/w1/errors/e1/hypotheses") return { error_id: "e1", items: [] };
+      if (p === "/api/v1/llm") return { route: null, cli: "codeithax llm set" };
       if (p === "/api/v1/ws/w1/history/uncommitted")
         return { head: null, items: [], files: 0, total: 0, truncated: false };
       // Notes, bookmarks, styles and the reading order: none.
@@ -289,5 +378,80 @@ describe("the Files pane on other screens", () => {
     const tree = await screen.findByRole("treegrid", { name: "Files" });
     await waitFor(() => expect(row(tree, "Shape").getAttribute("aria-selected")).toBe("true"));
     expect(row(tree, "app/").getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("on Bookmarks, Files opens to the bookmark's symbol, and a folder picked there lists the bookmarks in it", async () => {
+    const user = userEvent.setup();
+    setup("/bookmarks?mark=b1", { marks: true });
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    await waitFor(() => expect(row(tree, "area").getAttribute("aria-selected")).toBe("true"));
+    const list = screen.getByRole("list", { name: "Bookmarks" });
+    await within(list).findByText("get");
+    await user.click(within(tree).getByText("api/"));
+    await waitFor(() => expect(within(list).queryByText("Shape.area")).toBeNull());
+    expect(within(list).getByText("get")).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Folder or file" })).toHaveProperty("value", "app/api");
+  });
+
+  it("on Notes, Files opens to the note's symbol, and a folder picked there lists the notes in it", async () => {
+    const user = userEvent.setup();
+    const { requests } = setup("/notes?note=n1", { marks: true });
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    await waitFor(() => expect(row(tree, "area").getAttribute("aria-selected")).toBe("true"));
+    const list = screen.getByRole("list", { name: "Notes" });
+    await within(list).findByText("Route needs auth");
+    await user.click(within(tree).getByText("core/"));
+    await waitFor(() => expect(within(list).queryByText("Route needs auth")).toBeNull());
+    expect(within(list).getByText("Area is wrong for squares")).toBeTruthy();
+    expect(screen.getByText("In app/core")).toBeTruthy();
+    // The tab counts are of that folder too.
+    expect(
+      requests.some(
+        (u) =>
+          u.pathname.endsWith("/notes") &&
+          u.searchParams.get("limit") === "0" &&
+          u.searchParams.get("prefix") === "app/core",
+      ),
+    ).toBe(true);
+    await user.click(screen.getByRole("button", { name: "All folders" }));
+    expect(await within(list).findByText("Route needs auth")).toBeTruthy();
+    expect(screen.queryByText("In app/core")).toBeNull();
+  });
+
+  it("on Errors, Files opens to the symbol the error was raised in", async () => {
+    setup("/errors?error=e1");
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    await waitFor(() => expect(row(tree, "area").getAttribute("aria-selected")).toBe("true"));
+    expect(row(tree, "Shape").getAttribute("aria-expanded")).toBe("true");
+    // Only the raising frame: the caller's folder stays closed.
+    expect(row(tree, "api/").getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("scrolls the revealed row into view once, also when the files and the outline load after the reveal", async () => {
+    const scrolled: string[] = [];
+    // jsdom has no scrollIntoView: the pane calls it only where it is.
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.getAttribute("data-key") ?? "");
+    };
+    onTestFinished(() => {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    });
+    setup("/impact?symbol=py%3Aapp%2Fcore%2Fmodel.py%3AShape.area", { lateWorkspaces: true });
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    await waitFor(() => expect(row(tree, "area").getAttribute("aria-selected")).toBe("true"));
+    await waitFor(() => expect(scrolled).toEqual([AREA]));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(scrolled).toEqual([AREA]);
+  });
+
+  it("on Flows, Enter on a step opens it on the Explorer", async () => {
+    const user = userEvent.setup();
+    const { history } = setup("/flows?entry=py%3Aapp%2Fapi%2Froutes.py%3Aget");
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const step = await within(inspector).findByRole("button", { name: /area app\/core\/model\.py/ });
+    step.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
+    expect(decodeURIComponent(history.location.search)).toContain(AREA);
   });
 });

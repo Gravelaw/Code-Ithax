@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Button, Input, SearchField, ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
+import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { ANCHOR, type Note, type NoteFilters, NoteView, symbolName, useNotes } from "./notes/NoteParts.tsx";
 import "./notes/notes.css";
 import { Panes } from "./Panes.tsx";
@@ -140,13 +141,21 @@ export function NotesScreen() {
   const selected = route.useSearch().note;
   const [show, setShow] = useState<Show>("open");
   const [search, setSearch] = useState("");
-  const notes = useNotes(ws, SHOW[show]);
+  // A folder or file picked in Files: the notes on symbols in it (the tabs count those too).
+  const [prefix, setPrefix] = useState("");
+  const [prefixOf, setPrefixOf] = useState(ws);
+  if (prefixOf !== ws) {
+    setPrefixOf(ws);
+    setPrefix("");
+  }
+  const under = prefix ? { prefix } : {};
+  const notes = useNotes(ws, { ...SHOW[show], ...under });
   // Each tab's count: `limit=0` asks only for the total.
   const counts = {
-    open: useNotes(ws, { ...SHOW.open, limit: 0 }, Boolean(ws)).data?.total,
-    review: useNotes(ws, { ...SHOW.review, limit: 0 }, Boolean(ws)).data?.total,
-    resolved: useNotes(ws, { ...SHOW.resolved, limit: 0 }, Boolean(ws)).data?.total,
-    all: useNotes(ws, { ...SHOW.all, limit: 0 }, Boolean(ws)).data?.total,
+    open: useNotes(ws, { ...SHOW.open, ...under, limit: 0 }, Boolean(ws)).data?.total,
+    review: useNotes(ws, { ...SHOW.review, ...under, limit: 0 }, Boolean(ws)).data?.total,
+    resolved: useNotes(ws, { ...SHOW.resolved, ...under, limit: 0 }, Boolean(ws)).data?.total,
+    all: useNotes(ws, { ...SHOW.all, ...under, limit: 0 }, Boolean(ws)).data?.total,
   };
   // The server sends every match (no limit), so searching them here misses none.
   const items = (notes.data?.items ?? []).filter((n) => noteMatches(n, search));
@@ -165,9 +174,15 @@ export function NotesScreen() {
   const gone = one.error instanceof ApiError && one.error.problem.status === 404;
   const fetched = gone ? undefined : one.data;
   const chosen = items.find((n) => n.id === selected) ?? (fetched?.id === selected ? fetched : undefined);
+  // Files beside the list: it opens to the selected note's symbol while Sync is on, and a folder or file
+  // picked there lists the notes in it.
+  const anchor = chosen?.anchor_symbol ?? undefined;
+  useFollow(ws, anchor ? { symbol: anchor } : undefined);
+  const side = useFilesSide(ws, { selected: anchor, onPath: (p) => setPrefix(p.path) });
   return (
     <Panes
       title="Notes"
+      side={side}
       meta={notes.data ? `${notes.data.total} notes` : undefined}
       inspector={
         ws ? (
@@ -218,6 +233,14 @@ export function NotesScreen() {
         <SearchField aria-label="Search notes" className="cx-field cx-note-search" value={search} onChange={setSearch}>
           <Input className="cx-input" placeholder="Search text, tags, authors, symbols and files" />
         </SearchField>
+        {prefix && (
+          <span className="cx-note-fields">
+            <span className="cx-tag cx-mono">{`In ${prefix}`}</span>
+            <Button className="cx-button" onPress={() => setPrefix("")}>
+              All folders
+            </Button>
+          </span>
+        )}
       </div>
       {notes.isError && <p className="cx-empty">Could not load the notes. {notes.error.message}</p>}
       {notes.data && items.length === 0 && (
