@@ -18,7 +18,7 @@ from typing import Any, TypeGuard
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.models import Confidence, EdgeKind
-from codeithax.services import repo_files
+from codeithax.services import overlays, repo_files
 from codeithax.services.workspaces import Workspace
 
 FOLDER = Path(".codeithax") / "views"
@@ -85,8 +85,11 @@ _FIELDS: dict[str, dict[str, Any]] = {
         "min_confidence": lambda v: isinstance(v, str) and v in _CONFIDENCE,
         "table": _flag,
         "hidden": _texts,
+        "overlay": _one_of("none", *overlays.KINDS),
     },
 }
+# What a file saved before a field existed stands for.
+_DEFAULTS: dict[str, dict[str, Any]] = {"overview": {"overlay": "none"}}
 
 
 def _checked(doc: Any) -> dict[str, Any] | None:
@@ -97,7 +100,10 @@ def _checked(doc: Any) -> dict[str, Any] | None:
     fields = _FIELDS.get(screen) if isinstance(screen, str) else None
     if not _text(name) or not name.strip() or len(name) > MAX_NAME or fields is None:
         return None
-    if not isinstance(state, dict) or not all(k in state and ok(state[k]) for k, ok in fields.items()):
+    if not isinstance(state, dict):
+        return None
+    state = _DEFAULTS.get(str(screen), {}) | state
+    if not all(k in state and ok(state[k]) for k, ok in fields.items()):
         return None
     return {"name": name, "screen": screen, "state": {k: state[k] for k in fields}}
 

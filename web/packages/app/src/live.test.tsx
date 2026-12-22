@@ -245,6 +245,21 @@ describe("job end", () => {
     expect(stale()).toEqual(keys.map(() => true));
   });
 
+  it("reads the Overview's No test marks again when a tests job ends, and no other module graph (VIEW-07)", () => {
+    const client = new QueryClient();
+    const marked = ["modules", "w1", "", "file", false, "low", undefined, "untested"];
+    const plain = ["modules", "w1", "", "file", false, "low", undefined, "none"];
+    for (const k of [marked, plain]) client.setQueryData(k, {});
+    applyEvent(client, {
+      seq: 1,
+      at: "2026-12-22T00:00:00Z",
+      type: "job.done",
+      workspace: "w1",
+      data: { id: "t1", type: "tests.discover" },
+    });
+    expect([marked, plain].map((k) => client.getQueryState(k)?.isInvalidated)).toEqual([true, false]);
+  });
+
   it("reads every view of edges again when a precise check ends, wherever it was started (IDX-07)", () => {
     const client = new QueryClient();
     const edges = [
@@ -419,6 +434,9 @@ describe("index pass", () => {
       ["error-suspects", "w1", "e1", 20],
       ["error-graph", "w1", "e1"],
     ];
+    keys.push(["views", "w1"]); // a pull brings saved views with the code
+    // Edges too: with no precise check after the pass, nothing else would read them again.
+    keys.push(["modules", "w1", "", "folder"], ["focus", "w1", "py:a.py:f"], ["references", "w1", "py:a.py:f"]);
     for (const k of keys) client.setQueryData(k, {});
     applyEvent(client, {
       seq: 1,
