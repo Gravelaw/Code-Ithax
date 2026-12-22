@@ -751,7 +751,8 @@ class ExploreStepOut(BaseModel):
     via: str | None  # the match whose call or subclassing led here, when one did
     known: bool  # named in `known`: its code is not sent again
     stale: bool  # the file changed since it was indexed, so lines may be off
-    detail: Literal["whole", "excerpt", "line"]  # how much of its code `code` holds
+    # how much of its code `code` holds; "start" is the first lines of one named in `expand` that did not fit
+    detail: Literal["whole", "start", "excerpt", "line"]
     code: str | None  # an excerpt's lines start with their line number
 
 

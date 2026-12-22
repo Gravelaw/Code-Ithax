@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -10,7 +11,7 @@ import pytest
 from codeithax.core.errors import CodeIthaxError
 from codeithax.mcp.server import LocalBackend, build_mcp
 from codeithax.services.core import Services
-from codeithax.services.explore import forms, question_words, stem, tokens
+from codeithax.services.explore import _is, forms, question_words, stem, tokens
 
 SHOP = {
     "shop/orders.py": '''"""Orders and what they cost."""
@@ -74,6 +75,15 @@ def shop(tmp_path: Path, services: Services) -> str:
     return wid
 
 
+def project(services: Services, root: Path, files: dict[str, str]) -> str:
+    for path, text in files.items():
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text(text)
+    wid = str(services.open_workspace(root)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=120)
+    return wid
+
+
 def test_words_of_a_question() -> None:
     assert question_words("How does the FileWatcher re-index saved files?") == [
         "filewatcher", "file", "watch", "index", "saved"
@@ -84,6 +94,19 @@ def test_words_of_a_question() -> None:
     assert forms("resolv") == (["resolv"], True)
     short, prefix = forms("log")
     assert not prefix and {"log", "logs", "logging"} <= set(short) and "login" not in short
+    # Whatever it is cut to, a word finds itself.
+    every = """settings runners loggers mappings plugin plugins getters stopping dropped trimmed tagging logs ids db
+        io ui apis keys entries policies classes process access summation permission cancelled controllers
+        added adder egg eggs fitted fittings buzzer rubbery"""
+    for word in every.split():
+        assert _is(word, forms(stem(word))), word
+
+
+def test_a_word_finds_its_own_name(tmp_path: Path, services: Services) -> None:
+    wid = project(services, tmp_path / "p", {"a.py": "class Settings:\n    pass\n\n\ndef db_open(): ...\n"})
+    assert services.explore(wid, "settings")["steps"][0]["id"] == "py:a.py:Settings"
+    assert services.explore(wid, "Where is the db?")["steps"][0]["id"] == "py:a.py:db_open"
+    assert services.explore(wid, "Where is the ui?")["missing"] == ["ui"]
 
 
 def test_a_sentence_finds_the_code_and_what_joins_it(services: Services, shop: str) -> None:
@@ -121,6 +144,70 @@ def test_the_answer_stays_near_its_budget_and_nothing_is_lost(tmp_path: Path, se
     assert next(s for s in whole if s["id"] == cut)["code"].count("\n") == 400
 
 
+@pytest.mark.parametrize("question", ["how are parcels shipped", "how are parcels shipped " + "zebra9 quantum7 " * 110])
+def test_long_lines_and_a_long_question_keep_to_the_budget(tmp_path: Path, services: Services, question: str) -> None:
+    args = ", ".join(f"argument_number_{i}: dict[str, list[int]]" for i in range(6))
+    doc = "Ship one parcel to the address of the customer who ordered it, by the carrier with the lowest price"
+    text = "".join(f'def ship_parcel_{n}({args}) -> None:\n    """{doc}."""\n    print({n})\n\n\n' for n in range(40))
+    wid = project(services, tmp_path / "p", {"application/warehouse/shipping/parcels_of_customers.py": text})
+    for budget in (300, 1000, 2000):
+        out = services.explore(wid, question, budget)
+        assert out["steps"] and out["tokens"] == tokens(out["text"]) <= budget
+
+
+def test_expand_says_where_it_stopped(tmp_path: Path, services: Services) -> None:
+    body = "".join(f"    line_{i} = {i}\n" for i in range(2, 1501))
+    wid = project(services, tmp_path / "p", {"a.py": f"def big():\n{body}\n\ndef small():\n    return 1\n"})
+    big, small = "py:a.py:big", "py:a.py:small"
+    out = services.explore(wid, expand=[big, small])
+    steps = {s["id"]: s for s in out["steps"]}
+    assert steps[small]["detail"] == "whole" and steps[big]["detail"] == "start"
+    code = steps[big]["code"].split("\n")
+    assert code[:2] == ["def big():", "    line_2 = 2"] and out["tokens"] <= 2000 < out["tokens"] * 1.2
+    assert f"[cut: L{len(code) + 1}-1500 not sent" in out["text"]  # the next line to read
+    (tmp_path / "p" / "a.py").unlink()
+    assert "[source not read" in services.explore(wid, expand=[big])["text"]
+
+
+def test_more_symbols_than_the_budget_holds_are_refused(tmp_path: Path, services: Services) -> None:
+    text = "".join(f"def a_function_with_quite_a_long_name_{n}(): ...\n" for n in range(60))
+    wid = project(services, tmp_path / "p", {"a.py": text})
+    ids = [f"py:a.py:a_function_with_quite_a_long_name_{n}" for n in range(60)]
+    with pytest.raises(CodeIthaxError, match="60 symbols need a budget over"):
+        services.explore(wid, budget=300, expand=ids)
+    assert len(services.explore(wid, budget=5000, expand=ids)["steps"]) >= 60
+
+
+def test_ids_can_be_put_together_from_the_text(tmp_path: Path, services: Services) -> None:
+    files = {
+        "a/v.cpp": "int parcel(int a) { return a; }\nint parcel(double a) { return 1; }\n",
+        "a/c.ts": "export class Cart {\n  #parcelSize(): number { return 1; }\n  parcel(): number { return 2; }\n}\n",
+        "a/p.py": "def parcel():\n    return 1\n",
+    }
+    wid = project(services, tmp_path / "p", files)
+    out = services.explore(wid, "parcel", 4000)
+    ids, heading = [], ""
+    for line in out["text"].splitlines():
+        if line.startswith("## "):
+            heading = line[3:]
+        elif re.match(r"\d+\. ", line):
+            ids.append(heading + line.split()[1])
+    assert ids == [s["id"] for s in out["steps"]]
+    assert sum(i.startswith("cpp:a/v.cpp:parcel#") for i in ids) == 2 and "ts:a/c.ts:Cart.%23parcelSize" in ids
+    services.explore(wid, expand=ids)  # each one is a symbol
+    assert out["text"].count("## ") == 3
+
+
+def test_a_helper_in_a_test_file_comes_after_the_code(tmp_path: Path, services: Services) -> None:
+    files = {
+        "app/o.py": "def order_place():\n    return 1\n",
+        "tests/test_o.py": "from app.o import order_place\n\n\ndef helper_build():\n    return order_place()\n",
+    }
+    wid = project(services, tmp_path / "p", files)
+    ids = [s["id"] for s in services.explore(wid, "order place")["steps"]]
+    assert ids == ["py:app/o.py:order_place", "py:tests/test_o.py:helper_build"]
+
+
 def test_known_code_is_not_sent_again(services: Services, shop: str) -> None:
     question = "How is an order placed?"
     first = services.explore(shop, question)
@@ -135,6 +222,12 @@ def test_a_file_changed_since_it_was_indexed_is_marked(services: Services, shop:
     file.write_text("X = 1\n" * 60 + file.read_text())
     step = next(s for s in services.explore(shop, "place order")["steps"] if s["id"] == ORDER)
     assert step["stale"] and step["code"] is None  # those lines hold something else now
+    # The warning is on the file, also when the first of its steps is one whose code is not sent.
+    file.write_text(SHOP["shop/orders.py"] + "\nX = 1\n")
+    out = services.explore(shop, "place order", known=[ORDER])
+    steps = {s["id"]: s for s in out["steps"]}
+    assert steps[ORDER]["stale"] and steps[PRICE]["code"]
+    assert "## py:shop/orders.py: (changed since indexed" in out["text"]
 
 
 def test_what_it_cannot_answer(services: Services, shop: str) -> None:

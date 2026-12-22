@@ -1542,16 +1542,20 @@ class Services:
             for sid in ids[name]:
                 self._check_id(sid)
 
-        def read(path: str, start: int, end: int) -> tuple[list[str], bool] | None:
+        ws = self.workspaces.get(wid)
+
+        def read(path: str, start: int, end: int) -> list[str] | None:
             try:
-                got = self.file_source(wid, path, start, end)
+                return list(self.file_source(wid, path, start, end)["lines"])
             except CodeIthaxError:  # gone, unreadable or too large to show: the step keeps its one line
                 return None
-            return got["lines"], got["stale"]
 
-        store = self.workspaces.get(wid).store
-        with store.snapshot():
-            return explore.explore(store, read, question, budget, ids["expand"], ids["known"])
+        def changed(path: str) -> bool:
+            row = ws.store.file_row(path)
+            return row is None or self._status_of(ws.root, row) == "stale"
+
+        with ws.store.snapshot():
+            return explore.explore(ws.store, read, changed, question, budget, ids["expand"], ids["known"])
 
     def summary_context(self, wid: str, path: str = "") -> dict[str, Any]:
         """What a summary of a folder or the project is written from, read from the index (MCP

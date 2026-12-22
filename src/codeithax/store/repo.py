@@ -1835,6 +1835,16 @@ class Store:
         total = _first(self._read("SELECT COUNT(*) AS n FROM idx.files"))
         return [r["path"] for r in rows], int(total["n"]) if total else 0
 
+    def side_files(self, paths: Collection[str]) -> set[str]:
+        """Those of ``paths`` that are test files, generated files or type stubs."""
+        rows = self._read(
+            f"""SELECT fp.s AS path FROM idx.files f JOIN idx.strs fp ON fp.id=f.path_sid
+                WHERE fp.s IN (SELECT value FROM json_each(?))
+                  AND (f.is_test_file OR f.is_generated OR {_STUB_FILE})""",
+            (json.dumps(sorted(paths)),),
+        )
+        return {r["path"] for r in rows}
+
     def used_by_counts(self, symbol_ids: Collection[str]) -> dict[str, int]:
         """How many symbols call or extend each of these (undisputed edges): a hub is used by many."""
         out: dict[str, int] = {}

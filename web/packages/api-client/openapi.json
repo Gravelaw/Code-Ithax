@@ -2101,6 +2101,7 @@
           "detail": {
             "enum": [
               "whole",
+              "start",
               "excerpt",
               "line"
             ],

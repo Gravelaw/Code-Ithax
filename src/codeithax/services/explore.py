@@ -9,15 +9,16 @@ One read answers "how does X work" for an agent and for a person new to the proj
 3. what is left is put in reading order (callers before what they call) and written within a token
    budget: whole source for the best, an excerpt for the next, one line for the rest.
 
-Nothing is lost by the cut: every symbol keeps its ID, and ``expand`` reads any of them whole. ``known``
-names symbols the reader has already seen, so their code is not sent twice. Nothing is run or stored.
+Nothing is lost by the cut: every symbol keeps its ID, and ``expand`` reads any of them whole, or says where
+it had to stop. ``known`` names symbols the reader has already seen, so their code is not sent twice.
+Nothing is run or stored.
 """
 
 from __future__ import annotations
 
 import math
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -32,6 +33,7 @@ MAX_IDS = 100  # ids in expand or known
 PER_WORD = 300  # matches read per word
 SEEDS = 24  # matches that pass score along edges
 SHOWN = (6, 24)  # symbols on the reading path, at least and at most; one per 140 tokens of budget
+FIXED = 0.7  # the most of the budget that lines, links and further names may take before any code
 FILES = 6  # files about the question whose every symbol is considered
 MORE = 10  # further symbols named, not shown
 CHARS_PER_TOKEN = 3.5  # an estimate: code and paths take more tokens per character than prose
@@ -40,17 +42,20 @@ _CONTAINERS = {"module", "namespace"}
 _MINOR = {"variable", "constant", "import", "attribute", "cell", "block"}
 # Words of a question that say nothing about the code it asks for.
 _STOP = frozenset(
-    """a an and any are as at be been but by can could did do does doing for from get gets had has have how i if in
-    into is it its just like made make makes me my of on or our please should show so some tell than that the their
-    them then there these they this those to us use used uses using want was we were what when where which while who
-    why before after will with work works would you your code codebase project repo repository explain find each
-    every decide know function functions happen happens implemented implementation defined look""".split()  # noqa: SIM905 - a list of 110 quoted words reads worse
+    """a an and any are as at be been but by can could did do does doing for from get gets had has have how i if
+    in into is it its just like made make makes me my of on or our please should show so some tell than that
+    the their them then there these they this those to us use used uses using want was we were what when
+    where which while who why before after will with work works would you your code codebase project repo
+    repository explain find each every decide know am don doesn didn isn won ll ve re vs ie eg ok no up
+    function functions happen happens implemented implementation defined look
+    """.split()  # noqa: SIM905 - a list of 130 quoted words reads worse
 )
 _ENDINGS = ("ations", "ation", "ingly", "ings", "ing", "ions", "ion", "ies", "ied", "ers", "ors", "er", "or",
             "ed", "es", "ly", "s", "e", "y")  # fmt: skip
 _TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|\d+")
 
-Read = Callable[[str, int, int], "tuple[list[str], bool] | None"]  # path, start, end -> lines, stale
+Read = Callable[[str, int, int], "list[str] | None"]  # path, start, end -> its lines, None when unreadable
+Changed = Callable[[str], bool]  # path -> whether the file changed since it was indexed
 
 
 def tokens(text: str) -> int:
@@ -72,12 +77,11 @@ def stem(word: str) -> str:
 
 def forms(term: str) -> tuple[list[str], bool]:
     """What to search for a stem, and whether as the start of a word. A short stem starts too many other
-    words (log: login, logic), so its own forms are listed instead."""
+    words (log: login, logic), so its own forms are listed instead: every word ``stem`` cuts to it."""
     if len(term) > 3:
         return [term], True
-    return [term + end for end in ("", "s", "ed", "er", "ing")] + [
-        term + term[-1] + e for e in ("ed", "er", "ing")
-    ], False
+    plain = [term + end for end in ("", "s", "ed", "er", "ers", "ing", "ings")]
+    return plain + [term + term[-1] + end for end in _ENDINGS], False
 
 
 def _is(word: str, wanted: tuple[list[str], bool]) -> bool:
@@ -93,7 +97,7 @@ def question_words(question: str) -> list[str]:
         if len(parts) > 1:
             out[tok.lower()] = None
         for p in parts:
-            if p not in _STOP and len(p) > 2:
+            if p not in _STOP and len(p) > 1:
                 out[stem(p)] = None
     return list(out)[:MAX_WORDS]
 
@@ -216,11 +220,12 @@ def _spread(store: Store, hits: dict[str, _Hit], tests: bool) -> None:
             to[sid] = max(to.get(sid, 0.0), gain)
     used_by = store.used_by_counts(gains)
     new = {s.id: s for s in store.symbols_by_id([i for i in gains if i not in hits])}
+    side = set() if tests else store.side_files({s.path for s in new.values()})
     for sid, by in gains.items():
         if sid not in hits:
             if sid not in new or new[sid].kind in _CONTAINERS or (new[sid].is_test and not tests):
                 continue
-            hits[sid] = _Hit(new[sid])
+            hits[sid] = _Hit(new[sid], new[sid].path in side)
         hit = hits[sid]
         best = max(by.values())
         hit.near = (best + 0.25 * (sum(by.values()) - best)) / math.sqrt(1 + used_by.get(sid, 0) / 4)
@@ -284,6 +289,7 @@ def _excerpt(lines: list[str], start: int, terms: Sequence[str], names: set[str]
 def explore(
     store: Store,
     read: Read,
+    changed: Changed,
     question: str = "",
     budget: int = DEFAULT_BUDGET,
     expand: Sequence[str] = (),
@@ -321,94 +327,129 @@ def explore(
     size = min(max(budget // 140, SHOWN[0]), SHOWN[1])
     shown = ranked[: max(size, len(asked))]
     more = ranked[len(shown) : len(shown) + MORE]
-    chosen = {h.sym.id: h for h in shown}
-    links = [
+    edges = [
         {"src": sid, "dst": e.other_id, "kind": e.kind, "confidence": e.confidence}
-        for sid, e in store.edges_of(list(chosen), "out", _EDGES, Confidence.LOW)
-        if e.other_id in chosen and e.other_id != sid
+        for sid, e in store.edges_of([h.sym.id for h in shown], "out", _EDGES, Confidence.LOW)
+        if e.other_id != sid
     ]
-    # Tests, generated files and stubs say how the code is used, so they come after it.
-    main = [i for i, h in chosen.items() if not h.side]
-    order = _reading_order(main, links) + _reading_order([i for i in chosen if i not in main], links)
-    path = _write(chosen, order, links, read, terms, budget, set(asked), set(known))
-    text = _text(question, path, links, [h.sym for h in more], missing)
+    stale = {path: changed(path) for path in {h.sym.path for h in shown}}
+    while True:  # what is always sent must leave room for code: name fewer others, then keep fewer steps
+        chosen = {h.sym.id: h for h in shown}
+        links = [e for e in edges if e["src"] in chosen and e["dst"] in chosen]
+        # Tests, generated files and stubs say how the code is used, so they come after it.
+        main = [i for i, h in chosen.items() if not h.side]
+        order = _reading_order(main, links) + _reading_order([i for i in chosen if i not in main], links)
+        steps = [_step(n, chosen[i], i in known, stale[chosen[i].sym.path]) for n, i in enumerate(order, 1)]
+        fixed = tokens(_text(steps, links, more, missing, asked)) if steps else 0
+        if fixed <= budget * FIXED:
+            break
+        if more:
+            more.pop()
+        elif len(shown) > max(1, len(asked)):
+            shown.pop()
+        elif len(asked) > 1 and fixed > budget:
+            raise CodeIthaxError("bad_request", f"{len(asked)} symbols need a budget over {fixed}: expand fewer")
+        else:
+            break
+    _write(chosen, {s["id"]: s for s in steps}, read, terms, budget - fixed, budget, asked)
+    text = _text(steps, links, more, missing, asked)
     return {
         "question": question,
         "words": terms,
         "missing": missing,
         "budget": budget,
         "tokens": tokens(text),
-        "steps": path,
+        "steps": steps,
         "links": links,
         "more": [{"id": h.sym.id, "name": h.sym.name, "kind": h.sym.kind, "path": h.sym.path} for h in more],
         "text": text,
     }
 
 
+def _step(n: int, h: _Hit, known: bool, stale: bool) -> dict[str, Any]:
+    return {
+        "step": n, "id": h.sym.id, "name": h.sym.name, "qualname": h.sym.qualname, "kind": h.sym.kind,
+        "path": h.sym.path, "lang": h.sym.lang, "start_line": h.sym.start_line, "end_line": h.sym.end_line,
+        "signature": _signature(h.sym), "doc": _doc(h.sym), "matched": sorted(h.text), "via": h.via or None,
+        "known": known, "stale": stale, "detail": "line", "code": None,
+    }  # fmt: skip
+
+
 def _write(
-    chosen: dict[str, _Hit], order: list[str], links: list[dict[str, Any]], read: Read, terms: Sequence[str],
-    budget: int, asked: set[str], known: set[str],
-) -> list[dict[str, Any]]:  # fmt: skip
-    """The steps in reading order, each with as much of its code as the budget leaves, best match first."""
-    steps: dict[str, dict[str, Any]] = {}
-    for n, sid in enumerate(order, 1):
-        h = chosen[sid]
-        steps[sid] = {
-            "step": n, "id": sid, "name": h.sym.name, "qualname": h.sym.qualname, "kind": h.sym.kind,
-            "path": h.sym.path, "lang": h.sym.lang, "start_line": h.sym.start_line, "end_line": h.sym.end_line,
-            "signature": _signature(h.sym), "doc": _doc(h.sym), "matched": sorted(h.text), "via": h.via or None,
-            "known": sid in known, "stale": False, "detail": "line", "code": None,
-        }  # fmt: skip
-    # What is always sent: the header, one line per step, links and the names of further symbols.
-    left = budget - tokens(_text("", list(steps.values()), links, [], [])) - 25 * MORE
+    chosen: dict[str, _Hit], steps: dict[str, dict[str, Any]], read: Read, terms: Sequence[str],
+    left: int, budget: int, asked: Collection[str],
+) -> None:  # fmt: skip
+    """Give each step as much of its code as the budget leaves: those asked for by name first, sharing what
+    is left (the shortest first, so the longest gets what they spare), then the best match first."""
     names = {h.sym.name for h in chosen.values()}
-    for sid, h in chosen.items():
-        step = steps[sid]
-        if left <= 20 or (sid in known and sid not in asked):
+    wanted = sorted((i for i in chosen if i in asked), key=lambda i: chosen[i].sym.end_line - chosen[i].sym.start_line)
+    for n, sid in enumerate([*wanted, *(i for i in chosen if i not in asked)]):
+        sym, step = chosen[sid].sym, steps[sid]
+        if sid not in asked and (left <= 20 or step["known"]):
             continue
-        got = read(h.sym.path, h.sym.start_line, h.sym.end_line)
-        if got is None:
-            continue
-        lines, step["stale"] = got
-        if step["stale"] and not any(h.sym.name in line for line in lines[:5]):
-            continue  # the file moved on since it was indexed: these are some other symbol's lines
-        whole = "\n".join(s.rstrip() for s in lines)
-        # One long function must not take the whole answer, unless it was asked for by name.
-        cap = left if sid in asked else min(left, budget * 2 // 5)
-        detail, code = "whole", whole
-        if tokens(whole) > cap:
-            some = cap if sid in asked else min(cap, budget * 3 // 20)
-            detail, code = "excerpt", _excerpt(lines[1:], h.sym.start_line + 1, terms, names - {h.sym.name}, some)
-        if code:
-            step["detail"], step["code"] = detail, code
-            left -= tokens(code)
-    return list(steps.values())
+        lines = read(sym.path, sym.start_line, sym.end_line)
+        part = lines is None
+        if part and sid in asked:  # more than is read at a time: its start then
+            lines = read(sym.path, sym.start_line, min(sym.end_line, sym.start_line + 500))
+        if not lines or (step["stale"] and not any(sym.name in line for line in lines[:5])):
+            continue  # gone, or the file moved on since it was indexed: these are some other symbol's lines
+        lines = [s.rstrip() for s in lines]
+        cost = tokens("\n".join(lines)) + 1
+        if sid in asked:
+            cap = left // (len(wanted) - n)
+            if cost <= cap and not part:
+                step["detail"], step["code"] = "whole", "\n".join(lines)
+            else:
+                step["detail"], step["code"] = "start", _start(lines, cap - 30)
+        elif cost <= min(left, budget * 2 // 5):  # one long function must not take the whole answer
+            step["detail"], step["code"] = "whole", "\n".join(lines)
+        elif code := _excerpt(lines[1:], sym.start_line + 1, terms, names - {sym.name}, min(left, budget * 3 // 20)):
+            step["detail"], step["code"] = "excerpt", code
+        if step["code"] is not None:
+            left -= tokens(step["code"]) + (30 if step["detail"] == "start" else 1)
+
+
+def _start(lines: list[str], cap: int) -> str:
+    """As many of the first lines as fit in ``cap`` tokens."""
+    kept: list[str] = []
+    room = cap * CHARS_PER_TOKEN
+    for line in lines:
+        room -= len(line) + 1
+        if room < 0:
+            break
+        kept.append(line)
+    return "\n".join(kept)
 
 
 def _text(
-    question: str, steps: list[dict[str, Any]], links: list[dict[str, Any]], more: list[SymbolRow], missing: list[str]
-) -> str:
-    """The answer as text for an agent: IDs are ``<lang>:<path>:<qualname>``, so each file's part is
-    written once, as the heading of its steps, and links use step numbers."""
+    steps: list[dict[str, Any]], links: list[dict[str, Any]], more: list[_Hit], missing: list[str],
+    asked: Collection[str],
+) -> str:  # fmt: skip
+    """The answer as text for an agent. An ID is ``<lang>:<path>:<name>[#overload]`` (core/ids.py): each
+    file's part is written once, as the heading of its steps, and the rest starts the step; links use step
+    numbers."""
     number = {s["id"]: s["step"] for s in steps}
-    out = [f"# {' '.join(question.split())}"] if question.strip() else []
+    out = []
     if not steps:
         out.append("Nothing in the index matches. Try other words, or a name from the code.")
     heading = ""
     for s in steps:
-        prefix = s["id"].removesuffix(s["qualname"])
+        name = s["id"].split(":", 2)[2]  # colons in a path are escaped
+        prefix = s["id"].removesuffix(name)
         if prefix != heading:
             heading = prefix
             out.append(f"\n## {prefix}{' (changed since indexed: lines may be off)' if s['stale'] else ''}")
         note = " (known)" if s["known"] else ""
-        out.append(f"{s['step']}. {s['qualname']} {s['kind']} L{s['start_line']}-{s['end_line']}{note}")
-        if s["detail"] == "whole":
-            out.append(s["code"])
-            continue
-        if not s["known"]:
+        out.append(f"{s['step']}. {name} {s['kind']} L{s['start_line']}-{s['end_line']}{note}")
+        if s["detail"] in ("line", "excerpt") and not s["known"]:
             out.append(s["signature"] + (f"  # {s['doc']}" if s["doc"] else ""))
-        if s["detail"] == "excerpt":
+        if s["code"]:
             out.append(s["code"])
+        if s["detail"] == "start":
+            at = s["start_line"] + (s["code"].count("\n") + 1 if s["code"] else 0)
+            out.append(f"[cut: L{at}-{s['end_line']} not sent. Raise budget, or read those lines in the file]")
+        elif s["detail"] == "line" and s["id"] in asked:
+            out.append("[source not read: the file changed, is gone or is too large]")
     if links:
         by: dict[tuple[int, str], list[str]] = {}
         for e in links:
@@ -416,7 +457,7 @@ def _text(
             by.setdefault((number[e["src"]], e["kind"]), []).append(f"{number[e['dst']]}{mark}")
         out.append("\nLinks: " + "; ".join(f"{src} {kind} {', '.join(to)}" for (src, kind), to in sorted(by.items())))
     if more:
-        out.append("More: " + ", ".join(m.id for m in more))
+        out.append("More: " + ", ".join(h.sym.id for h in more))
     if missing:
-        out.append("No match for: " + ", ".join(missing))
+        out.append("No match for: " + ", ".join(w if len(w) <= 24 else w[:23] + "…" for w in missing))
     return "\n".join(out).strip()

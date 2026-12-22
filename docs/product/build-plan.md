@@ -412,7 +412,7 @@ graph that people and agents can both walk; `docs/clean-room/nav-05-explore.md`)
 2. Next: the project's concepts as part of the graph: terms drafted from names, docstrings and folders,
    tied to the symbols that carry them, corrected and certified by people, and used by `explore`.
 3. Then: smaller answers from the other MCP tools (compact text, caps by tokens) and fewer tool
-   descriptions sent up front (46 tools take about 9,500 tokens).
+   descriptions sent up front (about 9,500 tokens for the 46 tools before `explore`).
 4. Then: an Ask screen for NAV-05 and the concepts.
 
 ## Repository layout
