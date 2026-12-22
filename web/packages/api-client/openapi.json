@@ -6825,6 +6825,9 @@
             },
             "type": "array"
           },
+          "elsewhere_total": {
+            "type": "integer"
+          },
           "files": {
             "type": "integer"
           },
@@ -6849,6 +6852,15 @@
           },
           "truncated": {
             "type": "boolean"
+          },
+          "unread": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unread_total": {
+            "type": "integer"
           }
         },
         "required": [
@@ -6857,7 +6869,10 @@
           "total",
           "truncated",
           "items",
-          "elsewhere"
+          "elsewhere",
+          "elsewhere_total",
+          "unread",
+          "unread_total"
         ],
         "type": "object"
       },

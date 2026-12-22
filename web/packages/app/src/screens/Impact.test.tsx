@@ -246,6 +246,10 @@ describe("impact", () => {
       truncated: false,
       unfollowed: 106,
     };
+    const row = { id: "py:app/area.py:Row", name: "Row", path: "app/area.py", kind: "class", lines: [] };
+    app("/impact?symbol=py%3Aapp%2Farea.py%3ARow", { result: { ...unsure, unfollowed: 0, changed: [row] } });
+    expect(await screen.findByText(/^No caller found. Code that only names a changed class/)).toBeTruthy();
+    cleanup();
     app("/impact?symbol=py%3Aapp%2Farea.py%3Aarea", { result: unsure });
     expect(await screen.findByText("No caller found.")).toBeTruthy();
     expect(screen.queryByText("Nothing calls or reads the changed code.")).toBeNull();

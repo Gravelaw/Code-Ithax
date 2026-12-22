@@ -64,7 +64,9 @@ def test_uncommitted_changes_per_symbol(tmp_path: Path, services: Services, via:
         services.uncommitted_changes(wid, "", 0)
 
 
-def test_a_change_outside_every_function_names_its_file(tmp_path: Path, services: Services, via: str) -> None:
+def test_a_change_outside_every_function_names_its_file(
+    tmp_path: Path, services: Services, via: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     r = Repo(tmp_path)
     r.commit("first", {"limits.py": "MAX = 3\n\n" + ADD, "calc.py": "MIN = 1\n\n" + ADD, "eol.py": "A = 1\n"})
     (tmp_path / "limits.py").write_text("MAX = 4\n\n" + ADD)  # a constant only
@@ -73,7 +75,19 @@ def test_a_change_outside_every_function_names_its_file(tmp_path: Path, services
     wid = _index(services, tmp_path)
     got = services.uncommitted_changes(wid)
     assert [i["symbol_id"] for i in got["items"]] == ["py:calc.py:add"]
-    assert got["elsewhere"] == ["limits.py"]
+    assert (got["elsewhere"], got["elsewhere_total"], got["truncated"]) == (["limits.py"], 1, False)
+    (tmp_path / "calc.py").write_text("MIN = 2\n\n" + ADD)  # now a constant only, too
+    cut = services.uncommitted_changes(wid, limit=1)
+    assert (cut["elsewhere"], cut["elsewhere_total"], cut["truncated"]) == (["calc.py"], 2, True)
+    real = history.symbols_of
+    unread = lambda rel, data, ad: None if rel == "calc.py" else real(rel, data, ad)  # noqa: E731
+    monkeypatch.setattr(history, "symbols_of", unread)
+    got = services.uncommitted_changes(wid)
+    assert (got["elsewhere"], got["unread"], got["unread_total"]) == (
+        ["limits.py"],
+        ["calc.py"],
+        1,
+    )  # not compared, but never "no change"
 
 
 def test_a_symbol_diff_between_versions_follows_its_renames(tmp_path: Path, services: Services, via: str) -> None:
