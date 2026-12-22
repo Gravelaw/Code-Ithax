@@ -274,6 +274,14 @@ def _is_target(node: Node) -> bool:
     )
 
 
+def _is_argument(node: Node) -> bool:
+    """Whether an expression is an argument of a call, positional or by keyword."""
+    p = node.parent
+    if p is not None and p.type == "keyword_argument" and node == p.child_by_field_name("value"):
+        p = p.parent
+    return p is not None and p.type == "argument_list" and p.parent is not None and p.parent.type == "call"
+
+
 def _docstring(body: Node | None) -> str | None:
     """The string a module, class or function starts with (comments before it do not count)."""
     first = next((n for n in body.named_children if n.type != "comment"), None) if body is not None else None
@@ -571,6 +579,18 @@ class _Extractor:
                 Reference(owner_q, last, kind, at.start_point[0] + 1, at.start_point[1], None, None, qual or None)
             )
 
+        def passed(target: Node, dotted: str) -> None:
+            """A function handed to a call through a local name: a nested function, a method of ``self`` or an
+            attribute of a parameter (`call(services.list_tests)`). The first two bind here; the third is
+            stored hidden, so only the precise tier says what it is."""
+            head, _, rest = dotted.partition(".")
+            if not _is_argument(target) or (not rest and _text(target) in glob):
+                return
+            ref(EdgeKind.READS, target, dotted)
+            refs[-1].passed = True
+            if head in {"self", "cls"} and class_q is not None and rest and "." not in rest:
+                refs[-1].local_target = f"__member__:{class_q}:{rest}"
+
         def write(target: Node, hidden: frozenset[str]) -> None:
             """An assignment target: a global name, an attribute or a subscript, or a tuple of them."""
             if target.type == "identifier":
@@ -587,8 +607,11 @@ class _Extractor:
             dotted = _dotted(target)
             if dotted is None:
                 return False
-            if not shadowed(dotted.partition(".")[0], hidden):
+            head = dotted.partition(".")[0]
+            if not shadowed(head, hidden):
                 ref(kind, target, dotted)
+            elif kind == EdgeKind.READS:
+                passed(target, dotted)
             return True
 
         stack: list[tuple[Node, frozenset[str]]] = [(node, frozenset())]
@@ -631,6 +654,8 @@ class _Extractor:
             elif t == "identifier":
                 if not _is_target(n) and not shadowed(_text(n), hidden):
                     ref(EdgeKind.READS, n, _text(n))
+                elif _text(n) not in hidden:  # a lambda's or a comprehension's own name is no nested function
+                    passed(n, _text(n))
                 continue
             elif t == "attribute":
                 if use(n, EdgeKind.READS, hidden):
@@ -691,6 +716,9 @@ class _Extractor:
         def resolvable(r: Reference) -> bool:
             if r.kind not in (EdgeKind.READS, EdgeKind.WRITES):
                 return True
+            if r.passed:  # a bare name is kept only when it names a function or class defined around it
+                found = None if r.qualifier else self._enclosing(r.src_qualname, r.name)
+                return bool(r.qualifier) or found not in (None, _HIDDEN, _IMPORTED)
             if r.qualifier:
                 return r.qualifier.split(".")[0] in aliases
             return r.name in self._module_names or r.name in aliases
@@ -700,6 +728,9 @@ class _Extractor:
             if r.local_target and r.local_target.startswith("__member__:"):
                 _, cls, attr = r.local_target.split(":", 2)
                 r.local_target = self._class_members.get(cls, {}).get(attr)
+                r.hidden = r.passed and r.local_target is None
+            elif r.passed and r.qualifier:
+                r.hidden = True
             elif r.local_target is None and r.qualifier is None and r.kind != EdgeKind.IMPORTS:
                 # Bases are evaluated outside the class body, so its imports do not apply to them.
                 own = r.kind != EdgeKind.INHERITS and r.src_qualname in self._scopes

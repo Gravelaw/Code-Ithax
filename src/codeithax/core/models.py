@@ -114,6 +114,9 @@ class Reference:
     # A name the referring function or one around it binds itself (a parameter, an assignment): nothing
     # outside is its target, so no tier but the precise one binds it (stored as refs.how 'hidden').
     hidden: bool = False
+    # Python: an argument of a call (`call(services.list_tests)`), kept though a local name leads to it, so
+    # the precise tier can say which function was handed on.
+    passed: bool = False
 
 
 @dataclass(slots=True)

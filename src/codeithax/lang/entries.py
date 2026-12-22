@@ -117,10 +117,55 @@ def _package_main(root: Node, facts: FileFacts) -> None:
             return
 
 
+# The names a subcommand's function goes by in `set_defaults`; argparse documents `func`. Another keyword is
+# an ordinary default (`level=INFO`), so it names no command.
+_HANDLER_KEYS = frozenset({"func", "fn", "function", "handler", "callback", "command", "cmd", "run", "main"})
+
+
+def _method_call(node: Node | None, name: str) -> Node | None:
+    """The object of a call of the method ``name`` (``p`` in ``p.name(...)``), else None."""
+    fn = node.child_by_field_name("function") if node is not None and node.type == "call" else None
+    if fn is None or fn.type != "attribute" or _text(fn.child_by_field_name("attribute")) != name:
+        return None
+    return fn.child_by_field_name("object")
+
+
+def _subcommand(node: Node | None) -> str | None:
+    """``index`` for ``sub.add_parser("index", ...)``, else None."""
+    if node is None or _method_call(node, "add_parser") is None:
+        return None
+    first = _positional(node.child_by_field_name("arguments"))
+    return _string(first[0]) if first else None
+
+
+def _argparse_entries(root: Node, facts: FileFacts) -> None:
+    """``p = sub.add_parser("index")`` then ``p.set_defaults(fn=cmd_index)``: the function a subcommand runs
+    (ADR-87). The parser is the last one assigned to the name above, so a reused variable is read right."""
+    parsers: dict[str, str | None] = {}
+    for node in _walk(root, frozenset({"assignment", "call"})):
+        if node.type == "assignment":
+            parsers[_text(node.child_by_field_name("left"))] = _subcommand(node.child_by_field_name("right"))
+            continue
+        parser = _method_call(node, "set_defaults")
+        command = _subcommand(parser) or parsers.get(_text(parser)) if parser is not None else None
+        args = node.child_by_field_name("arguments")
+        if command is None or args is None:
+            continue
+        for a in args.named_children:
+            value = a.child_by_field_name("value") if a.type == "keyword_argument" else None
+            if value is None or _text(a.child_by_field_name("name")) not in _HANDLER_KEYS:
+                continue
+            if value.type in {"identifier", "attribute"}:
+                row, col = value.start_point
+                facts.entries.append(EntryFact("cli", "argparse", command, row + 1, ref_col=col))
+
+
 def python_entries(root: Node, facts: FileFacts) -> None:
-    """Routes (FastAPI, Flask, Django ``path``), CLI commands (click, typer), the ``__main__`` guard and a
-    package's ``__main__.py``."""
+    """Routes (FastAPI, Flask, Django ``path``), CLI commands (click, typer, argparse subcommands), the
+    ``__main__`` guard and a package's ``__main__.py``."""
     found = _frameworks(facts)
+    if "argparse" in found:
+        _argparse_entries(root, facts)
     at = {(d.start_line, d.start_col): d.key for d in facts.definitions if d.kind in _CALLABLE}
     for node in _walk(root, frozenset({"decorated_definition", "if_statement", "call"})):
         line = node.start_point[0] + 1

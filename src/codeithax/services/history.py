@@ -9,6 +9,7 @@ commit read once is never read again: each walk goes on from where the last one 
 from __future__ import annotations
 
 import difflib
+import sys
 from collections.abc import Sequence
 from itertools import groupby
 from pathlib import Path
@@ -129,6 +130,22 @@ def _on_disk(root: Path, rel: str) -> tuple[bool, bytes | None]:
         return True, None
 
 
+def _unread_change(root: Path, rel: str, oid: str | None, source: GitSource) -> bool:
+    """Whether a file on disk that ``_on_disk`` did not read differs from HEAD's ``oid``: too large to parse,
+    it is still hashed; a link or an unreadable file is not what HEAD holds, as far as can be told."""
+    path = root / rel
+    if oid is None or path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
+        return True
+    try:
+        now_ = path.read_bytes() if path.is_file() else None
+    except OSError:
+        return True
+    if now_ is None or blob_id(now_, oid) == oid:
+        return now_ is None
+    then = source.blob(oid, sys.maxsize)
+    return then is None or not _same(then, now_)
+
+
 def _same(a: bytes, b: bytes) -> bool:
     """One content, whatever line endings checkout gave it (``core.autocrlf``)."""
     return a == b or a.replace(b"\r\n", b"\n") == b.replace(b"\r\n", b"\n")
@@ -139,7 +156,7 @@ def uncommitted(ws: Workspace, path_prefix: str = "", limit: int = 1000) -> dict
     reads or HEAD holds under ``path_prefix`` whose content differs from HEAD's, both versions parsed and
     their symbols compared as the walker compares a commit's. ``elsewhere`` lists the changed files none of
     whose functions or classes changed (a constant, an import, module code), so an edit never reads as no
-    change; ``unread`` those that changed but could not be parsed. Reads git objects and the files only:
+    change; ``unread`` those that changed but could not be read or parsed. Reads git objects and the files only:
     never ``git status``, which can run a repository's filters."""
     if not 1 <= limit <= MAX_CHANGES:
         raise CodeIthaxError("bad_request", f"limit must be 1 to {MAX_CHANGES}")
@@ -170,13 +187,20 @@ def uncommitted(ws: Workspace, path_prefix: str = "", limit: int = 1000) -> dict
         for rel in paths:
             there, now_ = _on_disk(ws.root, rel)
             oid = committed.get(rel)
-            if there and now_ is None:
-                continue  # on disk but not read (too large, a link, unreadable): not taken for deleted
+            if there and now_ is None:  # too large, a link, unreadable: not taken for deleted
+                if _unread_change(ws.root, rel, oid, source):
+                    unread.append(rel)
+                continue
             if oid is not None and now_ is not None and blob_id(now_, oid) == oid:
                 continue  # unchanged: no git object read, nothing parsed
             then = source.blob(oid, blob_limit(rel)) if oid is not None else b""
-            if then is None or (now_ is not None and _same(then, now_)):
-                continue  # HEAD's side cannot be read (too large, binary), or only line endings differ
+            if then is None:  # HEAD's side is too large or binary; deleted since, it changed too
+                whole = source.blob(oid, sys.maxsize) if oid is not None and now_ is not None else None
+                if whole is None or now_ is None or not _same(whole, now_):
+                    unread.append(rel)
+                continue
+            if now_ is not None and _same(then, now_):
+                continue  # only line endings differ
             ad = adapter_for(Path(rel).name, adapters)
             assert ad is not None
             old_syms = symbols_of(rel, then, ad) if oid is not None else {}

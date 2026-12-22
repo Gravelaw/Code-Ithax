@@ -44,7 +44,7 @@ const CALLEES = [
 ];
 
 // isTest: the symbol is a test, and nothing links a test to it; testsFound: what GET /tests totals.
-function setup(path: string, opts: { isTest?: boolean; testsFound?: number } = {}) {
+function setup(path: string, opts: { isTest?: boolean; testsFound?: number; callers?: Edge[] } = {}) {
   const requests: URL[] = [];
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
@@ -73,9 +73,10 @@ function setup(path: string, opts: { isTest?: boolean; testsFound?: number } = {
               is_test: Boolean(opts.isTest),
               children: [],
               callers:
-                opts.isTest || opts.testsFound === 0
+                opts.callers ??
+                (opts.isTest || opts.testsFound === 0
                   ? CALLERS.filter((e) => e.kind !== "tests" && e.kind !== "covers")
-                  : CALLERS,
+                  : CALLERS),
               callees: CALLEES,
               unfollowed: { calls_in: 106, calls_out: 0 },
             },
@@ -252,6 +253,7 @@ describe("Explorer zoom levels", () => {
     expect(within(calls).queryByText(/could not be followed/)).toBeNull();
     // A value read on two lines and a test linked twice get one card each.
     expect(within(level).getByRole("region", { name: "Reads · 1" })).toBeTruthy();
+    expect(within(level).queryByRole("region", { name: /^Handed on by/ })).toBeNull();
     // Covered by lists the tests the inspector's Tests tab lists (tutorial run: 0 beside Tests 2).
     // The second test reaches it through its module, so no edge of its own leads here.
     const covered = await within(level).findByRole("region", { name: "Covered by · 2" });
@@ -264,6 +266,15 @@ describe("Explorer zoom levels", () => {
     await user.click(within(calls).getByRole("button", { name: /apply_discount/ }));
     await waitFor(() => expect(history.location.search).toContain("apply_discount"));
     expect(screen.getByRole("region", { name: "Function level" })).toBeTruthy();
+  });
+
+  it("names who hands a function on by name, which something else calls later (ADR-87)", async () => {
+    const callers = [7, 9].map((line) => edge("tests", "api/app.py", "reads", line, null)) as Edge[];
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { callers });
+    const level = await screen.findByRole("region", { name: "Function level" });
+    const handed = within(level).getByRole("region", { name: "Handed on by · 1" });
+    expect(within(handed).getByText("line 7")).toBeTruthy();
+    expect(within(level).getByRole("region", { name: "Called by · 0" })).toBeTruthy();
   });
 
   it("says a test is a test, and that no test was found yet, rather than that none is linked", async () => {

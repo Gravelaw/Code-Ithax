@@ -1,5 +1,5 @@
 import { createApiClient } from "@codeithax/api-client";
-import type { Entry } from "@codeithax/ui-core/views/Flows.tsx";
+import type { Entry, Flow } from "@codeithax/ui-core/views/Flows.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -22,7 +22,11 @@ const entry = (id: string, over: Partial<Entry> = {}): Entry => ({
 
 type Seen = { url: URL };
 
-function app(entries: Entry[], path = "/flows", opts: { truncated?: boolean } = {}) {
+function app(
+  entries: Entry[],
+  path = "/flows",
+  opts: { truncated?: boolean; edges?: Partial<Flow["edges"][number]>[] } = {},
+) {
   const seen: Seen[] = [];
   const workspaces = [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
   const fetch = (async (req: Request) => {
@@ -69,7 +73,9 @@ function app(entries: Entry[], path = "/flows", opts: { truncated?: boolean } = 
       return json(200, {
         root: e.id,
         depth,
-        flows: [{ entry: e, steps, edges: [], confirmed_steps: covered, confirmed: covered === steps.length }],
+        flows: [
+          { entry: e, steps, edges: opts.edges ?? [], confirmed_steps: covered, confirmed: covered === steps.length },
+        ],
         truncated: opts.truncated ?? false,
       });
     }
@@ -88,6 +94,21 @@ function app(entries: Entry[], path = "/flows", opts: { truncated?: boolean } = 
 afterEach(cleanup);
 
 describe("flows", () => {
+  it("marks a step whose function was handed on by name, not one that is called too (ADR-87)", async () => {
+    const [list, area, scale] = ["py:app/web.py:list_shapes", "py:app/shapes.py:area", "py:app/shapes.py:scale"];
+    app([entry(list)], `/flows?entry=${encodeURIComponent(list)}`, {
+      edges: [
+        { src: list, dst: area, passed: true },
+        { src: list, dst: scale, passed: true },
+        { src: area, dst: scale, passed: false },
+      ],
+    });
+    const steps = await screen.findByRole("list", { name: "Steps" });
+    expect(within(steps).getByRole("button", { name: /area .*Handed on by name/ })).toBeTruthy();
+    expect(within(steps).getAllByText("Handed on by name")).toHaveLength(1);
+    expect(screen.getByText(/given to another one, which calls it later/)).toBeTruthy();
+  });
+
   it("lists entry points by kind and folder, and traces the selected one a chosen number of calls deep (ADPT-02)", async () => {
     const user = userEvent.setup();
     const { seen, history } = app([

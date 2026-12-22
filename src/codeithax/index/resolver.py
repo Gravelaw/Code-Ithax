@@ -191,6 +191,9 @@ class SourceRoots:
         should be in, where Python would stop and find no such module."""
         own = self._own(path)
         base = own + "/" if own else ""
+        full = _dotted_path(target)
+        if any(full == m or full.startswith(m + ".") for m in self._full(path)):
+            return False  # imported by its path from the workspace: one file, whatever the own root has
         for root in self._above(target):
             if root and root != own:
                 below = target[len(root) + 1 :]
@@ -200,6 +203,12 @@ class SourceRoots:
                 ):
                     return True
         return False
+
+    def _full(self, path: str) -> set[str]:
+        """The modules and packages a file imports by their paths from the workspace."""
+        modules = {m for p in self._sources(path) for m in self._imports.get(p, ())}
+        files = {m: m.replace(".", "/") for m in modules}
+        return {m for m, f in files.items() if {f"{f}.py", f"{f}/__init__.py"} & self._paths}
 
     def _imports_name(self, path: str, name: str) -> bool:
         return any(name in self._names(p) for p in self._sources(path))

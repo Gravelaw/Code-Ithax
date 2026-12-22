@@ -2579,6 +2579,9 @@
           "observed": {
             "type": "boolean"
           },
+          "passed": {
+            "type": "boolean"
+          },
           "resolver": {
             "type": "string"
           },
@@ -2593,7 +2596,8 @@
           "resolver",
           "line",
           "disputed",
-          "observed"
+          "observed",
+          "passed"
         ],
         "type": "object"
       },

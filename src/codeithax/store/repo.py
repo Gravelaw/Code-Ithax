@@ -643,7 +643,7 @@ class Store:
     def _unresolve(self, c: sqlite3.Connection, where: str, params: tuple[Any, ...]) -> None:
         """Turn matching refs back into unresolved refs and drop the evidence they produced."""
         c.execute(f"DELETE FROM idx.edge_evidence WHERE ref_id IN (SELECT id FROM idx.refs WHERE {where})", params)
-        c.execute(f"UPDATE idx.refs SET dst=NULL, how=NULL WHERE {where}", params)
+        c.execute(f"UPDATE idx.refs SET dst=NULL, how=CASE WHEN hidden THEN 'hidden' END WHERE {where}", params)
 
     def _delete_file_facts(self, c: sqlite3.Connection, file_id: int, keep: set[int]) -> None:
         """Remove one file's symbols, refs and structural evidence.
@@ -868,8 +868,8 @@ class Store:
                 target = new_sids.get(r.local_target) if r.local_target else None
                 cur = c.execute(
                     """INSERT INTO idx.refs(file_id, src, name_sid, qualifier, kind, line, col, args, dst, how,
-                       lookup, nargs)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       lookup, nargs, hidden)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (
                         file_id,
                         src,
@@ -883,6 +883,7 @@ class Store:
                         "local" if target is not None else "hidden" if r.hidden else None,
                         r.lookup,
                         r.nargs,
+                        r.hidden,
                     ),
                 )
                 ref_at.setdefault((r.line, r.col), int(cur.lastrowid or 0))
@@ -2520,8 +2521,9 @@ class Store:
         nothing in the project uses: no active edge other than ``contains`` reaches them, they override
         nothing (an ``overrides`` edge, or a member of the same name in a class theirs inherits from, at
         any depth: a call through the base may run them), no unresolved reference has their name
-        (``x.run()`` on a value of unknown type may be theirs), and for C++ no other symbol of the same
-        qualified name (its declaration) is reached either (STATS-07, ADR-44). By path and line."""
+        (``x.run()`` or ``call(x.run)`` on a value of unknown type may be theirs), and for C++ no other
+        symbol of the same qualified name (its declaration) is reached either (STATS-07, ADR-44). By path
+        and line."""
         rows = self._read(
             self._SYMBOL_SELECT
             + f""" WHERE sy.kind IN {_CALLABLE} AND sy.is_test = 0 AND f.is_test_file = 0 AND f.is_generated = 0
@@ -2541,7 +2543,7 @@ class Store:
                        SELECT 1 FROM base CROSS JOIN idx.symbols m INDEXED BY symbols_parent
                        ON m.parent_sid = base.sid WHERE m.name_sid = sy.name_sid))
                    AND NOT EXISTS (SELECT 1 FROM idx.refs r WHERE r.name_sid = sy.name_sid AND r.dst IS NULL
-                                   AND r.how IS NOT 'hidden')
+                                   AND (r.how IS NOT 'hidden' OR r.qualifier IS NOT NULL))
                    AND NOT (f.lang = 'cpp' AND EXISTS (
                        SELECT 1 FROM idx.symbols o JOIN idx.edges e ON e.dst = o.sid
                        WHERE o.qualname_sid = sy.qualname_sid AND o.sid <> sy.sid

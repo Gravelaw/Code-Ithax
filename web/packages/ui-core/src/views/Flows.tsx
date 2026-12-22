@@ -47,6 +47,13 @@ export function kindWords(byKind: Record<string, number> | undefined): string {
 export const entryKey = (e: Entry) =>
   `${e.id}|${e.declared_at ? `${e.declared_at.path}:${e.declared_at.line}` : ""}|${e.detail ?? ""}`;
 
+/** The steps a flow reaches only because their function was handed on by name (`call(services.list_tests)`):
+ * what receives it calls it later (ADR-87). */
+export function handedOn(flow: Flow): Set<string> {
+  const called = new Set(flow.edges.filter((e) => !e.passed).map((e) => e.dst));
+  return new Set(flow.edges.filter((e) => e.passed && !called.has(e.dst)).map((e) => e.dst));
+}
+
 /** The flow from one entry point, a few calls deep, each step marked when a test's coverage ran it. */
 export function FlowView({
   ws,
@@ -69,6 +76,7 @@ export function FlowView({
       must((await api.GET("/api/v1/ws/{ws}/flows/trace", { params: { path: { ws }, query: { entry, depth } } })).data),
   });
   const flow = trace.data?.flows[0];
+  const passed = flow ? handedOn(flow) : new Set<string>();
   return (
     <section aria-label="Flow">
       <label className="cx-field-label">
@@ -107,6 +115,7 @@ export function FlowView({
           </p>
           <p className="cx-faint">
             Click a step to find its file in Files; double-click it to open it in the Explorer.
+            {passed.size > 0 && " “Handed on by name”: the function is given to another one, which calls it later."}
           </p>
           <ol className="cx-rel-list" aria-label="Steps">
             {flow.steps.map((s) => (
@@ -126,6 +135,8 @@ export function FlowView({
                 >
                   <span className="cx-kind-tag">{s.kind}</span> <span className="cx-mono">{s.name}</span>{" "}
                   <span className="cx-faint">{s.path}</span>{" "}
+                  {passed.has(s.id) && <span className="cx-tag">Handed on by name</span>}
+                  {passed.has(s.id) && " "}
                   {s.covered ? (
                     <span className="cx-tag">Run by a test</span>
                   ) : (
@@ -175,6 +186,7 @@ export function SymbolFlows({ ws, id }: { ws: string; id: string }) {
       <ul className="cx-rel-list" aria-label="Flows">
         {flows.map((f) => {
           const calls = f.steps.length - 1;
+          const [one, many] = f.edges.some((e) => e.passed) ? ["step", "steps"] : ["call", "calls"];
           // One symbol can be several entry points (two routes on one view): the detail tells them apart.
           return (
             <li key={entryKey(f.entry)}>
@@ -188,7 +200,7 @@ export function SymbolFlows({ ws, id }: { ws: string; id: string }) {
                 <span className="cx-mono">{f.entry.name}</span>{" "}
                 <span className="cx-faint">
                   {f.entry.detail ? `${f.entry.detail} · ` : ""}
-                  {calls === 0 ? "is the entry point" : `${calls} ${calls === 1 ? "call" : "calls"} away`}
+                  {calls === 0 ? "is the entry point" : `${calls} ${calls === 1 ? one : many} away`}
                   {f.confirmed ? " · run by a test" : ""}
                 </span>
               </button>

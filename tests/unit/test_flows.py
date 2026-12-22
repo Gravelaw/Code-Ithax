@@ -3,6 +3,7 @@ and flows walked from an entry point or through a symbol, with coverage confirma
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -11,7 +12,9 @@ import httpx
 import pytest
 
 from codeithax.core.errors import CodeIthaxError
+from codeithax.core.models import EdgeKind
 from codeithax.index.indexer import index_workspace
+from codeithax.index.upgrade import upgrade_calls
 from codeithax.lang.cpp.adapter import CppAdapter
 from codeithax.lang.javascript.adapter import JavaScriptAdapter
 from codeithax.lang.python.adapter import PythonAdapter
@@ -376,5 +379,135 @@ def test_test_fixtures_come_after_the_project_entry_points_and_kinds_are_counted
         assert [e["path"] for e in out["entries"]] == ["b/tool.py", "a/fixtures/demo.py", "tests/test_x.py"]
         assert out["by_kind"] == {"main": 2, "test": 1} and out["total"] == 3
         assert services.entry_points(wid, kind="test")["by_kind"] == {"test": 1}
+    finally:
+        services.close()
+
+
+PASSED = {
+    "app/__init__.py": "",
+    "app/service.py": (
+        "LIMIT = 3\n\n\nclass Service:\n    def items(self, n):\n        return self.load()\n\n"
+        "    def load(self):\n        return LIMIT\n"
+    ),
+    "app/api.py": (
+        "from fastapi import FastAPI\nfrom app.service import LIMIT, Service\n\n\n"
+        "def call(fn, *args):\n    return fn(*args)\n\n\n"
+        "def create(service: Service):\n    app = FastAPI()\n\n"
+        '    @app.get("/items")\n    def items():\n        return call(service.items, LIMIT)\n\n'
+        "    return app\n"
+    ),
+}
+
+
+def _open(tmp_path: Path, files: dict[str, str]) -> tuple[Services, str]:
+    for rel, text in files.items():
+        (tmp_path / "p" / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "p" / rel).write_text(text)
+    services = Services(workers=1)
+    wid = str(services.open_workspace(tmp_path / "p")["id"])
+    ws = services.workspaces.get(wid)
+    index_workspace(ws.root, ws.store)
+    return services, wid
+
+
+def test_a_flow_goes_on_through_a_function_handed_on_by_name(tmp_path: Path) -> None:
+    services, wid = _open(tmp_path, PASSED)
+    try:
+        ws = services.workspaces.get(wid)
+        entry = "py:app/api.py:create.items"
+        steps = [_short(s["id"]) for s in services.trace_flow(wid, entry_id=entry)["flows"][0]["steps"]]
+        assert steps == ["app/api.py:create.items", "app/api.py:call"]  # what `service` is, only Jedi can say
+        upgrade_calls(ws.root, ws.store, threading.Lock())
+        flow = services.trace_flow(wid, entry_id=entry)["flows"][0]
+        assert {(_short(e["dst"]), e["passed"]) for e in flow["edges"]} == {
+            ("app/api.py:call", False),
+            ("app/service.py:Service.items", True),
+            ("app/service.py:Service.load", False),
+        }  # LIMIT is handed on too, and is no step: it runs nothing
+        back = services.trace_flow(wid, symbol_id="py:app/service.py:Service.load")["flows"]
+        assert [(f["entry"]["id"], [e["passed"] for e in f["edges"]]) for f in back] == [(entry, [True, False])]
+        assert services.trace_flow(wid, symbol_id="py:app/service.py:LIMIT")["flows"] == []
+        # The target goes away and comes back: what was only ever Jedi's to say is not guessed by its name.
+        service = ws.root / "app/service.py"
+        service.write_text(PASSED["app/service.py"].replace("def items", "def things"))
+        index_workspace(ws.root, ws.store)
+        service.write_text(PASSED["app/service.py"])
+        index_workspace(ws.root, ws.store)
+        assert not [e for e in ws.store.edge_snapshot() if e[0] == entry and e[1].endswith("Service.items")]
+    finally:
+        services.close()
+
+
+def test_a_function_both_called_and_handed_on_is_one_call(tmp_path: Path) -> None:
+    code = "def work():\n    pass\n\n\ndef run(fn):\n    fn()\n\n\ndef go():\n    run(work)\n    work()\n\n\n"
+    services, wid = _open(tmp_path, {"m.py": code + "if __name__ == '__main__':\n    go()\n"})
+    try:
+        edges = services.trace_flow(wid, entry_id="py:m.py:<module>")["flows"][0]["edges"]
+        assert [(_short(e["src"]), _short(e["dst"]), e["passed"]) for e in edges] == [
+            ("m.py:<module>", "m.py:go", False),
+            ("m.py:go", "m.py:run", False),
+            ("m.py:go", "m.py:work", False),
+        ]
+    finally:
+        services.close()
+
+
+def test_what_a_call_is_handed_through_a_local_name_is_a_read() -> None:
+    src = b"""class C:
+    def start(self, box, name):
+        def nested(): pass
+        run(self.stop, key=nested)
+        run(box.fill, name, [box.lid], self.size)
+        run(lambda nested: call(nested))
+        box.empty
+    def stop(self): pass
+"""
+    refs = PythonAdapter().extract("m.py", src).references
+    assert [(r.qualifier, r.name, r.local_target, r.hidden) for r in refs if r.kind == EdgeKind.READS] == [
+        ("self", "stop", "C.stop", False),
+        (None, "nested", "C.start.nested", False),
+        ("box", "fill", None, True),  # what box is, only the precise tier can say
+        ("self", "size", None, True),
+    ]
+
+
+def test_argparse_subcommands_are_commands() -> None:
+    src = b"""import argparse
+from tool.build import build
+def index(args): pass
+def main():
+    p = argparse.ArgumentParser()
+    p.set_defaults(func=index)
+    sub = p.add_subparsers()
+    s = sub.add_parser("index", help="x")
+    s.set_defaults(func=index, level=LEVEL)
+    s = sub.add_parser("build")
+    s.set_defaults(handler=build)
+    sub.add_parser("clean").set_defaults(fn=tool.clean)
+    s = other()
+    s.set_defaults(func=index)
+"""
+    assert [
+        (e.kind, e.framework, e.detail, e.line, e.ref_col) for e in PythonAdapter().extract("m.py", src).entries
+    ] == [
+        ("cli", "argparse", "index", 9, 24),
+        ("cli", "argparse", "build", 11, 27),
+        ("cli", "argparse", "clean", 12, 44),
+    ]
+    assert PythonAdapter().extract("m.py", src.replace(b"import argparse", b"import other")).entries == []
+
+
+def test_an_argparse_command_is_listed_and_its_flow_starts_at_its_function(tmp_path: Path) -> None:
+    cli = (
+        "import argparse\nfrom tool.build import build\n\n\ndef main():\n    sub = argparse.ArgumentParser()"
+        '.add_subparsers()\n    b = sub.add_parser("build")\n    b.set_defaults(func=build)\n'
+    )
+    code = "def build(args):\n    compile_all()\n\n\ndef compile_all():\n    pass\n"
+    services, wid = _open(tmp_path, {"tool/__init__.py": "", "tool/cli.py": cli, "tool/build.py": code})
+    try:
+        found = services.entry_points(wid, "cli")["entries"]
+        assert [(e["name"], e["detail"], e["declared_at"]["line"]) for e in found] == [("build", "build", 8)]
+        flow = services.trace_flow(wid, entry_id="py:tool/build.py:build")["flows"][0]
+        assert [_short(s["id"]) for s in flow["steps"]] == ["tool/build.py:build", "tool/build.py:compile_all"]
     finally:
         services.close()

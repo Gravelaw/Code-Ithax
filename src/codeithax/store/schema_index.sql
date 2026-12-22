@@ -126,7 +126,8 @@ CREATE TABLE IF NOT EXISTS refs (
                                                  -- external: names an import whose target is not indexed;
                                                  -- hidden: a local binding hides the name (no name guess)
   lookup TEXT,                                   -- C++ calls the file left: scopes to look in (JSON)
-  nargs INTEGER                                  -- and their argument count
+  nargs INTEGER,                                 -- and their argument count
+  hidden INTEGER NOT NULL DEFAULT 0              -- how goes back to 'hidden', not NULL, when dst is lost
 );
 CREATE INDEX IF NOT EXISTS refs_name ON refs(name_sid);
 CREATE INDEX IF NOT EXISTS refs_dst ON refs(dst);
