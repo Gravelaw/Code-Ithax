@@ -100,21 +100,20 @@ def test_an_installed_copy_never_answers_for_the_workspace_but_the_standard_libr
     assert checked == {1, 2}  # json was looked up, and is the standard library's
 
 
-def test_source_roots_leave_out_a_name_two_projects_share() -> None:
+def test_source_roots_ask_twice_only_where_their_order_may_matter() -> None:
     from codeithax.index.resolver import SourceRoots
 
     paths = ["src/app/__init__.py", "src/app/m.py", "one/calc/__init__.py", "two/calc/__init__.py", "scripts/json.py"]
-    paths += ["lib/tool.py", "top/__init__.py", "one/main.py", "top/n.py", "top/far.py"]
-    calc = {p: {"os", "calc"} for p in ("scripts/json.py", "top/__init__.py", "one/main.py", "two/calc/__init__.py")}
-    roots = SourceRoots(paths, {**calc, "top/n.py": {"app"}, "top/far.py": {"tool"}, "lib/tool.py": {"calc"}})
-    assert roots.of("scripts/json.py") == ("lib", "src")  # a plain folder is no root
-    assert roots.of("top/__init__.py") == ("lib", "src")  # the workspace itself is on the path anyway
-    assert roots.of("two/calc/__init__.py") == ("two", "lib", "src")  # its own calc, never one's
-    assert roots.of("one/main.py") == ("one", "lib", "src")  # a script beside the package it imports
-    assert roots.of("top/n.py") == ("lib", "one", "src", "two")  # no way to calc: no guess to make
-    assert roots.of("top/far.py") == ("lib", "src")  # to calc by way of tool
-    same = SourceRoots(["calc/calc/__init__.py", "tests/t.py"], {"tests/t.py": {"calc"}})
-    assert same.of("tests/t.py") == ("calc",)  # the project's folder, named as its package, is no module
+    paths += ["lib/tool.py", "top/__init__.py", "one/main.py", "top/n.py", "top/far.py", "top/rel.py"]
+    imports = {"top/__init__.py": {"os", "calc"}, "top/n.py": {"app", "os"}, "top/far.py": {"tool"}}
+    roots = SourceRoots(paths, {**imports, "lib/tool.py": {"calc"}, "top/rel.py": {"one.calc"}})
+    assert roots.of("scripts/json.py") == ("lib", "one", "src", "two")  # a plain folder is no root
+    assert roots.of("two/calc/__init__.py") == ("two", "lib", "one", "src")  # its own first
+    assert roots.of("one/main.py") == ("one", "lib", "src", "two")  # a script beside a package: its folder
+    assert roots.turned("one/main.py") == ("", "two", "src", "lib", "one")
+    assert roots.doubtful("top/__init__.py") and roots.doubtful("top/far.py")  # to calc, directly or by tool
+    assert not roots.doubtful("top/n.py")  # app and the standard library have one answer
+    assert roots.shared("one/calc/__init__.py") and not roots.shared("src/app/m.py")
 
 
 @pytest.mark.parametrize(
@@ -146,9 +145,16 @@ def test_a_shared_name_never_confirms_a_call_to_the_wrong_project(
             "def cart():\n    return Cart()\n",
             "tests/test_m.py": "def test_pay(cart):\n    cart.total()\n",
         },
-        {"tests/test_m.py": 'def test_pay(cart):\n    """\n    :type cart: calc.a.Cart\n    """\n    cart.total()\n'},
+        *(
+            {
+                "one/tool.py": "",
+                "tests/test_m.py": f'{line}def test_pay(cart):\n    """\n    :type cart: calc.a.Cart\n    """\n'
+                "    cart.total()\n",
+            }
+            for line in ("", "from one import tool\n", "import one.tool\n")  # an unrelated import settles nothing
+        ),
     ],
-    ids=["fixture", "docstring"],
+    ids=["fixture", "docstring", "docstring-from", "docstring-import"],
 )
 @pytest.mark.parametrize("projects", [("one", "two"), ("one",)])
 def test_a_shared_name_reached_without_an_import_is_not_guessed(
@@ -215,37 +221,87 @@ def test_a_project_named_as_its_package_follows_its_imports(tmp_path: Path, stor
     assert not [d for s, d, k, c in store.edge_snapshot() if k == "calls" and s.endswith(":pay") and c == "high"]
 
 
-def test_a_project_folder_shares_its_name_with_another_projects_package() -> None:
-    from codeithax.index.resolver import SourceRoots
-
-    paths = [
-        "api/app/__init__.py",
-        "api/app/x.py",
-        "backend/api/__init__.py",
-        "backend/api/app/__init__.py",
-        "top/m.py",
-    ]
-    assert "backend" not in SourceRoots(paths, {"top/m.py": {"api.app.x"}}).of("top/m.py")
+def test_a_project_folder_shares_its_name_with_another_projects_package(tmp_path: Path, store: Store) -> None:
+    files = {f"{r}/__init__.py": "" for r in ("api/app", "backend/api", "backend/api/app", "top")}
+    files |= {"api/app/x.py": SHOP, "backend/api/app/x.py": SHOP}
+    root = _write(tmp_path / "p", {**files, "top/m.py": PAY.replace("shopx.a", "api.app.x")})
+    index_workspace(root, store)
+    upgrade_calls(root, store, threading.Lock())
+    high = {d for s, d, k, c in store.edge_snapshot() if k == "calls" and s.endswith(":pay") and c == "high"}
+    assert not any("backend/" in d for d in high)  # top/ and api/ are the workspace's own
 
 
-def test_a_folder_of_the_workspace_answers_before_a_nested_project_of_its_name(tmp_path: Path, store: Store) -> None:
+def test_a_nested_project_never_answers_for_a_folder_of_the_workspace(tmp_path: Path, store: Store) -> None:
     user = "from calc.a import price\n\n\ndef pay():\n    price(1)\n"
     files = {"one/calc/__init__.py": "", "one/calc/a.py": SHOP, "calc/a.py": SHOP}
     root = _write(tmp_path / "p", {**files, "top/__init__.py": "", "top/m.py": user})
     index_workspace(root, store)
     upgrade_calls(root, store, threading.Lock())
     high = {d for s, d, k, c in store.edge_snapshot() if k == "calls" and s.endswith(":pay") and c == "high"}
-    assert high == {"py:calc/a.py:price"}
+    assert high == set()  # Jedi passes over the plain folder calc/ for the package in one/, in either order
 
 
-def test_a_relative_import_leads_only_to_its_own_package() -> None:
+THING = "class Thing:\n    def run(self):\n        return 1\n"
+
+
+@pytest.mark.parametrize(
+    ("user", "module", "extra", "files"),
+    [
+        # The test's own helpers share the name `tests` with a folder of the source root.
+        ("tests/test_a.py", "shop.x", "from tests.h import *", {"src/tests/test_q.py": "", "tests/h.py": ""}),
+        # A plain folder beside a package of its name.
+        ("tests/test_a.py", "utils.x", "", {"src/utils/__init__.py": "", "utils/gen.py": ""}),
+        # Names of the standard library, which comes first.
+        ("tests/test_a.py", "shop.x", "import platform", {"src/platform/__init__.py": "", "platform/gen.py": ""}),
+        (
+            "tests/test_a.py",
+            "shop.x",
+            "import types",
+            {"src/types.py": "", "two/types.py": "", "two/k/__init__.py": ""},
+        ),
+        # A script of the workspace, and one of a project, with helpers in folders of one name.
+        ("scripts/run.py", "shop.x", "import scripts.h", {"src/scripts/s.py": "", "scripts/h.py": ""}),
+        # A project's test imports its own tests package, and another project that has one too.
+        (
+            "two/tests/t.py",
+            "shop.x",
+            "from tests.h import h",
+            {"src/tests/__init__.py": "", "two/tests/__init__.py": "", "two/tests/h.py": "def h():\n    pass\n"},
+        ),
+    ],
+)
+def test_a_name_two_roots_share_costs_a_file_none_of_its_other_calls(
+    tmp_path: Path, store: Store, user: str, module: str, extra: str, files: dict[str, str]
+) -> None:
+    code = f"{extra}\nfrom {module} import Thing\n\n\ndef pay():\n    t = Thing()\n    t.run()\n"
+    thing = f"src/{module.replace('.', '/')}.py"
+    root = _write(tmp_path / "p", {"src/shop/__init__.py": "", thing: THING, user: code, **files})
+    index_workspace(root, store)
+    assert upgrade_calls(root, store, threading.Lock()).disputed == 0
+    got = {(d.split(":")[2], c) for s, d, k, c in store.edge_snapshot() if k == "calls" and s.endswith(":pay")}
+    assert {("Thing", "high"), ("Thing.run", "high")} <= got
+
+
+def test_two_different_answers_are_neither_confirmed_nor_disputed() -> None:
     from codeithax.index.resolver import SourceRoots
+    from codeithax.index.upgrade import _agreed
+    from codeithax.precise.jedi_upgrade import Target
 
-    paths = [f"{p}/__init__.py" for p in ("backend/app", "backend/tests", "common/shared", "common/tests")]
-    imports = {"backend/app/m.py": {"backend.app", "shared.s"}, "backend/tests/t.py": {"tests"}}
-    roots = SourceRoots([*paths, "backend/app/m.py", "backend/tests/t.py", "common/shared/s.py"], imports)
-    assert roots.of("backend/app/m.py") == ("backend", "common")  # app and shared, never backend's tests
-    assert roots.of("backend/tests/t.py") == ("backend",)
+    roots = SourceRoots(["one/calc/__init__.py", "two/calc/__init__.py", "top/m.py"], {})
+    one, two = (Target(1, f"{r}/calc/__init__.py", 1, "f") for r in ("one", "two"))
+    alone, plain = Target(2, "one/calc/__init__.py", 1, "g"), Target(4, "top/m.py", 1, "h")
+    first, second = ([one, alone, plain], {1, 2, 3, 4}), ([two], {1, 3})
+    assert _agreed(roots, "top/m.py", first, second, {1, 2, 3}) == ([plain, alone], {2, 3, 4})
+
+
+def test_a_file_finds_its_own_projects_module_before_anothers_of_the_same_name(tmp_path: Path, store: Store) -> None:
+    helper = "def h():\n    return 1\n"
+    files = {f"{r}/tests/{f}": s for r in ("one", "two") for f, s in (("__init__.py", ""), ("h.py", helper))}
+    root = _write(tmp_path / "p", {**files, "two/tests/t.py": "from tests.h import h\n\n\ndef pay():\n    h()\n"})
+    index_workspace(root, store)
+    upgrade_calls(root, store, threading.Lock())
+    got = {(d, c) for s, d, k, c in store.edge_snapshot() if k == "calls" and s.endswith(":pay")}
+    assert got == {("py:two/tests/h.py:h", "high")}
 
 
 @pytest.mark.parametrize(

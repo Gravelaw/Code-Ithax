@@ -69,107 +69,134 @@ def _top(path: str, root: str) -> str:
     return path[len(root) + 1 if root else 0 :].split("/")[0].removesuffix(".pyi").removesuffix(".py")
 
 
+def _dotted_path(path: str) -> str:
+    """``calc.a`` for calc/a.py, ``calc`` for calc/__init__.py."""
+    return path.removesuffix(".pyi").removesuffix(".py").removesuffix("/__init__").replace("/", ".")
+
+
 class SourceRoots:
     """The folders Python would import a workspace's own modules from, besides the workspace itself
     (``src`` of a src layout, a nested project's folder), for Jedi's import path. ``of(path)`` lists the
-    file's own root first, then every root that cannot answer wrongly for it: a name two roots share (each
-    project's ``tests``) is ambiguous, and only a file under one of them can say which it means (as
-    ``ModuleIndex`` never guesses between two modules of one name). So a root with such a name is left out
-    for the files whose imports lead to the name, their own or those of a module they import, since Jedi
-    follows imports with the one path it is given. ``imports``: path -> the modules it imports, dotted, a relative
-    import's counted from the workspace (``Store.imported_modules``)."""
+    file's own root first, then the others.
+
+    A name two roots offer (each project's ``tests``) has as many answers as there are orders of the roots,
+    and nothing in the workspace says which order is right. So a file that may meet such a name is asked
+    about twice, in ``of`` and in the opposite order (``turned``): an answer that depends on the order is a
+    pick between projects, as ``ModuleIndex`` never makes one, and is not taken (``settle``). ``imports``: path ->
+    the modules it imports, dotted, a relative import's counted from the workspace (``Store.imported_modules``)."""
 
     def __init__(self, paths: Collection[str], imports: Mapping[str, Collection[str]]) -> None:
         self._packages = _packages(paths)
         self._roots = {r for p in paths if (r := _source_root(p, self._packages))}
+        self._paths = set(paths)
+        self._imports = imports
         # Any file or folder below a root can be imported by the name it has there, a script or a folder with
-        # no __init__.py too. name -> the roots ("" the workspace) it can be imported from.
-        self._from: dict[str, set[str]] = {}
-        offers = {
-            p: [
-                (_top(p, r), r)
-                for r in ["", *(p[:i] for i, c in enumerate(p) if c == "/")]
-                if not r or r in self._roots
-            ]
-            for p in paths
-        }
-        for names in offers.values():
-            for name, root in names:
-                self._from.setdefault(name, set()).add(root)
-        self._shared: dict[str, set[str]] = {r: set() for r in sorted(self._roots)}
-        for name, roots in self._from.items():
-            # calc/ of calc/calc/ is a project's folder: Python takes the package in it before the plain folder
-            claims = roots - {""} if name in roots else roots
-            for root in claims - {""} if len(claims) > 1 else ():
-                self._shared[root].add(name)
-        self._modules = {p: set(modules) for p, modules in imports.items()}
-        self._imports = {p: self._names(p, modules) for p, modules in imports.items()}
-        self._leads: dict[str, set[str]] = {}  # top-level name -> the names its files import, under any root
-        self._behind: dict[str, set[str]] = {}  # top-level name -> the modules its files import, in full
-        for path, names in offers.items():
-            for name, _ in names:
-                self._leads.setdefault(name, set()).update(self._imports.get(path, ()))
-                self._behind.setdefault(name, set()).update(self._modules.get(path, ()))
+        # no __init__.py too: name -> the roots ("" the workspace) that offer it, and the names its files import.
+        offered: dict[str, set[str]] = {}
+        self._leads: dict[str, set[str]] = {}
+        for p in paths:
+            for root in self._above(p):
+                name = _top(p, root)
+                offered.setdefault(name, set()).add(root)
+                self._leads.setdefault(name, set()).update(self._names(p))
+        self._shared = {name for name, roots in offered.items() if len(roots) > 1}
 
-    def _names(self, path: str, modules: Collection[str]) -> set[str]:
-        """The top-level names of the modules a file imports, as its own root sees them: ``from . import a`` in
-        ``backend/app/m.py`` is stored as ``backend.app`` and imports ``app``. In ``calc/calc/b.py``, ``calc.a``
-        may be either the package's ``a`` or that same reading of a relative import: both names count."""
-        own = self._own(path)
-        names = {m.split(".")[0] for m in modules}
-        if not own:
-            return names
-        prefix, head = own.replace("/", ".") + ".", own.split("/")[0]
-        inside = {m.removeprefix(prefix).split(".")[0] for m in modules if m.startswith(prefix)}
-        plain = {m.split(".")[0] for m in modules if not m.startswith(prefix)}
-        return inside | (names if own in self._from.get(head, ()) else plain)
+    def _above(self, path: str) -> list[str]:
+        """The roots a file lies in, the workspace first."""
+        return ["", *(path[:i] for i, c in enumerate(path) if c == "/" and path[:i] in self._roots)]
 
-    def _own(self, path: str) -> str | None:
-        """The file's source root; for a script in no package, the nearest root it lies in (the folder of
-        ``one/main.py`` beside ``one/calc/``), as Python puts a script's folder on its path."""
+    def _names(self, path: str) -> set[str]:
+        """The top-level names a file's imports may mean: ``from . import a`` in ``backend/app/m.py`` is stored
+        as ``backend.app`` and means ``app`` of ``backend``, so a module's name below each root counts too."""
+        modules = self._imports.get(path, ())
+        prefixes = [r.replace("/", ".") + "." if r else "" for r in self._above(path)]
+        return {m.removeprefix(p).split(".")[0] for m in modules for p in prefixes if m.startswith(p)}
+
+    def _own(self, path: str) -> str:
+        """The file's source root ("" the workspace); for a script in no package, the nearest root it lies in
+        (the folder of ``one/main.py`` beside ``one/calc/``), as Python puts a script's folder on its path."""
         root = _source_root(path, self._packages)
-        folder = path
-        while root is None and "/" in folder:
-            folder = folder.rsplit("/", 1)[0]
-            root = folder if folder in self._roots else None
-        return root
+        return self._above(path)[-1] if root is None else root
 
-    def _sources(self, path: str) -> list[str]:
+    @staticmethod
+    def _sources(path: str) -> list[str]:
         """The files whose imports decide what Jedi meets in a file: itself, and the ``conftest.py`` files over
         it, whose fixtures a test's parameters come from."""
         return [path, *(f"{path[:i]}conftest.py" for i in [0, *(i + 1 for i, c in enumerate(path) if c == "/")])]
 
-    def _used(self, path: str) -> set[str]:
-        """The top-level names a file's imports lead to."""
-        ahead = [n for p in self._sources(path) for n in self._imports.get(p, ())]
-        used: set[str] = set()
-        while ahead:
-            name = ahead.pop()
-            if name not in used:
-                used.add(name)
-                ahead.extend(self._leads.get(name, ()))
-        return used
-
     def of(self, path: str) -> tuple[str, ...]:
-        own, used = self._own(path), self._used(path)
-        others = [r for r, shared in self._shared.items() if r != own and not shared & used]
+        own = self._own(path)
+        others = [r for r in sorted(self._roots) if r != own]
         return (own, *others) if own else tuple(others)
 
-    def guessed(self, path: str, target: str) -> bool:
-        """Whether Jedi's answer ``target`` for a file may be a pick between projects: it lies in a root on the
-        file's path under a name another root shares, though no import leads there (a type a docstring names).
-        An import by the path from the workspace (``from one.calc.a import x``) names one file: no pick."""
+    def turned(self, path: str) -> tuple[str, ...]:
+        """The roots of ``of`` and the workspace, the other way round."""
+        return ("", *reversed(self.of(path)))
+
+    def doubtful(self, path: str) -> bool:
+        """Whether a file's imports lead to a name two roots offer, directly or through modules they import."""
+        ahead = [n for p in self._sources(path) for n in self._names(p)]
+        seen: set[str] = set()
+        while ahead:
+            name = ahead.pop()
+            if name in self._shared:
+                return True
+            if name not in seen:
+                seen.add(name)
+                ahead.extend(self._leads.get(name, ()))
+        return False
+
+    def shared(self, target: str) -> bool:
+        """Whether a file has, in a root it lies in, a name another root offers too."""
+        return any(_top(target, root) in self._shared for root in self._above(target))
+
+    def settle(self, path: str, answers: tuple[str | None, str | None]) -> int | None:
+        """Which of the files answered for one site in the two orders stands (0 or 1), None for neither. The
+        only answer stands: no other root has the module. Of two different ones, the file's own project
+        decides when an import of it, or of a module of its own it leads to, names just one of them."""
+        first, second = answers
+        if first == second or first is None or second is None:
+            stands = 1 if first is None else 0
+            only = answers[stands]
+            return None if only is not None and self._outranked(path, only) else stands
+        named = [self._named(path, first), self._named(path, second)]
+        return named.index(True) if named.count(True) == 1 else None
+
+    def _outranked(self, path: str, target: str) -> bool:
+        """Whether a file's own root holds, and the file imports, a module with the name that ``target`` has in
+        another root: a plain folder (``calc/a.py``), which Jedi passes over for a package in any order."""
         own = self._own(path)
-        if own and self._own(target) == own:
+        base = own + "/" if own else ""
+        for root in self._above(target):
+            if root and root != own:
+                mine = base + target[len(root) + 1 :]
+                if mine in self._paths and self._named(path, mine):
+                    return True
+        return False
+
+    def _named(self, path: str, target: str) -> bool:
+        """Whether ``target`` is in a file's own root and imported there, by the file or by a module of that root
+        it leads to: Python looks in the file's own project first."""
+        own = self._own(path)
+        base = own + "/" if own else ""
+        if not target.startswith(base):
             return False
-        if not any(
-            r != own and target.startswith(r + "/") and _top(target, r) in self._shared[r] for r in self.of(path)
-        ):
-            return False
-        named = target.removesuffix(".pyi").removesuffix(".py").removesuffix("/__init__").replace("/", ".")
-        modules: set[str] = set().union(*(self._modules.get(p, ()) for p in self._sources(path)))
-        modules.update(*(self._behind.get(n, ()) for n in self._used(path)))
-        return not any(named == m or named.startswith(m + ".") for m in modules)
+        module = _dotted_path(target[len(base) :])
+        ahead, seen = self._sources(path), set[str]()
+        while ahead:
+            at = ahead.pop()
+            if at in seen:
+                continue
+            seen.add(at)
+            for m in self._imports.get(at, ()):
+                name = m.removeprefix(base.replace("/", "."))
+                file = base + name.replace(".", "/")
+                files = [f for f in (f"{file}.py", f"{file}/__init__.py") if f in self._paths]
+                # A package stands for its modules; a plain folder (`from one import tool`) for none of them.
+                if module == name or (files and module.startswith(name + ".")):
+                    return True
+                ahead.extend(files)
+        return False
 
 
 class ModuleIndex:

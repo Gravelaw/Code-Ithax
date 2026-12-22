@@ -16,7 +16,7 @@ from codeithax.core.logging import get_logger
 from codeithax.core.models import Confidence, EdgeKind, Resolver
 from codeithax.index.resolver import SourceRoots
 from codeithax.precise import lsp
-from codeithax.precise.jedi_upgrade import CallSite
+from codeithax.precise.jedi_upgrade import CallSite, Target
 from codeithax.precise.jedi_worker import JediProcess
 from codeithax.precise.scip_index import Definitions, ScipError, Site, read_index, resolve
 from codeithax.precise.scip_run import INDEXERS, ScipRun
@@ -69,6 +69,30 @@ def upgrade_calls(
     return report
 
 
+def _agreed(
+    roots: SourceRoots,
+    path: str,
+    first: tuple[list[Target], set[int]],
+    second: tuple[list[Target], set[int]],
+    asked: set[int],
+) -> tuple[list[Target], set[int]]:
+    """The answers for a file that hold whichever order its import roots are in. Of the ``asked`` sites, one
+    whose two answers differ is neither confirmed nor checked, so its edges keep their state."""
+    one, two = ({t.ref_id: t for t in found} for found, _ in (first, second))
+    checked = (first[1] - asked) | (first[1] & second[1])
+    out = [t for t in first[0] if t.ref_id not in asked]
+    for ref in sorted(asked & (one.keys() | two.keys())):
+        a, b = one.get(ref), two.get(ref)
+        stands = roots.settle(path, (a.path if a else None, b.path if b else None))
+        answer = None if stands is None else (a, b)[stands]
+        if answer is None:
+            checked.discard(ref)
+        else:
+            out.append(answer)
+            checked.add(ref)
+    return out, checked
+
+
 def _check_files(
     root: Path,
     store: Store,
@@ -98,6 +122,7 @@ def _check_files(
         if hashlib.blake2b(data, digest_size=16).digest() != content_hash:
             continue  # changed since it was indexed; the next index pass asks again
         calls = [CallSite(r, line, col, name, kind == EdgeKind.READS) for r, line, col, name, kind in refs]
+        at = {c.ref_id: i for i, c in enumerate(calls)}
         answer = resolver.resolve(path, data, calls, roots.of(path))
         if answer is None:  # not checked: its edges keep their state
             if resolver.refused:
@@ -106,8 +131,14 @@ def _check_files(
             report.skipped += 1
             continue
         found, checked = answer
-        guesses = {t.ref_id for t in found if roots.guessed(path, t.path)}  # neither confirmed nor disputed
-        found, checked = [t for t in found if t.ref_id not in guesses], checked - guesses
+        # Where the order of the roots may matter, the other order is asked too (SourceRoots).
+        ask = calls if roots.doubtful(path) else [calls[at[t.ref_id]] for t in found if roots.shared(t.path)]
+        if ask:
+            again = resolver.resolve(path, data, ask, roots.turned(path))
+            if again is None:
+                report.skipped += 1
+                continue
+            found, checked = _agreed(roots, path, answer, again, {c.ref_id for c in ask})
         with lock:
             done, disputed = store.apply_precise(
                 path, content_hash, [(t.ref_id, t.path, t.line, t.name) for t in found], checked

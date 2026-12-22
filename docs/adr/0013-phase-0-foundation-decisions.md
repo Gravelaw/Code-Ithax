@@ -3234,13 +3234,18 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   was not found, or was found in an installed copy, so correct calls were never confirmed and method calls
   were disputed, which hides them. Each file is now sent with its import roots: its own source root (the
   folder above its top package, or the nearest one a script lies in), then the workspace's other source
-  roots. A root with a top-level name that another root has too is left out for files whose imports (or
-  those of a `conftest.py` over them) lead to that name, directly or through a module they import, and an
-  answer under such a name that no import leads to (a docstring's type) is not taken, so two sample projects that both have an `app.py` never answer for each other. They are
+  roots. Two roots can offer a module of the same name (each project's `tests`), and the order of the
+  roots would then pick one. So a file whose imports (or those of a `conftest.py` over it) lead to such a
+  name, directly or through a module they import, is checked in both orders, as is any answer that lies
+  under such a name. An answer that holds in both orders, or is the only one, is taken. Of two different
+  ones, the file's own project decides when its imports name the module there; else the call is neither
+  confirmed nor disputed, so two sample projects that both have an `app.py` never answer for each other. The
+  first version left the root out instead, which also hid correct calls into its other modules. They are
   placed after the standard library and before the first `site-packages`; the workspace folder stays last.
   The roots only say where Jedi reads source: the guards on compiled modules and trust are unchanged. On
   Code-Ithax's own repository, confirmed calls went from 3,002 to 7,715 and disputed ones from 1,357 to
-  393. `INDEX_SCHEMA_VERSION` is 43 (44 with the per-file rule for shared names), so existing indexes are built and checked again.
+  393. `INDEX_SCHEMA_VERSION` is 43 (44 since the check in both orders), so existing indexes are built and
+  checked again. Asking twice adds a second check of those files only: 107 s against 105 s here.
 
 ## ADR-82 Explore: a question in plain words is answered by a small ranked walk, within a token budget
 

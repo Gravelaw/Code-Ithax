@@ -98,8 +98,8 @@ INDEX_SCHEMA_VERSION = 44
 #     docstring its entry line, so Python files are read again.
 # 43: no table change. Jedi reads each file with the workspace's source roots on its import path (ADR-81's
 #     third addendum), so calls it left unconfirmed or disputed are checked again.
-# 44: no table change. A source root is left out only for files whose imports lead to a name another root shares, so
-#     more calls are confirmed: checked again.
+# 44: no table change. A file that may meet a module name two source roots offer is checked with the roots in both
+#     orders, and no root is left out, so more calls are confirmed: checked again.
 STATE_SCHEMA_VERSION = 19  # 2: index on test_runs(test_id), for each test's last result
 # 3: index on coverage_links(symbol_id), for the tests that cover one symbol (/tests/for)
 # 4: observed_calls, the calls seen during test runs (ADR-35)
