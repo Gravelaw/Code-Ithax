@@ -84,6 +84,7 @@ describe("symbolLenses", () => {
     callees,
     children: [],
     unfollowed: { calls_in: 0, calls_out: 0 },
+    disputed: { calls_in: 0, calls_out: 0 },
   });
 
   it("goes to each caller's call site and each call this symbol makes", () => {
@@ -118,6 +119,14 @@ describe("symbolLenses", () => {
     expect(lenses.slice(0, 2)).toEqual([
       { title: "1 caller", places: [{ path: "pkg/a.py", line: 20 }] },
       { title: "1 callee", places: [{ path: "pkg/m.py", line: 6 }] },
+    ]);
+  });
+
+  it("says how many callers and callees are not confirmed instead of a bare 0", () => {
+    const lenses = symbolLenses({ ...detail([], []), disputed: { calls_in: 9, calls_out: 1 } }, [], 0);
+    expect(lenses.slice(0, 2).map((l) => l.title)).toEqual([
+      "0 callers (9 more not confirmed)",
+      "0 callees (1 more not confirmed)",
     ]);
   });
 

@@ -209,3 +209,18 @@ def test_asv_benchmarks_in_a_benchmarks_folder_are_not_unused(tmp_path: Path, se
     wid = _index(services, root)
     unused = sorted(i["qualname"] for i in services.project_health(wid, limit=100)["unused"]["items"])
     assert unused == ["Core.helper", "setup", "time_it"]
+
+
+def test_a_function_only_disputed_calls_reach_is_counted_apart_from_unused(tmp_path: Path, services: Services) -> None:
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "a.py").write_text("def lonely():\n    return 1\n\n\ndef doubted():\n    return 2\n")
+    (root / "b.py").write_text("from a import doubted\n\n\ndef main():\n    return doubted()\n")
+    wid = _index(services, root)
+    assert services.project_health(wid)["unused"]["count"] == 1  # lonely; main calls doubted
+    with services.workspaces.get(wid).store.tx() as c:  # a precise indexer could not confirm the call
+        c.execute("UPDATE idx.edges SET state=1 WHERE dst=(SELECT id FROM idx.strs WHERE s='py:a.py:doubted')")
+    unused = services.project_health(wid)["unused"]
+    assert [i["name"] for i in unused["items"]] == ["lonely"]
+    assert (unused["count"], unused["disputed"]) == (1, 1)
+    assert [i["name"] for i in unused["disputed_items"]] == ["doubted"]

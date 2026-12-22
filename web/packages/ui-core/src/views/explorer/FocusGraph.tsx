@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { GraphExport } from "../GraphExport.tsx";
+import { DisputedNote, useHiddenCalls } from "./disputed.tsx";
 import { CONFIDENCE_MARK, ConfidenceLegend, Evidence, RESOLVER_WORDS } from "./Evidence.tsx";
 import { disputedParam, type Filters, kindsParam, listNarrowed, showsSymbol } from "./FocusFilters.tsx";
 import { type Anchor, boxKey, classKey, collapse, layout, SIZE } from "./focus/layout.ts";
@@ -153,6 +154,8 @@ export function FocusGraph({
     else keys.add(key);
     setFold({ id, keys });
   };
+  const disputedIn = useHiddenCalls(ws, id, filters, "in");
+  const disputedOut = useHiddenCalls(ws, id, filters, "out");
   const kinds = kindsParam(filters.kinds);
   const focus = useQuery({
     queryKey: ["focus", ws, id, hops, kinds, filters.minConfidence, disputedParam(filters)],
@@ -232,11 +235,15 @@ export function FocusGraph({
       )}
       {drawn && drawnEdges.length === 0 && (
         <p className="cx-empty">
-          {!listNarrowed(filters) && hidden === 0
-            ? "Nothing calls, reads or tests this symbol."
-            : "No links match these filters. Clear filters to see them all."}
+          {listNarrowed(filters) || hidden > 0
+            ? "No links match these filters. Clear filters to see them all."
+            : disputedIn + disputedOut > 0
+              ? "No confirmed link to this symbol."
+              : "Nothing calls, reads or tests this symbol."}
         </p>
       )}
+      {drawn && <DisputedNote count={disputedIn} direction="in" />}
+      {drawn && <DisputedNote count={disputedOut} direction="out" />}
       {drawn && drawnEdges.length > 0 && !asTable && (
         <ScrollCanvas label="Focus graph: callers on the left, callees on the right">
           <svg width={drawn.width + PAD * 2} height={(view?.height ?? drawn.height) + PAD * 2}>

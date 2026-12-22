@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
+import { DisputedNote, useHiddenCalls } from "./disputed.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
 import { disputedParam, type Filters, showsSymbol } from "./FocusFilters.tsx";
 
@@ -112,6 +113,7 @@ export function CallTree({
         ).data,
       ),
   });
+  const unconfirmed = useHiddenCalls(ws, id, filters, dir);
   const { kept: branches, hidden } = pruneCalls(tree.data ? buildCallTree(tree.data) : [], filters);
   return (
     <div className="cx-calltree-panel">
@@ -149,13 +151,18 @@ export function CallTree({
       ) : !tree.data ? (
         <p className="cx-empty">Loading the call tree.</p>
       ) : branches.length === 0 ? (
-        <p className="cx-empty">
-          {hidden > 0
-            ? "No calls match these filters. Clear filters to see them all."
-            : `${dir === "in" ? "Nothing in the index calls this" : "This calls nothing the index resolved"}${
-                minConfidence !== "low" ? ` with ${minConfidence} confidence or better.` : "."
-              }`}
-        </p>
+        <>
+          <p className="cx-empty">
+            {hidden > 0
+              ? "No calls match these filters. Clear filters to see them all."
+              : unconfirmed > 0
+                ? "No confirmed call."
+                : `${dir === "in" ? "Nothing in the index calls this" : "This calls nothing the index resolved"}${
+                    minConfidence !== "low" ? ` with ${minConfidence} confidence or better.` : "."
+                  }`}
+          </p>
+          <DisputedNote count={unconfirmed} direction={dir} />
+        </>
       ) : (
         <>
           <Rows branches={branches} onSelect={onSelect} />
@@ -164,6 +171,7 @@ export function CallTree({
               {hidden} {hidden === 1 ? "call is" : "calls are"} hidden by the Symbols, Language or Tests filter.
             </p>
           )}
+          <DisputedNote count={unconfirmed} direction={dir} />
           <ConfidenceLegend items={keptEdges(branches)} />
           {tree.data.truncated && (
             <p className="cx-empty">
