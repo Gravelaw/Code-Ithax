@@ -106,6 +106,8 @@ def _check_files(
             report.skipped += 1
             continue
         found, checked = answer
+        guesses = {t.ref_id for t in found if roots.guessed(path, t.path)}  # neither confirmed nor disputed
+        found, checked = [t for t in found if t.ref_id not in guesses], checked - guesses
         with lock:
             done, disputed = store.apply_precise(
                 path, content_hash, [(t.ref_id, t.path, t.line, t.name) for t in found], checked

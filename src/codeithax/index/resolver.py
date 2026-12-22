@@ -64,6 +64,11 @@ def _source_root(path: str, packages: set[str]) -> str | None:
     return root if not root or root != folder or root.rsplit("/", 1)[-1] in SOURCE_ROOTS else None
 
 
+def _top(path: str, root: str) -> str:
+    """The top-level name a file is imported by from ``root``: ``calc`` for one/calc/a.py from one."""
+    return path[len(root) + 1 if root else 0 :].split("/")[0].removesuffix(".pyi").removesuffix(".py")
+
+
 class SourceRoots:
     """The folders Python would import a workspace's own modules from, besides the workspace itself
     (``src`` of a src layout, a nested project's folder), for Jedi's import path. ``of(path)`` lists the
@@ -87,7 +92,7 @@ class SourceRoots:
                     continue
                 # Any file or folder below a root can be imported, a script or a folder with no __init__.py
                 # too; only a project's own folder (one/ of one/calc/) is no module of the workspace.
-                top = path[len(root) + 1 if root else 0 :].split("/")[0].removesuffix(".pyi").removesuffix(".py")
+                top = _top(path, root)
                 self._leads.setdefault(top, set()).update(self._imports.get(path, ()))
                 if root or top not in self._roots:
                     under.setdefault(top, set()).add(root)
@@ -112,17 +117,33 @@ class SourceRoots:
             root = folder if folder in self._roots else None
         return root
 
-    def of(self, path: str) -> tuple[str, ...]:
-        own = self._own(path)
+    def _used(self, path: str) -> set[str]:
+        """The top-level names a file's imports lead to, with those of the ``conftest.py`` files over it: Jedi
+        takes a test's parameters from their fixtures."""
+        folders = [""] + [path[: i + 1] for i, c in enumerate(path) if c == "/"]
+        ahead = [n for p in (path, *(f"{f}conftest.py" for f in folders)) for n in self._imports.get(p, ())]
         used: set[str] = set()
-        ahead = list(self._imports.get(path, ()))
         while ahead:
             name = ahead.pop()
             if name not in used:
                 used.add(name)
                 ahead.extend(self._leads.get(name, ()))
+        return used
+
+    def of(self, path: str) -> tuple[str, ...]:
+        own, used = self._own(path), self._used(path)
         others = [r for r, shared in self._shared.items() if r != own and not shared & used]
         return (own, *others) if own else tuple(others)
+
+    def guessed(self, path: str, target: str) -> bool:
+        """Whether Jedi's answer ``target`` for a file may be a pick between projects: it lies in a root on the
+        file's path under a name another root shares, though no import leads there (a type a docstring names)."""
+        own = self._own(path)
+        if own and target.startswith(own + "/"):
+            return False
+        return any(
+            r != own and target.startswith(r + "/") and _top(target, r) in self._shared[r] for r in self.of(path)
+        )
 
 
 class ModuleIndex:

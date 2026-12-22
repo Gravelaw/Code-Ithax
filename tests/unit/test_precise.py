@@ -138,6 +138,30 @@ def test_a_shared_name_never_confirms_a_call_to_the_wrong_project(
     assert high == set()
 
 
+@pytest.mark.parametrize(
+    "files",
+    [
+        {  # a fixture: the test itself imports nothing
+            "tests/conftest.py": "import pytest\nfrom calc.a import Cart\n\n\n@pytest.fixture\n"
+            "def cart():\n    return Cart()\n",
+            "tests/test_m.py": "def test_pay(cart):\n    cart.total()\n",
+        },
+        {"tests/test_m.py": 'def test_pay(cart):\n    """\n    :type cart: calc.a.Cart\n    """\n    cart.total()\n'},
+    ],
+    ids=["fixture", "docstring"],
+)
+@pytest.mark.parametrize("projects", [("one", "two"), ("one",)])
+def test_a_shared_name_reached_without_an_import_is_not_guessed(
+    tmp_path: Path, store: Store, files: dict[str, str], projects: tuple[str, ...]
+) -> None:
+    calc = {f"{r}/calc/{f}": s for r in projects for f, s in (("__init__.py", ""), ("a.py", SHOP))}
+    root = _write(tmp_path / "p", {**calc, **files})
+    index_workspace(root, store)
+    upgrade_calls(root, store, threading.Lock())
+    high = {d for s, d, k, c in store.edge_snapshot() if k == "calls" and s.endswith(":test_pay") and c == "high"}
+    assert high == ({"py:one/calc/a.py:Cart.total"} if len(projects) == 1 else set())  # one project: no guess
+
+
 def test_a_folder_of_the_workspace_answers_before_a_nested_project_of_its_name(tmp_path: Path, store: Store) -> None:
     user = "from calc.a import price\n\n\ndef pay():\n    price(1)\n"
     files = {"one/calc/__init__.py": "", "one/calc/a.py": SHOP, "calc/a.py": SHOP}
