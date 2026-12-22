@@ -174,23 +174,38 @@ class _Hit:
     score: float = 0.0
 
 
+def said(text: str) -> list[str]:
+    """The words of a term or a question that a person wrote. Those of identifiers are split as in ``words``;
+    other alphabets are kept, and so are the signs that tell C, C++ and C# apart."""
+    out: dict[str, None] = {}
+    for tok in re.findall(r"[^\W_]+[+#]*", text):
+        out |= dict.fromkeys([tok.casefold()] if tok[-1] in "+#" or not tok.isascii() else words(tok).split())
+    return list(out)
+
+
+def word_key(word: str) -> str:
+    """A word as concepts are compared: ``stem``, with cookie and cookies as one."""
+    return stem(word + "s" if word.endswith("ie") else word)
+
+
 def _mentioned(question: str, concepts: Sequence[dict[str, Any]]) -> tuple[list[dict[str, Any]], _Also]:
     """The approved concepts (ADR-83) a question names, by their term or another word for it, and for each
     of its words the ones that mean the same in this project. Words that no question is searched for count
     here ("unit of work", "I/O path"), but one alone names nothing: "how does it work"."""
-    asked = {stem(w) for w in words(question).split()}
-    common = {stem(w) for w in _STOP}
+    asked = {word_key(w): stem(w) for w in said(question)}
+    common = {word_key(w) for w in _STOP}
     found: list[dict[str, Any]] = []
     also: _Also = {}
     for c in concepts:
-        names = [[stem(w) for w in words(t).split()] for t in (c["term"], *c["aliases"])]
+        names = [{word_key(w): stem(w) for w in said(t)} for t in (c["term"], *c["aliases"])]
         for name in names:
-            if asked.issuperset(name) and (len(name) > 1 or not common.issuperset(name)):
+            if asked.keys() >= name.keys() and (len(name) > 1 or not common.issuperset(name)):
                 if c not in found:
                     found.append(c)
                 for t in name:
-                    also.setdefault(t, []).extend(
-                        w for n in names for w in n if n != name and w not in common and len(w) > 1
+                    more = (n.items() for n in names if n != name)
+                    also.setdefault(asked[t], []).extend(
+                        w for n in more for k, w in n if k not in common and len(w) > 1
                     )
     return found, also
 

@@ -255,7 +255,8 @@ class RemoteBackend:
 
 def concept_line(c: dict[str, Any]) -> str:
     also = f" (also: {', '.join(c['aliases'])})" if c["aliases"] else ""
-    return f"{c['term']}{also}{' [draft]' if c['status'] == 'draft' else ''}: {c['meaning'] or 'no meaning yet'}"
+    mark = "" if c["status"] == "approved" else f" [{c['status']}]"
+    return f"{c['term']}{also}{mark}: {c['meaning'] or 'no meaning yet'}"
 
 
 def concept_text(c: dict[str, Any]) -> str:

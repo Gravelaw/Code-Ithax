@@ -68,6 +68,7 @@ def shipping_label() -> None: ...
 
 def shipping_label_text() -> None: ...
 """,
+    "shop/billing.py": '"""Charges people."""\n\n\ndef charge() -> None: ...\n',
     "shop/print.py": "def print_shipping_label() -> None: ...\n",
     "tests/test_parcels.py": "def test_turtle_one(): ...\ndef test_turtle_two(): ...\ndef test_turtle_three(): ...\n",
 }
@@ -159,8 +160,36 @@ def test_approving_a_word_too_rare_for_a_draft_takes_the_docstring_too(services:
     services.jobs.wait(services.start_index(wid)["job_id"], timeout=120)
     assert services.list_concepts(wid)["items"] == []
     assert services.put_concept(wid, "parcel")["meaning"] == "A box."
-    services.put_concept(wid, "parcel", meaning="Mine.")
-    assert services.put_concept(wid, "parcel")["meaning"] == "A box."  # none given: the drafted one again
+
+
+def test_what_a_person_wrote_is_kept_when_a_word_is_hidden_and_approved_again(services: Services, shop: str) -> None:
+    services.put_concept(shop, "carrier", meaning="Mine.", aliases=["courier"])
+    services.put_concept(shop, "carrier", status="hidden")
+    back = services.put_concept(shop, "carrier")
+    assert (back["status"], back["meaning"], back["aliases"]) == ("approved", "Mine.", ["courier"])
+    assert services.put_concept(shop, "carrier", meaning="", aliases=[])["aliases"] == []
+
+
+def test_words_that_differ_by_a_sign_or_an_alphabet_are_different_words(services: Services, shop: str) -> None:
+    for term in ("C", "C++", "C#", "été", "日本"):
+        services.put_concept(shop, term, meaning=f"About {term}.")
+    for term in ("C", "C++", "C#", "été", "日本"):
+        assert services.get_concept(shop, term)["meaning"] == f"About {term}."
+        assert [c["term"] for c in services.explore(shop, f"what about {term}?")["concepts"]] == [term]
+
+
+def test_a_word_only_a_file_has_takes_its_meaning_from_the_file(services: Services, shop: str) -> None:
+    out = services.put_concept(shop, "billing")
+    assert (out["meaning"], out["symbols"], out["files"]) == ("Charges people.", 0, 1)
+    assert out["home"]["id"] == "py:shop/billing.py:<module>"
+
+
+def test_one_cookie_and_many_cookies_are_the_same_word(services: Services, shop: str) -> None:
+    services.put_concept(shop, "cookie", meaning="A small box.", aliases=["parcel"])
+    for question in ("how is a cookie set", "how are cookies set"):
+        got = services.explore(shop, question)
+        assert [c["term"] for c in got["concepts"]] == ["cookie"]
+        assert "py:shop/parcels.py:send_parcel" in [s["id"] for s in got["steps"]]
 
 
 def test_explore_knows_a_term_with_words_that_no_question_is_searched_for(services: Services, shop: str) -> None:
@@ -202,3 +231,6 @@ async def test_agents_read_them_as_text(services: Services, shop: str) -> None:
     one = (await mcp.call_tool("concepts", {"workspace": shop, "term": "parcel"})).content[0].text  # type: ignore[union-attr]
     assert "py:shop/parcels.py:Parcel class  # A box on its way to a customer." in one
     assert "Works with: carrier (uses 1, used by 0)" in one
+    services.put_concept(shop, "carrier", status="hidden")
+    gone = (await mcp.call_tool("concepts", {"workspace": shop, "term": "carrier"})).content[0].text  # type: ignore[union-attr]
+    assert gone.startswith("carrier (also: courier) [hidden]: ")

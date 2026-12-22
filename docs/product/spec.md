@@ -379,7 +379,7 @@ The MCP server gives agents the same index the UI uses, through 49 tools, 4 reso
 | Tool | Inputs | Returns | Side effect |
 | --- | --- | --- | --- |
 | explore | question, budget (tokens), expand? (IDs), known? (IDs) | One text within the budget: the symbols that answer the question in reading order, callers first, with whole source, an excerpt or one line each, the links between them, and further matches by ID (ADR-82) | None |
-| concepts | term?, query? | Text: the project's own words, one line each, approved meanings first and drafts marked; with a term, its code by symbol ID and the concepts it works with (ADR-83) |
+| concepts | term?, query? | Text: the project's own words, one line each, approved meanings first and drafts marked; with a term, its code by symbol ID and the concepts it works with (ADR-83) | None |
 | more | handle | The next part of a list that was cut from an answer (ADR-84) | None |
 | search\_symbols | query, kind? (list), lang? (list), limit, offset | Symbol IDs, signatures, locations | None |
 | get\_symbol | symbol\_id | Source, docstring, span, kind, note count, index freshness | None |

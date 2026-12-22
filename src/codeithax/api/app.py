@@ -94,8 +94,8 @@ class BookmarkIn(BaseModel):
 
 class ConceptIn(BaseModel):
     status: Literal["approved", "hidden"] = "approved"
-    meaning: str | None = None  # None keeps the drafted meaning
-    aliases: list[str] = []
+    meaning: str | None = None  # None keeps what was written before, or else the drafted meaning
+    aliases: list[str] | None = None  # None keeps those given before
 
 
 class BookmarkPatch(BaseModel):
