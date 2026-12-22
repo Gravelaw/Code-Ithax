@@ -3342,6 +3342,8 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   Saving writes to the project, only when a person presses Save. A project whose `.gitignore` lists
   `.codeithax` keeps its views local, and the panel says so. A view names a symbol by ID, so it opens on
   "not found" after a rename; notes follow a symbol (NOTE-02), views do not yet. An opened cluster is
-  saved as the Clusters level, because cluster IDs are local to one index. Not saved: pane widths, zoom
-  percentage, folded boxes, the number of steps of the focus graph. The `saved_views` table stays empty:
+  saved as the Clusters level, because cluster IDs are local to one index; for the same reason hidden
+  clusters are not saved, and opening a view leaves the ones hidden in this browser as they are. Not saved:
+  the box picked on the Overview, pane widths, zoom percentage, folded boxes, the number of steps of the
+  focus graph. The `saved_views` table stays empty:
   dropping it would need a migration for nothing. Node styles (ADR-48) stay local for now.

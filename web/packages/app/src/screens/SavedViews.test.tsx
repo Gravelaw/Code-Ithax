@@ -155,6 +155,22 @@ describe("Saved views (VIEW-09)", () => {
     await waitFor(() => expect(views[1]?.state).toEqual({ ...EXPLORER, kinds: ["calls"] }));
   });
 
+  it("opens a view whose filters this version does not offer with that filter off, as its bar says", async () => {
+    const user = userEvent.setup();
+    const state = {
+      ...EXPLORER,
+      min_confidence: "low",
+      kinds: ["contains"],
+      symbols: ["galaxy"],
+      tests: [],
+      hide_langs: [],
+    };
+    setup("/overview", [{ id: "e", name: "Area", screen: "explorer", state }]);
+    await user.click(await within(await openPanel(user)).findByRole("button", { name: "Area Explorer" }));
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Split" }).getAttribute("aria-checked")).toBe("true"));
+    expect(screen.getByRole("button", { name: /^Filters/ }).textContent).not.toMatch(/ on/);
+  });
+
   it("deletes a view on a second press, counts files it cannot read, and shows a refused save", async () => {
     const user = userEvent.setup();
     const { views } = setup("/overview", [{ id: "o", name: "App", screen: "overview", state: OVERVIEW }], 2);
@@ -185,6 +201,22 @@ describe("Saved views (VIEW-09)", () => {
     await user.click(within(panel).getByRole("button", { name: /^Delete New for everyone/ }));
     await waitFor(() => expect(within(panel).queryByRole("button", { name: "New Overview" })).toBeNull());
     expect(within(panel).queryByText(/Saved “New”/)).toBeNull();
+  });
+
+  it("leaves clusters hidden here as they are: none is saved, and opening a view brings none back", async () => {
+    const user = userEvent.setup();
+    const { views } = setup("/overview");
+    await user.click(await screen.findByRole("radio", { name: "Clusters" }));
+    await user.click(await screen.findByRole("button", { name: "Hide shapes" }));
+    const panel = await openPanel(user);
+    await user.type(within(panel).getByRole("textbox", { name: "Name" }), "All");
+    await waitFor(() =>
+      expect(within(panel).getByRole("button", { name: "Save this view" }).hasAttribute("disabled")).toBe(false),
+    );
+    await user.click(within(panel).getByRole("button", { name: "Save this view" }));
+    await waitFor(() => expect(views[0]?.state.hidden).toEqual([]));
+    await user.click(await within(panel).findByRole("button", { name: "All Overview" }));
+    expect(await screen.findByText(/^Every box here is hidden/)).toBeTruthy();
   });
 
   it("saves an opened cluster as the clusters of the folder it was opened from", async () => {

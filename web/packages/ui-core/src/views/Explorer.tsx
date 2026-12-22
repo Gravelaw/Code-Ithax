@@ -67,13 +67,18 @@ const stateOf = (symbol: string, zoom: Zoom, mode: ViewMode, f: Filters): Explor
   disputed: f.disputed,
   tests: f.tests,
 });
+/** The saved choices this version offers; all when none is left, as the filter menus never allow none. */
+function offered<T extends string>(all: readonly T[], saved: readonly string[]): T[] {
+  const kept = all.filter((k) => saved.includes(k));
+  return kept.length > 0 ? kept : [...all];
+}
 const filtersOf = (s: ExplorerState): Filters => ({
-  kinds: ALL_KINDS.filter((k) => s.kinds.includes(k)),
+  kinds: offered(ALL_KINDS, s.kinds),
   minConfidence: s.min_confidence,
-  symbols: ALL_SYMBOLS.filter((k) => s.symbols.includes(k)),
+  symbols: offered(ALL_SYMBOLS, s.symbols),
   hideLangs: s.hide_langs,
   disputed: s.disputed,
-  tests: ALL_TESTS.filter((k) => s.tests.includes(k)),
+  tests: offered(ALL_TESTS, s.tests),
 });
 
 export function ExplorerScreen() {

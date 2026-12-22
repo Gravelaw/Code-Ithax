@@ -322,7 +322,8 @@ export function OverviewScreen() {
     setTrail([]);
     setMinConfidence(s.min_confidence);
     setAsTable(s.table);
-    setAll(s.hidden);
+    // A view names no clusters (their ids are this index's own), so the ones hidden here stay hidden.
+    setAll([...s.hidden, ...hidden.filter((h) => h.startsWith("cluster:"))]);
   });
   // Stepping back to a path shows the folders under it, or the clusters there when clusters are shown.
   const goTo = (p: string) => {

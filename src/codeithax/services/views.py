@@ -167,4 +167,9 @@ def delete(ws: Workspace, vid: str) -> None:
     folder = repo_files.safe_folder(ws.root, FOLDER)
     if folder is None or not _ID.fullmatch(vid) or not (folder / f"{vid}.json").is_file():
         raise CodeIthaxError("not_found", f"no view {vid}")
-    (folder / f"{vid}.json").unlink()
+    try:
+        (folder / f"{vid}.json").unlink()
+    except FileNotFoundError as e:  # a pull took it away in between
+        raise CodeIthaxError("not_found", f"no view {vid}") from e
+    except OSError as e:
+        raise CodeIthaxError("bad_request", f"could not delete {FOLDER.as_posix()}/{vid}.json: {e.strerror}") from e

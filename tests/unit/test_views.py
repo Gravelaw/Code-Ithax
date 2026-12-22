@@ -117,7 +117,8 @@ def test_replace_writes_the_file_of_the_view_with_that_name_and_no_other(proj: t
     assert names() == {size: "größe"}
     # A pulled file whose name is not the one this version would give it, beside another view that has that one.
     (folder / f"{size}.json").rename(folder / "from-git.json")
-    (folder / "from-git.json").write_text((folder / "from-git.json").read_text().replace("größe", "Foo!"))
+    pulled = (folder / "from-git.json").read_text("utf-8")
+    (folder / "from-git.json").write_text(pulled.replace("größe", "Foo!"), "utf-8")
     services.save_view(wid, "Foo", "explorer", EXPLORER)
     _refused("conflict", services.save_view, wid, "foo!", "overview", OVERVIEW)
     services.save_view(wid, "foo!", "overview", OVERVIEW, replace=True)
@@ -128,6 +129,22 @@ def test_replace_writes_the_file_of_the_view_with_that_name_and_no_other(proj: t
     assert len({*ids, "foo", "bar"}) == 4 and (folder / "bar.json").read_text() == "mine"
     (folder / f"{ids[1]}.json").write_text("mine too")
     _refused("conflict", services.save_view, wid, "Bar", "explorer", EXPLORER, replace=True)
+
+
+def test_a_file_that_cannot_be_deleted_gives_the_reason(
+    proj: tuple[Services, str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    services, wid, _ = proj
+    services.save_view(wid, "Mine", "explorer", EXPLORER)
+    for error, code in ((PermissionError(13, "Permission denied"), "bad_request"), (FileNotFoundError(), "not_found")):
+
+        def unlink(self: Path, missing_ok: bool = False, error: OSError = error) -> None:
+            raise error
+
+        with monkeypatch.context() as m:
+            m.setattr(Path, "unlink", unlink)
+            _refused(code, services.delete_view, wid, "mine")
+    assert [v["id"] for v in services.list_views(wid)["items"]] == ["mine"]
 
 
 def test_files_past_the_limit_are_counted_and_no_more_are_saved(
