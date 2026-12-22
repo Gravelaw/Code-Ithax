@@ -20,6 +20,10 @@ screen, and the Tests screen is slow on a real project.
 
 ## High: fix first
 
+D1's numbers are from before #354, which lets Jedi confirm calls between files of a `src/` folder. With it,
+this repository has 392 disputed calls (1,277 before) and 53 functions Health would list as unused, 5 of
+them with a disputed caller. The wording fix is still needed for those that remain.
+
 | ID | Finding | Evidence | Change |
 |---|---|---|---|
 | D1 | The app says "Nothing calls it" when it knows of callers it has hidden. | `Workspace.require_trust` has 9 call sites in `src/`. Explorer says "Called by 0", and Impact says no test or entry point reaches it. Jedi did not confirm those calls, so they are hidden as disputed. In this repository 122 symbols have only disputed callers, and at least 62 of the 147 functions Health lists as unused are among those with one. | Keep the default (owner, 2026-12-11), but count what is hidden wherever the app says none: "No confirmed callers. 9 disputed ones are hidden. Show them". Health leaves such functions out of Unused, or lists them apart. Impact also says that it leaves out low-confidence calls. |
@@ -34,9 +38,9 @@ screen, and the Tests screen is slow on a real project.
 |---|---|---|
 | D6 | Eight screens keep an empty 360 px inspector ("Select a test to see its last result"): Tests, Changes, Notes, Bookmarks, Errors, Jobs, Workspaces and Summaries. Explorer, Overview and Flows no longer do. | Show the inspector only once something is selected. |
 | D7 | The Overview's drawing starts 422 px down a 900 px window, under about eight rows of headings, hints and controls. The zoom level is shown twice. | One toolbar row, one hint, and the rest behind Filters. |
-| D8 | Project stats: the Hotspots table is 1,598 px wide in a 1,200 px space, beside a mostly blank column about 1,500 px tall. Four blocks each have their own folder filter. | One folder filter for the page, Hotspots at full width, and sections with a jump list. |
-| D9 | Ten views have a "Folder or file" text field although the Files pane does the same job, and the fields apply in different ways (Show, Filter, Enter). | Use the Files pane's selection and show it as a chip that can be cleared. |
-| D10 | Summaries is missing from the navigation rail and has no breadcrumb. With no model set up it says "Write one above", where there is nothing to write in. | Add it to the Project group and say how to set up a model. |
+| D8 | Project stats: the Hotspots table is 1,598 px wide in a 1,200 px space, beside a mostly blank column about 1,500 px tall. Three blocks (Tests, Health, Hotspots) each have their own folder filter. | One folder field for the page (it has no Files pane), Hotspots at full width, and sections with a jump list. |
+| D9 | Ten views have a "Folder or file" text field although the Files pane does the same job, and the fields apply in different ways (Show, Filter, Enter). | On the screens that have a Files pane, use its selection and show it as a chip that can be cleared. Project stats keeps one field (D8). |
+| D10 | Summaries is missing from the navigation rail and has no breadcrumb. With no model set up its empty list says "Write one above", where there is nothing to write in. | Add it to the Project group and the breadcrumb, and leave that sentence out when no model is set up (the screen already says how to set one up). |
 | D11 | Some links have the browser's default blue underline: Overview on the Explorer, Start here, and Add a note in Reading mode. | One base link style that uses the `accent` token. |
 | D12 | "Open in editor" breaks over three lines, outside its own border, when a test name is long. | Buttons never wrap or shrink; the name does. |
 | D13 | Every browser tab and history entry is called "Code-Ithax" (WCAG 2.4.2). | Title each page, such as "require_trust · Explorer · Code-Ithax". |
@@ -62,15 +66,21 @@ screen, and the Tests screen is slow on a real project.
 - D24: Settings stacks Save and Discard with large gaps. Many small buttons on the Overview are under
   24 px (a WCAG 2.2 rule; NFR-11 asks for 2.1).
 
+Added from the career-level journeys of the same day:
+
+- D25 (medium): On Errors, a long assertion message wraps into a tall narrow column, and frame and suspect
+  names run past the inspector's right edge at 1440×900.
+- D26 (low): On first load the app asks for the notes of a workspace with an empty ID, which answers 404.
+
 ## Frontend code
 
 | ID | Finding | Change |
 |---|---|---|
 | C1 | The app is one 998 kB script (296 kB compressed), and Vite warns about it. | Load each screen when it is first opened. |
-| C2 | Data cache keys are loose strings in many files, and `live.ts` lists by hand which to refresh after each event. A forgotten key leaves a screen out of date, and most events refresh every workspace. | One module that builds the keys, with a test that every key is covered, and refreshes limited to the event's workspace. |
+| C2 | Data cache keys are loose strings in many files, and `live.ts` lists by hand which to refresh after each event. A forgotten key leaves a screen out of date. Two events, the end of an index pass (`index.updated`) and of a job, refresh every workspace. | One module that builds the keys, with a test that every key is covered, and those two limited to the event's workspace (the list of workspaces itself stays shared). |
 | C3 | `Segmented` exists twice and eight views build their own; `plural` exists five times; language names and `testName` twice; the edge drawing twice. This is the cause of D19 and D20. | One shared copy of each. |
 | C4 | `Overview.tsx` has 758 lines and about 12 state variables in one component. `Tests.tsx` has 628 and `SymbolInspector.tsx` 605. | Split them when D3 to D7 touch them, not as a separate rewrite. |
-| C5 | Helpers live in screen files, so `TestMap.tsx` and `Tests.tsx` import each other. Three screens import the Notes styles. | Move them to shared files. |
+| C5 | Helpers live in screen files, so `TestMap.tsx` and `Tests.tsx` import each other. Five screens (Bookmarks, Changes, Errors, Flows, Impact) import the Notes styles. | Move them to shared files. |
 | C6 | Server: a mistyped field in a request body is ignored. `POST /tests/coverage` with `ids` in place of `test_ids` measures every test. | Refuse unknown fields. |
 
 ## What works well

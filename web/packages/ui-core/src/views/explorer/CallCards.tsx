@@ -5,6 +5,7 @@ import { must, useApi } from "../../api.tsx";
 import { type Edge, KIND_TAG } from "../../model.ts";
 import { testName } from "../Tests.tsx";
 import { noTestsText, useTestsFound } from "../testsFound.ts";
+import { DisputedNote, hiddenCalls } from "./disputed.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
 import { disputedParam, type Filters, passes, showsSymbol } from "./FocusFilters.tsx";
 import { useLinkedTests } from "./SymbolInspector.tsx";
@@ -95,6 +96,8 @@ function CardList({
   edges,
   empty,
   unfollowed,
+  hidden = 0,
+  direction,
   onSelect,
 }: {
   label: string;
@@ -102,6 +105,9 @@ function CardList({
   edges: Edge[];
   empty: string;
   unfollowed?: string;
+  /** Disputed calls this list leaves out. */
+  hidden?: number;
+  direction?: "in" | "out";
   onSelect: (id: string) => void;
 }) {
   const [all, setAll] = useState(false);
@@ -127,6 +133,7 @@ function CardList({
         </button>
       )}
       {unfollowed && <p className="cx-warn-note">{unfollowed}</p>}
+      <DisputedNote count={hidden} direction={direction} />
     </section>
   );
 }
@@ -162,6 +169,12 @@ export function CallCards({
   const s = detail.data;
   if (!s) return <p className="cx-faint">Loading.</p>;
   const { calls_in: inN, calls_out: outN } = s.unfollowed ?? { calls_in: 0, calls_out: 0 }; // an older server has none
+  const hiddenIn = hiddenCalls(s, filters, "in");
+  const hiddenOut = hiddenCalls(s, filters, "out");
+  // A list the filters emptied is not one with nothing in it: with calls off in Edges, disputed ones count too.
+  const callsOff = !filters.kinds.includes("calls");
+  const filtered = (edges: Edge[], disputed: number | undefined) =>
+    edges.some((e) => e.kind === "calls") || (callsOff && (disputed ?? 0) > 0);
   const callers = cardsOf(s.callers, ["calls"], filters);
   const callees = cardsOf(s.callees, ["calls"], filters);
   // A function read by name is handed on, to be called later: no caller, but why it runs (ADR-87). A property
@@ -176,8 +189,18 @@ export function CallCards({
         <CardList
           label="Called by"
           edges={callers}
-          empty={inN > 0 ? "No caller found." : "Nothing calls it."}
+          empty={
+            filtered(s.callers, s.disputed?.calls_in)
+              ? "The filters hide its callers."
+              : hiddenIn > 0
+                ? "No confirmed caller."
+                : inN > 0
+                  ? "No caller found."
+                  : "Nothing calls it."
+          }
           unfollowed={unfollowedNote(inN, "in", s.name)}
+          hidden={hiddenIn}
+          direction="in"
           onSelect={onSelect}
         />
         <div className="cx-callcards-mid">
@@ -212,8 +235,18 @@ export function CallCards({
           label="Calls"
           note="the line and the arguments it passes"
           edges={callees}
-          empty={outN > 0 ? "No call was followed into the project." : "It calls nothing in the project."}
+          empty={
+            filtered(s.callees, s.disputed?.calls_out)
+              ? "The filters hide what it calls."
+              : hiddenOut > 0
+                ? "No confirmed call into the project."
+                : outN > 0
+                  ? "No call was followed into the project."
+                  : "It calls nothing in the project."
+          }
           unfollowed={unfollowedNote(outN, "out", s.name)}
+          hidden={hiddenOut}
+          direction="out"
           onSelect={onSelect}
         />
       </div>

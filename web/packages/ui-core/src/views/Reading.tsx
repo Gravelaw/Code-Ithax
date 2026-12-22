@@ -86,6 +86,8 @@ export function ReadingScreen() {
   const folders = s.path.split("/");
   // The lists hold every incoming relation (imports, reads, tests too); the line counts call sites.
   const callers = s.callers.filter((e) => e.kind === "calls").length;
+  // Reading mode never lists disputed calls, so the count says when there are some.
+  const possible = s.disputed?.calls_in ?? 0;
   return (
     <article className="cx-reading-mode" aria-label={`Reading ${s.qualname}`}>
       <header className="cx-reading-top">
@@ -99,6 +101,7 @@ export function ReadingScreen() {
       <p className="cx-faint cx-reading-meta">
         {KIND_TAG[s.kind] === "fn" ? (s.kind === "method" ? "Method" : "Function") : s.kind} ·{" "}
         {callers === 1 ? "1 caller" : `${callers} callers`}
+        {possible > 0 && ` · ${possible.toLocaleString("en")} more not confirmed`}
         {s.is_test ? " · a test" : testCount !== undefined && ` · ${testCount === 1 ? "1 test" : `${testCount} tests`}`}
       </p>
       <h1 className="cx-reading-name">{s.qualname}</h1>

@@ -125,6 +125,7 @@ class ImpactIn(BaseModel):
     depth: int = 3
     min_confidence: str = "medium"
     limit: int = 500
+    include_disputed: bool = False
 
 
 class QueryIn(BaseModel):
@@ -1046,7 +1047,10 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
     async def impact(ws: str, body: ImpactIn) -> dict[str, Any]:
         """What a symbol or a unified diff (new-side lines as indexed) affects: changed symbols, callers, entry
         points and tests to run, coverage links first (ADPT-03)."""
-        return await call(services.impact, ws, body.symbol_id, body.diff, body.depth, body.min_confidence, body.limit)
+        return await call(
+            services.impact, ws, body.symbol_id, body.diff, body.depth, body.min_confidence, body.limit,
+            body.include_disputed,
+        )  # fmt: skip
 
     @app.post("/api/v1/ws/{ws}/query", response_model=m.QueryOut)
     async def query_graph(ws: str, body: QueryIn) -> dict[str, Any]:

@@ -185,6 +185,7 @@ function setup(at: string, opts: { lateWorkspaces?: boolean; marks?: boolean } =
           unindexed: [],
           unread: [],
           unfollowed: 0,
+          hidden: { disputed: 0, low_confidence: 0 },
           truncated: false,
         };
       if (p === "/api/v1/ws/w1/bookmarks" && opts.marks) {

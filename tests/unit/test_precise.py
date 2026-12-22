@@ -910,6 +910,12 @@ def test_reads_can_include_disputed_edges(tmp_path: Path, services: Services) ->
         (e["other_id"], e["disputed"]) for e in services.symbol_edges(wid, GO, "out", include_disputed=True)["items"]
     }
     assert out == {("py:a.py:make", False), (ENGINE_START, True)}
+    # get_symbol counts them whether or not its lists hold them, so an empty list never reads as "none".
+    for shown in (False, True):
+        start = services.get_symbol(wid, ENGINE_START, include_disputed=shown)
+        assert start["disputed"] == {"calls_in": 1, "calls_out": 0}
+        assert [e["other_id"] for e in start["callers"] if e["kind"] == "calls"] == ([GO] if shown else [])
+        assert services.get_symbol(wid, GO, include_disputed=shown)["disputed"] == {"calls_in": 0, "calls_out": 1}
     refs = services.find_references(wid, ENGINE_START, include_disputed=True)
     assert refs["total"] == 1 and refs["items"][0]["disputed"] is True
     assert services.find_references(wid, ENGINE_START)["total"] == 0

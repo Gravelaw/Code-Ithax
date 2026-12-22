@@ -6,6 +6,8 @@ import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import "./notes/notes.css";
+import { DisputedNote, useHiddenCalls } from "./explorer/disputed.tsx";
+import { disputedParam, type Filters } from "./explorer/FocusFilters.tsx";
 import { useClearPlace, useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { useFolderHint } from "./folderHint.ts";
 import { Panes } from "./Panes.tsx";
@@ -154,16 +156,19 @@ export function FlowView({
 }
 
 /** The flows that reach one symbol (ADPT-02, ADR-51): one per entry point among its callers within a few
- * calls, each the shortest call path, mains first. Each flow opens on the Flows screen. */
-export function SymbolFlows({ ws, id }: { ws: string; id: string }) {
+ * calls, each the shortest call path, mains first. Each flow opens on the Flows screen. Of the filters only
+ * "disputed" counts here: a flow is made of calls of medium confidence or more, or of every call with it on. */
+export function SymbolFlows({ ws, id, filters }: { ws: string; id: string; filters: Filters }) {
   const api = useApi();
   const navigate = useNavigate();
   const [depth, setDepth] = useState(3);
+  const disputed = "include_disputed" in disputedParam(filters);
+  const query = { id, depth, ...(disputed ? { include_disputed: true, min_confidence: "low" } : {}) };
   const trace = useQuery({
-    queryKey: ["flow-trace", ws, { through: id }, depth],
-    queryFn: async () =>
-      must((await api.GET("/api/v1/ws/{ws}/flows/trace", { params: { path: { ws }, query: { id, depth } } })).data),
+    queryKey: ["flow-trace", ws, { through: id }, depth, disputed],
+    queryFn: async () => must((await api.GET("/api/v1/ws/{ws}/flows/trace", { params: { path: { ws }, query } })).data),
   });
+  const hidden = useHiddenCalls(ws, id, { ...filters, kinds: ["calls"] });
   const flows = trace.data?.flows ?? [];
   return (
     <section aria-label="Flows through this symbol">
@@ -180,9 +185,10 @@ export function SymbolFlows({ ws, id }: { ws: string; id: string }) {
       {trace.isError && <p className="cx-empty">Could not find the flows. {trace.error.message}</p>}
       {trace.data && flows.length === 0 && (
         <p className="cx-empty">
-          {`No entry point reaches this symbol within ${depth} ${depth === 1 ? "call" : "calls"}.`}
+          {`No ${hidden > 0 ? "confirmed flow from an entry point" : "entry point"} reaches this symbol within ${depth} ${depth === 1 ? "call" : "calls"}.`}
         </p>
       )}
+      {trace.data && <DisputedNote count={hidden} />}
       {trace.data?.truncated && <p className="cx-faint">Not every flow is shown: lower the depth to see fewer.</p>}
       <ul className="cx-rel-list" aria-label="Flows">
         {flows.map((f) => {
