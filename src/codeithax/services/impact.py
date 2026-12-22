@@ -185,9 +185,10 @@ def _changed(ws: Workspace, files: dict[str, set[int]]) -> tuple[dict[str, list[
     return out, sorted(p for p, lines in files.items() if p not in spans and _UNREAD not in lines)
 
 
-# What a read carries a change through: a value, or a function handed on by name (``sub(_mask, text)``). A class
-# or module is read by every check and import that names it, which says little about a change in it.
-_READ = {"constant", "variable", "attribute", "function", "method"}
+# What a read carries a change through: a value (an enum's members are values), or a function handed on by
+# name (``sub(_mask, text)``). A class or module is read by every check and import that names it, which says
+# little about a change in it.
+_READ = {"constant", "enum", "variable", "attribute", "function", "method"}
 
 
 def impact(

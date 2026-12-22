@@ -287,6 +287,9 @@ class UncommittedOut(BaseModel):
     truncated: bool
     items: list[UncommittedChangeOut]
     elsewhere: list[str]  # changed files whose functions and classes did not: a constant, an import, module code
+    elsewhere_total: int  # how many; limit cuts elsewhere as it cuts items
+    unread: list[str]  # changed files that could not be parsed, so not compared
+    unread_total: int
 
 
 class SymbolVersionOut(BaseModel):

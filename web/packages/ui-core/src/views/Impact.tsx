@@ -37,6 +37,9 @@ const shortName = (id: string) => id.split(/::?/).at(-1) ?? id;
 
 /** What a change affects (ADPT-03, UC-09; Screens.md "Impact"): a pasted diff, or the symbol in `?symbol=`, to
  * the symbols it changes, their callers a few calls up, the entry points among them and the tests to run. */
+// Reads of these are not followed (services/impact.py), so "nothing reads it" would be a guess.
+const NAMED_ONLY = new Set(["class", "struct", "interface", "module", "namespace", "type_alias"]);
+
 export function ImpactScreen() {
   const api = useApi();
   const { workspace } = useWorkspace();
@@ -249,7 +252,9 @@ export function ImpactScreen() {
                   ? "No confirmed caller."
                   : (r.unfollowed ?? 0) > 0
                     ? "No caller found."
-                    : "Nothing calls or reads the changed code."}
+                    : r.changed.some((c) => NAMED_ONLY.has(c.kind))
+                      ? "No caller found. Code that only names a changed class or module is not listed."
+                      : "Nothing calls or reads the changed code."}
               </p>
             )}
             {hidden > 0 && (
